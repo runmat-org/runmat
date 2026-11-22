@@ -53,4 +53,9 @@ impl HostAllocationContext {
     pub(super) fn parallel(&self) -> &dyn RuntimeParallelService {
         self.parallel.as_ref()
     }
+
+    #[cfg(feature = "plot-core")]
+    pub(super) fn matches_parallel_owner(&self, parallel: &Rc<dyn RuntimeParallelService>) -> bool {
+        Rc::ptr_eq(&self.parallel, parallel)
+    }
 }

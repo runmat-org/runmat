@@ -2,11 +2,42 @@
 
 #[cfg(any(feature = "egui-overlay", test))]
 use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
-use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
+use runmat_value::{
+    ContextInteractionCoordinates, GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease,
+};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex,
+    Arc, Mutex, Weak,
 };
+
+#[path = "app_geometry/secondary.rs"]
+mod secondary;
+#[cfg(feature = "egui-overlay")]
+pub(crate) use secondary::ContextTableLayout;
+#[cfg(target_arch = "wasm32")]
+pub use secondary::{ContextLinePickingHandle, ContextLinePickingResult};
+#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+pub(crate) use secondary::{LineContactCamera, PendingLineContext};
+use secondary::ContextPopupIdentity;
+#[cfg(any(feature = "egui-overlay", test))]
+use secondary::Hit as SecondaryHit;
+use secondary::PopupVisibility;
+#[cfg(any(feature = "egui-overlay", test))]
+pub(crate) use secondary::SecondaryContact;
+pub use secondary::{
+    ContextMenuPosition, ContextPopup, ContextPopupAnchor, ContextPopupAttachment, ContextPopupClosure,
+    ContextPopupOpening, ContextPopupOpeningHandle, ContextPopupOpeningVeto, ContextPopupPresentation,
+    ContextPopupProjection, ContextPopupReadback, ContextPopupRequest, ContextPopupResolver, ContextPopupSource,
+    ScopedContextPopupResolver,
+    PresentedContextTrigger, ProgrammaticContextPopup, ProgrammaticPopupReceipt,
+    ProgrammaticPopupResolution, SecondaryTarget,
+};
+#[cfg(any(feature = "egui-overlay", test))]
+pub(crate) use secondary::{SecondaryContacts, SecondaryMap};
+#[path = "app_geometry/editor.rs"]
+mod editor;
+use editor::EditorIdentity;
+pub use editor::{AppEditorEvent, AppEditorFocus, AppEditorReceipt};
 
 /// Parent-relative logical pixels: left, bottom, width, height.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,9 +51,115 @@ pub struct AppControlGeometry {
 pub struct AppFrameGeometry {
     measured: Vec<(u32, AppControlGeometry)>,
     input_regions: Vec<(u32, [f32; 4])>,
+    editors: Vec<editor::EditorRegion>,
+    painted_menu_bar: Option<MenuBarObservation>,
+    painted_context_popup: Option<ContextPopupObservation>,
+    context_leaf: Option<u32>,
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) secondary: SecondaryMap,
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) secondary_contacts: SecondaryContacts,
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) request_focused_context: bool,
+    pub(crate) figure_viewport: Option<[f32; 4]>,
+}
+
+#[derive(Clone, Debug)]
+struct MenuBarObservation {
+    revision: GraphicsSceneLease,
+    leaves: u64,
+    branches: MenuBranches,
+    accelerator: Option<(char, u32)>,
+    mnemonic: Option<SelectedMenuMnemonic>,
+}
+
+#[derive(Clone, Debug)]
+struct ContextPopupObservation {
+    identity: ContextPopupIdentity,
+    leaves: u64,
+    branches: MenuBranches,
+}
+
+/// A key has already selected an exact previously painted row, but its
+/// action is not issued until the corresponding frame has really presented.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SelectedMenuMnemonic {
+    pub(crate) key: char,
+    pub(crate) slot: u32,
+    pub(crate) branch: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct MenuBranches {
+    pub(crate) painted: u64,
+    pub(crate) opened: u64,
+    pub(crate) pointer_engaged: u64,
 }
 
 impl AppFrameGeometry {
+    /// A presenter records the full Figure viewport in logical pixels,
+    /// independently of the plotting area beneath toolbars or menu bars.
+    #[doc(hidden)]
+    pub fn record_figure_viewport(&mut self, rect: [f32; 4]) {
+        let [left, top, right, bottom] = rect;
+        self.figure_viewport = (rect.into_iter().all(f32::is_finite)
+            && left < right && top < bottom).then_some(rect);
+    }
+
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_menu_bar(
+        &mut self,
+        revision: &GraphicsSceneLease,
+        leaves: u64,
+        branches: MenuBranches,
+    ) {
+        self.painted_menu_bar = Some(MenuBarObservation {
+            revision: revision.clone(),
+            leaves,
+            branches,
+            accelerator: None,
+            mnemonic: None,
+        });
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn record_menu_mnemonic(&mut self, mnemonic: Option<SelectedMenuMnemonic>) {
+        if let Some(painted) = self.painted_menu_bar.as_mut() {
+            painted.mnemonic = mnemonic;
+        }
+    }
+
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_menu_accelerator(
+        &mut self,
+        bar: &super::menu_bar::MenuBarFrame,
+        key: char,
+    ) {
+        if let Some(painted) = self
+            .painted_menu_bar
+            .as_mut()
+            .filter(|painted| painted.revision.shares_lease(bar.revision()))
+        {
+            painted.accelerator = bar.active_accelerator(key).map(|slot| (key, slot));
+        }
+    }
+
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_context_popup(
+        &mut self,
+        popup: &ContextPopup,
+        leaves: u64,
+        selected: Option<u32>,
+        branches: MenuBranches,
+    ) {
+        self.painted_context_popup = Some(ContextPopupObservation {
+            identity: popup.identity().clone(),
+            leaves,
+            branches,
+        });
+        self.context_leaf = selected;
+    }
+
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) fn record(&mut self, slot: u32, geometry: AppControlGeometry) {
         let valid =
@@ -66,12 +203,14 @@ impl AppFrameGeometry {
 pub struct AppGeometrySurface(Arc<SurfaceState>);
 
 #[derive(Debug, Default)]
-struct SurfaceState(Mutex<Option<Frame>>);
+struct SurfaceState(Mutex<Option<Frame>>, AtomicU64);
 
 impl Drop for SurfaceState {
     fn drop(&mut self) {
         if let Some(frame) = self.0.get_mut().expect("app geometry surface poisoned") {
-            frame.input.live.store(false, Ordering::Release);
+            if let Some(waker) = frame.retire() {
+                waker.wake();
+            }
         }
     }
 }
@@ -83,6 +222,72 @@ struct Frame {
     scene: GraphicsSceneLease,
     presented: Option<AppFrameGeometry>,
     input: Arc<InputIdentity>,
+    visible_context_popup: Option<Arc<PopupVisibility>>,
+    #[cfg(any(feature = "egui-overlay", test))]
+    secondary_press: Option<SecondaryHit>,
+    #[cfg(any(feature = "egui-overlay", test))]
+    secondary_click: Option<SecondaryHit>,
+    #[cfg(any(feature = "egui-overlay", test))]
+    focused_context: Option<SecondaryHit>,
+    editor: Option<Arc<EditorIdentity>>,
+    editor_epoch: u64,
+    editor_successor: Option<EditorSuccessor>,
+}
+
+/// Keeps one prepared successor live through its selected presentation.
+/// Dropping the operation cannot authorize a future, unrelated paint.
+#[must_use]
+pub struct AppEditorSceneContinuation {
+    owner: Arc<EditorSuccessorOwner>,
+}
+
+impl AppEditorSceneContinuation {
+    pub fn retained_focus(&self) -> bool {
+        self.owner.0.load(Ordering::Acquire)
+    }
+}
+
+#[derive(Debug, Default)]
+struct EditorSuccessorOwner(AtomicBool);
+
+#[derive(Debug)]
+struct EditorSuccessor {
+    owner: Weak<EditorSuccessorOwner>,
+    scene: GraphicsSceneLease,
+    editor: Arc<EditorIdentity>,
+}
+
+impl Frame {
+    fn retire_context_popup(&self) -> Option<std::task::Waker> {
+        self.visible_context_popup
+            .as_ref()?
+            .close(ContextPopupClosure::Retired)
+    }
+
+    fn retire(&self) -> Option<std::task::Waker> {
+        self.input.live.store(false, Ordering::Release);
+        if let Some(editor) = &self.editor {
+            editor.retire();
+        }
+        self.retire_context_popup()
+    }
+
+    fn continues_editor_to(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> bool {
+        self.figure.shares_lease(figure)
+            && self.editor_successor.as_ref().is_some_and(|successor| {
+                successor.scene.shares_lease(scene)
+                    && successor.owner.strong_count() != 0
+                    && successor.editor.is_open()
+                    && self
+                        .editor
+                        .as_ref()
+                        .is_some_and(|editor| Arc::ptr_eq(editor, &successor.editor))
+            })
+    }
 }
 
 #[derive(Debug)]
@@ -107,26 +312,215 @@ pub struct AppGeometryAttempt {
     id: Arc<()>,
     /// Whether the same selected scene had a presentation before this attempt.
     input_epoch: Option<u64>,
+    previous_menu: Option<MenuBarObservation>,
+    previous_context_popup: Option<ContextPopupObservation>,
+    #[cfg(any(feature = "egui-overlay", test))]
+    previous_secondary: Option<SecondaryMap>,
+    #[cfg(any(feature = "egui-overlay", test))]
+    secondary_press: Option<SecondaryHit>,
+    #[cfg(feature = "gui")]
+    editor_epoch: Option<u64>,
 }
 
 impl AppGeometryAttempt {
+    /// Preview the same contact settlement used by the eventual paint
+    /// acknowledgement. This only selects a candidate pixel to observe.
+    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+    pub(crate) fn line_pixel(&self, geometry: &AppFrameGeometry) -> Option<[u32; 2]> {
+        let (_, click) = secondary::settle(
+            self.previous_secondary.as_ref(),
+            &geometry.secondary,
+            geometry.secondary_contacts,
+            self.secondary_press.clone(),
+        );
+        Some(click?.line?.physical)
+    }
+
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn input_epoch(&self) -> Option<u64> {
         self.input_epoch
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn select_menu_mnemonic(
+        &self,
+        bar: &super::menu_bar::MenuBarFrame,
+        key: char,
+    ) -> Option<SelectedMenuMnemonic> {
+        let previous = self
+            .previous_menu
+            .as_ref()
+            .filter(|previous| previous.revision.shares_lease(bar.revision()))?;
+        // Descend only through the single branch that genuinely was open
+        // at each level on the same exact surface and menu revision.
+        let mut parent = None;
+        for _ in 0..bar.items().len() {
+            let mut opened = bar.items().iter().filter(|item| {
+                item.parent_slot == parent && previous.branches.opened & (1_u64 << item.slot) != 0
+            });
+            let Some(next) = opened.next() else { break };
+            if opened.next().is_some() {
+                return None;
+            }
+            parent = Some(next.slot);
+        }
+        let admitted = previous.leaves | previous.branches.painted;
+        let mut matches = bar.items().iter().filter(|item| {
+            item.parent_slot == parent
+                && admitted & (1_u64 << item.slot) != 0
+                && bar.admits_mnemonic(item.slot, key)
+        });
+        let item = matches.next()?;
+        matches.next().is_none().then_some(SelectedMenuMnemonic {
+            key,
+            slot: item.slot,
+            branch: previous.branches.painted & (1_u64 << item.slot) != 0,
+        })
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn editor_epoch(&self) -> Option<u64> {
+        self.editor_epoch
     }
 }
 
 /// A user gesture produced by a presentable, exact Figure surface. The
 /// selected runtime still verifies the scene, receiver and callback claim.
-#[derive(Clone, Debug)]
-pub struct AppControlGesture {
+#[derive(Debug)]
+pub struct AppSurfaceGesture {
     figure: GraphicsReceiverRef,
     scene: GraphicsSceneLease,
     slot: u32,
+    origin: GestureOrigin,
     input: Arc<InputIdentity>,
 }
 
-impl AppControlGesture {
+pub type AppControlGesture = AppSurfaceGesture;
+
+/// Evidence that an exact control has a region in this acknowledged frame.
+pub struct PresentedAppControlInput {
+    surface: Weak<SurfaceState>,
+    input: Arc<InputIdentity>,
+    slot: u32,
+}
+
+impl PresentedAppControlInput {
+    pub fn matches(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        slot: u32,
+    ) -> bool {
+        let Some(surface) = self.surface.upgrade() else { return false };
+        let frame = surface.0.lock().expect("app geometry surface poisoned");
+        self.slot == slot && frame.as_ref().is_some_and(|frame| {
+            Arc::ptr_eq(&frame.input, &self.input)
+                && frame.input.live.load(Ordering::Acquire)
+                && frame.figure.shares_lease(figure)
+                && frame.scene.shares_lease(scene)
+                && frame.presented.as_ref().is_some_and(|geometry| {
+                    geometry.input_regions.iter().any(|&(owner, _)| owner == slot)
+                })
+        })
+    }
+}
+
+#[derive(Debug)]
+enum GestureOrigin {
+    Control,
+    MenuBar {
+        revision: GraphicsSceneLease,
+        action: MenuBarAction,
+    },
+    ContextPopup {
+        source: ContextPopupSource,
+        interaction: Option<ContextInteractionCoordinates>,
+        branch_opened: bool,
+    },
+    #[cfg(feature = "egui-overlay")]
+    ContextOpening {
+        attachment: ContextPopupAttachment,
+        interaction: Option<ContextInteractionCoordinates>,
+        live: Arc<AtomicBool>,
+        veto: ContextPopupOpeningVeto,
+        editor: Option<AppEditorReceipt>,
+    },
+}
+
+#[derive(Debug)]
+enum MenuBarAction {
+    Leaf,
+    Branch,
+    Accelerator(char),
+    Mnemonic(SelectedMenuMnemonic),
+}
+
+/// Evidence from one surface that actually painted this menu-bar revision.
+/// It does not provide a callback or prove that any item was selected.
+#[derive(Clone, Debug)]
+pub struct MenuBarPresentation {
+    surface: Weak<SurfaceState>,
+    figure: GraphicsReceiverRef,
+    scene: GraphicsSceneLease,
+    revision: GraphicsSceneLease,
+    input: Arc<InputIdentity>,
+}
+
+#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+pub(crate) struct FocusedContextPresentation {
+    surface: Weak<SurfaceState>,
+    attempt: Arc<()>,
+}
+
+#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+impl FocusedContextPresentation {
+    pub(crate) fn admits(&self, figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease) -> bool {
+        self.surface.upgrade().is_some_and(|surface| {
+            surface
+                .0
+                .lock()
+                .expect("app geometry surface poisoned")
+                .as_ref()
+                .is_some_and(|frame| {
+                    Arc::ptr_eq(&self.attempt, &frame.attempt)
+                        && frame.figure.shares_lease(figure)
+                        && frame.scene.shares_lease(scene)
+                        && frame.input.live.load(Ordering::Acquire)
+                })
+        })
+    }
+}
+
+impl MenuBarPresentation {
+    pub fn admits(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        revision: &GraphicsSceneLease,
+    ) -> bool {
+        if !self.figure.shares_lease(figure)
+            || !self.scene.shares_lease(scene)
+            || !self.revision.shares_lease(revision)
+        {
+            return false;
+        }
+        let Some(surface) = self.surface.upgrade() else {
+            return false;
+        };
+        let guard = surface.0.lock().expect("app geometry surface poisoned");
+        guard.as_ref().is_some_and(|frame| {
+            Arc::ptr_eq(&frame.input, &self.input)
+                && self.input.live.load(Ordering::Acquire)
+                && frame
+                    .presented
+                    .as_ref()
+                    .and_then(|geometry| geometry.painted_menu_bar.as_ref())
+                    .is_some_and(|painted| painted.revision.shares_lease(revision))
+        })
+    }
+}
+
+impl AppSurfaceGesture {
     pub fn figure(&self) -> &GraphicsReceiverRef {
         &self.figure
     }
@@ -139,22 +533,225 @@ impl AppControlGesture {
         self.slot
     }
 
+    pub fn menu_revision(&self) -> Option<&GraphicsSceneLease> {
+        match &self.origin {
+            GestureOrigin::MenuBar { revision, .. } => Some(revision),
+            _ => None,
+        }
+    }
+
+    pub fn menu_branch_opened(&self) -> bool {
+        matches!(
+            &self.origin,
+            GestureOrigin::MenuBar {
+                action: MenuBarAction::Branch
+                    | MenuBarAction::Mnemonic(SelectedMenuMnemonic { branch: true, .. }),
+                ..
+            }
+        )
+    }
+
+    pub fn context_branch_opened(&self) -> bool {
+        matches!(&self.origin, GestureOrigin::ContextPopup { branch_opened: true, .. })
+    }
+
+    pub fn menu_mnemonic(&self) -> Option<char> {
+        match &self.origin {
+            GestureOrigin::MenuBar {
+                action: MenuBarAction::Mnemonic(mnemonic),
+                ..
+            } => Some(mnemonic.key),
+            _ => None,
+        }
+    }
+
+    pub fn menu_accelerator(&self) -> Option<char> {
+        match &self.origin {
+            GestureOrigin::MenuBar {
+                action: MenuBarAction::Accelerator(key),
+                ..
+            } => Some(*key),
+            _ => None,
+        }
+    }
+
+    pub fn context_attachment(&self) -> Option<&ContextPopupAttachment> {
+        match &self.origin {
+            GestureOrigin::ContextPopup {
+                source: ContextPopupSource::Attached(attachment),
+                ..
+            } => Some(attachment),
+            _ => None,
+        }
+    }
+
+    pub fn programmatic_context(&self) -> Option<&GraphicsReceiverRef> {
+        match &self.origin {
+            GestureOrigin::ContextPopup {
+                source: ContextPopupSource::Programmatic { menu },
+                ..
+            } => Some(menu),
+            _ => None,
+        }
+    }
+
+    pub fn context_interaction(&self) -> Option<ContextInteractionCoordinates> {
+        match &self.origin {
+            GestureOrigin::ContextPopup { interaction, .. } => *interaction,
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::ContextOpening { interaction, .. } => *interaction,
+            _ => None,
+        }
+    }
+
+    pub fn opening_attachment(&self) -> Option<&ContextPopupAttachment> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::ContextOpening { attachment, .. } => Some(attachment),
+            _ => None,
+        }
+    }
+
+    pub fn opening_editor(&self) -> Option<&AppEditorReceipt> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::ContextOpening { editor, .. } => editor.as_ref(),
+            _ => None,
+        }
+    }
+
+    pub fn opening_veto(&self) -> Option<&ContextPopupOpeningVeto> {
+        match &self.origin {
+            #[cfg(feature = "egui-overlay")]
+            GestureOrigin::ContextOpening { veto, .. } => Some(veto),
+            _ => None,
+        }
+    }
+
     pub fn is_live(&self) -> bool {
+        #[cfg(feature = "egui-overlay")]
+        if let GestureOrigin::ContextOpening { live, editor, .. } = &self.origin {
+            if !live.load(Ordering::Acquire) || editor.as_ref().is_some_and(|editor| !editor.is_admissible()) {
+                return false;
+            }
+        }
         self.input.live.load(Ordering::Acquire)
     }
 }
 
 impl AppGeometrySurface {
+    pub fn context_popup_readback(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        menu: &GraphicsReceiverRef,
+    ) -> Option<ContextPopupReadback> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref().filter(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+                && frame.input.live.load(Ordering::Acquire)
+        })?;
+        let painted = frame.presented.as_ref()?.painted_context_popup.as_ref();
+        Some(match painted.filter(|paint| {
+            paint.identity.source.menu().shares_lease(menu)
+                && Arc::ptr_eq(&paint.identity.input, &frame.input)
+                && paint.identity.visibility.is_visible()
+        }) {
+            Some(paint) => ContextPopupReadback::Posted(ContextPopupPresentation(paint.identity.clone())),
+            None => ContextPopupReadback::Hidden,
+        })
+    }
+
+    pub fn did_withdraw_popup(&self, receipt: &ContextPopupPresentation) -> bool {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        guard.as_ref().is_some_and(|frame| {
+            receipt.0.visibility.is_hidden()
+                && Arc::ptr_eq(&frame.input, &receipt.0.input)
+                && frame.input.live.load(Ordering::Acquire)
+        })
+    }
+
+    pub fn did_present_popup(&self, receipt: &ContextPopupPresentation) -> bool {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        guard.as_ref().is_some_and(|frame| {
+            receipt.0.visibility.is_visible()
+                && Arc::ptr_eq(&frame.input, &receipt.0.input)
+                && frame.input.live.load(Ordering::Acquire)
+                && frame
+                    .presented
+                    .as_ref()
+                    .and_then(|frame| frame.painted_context_popup.as_ref())
+                    .is_some_and(|paint| {
+                        Arc::ptr_eq(&paint.identity.opening_frame, &receipt.0.opening_frame)
+                    })
+        })
+    }
     pub fn invalidate(&self) {
-        if let Some(frame) = self
-            .0
+        self.clear_frame(true);
+    }
+
+    /// A new scene of the same selected Figure may retain its physical
+    /// viewport, but its old gestures and measured geometry retire.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn replace_selected_scene(&self) {
+        self.clear_frame(false);
+    }
+
+    fn clear_frame(&self, retire_viewport: bool) {
+        let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
+        if retire_viewport {
+            self.0 .1.fetch_add(1, Ordering::AcqRel);
+        }
+        let wake = current.take().and_then(|frame| frame.retire());
+        drop(current);
+        if let Some(waker) = wake {
+            waker.wake();
+        }
+    }
+
+    /// Authorize one successor for the exact open focus that issued a draft.
+    /// A numeric slot, replaced focus, terminal ticket or another surface
+    /// cannot carry this right.
+    pub fn prepare_editor_successor(
+        &self,
+        original: &AppEditorReceipt,
+        successor: &GraphicsSceneLease,
+    ) -> Option<AppEditorSceneContinuation> {
+        let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = current.as_mut()?;
+        let editor = frame.editor.as_ref()?;
+        if original.scene().shares_lease(successor)
+            || original.scene().figure() != successor.figure()
+            || !frame.presented.as_ref()?.matches_editor(editor)
+            || !original.owns_open_focus(&frame.figure, &frame.scene, &frame.input, editor)
+            || frame
+                .editor_successor
+                .as_ref()
+                .is_some_and(|prior| prior.owner.strong_count() != 0)
+        {
+            return None;
+        }
+        let owner = Arc::new(EditorSuccessorOwner::default());
+        frame.editor_successor = Some(EditorSuccessor {
+            owner: Arc::downgrade(&owner),
+            scene: successor.clone(),
+            editor: editor.clone(),
+        });
+        Some(AppEditorSceneContinuation { owner })
+    }
+
+    /// Changing the renderer's selected scene otherwise retires geometry.
+    pub fn preserves_editor_on(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> bool {
+        self.0
              .0
             .lock()
             .expect("app geometry surface poisoned")
-            .take()
-        {
-            frame.input.live.store(false, Ordering::Release);
-        }
+            .as_ref()
+            .is_some_and(|frame| frame.continues_editor_to(figure, scene))
     }
 
     pub fn begin(
@@ -171,46 +768,134 @@ impl AppGeometrySurface {
         }
         let attempt = Arc::new(());
         let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
-        let input = current.take().and_then(|previous| {
-            if previous.figure.shares_lease(figure)
-                && previous.scene.shares_lease(scene)
-                && previous.presented.is_some()
-            {
-                Some(previous.input)
-            } else {
-                previous.input.live.store(false, Ordering::Release);
-                None
-            }
+        let previous = current.take();
+        #[cfg(any(feature = "egui-overlay", test))]
+        let mut previous = previous;
+        let same_frame = previous.as_ref().is_some_and(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene) && frame.presented.is_some()
         });
-        let input_epoch = input.as_ref().map(|identity| identity.epoch);
+        let previous_menu = previous.as_ref().filter(|_| same_frame).and_then(|frame| {
+            let geometry = frame.presented.as_ref()?;
+            geometry.painted_menu_bar.clone()
+        });
+        let previous_context_popup = previous
+            .as_ref().filter(|_| same_frame)
+            .and_then(|frame| frame.presented.as_ref()?.painted_context_popup.clone());
+        #[cfg(any(feature = "egui-overlay", test))]
+        let previous_secondary = previous.as_mut().filter(|_| same_frame).and_then(|frame| {
+            frame
+                .presented
+                .as_mut()
+                .map(|geometry| std::mem::take(&mut geometry.secondary))
+        });
+        #[cfg(any(feature = "egui-overlay", test))]
+        let secondary_press = previous
+            .as_mut().filter(|_| same_frame)
+            .and_then(|frame| frame.secondary_press.take());
+        let mut input_epoch = None;
+        let mut preserved_editor_epoch = None;
+        let mut visible_context_popup = None;
+        let mut wake_popup = None;
+        let (input, editor, editor_successor) = match previous {
+            Some(previous)
+                if previous.figure.shares_lease(figure)
+                    && previous.scene.shares_lease(scene)
+                    && previous.presented.is_some() =>
+            {
+                input_epoch = Some(previous.input.epoch);
+                preserved_editor_epoch = Some(previous.editor_epoch);
+                visible_context_popup = previous.visible_context_popup;
+                (previous.input, previous.editor, previous.editor_successor)
+            }
+            Some(previous)
+                if previous.presented.is_some() && previous.continues_editor_to(figure, scene) =>
+            {
+                // Retire every old event before a new exact scene can render.
+                // The editor handle itself cannot issue events until ack.
+                previous.input.live.store(false, Ordering::Release);
+                wake_popup = previous.retire_context_popup();
+                preserved_editor_epoch = Some(previous.editor_epoch);
+                (
+                    InputIdentity::issue(),
+                    previous.editor,
+                    previous.editor_successor,
+                )
+            }
+            previous => {
+                if let Some(previous) = previous {
+                    wake_popup = previous.retire();
+                }
+                (InputIdentity::issue(), None, None)
+            }
+        };
+        let editor_epoch = preserved_editor_epoch.unwrap_or(input.epoch);
         *current = Some(Frame {
             attempt: attempt.clone(),
             figure: figure.clone(),
             scene: scene.clone(),
             presented: None,
-            input: input.unwrap_or_else(InputIdentity::issue),
+            input,
+            visible_context_popup,
+            editor,
+            editor_epoch,
+            editor_successor,
+            #[cfg(any(feature = "egui-overlay", test))]
+            secondary_press: None,
+            #[cfg(any(feature = "egui-overlay", test))]
+            secondary_click: None,
+            #[cfg(any(feature = "egui-overlay", test))]
+            focused_context: None,
         });
+        drop(current);
+        if let Some(waker) = wake_popup {
+            waker.wake();
+        }
         Some(AppGeometryAttempt {
             id: attempt,
             input_epoch,
+            previous_menu,
+            previous_context_popup,
+            #[cfg(any(feature = "egui-overlay", test))]
+            previous_secondary,
+            #[cfg(any(feature = "egui-overlay", test))]
+            secondary_press,
+            #[cfg(feature = "gui")]
+            editor_epoch: preserved_editor_epoch,
         })
     }
 
     /// Acknowledge only after the selected pixels were presented.
     pub fn presented(&self, attempt: AppGeometryAttempt, geometry: AppFrameGeometry) -> bool {
-        self.finish_attempt(attempt, geometry, None).is_some()
+        self.finish_attempt(attempt, geometry, None, None).is_some()
     }
 
     /// Issue the gesture only after the painter's own frame presented, and
     /// never from the first frame of a new selection, resize or rebind.
-    #[cfg(any(feature = "egui-overlay", test))]
+    #[cfg(any(
+        test,
+        all(target_arch = "wasm32", feature = "web", feature = "egui-overlay")
+    ))]
     pub(crate) fn presented_with_gesture(
         &self,
         attempt: AppGeometryAttempt,
         geometry: AppFrameGeometry,
         slot: Option<u32>,
-    ) -> Option<AppControlGesture> {
-        self.finish_attempt(attempt, geometry, slot).flatten()
+        menu_leaf: Option<u32>,
+    ) -> Option<AppSurfaceGesture> {
+        self.acknowledge_frame(attempt, geometry, slot, menu_leaf).flatten()
+    }
+
+    /// A specific attempt must have presented even when there was no button
+    /// gesture. Native editors apply their input only after this receipt.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn acknowledge_frame(
+        &self,
+        attempt: AppGeometryAttempt,
+        geometry: AppFrameGeometry,
+        slot: Option<u32>,
+        menu_leaf: Option<u32>,
+    ) -> Option<Option<AppSurfaceGesture>> {
+        self.finish_attempt(attempt, geometry, slot, menu_leaf)
     }
 
     fn finish_attempt(
@@ -218,11 +903,35 @@ impl AppGeometrySurface {
         attempt: AppGeometryAttempt,
         geometry: AppFrameGeometry,
         slot: Option<u32>,
-    ) -> Option<Option<AppControlGesture>> {
+        menu_leaf: Option<u32>,
+    ) -> Option<Option<AppSurfaceGesture>> {
         let mut frame = self.0 .0.lock().expect("app geometry surface poisoned");
         let current = frame
             .as_mut()
             .filter(|frame| Arc::ptr_eq(&frame.attempt, &attempt.id))?;
+        #[cfg(any(feature = "egui-overlay", test))]
+        let geometry = {
+            let mut geometry = geometry;
+            if geometry.request_focused_context {
+                let prior = attempt
+                    .previous_secondary
+                    .as_ref()
+                    .and_then(SecondaryMap::focused_hit);
+                current.focused_context = geometry.secondary.focused_hit().filter(|hit| {
+                    prior
+                        .is_some_and(|prior| prior.point == hit.point && prior.target == hit.target)
+                });
+            }
+            let (press, click) = secondary::settle(
+                attempt.previous_secondary.as_ref(),
+                &geometry.secondary,
+                std::mem::take(&mut geometry.secondary_contacts),
+                attempt.secondary_press,
+            );
+            current.secondary_press = press;
+            current.secondary_click = click;
+            geometry
+        };
         let issued = slot.filter(|&slot| {
             attempt.input_epoch.is_some()
                 && geometry
@@ -230,13 +939,148 @@ impl AppGeometrySurface {
                     .iter()
                     .any(|&(owner, _)| owner == slot)
         });
+        let mut non_leaf_menu_intent = false;
+        let menu = attempt.previous_menu.and_then(|previous| {
+            let bar = geometry.painted_menu_bar.as_ref()?;
+            if !bar.revision.shares_lease(&previous.revision)
+                || bar.revision.figure() != current.scene.figure()
+            {
+                return None;
+            }
+            let mnemonic = bar.mnemonic.filter(|action| {
+                1_u64
+                    .checked_shl(action.slot)
+                    .is_some_and(|bit| !action.branch || previous.branches.opened & bit == 0)
+            });
+            let (slot, action) = if let Some(mnemonic) = mnemonic {
+                non_leaf_menu_intent = true;
+                let bit = 1_u64.checked_shl(mnemonic.slot)?;
+                let witnessed = if mnemonic.branch {
+                    previous.branches.painted & bar.branches.painted & bar.branches.opened & bit
+                        != 0
+                        && previous.branches.opened & bit == 0
+                } else {
+                    previous.leaves & bar.leaves & bit != 0
+                };
+                if !witnessed {
+                    return None;
+                }
+                (mnemonic.slot, MenuBarAction::Mnemonic(mnemonic))
+            } else if let Some(slot) = menu_leaf {
+                let bit = 1_u64.checked_shl(slot)?;
+                if previous.leaves & bar.leaves & bit == 0 {
+                    return None;
+                }
+                (slot, MenuBarAction::Leaf)
+            } else {
+                let opened = previous.branches.painted
+                    & bar.branches.painted
+                    & bar.branches.opened
+                    & bar.branches.pointer_engaged
+                    & !previous.branches.opened;
+                non_leaf_menu_intent = opened != 0 || bar.accelerator.is_some();
+                match opened.count_ones() {
+                    1 => (opened.trailing_zeros(), MenuBarAction::Branch),
+                    0 => {
+                        let (key, slot) = bar.accelerator?;
+                        (slot, MenuBarAction::Accelerator(key))
+                    }
+                    _ => return None,
+                }
+            };
+            Some((
+                slot,
+                GestureOrigin::MenuBar {
+                    revision: bar.revision.clone(),
+                    action,
+                },
+            ))
+        });
+        let context_leaf = geometry.context_leaf;
+        let mut context_branch_intent = false;
+        let context = attempt.previous_context_popup.as_ref().and_then(|previous| {
+            let popup = geometry.painted_context_popup.as_ref()?;
+            if !Arc::ptr_eq(&popup.identity.opening_frame, &previous.identity.opening_frame)
+                || !Arc::ptr_eq(&previous.identity.input, &current.input)
+                || !Arc::ptr_eq(&popup.identity.input, &current.input)
+            {
+                return None;
+            }
+            let (slot, branch_opened) = if let Some(slot) = context_leaf {
+                let bit = 1_u64.checked_shl(slot)?;
+                if previous.leaves & popup.leaves & bit == 0 {
+                    return None;
+                }
+                (slot, false)
+            } else {
+                let opened = previous.branches.painted & popup.branches.painted
+                    & popup.branches.opened & popup.branches.pointer_engaged
+                    & !previous.branches.opened;
+                context_branch_intent = opened != 0;
+                if opened.count_ones() != 1 {
+                    return None;
+                }
+                (opened.trailing_zeros(), true)
+            };
+            Some((slot, GestureOrigin::ContextPopup {
+                source: popup.identity.source.clone(),
+                interaction: popup.identity.interaction,
+                branch_opened,
+            }))
+        });
+        // A menu hit never becomes a canvas control hit, even if its exact
+        // prior leaf acknowledgement is missing.
+        let selected = if context_leaf.is_some() || context_branch_intent {
+            context
+        } else if menu_leaf.is_some() || non_leaf_menu_intent {
+            menu
+        } else {
+            issued.map(|slot| (slot, GestureOrigin::Control))
+        };
+        if current
+            .editor_successor
+            .as_ref()
+            .is_some_and(|successor| successor.scene.shares_lease(&current.scene))
+        {
+            let successor = current.editor_successor.take().expect("checked successor");
+            if let Some(owner) = successor.owner.upgrade().filter(|_| {
+                successor.editor.is_open() && geometry.matches_editor(&successor.editor)
+            }) {
+                successor.editor.acknowledge(&current.scene, &current.input);
+                owner.0.store(true, Ordering::Release);
+            } else {
+                current.editor.take().expect("prepared focus").retire();
+                current.editor_epoch = current.input.epoch;
+            }
+        } else if current
+            .editor
+            .as_ref()
+            .is_some_and(|editor| !geometry.matches_editor(editor))
+        {
+            current.editor.take().expect("checked focus").retire();
+        }
+        let popup = geometry.painted_context_popup.as_ref().filter(|popup| {
+            Arc::ptr_eq(&popup.identity.input, &current.input)
+                && popup.identity.visibility.acknowledge_visible()
+        }).map(|popup| popup.identity.visibility.clone());
+        let prior = std::mem::replace(&mut current.visible_context_popup, popup);
+        let wake_popup = prior.filter(|prior| {
+            !current.visible_context_popup.as_ref().is_some_and(|next| Arc::ptr_eq(next, prior))
+        }).and_then(|prior| prior.close(ContextPopupClosure::Hidden));
+
         current.presented = Some(geometry);
-        Some(issued.map(|slot| AppControlGesture {
+        let gesture = selected.map(|(slot, origin)| AppSurfaceGesture {
             figure: current.figure.clone(),
             scene: current.scene.clone(),
             slot,
+            origin,
             input: current.input.clone(),
-        }))
+        });
+        drop(frame);
+        if let Some(waker) = wake_popup {
+            waker.wake();
+        }
+        Some(gesture)
     }
 
     /// The caller separately verifies the exact Figure, scene and child in
@@ -254,6 +1098,171 @@ impl AppGeometrySurface {
         }
         frame.presented.as_ref()?.get(slot)
     }
+
+    pub fn menu_bar_presentation(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        revision: &GraphicsSceneLease,
+    ) -> Option<MenuBarPresentation> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref()?;
+        let painted = &frame
+            .presented
+            .as_ref()?
+            .painted_menu_bar
+            .as_ref()?
+            .revision;
+        if !frame.figure.shares_lease(figure)
+            || !frame.scene.shares_lease(scene)
+            || !painted.shares_lease(revision)
+            || painted.figure() != scene.figure()
+        {
+            return None;
+        }
+        Some(MenuBarPresentation {
+            surface: Arc::downgrade(&self.0),
+            figure: frame.figure.clone(),
+            scene: frame.scene.clone(),
+            revision: painted.clone(),
+            input: frame.input.clone(),
+        })
+    }
+
+    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+    pub(crate) fn focused_context_presentation(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<FocusedContextPresentation> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref().filter(|frame| {
+            frame.figure.shares_lease(figure)
+                && frame.scene.shares_lease(scene)
+                && frame.input.live.load(Ordering::Acquire)
+        })?;
+        frame.presented.as_ref()?.secondary.focused_hit()?;
+        Some(FocusedContextPresentation {
+            surface: Arc::downgrade(&self.0),
+            attempt: frame.attempt.clone(),
+        })
+    }
+
+    /// Consume the last frame's genuine click through the same selected
+    /// renderer owner. Raw coordinates cannot construct an input receipt.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub fn take_secondary_click(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<PresentedContextTrigger> {
+        self.take_context_contact(figure, scene, false)
+    }
+
+    /// One matching Shift+F10 frame can produce one focus opening. A physical
+    /// click on the same presented frame takes precedence over that key.
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub fn take_context_trigger(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<PresentedContextTrigger> {
+        self.take_context_contact(figure, scene, true)
+    }
+
+    #[cfg(any(feature = "egui-overlay", test))]
+    fn take_context_contact(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        allow_focused: bool,
+    ) -> Option<PresentedContextTrigger> {
+        let mut guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_mut()?;
+        if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
+            return None;
+        }
+        let click = frame.secondary_click.take();
+        let keyboard = allow_focused
+            .then(|| frame.focused_context.take())
+            .flatten();
+        #[cfg(feature = "egui-overlay")]
+        let focused = click.is_none();
+        if click.as_ref().is_some_and(|click| click.line.is_some()) {
+            return None; // Only the matched render receipt can consume it.
+        }
+        Some(PresentedContextTrigger {
+            figure: frame.figure.clone(),
+            scene: frame.scene.clone(),
+            input: frame.input.clone(),
+            surface: Arc::downgrade(&self.0),
+            frame: frame.attempt.clone(),
+            hit: click.or(keyboard)?,
+            #[cfg(feature = "egui-overlay")]
+            focused,
+            painted_lines: None,
+        })
+    }
+
+    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+    pub(crate) fn take_line_context_trigger(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        sampled_pixel: [u32; 2],
+    ) -> Option<PresentedContextTrigger> {
+        let mut guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_mut().filter(|frame| {
+            frame.figure.shares_lease(figure)
+                && frame.scene.shares_lease(scene)
+                && frame.presented.is_some()
+                && frame.input.live.load(Ordering::Acquire)
+        })?;
+        let hit = frame.secondary_click.as_ref().filter(|hit| {
+            hit.line.is_some_and(|point| point.physical == sampled_pixel)
+        })?.clone();
+        frame.secondary_click = None;
+        frame.focused_context = None;
+        Some(PresentedContextTrigger {
+            figure: frame.figure.clone(),
+            scene: frame.scene.clone(),
+            input: frame.input.clone(),
+            surface: Arc::downgrade(&self.0),
+            frame: frame.attempt.clone(),
+            hit,
+            focused: false,
+            painted_lines: None,
+        })
+    }
+
+    /// Use the existing presented input region and surface epoch without
+    /// entering the pointer callback path.
+    pub fn presented_control_input(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        slot: u32,
+    ) -> Option<PresentedAppControlInput> {
+        let current = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = current.as_ref()?;
+        if !frame.figure.shares_lease(figure)
+            || !frame.scene.shares_lease(scene)
+            || !frame.input.live.load(Ordering::Acquire)
+            || !frame
+                .presented
+                .as_ref()?
+                .input_regions
+                .iter()
+                .any(|&(owner, _)| owner == slot)
+        {
+            return None;
+        }
+        Some(PresentedAppControlInput {
+            surface: Arc::downgrade(&self.0),
+            input: frame.input.clone(),
+            slot,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -266,6 +1275,7 @@ mod tests {
         let kind = GraphicsReceiverKind::Figure { figure: 4 };
         let figure = GraphicsReceiverRef::issued(kind, 1);
         let scene = GraphicsSceneLease::candidate(4);
+        let menu = GraphicsSceneLease::candidate(4);
         let geometry = AppControlGeometry {
             position: [15.0, 20.0, 100.0, 50.0],
             inner_position: None,
@@ -274,19 +1284,37 @@ mod tests {
             let mut sample = AppFrameGeometry::default();
             sample.record(3, geometry);
             sample.record_input(3, [0.0, 0.0, 100.0, 50.0]);
+            sample.record_menu_bar(&menu, 1 << 5, MenuBranches::default());
             sample
         };
         let before_resize = surface.begin(&figure, &scene).unwrap();
         assert!(surface.read(&figure, &scene, 3).is_none());
+        assert!(surface
+            .menu_bar_presentation(&figure, &scene, &menu)
+            .is_none());
         surface.invalidate();
         let after_resize = surface.begin(&figure, &scene).unwrap();
         assert!(!surface.presented(before_resize, sample()));
         let other = AppGeometrySurface::default();
         assert!(!surface.presented(other.begin(&figure, &scene).unwrap(), sample()));
         assert!(surface
-            .presented_with_gesture(after_resize, sample(), Some(3))
+            .presented_with_gesture(after_resize, sample(), Some(3), Some(5))
             .is_none());
         assert_eq!(surface.read(&figure, &scene, 3), Some(geometry));
+        let menu_receipt = surface
+            .menu_bar_presentation(&figure, &scene, &menu)
+            .unwrap();
+        assert!(other
+            .menu_bar_presentation(&figure, &scene, &menu)
+            .is_none());
+        assert!(surface
+            .menu_bar_presentation(&figure, &scene, &GraphicsSceneLease::candidate(4))
+            .is_none());
+        let input = surface.presented_control_input(&figure, &scene, 3).unwrap();
+        assert!(input.matches(&figure, &scene, 3));
+        assert!(!input.matches(&figure, &scene, 2));
+        assert!(!input.matches(&figure, &GraphicsSceneLease::candidate(4), 3));
+        assert!(other.presented_control_input(&figure, &scene, 3).is_none());
         assert!(surface
             .read(&GraphicsReceiverRef::issued(kind, 1), &scene, 3)
             .is_none());
@@ -296,24 +1324,659 @@ mod tests {
         assert!(surface.read(&figure, &scene, 2).is_none());
         let wrong_slot = surface.begin(&figure, &scene).unwrap();
         assert!(surface
-            .presented_with_gesture(wrong_slot, sample(), Some(2))
+            .presented_with_gesture(wrong_slot, sample(), Some(2), None)
             .is_none());
         let ready = surface.begin(&figure, &scene).unwrap();
         let gesture = surface
-            .presented_with_gesture(ready, sample(), Some(3))
+            .presented_with_gesture(ready, sample(), Some(3), None)
             .unwrap();
         assert!(gesture.is_live());
         assert_eq!(gesture.slot(), 3);
         assert!(gesture.figure().shares_lease(&figure));
         assert!(gesture.scene().shares_lease(&scene));
+        let wrong_leaf = surface.begin(&figure, &scene).unwrap();
+        assert!(surface
+            .presented_with_gesture(wrong_leaf, sample(), Some(3), Some(6))
+            .is_none());
+        let menu_click = surface.begin(&figure, &scene).unwrap();
+        let menu_gesture = surface
+            .presented_with_gesture(menu_click, sample(), Some(3), Some(5))
+            .unwrap();
+        assert!(menu_gesture.menu_revision().unwrap().shares_lease(&menu));
+        assert_eq!(menu_gesture.slot(), 5);
         let redraw = surface.begin(&figure, &scene).unwrap();
         assert!(surface.presented(redraw, sample()));
         assert!(
             gesture.is_live(),
             "same-scene redraw preserves pending input"
         );
+        assert!(menu_receipt.admits(&figure, &scene, &menu));
+        let without_menu = surface.begin(&figure, &scene).unwrap();
+        assert!(!menu_receipt.admits(&figure, &scene, &menu));
+        assert!(surface.presented(without_menu, AppFrameGeometry::default()));
+        assert!(!menu_receipt.admits(&figure, &scene, &menu));
         surface.invalidate();
+        assert!(!menu_receipt.admits(&figure, &scene, &menu));
+        assert!(!menu_gesture.is_live());
         assert!(!gesture.is_live());
+        assert!(!input.matches(&figure, &scene, 3));
         assert!(surface.read(&figure, &scene, 3).is_none());
+        let pressed = [10.0, 12.0];
+        let parent = std::cell::Cell::new([4.0, 5.0, 30.0, 32.0]);
+        let native = std::cell::Cell::new(None);
+        let editor = std::cell::RefCell::new(None::<GraphicsReceiverRef>);
+        #[cfg(feature = "egui-overlay")]
+        let table_on_top = std::cell::Cell::new(false);
+        #[cfg(feature = "egui-overlay")]
+        let table_full = std::cell::Cell::new([2., -20., 22., 43.]);
+        let advance = |contact, blocker| {
+            let mut frame = sample();
+            frame.secondary.set_viewport([0.0, 0.0, 100.0, 50.0]);
+            frame
+                .secondary
+                .push_app_control([2.0, 2.0, 15.0, 20.0], 3, Some(parent.get()));
+            if let Some(control) = editor.borrow().as_ref() {
+                let region = [2.0, 2.0, 15.0, 20.0];
+                assert!(frame.record_editor(control.clone(), region));
+                assert!(frame.record_secondary_editor(3, region));
+            }
+            #[cfg(feature = "egui-overlay")]
+            if table_on_top.get() {
+                frame
+                    .secondary
+                    .push_ui_table(
+                        [2.0, 2.0, 15.0, 20.0],
+                        3,
+                        parent.get(),
+                        ContextTableLayout::direct_preview(table_full.get(), 2, 3),
+                    );
+            }
+            if blocker {
+                frame.secondary.push([9.0, 11.0, 20.0, 21.0], None);
+            }
+            frame.secondary_contacts = SecondaryContacts::selected();
+            if let Some(contact) = contact {
+                frame.secondary_contacts.push(contact);
+            }
+            if let Some((point, screen)) = native.get() {
+                frame
+                    .secondary_contacts
+                    .record_native_release(point, screen);
+            }
+            assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), frame));
+        };
+        let down = Some(SecondaryContact::Press(pressed));
+        let up = Some(SecondaryContact::Release {
+            point: pressed,
+            clicked: true,
+        });
+        advance(down, false);
+        advance(up, false);
+        assert!(
+            surface.take_secondary_click(&figure, &scene).is_none(),
+            "unpresented first press"
+        );
+        advance(down, false);
+        advance(None, true);
+        advance(up, false);
+        assert!(
+            surface.take_secondary_click(&figure, &scene).is_none(),
+            "blocker cancels the old press"
+        );
+        advance(down, false);
+        advance(up, false);
+        assert!(other.take_secondary_click(&figure, &scene).is_none());
+        assert!(surface
+            .take_secondary_click(&figure, &GraphicsSceneLease::candidate(4))
+            .is_none());
+        let hit = surface.take_secondary_click(&figure, &scene).unwrap();
+        assert_eq!(hit.target(), SecondaryTarget::AppControl(3));
+        assert_eq!(hit.position(), pressed);
+        assert_eq!(
+            hit.interaction_coordinates(),
+            None,
+            "canvas-only input has no primary-display evidence"
+        );
+        assert!(hit.figure().shares_lease(&figure) && hit.scene().shares_lease(&scene));
+        assert!(hit.is_live());
+        assert!(
+            surface.take_secondary_click(&figure, &scene).is_none(),
+            "no replay"
+        );
+        advance(down, false);
+        assert!(
+            !hit.is_live(),
+            "a later frame retires even an acknowledged click"
+        );
+        surface.invalidate();
+        assert!(!hit.is_live());
+        advance(up, false);
+        assert!(
+            surface.take_secondary_click(&figure, &scene).is_none(),
+            "resize/rebind fences an old press"
+        );
+
+        let screen = [1200., 824.];
+        native.set(Some(([pressed[0] + 1., pressed[1]], screen)));
+        advance(down, false);
+        advance(up, false);
+        assert!(surface
+            .take_secondary_click(&figure, &scene)
+            .unwrap()
+            .interaction_coordinates()
+            .is_none());
+        native.set(Some((pressed, screen)));
+        advance(down, false);
+        parent.set([6., 5., 30., 32.]);
+        advance(up, false);
+        assert!(
+            surface
+                .take_secondary_click(&figure, &scene)
+                .unwrap()
+                .interaction_coordinates()
+                .is_none(),
+            "the painted parent changed"
+        );
+
+        advance(down, false);
+        advance(up, false);
+        let hit = surface.take_secondary_click(&figure, &scene).unwrap();
+        let expected = ContextInteractionCoordinates {
+            location: [4., 20.],
+            screen_location: screen,
+            table: None,
+        };
+        assert_eq!(hit.interaction_coordinates(), Some(expected));
+        let attachment = ContextPopupAttachment {
+            figure: figure.clone(),
+            target: GraphicsReceiverRef::issued(
+                GraphicsReceiverKind::AppControl { figure: 4, slot: 3 },
+                1,
+            ),
+            menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1),
+            menu_slot: 7,
+        };
+        #[cfg(feature = "egui-overlay")]
+        let hit = {
+            let (_anchor, opening) = hit.prepare_opening(attachment.clone()).unwrap();
+            assert!(opening
+                .opening_attachment()
+                .unwrap()
+                .target
+                .shares_lease(&attachment.target));
+            assert_eq!(opening.context_interaction(), Some(expected));
+            advance(down, false);
+            advance(up, false);
+            surface.take_secondary_click(&figure, &scene).unwrap()
+        };
+        let popup = ContextPopup::from_presented_trigger(
+            hit,
+            attachment,
+            vec![crate::plots::menu_bar::MenuBarItem {
+                slot: 8,
+                parent_slot: None,
+                text: "Open".into(),
+                tooltip: String::new(),
+                foreground: None,
+                accelerator: None,
+                has_callback: false,
+                visible: true,
+                enabled: true,
+                checked: false,
+                separator: false,
+            }],
+            || true,
+        )
+        .unwrap();
+        let leaf_geometry = |slot| {
+            let mut frame = sample();
+            frame.record_context_popup(&popup, 1 << 8, slot, MenuBranches::default());
+            frame
+        };
+        assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), leaf_geometry(None)));
+        let leaf = surface
+            .presented_with_gesture(
+                surface.begin(&figure, &scene).unwrap(),
+                leaf_geometry(Some(8)),
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            leaf.context_interaction(),
+            Some(expected),
+            "leaf keeps the opening coordinates"
+        );
+        let branch_frame = |open| {
+            let mut frame = sample();
+            frame.record_context_popup(&popup, 0, None, MenuBranches {
+                painted: 1 << 8,
+                opened: if open { 1 << 8 } else { 0 },
+                pointer_engaged: if open { 1 << 8 } else { 0 },
+            });
+            surface.presented_with_gesture(surface.begin(&figure, &scene).unwrap(), frame, None, None)
+        };
+        assert!(branch_frame(false).is_none());
+        let branch = branch_frame(true).expect("newly painted selected branch");
+        assert_eq!(branch.slot(), 8);
+        assert!(branch.context_branch_opened());
+        assert_eq!(branch.context_interaction(), Some(expected));
+        assert!(branch_frame(true).is_none(), "repainting the open branch does not fire again");
+        let mut visible = std::pin::pin!(popup.presentation().observe_closed().unwrap());
+        let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
+        assert!(std::future::Future::poll(visible.as_mut(), &mut cx).is_pending());
+        let removal = surface.begin(&figure, &scene).unwrap();
+        assert!(std::future::Future::poll(visible.as_mut(), &mut cx).is_pending(),
+            "preparing a frame is not a visible change");
+        assert!(surface.presented(removal, sample()));
+        assert_eq!(
+            std::future::Future::poll(visible.as_mut(), &mut cx),
+            std::task::Poll::Ready(ContextPopupClosure::Hidden),
+            "only an acknowledged frame without this popup restores the underlying input"
+        );
+        #[cfg(feature = "egui-overlay")]
+        {
+            advance(down, false);
+            table_on_top.set(true);
+            advance(up, false);
+            assert!(
+                surface.take_secondary_click(&figure, &scene).is_none(),
+                "an overlay table never takes over a control's pending press at the same index"
+            );
+            advance(down, false);
+            advance(up, false);
+            let table_hit = surface.take_secondary_click(&figure, &scene).unwrap();
+            assert_eq!(table_hit.target(), SecondaryTarget::UiTable(3));
+            let cell = runmat_value::ContextTableInteraction {
+                display_row: Some(1),
+                display_column: Some(2),
+                row: Some(1),
+                column: Some(2),
+                row_header: false,
+                column_header: false,
+            };
+            assert_eq!(table_hit.interaction_coordinates(), Some(ContextInteractionCoordinates {
+                table: Some(cell),
+                ..expected
+            }));
+            advance(down, false);
+            table_full.set([2., 2., 22., 65.]);
+            advance(None, false);
+            advance(up, false);
+            assert!(surface.take_secondary_click(&figure, &scene).unwrap().interaction_coordinates().is_none(),
+                "the same table identity cannot supply typed data from a changed grid");
+            advance(down, false);
+            advance(up, false);
+            let read_table_hit = || surface.take_secondary_click(&figure, &scene).unwrap()
+                .interaction_coordinates().unwrap().table.unwrap();
+            assert_eq!(read_table_hit(), runmat_value::ContextTableInteraction {
+                display_row: None,
+                row: None,
+                column_header: true,
+                ..cell
+            });
+            table_full.set([2., 2., 22., 32.]);
+            advance(down, false);
+            advance(up, false);
+            assert_eq!(read_table_hit(), runmat_value::ContextTableInteraction {
+                display_row: None,
+                display_column: None,
+                row: None,
+                column: None,
+                row_header: false,
+                column_header: false,
+            }, "preview footer is not a source data row or header");
+        }
+
+        #[cfg(feature = "egui-overlay")]
+        table_on_top.set(false);
+        let kind = GraphicsReceiverKind::AppControl { figure: 4, slot: 3 };
+        let original_editor = GraphicsReceiverRef::issued(kind, 1);
+        // Even a replacement exposing the same coordinate and generation must
+        // not finish the original secondary press.
+        let replacement_editor = GraphicsReceiverRef::issued(kind, 1);
+        *editor.borrow_mut() = Some(original_editor.clone());
+        advance(None, false);
+        advance(down, false);
+        *editor.borrow_mut() = Some(replacement_editor.clone());
+        advance(up, false);
+        assert!(surface.take_secondary_click(&figure, &scene).is_none());
+        advance(down, false);
+        advance(up, false);
+        let current_editor = surface.take_secondary_click(&figure, &scene).unwrap();
+        assert_eq!(current_editor.target(), SecondaryTarget::AppEditor(replacement_editor));
+        assert!(current_editor.interaction_coordinates().is_none());
+        *editor.borrow_mut() = None;
+
+        // No keyboard opening without the same visible focused component
+        // in two acknowledged frames of the exact selected surface.
+        surface.invalidate();
+        let focus = |slot, request| {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.figure_viewport = Some([6., 8., 86., 68.]);
+            geometry.secondary.set_viewport([6., 12., 86., 68.]);
+            geometry
+                .secondary
+                .push_app_control([10., 16., 22., 31.], slot, None);
+            geometry
+                .secondary
+                .record_focus([16., 23.], SecondaryTarget::AppControl(slot));
+            geometry.request_focused_context = request;
+            assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+        };
+        focus(3, true);
+        assert!(surface.take_context_trigger(&figure, &scene).is_none());
+        focus(2, true);
+        assert!(surface.take_context_trigger(&figure, &scene).is_none());
+        #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+        let pressed_focus = {
+            let receipt = surface.focused_context_presentation(&figure, &scene).unwrap();
+            assert!(receipt.admits(&figure, &scene));
+            let foreign = GraphicsReceiverRef::issued(figure.kind(), 2);
+            assert!(!receipt.admits(&foreign, &scene));
+            receipt
+        };
+        focus(2, true);
+        #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+        assert!(!pressed_focus.admits(&figure, &scene), "an equivalent repaint retires a previously captured key");
+        let focused = surface.take_context_trigger(&figure, &scene).unwrap();
+        assert_eq!(focused.target(), SecondaryTarget::AppControl(2));
+        assert_eq!(focused.position(), [16., 23.]);
+        assert_eq!(focused.interaction_coordinates(), None);
+        assert!(surface.take_context_trigger(&figure, &scene).is_none());
+
+        let context = GraphicsReceiverRef::issued(
+            GraphicsReceiverKind::Menu,
+            1,
+        );
+        let explicit = |point| {
+            ProgrammaticContextPopup::new(
+                figure.clone(),
+                scene.clone(),
+                context.clone(),
+                ContextMenuPosition::new(point).unwrap(),
+                popup.rows().to_vec(),
+                || true,
+            )
+            .unwrap()
+        };
+        assert!(ContextMenuPosition::new([0.125, 20.]).is_none());
+        assert!(matches!(
+            explicit([5., 7.]).resolve(&other),
+            ProgrammaticPopupResolution::Retired
+        ));
+        assert!(matches!(
+            explicit([81., 7.]).resolve(&surface),
+            ProgrammaticPopupResolution::OutsideFigure
+        ));
+        let ProgrammaticPopupResolution::Prepared(explicit) = explicit([5., 7.]).resolve(&surface)
+        else {
+            panic!("expected the exact Figure viewport to resolve explicit coordinates");
+        };
+        assert_eq!(explicit.position(), [11., 61.]);
+        let receipt = explicit.presentation();
+        assert!(
+            !surface.did_present_popup(&receipt),
+            "mount preparation is not painted evidence"
+        );
+        let mut geometry = AppFrameGeometry::default();
+        geometry.record_context_popup(&explicit, 1 << 8, None, MenuBranches::default());
+        assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+        assert!(surface.did_present_popup(&receipt));
+        let mut geometry = AppFrameGeometry::default();
+        geometry.record_context_popup(&explicit, 1 << 8, Some(8), MenuBranches::default());
+        let leaf = surface
+            .presented_with_gesture(
+                surface.begin(&figure, &scene).unwrap(),
+                geometry,
+                None,
+                None,
+            )
+            .unwrap();
+        assert!(leaf.context_attachment().is_none());
+        assert!(leaf.programmatic_context().unwrap().shares_lease(&context));
+        assert!(leaf.context_interaction().is_none());
+        surface.invalidate();
+        assert!(!surface.did_present_popup(&receipt));
+        let mut closed = std::pin::pin!(receipt.observe_closed().unwrap());
+        assert_eq!(
+            std::future::Future::poll(closed.as_mut(), &mut cx),
+            std::task::Poll::Ready(ContextPopupClosure::Retired),
+        );
+        assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), sample()));
+        assert!(!input.matches(&figure, &scene, 3));
+    }
+
+    #[test]
+    fn editor_focus_requires_an_exact_presented_receiver_and_fences_commit() {
+        use runmat_value::GraphicsAppEditorCommit;
+
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+        let kind = GraphicsReceiverKind::AppControl { figure: 7, slot: 2 };
+        let control = GraphicsReceiverRef::issued(kind, 2);
+        let stale = GraphicsReceiverRef::issued(kind, 2);
+        let scene = GraphicsSceneLease::candidate(7);
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(surface.focus_editor(&figure, &scene, &control).is_none());
+        let sample = || {
+            let mut geometry = AppFrameGeometry::default();
+            assert!(geometry.record_editor(control.clone(), [0.0, 0.0, 12.0, 24.0]));
+            assert!(!geometry.record_editor(stale.clone(), [0.0, 0.0, 12.0, 24.0]));
+            geometry
+        };
+        assert!(surface.presented(attempt, sample()));
+        assert!(surface.focus_editor(&figure, &scene, &stale).is_none());
+
+        let focus = surface.focus_editor(&figure, &scene, &control).unwrap();
+        let draft = focus.draft("uncommitted").unwrap();
+        let draft = draft.receipt();
+        assert!(draft.is_admissible());
+        let redraw = surface.begin(&figure, &scene).unwrap();
+        assert!(surface.presented(redraw, sample()));
+        assert!(draft.is_live());
+        focus.cancel();
+        assert!(!draft.is_live());
+
+        let focus = surface.focus_editor(&figure, &scene, &control).unwrap();
+        let draft = focus.draft("edited").unwrap();
+        let draft = draft.receipt();
+        let commit = focus
+            .commit("edited", GraphicsAppEditorCommit::Blur)
+            .unwrap();
+        let commit = commit.receipt();
+        assert!(!draft.is_admissible());
+        assert!(draft.is_live(), "an earlier queued draft can drain first");
+        let next_focus = surface.focus_editor(&figure, &scene, &control).unwrap();
+        assert!(
+            commit.begin_dispatch(),
+            "a real blur can finish after focus moves"
+        );
+        assert!(!commit.begin_dispatch());
+        assert!(commit.is_queued_or_dispatching());
+        assert!(!draft.is_live());
+        let pending_commit = next_focus
+            .commit("another edit", GraphicsAppEditorCommit::Enter)
+            .unwrap();
+        let replacement = GraphicsSceneLease::candidate(7);
+        let attempt = surface.begin(&figure, &replacement).unwrap();
+        assert!(surface.presented(attempt, AppFrameGeometry::default()));
+        assert!(!pending_commit.receipt().begin_dispatch());
+        assert!(surface
+            .focus_editor(&figure, &replacement, &control)
+            .is_none());
+    }
+
+    #[test]
+    fn browser_editor_hit_uses_clipped_topmost_acknowledged_region() {
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+        let control =
+            GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 7, slot: 2 }, 2);
+        let scene = GraphicsSceneLease::candidate(7);
+        let bounds = [2., 4., 44., 24.];
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(surface
+            .focus_editor_at(&figure, &scene, [10., 10.])
+            .is_none());
+        let mut geometry = AppFrameGeometry::default();
+        assert!(geometry.record_editor(control.clone(), bounds));
+        geometry.record_input(2, bounds);
+        geometry.record_input(5, [12., 8., 20., 16.]);
+        #[cfg(feature = "egui-overlay")]
+        let secondary = |geometry: &mut AppFrameGeometry| {
+            geometry.secondary.set_viewport([0., 0., 100., 45.]);
+            assert!(geometry.record_secondary_editor(2, bounds));
+        };
+        #[cfg(feature = "egui-overlay")]
+        secondary(&mut geometry);
+        assert!(surface.presented(attempt, geometry));
+        assert!(surface
+            .focus_editor_at(&figure, &scene, [44., 15.])
+            .is_none());
+        assert!(surface
+            .focus_editor_at(&figure, &scene, [15., 12.])
+            .is_none());
+        let (focus, rect) = surface
+            .focus_editor_at(&figure, &scene, [30., 15.])
+            .unwrap();
+        assert_eq!(rect, bounds);
+        assert!(focus.control().shares_lease(&control));
+        assert!(surface.owns_editor_focus(&focus));
+        assert!(!AppGeometrySurface::default().owns_editor_focus(&focus));
+        let next = GraphicsSceneLease::candidate(7);
+        let previous = focus.draft("before redraw").unwrap();
+        let original_focus = focus.open_receipt().unwrap();
+        #[cfg(feature = "egui-overlay")]
+        let mut pending_popup = {
+            let key = surface.editor_context_from_focus(&original_focus).unwrap();
+            assert_eq!(key.target(), SecondaryTarget::AppEditor(control.clone()));
+            assert_eq!(key.position(), [23., 14.]);
+            assert!(key.interaction_coordinates().is_none());
+            let mut geometry = AppFrameGeometry::default();
+            assert!(geometry.record_editor(control.clone(), bounds));
+            secondary(&mut geometry);
+            let point = [30., 15.];
+            geometry.secondary_contacts = SecondaryContacts::selected();
+            geometry.secondary_contacts.push(SecondaryContact::Press(point));
+            geometry.secondary_contacts.push(SecondaryContact::Release { point, clicked: true });
+            assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+            let trigger = surface.take_secondary_click(&figure, &scene).unwrap();
+            let (anchor, opening) = trigger.prepare_opening_for(
+                ContextPopupAttachment {
+                    figure: figure.clone(),
+                    target: control.clone(),
+                    menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 4),
+                    menu_slot: 4,
+                },
+                Some(&original_focus),
+            ).unwrap();
+            assert!(opening.is_live());
+            assert!(opening.opening_editor().unwrap().control().shares_lease(&control));
+            let successor = next.clone();
+            ContextPopupOpening::new(anchor, async move {
+                Some(ContextPopupProjection {
+                    scene: successor,
+                    rows: vec![super::super::menu_bar::MenuBarItem {
+                        slot: 5, parent_slot: None, text: "Changed row".into(),
+                        tooltip: String::new(), foreground: None, accelerator: None,
+                        has_callback: false, visible: true, enabled: true, checked: false,
+                        separator: false,
+                    }],
+                    attachment_matches: Box::new(|| true),
+                })
+            }, || {})
+        };
+        let continuation = surface
+            .prepare_editor_successor(&original_focus, &next)
+            .unwrap();
+        assert!(surface.preserves_editor_on(&figure, &next));
+        let attempt = surface.begin(&figure, &next).unwrap();
+        assert!(
+            !previous.receipt().is_live(),
+            "old work cannot cross scenes"
+        );
+        assert!(focus.draft("before acknowledgement").is_none());
+        assert!(!continuation.retained_focus());
+        let other =
+            GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 7, slot: 3 }, 3);
+        let mut geometry = AppFrameGeometry::default();
+        assert!(geometry.record_editor(control.clone(), bounds));
+        assert!(geometry.record_editor(other.clone(), [50., 4., 96., 24.]));
+        #[cfg(feature = "egui-overlay")]
+        secondary(&mut geometry);
+        assert!(surface.presented(attempt, geometry));
+        assert!(continuation.retained_focus());
+        assert!(surface.owns_editor_focus(&focus));
+        assert!(focus.scene().shares_lease(&next));
+        #[cfg(feature = "egui-overlay")]
+        {
+            use std::task::{Context, Poll, Waker};
+            assert!(surface.editor_context_from_focus(&original_focus).is_none());
+            assert!(surface.editor_context_from_focus(&focus.open_receipt().unwrap()).is_some());
+            assert!(matches!(
+                pending_popup.poll(&surface, &mut Context::from_waker(Waker::noop())),
+                Poll::Ready(Some(_))
+            ));
+        }
+        let later = focus.draft("after redraw").unwrap();
+        assert!(later.receipt().scene().shares_lease(&next));
+        let stolen = GraphicsSceneLease::candidate(7);
+        let continuation = surface
+            .prepare_editor_successor(later.receipt(), &stolen)
+            .unwrap();
+        let other_focus = surface.focus_editor(&figure, &next, &other).unwrap();
+        assert!(surface.owns_editor_focus(&other_focus));
+        assert!(!surface.preserves_editor_on(&figure, &stolen));
+        let attempt = surface.begin(&figure, &stolen).unwrap();
+        let mut geometry = AppFrameGeometry::default();
+        assert!(geometry.record_editor(control.clone(), bounds));
+        assert!(surface.presented(attempt, geometry));
+        assert!(!continuation.retained_focus());
+        assert!(focus.draft("cannot steal").is_none());
+        let moved = GraphicsSceneLease::candidate(7);
+        let moved_focus = surface.focus_editor(&figure, &stolen, &control).unwrap();
+        let draft = moved_focus.draft("still on the old bounds").unwrap();
+        let continuation = surface
+            .prepare_editor_successor(draft.receipt(), &moved)
+            .unwrap();
+        let attempt = surface.begin(&figure, &moved).unwrap();
+        let mut geometry = AppFrameGeometry::default();
+        assert!(geometry.record_editor(control.clone(), [3., 4., 44., 24.]));
+        assert!(surface.presented(attempt, geometry));
+        assert!(!continuation.retained_focus());
+        assert!(!surface.owns_editor_focus(&moved_focus));
+        // Equal bounds and the same receiver are insufficient after input
+        // mode changes. The original draft cannot inherit the new lease.
+        use crate::plots::app_control::AppEditorInputMode;
+        let same_bounds = [3., 4., 44., 24.];
+        let prior = surface.focus_editor(&figure, &moved, &control).unwrap();
+        assert!(prior.draft("one\ntwo").is_none());
+        let draft = prior.draft("one").unwrap();
+        let changed_mode = GraphicsSceneLease::candidate(7);
+        let continuation = surface
+            .prepare_editor_successor(draft.receipt(), &changed_mode)
+            .unwrap();
+        let attempt = surface.begin(&figure, &changed_mode).unwrap();
+        let mut geometry = AppFrameGeometry::default();
+        assert!(geometry.record_editor_with_mode(
+            control.clone(),
+            same_bounds,
+            AppEditorInputMode::Multiline
+        ));
+        assert!(surface.presented(attempt, geometry));
+        assert!(!continuation.retained_focus());
+        assert!(prior.draft("old owner").is_none());
+        let multiline = surface
+            .focus_editor(&figure, &changed_mode, &control)
+            .unwrap();
+        assert!(multiline.draft("one\ntwo").is_some());
+        assert!(multiline.draft("one\0two").is_none());
+        assert!(multiline
+            .draft(&"é".repeat(crate::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES / 2 + 1))
+            .is_none());
+        surface.invalidate();
+        assert!(!surface.owns_editor_focus(&multiline));
+        assert!(!surface.owns_editor_focus(&focus));
     }
 }

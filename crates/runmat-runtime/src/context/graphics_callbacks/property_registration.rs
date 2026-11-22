@@ -12,9 +12,9 @@ impl RuntimeGraphicsCallbackQueue {
         publish: impl FnOnce(GraphicsCallbackIngress) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
         let representation = callback.representation();
-        if kind.is_app_control() && representation != IngressRepresentation::Bound {
+        if kind.requires_bound_scene() && representation != IngressRepresentation::Bound {
             return Err(build_runtime_error(
-                "app control callbacks require an exact scene payload",
+                "selected child callbacks require an exact scene payload",
             )
             .with_identifier("RunMat:graphics:CallbackSource")
             .build());
@@ -39,10 +39,17 @@ impl RuntimeGraphicsCallbackQueue {
                 representation,
                 registration: id,
                 figure,
+                menu: (receiver.kind() == GraphicsReceiverKind::Menu).then(|| receiver.clone()),
                 kind,
+                #[cfg(feature = "plot-core")]
+                editor_receiver: kind.is_app_editor().then(|| receiver.clone()),
+                #[cfg(feature = "plot-core")]
+                editor_final_draft: None,
                 live: Arc::clone(&new_live),
                 closed: Arc::clone(&self.0.closed),
+                quarantined: Arc::clone(&self.0.quarantined),
                 sender: self.0.sender.clone(),
+                pending: Arc::clone(&self.0.pending),
                 admission_wake: Arc::clone(&self.0.admission_wake),
                 wait_wake: Arc::clone(&self.0.wait_wake),
             };

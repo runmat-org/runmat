@@ -59,6 +59,29 @@ impl PlotCallableToken {
         runtime.prepare_plot_behavior(self.value.0.slot)
     }
 
+    #[cfg(any(test, feature = "menu-qualification"))]
+    pub(in super::super) fn retain_prepared_source(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        source: crate::context::SessionSourceEvaluation,
+    ) -> BuiltinResult<()> {
+        if !self.belongs_to(runtime) {
+            return Err(plotting_error("graphics", "callback belongs to another or ended session"));
+        }
+        runtime.retain_prepared_plot_behavior_source(self.value.0.slot, source)
+    }
+
+    #[cfg(any(test, feature = "menu-qualification"))]
+    pub(in super::super) fn prepared_source(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+    ) -> BuiltinResult<Option<crate::context::SessionSourceEvaluation>> {
+        if !self.belongs_to(runtime) {
+            return Err(plotting_error("graphics", "callback belongs to another or ended session"));
+        }
+        runtime.prepared_plot_behavior_source(self.value.0.slot)
+    }
+
     pub(crate) fn resolve_in_context(
         &self,
         runtime: &crate::context::RuntimeContext,

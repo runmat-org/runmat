@@ -151,11 +151,10 @@ pub(crate) fn update_plot_element_for_property(
 ) -> Result<(), FigureError> {
     let mut reg = property.registry(PropertyLocation::Plot(figure_handle, plot_index))?;
     let state = get_state_mut(&mut reg, figure_handle);
-    let plot = state
+    state
         .figure
-        .get_plot_mut(plot_index)
+        .edit_plot(plot_index, updater)
         .ok_or(FigureError::InvalidPlotObjectHandle)?;
-    updater(plot);
     state.revision = state.revision.wrapping_add(1);
     Ok(())
 }
@@ -168,11 +167,10 @@ pub(crate) fn try_update_plot_element_for_property<E>(
 ) -> Result<Result<(), E>, FigureError> {
     let mut reg = property.registry(PropertyLocation::Plot(figure_handle, plot_index))?;
     let state = get_state_mut(&mut reg, figure_handle);
-    let plot = state
+    let result = state
         .figure
-        .get_plot_mut(plot_index)
+        .edit_plot(plot_index, updater)
         .ok_or(FigureError::InvalidPlotObjectHandle)?;
-    let result = updater(plot);
     if result.is_ok() {
         state.revision = state.revision.wrapping_add(1);
     }

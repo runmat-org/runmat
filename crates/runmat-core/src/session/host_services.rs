@@ -1,8 +1,244 @@
 use std::rc::Rc;
 
+#[cfg(target_arch = "wasm32")]
+use runmat_runtime::context::{FigureInspectorSnapshot, WebContextPopupPresentation};
 use runmat_runtime::context::{RuntimeGraphicsPresentationService, RuntimeHostService};
 
 use super::RunMatSession;
+
+/// Input-only view of the foreground Browser invocation. Retaining a view
+/// cannot retain the Runtime or keep its command alive.
+#[cfg(target_arch = "wasm32")]
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct WebAppExecutionInput(std::rc::Weak<WebAppExecutionInputOwner>);
+
+#[cfg(target_arch = "wasm32")]
+pub(super) struct WebAppExecutionInputOwner {
+    runtime: runmat_runtime::context::RuntimeContext,
+    ingress: runmat_runtime::context::GraphicsCallbackExecutionIngress,
+    presentation: Rc<dyn RuntimeGraphicsPresentationService>,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) type WebAppExecutionInputPublisher = Box<dyn FnOnce(WebAppExecutionInput)>;
+
+#[cfg(target_arch = "wasm32")]
+impl WebAppExecutionInputOwner {
+    pub(super) fn publish(
+        runtime: runmat_runtime::context::RuntimeContext,
+        ingress: runmat_runtime::context::GraphicsCallbackExecutionIngress,
+        publish: WebAppExecutionInputPublisher,
+    ) -> Result<Rc<Self>, runmat_runtime::RuntimeError> {
+        let presentation = runtime.service_ports().select_web_app_execution_input(&runtime, &ingress)?;
+        let owner = Rc::new(Self { runtime, ingress, presentation });
+        publish(WebAppExecutionInput(Rc::downgrade(&owner)));
+        Ok(owner)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for WebAppExecutionInputOwner {
+    fn drop(&mut self) {
+        self.presentation.retire_web_app_execution_input(&self.ingress);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub enum WebAppInputEffect {
+    Action(bool),
+    Context(WebContextPopupPresentation),
+}
+
+#[cfg(target_arch = "wasm32")]
+impl WebAppInputEffect {
+    pub fn applied(&self) -> bool {
+        matches!(self, Self::Action(true) | Self::Context(_))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl WebAppExecutionInput {
+    fn selected(&self) -> Result<Rc<WebAppExecutionInputOwner>, runmat_runtime::RuntimeError> {
+        self.0
+            .upgrade()
+            .filter(|owner| !owner.runtime.is_cancelled())
+            .ok_or_else(|| {
+                runmat_runtime::build_runtime_error(
+                    "the selected Browser input execution has retired",
+                )
+                .with_identifier("RunMat:graphics:WebInputExecutionRetired")
+                .build()
+            })
+    }
+
+    pub fn surface_epoch(&self, surface: u32) -> Result<u32, runmat_runtime::RuntimeError> {
+        let owner = self.selected()?;
+        owner.presentation.web_app_execution_input_epoch(&owner.runtime, surface, &owner.ingress)
+    }
+
+    pub async fn handle(
+        &self,
+        surface: u32,
+        epoch: u32,
+        event: runmat_runtime::context::WebGraphicsInputEvent,
+    ) -> Result<bool, runmat_runtime::RuntimeError> {
+        self.handle_with_presentation(surface, epoch, event)
+            .await.map(|effect| effect.applied())
+    }
+
+    pub async fn handle_with_presentation(
+        &self,
+        surface: u32,
+        epoch: u32,
+        event: runmat_runtime::context::WebGraphicsInputEvent,
+    ) -> Result<WebAppInputEffect, runmat_runtime::RuntimeError> {
+        use futures::future::{select, Either};
+        use runmat_runtime::context::{WebContextLinePickingResult, WebGraphicsInputRequest};
+        use std::task::Poll;
+        let (input, retirement) = {
+            let owner = self.selected()?;
+            let input = owner.presentation.request_web_app_execution_input(
+                &owner.runtime,
+                surface,
+                epoch,
+                event,
+                &owner.ingress,
+            )?;
+            (input, owner.ingress.retirement())
+        };
+        let settle = async {
+            let opening = match input {
+                WebGraphicsInputRequest::NoCallback => return Ok(WebAppInputEffect::Action(false)),
+                WebGraphicsInputRequest::ContextPresented(popup) => return Ok(WebAppInputEffect::Context(popup)),
+                WebGraphicsInputRequest::Callback(ticket) => {
+                    return settle_web_app_input(ticket).await.map(WebAppInputEffect::Action);
+                }
+                WebGraphicsInputRequest::ContextOpening(opening) => opening,
+                WebGraphicsInputRequest::ContextPicking(pending) => {
+                    let picked = std::future::poll_fn(|cx| {
+                        let owner = self.selected()?;
+                        owner.presentation.poll_web_context_line(
+                            &owner.runtime, surface, epoch, &pending, Some(&owner.ingress), cx,
+                        ).map_or_else(|e| Poll::Ready(Err(e)), |receipt| receipt.map(Ok))
+                    }).await?;
+                    match picked {
+                        WebContextLinePickingResult::Settled(painted) => return Ok(WebAppInputEffect::Action(painted)),
+                        WebContextLinePickingResult::Opening(opening) => opening,
+                    }
+                }
+            };
+            // The weak input view only observes the original ticket. The
+            // running command alone drives the callback queue.
+            std::future::poll_fn(|cx| {
+                let owner = self.selected()?;
+                owner.presentation.poll_web_context_opening(
+                    &owner.runtime, surface, epoch, &opening, Some(&owner.ingress), true, cx,
+                ).map_or_else(|e| Poll::Ready(Err(e)), |receipt| receipt.map(Ok))
+            }).await.map(|popup| popup.map_or(
+                WebAppInputEffect::Action(false),
+                WebAppInputEffect::Context,
+            ))
+        };
+        futures::pin_mut!(settle, retirement);
+        match select(settle, retirement).await {
+            Either::Left((result, _)) => result,
+            Either::Right(((), _)) => Err(runmat_runtime::build_runtime_error(
+                "the selected Browser input execution has retired",
+            ).with_identifier("RunMat:graphics:WebInputExecutionRetired").build()),
+        }
+    }
+
+    pub fn retirement(&self) -> Result<impl std::future::Future<Output = ()> + 'static, runmat_runtime::RuntimeError> {
+        Ok(self.selected()?.ingress.retirement())
+    }
+
+    pub fn begin_editor(
+        &self,
+        surface: u32,
+        epoch: u32,
+        point: [f32; 2],
+    ) -> Result<Option<runmat_runtime::context::WebAppEditorFocus>, runmat_runtime::RuntimeError>
+    {
+        let owner = self.selected()?;
+        owner.presentation.begin_web_app_execution_editor(
+            &owner.runtime,
+            surface,
+            epoch,
+            point,
+            &owner.ingress,
+        )
+    }
+
+    pub async fn handle_editor(
+        &self,
+        surface: u32,
+        epoch: u32,
+        generation: u32,
+        event: runmat_runtime::context::WebAppEditorInput,
+    ) -> Result<Option<runmat_value::GraphicsAppEditorOutcome>, runmat_runtime::RuntimeError> {
+        let terminal = web_editor_is_terminal(&event);
+        let ticket = {
+            let owner = self.selected()?;
+            owner.presentation.request_web_app_execution_editor(
+                &owner.runtime,
+                surface,
+                epoch,
+                generation,
+                event,
+                &owner.ingress,
+            )?
+        };
+        // The weak input view and the ticket cannot keep the foreground
+        // owner alive, or independently process its callback queue.
+        let Some(ticket) = ticket else {
+            return Ok(None);
+        };
+        settle_web_app_editor(ticket, terminal).await
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn settle_web_app_input(
+    ticket: runmat_runtime::context::GraphicsCallbackHostTicket,
+) -> Result<bool, runmat_runtime::RuntimeError> {
+    use runmat_runtime::{build_runtime_error, context::GraphicsCallbackResult};
+    match ticket.await {
+        Ok(GraphicsCallbackResult::Completed) => Ok(true),
+        Ok(_) => {
+            Err(build_runtime_error("selected app gesture returned another callback kind").build())
+        }
+        Err(cause) => Err(build_runtime_error(format!(
+            "selected app gesture did not complete: {cause:?}"
+        ))
+        .build()),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn web_editor_is_terminal(event: &runmat_runtime::context::WebAppEditorInput) -> bool {
+    matches!(
+        event,
+        runmat_runtime::context::WebAppEditorInput::Commit { .. }
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn settle_web_app_editor(
+    ticket: runmat_runtime::context::GraphicsCallbackHostTicket,
+    terminal: bool,
+) -> Result<Option<runmat_value::GraphicsAppEditorOutcome>, runmat_runtime::RuntimeError> {
+    use runmat_runtime::{build_runtime_error, context::GraphicsCallbackResult};
+    match ticket.await {
+        Ok(GraphicsCallbackResult::AppEditor(outcome)) if terminal != outcome.is_draft() => {
+            Ok(Some(outcome))
+        }
+        Ok(_) => Err(build_runtime_error("selected editor returned another callback kind").build()),
+        Err(cause) => {
+            Err(build_runtime_error(format!("selected editor did not complete: {cause:?}")).build())
+        }
+    }
+}
 
 impl RunMatSession {
     /// Explicit same-worker host selection. The application must have already
@@ -52,6 +288,8 @@ impl RunMatSession {
     pub fn install_lazy_web_app_surface_opener(
         &mut self,
         opener: runmat_runtime::context::WebAppSurfaceOpener,
+        mode: runmat_runtime::context::WebAppSurfaceMode,
+        staged_edit_fields: bool,
         gui: &runmat_config::runtime::GuiConfig,
     ) -> Result<(), runmat_runtime::RuntimeError> {
         if self.runtime_context.service_ports().graphics_presentation().is_some() {
@@ -60,7 +298,9 @@ impl RunMatSession {
             ).build());
         }
         self.install_web_graphics_owner(gui, move |runtime, queue, limit| {
-            runmat_runtime::context::WebGraphicsAttachment::new_lazy(runtime, opener, queue, limit)
+            runmat_runtime::context::WebGraphicsAttachment::new_lazy(
+                runtime, opener, mode, staged_edit_fields, queue, limit,
+            )
         })
     }
 
@@ -126,6 +366,21 @@ impl RunMatSession {
         Ok(())
     }
 
+    /// Release one selected Browser surface without changing the session's
+    /// graphics services or the execution's shared callback queue.
+    #[cfg(target_arch = "wasm32")]
+    pub fn retire_web_app_surface(
+        &self,
+        surface: u32,
+        attachment_epoch: u32,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        self.runtime_context
+            .service_ports()
+            .require_graphics_presentation("retire app surface")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
+            .retire_web_app_surface(&self.runtime_context, surface, attachment_epoch)
+    }
+
     /// Used by the same-worker SDK while it owns this session's foreground
     /// slot. Never run an independent drain concurrently with that caller.
     #[cfg(target_arch = "wasm32")]
@@ -138,13 +393,37 @@ impl RunMatSession {
     }
 
     #[cfg(target_arch = "wasm32")]
+    pub fn read_web_figure_inspector(
+        &self,
+        surface: u32,
+        attachment_epoch: u32,
+    ) -> Result<FigureInspectorSnapshot, runmat_runtime::RuntimeError> {
+        self.runtime_context
+            .read_web_figure_inspector(surface, attachment_epoch)
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub async fn handle_web_app_input(
         &mut self,
         surface: u32,
         epoch: u32,
-        event: runmat_runtime::context::WebGraphicsPointerEvent,
+        event: runmat_runtime::context::WebGraphicsInputEvent,
     ) -> Result<bool, runmat_runtime::RuntimeError> {
-        use runmat_runtime::{build_runtime_error, context::GraphicsCallbackResult};
+        self.handle_web_app_input_with_presentation(surface, epoch, event)
+            .await.map(|effect| effect.applied())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn handle_web_app_input_with_presentation(
+        &mut self,
+        surface: u32,
+        epoch: u32,
+        event: runmat_runtime::context::WebGraphicsInputEvent,
+    ) -> Result<WebAppInputEffect, runmat_runtime::RuntimeError> {
+        use runmat_runtime::{
+            build_runtime_error,
+            context::{WebContextLinePickingResult, WebGraphicsInputRequest},
+        };
         let queue = self.graphics_callbacks.as_ref().ok_or_else(|| {
             build_runtime_error("selected app input has no callback queue").build()
         })?;
@@ -153,23 +432,98 @@ impl RunMatSession {
             .service_ports()
             .require_graphics_presentation("selected app input")
             .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
-        let Some(ticket) =
-            service.request_web_app_input(&self.runtime_context, surface, epoch, event)?
-        else {
-            return Ok(false);
+        let mut input = service.request_web_app_input(&self.runtime_context, surface, epoch, event)?;
+        let ticket = loop {
+            match input {
+                WebGraphicsInputRequest::NoCallback => return Ok(WebAppInputEffect::Action(false)),
+                WebGraphicsInputRequest::ContextPresented(popup) => return Ok(WebAppInputEffect::Context(popup)),
+                WebGraphicsInputRequest::Callback(ticket) => break ticket,
+                WebGraphicsInputRequest::ContextPicking(handle) => {
+                    let runtime = &self.runtime_context;
+                    let selected = runtime.cpu_cooperation().await_cancellable(std::future::poll_fn(|cx| {
+                        match service.poll_web_context_line(runtime, surface, epoch, &handle, None, cx) {
+                            Ok(observed) => observed.map(Ok),
+                            Err(error) => std::task::Poll::Ready(Err(error)),
+                        }
+                    })).await.map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))??;
+                    match selected {
+                        WebContextLinePickingResult::Settled(painted) => return Ok(WebAppInputEffect::Action(painted)),
+                        WebContextLinePickingResult::Opening(opening) => {
+                            // Only now does the existing callback pump own a
+                            // real request. Polling it before the GPU receipt
+                            // would leave the later callback without a driver.
+                            input = WebGraphicsInputRequest::ContextOpening(opening);
+                        }
+                    }
+                }
+                WebGraphicsInputRequest::ContextOpening(handle) => {
+                    let result = queue.process().await;
+                    let settled = std::future::poll_fn(|cx| {
+                        match service.poll_web_context_opening(
+                            &self.runtime_context, surface, epoch, &handle, None, result.is_ok(), cx,
+                        ) {
+                            Ok(poll) => poll.map(Ok),
+                            Err(error) => std::task::Poll::Ready(Err(error)),
+                        }
+                    }).await;
+                    result?;
+                    return settled.map(|popup| popup.map_or(
+                        WebAppInputEffect::Action(false),
+                        WebAppInputEffect::Context,
+                    ));
+                }
+            }
         };
         queue.process().await?;
-        match ticket.await {
-            Ok(GraphicsCallbackResult::Completed) => Ok(true),
-            Ok(_) => Err(build_runtime_error(
-                "selected app gesture returned another callback kind",
-            )
-            .build()),
-            Err(cause) => Err(build_runtime_error(format!(
-                "selected app gesture did not complete: {cause:?}"
-            ))
-            .build()),
-        }
+        settle_web_app_input(ticket).await.map(WebAppInputEffect::Action)
+    }
+
+    /// Resolve one real DOM editor focus against the selected canvas geometry.
+    #[cfg(target_arch = "wasm32")]
+    pub fn begin_web_app_editor(
+        &self,
+        surface: u32,
+        epoch: u32,
+        point: [f32; 2],
+    ) -> Result<Option<runmat_runtime::context::WebAppEditorFocus>, runmat_runtime::RuntimeError>
+    {
+        self.runtime_context
+            .service_ports()
+            .require_graphics_presentation("selected app editor")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
+            .begin_web_app_editor(&self.runtime_context, surface, epoch, point)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn handle_web_app_editor(
+        &mut self,
+        surface: u32,
+        epoch: u32,
+        generation: u32,
+        event: runmat_runtime::context::WebAppEditorInput,
+    ) -> Result<Option<runmat_value::GraphicsAppEditorOutcome>, runmat_runtime::RuntimeError> {
+        use runmat_runtime::build_runtime_error;
+        let terminal = web_editor_is_terminal(&event);
+        let queue = self.graphics_callbacks.as_ref().ok_or_else(|| {
+            build_runtime_error("selected app editor has no callback queue").build()
+        })?;
+        let service = self
+            .runtime_context
+            .service_ports()
+            .require_graphics_presentation("selected app editor")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
+        let Some(ticket) = service.request_web_app_editor(
+            &self.runtime_context,
+            surface,
+            epoch,
+            generation,
+            event,
+        )?
+        else {
+            return Ok(None);
+        };
+        queue.process().await?;
+        settle_web_app_editor(ticket, terminal).await
     }
 
     pub(super) fn retire_graphics_host(&self) {

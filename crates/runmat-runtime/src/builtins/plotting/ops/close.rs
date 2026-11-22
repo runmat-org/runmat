@@ -8,11 +8,11 @@ use runmat_value::Value;
 #[cfg(test)]
 use super::op_common::figure_actions::parse_close_action;
 use super::op_common::figure_actions::{parse_close_action_view, CloseAction, CloseTarget};
-#[cfg(test)]
+#[cfg(any(test, feature = "menu-qualification"))]
 use super::state::FigureHandle;
 use super::state::{close_figure, close_figure_with_builtin, figure_handles};
 
-pub(crate) fn close_plot_targets(
+pub(crate) async fn close_plot_targets(
     runtime: Option<&crate::context::RuntimeContext>,
     rest: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<f64> {
@@ -20,6 +20,10 @@ pub(crate) fn close_plot_targets(
     match parse_close_action_view(rest)? {
         CloseAction::Current => {
             if figure_handles().is_empty() {
+                return Ok(1.0);
+            }
+            #[cfg(any(test, feature = "menu-qualification"))]
+            if close_selected_menus(runtime, None, None).await? {
                 return Ok(1.0);
             }
             close_figure_with_builtin("close", None)?;
@@ -39,11 +43,25 @@ pub(crate) fn close_plot_targets(
                 if figure_handles().is_empty() {
                     return Ok(1.0);
                 }
+                #[cfg(any(test, feature = "menu-qualification"))]
+                if close_selected_menus(runtime, None, None).await? {
+                    return Ok(1.0);
+                }
                 close_figure_with_builtin("close", None)?;
                 retirement.arm();
                 return Ok(1.0);
             }
             for target in unique.into_values() {
+                #[cfg(any(test, feature = "menu-qualification"))]
+                {
+                    let receiver = match &target {
+                        CloseTarget::Receiver(selection) => Some(selection.receiver()),
+                        CloseTarget::Number(_) => None,
+                    };
+                    if close_selected_menus(runtime, Some(target.handle()), receiver).await? {
+                        continue;
+                    }
+                }
                 match target {
                     CloseTarget::Number(handle) => {
                         close_figure_with_builtin("close", Some(handle))?
@@ -62,6 +80,10 @@ pub(crate) fn close_plot_targets(
                 return Ok(1.0);
             }
             for handle in handles {
+                #[cfg(any(test, feature = "menu-qualification"))]
+                if close_selected_menus(runtime, Some(handle), None).await? {
+                    continue;
+                }
                 if close_figure(Some(handle)).is_ok() {
                     retirement.arm();
                 }
@@ -69,6 +91,32 @@ pub(crate) fn close_plot_targets(
             Ok(1.0)
         }
     }
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+async fn close_selected_menus(
+    runtime: Option<&crate::context::RuntimeContext>,
+    handle: Option<FigureHandle>,
+    receiver: Option<&runmat_value::GraphicsReceiverRef>,
+) -> crate::BuiltinResult<bool> {
+    let Some(runtime) = runtime else {
+        return Ok(false);
+    };
+    let receiver = if let Some(receiver) = receiver {
+        receiver.clone()
+    } else {
+        let Some(handle) = handle.or_else(super::state::current_figure_handle_if_exists) else {
+            return Ok(false);
+        };
+        let Some(receiver) = super::state::figure_graphics_receiver(handle).map_err(|source| {
+            super::plotting_error_with_source("close", source.to_string(), source)
+        })?
+        else {
+            return Ok(false);
+        };
+        receiver
+    };
+    super::state::app_menu::close_owned_figure_menus(runtime, &receiver).await
 }
 
 #[cfg(test)]
@@ -81,7 +129,10 @@ pub(crate) mod tests {
     use runmat_value::{IntegerStorage, Tensor};
 
     fn close_plot_targets(values: &[Value]) -> crate::BuiltinResult<f64> {
-        super::close_plot_targets(None, crate::call::FunctionArgumentView::from_slice(values))
+        futures::executor::block_on(super::close_plot_targets(
+            None,
+            crate::call::FunctionArgumentView::from_slice(values),
+        ))
     }
 
     fn setup_plot_tests() -> PlotTestLockGuard {

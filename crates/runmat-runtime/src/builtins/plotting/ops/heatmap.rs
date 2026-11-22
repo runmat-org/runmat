@@ -858,7 +858,7 @@ mod tests {
         let fig = clone_figure(current_figure_handle()).unwrap();
         let meta = fig.axes_metadata(0).unwrap();
         assert_eq!(
-            meta.x_tick_labels.as_ref().unwrap(),
+            meta.x_tick_labels.as_deref().unwrap(),
             &vec![
                 "Small".to_string(),
                 "Medium".to_string(),
@@ -867,7 +867,7 @@ mod tests {
         );
         // The first row is drawn at the top, so the axis labels run bottom-up reversed.
         assert_eq!(
-            meta.y_tick_labels.as_ref().unwrap(),
+            meta.y_tick_labels.as_deref().unwrap(),
             &vec![
                 "Gray".to_string(),
                 "Blue".to_string(),
@@ -919,11 +919,11 @@ mod tests {
         let fig = clone_figure(current_figure_handle()).unwrap();
         let meta = fig.axes_metadata(0).unwrap();
         assert_eq!(
-            meta.x_tick_labels.as_ref().unwrap(),
+            meta.x_tick_labels.as_deref().unwrap(),
             &vec!["S".to_string(), "M".to_string(), "L".to_string()]
         );
         assert_eq!(
-            meta.y_tick_labels.as_ref().unwrap(),
+            meta.y_tick_labels.as_deref().unwrap(),
             &vec![
                 "Y".to_string(),
                 "B".to_string(),
@@ -1300,9 +1300,9 @@ mod tests {
         let figure = clone_figure(current_figure_handle()).unwrap();
         assert_eq!(figure.plots().count(), 1);
         let metadata = figure.axes_metadata(0).unwrap();
-        assert_eq!(metadata.x_tick_labels.as_ref().unwrap(), &vec!["8", "9"]);
+        assert_eq!(metadata.x_tick_labels.as_deref().unwrap(), &["8", "9"]);
         // Rendering reverses rows and labels together; source table order stays A, B below.
-        assert_eq!(metadata.y_tick_labels.as_ref().unwrap(), &vec!["B", "A"]);
+        assert_eq!(metadata.y_tick_labels.as_deref().unwrap(), &["B", "A"]);
         let indexed = parse_table_heatmap_args(&[
             table.clone(),
             Value::Num(1.0),

@@ -90,6 +90,7 @@ pub(super) fn project(
         // An axes selection does not select sibling app components.
         ui_tables: Vec::new(),
         app_control_frames: Vec::new(),
+        app_menu_bar: None,
         name: source.name.clone(),
         number_title: source.number_title,
         visible: source.visible,
@@ -121,6 +122,7 @@ pub(super) fn project(
         color_limits: None,
         bounds: None,
         dirty: true,
+        prepared_axes_geometry: Vec::new(),
         axes_rows: 1,
         axes_cols: base_axes,
         plot_axes_indices,

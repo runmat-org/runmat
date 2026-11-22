@@ -9,12 +9,9 @@ pub(super) fn issue_axes(
     handle: FigureHandle,
     index: usize,
     builtin: &'static str,
-) -> BuiltinResult<GraphicsReceiverRef> {
-    issue_graphics_receiver(GraphicsReceiverKind::Axes {
-        figure: handle.as_u32(),
-        index,
-    })
-    .map_err(|error| map_figure_error(builtin, error.into()))
+) -> BuiltinResult<(GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner)> {
+    graphics_receiver::issue_axes_receiver(handle, index)
+        .map_err(|error| map_figure_error(builtin, FigureError::from(error)))
 }
 
 pub(crate) fn create_app_axes(
@@ -37,7 +34,7 @@ pub(crate) fn create_app_axes(
     let layout = edits.resolve_layout(parent.figure().position)?;
 
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
-    let receiver = issue_axes(handle, index, BUILTIN)?;
+    let (receiver, owner) = issue_axes(handle, index, BUILTIN)?;
     let value = graphics_receiver::materialize_receiver_object(
         runmat_types::standard::UI_AXES,
         receiver.clone(),
@@ -47,7 +44,7 @@ pub(crate) fn create_app_axes(
     let retained = callbacks::retain_value_in_context(runtime, rooted.value().clone(), BUILTIN)?;
     retirement.arm();
 
-    let (figure, scene, revision, parent_receiver) = {
+    let (figure, scene, revision, parent_receiver, replaced) = {
         let mut guard = registry();
         check()?;
         // Revalidate the original scene after rooting the output. A closed,
@@ -58,9 +55,10 @@ pub(crate) fn create_app_axes(
         debug_assert_eq!(allocated, index);
         edits.apply(&mut state.figure, index, layout);
         state.figure.set_active_axes_index(index);
-        state
-            .axes_receivers
-            .insert(index, AxesReceiverEntry::with_value(receiver, retained));
+        let replaced = state.axes_receivers.insert(
+            index,
+            AxesReceiverEntry::with_value(receiver, owner, retained),
+        );
         state.active_axes = index;
         state.reset_cycle(index);
         state.revision = state.revision.wrapping_add(1);
@@ -69,10 +67,12 @@ pub(crate) fn create_app_axes(
             state.scene_lease.clone(),
             state.revision,
             parent.figure_receiver().clone(),
+            replaced,
         );
         guard.current = handle;
         publication
     };
+    drop(replaced);
     notify_event(FigureEventView {
         handle,
         kind: FigureEventKind::Updated,

@@ -41,11 +41,14 @@ pub use containers_map::{
 };
 pub use dynamic_property::{DynamicPropertyAdmissionError, DynamicPropertyDef};
 pub use graphics_callback::{
-    GraphicsCallbackDisposition, GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure,
-    GraphicsCallbackKind, GraphicsCallbackResult, GraphicsCallbackRolePayload,
+    ContextInteractionCoordinates, ContextTableInteraction, GraphicsAppEditorChange,
+    GraphicsAppEditorCommit, GraphicsAppEditorOutcome, GraphicsCallbackDisposition,
+    GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure, GraphicsCallbackKind,
+    GraphicsCallbackResult, GraphicsCallbackRolePayload,
 };
 pub use graphics_receiver::{
-    GraphicsReceiverIssuer, GraphicsReceiverKind, GraphicsReceiverOwner, GraphicsReceiverRef,
+    GraphicsMenuReceiverOwner, GraphicsReceiverIssuer, GraphicsReceiverKind, GraphicsReceiverOwner,
+    GraphicsReceiverRef,
 };
 pub use graphics_scene::GraphicsSceneLease;
 pub use handle::HandleRef;

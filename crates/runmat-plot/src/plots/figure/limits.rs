@@ -85,6 +85,55 @@ pub fn resolve_axis_bounds(
     }
 }
 
+/// Canonical 2-D readback bounds used for Axes limits and default ticks.
+/// An empty data box has no readback bounds, even if limits are stored.
+pub fn display_bounds_2d(
+    bounds: BoundingBox,
+    metadata: Option<&AxesMetadata>,
+) -> Option<(f64, f64, f64, f64)> {
+    if !(bounds.min.x.is_finite()
+        && bounds.max.x.is_finite()
+        && bounds.min.y.is_finite()
+        && bounds.max.y.is_finite())
+    {
+        return None;
+    }
+    let (mut xmin, mut xmax, mut ymin, mut ymax) = (
+        f64::from(bounds.min.x),
+        f64::from(bounds.max.x),
+        f64::from(bounds.min.y),
+        f64::from(bounds.max.y),
+    );
+    if let Some(meta) = metadata {
+        (xmin, xmax) = resolve_axis_bounds(xmin, xmax, meta.x_limits, meta.x_limit_method);
+        (ymin, ymax) = resolve_axis_bounds(ymin, ymax, meta.y_limits, meta.y_limit_method);
+        if meta.axis_equal || meta.data_aspect_ratio_mode == "manual" {
+            let x_ratio = meta.data_aspect_ratio[0].abs().max(1.0e-12);
+            let y_ratio = meta.data_aspect_ratio[1].abs().max(1.0e-12);
+            let cx = (xmin + xmax) * 0.5;
+            let cy = (ymin + ymax) * 0.5;
+            let x_span = (xmax - xmin).abs().max(0.1);
+            let y_span = (ymax - ymin).abs().max(0.1);
+            let units = (x_span / x_ratio).max(y_span / y_ratio).max(0.1);
+            let next_x = units * x_ratio;
+            let next_y = units * y_ratio;
+            (xmin, xmax, ymin, ymax) = (
+                cx - next_x * 0.5,
+                cx + next_x * 0.5,
+                cy - next_y * 0.5,
+                cy + next_y * 0.5,
+            );
+        }
+        if meta.x_log {
+            (xmin, xmax) = positive_log_bounds(xmin, xmax);
+        }
+        if meta.y_log {
+            (ymin, ymax) = positive_log_bounds(ymin, ymax);
+        }
+    }
+    Some((xmin, xmax, ymin, ymax))
+}
+
 /// Apply explicit bounds and the axes aspect policy before cameras or export
 /// consume the box. Degenerate dimensions receive the same minimum span on
 /// every path, including manual limit capture.

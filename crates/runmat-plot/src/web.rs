@@ -14,12 +14,14 @@ use crate::geometry_scene::{
     GeometryScenePickIndex, GeometryScenePickRequest, GeometryScenePickResult,
     GeometryScenePresentation,
 };
+use crate::plots::menu_bar::MenuKey;
 use crate::plots::Figure;
 #[cfg(feature = "egui-overlay")]
 use crate::styling::ModernDarkTheme;
 use crate::styling::PlotThemeConfig;
 use log::{debug, warn};
 use serde::{Deserialize, Serialize};
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use thiserror::Error;
 use web_sys::{HtmlCanvasElement, OffscreenCanvas};
@@ -41,6 +43,29 @@ pub enum WebCanvas {
 pub enum WebRenderReceipt {
     Presented,
     DeferredBySurfaceTimeout,
+}
+
+/// Same-worker input for the owning app surface. Replay/camera input does not
+/// admit menu shortcuts and can never manufacture a MenuKey.
+pub enum SelectedAppInput {
+    Pointer(PlotEvent),
+    Menu(MenuKey),
+    /// The Runtime resolves the original focus before forwarding the two
+    /// trusted DOM contacts to the selected frame.
+    EditorContext {
+        focus_generation: u32,
+        press: [f32; 2],
+        release: [f32; 2],
+    },
+    /// A trusted Context Menu key on the exact already-focused DOM editor.
+    /// Its coordinates must come from acknowledged renderer geometry.
+    EditorContextKey { focus_generation: u32 },
+}
+
+#[derive(Default)]
+pub struct SelectedAppInputReceipt {
+    pub gesture: Option<crate::plots::app_geometry::AppSurfaceGesture>,
+    pub context_popup: Option<crate::plots::app_geometry::ContextPopupPresentation>,
 }
 
 impl WebCanvas {
@@ -130,6 +155,8 @@ pub struct WebRenderer {
     canvas: WebCanvas,
     surface: wgpu::Surface<'static>,
     access: runmat_accelerate_api::WgpuDeviceAccess,
+    #[cfg(feature = "egui-overlay")]
+    adapter_flags: wgpu::DownlevelFlags,
     surface_config: wgpu::SurfaceConfiguration,
     plot_renderer: PlotRenderer,
     camera_controller: CameraController,
@@ -143,6 +170,7 @@ pub struct WebRenderer {
     last_pointer_position: glam::Vec2,
     background_policy: BackgroundPolicy,
     has_active_figure: bool,
+    selected_figure_frame: Option<SelectedFigureFrame>,
     app_geometry: crate::plots::app_geometry::AppGeometrySurface,
     app_geometry_scene: Option<(
         runmat_value::GraphicsReceiverRef,
@@ -151,13 +179,37 @@ pub struct WebRenderer {
     #[cfg(feature = "egui-overlay")]
     app_input: bool,
     #[cfg(feature = "egui-overlay")]
+    app_menu_key: Option<MenuKey>,
+    #[cfg(feature = "egui-overlay")]
     app_interaction_presented: bool,
     #[cfg(feature = "egui-overlay")]
-    app_gesture: Option<crate::plots::app_geometry::AppControlGesture>,
+    app_gesture: Option<crate::plots::app_geometry::AppSurfaceGesture>,
+    #[cfg(feature = "egui-overlay")]
+    context_opening: Option<crate::plots::app_geometry::ContextPopupOpening>,
+    #[cfg(feature = "egui-overlay")]
+    context_line: Option<crate::plots::app_geometry::PendingLineContext>,
+    #[cfg(feature = "egui-overlay")]
+    context_line_issued: Option<std::sync::Weak<()>>,
+    #[cfg(feature = "egui-overlay")]
+    app_editor_receivers: Vec<runmat_value::GraphicsReceiverRef>,
     #[cfg(feature = "egui-overlay")]
     pending_overlay_events: Vec<PlotEvent>,
     #[cfg(feature = "egui-overlay")]
     overlay: Option<WebOverlayState>,
+}
+
+struct SelectedFigureFrame {
+    owner: Weak<()>,
+    receiver: runmat_value::GraphicsReceiverRef,
+    scene: runmat_value::GraphicsSceneLease,
+    /// A control-free UI Figure accepts passive hover without geometry.
+    passive_hover: bool,
+}
+
+impl SelectedFigureFrame {
+    fn belongs_to(&self, attachment: &Rc<()>) -> bool {
+        self.owner.ptr_eq(&Rc::downgrade(attachment))
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -393,13 +445,26 @@ impl WebRenderer {
             background_policy: BackgroundPolicy::ThemeDriven,
             has_active_figure: false,
             app_geometry: Default::default(),
+            selected_figure_frame: None,
             app_geometry_scene: None,
             #[cfg(feature = "egui-overlay")]
             app_input: false,
             #[cfg(feature = "egui-overlay")]
+            app_menu_key: None,
+            #[cfg(feature = "egui-overlay")]
             app_interaction_presented: false,
             #[cfg(feature = "egui-overlay")]
             app_gesture: None,
+            #[cfg(feature = "egui-overlay")]
+            context_opening: None,
+            #[cfg(feature = "egui-overlay")]
+            context_line: None,
+            #[cfg(feature = "egui-overlay")]
+            context_line_issued: None,
+            #[cfg(feature = "egui-overlay")]
+            adapter_flags: adapter.get_downlevel_capabilities().flags,
+            #[cfg(feature = "egui-overlay")]
+            app_editor_receivers: Vec::new(),
             #[cfg(feature = "egui-overlay")]
             pending_overlay_events: Vec::new(),
             #[cfg(feature = "egui-overlay")]
@@ -652,10 +717,10 @@ impl WebRenderer {
             self.app_geometry.invalidate();
             return Err(WebRendererError::CanvasZeroArea);
         }
-        self.app_geometry.invalidate();
         if self.surface_config.width == width && self.surface_config.height == height {
             return Ok(());
         }
+        self.app_geometry.invalidate();
         self.surface_config.width = width;
         self.surface_config.height = height;
         self.render_config.width = width;
@@ -685,14 +750,51 @@ impl WebRenderer {
 
     /// Drop ownership when the host changes its exact surface attachment.
     pub fn clear_selected_app_geometry(&mut self) {
+        self.reset_selected_app_geometry(false, false);
+    }
+
+    fn reset_selected_app_geometry(&mut self, retain_viewport: bool, continue_editor: bool) {
         self.app_geometry_scene = None;
-        self.app_geometry.invalidate();
+        self.selected_figure_frame = None;
+        if continue_editor {
+            // Leave the prepared editor successor in the shared surface.
+        } else if retain_viewport {
+            #[cfg(feature = "egui-overlay")]
+            self.app_geometry.replace_selected_scene();
+        } else {
+            self.app_geometry.invalidate();
+        }
         #[cfg(feature = "egui-overlay")]
         {
+            if !retain_viewport {
+                self.context_opening = None;
+            }
+            self.context_line = None;
+            self.context_line_issued = None;
             self.app_gesture = None;
+            self.app_editor_receivers.clear();
             self.app_interaction_presented = false;
             self.pending_overlay_events.clear();
+            if let Some(overlay) = &mut self.overlay {
+                overlay
+                    .plot_overlay
+                    .dismiss_context_popup(&overlay.egui_ctx);
+            }
         }
+    }
+
+    pub fn prepare_selected_editor_successor(
+        &self,
+        original: &crate::plots::app_geometry::AppEditorReceipt,
+        successor: &runmat_value::GraphicsSceneLease,
+    ) -> Option<crate::plots::app_geometry::AppEditorSceneContinuation> {
+        if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
+            != Some((self.surface_config.width, self.surface_config.height))
+        {
+            return None;
+        }
+        self.app_geometry
+            .prepare_editor_successor(original, successor)
     }
 
     pub fn presented_app_geometry(
@@ -701,19 +803,127 @@ impl WebRenderer {
         scene: &runmat_value::GraphicsSceneLease,
         slot: u32,
     ) -> Option<crate::plots::app_geometry::AppControlGeometry> {
-        if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
-            != Some((self.surface_config.width, self.surface_config.height))
-        {
-            // Size changed outside the renderer. Invalidating here also
-            // prevents an observed A→B→A resize from reusing A's receipt.
-            self.app_geometry.invalidate();
+        if !self.has_current_app_viewport() {
             return None;
         }
         self.app_geometry.read(receiver, scene, slot)
     }
 
+    pub fn context_popup_readback(
+        &self,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        menu: &runmat_value::GraphicsReceiverRef,
+    ) -> Option<crate::plots::app_geometry::ContextPopupReadback> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry.context_popup_readback(receiver, scene, menu)
+    }
+
+    pub fn menu_bar_presentation(
+        &self,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        revision: &runmat_value::GraphicsSceneLease,
+    ) -> Option<crate::plots::app_geometry::MenuBarPresentation> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry
+            .menu_bar_presentation(receiver, scene, revision)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub fn take_secondary_click(
+        &self,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+    ) -> Option<crate::plots::app_geometry::PresentedContextTrigger> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry.take_context_trigger(receiver, scene)
+    }
+
+    fn has_current_app_viewport(&self) -> bool {
+        let current = desired_canvas_size(&self.canvas, self.options.width, self.options.height)
+            .ok()
+            == Some((self.surface_config.width, self.surface_config.height));
+        if !current {
+            // Size changed outside the renderer. Invalidating here also
+            // prevents an observed A→B→A resize from reusing A's receipt.
+            self.app_geometry.invalidate();
+        }
+        current
+    }
+
     pub fn matches_surface_size(&self, width: u32, height: u32) -> bool {
         (width, height) == (self.surface_config.width, self.surface_config.height)
+    }
+
+    pub fn presented_selected_figure(
+        &self,
+        attachment: &Rc<()>,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+    ) -> bool {
+        self.selected_figure_frame.as_ref().is_some_and(|frame| {
+            frame.belongs_to(attachment)
+                && frame.receiver.shares_lease(receiver)
+                && frame.scene.shares_lease(scene)
+        })
+    }
+
+    /// Hit-test the exact acknowledged app canvas in backing-store pixels.
+    /// The browser owns the focused DOM text input and forwards its edits.
+    #[cfg(feature = "egui-overlay")]
+    pub fn focus_selected_app_editor(
+        &self,
+        point: [f32; 2],
+    ) -> Option<(crate::plots::app_geometry::AppEditorFocus, [f32; 4])> {
+        if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
+            != Some((self.surface_config.width, self.surface_config.height))
+        {
+            self.app_geometry.invalidate();
+            return None;
+        }
+        let (figure, scene) = self.app_geometry_scene.as_ref()?;
+        let scale = self.pixels_per_point;
+        let (focus, rect) =
+            self.app_geometry
+                .focus_editor_at(figure, scene, point.map(|v| v / scale))?;
+        Some((focus, rect.map(|v| v * scale)))
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub fn owns_selected_editor_focus(
+        &self,
+        focus: &crate::plots::app_geometry::AppEditorFocus,
+    ) -> bool {
+        if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
+            != Some((self.surface_config.width, self.surface_config.height))
+        {
+            self.app_geometry.invalidate();
+            return false;
+        }
+        self.app_geometry.owns_editor_focus(focus)
+    }
+
+    #[cfg(not(feature = "egui-overlay"))]
+    pub fn focus_selected_app_editor(
+        &self,
+        _: [f32; 2],
+    ) -> Option<(crate::plots::app_geometry::AppEditorFocus, [f32; 4])> {
+        None
+    }
+
+    #[cfg(not(feature = "egui-overlay"))]
+    pub fn owns_selected_editor_focus(
+        &self,
+        _: &crate::plots::app_geometry::AppEditorFocus,
+    ) -> bool {
+        false
     }
 
     pub fn owns_selected_app_geometry(
@@ -728,19 +938,90 @@ impl WebRenderer {
             .is_some_and(|(receiver, scene)| admitted(receiver, scene))
     }
 
+    /// Only control geometry grants gestures. Passive hover uses the
+    /// acknowledged Figure frame from the original attachment.
+    pub fn owns_selected_app_input(
+        &self,
+        attachment: &Rc<()>,
+        event: &SelectedAppInput,
+        admitted: impl FnOnce(
+            &runmat_value::GraphicsReceiverRef,
+            &runmat_value::GraphicsSceneLease,
+        ) -> bool,
+    ) -> bool {
+        if self.app_geometry_scene.is_some() {
+            return self.owns_selected_app_geometry(admitted);
+        }
+        matches!(event, SelectedAppInput::Pointer(PlotEvent::MouseMove { buttons: 0, .. }))
+            && self.selected_figure_frame.as_ref().is_some_and(|frame| {
+                frame.passive_hover
+                    && frame.belongs_to(attachment)
+                    && admitted(&frame.receiver, &frame.scene)
+            })
+    }
+
+    /// Redraw the selected scene instead of replaying its numeric Figure.
+    /// Geometry can still be pending; a theme redraw does not grant input.
+    pub fn keeps_selected_figure_on_redraw(
+        &self,
+        admitted: impl Fn(&runmat_value::GraphicsReceiverRef, &runmat_value::GraphicsSceneLease) -> bool,
+    ) -> bool {
+        self.owns_selected_app_geometry(&admitted)
+            || self.selected_figure_frame.as_ref().is_some_and(|frame| {
+                frame.owner.upgrade().is_some() && admitted(&frame.receiver, &frame.scene)
+            })
+    }
+
     /// Only an attachment's explicit same-worker input call uses this route.
     /// Camera and replay input never return an app control gesture.
     #[cfg(feature = "egui-overlay")]
     pub fn render_selected_app_input(
         &mut self,
-        event: PlotEvent,
-    ) -> Result<Option<crate::plots::app_geometry::AppControlGesture>, WebRendererError> {
-        if self.overlay.is_none() {
-            return Err(WebRendererError::Render(
-                "the selected surface has no interactive app overlay".into(),
-            ));
+        event: SelectedAppInput,
+    ) -> Result<Option<crate::plots::app_geometry::AppSurfaceGesture>, WebRendererError> {
+        self.render_selected_app_input_with_popup(event, None, None).map(|receipt| receipt.gesture)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub fn render_selected_app_input_with_popup(
+        &mut self,
+        event: SelectedAppInput,
+        resolve_popup: Option<&crate::plots::app_geometry::ScopedContextPopupResolver<'_>>,
+        editor: Option<&crate::plots::app_geometry::AppEditorReceipt>,
+    ) -> Result<SelectedAppInputReceipt, WebRendererError> {
+        let overlay = self.overlay.as_ref().ok_or_else(|| {
+            WebRendererError::Render("the selected surface has no interactive app overlay".into())
+        })?;
+        let focused_context = matches!(&event, SelectedAppInput::Menu(MenuKey::OpenContext));
+        let editor_key = matches!(&event, SelectedAppInput::EditorContextKey { .. });
+        let editor_context = editor_key || matches!(&event, SelectedAppInput::EditorContext { .. });
+        if editor_context && (resolve_popup.is_none()
+            || editor.is_none()
+            || overlay.plot_overlay.has_context_popup() || self.context_opening.is_some())
+        {
+            return Ok(SelectedAppInputReceipt::default());
         }
-        if matches!(event, PlotEvent::MouseLeave) {
+        if focused_context && (resolve_popup.is_none()
+            || overlay.plot_overlay.has_context_popup()
+            || self.context_opening.is_some()
+            || !self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
+                self.app_geometry.focused_context_presentation(figure, scene)
+                    .is_some_and(|presented| presented.admits(figure, scene))
+            })) {
+            return Ok(SelectedAppInputReceipt::default());
+        }
+        if matches!(&event, SelectedAppInput::Menu(key) if !matches!(key, MenuKey::Dismiss | MenuKey::OpenContext))
+            && (overlay.plot_overlay.has_context_popup()
+                || overlay
+                    .plot_overlay
+                    .has_non_menu_keyboard_focus(&overlay.egui_ctx))
+        {
+            return Ok(SelectedAppInputReceipt::default());
+        }
+        self.context_opening = None;
+        self.context_line = None;
+        self.context_line_issued = None;
+        if matches!(&event, SelectedAppInput::Pointer(PlotEvent::MouseLeave)) {
             // Cancel the original gesture, rather than treating DOM pointer
             // cancellation as a synthetic button release on the app scene.
             self.app_geometry.invalidate();
@@ -754,15 +1035,124 @@ impl WebRenderer {
         // A raw/replay event may not prime the selected host gesture.
         self.pending_overlay_events.clear();
         let access = self.access.clone();
+        let mut context_presentation = None;
         let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
-            if !self.app_interaction_presented {
+            if self.app_geometry_scene.is_some() && !self.app_interaction_presented {
                 let frame = self.render_current_scene_with_emission(emission)?;
                 if frame != WebRenderReceipt::Presented {
                     return Ok(frame);
                 }
             }
-            let _ = self.handle_event(event);
-            self.render_current_scene_with_emission(emission)
+            let was_open = self
+                .overlay
+                .as_ref()
+                .is_some_and(|overlay| overlay.plot_overlay.has_context_popup());
+            match event {
+                SelectedAppInput::Pointer(event) => {
+                    let _ = self.handle_event(event);
+                }
+                SelectedAppInput::EditorContext { press, release, .. } => {
+                    use crate::core::interaction::{Modifiers, MouseButton};
+                    // The focus owner already authenticated a completed
+                    // contact pair. Deliver only overlay input, never pan.
+                    self.pending_overlay_events.push(PlotEvent::MousePress {
+                        position: glam::Vec2::from_array(press),
+                        button: MouseButton::Right,
+                        modifiers: Modifiers::default(),
+                    });
+                    self.pending_overlay_events.push(PlotEvent::MouseRelease {
+                        position: glam::Vec2::from_array(release),
+                        button: MouseButton::Right,
+                        modifiers: Modifiers::default(),
+                    });
+                }
+                SelectedAppInput::EditorContextKey { .. } => {}
+                SelectedAppInput::Menu(key) => {
+                    self.app_menu_key = Some(key);
+                    if key == MenuKey::Dismiss {
+                        if let Some(overlay) = self.overlay.as_mut() {
+                            overlay
+                                .plot_overlay
+                                .dismiss_context_popup(&overlay.egui_ctx);
+                        }
+                    }
+                }
+            }
+            let receipt = self.render_current_scene_with_input_sample(emission, resolve_popup.is_some())?;
+            if receipt != WebRenderReceipt::Presented {
+                return Ok(receipt);
+            }
+            if self.context_line.is_some() {
+                // A second paint would retire the exact frame that owns the
+                // pending GPU observation. Settlement will request repaint.
+                return Ok(receipt);
+            }
+            let popup = resolve_popup
+                .zip(self.app_geometry_scene.as_ref())
+                .and_then(|(resolve, (figure, scene))| {
+                    let trigger = if focused_context {
+                        self.app_geometry.take_context_trigger(figure, scene)
+                    } else if editor_key {
+                        self.app_geometry.editor_context_from_focus(editor?)
+                    } else {
+                        self.take_secondary_click(figure, scene)
+                    }?;
+                    resolve(trigger)
+                });
+            let overlay = self
+                .overlay
+                .as_mut()
+                .expect("selected app renderer has an overlay");
+            let opened = match popup {
+                Some(crate::plots::app_geometry::ContextPopupRequest::Ready(popup)) => {
+                    let proof = popup.presentation();
+                    let opened = overlay.plot_overlay.mount_context_popup(
+                        &overlay.egui_ctx, &self.app_geometry, popup,
+                    );
+                    context_presentation = opened.then_some(proof);
+                    opened
+                }
+                Some(crate::plots::app_geometry::ContextPopupRequest::Opening(opening)) => {
+                    overlay
+                        .plot_overlay
+                        .dismiss_context_popup(&overlay.egui_ctx);
+                    self.context_opening = Some(opening);
+                    false
+                }
+                None => false,
+            };
+            if opened || (was_open && !overlay.plot_overlay.has_context_popup()) {
+                // The first present consumed the raw event. The following
+                // frame paints/dismisses the popup without replaying it.
+                let gesture = self.app_gesture.take();
+                let mut repaint = self.render_current_scene_with_emission(emission);
+                if editor_context && matches!(&repaint, Ok(WebRenderReceipt::Presented))
+                    && context_presentation.as_ref().is_some_and(|receipt| {
+                        !self.app_geometry.did_present_popup(receipt)
+                    })
+                {
+                    // The first egui frame can size the popup without
+                    // painting it. Never give up the DOM layer on a size pass.
+                    repaint = self.render_current_scene_with_emission(emission);
+                }
+                if editor_context && context_presentation.as_ref().is_some_and(|receipt| {
+                    !self.app_geometry.did_present_popup(receipt)
+                }) {
+                    if let Some(overlay) = self.overlay.as_mut() {
+                        overlay.plot_overlay.dismiss_context_popup(&overlay.egui_ctx);
+                    }
+                }
+                if let Some(gesture) = gesture {
+                    // This is only a repaint. It cannot replace the already
+                    // presented leaf or require its input to be repeated.
+                    self.app_gesture = Some(gesture);
+                    Ok(receipt)
+                } else {
+                    repaint
+                }
+            } else {
+                Ok(receipt)
+            }
         };
         let result = if access.session_allows_device_access() {
             access.with_shared(render)
@@ -770,25 +1160,296 @@ impl WebRenderer {
             access.with_selected_web_surface_render(render)
         };
         self.app_input = false;
-        match result?? {
-            WebRenderReceipt::Presented => Ok(self.app_gesture.take()),
-            _ => {
+        self.app_menu_key = None;
+        match result
+            .map_err(WebRendererError::from)
+            .and_then(|receipt| receipt)
+        {
+            Ok(WebRenderReceipt::Presented) => Ok(SelectedAppInputReceipt {
+                gesture: self.app_gesture.take(),
+                context_popup: context_presentation
+                    .filter(|proof| self.app_geometry.did_present_popup(proof)),
+            }),
+            Ok(_) => {
                 self.app_gesture = None;
+                self.context_opening = None;
+                self.context_line = None;
                 Err(WebRendererError::Render(
                     "selected app input had no frame presentation receipt".into(),
                 ))
             }
+            Err(error) => {
+                self.app_gesture = None;
+                self.context_opening = None;
+                self.context_line = None;
+                Err(error)
+            }
         }
+    }
+
+    /// The selected Runtime drives its existing callback queue before
+    /// settling the opening. Drawing never replays the right-click.
+    pub fn has_pending_context_opening(&self) -> bool {
+        #[cfg(feature = "egui-overlay")]
+        return self.context_opening.is_some();
+        #[cfg(not(feature = "egui-overlay"))]
+        false
+    }
+
+    pub fn take_context_opening_handle(
+        &mut self,
+    ) -> Option<crate::plots::app_geometry::ContextPopupOpeningHandle> {
+        #[cfg(feature = "egui-overlay")]
+        return self.context_opening.as_mut()?.take_browser_handle();
+        #[cfg(not(feature = "egui-overlay"))]
+        None
+    }
+
+    pub fn take_context_line_handle(
+        &mut self,
+    ) -> Option<crate::plots::app_geometry::ContextLinePickingHandle> {
+        #[cfg(feature = "egui-overlay")]
+        {
+            let (identity, handle) = self.context_line.take()?.into_browser_handle();
+            self.context_line_issued = Some(identity);
+            return Some(handle);
+        }
+        #[cfg(not(feature = "egui-overlay"))]
+        None
+    }
+
+    pub fn poll_context_line(
+        &mut self,
+        handle: &crate::plots::app_geometry::ContextLinePickingHandle,
+        accepted: bool,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<crate::plots::app_geometry::PresentedContextTrigger>> {
+        use std::task::Poll;
+        #[cfg(feature = "egui-overlay")]
+        {
+            if !self.context_line_issued.as_ref().is_some_and(|identity| handle.belongs_to(identity)) {
+                return Poll::Ready(None);
+            }
+            if !accepted || !self.has_current_app_viewport() {
+                self.context_line_issued = None;
+                handle.retire();
+                return Poll::Ready(None);
+            }
+            let Poll::Ready(request) = handle.poll(cx) else { return Poll::Pending };
+            self.context_line_issued = None;
+            return Poll::Ready(request);
+        }
+        #[cfg(not(feature = "egui-overlay"))]
+        {
+            let _ = (handle, accepted, cx);
+            Poll::Ready(None)
+        }
+    }
+
+    /// Settle against a fresh selected render admission; a GPU map/decode
+    /// and subsequent presentation never share a one-shot device permit.
+    pub fn settle_context_line(
+        &mut self,
+        request: crate::plots::app_geometry::ContextPopupRequest,
+    ) -> Result<crate::plots::app_geometry::ContextLinePickingResult, WebRendererError> {
+        use crate::plots::app_geometry::ContextLinePickingResult as ResultKind;
+        #[cfg(feature = "egui-overlay")]
+        match request {
+            crate::plots::app_geometry::ContextPopupRequest::Ready(popup) => {
+                return self.paint_selected_context_popup(popup)
+                    .map(|popup| ResultKind::Settled(popup.is_some()));
+            }
+            crate::plots::app_geometry::ContextPopupRequest::Opening(opening) => {
+                self.context_opening = Some(opening);
+                return Ok(self.take_context_opening_handle().map_or(
+                    ResultKind::Settled(false), ResultKind::Opening,
+                ));
+            }
+        }
+        #[cfg(not(feature = "egui-overlay"))]
+        {
+            let _ = request;
+            Ok(ResultKind::Settled(false))
+        }
+    }
+
+    pub fn poll_context_opening(
+        &mut self,
+        handle: &crate::plots::app_geometry::ContextPopupOpeningHandle,
+        accepted: bool,
+        cx: &mut std::task::Context<'_>,
+    ) -> Result<std::task::Poll<Option<crate::plots::app_geometry::ContextPopupPresentation>>, WebRendererError> {
+        #[cfg(feature = "egui-overlay")]
+        {
+            use std::task::Poll;
+            if !self
+                .context_opening
+                .as_ref()
+                .is_some_and(|opening| opening.owns_browser_handle(handle))
+            {
+                return Ok(Poll::Ready(None));
+            }
+            if !accepted || !self.has_current_app_viewport() {
+                self.context_opening = None;
+                return Ok(Poll::Ready(None));
+            }
+            let opening = self
+                .context_opening
+                .as_mut()
+                .expect("validated original opening");
+            let Poll::Ready(popup) = opening.poll(&self.app_geometry, cx) else {
+                return Ok(Poll::Pending);
+            };
+            self.context_opening = None;
+            return match popup {
+                Some(popup) => self.paint_selected_context_popup(popup).map(Poll::Ready),
+                None => Ok(Poll::Ready(None)),
+            };
+        }
+        #[cfg(not(feature = "egui-overlay"))]
+        {
+            let _ = (handle, accepted, cx);
+            Ok(std::task::Poll::Ready(None))
+        }
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    fn paint_selected_context_popup(
+        &mut self,
+        popup: crate::plots::app_geometry::ContextPopup,
+    ) -> Result<Option<crate::plots::app_geometry::ContextPopupPresentation>, WebRendererError> {
+        let proof = popup.presentation();
+        let Some(overlay) = self.overlay.as_mut() else {
+            return Ok(None);
+        };
+        if !overlay
+            .plot_overlay
+            .mount_context_popup(&overlay.egui_ctx, &self.app_geometry, popup)
+        {
+            return Ok(None);
+        }
+        let access = self.access.clone();
+        let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
+            for _ in 0..2 {
+                if self.render_current_scene_with_emission(emission)? != WebRenderReceipt::Presented
+                {
+                    return Ok(false);
+                }
+                if self.app_geometry.did_present_popup(&proof)
+                    && self
+                        .overlay
+                        .as_ref()
+                        .is_some_and(|overlay| overlay.plot_overlay.context_popup_is_current())
+                {
+                    return Ok(true);
+                }
+            }
+            // egui may size a new popup before it draws it. A surface
+            // presentation alone cannot acknowledge the popup's pixels.
+            Ok(false)
+        };
+        let receipt = if access.session_allows_device_access() {
+            access.with_shared(render)
+        } else {
+            access.with_selected_web_surface_render(render)
+        }
+        .map_err(WebRendererError::from)
+        .and_then(|receipt| receipt);
+        if !matches!(receipt, Ok(true)) {
+            if let Some(overlay) = &mut self.overlay {
+                overlay
+                    .plot_overlay
+                    .dismiss_context_popup(&overlay.egui_ctx);
+            }
+        }
+        receipt.map(|visible| visible.then_some(proof))
+    }
+
+    /// The selected Runtime issues this request explicitly. It never enters
+    /// the opening callback resolver or borrows an unrelated click/focus.
+    #[cfg(feature = "egui-overlay")]
+    pub fn present_explicit_context_popup(
+        &mut self,
+        request: crate::plots::app_geometry::ProgrammaticContextPopup,
+    ) -> Result<crate::plots::app_geometry::ProgrammaticPopupReceipt, WebRendererError> {
+        use crate::plots::app_geometry::{
+            ProgrammaticPopupReceipt as Receipt, ProgrammaticPopupResolution as Resolved,
+        };
+        if !self.has_current_app_viewport() {
+            return Ok(Receipt::Unavailable);
+        }
+        match request.resolve(&self.app_geometry) {
+            Resolved::Prepared(popup) => {
+                self.context_opening = None;
+                self.paint_selected_context_popup(popup).map(|painted| {
+                    if painted.is_some() {
+                        Receipt::Presented
+                    } else {
+                        Receipt::Unavailable
+                    }
+                })
+            }
+            Resolved::Withdraw(posted) => {
+                let Some(overlay) = &mut self.overlay else {
+                    return Ok(Receipt::Unavailable);
+                };
+                if !overlay.plot_overlay.withdraw_context_popup(&overlay.egui_ctx, &posted) {
+                    return Ok(Receipt::Unavailable);
+                }
+                let access = self.access.clone();
+                let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
+                    if self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
+                        && self.has_current_app_viewport()
+                        && self.app_geometry.did_withdraw_popup(&posted)
+                    {
+                        Ok(Receipt::Withdrawn)
+                    } else {
+                        Ok(Receipt::Unavailable)
+                    }
+                };
+                if access.session_allows_device_access() {
+                    access.with_shared(redraw)
+                } else {
+                    access.with_selected_web_surface_render(redraw)
+                }
+                .map_err(WebRendererError::from)
+                .and_then(|receipt| receipt)
+            }
+            Resolved::OutsideFigure => Ok(Receipt::OutsideFigure),
+            Resolved::NoVisibleItems => Ok(Receipt::NoVisibleItems),
+            Resolved::Retired => Ok(Receipt::Unavailable),
+        }
+    }
+
+    #[cfg(not(feature = "egui-overlay"))]
+    pub fn present_explicit_context_popup(
+        &mut self,
+        _request: crate::plots::app_geometry::ProgrammaticContextPopup,
+    ) -> Result<crate::plots::app_geometry::ProgrammaticPopupReceipt, WebRendererError> {
+        Ok(crate::plots::app_geometry::ProgrammaticPopupReceipt::Unavailable)
     }
 
     #[cfg(not(feature = "egui-overlay"))]
     pub fn render_selected_app_input(
         &mut self,
-        _: PlotEvent,
-    ) -> Result<Option<crate::plots::app_geometry::AppControlGesture>, WebRendererError> {
+        _: SelectedAppInput,
+    ) -> Result<Option<crate::plots::app_geometry::AppSurfaceGesture>, WebRendererError> {
         Err(WebRendererError::Render(
             "this web renderer has no interactive app overlay".into(),
         ))
+    }
+
+    #[cfg(not(feature = "egui-overlay"))]
+    pub fn render_selected_app_input_with_popup(
+        &mut self,
+        event: SelectedAppInput,
+        _: Option<&crate::plots::app_geometry::ScopedContextPopupResolver<'_>>,
+        _: Option<&crate::plots::app_geometry::AppEditorReceipt>,
+    ) -> Result<SelectedAppInputReceipt, WebRendererError> {
+        self.render_selected_app_input(event).map(|gesture| SelectedAppInputReceipt {
+            gesture,
+            context_popup: None,
+        })
     }
 
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
@@ -807,7 +1468,7 @@ impl WebRenderer {
     ) -> Result<WebRenderReceipt, WebRendererError> {
         let access = self.access.clone();
         access.with_shared(|emission| {
-            self.prepare_figure(emission, figure);
+            self.prepare_figure(emission, figure, false, false);
             self.render_current_scene_with_emission(emission)
         })?
     }
@@ -816,8 +1477,10 @@ impl WebRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
         figure: Figure,
+        retain_viewport: bool,
+        continue_editor: bool,
     ) {
-        self.clear_selected_app_geometry();
+        self.reset_selected_app_geometry(retain_viewport, continue_editor);
         let bg = figure.background_color;
         self.background_policy = if is_default_figure_bg(bg) {
             BackgroundPolicy::ThemeDriven
@@ -841,10 +1504,39 @@ impl WebRenderer {
     pub fn render_selected_scene_with_receipt(
         &mut self,
         figure: Option<&Figure>,
+        attachment: &Rc<()>,
         receiver: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
+        context_input: bool,
         started: impl FnOnce(),
     ) -> Result<WebRenderReceipt, WebRendererError> {
+        self.render_selected_scene_with_editors(
+            figure,
+            attachment,
+            receiver,
+            scene,
+            context_input,
+            Vec::new(),
+            started,
+        )
+    }
+
+    pub fn render_selected_scene_with_editors(
+        &mut self,
+        figure: Option<&Figure>,
+        attachment: &Rc<()>,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        context_input: bool,
+        editors: Vec<runmat_value::GraphicsReceiverRef>,
+        started: impl FnOnce(),
+    ) -> Result<WebRenderReceipt, WebRendererError> {
+        #[cfg(not(feature = "egui-overlay"))]
+        if !editors.is_empty() {
+            return Err(WebRendererError::Render(
+                "app editors require the selected canvas overlay".into(),
+            ));
+        }
         use crate::plots::figure::PlotElement;
         let access = self.access.clone();
         let normally_selected = access.session_allows_device_access();
@@ -861,18 +1553,46 @@ impl WebRenderer {
             ));
         }
         let figure = figure.cloned();
+        let visible = figure.is_some();
         let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
             started();
-            if let Some(figure) = figure {
+            let passive = if let Some(figure) = figure {
                 let has_app_controls = !figure.app_control_frames().is_empty();
-                self.prepare_figure(emission, figure);
-                if has_app_controls {
+                let has_app_scene = figure.kind() == crate::plots::figure::FigureKind::Ui
+                    || !figure.app_control_frames().is_empty()
+                    || figure.app_menu_bar().is_some()
+                    || context_input;
+                let retain_viewport = has_app_scene
+                    && self.has_pending_context_opening()
+                    && self
+                        .app_geometry_scene
+                        .as_ref()
+                        .is_some_and(|(old, _)| old.shares_lease(receiver));
+                let continue_editor = has_app_controls && self.app_geometry.preserves_editor_on(receiver, scene);
+                let passive = !has_app_controls && figure.kind() == crate::plots::figure::FigureKind::Ui;
+                self.prepare_figure(emission, figure, retain_viewport, continue_editor);
+                if has_app_scene {
                     self.app_geometry_scene = Some((receiver.clone(), scene.clone()));
+                    #[cfg(feature = "egui-overlay")]
+                    {
+                        self.app_editor_receivers = editors;
+                    }
                 }
+                passive
             } else {
                 self.prepare_clear(emission);
+                false
+            };
+            let receipt = self.render_current_scene_with_emission(emission)?;
+            if visible && receipt == WebRenderReceipt::Presented {
+                self.selected_figure_frame = Some(SelectedFigureFrame {
+                    owner: Rc::downgrade(attachment),
+                    receiver: receiver.clone(),
+                    scene: scene.clone(),
+                    passive_hover: passive,
+                });
             }
-            self.render_current_scene_with_emission(emission)
+            Ok(receipt)
         };
         if normally_selected {
             access.with_shared(render)?
@@ -1059,6 +1779,14 @@ impl WebRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) -> Result<WebRenderReceipt, WebRendererError> {
+        self.render_current_scene_with_input_sample(emission, false)
+    }
+
+    fn render_current_scene_with_input_sample(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        _allow_line_sample: bool,
+    ) -> Result<WebRenderReceipt, WebRendererError> {
         self.sync_canvas_extent(emission)?;
         self.plot_renderer
             .wgpu_renderer
@@ -1134,7 +1862,11 @@ impl WebRenderer {
         #[cfg(feature = "egui-overlay")]
         let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         #[cfg(feature = "egui-overlay")]
+        let mut sampled_line = None;
+        #[cfg(feature = "egui-overlay")]
         let mut app_activation = None;
+        #[cfg(feature = "egui-overlay")]
+        let mut menu_activation = None;
         #[cfg(not(feature = "egui-overlay"))]
         let app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         if !use_overlay {
@@ -1238,11 +1970,19 @@ impl WebRenderer {
                         (self.surface_config.height.max(1) as f32) / self.pixels_per_point,
                     ),
                 );
-                let raw_input = crate::core::interaction::egui_raw_input_from_plot_events(
+                let mut raw_input = crate::core::interaction::egui_raw_input_from_plot_events(
                     screen_rect,
                     self.pixels_per_point,
                     std::mem::take(&mut self.pending_overlay_events),
                 );
+                let menu_key = self.app_menu_key.take();
+                if let Some(key) = menu_key {
+                    raw_input.modifiers.alt = match key {
+                        MenuKey::Hints(pressed) => pressed,
+                        MenuKey::Mnemonic(_) => true,
+                        MenuKey::Accelerator(_) | MenuKey::Dismiss | MenuKey::OpenContext => false,
+                    };
+                }
 
                 // Build overlay UI and capture plot area.
                 let scene_stats = self.plot_renderer.scene.statistics();
@@ -1275,7 +2015,7 @@ impl WebRenderer {
                         render_time_ms: 0.0,
                         fps: 60.0,
                     };
-                    let frame_info = overlay.plot_overlay.render_app_frame(
+                    let frame_info = overlay.plot_overlay.render_app_frame_with_editors(
                         ctx,
                         &mut self.plot_renderer,
                         &overlay_config,
@@ -1283,10 +2023,43 @@ impl WebRenderer {
                         app_attempt
                             .as_ref()
                             .map(|attempt| (attempt, self.app_input)),
+                        menu_key,
+                        |ui, field, bounds, clip, id, geometry| {
+                            if field.editor_input
+                                != crate::plots::app_control::AppEditorInputMode::SingleLine
+                            {
+                                return;
+                            }
+                            let Some(receiver) = self.app_editor_receivers.iter().find(|receiver| {
+                                matches!(receiver.kind(), runmat_value::GraphicsReceiverKind::AppControl { slot, .. } if slot == field.slot)
+                            }) else { return; };
+                            let region = [clip.min.x, clip.min.y, clip.max.x, clip.max.y];
+                            if field.enabled && geometry.record_editor(receiver.clone(), region) {
+                                geometry.record_input(field.slot, region);
+                            }
+                            // The selected DOM input occupies this region
+                            // only while focused. The canvas paints committed
+                            // text and never synthesizes keyboard/IME events.
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
+                                ui.set_clip_rect(clip);
+                                let mut text = field.text.as_str();
+                                let align = match field.alignment {
+                                    crate::plots::app_control::AppTextAlignment::Left => egui::Align::Min,
+                                    crate::plots::app_control::AppTextAlignment::Center => egui::Align::Center,
+                                    crate::plots::app_control::AppTextAlignment::Right => egui::Align::Max,
+                                };
+                                ui.put(bounds, egui::TextEdit::singleline(&mut text)
+                                    .id(id.with(("web-editor-preview", field.slot)))
+                                    .horizontal_align(align)
+                                    .desired_width(bounds.width())
+                                    .interactive(false));
+                            });
+                        },
                     );
                     plot_area_points = frame_info.plot_area;
                     app_geometry = frame_info.app_geometry;
                     app_activation = frame_info.app_activation;
+                    menu_activation = frame_info.menu_activation;
                 });
 
                 let cad_actions = overlay.plot_overlay.take_cad_actions();
@@ -1469,19 +2242,23 @@ impl WebRenderer {
                     cfg.height = rvh.max(1);
                     cfg.msaa_samples = requested_samples;
                     let cam = self.plot_renderer.camera().clone();
-                    let _ = self
-                        .plot_renderer
-                        .render_camera_to_viewport(
-                            emission,
-                            &mut encoder,
-                            &frame_view,
-                            (rvx, rvy, rvw, rvh),
-                            &cfg,
-                            &cam,
-                            0,
-                            true,
-                        )
-                        .map_err(|err| WebRendererError::Render(err.to_string()))?;
+                    let scissor = (rvx, rvy, rvw, rvh);
+                    if ppp == full_output.pixels_per_point {
+                        app_geometry.secondary.line_camera =
+                            crate::plots::app_geometry::LineContactCamera::new(scissor, ppp, &cam, cfg.depth_mode);
+                    }
+                    let pixel = _allow_line_sample.then(|| app_attempt.as_ref()?.line_pixel(&app_geometry)).flatten();
+                    if let Some(pixel) = pixel {
+                        let (_, capture) = self.plot_renderer.render_camera_to_viewport_with_line_sample(
+                            emission, self.adapter_flags, &mut encoder, &frame_view, scissor,
+                            &cfg, &cam, 0, true, pixel,
+                        ).map_err(|err| WebRendererError::Render(err.to_string()))?;
+                        sampled_line = capture;
+                    } else {
+                        self.plot_renderer.render_camera_to_viewport(
+                            emission, &mut encoder, &frame_view, scissor, &cfg, &cam, 0, true,
+                        ).map_err(|err| WebRendererError::Render(err.to_string()))?;
+                    }
                 }
 
                 // Render egui on top.
@@ -1527,9 +2304,28 @@ impl WebRenderer {
             #[cfg(feature = "egui-overlay")]
             {
                 self.app_interaction_presented = self.app_input && attempt.input_epoch().is_some();
-                self.app_gesture =
-                    self.app_geometry
-                        .presented_with_gesture(attempt, app_geometry, app_activation);
+                self.app_gesture = self.app_geometry.presented_with_gesture(
+                    attempt,
+                    app_geometry,
+                    app_activation,
+                    menu_activation,
+                );
+                if let Some((sample, (figure, scene))) = sampled_line.zip(
+                    self.app_geometry_scene.as_ref(),
+                ) {
+                    if let Some(trigger) = self.app_geometry.take_line_context_trigger(figure, scene, sample.pixel()) {
+                        self.context_line = crate::plots::app_geometry::PendingLineContext::new(
+                            trigger, sample,
+                        );
+                    }
+                }
+                if let Some((overlay, gesture)) =
+                    self.overlay.as_mut().zip(self.app_gesture.as_ref())
+                {
+                    overlay
+                        .plot_overlay
+                        .settle_menu_selection(&overlay.egui_ctx, gesture);
+                }
             }
             #[cfg(not(feature = "egui-overlay"))]
             self.app_geometry.presented(attempt, app_geometry);

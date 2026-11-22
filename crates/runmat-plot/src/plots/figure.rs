@@ -26,6 +26,15 @@ mod geometry_source;
 pub use y_direction::YDirection;
 #[path = "figure/dimensionality.rs"]
 mod dimensionality;
+#[path = "figure/axes_geometry.rs"]
+mod axes_geometry;
+pub use axes_geometry::{
+    numeric_ticks_for_readback, AxesGeometrySummary, AxisTickDimension, AxisTickValues,
+};
+use axes_geometry::PreparedAxesGeometry;
+#[path = "figure/axis_tick_labels.rs"]
+mod axis_tick_labels;
+pub use axis_tick_labels::AxisTickLabels;
 #[path = "figure/limits.rs"]
 mod limits;
 #[path = "figure/preparation.rs"]
@@ -39,7 +48,8 @@ mod axes_position;
 pub use axes_grid_cell::AxesGridCell;
 pub use axes_position::{AxesPositionUnits, UI_AXES_DEFAULT_POSITION};
 pub use limits::{
-    display_bounds_3d, positive_log_bounds, resolve_axis_bounds, AxisLimitAxis, AxisLimitMethod,
+    display_bounds_2d, display_bounds_3d, positive_log_bounds, resolve_axis_bounds, AxisLimitAxis,
+    AxisLimitMethod,
 };
 pub use persistence_projection::project_figure_for_persistence;
 pub use persistence_projection::{
@@ -76,6 +86,7 @@ pub struct Figure {
     plots: Vec<PlotElement>,
     ui_tables: Vec<UiTablePresentation>,
     app_control_frames: Vec<super::app_control::AppControlFrame>,
+    app_menu_bar: Option<super::menu_bar::MenuBarFrame>,
 
     /// Figure-level settings
     pub name: Option<String>,
@@ -119,6 +130,7 @@ pub struct Figure {
     /// Cached data
     bounds: Option<BoundingBox>,
     dirty: bool,
+    prepared_axes_geometry: Vec<Option<PreparedAxesGeometry>>,
 
     /// Subplot grid configuration (rows x cols). Defaults to 1x1.
     pub axes_rows: usize,
@@ -256,10 +268,10 @@ pub struct AxesMetadata {
     pub x_label: Option<String>,
     pub y_label: Option<String>,
     pub z_label: Option<String>,
-    pub x_ticks: Option<Vec<f64>>,
-    pub y_ticks: Option<Vec<f64>>,
-    pub x_tick_labels: Option<Vec<String>>,
-    pub y_tick_labels: Option<Vec<String>>,
+    pub x_ticks: Option<AxisTickValues>,
+    pub y_ticks: Option<AxisTickValues>,
+    pub x_tick_labels: Option<AxisTickLabels>,
+    pub y_tick_labels: Option<AxisTickLabels>,
     pub x_tick_format: Option<String>,
     pub y_tick_format: Option<String>,
     pub x_tick_label_rotation: Option<f64>,
@@ -388,7 +400,7 @@ impl AxesMetadata {
         for values in [&self.x_ticks, &self.y_ticks].into_iter().flatten() {
             crate::plots::clone_budget::add(
                 &mut total,
-                crate::plots::clone_budget::vec::<f64>(values.capacity())?,
+                crate::plots::clone_budget::arc_slice::<f64>(values.len())?,
             )?;
         }
         for labels in [&self.x_tick_labels, &self.y_tick_labels]
@@ -397,7 +409,7 @@ impl AxesMetadata {
         {
             crate::plots::clone_budget::add(
                 &mut total,
-                crate::plots::clone_budget::strings(labels)?,
+                labels.retained_bytes()?,
             )?;
         }
         crate::plots::clone_budget::add(
@@ -577,6 +589,12 @@ impl Figure {
         let mut total = crate::plots::clone_budget::vec::<PlotElement>(self.plots.capacity())?;
         crate::plots::clone_budget::add(
             &mut total,
+            crate::plots::clone_budget::vec::<Option<PreparedAxesGeometry>>(
+                self.prepared_axes_geometry.capacity(),
+            )?,
+        )?;
+        crate::plots::clone_budget::add(
+            &mut total,
             retained_ui_table_bytes(&self.ui_tables, self.ui_tables.capacity())?,
         )?;
         crate::plots::clone_budget::add(
@@ -587,6 +605,9 @@ impl Figure {
         )?;
         for control in &self.app_control_frames {
             crate::plots::clone_budget::add(&mut total, control.retained_payload_bytes()?)?;
+        }
+        if let Some(menu) = &self.app_menu_bar {
+            crate::plots::clone_budget::add(&mut total, menu.retained_bytes()?)?;
         }
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
         crate::plots::clone_budget::add(
@@ -673,6 +694,7 @@ impl Figure {
             plots: Vec::new(),
             ui_tables: Vec::new(),
             app_control_frames: Vec::new(),
+            app_menu_bar: None,
             name: None,
             number_title: kind == FigureKind::Plot,
             visible: true,
@@ -701,6 +723,7 @@ impl Figure {
             color_limits: None,
             bounds: None,
             dirty: true,
+            prepared_axes_geometry: Vec::new(),
             axes_rows: 1,
             axes_cols: 1,
             plot_axes_indices: Vec::new(),
@@ -825,6 +848,25 @@ impl Figure {
 
     pub fn app_control_frames(&self) -> &[super::app_control::AppControlFrame] {
         &self.app_control_frames
+    }
+
+    pub fn app_menu_bar(&self) -> Option<&super::menu_bar::MenuBarFrame> {
+        self.app_menu_bar.as_ref()
+    }
+
+    pub fn replace_app_menu_bar(&mut self, bar: Option<super::menu_bar::MenuBarFrame>) {
+        self.app_menu_bar = bar;
+    }
+
+    pub fn app_menu_proposal_bytes(
+        &self,
+        bar: Option<&super::menu_bar::MenuBarFrame>,
+    ) -> Option<usize> {
+        let current = self.app_menu_bar.as_ref().map_or(Some(0), |bar| bar.retained_bytes())?;
+        let next = bar.map_or(Some(0), |bar| bar.retained_bytes())?;
+        self.retained_snapshot_bytes()?
+            .checked_sub(current)?
+            .checked_add(next)
     }
 
     pub fn app_control_proposal_bytes(
@@ -1387,12 +1429,42 @@ impl Figure {
         x_labels: Option<Vec<String>>,
         y_labels: Option<Vec<String>>,
     ) {
+        self.set_axes_tick_label_values(axes_index, x_labels.map(Into::into), y_labels.map(Into::into));
+    }
+
+    pub fn set_axes_tick_label_values(
+        &mut self,
+        axes_index: usize,
+        x_labels: Option<AxisTickLabels>,
+        y_labels: Option<AxisTickLabels>,
+    ) -> [Option<AxisTickLabels>; 2] {
         self.ensure_axes_metadata_capacity(axes_index + 1);
-        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
-            meta.x_tick_labels = x_labels;
-            meta.y_tick_labels = y_labels;
-        }
+        let retired = self.axes_metadata.get_mut(axes_index).map_or([None, None], |meta| [
+            std::mem::replace(&mut meta.x_tick_labels, x_labels),
+            std::mem::replace(&mut meta.y_tick_labels, y_labels),
+        ]);
         self.dirty = true;
+        retired
+    }
+
+    /// Replace only the selected live axis' label backing. The caller
+    /// supplies a prepared value and retires the displaced owner after
+    /// leaving its scene transaction. An invalid Axes returns the input.
+    pub fn replace_live_axis_tick_labels(
+        &mut self,
+        axes_index: usize,
+        axis: AxisTickDimension,
+        labels: AxisTickLabels,
+    ) -> Result<Option<AxisTickLabels>, AxisTickLabels> {
+        let Some(meta) = self.axes_metadata.get_mut(axes_index).filter(|meta| !meta.retired) else {
+            return Err(labels);
+        };
+        let slot = match axis {
+            AxisTickDimension::X => &mut meta.x_tick_labels,
+            AxisTickDimension::Y => &mut meta.y_tick_labels,
+        };
+        self.dirty = true;
+        Ok(slot.replace(labels))
     }
 
     pub fn set_axes_tick_formats(
@@ -1428,6 +1500,15 @@ impl Figure {
         axes_index: usize,
         x_ticks: Option<Vec<f64>>,
         y_ticks: Option<Vec<f64>>,
+    ) {
+        self.set_axes_tick_values(axes_index, x_ticks.map(Into::into), y_ticks.map(Into::into));
+    }
+
+    pub fn set_axes_tick_values(
+        &mut self,
+        axes_index: usize,
+        x_ticks: Option<AxisTickValues>,
+        y_ticks: Option<AxisTickValues>,
     ) {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
@@ -1543,6 +1624,7 @@ impl Figure {
             meta.x_log = x_log;
             meta.y_log = y_log;
         }
+        self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
         }
@@ -1670,6 +1752,7 @@ impl Figure {
                 meta.data_aspect_ratio = [1.0, 1.0, 1.0];
             }
         }
+        self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
         }
@@ -1688,6 +1771,7 @@ impl Figure {
             meta.data_aspect_ratio_mode = mode.into();
             meta.axis_equal = meta.data_aspect_ratio_mode == "manual" && ratio == [1.0, 1.0, 1.0];
         }
+        self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
         }
@@ -1824,7 +1908,12 @@ impl Figure {
         }
         let max_axes = self.axes_count();
         let ai = axes_index.min(max_axes.saturating_sub(1));
-        self.plot_axes_indices[plot_index] = ai;
+        let before = self.plot_axes_indices[plot_index];
+        if before != ai {
+            self.plot_axes_indices[plot_index] = ai;
+            self.refresh_prepared_axes_geometry(before);
+            self.refresh_prepared_axes_geometry(ai);
+        }
         self.dirty = true;
         Ok(())
     }
@@ -1876,6 +1965,7 @@ impl Figure {
             meta.x_limits = x;
             meta.y_limits = y;
         }
+        self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
         }
@@ -1907,6 +1997,7 @@ impl Figure {
                 AxisLimitAxis::Z => meta.z_limit_method = method,
             }
         }
+        self.refresh_prepared_tick_readback(axes_index);
         self.dirty = true;
     }
 
@@ -2103,6 +2194,7 @@ impl Figure {
         let idx = self.normalize_axes_index(axes_index);
         self.plots.push(element);
         self.plot_axes_indices.push(idx);
+        self.invalidate_prepared_axes_geometry(idx);
         self.geometry_source = None;
         self.dirty = true;
         self.plots.len() - 1
@@ -2275,7 +2367,8 @@ impl Figure {
             return Err(format!("Plot index {index} out of bounds"));
         }
         self.plots.remove(index);
-        self.plot_axes_indices.remove(index);
+        let axes = self.plot_axes_indices.remove(index);
+        self.refresh_prepared_axes_geometry(axes);
         self.geometry_source = None;
         self.dirty = true;
         Ok(())
@@ -2285,6 +2378,7 @@ impl Figure {
     pub fn clear(&mut self) {
         self.plots.clear();
         self.plot_axes_indices.clear();
+        self.prepare_geometry_for_cleared_figure();
         self.geometry_source = None;
         self.dirty = true;
     }
@@ -2302,6 +2396,7 @@ impl Figure {
                 i += 1;
             }
         }
+        self.refresh_prepared_axes_geometry(axes_index);
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
             meta.world_text_annotations.clear();
@@ -2401,6 +2496,9 @@ impl Figure {
             .retain(|_| retained.next().is_some_and(Option::is_some));
         if next != mapping.plots.len() {
             self.geometry_source = None;
+            for &axes in targets {
+                self.refresh_prepared_axes_geometry(axes);
+            }
         }
         for (axes, retained) in annotation_passes {
             let mut retained = retained.into_iter().peekable();
@@ -2435,8 +2533,28 @@ impl Figure {
 
     /// Get a mutable reference to a plot
     pub fn get_plot_mut(&mut self, index: usize) -> Option<&mut PlotElement> {
+        if let Some(axes) = self.plot_axes_indices.get(index).copied() {
+            self.invalidate_prepared_axes_geometry(axes);
+        }
         self.dirty = true;
         self.plots.get_mut(index)
+    }
+
+    /// Keep an existing prepared receipt across a scoped plot edit when the
+    /// edited element still proves its contribution.
+    pub fn edit_plot<R>(
+        &mut self,
+        index: usize,
+        edit: impl FnOnce(&mut PlotElement) -> R,
+    ) -> Option<R> {
+        let axes = self.plot_axes_indices.get(index).copied()?;
+        let previous = self.prepared_axes_geometry.get_mut(axes).and_then(Option::take);
+        let result = edit(self.get_plot_mut(index)?);
+        if let Some(slot) = self.prepared_axes_geometry.get_mut(axes) {
+            *slot = previous;
+        }
+        self.refresh_prepared_axes_geometry(axes);
+        Some(result)
     }
 
     /// Get the combined bounds of all visible plots
@@ -2567,20 +2685,26 @@ impl Figure {
         axes_view_bounds: Option<PerAxesViewBoundsRef<'_>>,
         gpu: Option<&GpuPackContext<'_>>,
     ) -> Vec<(usize, RenderData)> {
-        fn push_with_optional_markers(
-            out: &mut Vec<(usize, RenderData)>,
-            axes_index: usize,
-            render_data: RenderData,
-            marker_data: Option<RenderData>,
-        ) {
-            out.push((axes_index, render_data));
-            if let Some(marker_data) = marker_data {
-                out.push((axes_index, marker_data));
-            }
-        }
-
-        let reference_base_bounds = self.reference_base_bounds_by_axes();
         let mut out = Vec::new();
+        self.emit_series_draws(viewport_px, axes_viewports_px, axes_view_bounds, gpu, |axes, _, data| {
+            out.push((axes, data));
+        });
+        out
+    }
+
+    /// Emit the existing render primitives without flattening their plotted
+    /// source. Export callers may discard the identity; interactive scenes
+    /// retain it on the same nodes they submit for paint.
+    pub(crate) fn emit_series_draws(
+        &mut self,
+        viewport_px: Option<(u32, u32)>,
+        axes_viewports_px: Option<&[(u32, u32)]>,
+        axes_view_bounds: Option<PerAxesViewBoundsRef<'_>>,
+        gpu: Option<&GpuPackContext<'_>>,
+        mut emit: impl FnMut(usize, crate::core::FigureSeriesPrimitive, RenderData),
+    ) {
+        use crate::core::{FigureSeriesPrimitive, FigureSeriesPrimitiveKind as Primitive};
+        let reference_base_bounds = self.reference_base_bounds_by_axes();
         for (plot_idx, p) in self.plots.iter_mut().enumerate() {
             if !p.is_visible() {
                 continue;
@@ -2631,6 +2755,10 @@ impl Figure {
                 .get(axes_index)
                 .map(|meta| (meta.x_log, meta.y_log))
                 .unwrap_or((self.x_log, self.y_log));
+            let mut push = |kind, data| emit(axes_index, FigureSeriesPrimitive {
+                plot_index: plot_idx,
+                kind,
+            }, data);
             match p {
                 PlotElement::Line(plot) => {
                     let axes_viewport_px = axes_viewports_px
@@ -2647,59 +2775,63 @@ impl Figure {
                         plot.has_gpu_line_inputs(),
                         plot.has_gpu_vertices()
                     );
-                    push_with_optional_markers(
-                        &mut out,
-                        axes_index,
+                    push(
+                        Primitive::LineStroke,
                         plot.render_data_with_viewport_gpu(
                             axes_viewport_px,
                             axes_view_bounds,
                             log_axes,
                             gpu,
                         ),
-                        plot.marker_render_data(),
                     );
+                    if let Some(marker) = plot.marker_render_data() {
+                        push(Primitive::LineMarker, marker);
+                    }
                 }
                 PlotElement::ErrorBar(plot) => {
-                    push_with_optional_markers(
-                        &mut out,
-                        axes_index,
+                    push(
+                        Primitive::Other,
                         plot.render_data_with_viewport_gpu(
                             resolved_viewport.pixels,
                             resolved_viewport.view,
                             log_axes,
                             gpu,
                         ),
-                        plot.marker_render_data(),
                     );
+                    if let Some(marker) = plot.marker_render_data() {
+                        push(Primitive::Other, marker);
+                    }
                 }
                 PlotElement::Stairs(plot) => {
-                    push_with_optional_markers(
-                        &mut out,
-                        axes_index,
+                    push(
+                        Primitive::Other,
                         plot.render_data_on_axes(
                             resolved_viewport.pixels,
                             resolved_viewport.view,
                             log_axes,
                         ),
-                        plot.marker_render_data(),
                     );
+                    if let Some(marker) = plot.marker_render_data() {
+                        push(Primitive::Other, marker);
+                    }
                 }
                 PlotElement::Stem(plot) => {
-                    push_with_optional_markers(
-                        &mut out,
-                        axes_index,
+                    push(
+                        Primitive::Other,
                         plot.render_data_on_axes(
                             resolved_viewport.pixels,
                             resolved_viewport.view,
                             log_axes,
                         ),
-                        plot.marker_render_data(),
                     );
+                    if let Some(marker) = plot.marker_render_data() {
+                        push(Primitive::Other, marker);
+                    }
                 }
-                PlotElement::Contour(plot) => out.push((
-                    axes_index,
+                PlotElement::Contour(plot) => push(
+                    Primitive::Other,
                     plot.render_data_with_resolved_viewport(resolved_viewport),
-                )),
+                ),
                 PlotElement::ReferenceLine(plot) => {
                     let (x_range, y_range) = Self::reference_line_ranges(
                         self.x_limits,
@@ -2708,38 +2840,38 @@ impl Figure {
                         reference_base_bounds.get(axes_index).copied().flatten(),
                         plot,
                     );
-                    out.push((
-                        axes_index,
+                    push(
+                        Primitive::Other,
                         plot.render_data_with_range(
                             x_range,
                             y_range,
                             resolved_viewport.pixels,
                             log_axes,
                         ),
-                    ));
+                    );
                 }
                 PlotElement::Patch(plot) => {
-                    out.push((axes_index, plot.render_data()));
+                    push(Primitive::Other, plot.render_data());
                     if let Some(edge_data) =
                         plot.edge_render_data_with_resolved_viewport(resolved_viewport)
                     {
-                        out.push((axes_index, edge_data));
+                        push(Primitive::Other, edge_data);
                     }
                 }
                 PlotElement::Mesh(plot) => {
-                    out.push((axes_index, plot.render_data()));
+                    push(Primitive::Other, plot.render_data());
                     if let Some(mut edge_data) = plot.edge_render_data() {
                         if !hidden_line_removal {
                             edge_data.pipeline_type = crate::core::PipelineType::LinesNoDepth;
                         }
-                        out.push((axes_index, edge_data));
+                        push(Primitive::Other, edge_data);
                     }
                     if let Some(vector_data) = plot.vector_render_data() {
-                        out.push((axes_index, vector_data));
+                        push(Primitive::Other, vector_data);
                     }
                 }
-                PlotElement::Line3(plot) => out.push((
-                    axes_index,
+                PlotElement::Line3(plot) => push(
+                    Primitive::Other,
                     plot.render_data_with_viewport_gpu(
                         axes_viewports_px
                             .and_then(|viewports| viewports.get(axes_index).copied())
@@ -2752,7 +2884,7 @@ impl Figure {
                         }),
                         gpu,
                     ),
-                )),
+                ),
                 PlotElement::Surface(plot) => {
                     let mut render_data = plot.render_data();
                     if !hidden_line_removal
@@ -2760,12 +2892,11 @@ impl Figure {
                     {
                         render_data.pipeline_type = crate::core::PipelineType::LinesNoDepth;
                     }
-                    out.push((axes_index, render_data));
+                    push(Primitive::Other, render_data);
                 }
-                _ => out.push((axes_index, p.render_data())),
+                _ => push(Primitive::Other, p.render_data()),
             }
         }
-        out
     }
 
     fn reference_base_bounds_by_axes(&mut self) -> Vec<Option<BoundingBox>> {
@@ -3149,13 +3280,13 @@ impl Figure {
     pub fn x_axis_tick_labels_for_axes(&self, axes_index: usize) -> Option<Vec<String>> {
         self.axes_metadata
             .get(axes_index)
-            .and_then(|meta| meta.x_tick_labels.clone())
+            .and_then(|meta| meta.x_tick_labels.as_deref().map(<[String]>::to_vec))
     }
 
     pub fn y_axis_tick_labels_for_axes(&self, axes_index: usize) -> Option<Vec<String>> {
         self.axes_metadata
             .get(axes_index)
-            .and_then(|meta| meta.y_tick_labels.clone())
+            .and_then(|meta| meta.y_tick_labels.as_deref().map(<[String]>::to_vec))
     }
 
     pub fn x_axis_tick_format_for_axes(&self, axes_index: usize) -> Option<String> {
@@ -3185,13 +3316,13 @@ impl Figure {
     pub fn x_axis_ticks_for_axes(&self, axes_index: usize) -> Option<Vec<f64>> {
         self.axes_metadata
             .get(axes_index)
-            .and_then(|meta| meta.x_ticks.clone())
+            .and_then(|meta| meta.x_ticks.as_deref().map(<[f64]>::to_vec))
     }
 
     pub fn y_axis_ticks_for_axes(&self, axes_index: usize) -> Option<Vec<f64>> {
         self.axes_metadata
             .get(axes_index)
-            .and_then(|meta| meta.y_ticks.clone())
+            .and_then(|meta| meta.y_ticks.as_deref().map(<[f64]>::to_vec))
     }
 
     pub fn histogram_axis_edges_for_axes(&self, axes_index: usize) -> Option<(bool, Vec<f64>)> {

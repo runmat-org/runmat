@@ -6,6 +6,10 @@ use crate::builtins::plotting::figure::theme;
 use crate::execution::RootedValue;
 use runmat_plot::plots::figure::FigureKind;
 
+pub(super) fn name(figure: &runmat_plot::plots::Figure) -> &str {
+    figure.name.as_deref().unwrap_or_default()
+}
+
 pub(super) fn get_compatibility(
     handle: FigureHandle,
     property: Option<&str>,
@@ -13,8 +17,9 @@ pub(super) fn get_compatibility(
 ) -> BuiltinResult<Value> {
     let snapshot = super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
         .map_err(|error| map_figure_error(builtin, error))?;
-    if snapshot.figure.kind() == FigureKind::Plot
-        && !snapshot.figure.app_control_frames().is_empty()
+    if (snapshot.has_menus
+        || (snapshot.figure.kind() == FigureKind::Plot
+            && !snapshot.figure.app_control_frames().is_empty()))
         && reads_children(property)
     {
         return get_selected(
@@ -50,6 +55,7 @@ pub(super) fn get_selected(
         .map_err(|error| map_figure_error(builtin, error))?;
     let app_children = if reads_children(property)
         && (snapshot.figure.kind() == FigureKind::Ui
+            || snapshot.has_menus
             || !snapshot.figure.app_control_frames().is_empty())
     {
         let runtime = crate::context::legacy::active()
@@ -75,6 +81,7 @@ fn render(
         axes,
         current_axes,
         sg_title,
+        has_menus: _,
         tag,
         waitbar,
     } = snapshot;
@@ -103,10 +110,7 @@ fn render(
             st.insert("CurrentAxes", current());
             st.insert("Children", children(axes));
             st.insert("Parent", Value::Num(f64::NAN));
-            st.insert(
-                "Name",
-                Value::string(figure.name.clone().unwrap_or_default()),
-            );
+            st.insert("Name", Value::string(name(figure.as_ref())));
             st.insert("NumberTitle", Value::Bool(figure.number_title));
             st.insert("Visible", Value::Bool(figure.visible));
             st.insert("Position", figure_position_value(position));
@@ -124,7 +128,7 @@ fn render(
         Some("currentaxes") => Ok(current()),
         Some("children") => Ok(children(axes)),
         Some("parent") => Ok(Value::Num(f64::NAN)),
-        Some("name") => Ok(Value::string(figure.name.clone().unwrap_or_default())),
+        Some("name") => Ok(Value::string(name(figure.as_ref()))),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),
         Some("visible") => Ok(Value::Bool(figure.visible)),
         Some("position") => Ok(figure_position_value(position)),

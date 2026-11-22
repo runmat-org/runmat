@@ -6,6 +6,47 @@ use super::*;
 use crate::object::handle_validity::graphics_handle_lease;
 use runmat_value::GraphicsReceiverKind;
 
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_menu_attachment_target(value: &Value, selection: &GraphicsPropertySelection) -> bool {
+    matches!(
+        selection.receiver().kind(),
+        GraphicsReceiverKind::Figure { .. }
+            | GraphicsReceiverKind::Axes { .. }
+            | GraphicsReceiverKind::AppControl { .. }
+            | GraphicsReceiverKind::UiTable { .. }
+    ) || is_exact_line(value, selection)
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_exact_line(value: &Value, selection: &GraphicsPropertySelection) -> bool {
+    matches!(selection.receiver().kind(), GraphicsReceiverKind::PlotChild { .. })
+        && matches!(value, Value::HandleObject(handle) if handle.class_name.is(runmat_types::standard::GRAPHICS_LINE))
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_context_pickability(name: &str) -> bool {
+    name.eq_ignore_ascii_case("HitTest") || name.eq_ignore_ascii_case("PickableParts")
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_context_menu_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("ContextMenu") || name.eq_ignore_ascii_case("UIContextMenu")
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_context_menu_property(value: &Value) -> bool {
+    match value {
+        Value::String(name) => name.as_str().is_some_and(is_context_menu_name),
+        Value::CharArray(name) if matches!(name.data().len(), 11 | 13) => name
+            .try_row_string()
+            .ok()
+            .flatten()
+            .as_deref()
+            .is_some_and(is_context_menu_name),
+        _ => false,
+    }
+}
+
 pub(super) fn property_unavailable(builtin: &'static str) -> crate::RuntimeError {
     crate::build_runtime_error(
         "graphics object property access requires an exact presentation adapter",
@@ -59,6 +100,27 @@ pub(crate) async fn get_receiver_properties(
     let Some(selection) = select(value, builtin)? else {
         return Ok(None);
     };
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(property) = property.filter(|name| is_axes_context_pickability(&selection, name)) {
+        let runtime = crate::context::legacy::active();
+        return super::super::state::app_menu::read_axes_context_property(runtime.as_ref(), &selection, property).map(Some);
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(property) = property.filter(|name| is_exact_line(value, &selection) && is_context_pickability(name)) {
+        let runtime = crate::context::legacy::active();
+        return super::super::state::app_menu::read_line_context_property(runtime.as_ref(), &selection, property).map(Some);
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if property.is_some_and(is_context_menu_name)
+        && is_menu_attachment_target(value, &selection)
+    {
+        let runtime = crate::context::legacy::active();
+        return super::super::state::app_menu::read_attachment_property(
+            runtime.as_ref(),
+            &selection,
+        )
+        .map(Some);
+    }
     let result = match selection.receiver().kind() {
         GraphicsReceiverKind::Figure { .. } => {
             figure_read::get_selected(&selection, property, builtin)?
@@ -76,6 +138,10 @@ pub(crate) async fn get_receiver_properties(
         GraphicsReceiverKind::AppControl { .. } => {
             let runtime = crate::context::legacy::active();
             super::super::state::app_control::read(runtime.as_ref(), &selection, property, builtin)?
+        }
+        GraphicsReceiverKind::Menu => {
+            let runtime = crate::context::legacy::active();
+            super::super::state::app_menu::read(runtime.as_ref(), &selection, property, builtin)?
         }
         GraphicsReceiverKind::GridLayoutOptions { .. } => {
             let runtime = crate::context::legacy::active();
@@ -107,14 +173,23 @@ async fn set_selected_properties_with_runtime(
             PropertySetHandle::Figure(selection.figure_handle()),
             args,
             builtin,
+            None,
         ),
         GraphicsReceiverKind::Axes { index, .. } => set_properties_for_target(
             &authority,
             PropertySetHandle::Axes(selection.figure_handle(), index),
             args,
             builtin,
+            runtime,
         ),
+        #[cfg(any(test, feature = "menu-qualification"))]
+        GraphicsReceiverKind::Menu => {
+            super::super::state::app_menu::set(runtime, &selection, args, builtin).await?;
+            Ok(PropertySetOutcome::Complete)
+        }
         GraphicsReceiverKind::UiTable { .. } => Err(property_unavailable(builtin)),
+        #[cfg(not(any(test, feature = "menu-qualification")))]
+        GraphicsReceiverKind::Menu => Err(property_unavailable(builtin)),
         GraphicsReceiverKind::AppControl { .. } => {
             super::super::state::app_control::set(runtime, &selection, args, builtin).await?;
             Ok(PropertySetOutcome::Complete)
@@ -145,7 +220,34 @@ pub(crate) async fn set_receiver_properties_with_runtime(
     let Some(selection) = select(value, builtin)? else {
         return Ok(None);
     };
-    let (outcome, presentation) = if matches!(
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if args.len() == 2 && matches!(selection.receiver().kind(), GraphicsReceiverKind::Axes { .. }) {
+        if let Ok(Some(property)) = crate::builtins::plotting::style::value_as_string(&args[0]) {
+            if is_axes_context_pickability(&selection, &property) {
+                super::super::state::app_menu::set_axes_context_property(runtime, &selection, &property, &args[1]).await?;
+                return Ok(Some(()));
+            }
+        }
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if args.len() == 2 && is_exact_line(value, &selection) {
+        if let Ok(Some(property)) = crate::builtins::plotting::style::value_as_string(&args[0]) {
+            if is_context_pickability(&property) {
+                super::super::state::app_menu::set_line_context_property(runtime, &selection, &property, &args[1]).await?;
+                return Ok(Some(()));
+            }
+        }
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if args.len() == 2
+        && is_context_menu_property(&args[0])
+        && is_menu_attachment_target(value, &selection)
+    {
+        super::super::state::app_menu::set_attachment_property(runtime, &selection, &args[1])
+            .await?;
+        return Ok(Some(()));
+    }
+    if matches!(
         selection.receiver().kind(),
         GraphicsReceiverKind::Figure { .. }
     ) {
@@ -153,32 +255,91 @@ pub(crate) async fn set_receiver_properties_with_runtime(
         let service = runtime
             .service_ports()
             .require_graphics_presentation(builtin)
-            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
-            .clone();
-        let authority =
-            PropertyMutationTarget::selected(selection.clone()).with_runtime(Some(runtime));
-        let plan =
-            figure_plan::PreparedFigureProperties::new(selection.figure_handle(), args, builtin)?;
-        let proposal = plan.proposal(&selection, builtin)?;
-        service.admit_scene_update(&proposal)?;
-        let outcome = plan.apply(&authority, selection.figure_handle(), builtin)?;
-        (outcome, Some((runtime, service)))
-    } else {
-        (
-            set_selected_properties_with_runtime(runtime, selection, args, builtin).await?,
-            None,
+            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+        set_selected_figure_properties(
+            runtime,
+            service.as_ref(),
+            selection,
+            args,
+            builtin,
+            |proposal| service.admit_scene_update(proposal),
         )
-    };
-    match outcome {
+        .await?;
+        return Ok(Some(()));
+    }
+    match set_selected_properties_with_runtime(runtime, selection, args, builtin).await? {
         PropertySetOutcome::Complete => Ok(Some(())),
+        PropertySetOutcome::Presentation(_) => Err(property_unavailable(builtin)),
+    }
+}
+
+pub(super) async fn set_selected_figure_properties(
+    runtime: &crate::context::RuntimeContext,
+    service: &dyn crate::context::RuntimeGraphicsPresentationService,
+    selection: GraphicsPropertySelection,
+    args: crate::call::FunctionArgumentView<'_>,
+    builtin: &'static str,
+    admit_before_write: impl FnOnce(&crate::context::RuntimeGraphicsSceneProposal) -> BuiltinResult<()>,
+) -> BuiltinResult<()> {
+    let authority = PropertyMutationTarget::selected(selection.clone()).with_runtime(Some(runtime));
+    let plan =
+        figure_plan::PreparedFigureProperties::new(selection.figure_handle(), args, builtin)?;
+    let proposal = plan.proposal(&selection, builtin)?;
+    admit_before_write(&proposal)?;
+    let outcome = plan.apply(&authority, selection.figure_handle(), builtin)?;
+    complete_selected_property(runtime, service, outcome, builtin).await
+}
+
+pub(super) async fn set_selected_visibility_group(
+    runtime: &crate::context::RuntimeContext,
+    service: &dyn crate::context::RuntimeGraphicsPresentationService,
+    selections: &[GraphicsPropertySelection],
+    visible: bool,
+    builtin: &'static str,
+    admit_before_write: impl FnOnce(&crate::context::RuntimeGraphicsSceneProposal) -> BuiltinResult<()>,
+) -> BuiltinResult<()> {
+    let first = selections
+        .first()
+        .ok_or_else(|| property_unavailable(builtin))?;
+    let handle = first.figure_handle();
+    let authority = PropertyMutationTarget::selected(first.clone()).with_runtime(Some(runtime));
+    // Visibility does not increase the existing retained payload or change
+    // the issuing Figure. The transaction revalidates all recipients later.
+    let scene = crate::context::RuntimeGraphicsScene {
+        receiver: first.figure_receiver().clone(),
+        snapshot: first
+            .scene_snapshot_entry()
+            .map_err(|source| map_figure_error(builtin, source))?,
+    };
+    admit_before_write(&scene.proposal()?)?;
+    drop(scene); // Do not retain a predecessor beyond its admission.
+    authority
+        .set_group_visibility(selections, visible)
+        .map_err(|source| map_figure_error(builtin, source))?;
+    let outcome = PropertySetOutcome::presentation(&authority, handle, builtin)?;
+    complete_selected_property(runtime, service, outcome, builtin).await
+}
+
+async fn complete_selected_property(
+    runtime: &crate::context::RuntimeContext,
+    service: &dyn crate::context::RuntimeGraphicsPresentationService,
+    outcome: PropertySetOutcome,
+    builtin: &'static str,
+) -> BuiltinResult<()> {
+    match outcome {
+        PropertySetOutcome::Complete => Ok(()),
         PropertySetOutcome::Presentation(PropertyPresentation::Selected { selection, figure }) => {
-            let (runtime, service) = presentation.ok_or_else(|| property_unavailable(builtin))?;
             let scene = crate::context::RuntimeGraphicsScene::from_property(&selection, &figure)?;
-            crate::context::complete_selected_graphics(runtime, service.as_ref(), scene).await?;
-            Ok(Some(()))
+            crate::context::complete_selected_graphics(runtime, service, scene).await
         }
         PropertySetOutcome::Presentation(PropertyPresentation::CompatibilityAlias(_, _)) => {
             Err(property_unavailable(builtin))
         }
     }
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_axes_context_pickability(selection: &GraphicsPropertySelection, property: &str) -> bool {
+    matches!(selection.receiver().kind(), GraphicsReceiverKind::Axes { .. })
+        && (property.eq_ignore_ascii_case("HitTest") || property.eq_ignore_ascii_case("PickableParts"))
 }

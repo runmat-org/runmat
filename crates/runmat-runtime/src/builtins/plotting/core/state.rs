@@ -39,13 +39,48 @@ pub(crate) mod callbacks;
 pub(crate) mod mode_properties;
 #[path = "state/property_mutation.rs"]
 mod property_mutation;
-#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[path = "state/receiver_wait.rs"]
 mod receiver_wait;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[path = "state/axes_wait_property.rs"]
+mod axes_wait_property;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[path = "state/axis_label_preparation.rs"]
+mod axis_label_preparation;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub use axis_label_preparation::PreparedAxesTickLabelProjection;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use receiver_wait::wait_for_captured_figure;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub(crate) use receiver_wait::prepare_browser_figure_wait;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 pub use receiver_wait::{FigureWaitCondition, FigureWaitOutcome};
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub use receiver_wait::AxesWaitRequest as NativeAxesWaitRequest;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use receiver_wait::AxesWaitRequest;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use receiver_wait::invalid_axes;
 pub(crate) use axes_modes::{
     set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
     set_y_direction_for_axes_for_property,
@@ -198,7 +233,16 @@ pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use graphics_receiver::axes_receiver_retired;
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 pub(crate) use graphics_receiver::figure_receiver_retired;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 pub(crate) use graphics_receiver::{axes_receiver_for_alias, existing_plot_child_graphics_receiver};
@@ -219,8 +263,14 @@ pub use colorbar::colorbar_handle_for_axes;
 pub use colorbar::{ensure_colorbar_for_axes, set_colorbar_enabled_for_axes, ColorBarHandleState};
 
 type AxisLimitSnapshot = (Option<(f64, f64)>, Option<(f64, f64)>);
-type AxisTickSnapshot = (Option<Vec<f64>>, Option<Vec<f64>>);
-type AxisTickLabelSnapshot = (Option<Vec<String>>, Option<Vec<String>>);
+type AxisTickSnapshot = (
+    Option<runmat_plot::plots::figure::AxisTickValues>,
+    Option<runmat_plot::plots::figure::AxisTickValues>,
+);
+type AxisTickLabelSnapshot = (
+    Option<runmat_plot::plots::figure::AxisTickLabels>,
+    Option<runmat_plot::plots::figure::AxisTickLabels>,
+);
 type AxisTickFormatSnapshot = (Option<String>, Option<String>);
 type AxisTickAngleSnapshot = (Option<f64>, Option<f64>);
 type AxisDisplayBoundsSnapshot = Option<(f64, f64, f64, f64)>;
@@ -512,7 +562,8 @@ struct FigureState {
     figure: SharedFigure,
     // Only the Runtime that issued a live ordinary Figure may attach
     // app-control children through its legacy numeric Figure handle.
-    ordinary_control_owner: Option<crate::context::RuntimeContextLocalId>,
+    control_owner: Option<crate::context::RuntimeContextLocalId>,
+    app_menus: app_menu::MenuTree,
     #[cfg(target_arch = "wasm32")]
     invocation_owner: Option<std::rc::Rc<()>>,
     /// Runtime-only exact scene identity. Numeric `revision` is a cache hint,
@@ -551,12 +602,44 @@ struct FigureState {
 }
 
 impl FigureState {
+    fn has_menu_discovery(&self) -> bool {
+        #[cfg(any(test, feature = "menu-qualification"))]
+        return self.app_menus.has_entries();
+        #[cfg(not(any(test, feature = "menu-qualification")))]
+        false
+    }
+
+    fn retire_app_control_receivers(&mut self) {
+        for control in self.app_controls.values_mut() {
+            control.retire_receiver();
+        }
+    }
+
+    fn position_for_property(&self) -> [f64; 4] {
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        if let Some(position) = self.observed_native_position {
+            return position;
+        }
+        self.figure.position
+    }
+
     fn new(handle: FigureHandle) -> Self {
         let mut state = Self::with_figure(handle, Self::blank(FigureKind::Plot));
-        state.ordinary_control_owner = crate::context::legacy::active()
-            .filter(|runtime| runtime.execution_assignment().is_none())
-            .map(|runtime| runtime.local_identity());
+        state.control_owner = Self::active_control_owner();
         state
+    }
+
+    fn active_control_owner() -> Option<crate::context::RuntimeContextLocalId> {
+        crate::context::legacy::read_active(|runtime| runtime.and_then(Self::control_owner_for))
+    }
+
+    fn control_owner_for(
+        runtime: &crate::context::RuntimeContext,
+    ) -> Option<crate::context::RuntimeContextLocalId> {
+        runtime
+            .execution_assignment()
+            .is_none()
+            .then(|| runtime.local_identity())
     }
 
     fn blank(kind: FigureKind) -> Figure {
@@ -581,12 +664,16 @@ impl FigureState {
     fn new_unowned(
         handle: FigureHandle,
         receiver: Option<(GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner)>,
-        figure: Figure,
+        mut figure: Figure,
     ) -> Self {
         let (figure_receiver, figure_receiver_owner) = receiver.unzip();
+        // This Figure starts with no live menus. A retained paint snapshot
+        // from another receiver cannot supply its menu-bar projection.
+        figure.replace_app_menu_bar(None);
         Self {
             figure: figure.into(),
-            ordinary_control_owner: None,
+            control_owner: None,
+            app_menus: app_menu::MenuTree::default(),
             #[cfg(target_arch = "wasm32")]
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
@@ -1121,12 +1208,19 @@ pub(crate) use app_axes::create_app_axes;
 pub(crate) mod app_table;
 #[path = "state/app_control.rs"]
 pub mod app_control;
+#[path = "state/app_menu.rs"]
+pub(crate) mod app_menu;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 pub(crate) use property_snapshot::{
-    axes_property_snapshot_alias, figure_property_snapshot_alias, AxesPropertySnapshot,
-    FigurePropertySnapshot,
+    axes_property_snapshot_alias, figure_property_snapshot_alias, AxesDerivedQuery,
+    AxesLimitProperty, AxesPropertySnapshot, FigurePropertySnapshot,
 };
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use property_snapshot::committed_axes_limit;
 
 impl PlotChildHandleState {
     pub fn figure_axes(&self) -> (FigureHandle, usize) {
@@ -1541,6 +1635,11 @@ struct PlotRegistryGuard<'a> {
     _extra_scene_transaction_leases: Vec<GraphicsSceneLease>,
     _retired_plot_children: Vec<PlotChildEntry>,
     _retired_axes_receivers: Vec<AxesReceiverEntry>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    axes_property_wakeups: axes_wait_property::Wakeups,
 }
 
 impl<'a> PlotRegistryGuard<'a> {
@@ -1556,6 +1655,11 @@ impl<'a> PlotRegistryGuard<'a> {
             _extra_scene_transaction_leases: Vec::new(),
             _retired_plot_children: Vec::new(),
             _retired_axes_receivers: Vec::new(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            axes_property_wakeups: axes_wait_property::Wakeups::default(),
         }
     }
 
@@ -1567,6 +1671,11 @@ impl<'a> PlotRegistryGuard<'a> {
             _extra_scene_transaction_leases: Vec::new(),
             _retired_plot_children: Vec::new(),
             _retired_axes_receivers: Vec::new(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            axes_property_wakeups: axes_wait_property::Wakeups::default(),
         }
     }
 }
@@ -1576,6 +1685,19 @@ impl Drop for PlotRegistryGuard<'_> {
         self._scene_transaction_lease = self.inner.scene_transaction_lease.take();
         self._extra_scene_transaction_leases =
             std::mem::take(&mut self.inner.extra_scene_transaction_leases);
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        for predecessor in self
+            ._scene_transaction_lease
+            .iter()
+            .chain(&self._extra_scene_transaction_leases)
+        {
+            if let Some(state) = self.inner.figures.get_mut(&FigureHandle::from(predecessor.figure())) {
+                self.axes_property_wakeups.latch_scene(state);
+            }
+        }
         self._retired_plot_children = std::mem::take(&mut self.inner.plot_children.retired);
         self._retired_axes_receivers = std::mem::take(&mut self.inner.retired_axes_receivers);
     }
@@ -2319,69 +2441,7 @@ fn display_bounds_for_state_axes(
     axes_index: usize,
 ) -> AxisDisplayBoundsSnapshot {
     let bounds = state.figure.data_bounds_for_axes(axes_index);
-    if !(bounds.min.x.is_finite()
-        && bounds.max.x.is_finite()
-        && bounds.min.y.is_finite()
-        && bounds.max.y.is_finite())
-    {
-        return None;
-    }
-
-    let mut x_min = bounds.min.x as f64;
-    let mut x_max = bounds.max.x as f64;
-    let mut y_min = bounds.min.y as f64;
-    let mut y_max = bounds.max.y as f64;
-
-    if let Some(meta) = state.figure.axes_metadata(axes_index) {
-        (x_min, x_max) = runmat_plot::plots::figure::resolve_axis_bounds(
-            x_min,
-            x_max,
-            meta.x_limits,
-            meta.x_limit_method,
-        );
-        (y_min, y_max) = runmat_plot::plots::figure::resolve_axis_bounds(
-            y_min,
-            y_max,
-            meta.y_limits,
-            meta.y_limit_method,
-        );
-        if meta.axis_equal || meta.data_aspect_ratio_mode == "manual" {
-            (x_min, x_max, y_min, y_max) =
-                data_aspect_adjusted_bounds(x_min, x_max, y_min, y_max, meta.data_aspect_ratio);
-        }
-        if meta.x_log {
-            (x_min, x_max) = runmat_plot::plots::figure::positive_log_bounds(x_min, x_max);
-        }
-        if meta.y_log {
-            (y_min, y_max) = runmat_plot::plots::figure::positive_log_bounds(y_min, y_max);
-        }
-    }
-
-    Some((x_min, x_max, y_min, y_max))
-}
-
-fn data_aspect_adjusted_bounds(
-    x_min: f64,
-    x_max: f64,
-    y_min: f64,
-    y_max: f64,
-    ratio: [f64; 3],
-) -> (f64, f64, f64, f64) {
-    let x_ratio = ratio[0].abs().max(1.0e-12);
-    let y_ratio = ratio[1].abs().max(1.0e-12);
-    let cx = (x_min + x_max) * 0.5;
-    let cy = (y_min + y_max) * 0.5;
-    let x_span = (x_max - x_min).abs().max(0.1);
-    let y_span = (y_max - y_min).abs().max(0.1);
-    let units = (x_span / x_ratio).max(y_span / y_ratio).max(0.1);
-    let next_x = units * x_ratio;
-    let next_y = units * y_ratio;
-    (
-        cx - next_x * 0.5,
-        cx + next_x * 0.5,
-        cy - next_y * 0.5,
-        cy + next_y * 0.5,
-    )
+    runmat_plot::plots::figure::display_bounds_2d(bounds, state.figure.axes_metadata(axes_index))
 }
 
 fn axes_count(state: &FigureState) -> usize {
@@ -3154,7 +3214,11 @@ struct FigureObserverRegistry {
 #[derive(Default)]
 struct FigureObservers {
     persistent: Vec<Arc<FigureObserver>>,
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     waiters: Vec<(
         FigureHandle,
         std::sync::Weak<receiver_wait::FigureWaitState>,
@@ -3180,7 +3244,11 @@ impl FigureObserverRegistry {
             .expect("figure observers poisoned")
             .persistent
             .clone();
-        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+        #[cfg(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
         if view.kind == FigureEventKind::Closed {
             self.wake_waiters(Some(view.handle));
         }
@@ -3189,7 +3257,11 @@ impl FigureObserverRegistry {
         }
     }
 
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     fn wake_waiters(&self, handle: Option<FigureHandle>) {
         let waiters = self
             .observers
@@ -3202,7 +3274,11 @@ impl FigureObserverRegistry {
     }
 }
 
-#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 impl FigureObservers {
     fn wakers(&self, handle: Option<FigureHandle>) -> Vec<Arc<receiver_wait::FigureWaitState>> {
         self.waiters
@@ -3937,11 +4013,10 @@ pub fn update_plot_element_if_current(
         .nth(plot_index)
         .ok_or(FigureError::InvalidPlotObjectHandle)?;
     let state = get_state_mut(&mut reg, figure_handle);
-    let plot = state
+    state
         .figure
-        .get_plot_mut(plot_index)
+        .edit_plot(plot_index, updater)
         .ok_or(FigureError::InvalidPlotObjectHandle)?;
-    updater(plot);
     state.revision = state.revision.wrapping_add(1);
     Ok(())
 }
@@ -4248,7 +4323,11 @@ fn notify_figure_retired(handle: FigureHandle, notify_closed: bool) {
     if notify_closed {
         notify_without_figure(handle, FigureEventKind::Closed);
     } else {
-        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+        #[cfg(any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
         if let Some(observers) = FIGURE_OBSERVERS.get() {
             observers.wake_waiters(Some(handle));
         }
@@ -4286,7 +4365,11 @@ pub fn reset_plot_state() {
     drop(reg);
     drop(retired);
     reset_recent_figures();
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     if let Some(observers) = FIGURE_OBSERVERS.get() {
         observers.wake_waiters(None);
     }
@@ -4354,12 +4437,12 @@ fn publish_app_figure(
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let (handle, (receiver, owner)) = reserve_figure(builtin)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
-    let (class, output_receiver) = match axes_output {
-        Some(index) => (
-            runmat_types::standard::UI_AXES,
-            app_axes::issue_axes(handle, index, builtin)?,
-        ),
-        None => (runmat_types::standard::FIGURE, receiver.clone()),
+    let axes = axes_output
+        .map(|index| app_axes::issue_axes(handle, index, builtin).map(|issued| (index, issued)))
+        .transpose()?;
+    let (class, output_receiver) = match &axes {
+        Some((_, (receiver, _))) => (runmat_types::standard::UI_AXES, receiver),
+        None => (runmat_types::standard::FIGURE, &receiver),
     };
     // Do not allocate managed memory while holding the registry lock.
     let value = graphics_receiver::materialize_receiver_object(class, output_receiver.clone())
@@ -4367,15 +4450,16 @@ fn publish_app_figure(
     let rooted =
         crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
     let mut state = FigureState::new_unowned(handle, Some((receiver.clone(), owner)), initial);
+    state.control_owner = FigureState::active_control_owner();
     state.tag = tag;
-    if let Some(index) = axes_output {
+    if let Some((index, (output_receiver, axes_owner))) = axes {
         let retained =
             callbacks::retain_value_in_context(runtime, rooted.value().clone(), builtin)?;
         retirement.arm();
         state.active_axes = index;
         state.axes_receivers.insert(
             index,
-            AxesReceiverEntry::with_value(output_receiver, retained),
+            AxesReceiverEntry::with_value(output_receiver, axes_owner, retained),
         );
     }
     let figure = state.figure.clone();
@@ -4545,14 +4629,23 @@ pub(super) fn axes_metadata_for_read(
     figure: &Figure,
     index: usize,
 ) -> Option<runmat_plot::plots::AxesMetadata> {
-    let mut metadata = figure.axes_metadata(index)?.clone();
-    let owner = figure.axes_layout_owner(index)?;
-    if owner != index {
-        let layout = figure.axes_metadata(owner)?;
+    let (metadata, layout) = axes_read_metadata(figure, index)?;
+    let inherited = !std::ptr::eq(metadata, layout);
+    let mut metadata = metadata.clone();
+    if inherited {
         metadata.position = layout.position;
         metadata.units.clone_from(&layout.units);
     }
     Some(metadata)
+}
+
+fn axes_read_metadata(
+    figure: &Figure,
+    index: usize,
+) -> Option<(&runmat_plot::plots::AxesMetadata, &runmat_plot::plots::AxesMetadata)> {
+    let meta = figure.axes_metadata(index)?;
+    let layout = figure.axes_metadata(figure.axes_layout_owner(index)?)?;
+    Some((meta, layout))
 }
 
 #[cfg(test)]
@@ -4786,8 +4879,15 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
-    let before = reg.figures.get(&handle).and_then(|state| receiver_wait::FigureScalarSnapshot::capture(handle, state));
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    let before = reg
+        .figures
+        .get(&handle)
+        .and_then(|state| receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state));
     let retired = {
         let state = reg
             .figures
@@ -4805,13 +4905,14 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             successor.observed_native_position = state.observed_native_position;
         }
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
-        successor.ordinary_control_owner = state.ordinary_control_owner;
+        successor.control_owner = state.control_owner;
         #[cfg(target_arch = "wasm32")]
         {
             // Clearing a figure preserves its existing lifecycle owner. It
             // must not claim another session's figure for the active worker.
             successor.invocation_owner = state.invocation_owner.take();
         }
+        state.retire_app_control_receivers();
         std::mem::replace(state, successor)
     };
     graphics_receiver::forget_axes_aliases(&mut reg, &retired);
@@ -4819,12 +4920,20 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     purge_plot_children_for_figure(&mut reg, handle);
     let current = reg.figures.get(&handle).expect("figure exists");
     let figure_clone = current.figure.clone();
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     let waiters = receiver_wait::latch_figure_property_commit(handle, current, before);
     drop(reg);
     retirement.arm();
     drop(retired);
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     receiver_wait::wake_figure_property_waiters(waiters);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Cleared);
     Ok(handle)
@@ -4888,12 +4997,19 @@ fn close_figure_selected_with_notice(
         .figures
         .remove(&handle)
         .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    let retired_receiver = existed.figure_receiver.clone();
     // Establish retirement inside the same registry mutation that removes
     // the live route, before any host callbacks or replacement can observe it.
     drop(existed.figure_receiver_owner.take());
     graphics_receiver::forget_axes_aliases(&mut reg, &existed);
+    existed.retire_app_control_receivers();
+    let retired_receiver = existed.figure_receiver.as_ref().filter(|_| notify_closed);
+    if let Some((scope, receiver)) = runtime
+        .as_ref()
+        .and_then(|runtime| runtime.graphics_callback_mutation())
+        .zip(retired_receiver)
+    {
+        scope.record_figure_retirement(receiver, &existed.scene_lease);
+    }
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
     retirement.arm();
@@ -4905,21 +5021,16 @@ fn close_figure_selected_with_notice(
             let default = FigureHandle::default();
             reg.current = default;
             reg.next_handle = default.next();
-            drop(reg);
-            // A provisional creation retires its captured host explicitly.
-            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-            if let Some(receiver) = retired_receiver.as_ref().filter(|_| notify_closed) {
-                crate::context::retire_selected_scene(receiver);
-            }
-            drop(existed);
-            notify_figure_retired(handle, notify_closed);
-            return Ok(handle);
         }
     }
 
     drop(reg);
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    if let Some(receiver) = retired_receiver.as_ref().filter(|_| notify_closed) {
+    // A provisional creation retires its captured host explicitly.
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    if let Some(receiver) = retired_receiver {
         crate::context::retire_selected_scene(receiver);
     }
     drop(existed);

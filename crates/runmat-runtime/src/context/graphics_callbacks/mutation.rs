@@ -1,8 +1,10 @@
 //! Invocation-local scene successors issued only by admitted mutation guards.
 
+use super::CallbackClaim;
 use runmat_value::{GraphicsReceiverRef, GraphicsSceneLease};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct GraphicsCallbackMutationScope(Rc<Inner>);
@@ -11,9 +13,15 @@ struct Inner {
     receiver: GraphicsReceiverRef,
     original: GraphicsSceneLease,
     current: RefCell<GraphicsSceneLease>,
+    retired: Cell<bool>,
+    close_claim: Option<Arc<CallbackClaim>>,
     live: Cell<bool>,
     #[cfg(feature = "plot-core")]
     suspended: Cell<bool>,
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    opening_editor: Option<runmat_plot::plots::app_geometry::AppEditorReceipt>,
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    opening_popup: Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto>,
 }
 
 /// Callback exit revokes even clones retained by suspended work.
@@ -24,10 +32,16 @@ impl Drop for MutationInvocation {
     }
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 pub(super) struct MutationSuspension(GraphicsCallbackMutationScope);
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 impl Drop for MutationSuspension {
     fn drop(&mut self) {
         self.0 .0.suspended.set(false);
@@ -42,7 +56,8 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     pub(crate) fn live_scene(&self) -> Option<GraphicsSceneLease> {
-        (self.0.live.get() && !self.0.suspended.get()).then(|| self.0.current.borrow().clone())
+        (self.0.live.get() && !self.0.retired.get() && !self.0.suspended.get())
+            .then(|| self.0.current.borrow().clone())
     }
 
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -50,7 +65,10 @@ impl GraphicsCallbackMutationScope {
         Some((self.0.receiver.clone(), self.live_scene()?))
     }
 
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(crate) fn same_scope(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }
@@ -62,35 +80,68 @@ impl GraphicsCallbackMutationScope {
     pub(super) fn begin(
         receiver: GraphicsReceiverRef,
         scene: GraphicsSceneLease,
+        close_claim: Option<Arc<CallbackClaim>>,
+        #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+        opening_editor: Option<runmat_plot::plots::app_geometry::AppEditorReceipt>,
+        #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+        opening_popup: Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto>,
     ) -> (Self, MutationInvocation) {
         let scope = Self(Rc::new(Inner {
             receiver,
             original: scene.clone(),
             current: RefCell::new(scene),
+            retired: Cell::new(false),
+            close_claim,
             live: Cell::new(true),
             #[cfg(feature = "plot-core")]
             suspended: Cell::new(false),
+            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            opening_editor,
+            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            opening_popup,
         }));
         let invocation = MutationInvocation(scope.clone());
         (scope, invocation)
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn opening_editor(&self) -> Option<&runmat_plot::plots::app_geometry::AppEditorReceipt> {
+        (self.0.live.get() && !self.0.retired.get() && !self.0.suspended.get())
+            .then_some(self.0.opening_editor.as_ref())
+            .flatten()
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn suppress_opening_popup(&self, menu: &GraphicsReceiverRef) -> bool {
+        self.0.live.get() && !self.0.retired.get() && !self.0.suspended.get()
+            && self.0.opening_popup.as_ref().is_some_and(|opening| opening.suppress(menu))
     }
 
     pub(crate) fn selects(&self, receiver: &GraphicsReceiverRef) -> bool {
         self.0.receiver.shares_lease(receiver)
     }
 
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(super) fn suspend(&self) -> Option<MutationSuspension> {
-        (self.0.live.get() && !self.0.suspended.replace(true))
+        (self.0.live.get() && !self.0.retired.get() && !self.0.suspended.replace(true))
             .then(|| MutationSuspension(self.clone()))
     }
 
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(super) fn is_suspended(&self) -> bool {
-        self.0.live.get() && self.0.suspended.get()
+        self.0.live.get() && !self.0.retired.get() && self.0.suspended.get()
     }
 
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(super) fn can_delegate(
         &self,
         receiver: &GraphicsReceiverRef,
@@ -99,7 +150,10 @@ impl GraphicsCallbackMutationScope {
         self.is_suspended() && self.selects(receiver) && self.0.current.borrow().shares_lease(scene)
     }
 
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(super) fn adopt_child(
         &self,
         child: &Self,
@@ -124,6 +178,7 @@ impl GraphicsCallbackMutationScope {
         predecessor: &GraphicsSceneLease,
     ) -> bool {
         self.0.live.get()
+            && !self.0.retired.get()
             && !self.0.suspended.get()
             && self.selects(receiver)
             && self.0.current.borrow().shares_lease(predecessor)
@@ -149,7 +204,41 @@ impl GraphicsCallbackMutationScope {
         receiver: &GraphicsReceiverRef,
         original: &GraphicsSceneLease,
     ) -> Option<GraphicsSceneLease> {
-        (self.0.live.get() && self.selects(receiver) && self.0.original.shares_lease(original))
-            .then(|| self.0.current.borrow().clone())
+        (self.0.live.get()
+            && !self.0.retired.get()
+            && self.selects(receiver)
+            && self.0.original.shares_lease(original))
+        .then(|| self.0.current.borrow().clone())
+    }
+
+    /// Record canonical deletion of this callback's Figure. The registry
+    /// owner calls this while removing the exact predecessor, before waking
+    /// observers or releasing the host surface. No later scene can inherit it.
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn record_figure_retirement(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        predecessor: &GraphicsSceneLease,
+    ) {
+        if self.admits(receiver, predecessor)
+            && self
+                .0
+                .close_claim
+                .as_ref()
+                .is_some_and(|claim| claim.retire_for_selected_figure_close())
+        {
+            self.0.retired.set(true);
+        }
+    }
+
+    pub(crate) fn committed_figure_retirement(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        original: &GraphicsSceneLease,
+    ) -> bool {
+        self.0.live.get()
+            && self.0.retired.get()
+            && self.selects(receiver)
+            && self.0.original.shares_lease(original)
     }
 }

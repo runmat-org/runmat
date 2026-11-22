@@ -37,13 +37,38 @@ impl SelectedAppFigure {
         kind: AppControlKind,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
-        Self::capture_for(selection, Some((runtime.local_identity(), kind)), builtin)?
-            .ok_or_else(|| invalid_parent(builtin))
+        Self::capture_child_parent_for_class(selection, runtime, kind, None, builtin)
+    }
+
+    pub(super) fn capture_child_parent_for_class(
+        selection: GraphicsPropertySelection,
+        runtime: &crate::context::RuntimeContext,
+        kind: AppControlKind,
+        class: Option<runmat_types::StaticClassIdentity>,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        let allow_ordinary = kind.supports_ordinary_figure()
+            && match kind {
+                AppControlKind::TextEditField => {
+                    class == Some(runmat_types::standard::UI_CONTROL)
+                        || class == Some(runmat_types::standard::UI_EDIT_FIELD)
+                }
+                AppControlKind::NumericEditField => {
+                    class == Some(runmat_types::standard::UI_NUMERIC_EDIT_FIELD)
+                }
+                _ => true,
+            };
+        Self::capture_for(
+            selection,
+            Some((runtime.local_identity(), kind, allow_ordinary)),
+            builtin,
+        )?
+        .ok_or_else(|| invalid_parent(builtin))
     }
 
     fn capture_for(
         selection: GraphicsPropertySelection,
-        child: Option<(crate::context::RuntimeContextLocalId, AppControlKind)>,
+        child: Option<(crate::context::RuntimeContextLocalId, AppControlKind, bool)>,
         builtin: &'static str,
     ) -> BuiltinResult<Option<Self>> {
         let guard = registry();
@@ -58,12 +83,12 @@ impl SelectedAppFigure {
         };
         let parent_slot = match selection.receiver().kind() {
             GraphicsReceiverKind::Figure { .. }
-                if child.is_none_or(|(_, kind)| kind.accepts_parent(None)) =>
+                if child.is_none_or(|(_, kind, _)| kind.accepts_parent(None)) =>
             {
                 None
             }
             GraphicsReceiverKind::AppControl { slot, .. }
-                if child.is_some_and(|(runtime, kind)| {
+                if child.is_some_and(|(runtime, kind, _)| {
                     state
                         .app_controls
                         .get(&slot)
@@ -79,11 +104,11 @@ impl SelectedAppFigure {
             _ => return Err(invalid()),
         };
         if state.figure.kind() != FigureKind::Ui {
-            let Some((runtime, kind)) = child else {
+            let Some((runtime, _, allow_ordinary)) = child else {
                 return Ok(None);
             };
-            if !kind.supports_ordinary_figure()
-                || state.ordinary_control_owner != Some(runtime)
+            if !allow_ordinary
+                || state.control_owner != Some(runtime)
                 || state.figure.geometry_source().is_some()
             {
                 return Err(invalid());

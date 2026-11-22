@@ -1,11 +1,69 @@
 //! MATLAB control arguments and properties, backed by the selected Figure.
 
 use super::*;
-use crate::call::FunctionArgumentView;
-use runmat_plot::plots::app_control::{
-    valid_app_label_font_name, AppFontWeight, AppVerticalAlignment, TabLocation,
-    MAX_APP_CONTROL_TEXT_BYTES, MAX_APP_LABEL_FONT_NAME_BYTES,
+use crate::builtin::{
+    admitted_builtin_future_with, rejected_builtin_future, BuiltinContinuationInput,
+    RuntimeBuiltinBinding, RuntimeBuiltinFuture, RuntimeBuiltinInvocation,
 };
+use crate::call::FunctionArgumentView;
+use crate::execution::RootedValueSequence;
+use runmat_builtins::{BuiltinBindingIdentity, BuiltinCatalogIdentity};
+use runmat_plot::plots::app_control::{
+    valid_app_label_font_name, AppEditorInputMode, AppFontWeight, AppVerticalAlignment,
+    TabLocation, MAX_APP_CONTROL_TEXT_BYTES, MAX_APP_LABEL_FONT_NAME_BYTES,
+};
+
+const EDIT_FIELD_NAME: &str = "uieditfield";
+const SELECTED_EDIT_FIELD: RuntimeBuiltinBinding = RuntimeBuiltinBinding::new(
+    BuiltinBindingIdentity {
+        builtin: BuiltinCatalogIdentity {
+            name: EDIT_FIELD_NAME,
+        },
+        variant: "selected-app-editor",
+    },
+    invoke_edit_field,
+);
+
+fn host_admits_edit_fields(runtime: &RuntimeContext) -> bool {
+    runtime
+        .service_ports()
+        .require_fresh_app_figure_presentation(EDIT_FIELD_NAME)
+        .is_ok_and(|presenter| presenter.admits_staged_edit_fields())
+}
+
+pub(crate) fn selected_language_binding(
+    runtime: &RuntimeContext,
+    name: &str,
+) -> Option<RuntimeBuiltinBinding> {
+    (name == EDIT_FIELD_NAME && host_admits_edit_fields(runtime)).then_some(SELECTED_EDIT_FIELD)
+}
+
+fn invoke_edit_field(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
+    let BuiltinContinuationInput {
+        args,
+        context,
+        requested_outputs,
+        ..
+    } = match invocation.into_continuation_input() {
+        Ok(input) => input,
+        Err(error) => return rejected_builtin_future(error),
+    };
+    admitted_builtin_future_with(context, EDIT_FIELD_NAME, move |runtime| async move {
+        let runtime = runtime
+            .as_ref()
+            .filter(|runtime| host_admits_edit_fields(runtime))
+            .ok_or_else(|| failure(EDIT_FIELD_NAME, "requires the selected editor presenter"))?;
+        if requested_outputs.is_some_and(|outputs| outputs > 1) {
+            return Err(failure(EDIT_FIELD_NAME, "returns at most one output"));
+        }
+        let editor = create_edit_field(runtime, args.view()).await?;
+        if requested_outputs == Some(0) {
+            Ok(RootedValueSequence::empty())
+        } else {
+            editor.try_into_sequence()
+        }
+    })
+}
 
 #[cfg(test)]
 pub(super) async fn create_label(
@@ -17,8 +75,8 @@ pub(super) async fn create_label(
         .await
 }
 
-#[cfg(test)]
-pub(super) async fn create_button(
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(in super::super) async fn create_button(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -28,6 +86,21 @@ pub(super) async fn create_button(
             args,
             AppControlKind::PushButton,
             "uibutton",
+        ))
+        .await
+}
+
+#[cfg(test)]
+pub(super) async fn create_classic_control(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::PushButton,
+            "uicontrol",
         ))
         .await
 }
@@ -43,6 +116,21 @@ pub(super) async fn create_check_box(
             args,
             AppControlKind::CheckBox { value: false },
             "uicheckbox",
+        ))
+        .await
+}
+
+/// The selected language route and the scene fixtures share the constructor.
+pub(super) async fn create_edit_field(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::TextEditField,
+            EDIT_FIELD_NAME,
         ))
         .await
 }
@@ -116,7 +204,6 @@ pub(super) async fn create_grid_layout(
         .await
 }
 
-#[cfg(test)]
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,
@@ -124,6 +211,7 @@ async fn construct(
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
     let work = CoordinateWork::admit(Some(runtime), name)?;
+    let classic = name == "uicontrol";
     let mut parent = if args.first().is_some_and(|value| {
         matches!(value, Value::HandleObject(_) | Value::Object(_))
             || (kind.supports_ordinary_figure()
@@ -142,7 +230,30 @@ async fn construct(
             "requires an explicit live app Figure or panel",
         ));
     }
-    if kind == AppControlKind::PushButton && !args.len().is_multiple_of(2) {
+    let mut modern_editor = None;
+    if classic {
+        kind = classic::style(args, name)?;
+    } else if name == "uieditfield" {
+        if !args.len().is_multiple_of(2) {
+            let (style, properties) = args.split_first().expect("odd arguments");
+            kind = match text(style, 8, name)?.to_ascii_lowercase().as_str() {
+                "text" => AppControlKind::TextEditField,
+                "numeric" => AppControlKind::NumericEditField,
+                _ => {
+                    return Err(failure(
+                        name,
+                        "edit field style must be 'text' or 'numeric'",
+                    ));
+                }
+            };
+            args = properties;
+        }
+        modern_editor = Some(if kind == AppControlKind::TextEditField {
+            edit_field::EditFieldState::text()
+        } else {
+            edit_field::EditFieldState::numeric()
+        });
+    } else if kind == AppControlKind::PushButton && !args.len().is_multiple_of(2) {
         let (style, properties) = args.split_first().expect("odd arguments");
         kind = match text(style, 8, name)?.to_ascii_lowercase().as_str() {
             "push" => AppControlKind::PushButton,
@@ -152,6 +263,10 @@ async fn construct(
         args = properties;
     }
     let mut frame = AppControlFrame::defaults(0, kind);
+    if classic {
+        frame.position = [20.0, 20.0, 60.0, 20.0];
+        frame.text.clear();
+    }
     if let Some(spec) = frame.grid.as_mut() {
         if !args.len().is_multiple_of(2) {
             let (size, remaining) = args.split_first().expect("odd arguments");
@@ -159,29 +274,63 @@ async fn construct(
             args = remaining;
         }
     }
-    let edited = edit(&mut frame, args, Some(&mut parent), name)?;
+    let edited = edit(
+        &mut frame,
+        args,
+        Some(&mut parent),
+        name,
+        classic.then(classic::ControlRange::default),
+        modern_editor,
+    )?;
+    require_editor_input(runtime, frame.editor_input, name)?;
+    let class = if classic {
+        runmat_types::standard::UI_CONTROL
+    } else {
+        modern_class(kind)
+    };
     let parent = parent
-        .map(|value| select_control_parent(runtime, value, kind, name))
+        .map(|value| select_control_parent_for_class(runtime, value, kind, Some(class), name))
         .transpose()?;
-    let position_supplied = args.chunks_exact(2).any(|pair| {
-        text(&pair[0], 32, name).is_ok_and(|key| {
-            key.eq_ignore_ascii_case("position")
-                || (kind == AppControlKind::Label && key.eq_ignore_ascii_case("innerposition"))
-        })
-    });
+    if classic {
+        if let Some(parent) = &parent {
+            classic::validate_parent(parent, name)?;
+        }
+    }
+    let position_supplied = classic
+        || args.chunks_exact(2).any(|pair| {
+            text(&pair[0], 32, name).is_ok_and(|key| {
+                key.eq_ignore_ascii_case("position")
+                    || ((kind == AppControlKind::Label || (kind.is_edit_field() && !classic))
+                        && key.eq_ignore_ascii_case("innerposition"))
+            })
+        });
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let action = activation::prepare(runtime, kind, edited.callback, name)?;
+    let draft_action = activation::prepare_role(
+        runtime,
+        GraphicsCallbackKind::AppEditorDraft,
+        edited.editor_draft_callback,
+        name,
+    )?;
     let properties = edited.prepare_properties(runtime, name)?;
     let prepared = PreparedControl {
+        class,
         frame,
         properties,
         action,
+        draft_action,
         position_supplied,
     };
     work.check()?;
     if let Some(parent) = parent {
         return create_with_action(runtime, &work, parent, prepared, name).await;
+    }
+    if classic {
+        if let Some(parent) = classic::implicit_parent(runtime, kind, name)? {
+            return create_with_action(runtime, &work, parent, prepared, name).await;
+        }
+        return fresh_passive::create(runtime, &work, prepared, name).await;
     }
     if kind.has_tab_header() || kind == AppControlKind::Tab {
         if let Some(parent) = tabs::implicit_parent(runtime, kind, name)? {
@@ -207,9 +356,30 @@ pub(crate) async fn set(
 ) -> BuiltinResult<()> {
     let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), name)?;
+    let (classic_range, modern_editor) = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, selection, state, name)?;
+        let entry = &state.app_controls[&slot];
+        let classic = entry.class == runmat_types::standard::UI_CONTROL;
+        (
+            classic.then(|| entry.properties.classic_range.unwrap_or_default()),
+            (!classic)
+                .then(|| entry.properties.edit_field.clone())
+                .flatten(),
+        )
+    };
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Parent"))
     {
+        if classic_range.is_some() {
+            return Err(failure(
+                name,
+                "classic control reparenting is not available",
+            ));
+        }
         return reparent::styled_leaf(runtime, &work, selection, &args[1], name).await;
     }
     if args.len() == 2
@@ -222,7 +392,18 @@ pub(crate) async fn set(
     {
         return tabs::assign(runtime, &work, selection, &args[1], name).await;
     }
-    if args.len() == 2 && text(&args[0], 32, name).is_ok_and(|key| is_callback(&key)) {
+    if args.len() == 2
+        && classic_range.is_none()
+        && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Value"))
+        && edit_field::assign_selected_value(runtime, &work, selection, &args[1]).await?
+    {
+        return Ok(());
+    }
+    if args.len() == 2
+        && text(&args[0], 32, name).is_ok_and(|key| {
+            is_callback(&key) || (classic_range.is_some() && key.eq_ignore_ascii_case("Callback"))
+        })
+    {
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
         let kind = {
@@ -240,13 +421,26 @@ pub(crate) async fn set(
                 .kind
         };
         let key = text(&args[0], 32, name)?;
-        if !callback_matches(&key, kind) {
+        let classic_callback = classic_range.is_some()
+            && key.eq_ignore_ascii_case("Callback")
+            && classic::supports_callback(kind);
+        let modern_callback =
+            (classic_range.is_none() || !kind.is_edit_field()) && callback_matches(&key, kind);
+        if !classic_callback && !modern_callback {
             return Err(failure(
                 name,
                 "callback property belongs to another control kind",
             ));
         }
-        let action = activation::prepare(runtime, kind, Some(&args[1]), name)?;
+        if classic_callback {
+            classic::validate_callback(kind, &args[1], name)?;
+        }
+        let role = if key.eq_ignore_ascii_case("ValueChangingFcn") {
+            GraphicsCallbackKind::AppEditorDraft
+        } else {
+            action_role(kind).expect("caller checked the control callback property")
+        };
+        let action = activation::prepare_role(runtime, role, Some(&args[1]), name)?;
         work.check()?;
         selection
             .ensure_current()
@@ -255,7 +449,7 @@ pub(crate) async fn set(
             Some(action) => {
                 activation::install(runtime, selection.receiver().clone(), action, name)
             }
-            None => activation::clear_push(runtime, selection, name),
+            None => activation::clear_action(runtime, selection, role, name),
         };
     }
     let defer = runtime.graphics_callback_mutation().is_some();
@@ -265,8 +459,9 @@ pub(crate) async fn set(
         selection,
         name,
         |frame| {
-            let edited = edit(frame, args, None, name)?;
-            if edited.callback.is_some() {
+            let edited = edit(frame, args, None, name, classic_range, modern_editor)?;
+            require_editor_input(runtime, frame.editor_input, name)?;
+            if edited.callback.is_some() || edited.editor_draft_callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
             Ok(((), edited.prepare_properties(runtime, name)?))
@@ -276,7 +471,26 @@ pub(crate) async fn set(
     complete_update(runtime, &work, updated, defer).await
 }
 
-fn retain_label_value(
+fn require_editor_input(
+    runtime: &RuntimeContext,
+    mode: AppEditorInputMode,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    if mode == AppEditorInputMode::Multiline
+        && !runtime
+            .service_ports()
+            .graphics_presentation()
+            .is_some_and(|host| host.supports_app_editor_input(mode))
+    {
+        return Err(failure(
+            name,
+            "the selected graphics host cannot present multiline editor input",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn retain_label_value(
     runtime: &RuntimeContext,
     value: Option<&Value>,
     name: &'static str,
@@ -292,11 +506,14 @@ fn retain_label_value(
 #[derive(Default)]
 struct EditedControl<'a> {
     callback: Option<&'a Value>,
+    editor_draft_callback: Option<&'a Value>,
     tag: Option<String>,
     handle_visibility: Option<GraphicsHandleVisibility>,
     label_text: Option<&'a Value>,
     label_tooltip: Option<&'a Value>,
     label_user_data: Option<&'a Value>,
+    classic_range: Option<classic::ControlRange>,
+    edit_field: Option<edit_field::EditFieldState>,
 }
 
 impl EditedControl<'_> {
@@ -312,6 +529,8 @@ impl EditedControl<'_> {
             return Ok(ControlProperties {
                 tag: self.tag,
                 handle_visibility: self.handle_visibility,
+                classic_range: self.classic_range,
+                edit_field: self.edit_field,
                 ..ControlProperties::default()
             });
         }
@@ -324,6 +543,8 @@ impl EditedControl<'_> {
             text: retain_label_value(runtime, self.label_text, name)?,
             tooltip: retain_label_value(runtime, self.label_tooltip, name)?,
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
+            classic_range: self.classic_range,
+            edit_field: self.edit_field,
         };
         retirement.disarm();
         Ok(values)
@@ -335,6 +556,8 @@ fn edit<'a>(
     args: FunctionArgumentView<'a>,
     mut construction_parent: Option<&mut Option<&'a Value>>,
     name: &'static str,
+    mut classic_range: Option<classic::ControlRange>,
+    mut modern_editor: Option<edit_field::EditFieldState>,
 ) -> BuiltinResult<EditedControl<'a>> {
     if !args.len().is_multiple_of(2) {
         return Err(failure(name, "control properties require name-value pairs"));
@@ -343,16 +566,64 @@ fn edit<'a>(
         return Err(failure(name, "too many control properties"));
     }
     let mut edited = EditedControl::default();
+    let classic = classic_range.is_some();
+    let classic_editor = classic && frame.kind == AppControlKind::TextEditField;
+    let is_modern_editor = modern_editor.is_some();
+    let previously_rounding = modern_editor
+        .as_ref()
+        .is_some_and(edit_field::EditFieldState::rounds_fractional);
+    let mut editor_changed = is_modern_editor && construction_parent.is_some();
+    let mut editor_value = None;
+    let mut classic_value = None;
+    let mut classic_range_changed = false;
     for pair in args.chunks_exact(2) {
         let key = text(pair.get(0).expect("property pair"), 32, name)?;
         let value = pair.get(1).expect("property pair");
         let key = key.to_ascii_lowercase();
+        if let Some(editor) = &mut modern_editor {
+            match key.as_str() {
+                "value" => {
+                    editor_value = Some(value);
+                    editor_changed = true;
+                    continue;
+                }
+                "valuechangingfcn" if frame.kind == AppControlKind::TextEditField => {
+                    edited.editor_draft_callback = Some(value);
+                    continue;
+                }
+                _ if editor.configure(&key, value)? => {
+                    editor_changed = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
         if let Some(spec) = frame.grid.as_mut() {
             if grid::edit(spec, &key, value, name)? {
                 continue;
             }
         }
         match key.as_str() {
+            // Classic Style was selected and validated before editing the shared frame.
+            "style" if classic && construction_parent.is_some() => {}
+            "string" if classic => {
+                frame.text = classic::display_string(frame.kind, value, name)?;
+                edited.label_text = Some(value);
+            }
+            "callback" if classic && classic::supports_callback(frame.kind) => {
+                classic::validate_callback(frame.kind, value, name)?;
+                edited.callback = Some(value);
+            }
+            "min" | "max" if classic && classic::has_range(frame.kind) => {
+                let next = number(value, name)?;
+                let range = classic_range.as_mut().expect("classic control has a range");
+                if key == "min" {
+                    range.min = next;
+                } else {
+                    range.max = next;
+                }
+                classic_range_changed = true;
+            }
             "tag" => edited.tag = Some(text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?),
             "handlevisibility" => {
                 let value = text(value, 16, name)?;
@@ -372,14 +643,16 @@ fn edit<'a>(
             "userdata" if frame.kind.has_styled_text() => {
                 edited.label_user_data = Some(value);
             }
-            "text" if !frame.kind.accepts_children() => {
+            "text" if !frame.kind.accepts_children() && !frame.kind.is_edit_field() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
             "title" if frame.kind.has_panel_title() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
             "parent"
-                if frame.kind.has_styled_text()
+                if classic_editor
+                    || is_modern_editor
+                    || frame.kind.has_styled_text()
                     || frame.kind.is_pressable()
                     || frame.kind.has_tab_header()
                     || matches!(
@@ -403,7 +676,10 @@ fn edit<'a>(
             {
                 frame.position = numeric_row(value, name)?
             }
-            "innerposition" if frame.kind == AppControlKind::Label && frame.grid_cell.is_none() => {
+            "innerposition"
+                if (frame.kind == AppControlKind::Label || is_modern_editor)
+                    && frame.grid_cell.is_none() =>
+            {
                 frame.position = numeric_row(value, name)?
             }
             "fontsize"
@@ -492,10 +768,19 @@ fn edit<'a>(
                     _ => return Err(failure(name, "unsupported panel title position")),
                 };
             }
-            "wordwrap" if !frame.kind.accepts_children() => frame.wrap = on_off(value, name)?,
+            "wordwrap" if !frame.kind.accepts_children() && !frame.kind.is_edit_field() => {
+                frame.wrap = on_off(value, name)?
+            }
             "visible" if frame.kind != AppControlKind::Tab => frame.visible = on_off(value, name)?,
-            "enable" if frame.kind.is_pressable() || frame.kind == AppControlKind::Label => {
+            "enable"
+                if frame.kind.is_pressable()
+                    || frame.kind == AppControlKind::Label
+                    || frame.kind.is_edit_field() =>
+            {
                 frame.enabled = on_off(value, name)?
+            }
+            "value" if classic && frame.kind.value().is_some() => {
+                classic_value = Some(number(value, name)?);
             }
             "value" if frame.kind.value().is_some() => {
                 let value = if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
@@ -523,8 +808,45 @@ fn edit<'a>(
                     selected_slot: frame.kind.selected_tab(),
                 };
             }
-            key if callback_matches(key, frame.kind) => edited.callback = Some(value),
+            key if !classic_editor && callback_matches(key, frame.kind) => {
+                edited.callback = Some(value);
+            }
             _ => return Err(failure(name, "unsupported control property")),
+        }
+    }
+    if let Some(editor) = modern_editor.filter(|_| editor_changed) {
+        let editor = editor.finish_configuration(editor_value, previously_rounding)?;
+        frame.text = editor.display()?;
+        edited.edit_field = Some(editor);
+    }
+    if let Some(range) = classic_range.filter(|_| classic::has_range(frame.kind)) {
+        if classic_editor {
+            let mode = if range.max - range.min > 1.0 {
+                AppEditorInputMode::Multiline
+            } else {
+                AppEditorInputMode::SingleLine
+            };
+            if construction_parent.is_some()
+                || edited.label_text.is_some()
+                || frame.editor_input != mode
+            {
+                let field = edit_field::EditFieldState::classic_text(&frame.text, mode, name)?;
+                frame.editor_input = mode;
+                frame.text = field.display()?;
+                edited.edit_field = Some(field);
+            }
+        }
+        if !classic_editor && range.min >= range.max {
+            return Err(failure(name, "classic toggle Min must be less than Max"));
+        }
+        if let Some(value) = classic_value {
+            let checked = range
+                .checked(value)
+                .ok_or_else(|| failure(name, "classic toggle Value must equal Min or Max"))?;
+            frame.kind = frame.kind.with_value(checked).expect("validated toggle");
+        }
+        if classic_range_changed {
+            edited.classic_range = Some(range);
         }
     }
     if !frame.is_valid() {
@@ -539,12 +861,15 @@ fn edit<'a>(
 fn is_callback(key: &str) -> bool {
     key.eq_ignore_ascii_case("ButtonPushedFcn")
         || key.eq_ignore_ascii_case("ValueChangedFcn")
+        || key.eq_ignore_ascii_case("ValueChangingFcn")
         || key.eq_ignore_ascii_case("SelectionChangedFcn")
 }
 
 fn callback_matches(key: &str, kind: AppControlKind) -> bool {
     (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
-        || (key.eq_ignore_ascii_case("ValueChangedFcn") && kind.value().is_some())
+        || (key.eq_ignore_ascii_case("ValueChangedFcn")
+            && (kind.value().is_some() || kind.is_edit_field()))
+        || (key.eq_ignore_ascii_case("ValueChangingFcn") && kind == AppControlKind::TextEditField)
         || (key.eq_ignore_ascii_case("SelectionChangedFcn") && kind.has_tab_header())
 }
 
@@ -596,7 +921,7 @@ pub(super) fn numeric_row<const N: usize>(
     Ok(result)
 }
 
-fn parse_color(value: &Value, name: &'static str) -> BuiltinResult<[f64; 3]> {
+pub(in super::super) fn parse_color(value: &Value, name: &'static str) -> BuiltinResult<[f64; 3]> {
     if matches!(value, Value::CharArray(_) | Value::String(_)) {
         let text = text(value, 32, name)?;
         return super::super::super::style::color_from_name_or_token(&text)

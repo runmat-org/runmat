@@ -55,6 +55,21 @@ impl RuntimeGraphicsCallbackQueue {
             property.owner.live.retire();
         }
 
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        {
+            let deferred = std::mem::take(&mut *self.0.deferred.borrow_mut());
+            for entry in deferred {
+                let envelope = entry.envelope;
+                envelope.claim.retire();
+                if let Some(reply) = &envelope.reply {
+                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                }
+            }
+        }
+
         // Host submission racing close may land just after this drain. Its
         // post-send closed check rejects its own ticket; no closed queue may
         // process an envelope or retain a live callable registration.

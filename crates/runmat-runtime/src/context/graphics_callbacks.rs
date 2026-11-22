@@ -8,6 +8,8 @@
 
 use super::{RuntimeContext, RuntimeContextLocalId, RuntimeServiceFuture};
 use crate::{build_runtime_error, RuntimeError};
+#[cfg(feature = "plot-core")]
+use runmat_plot::plots::app_geometry::{AppControlGesture, AppEditorEvent, AppEditorReceipt};
 pub use runmat_value::GraphicsCallbackIngressFailure;
 pub use runmat_value::GraphicsCallbackRolePayload;
 pub use runmat_value::{GraphicsCallbackKind, GraphicsCallbackResult};
@@ -16,7 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::rc::{Rc, Weak};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -37,11 +39,21 @@ pub use host_request::GraphicsCallbackHostTicket;
 use host_request::HostReply;
 #[path = "graphics_callbacks/drive.rs"]
 mod drive;
+pub use drive::GraphicsCallbackExecutionIngress;
+#[cfg(feature = "plot-core")]
+#[path = "graphics_callbacks/editor_final.rs"]
+mod editor_final;
 #[path = "graphics_callbacks/retirement.rs"]
 mod retirement;
 #[path = "graphics_callbacks/wake.rs"]
 mod wake;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[path = "graphics_callbacks/workspace_handoff.rs"]
+mod workspace_handoff;
+pub use workspace_handoff::GraphicsCallbackWorkspaceHandoff;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[path = "graphics_callbacks/suspension.rs"]
 mod suspension;
 pub use runmat_value::{GraphicsCallbackDisposition, GraphicsCallbackHostFailure};
@@ -58,6 +70,7 @@ pub struct GraphicsCallbackHostEvent {
 }
 
 struct Envelope {
+    pending: PendingSlot,
     registration: u64,
     /// An ID may be reused by a property replacement. Old queued gestures
     /// must never execute the new callable at that same registration slot.
@@ -66,7 +79,157 @@ struct Envelope {
     payload: Option<GraphicsCallbackRolePayload>,
     reply: Option<Arc<HostReply>>,
     #[cfg(feature = "plot-core")]
-    app_gesture: Option<runmat_plot::plots::app_geometry::AppControlGesture>,
+    app_input: Option<AppInput>,
+}
+
+#[cfg(feature = "plot-core")]
+#[derive(Clone)]
+enum AppInput {
+    Gesture(Arc<AppControlGesture>),
+    #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+    NativeClose(Arc<runmat_plot::gui::frame_command::NativeFigureCloseRequest>),
+    Editor {
+        receipt: AppEditorReceipt,
+        final_draft: Option<EditorDraftAdmission>,
+    },
+}
+
+#[cfg(feature = "plot-core")]
+#[derive(Clone)]
+struct EditorDraftAdmission {
+    registration: u64,
+    claim: Arc<CallbackClaim>,
+}
+
+#[cfg(feature = "plot-core")]
+impl AppInput {
+    fn matches(&self, payload: &GraphicsCallbackRolePayload) -> bool {
+        let (figure, scene) = payload.figure_and_scene();
+        match (self, payload) {
+            (Self::Gesture(_), GraphicsCallbackRolePayload::AppEditor { .. }) => false,
+            (Self::Gesture(gesture), _) => {
+                gesture.figure().shares_lease(figure) && gesture.scene().shares_lease(scene)
+            }
+            (
+                Self::Editor { receipt, .. },
+                GraphicsCallbackRolePayload::AppEditor { control, .. },
+            ) => {
+                receipt.figure().shares_lease(figure)
+                    && receipt.scene().shares_lease(scene)
+                    && receipt.control().shares_lease(control)
+            }
+            (Self::Editor { .. }, _) => false,
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            (Self::NativeClose(request), GraphicsCallbackRolePayload::NativeFigureClose { .. }) => {
+                request.figure().shares_lease(figure) && request.scene().shares_lease(scene)
+            }
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            (Self::NativeClose(_), _) => false,
+        }
+    }
+
+    fn is_admissible(&self) -> bool {
+        match self {
+            Self::Gesture(gesture) => gesture.is_live(),
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            Self::NativeClose(request) => request.is_live(),
+            Self::Editor {
+                receipt,
+                final_draft,
+            } => {
+                receipt.is_admissible()
+                    && final_draft
+                        .as_ref()
+                        .is_none_or(|draft| draft.claim.is_live())
+            }
+        }
+    }
+
+    fn is_live(&self) -> bool {
+        match self {
+            Self::Gesture(gesture) => gesture.is_live(),
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            Self::NativeClose(request) => request.is_live(),
+            Self::Editor {
+                receipt,
+                final_draft,
+            } => {
+                receipt.is_live()
+                    && final_draft
+                        .as_ref()
+                        .is_none_or(|draft| draft.claim.is_live())
+            }
+        }
+    }
+
+    fn is_queued_or_dispatching(&self) -> bool {
+        match self {
+            Self::Gesture(gesture) => gesture.is_live(),
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            Self::NativeClose(request) => request.is_live(),
+            Self::Editor { receipt, .. } => receipt.is_queued_or_dispatching(),
+        }
+    }
+
+    fn begin_dispatch(&self) -> bool {
+        match self {
+            Self::Gesture(gesture) => gesture.is_live(),
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            Self::NativeClose(request) => request.begin_dispatch(),
+            Self::Editor {
+                receipt,
+                final_draft,
+            } => {
+                final_draft
+                    .as_ref()
+                    .is_none_or(|draft| draft.claim.is_live())
+                    && receipt.begin_dispatch()
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "menu-qualification"))]
+    fn opening_editor(&self) -> Option<AppEditorReceipt> {
+        match self {
+            Self::Gesture(gesture) => gesture.opening_editor().cloned(),
+            _ => None,
+        }
+    }
+
+    #[cfg(any(test, feature = "menu-qualification"))]
+    fn opening_popup(&self) -> Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto> {
+        match self {
+            Self::Gesture(gesture) => gesture.opening_veto().cloned(),
+            _ => None,
+        }
+    }
+}
+
+/// A pending event keeps the same capacity slot while it crosses the host
+/// channel, awaits cooperation, or is deferred behind an active callback.
+/// Started callbacks are instead bounded by the selected call stack.
+struct PendingCapacity {
+    count: AtomicUsize,
+    maximum: usize,
+}
+
+struct PendingSlot {
+    owner: Arc<PendingCapacity>,
+    held: AtomicBool,
+}
+
+impl PendingSlot {
+    fn release(&self) {
+        if self.held.swap(false, Ordering::AcqRel) {
+            self.owner.count.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+impl Drop for PendingSlot {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 /// This is the sole part that may cross the GUI/worker boundary.
@@ -75,10 +238,17 @@ pub struct GraphicsCallbackIngress {
     representation: IngressRepresentation,
     registration: u64,
     figure: u32,
+    menu: Option<GraphicsReceiverRef>,
     kind: GraphicsCallbackKind,
+    #[cfg(feature = "plot-core")]
+    editor_receiver: Option<GraphicsReceiverRef>,
+    #[cfg(feature = "plot-core")]
+    editor_final_draft: Option<EditorDraftAdmission>,
     live: Arc<CallbackClaim>,
     closed: Arc<AtomicBool>,
+    quarantined: Arc<AtomicBool>,
     sender: SyncSender<Envelope>,
+    pending: Arc<PendingCapacity>,
     admission_wake: Arc<Notify>,
     wait_wake: Arc<Notify>,
 }
@@ -102,9 +272,42 @@ pub struct GraphicsCallbackIngressError {
     pub failure: GraphicsCallbackIngressFailure,
 }
 
+/// A request that was never enqueued. Backpressure returns the original
+/// one-shot input so the host can retry it without minting another commit.
+#[cfg(feature = "plot-core")]
+#[derive(Debug)]
+pub struct GraphicsAppEditorIngressError {
+    pub error: GraphicsCallbackIngressError,
+    pub input: AppEditorEvent,
+}
+
 impl GraphicsCallbackIngress {
+    fn reserve(
+        &self,
+        event: GraphicsCallbackHostEvent,
+    ) -> Result<PendingSlot, GraphicsCallbackIngressError> {
+        let owner = &self.pending;
+        owner
+            .count
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < owner.maximum).then(|| count + 1)
+            })
+            .map_err(|_| GraphicsCallbackIngressError {
+                event,
+                failure: GraphicsCallbackIngressFailure::Full,
+            })?;
+        Ok(PendingSlot {
+            owner: Arc::clone(owner),
+            held: AtomicBool::new(true),
+        })
+    }
+
     pub fn figure(&self) -> u32 {
-        self.figure
+        self.menu.as_ref().and_then(GraphicsReceiverRef::menu_figure).unwrap_or(self.figure)
+    }
+
+    fn matches_figure(&self, figure: u32) -> bool {
+        self.menu.as_ref().map_or(self.figure == figure, |menu| menu.menu_figure() == Some(figure))
     }
 
     pub fn kind(&self) -> GraphicsCallbackKind {
@@ -118,7 +321,9 @@ impl GraphicsCallbackIngress {
     }
 
     pub fn is_live(&self) -> bool {
-        !self.closed.load(Ordering::Acquire) && self.live.is_live()
+        !self.closed.load(Ordering::Acquire)
+            && !self.quarantined.load(Ordering::Acquire)
+            && self.live.is_live()
     }
 
     /// Never block a GUI/DOM event lane. Full is a typed backpressure result;
@@ -127,13 +332,13 @@ impl GraphicsCallbackIngress {
         &self,
         event: GraphicsCallbackHostEvent,
     ) -> Result<(), GraphicsCallbackIngressError> {
-        if self.representation != IngressRepresentation::Metadata {
+        if self.representation != IngressRepresentation::Metadata || event.kind.is_app_editor() {
             return Err(GraphicsCallbackIngressError {
                 event,
                 failure: GraphicsCallbackIngressFailure::MismatchedScope,
             });
         }
-        if event.figure != self.figure || event.kind != self.kind {
+        if !self.matches_figure(event.figure) || event.kind != self.kind {
             return Err(GraphicsCallbackIngressError {
                 event,
                 failure: GraphicsCallbackIngressFailure::MismatchedScope,
@@ -147,13 +352,14 @@ impl GraphicsCallbackIngress {
         }
         self.sender
             .try_send(Envelope {
+                pending: self.reserve(event)?,
                 registration: self.registration,
                 claim: Arc::clone(&self.live),
                 event,
                 payload: None,
                 reply: None,
                 #[cfg(feature = "plot-core")]
-                app_gesture: None,
+                app_input: None,
             })
             .map_err(|error| match error {
                 TrySendError::Full(envelope) => GraphicsCallbackIngressError {
@@ -170,8 +376,7 @@ impl GraphicsCallbackIngress {
         // and release bounded ingress capacity.
         self.admission_wake.notify_one();
         signal_waiters(&self.wait_wake);
-        // A concurrent host admission can race session close between the
-        // first liveness check and try_send. Closed queues never execute it.
+        // Close or quarantine can race the admission; neither can execute it.
         if !self.is_live() {
             return Err(GraphicsCallbackIngressError {
                 event,
@@ -189,7 +394,7 @@ impl GraphicsCallbackIngress {
         &self,
         event: GraphicsCallbackHostEvent,
     ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
-        self.request_inner(event, None)
+        self.request_inner(event, None, None)
     }
 
     pub fn request_bound(
@@ -197,13 +402,47 @@ impl GraphicsCallbackIngress {
         event: GraphicsCallbackHostEvent,
         payload: GraphicsCallbackRolePayload,
     ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
-        if !payload.matches_role(event.kind) {
+        if event.kind.requires_presented_menu()
+            || event.kind == GraphicsCallbackKind::NativeFigureClose
+            || !payload.matches_role(event.kind)
+        {
             return Err(GraphicsCallbackIngressError {
                 event,
                 failure: GraphicsCallbackIngressFailure::MismatchedScope,
             });
         }
-        self.request_inner(event, Some(payload))
+        self.request_inner(event, Some(payload), None)
+    }
+
+    #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+    pub(crate) fn request_native_figure_close(
+        &self,
+        request: runmat_plot::gui::frame_command::NativeFigureCloseRequest,
+        host_queue: &Arc<AtomicBool>,
+    ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
+        let event = GraphicsCallbackHostEvent {
+            figure: request.scene().figure(),
+            kind: GraphicsCallbackKind::NativeFigureClose,
+            position: None,
+        };
+        let payload = GraphicsCallbackRolePayload::NativeFigureClose {
+            figure: request.figure().clone(),
+            scene: request.scene().clone(),
+        };
+        let (reply, ticket) = HostReply::for_execution(None);
+        self.enqueue_app_input(event, payload, AppInput::NativeClose(Arc::new(request)), host_queue, Some(reply))?;
+        Ok(ticket)
+    }
+
+    #[cfg(all(test, feature = "plot-core"))]
+    pub(crate) fn request_menu_fixture(
+        &self,
+        event: GraphicsCallbackHostEvent,
+        payload: GraphicsCallbackRolePayload,
+    ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
+        assert!(event.kind.requires_presented_menu());
+        assert!(payload.matches_role(event.kind));
+        self.request_inner(event, Some(payload), None)
     }
 
     /// Admit one real app-surface gesture to the existing bounded queue.
@@ -213,63 +452,226 @@ impl GraphicsCallbackIngress {
         &self,
         event: GraphicsCallbackHostEvent,
         payload: GraphicsCallbackRolePayload,
-        gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+        gesture: runmat_plot::plots::app_geometry::AppSurfaceGesture,
         host_queue: &Arc<AtomicBool>,
     ) -> Result<(), GraphicsCallbackIngressError> {
-        self.enqueue_app_gesture(event, payload, gesture, host_queue, None)
+        self.enqueue_app_input(event, payload, AppInput::Gesture(Arc::new(gesture)), host_queue, None)
     }
 
-    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(crate) fn request_app_gesture(
         &self,
         event: GraphicsCallbackHostEvent,
         payload: GraphicsCallbackRolePayload,
-        gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+        gesture: runmat_plot::plots::app_geometry::AppSurfaceGesture,
         host_queue: &Arc<AtomicBool>,
+        execution: Option<&GraphicsCallbackExecutionIngress>,
     ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
-        let (reply, ticket) = HostReply::new();
-        self.enqueue_app_gesture(event, payload, gesture, host_queue, Some(reply))?;
+        let execution = execution
+            .map(|lease| lease.select(host_queue))
+            .transpose()
+            .map_err(|failure| GraphicsCallbackIngressError { event, failure })?;
+        let (reply, ticket) =
+            HostReply::for_execution(execution.as_ref().map(|flight| flight.cancellation.clone()));
+        if let Some(execution) = execution {
+            execution.track(&reply);
+        }
+        self.enqueue_app_input(
+            event,
+            payload,
+            AppInput::Gesture(Arc::new(gesture)),
+            host_queue,
+            Some(reply),
+        )?;
+        Ok(ticket)
+    }
+
+    /// Carry a focus-proven editor event through the existing bounded queue.
+    /// Transport admission is not a claim that a value was committed.
+    #[cfg(feature = "plot-core")]
+    pub fn request_app_editor(
+        &self,
+        input: AppEditorEvent,
+        host_queue: &Arc<AtomicBool>,
+    ) -> Result<GraphicsCallbackHostTicket, GraphicsAppEditorIngressError> {
+        self.request_app_editor_with_execution(input, host_queue, None)
+    }
+
+    /// Share the editor receipt path with foreground Browser ingress. Its
+    /// private flight owns cancellation and retirement before dispatch.
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn request_app_editor_with_execution(
+        &self,
+        input: AppEditorEvent,
+        host_queue: &Arc<AtomicBool>,
+        execution: Option<&GraphicsCallbackExecutionIngress>,
+    ) -> Result<GraphicsCallbackHostTicket, GraphicsAppEditorIngressError> {
+        let receipt = input.receipt();
+        let event = GraphicsCallbackHostEvent {
+            figure: receipt.scene().figure(),
+            kind: self.kind,
+            position: None,
+        };
+        use runmat_value::GraphicsAppEditorChange;
+        let phase_matches = match input.change() {
+            GraphicsAppEditorChange::Draft(_) => {
+                self.kind.is_app_editor() && self.editor_final_draft.is_none()
+            }
+            GraphicsAppEditorChange::Commit { .. } => {
+                self.kind == GraphicsCallbackKind::AppEditorInput
+            }
+            GraphicsAppEditorChange::FinalDraft(_) => false,
+        };
+        if !phase_matches
+            || !self
+                .editor_receiver
+                .as_ref()
+                .is_some_and(|owner| owner.shares_lease(receipt.control()))
+        {
+            return Err(GraphicsAppEditorIngressError {
+                error: GraphicsCallbackIngressError {
+                    event,
+                    failure: GraphicsCallbackIngressFailure::MismatchedScope,
+                },
+                input,
+            });
+        }
+        let payload = GraphicsCallbackRolePayload::AppEditor {
+            figure: receipt.figure().clone(),
+            scene: receipt.scene().clone(),
+            control: receipt.control().clone(),
+            change: input.change().clone(),
+        };
+        let execution = match execution.map(|lease| lease.select(host_queue)).transpose() {
+            Ok(execution) => execution,
+            Err(failure) => {
+                return Err(GraphicsAppEditorIngressError {
+                    error: GraphicsCallbackIngressError { event, failure },
+                    input,
+                })
+            }
+        };
+        let (reply, ticket) =
+            HostReply::for_execution(execution.as_ref().map(|flight| flight.cancellation.clone()));
+        if let Some(execution) = execution {
+            execution.track(&reply);
+        }
+        if let Err(error) = self.enqueue_app_input(
+            event,
+            payload,
+            AppInput::Editor {
+                receipt: receipt.clone(),
+                final_draft: self.editor_final_draft.clone(),
+            },
+            host_queue,
+            Some(reply),
+        ) {
+            return Err(GraphicsAppEditorIngressError { error, input });
+        }
         Ok(ticket)
     }
 
     #[cfg(feature = "plot-core")]
-    fn enqueue_app_gesture(
+    fn enqueue_app_input(
         &self,
         event: GraphicsCallbackHostEvent,
         payload: GraphicsCallbackRolePayload,
-        gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+        input: AppInput,
         host_queue: &Arc<AtomicBool>,
         reply: Option<Arc<HostReply>>,
     ) -> Result<(), GraphicsCallbackIngressError> {
         let fail = |failure| GraphicsCallbackIngressError { event, failure };
+        let gesture_matches = match &input {
+            AppInput::Gesture(gesture) => {
         let (figure, scene) = payload.figure_and_scene();
+        let matches_menu_slot = |menu: &GraphicsReceiverRef| {
+            crate::builtins::plotting::state::app_menu::matches_paint_slot(
+                figure, scene, menu, gesture.slot(),
+            )
+        };
+        match &payload {
+            GraphicsCallbackRolePayload::MenuBarSelection {
+                menu_tree, menu, ..
+            } => {
+                gesture
+                    .menu_revision()
+                    .is_some_and(|revision| revision.shares_lease(menu_tree))
+                    && matches_menu_slot(menu)
+            }
+            GraphicsCallbackRolePayload::ContextMenuSelection {
+                target,
+                context,
+                menu,
+                interaction,
+                branch_opened,
+                ..
+            } => {
+                let origin_matches = match target {
+                    Some(target) => gesture.context_attachment().is_some_and(|attachment| {
+                        attachment.target.shares_lease(target) && attachment.menu.shares_lease(context)
+                    }),
+                    None => interaction.is_none() && gesture.programmatic_context()
+                        .is_some_and(|menu| menu.shares_lease(context)),
+                };
+                origin_matches && gesture.context_interaction() == *interaction
+                    && gesture.context_branch_opened() == *branch_opened
+                    && matches_menu_slot(menu)
+            }
+            GraphicsCallbackRolePayload::ContextMenuOpening {
+                target, context, interaction, ..
+            } => {
+                gesture.opening_attachment().is_some_and(|attachment| {
+                    attachment.target.shares_lease(target) && attachment.menu.shares_lease(context)
+                }) && gesture.context_interaction() == *interaction
+                    && matches_menu_slot(context)
+            }
+            _ => {
+                event.kind.is_app_control()
+                    && gesture.menu_revision().is_none()
+                    && gesture.context_attachment().is_none()
+                    && gesture.programmatic_context().is_none()
+                    && gesture.opening_attachment().is_none()
+            }
+        }
+            }
+            AppInput::Editor { .. } => true,
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            AppInput::NativeClose(_) => event.kind == GraphicsCallbackKind::NativeFigureClose
+                && reply.is_some(),
+        };
         if self.representation != IngressRepresentation::Bound
             || !Arc::ptr_eq(&self.closed, host_queue)
-            || event.figure != self.figure
+            || !self.matches_figure(event.figure)
             || event.kind != self.kind
             || !payload.matches_role(event.kind)
-            || !gesture.figure().shares_lease(figure)
-            || !gesture.scene().shares_lease(scene)
+            || !input.matches(&payload)
+            || (event.kind == GraphicsCallbackKind::ContextMenuOpening && reply.is_none())
+            || !gesture_matches
         {
             return Err(fail(GraphicsCallbackIngressFailure::MismatchedScope));
         }
-        if !self.is_live() || !gesture.is_live() {
+        if !self.is_live() || !input.is_admissible() {
             return Err(fail(GraphicsCallbackIngressFailure::Retired));
         }
+        let pending = self.reserve(event)?;
         self.sender
             .try_send(Envelope {
+                pending,
                 registration: self.registration,
                 claim: Arc::clone(&self.live),
                 event,
                 payload: Some(payload),
                 reply: reply.clone(),
-                app_gesture: Some(gesture.clone()),
+                app_input: Some(input.clone()),
             })
             .map_err(|error| match error {
                 TrySendError::Full(_) => fail(GraphicsCallbackIngressFailure::Full),
                 TrySendError::Disconnected(_) => fail(GraphicsCallbackIngressFailure::Closed),
             })?;
-        let retired = !self.is_live() || !gesture.is_live();
+        let retired = !self.is_live() || !input.is_queued_or_dispatching();
         if retired {
             if let Some(reply) = &reply {
                 reply.reject_queued(GraphicsCallbackHostFailure::Retired);
@@ -288,14 +690,21 @@ impl GraphicsCallbackIngress {
         &self,
         event: GraphicsCallbackHostEvent,
         payload: Option<GraphicsCallbackRolePayload>,
+        execution: Option<&GraphicsCallbackExecutionIngress>,
     ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
+        if event.kind.is_app_editor() || event.kind == GraphicsCallbackKind::NativeFigureClose {
+            return Err(GraphicsCallbackIngressError {
+                event,
+                failure: GraphicsCallbackIngressFailure::MismatchedScope,
+            });
+        }
         if (self.representation == IngressRepresentation::Bound) != payload.is_some() {
             return Err(GraphicsCallbackIngressError {
                 event,
                 failure: GraphicsCallbackIngressFailure::MismatchedScope,
             });
         }
-        if event.figure != self.figure || event.kind != self.kind {
+        if !self.matches_figure(event.figure) || event.kind != self.kind {
             return Err(GraphicsCallbackIngressError {
                 event,
                 failure: GraphicsCallbackIngressFailure::MismatchedScope,
@@ -307,16 +716,26 @@ impl GraphicsCallbackIngress {
                 failure: GraphicsCallbackIngressFailure::Retired,
             });
         }
-        let (reply, ticket) = HostReply::new();
+        let pending = self.reserve(event)?;
+        let execution = execution
+            .map(|lease| lease.select(&self.closed))
+            .transpose()
+            .map_err(|failure| GraphicsCallbackIngressError { event, failure })?;
+        let (reply, ticket) =
+            HostReply::for_execution(execution.as_ref().map(|flight| flight.cancellation.clone()));
+        if let Some(execution) = execution {
+            execution.track(&reply);
+        }
         self.sender
             .try_send(Envelope {
+                pending,
                 registration: self.registration,
                 claim: Arc::clone(&self.live),
                 event,
                 payload,
                 reply: Some(Arc::clone(&reply)),
                 #[cfg(feature = "plot-core")]
-                app_gesture: None,
+                app_input: None,
             })
             .map_err(|error| match error {
                 TrySendError::Full(envelope) => GraphicsCallbackIngressError {
@@ -419,11 +838,31 @@ impl InFlight {
     }
 }
 
+fn callback_indeterminate(envelope: &Envelope) -> RuntimeError {
+    build_runtime_error(format!(
+        "graphics callback may have run before drain abandonment (registration {}, figure {}, kind {:?})",
+        envelope.registration, envelope.event.figure, envelope.event.kind
+    ))
+    .with_identifier("RunMat:graphics:CallbackIndeterminate")
+    .build()
+}
+
 struct ActiveCallback {
     envelope: Arc<Envelope>,
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    receiver: Option<GraphicsReceiverRef>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     mutation: Option<GraphicsCallbackMutationScope>,
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     cancellation: runmat_execution::cancellation::CancellationToken,
 }
 
@@ -431,7 +870,10 @@ struct Inner {
     owner: Option<RuntimeContextLocalId>,
     receiver: RefCell<Receiver<Envelope>>,
     sender: SyncSender<Envelope>,
+    pending: Arc<PendingCapacity>,
     closed: Arc<AtomicBool>,
+    // Terminal input fence; the local owner keeps the indeterminate head for diagnostics.
+    quarantined: Arc<AtomicBool>,
     admission_wake: Arc<Notify>,
     wait_wake: Arc<Notify>,
     registrations: RefCell<HashMap<u64, Registration>>,
@@ -441,9 +883,16 @@ struct Inner {
     maximum_registrations: NonZeroUsize,
     next_registration: Cell<u64>,
     driving: Cell<bool>,
+    #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+    active_host_input: RefCell<Option<GraphicsCallbackExecutionIngress>>,
     draining: Cell<bool>,
     in_flight: RefCell<Option<InFlight>>,
     active: RefCell<Vec<ActiveCallback>>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    deferred: RefCell<std::collections::VecDeque<suspension::DeferredCallback>>,
 }
 
 /// Strong owner belongs to the session, not a service port or GUI window.
@@ -509,12 +958,54 @@ impl Drop for GraphicsCallbackRegistration {
 }
 
 impl RuntimeGraphicsCallbackQueue {
+    /// Borrow one pending FIFO ticket without releasing its host capacity.
+    fn next_envelope(&self, _wait_override: bool) -> Option<Arc<Envelope>> {
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        if let Some(envelope) = self.take_unblocked_deferred(_wait_override) {
+            return Some(envelope);
+        }
+        match self.0.receiver.borrow().try_recv() {
+            Ok(envelope) => Some(Arc::new(envelope)),
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => None,
+        }
+    }
+
     pub(crate) fn has_active_callback(&self) -> bool {
         !self.0.active.borrow().is_empty()
     }
 
     pub(crate) fn belongs_to(&self, selected: RuntimeContextLocalId) -> bool {
         self.0.owner == Some(selected) && !self.0.closed.load(Ordering::Acquire)
+    }
+
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(crate) fn selected_owner(&self) -> Option<RuntimeContextLocalId> {
+        self.0.owner
+    }
+
+    fn require_registration_admission(&self) -> Result<(), RuntimeError> {
+        let (message, identifier) = if self.is_closed() {
+            (
+                "graphics callback session has retired",
+                "RunMat:graphics:CallbackSessionRetired",
+            )
+        } else if self.0.quarantined.load(Ordering::Acquire) {
+            (
+                "graphics callback session has an indeterminate invocation",
+                "RunMat:graphics:CallbackIndeterminate",
+            )
+        } else {
+            return Ok(());
+        };
+        Err(build_runtime_error(message)
+            .with_identifier(identifier)
+            .build())
     }
 
     pub fn downgrade(&self) -> WeakRuntimeGraphicsCallbackQueue {
@@ -556,7 +1047,12 @@ impl RuntimeGraphicsCallbackQueue {
             owner,
             receiver: RefCell::new(receiver),
             sender,
+            pending: Arc::new(PendingCapacity {
+                count: AtomicUsize::new(0),
+                maximum: maximum_pending_events.get(),
+            }),
             closed: Arc::new(AtomicBool::new(false)),
+            quarantined: Arc::new(AtomicBool::new(false)),
             admission_wake: Arc::new(Notify::new()),
             wait_wake: Arc::new(Notify::new()),
             registrations: RefCell::new(HashMap::new()),
@@ -564,9 +1060,16 @@ impl RuntimeGraphicsCallbackQueue {
             maximum_registrations,
             next_registration: Cell::new(1),
             driving: Cell::new(false),
+            #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
+            active_host_input: RefCell::new(None),
             draining: Cell::new(false),
             in_flight: RefCell::new(None),
             active: RefCell::new(Vec::new()),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            deferred: RefCell::new(std::collections::VecDeque::new()),
         }))
     }
 
@@ -607,9 +1110,9 @@ impl RuntimeGraphicsCallbackQueue {
         kind: GraphicsCallbackKind,
         callback: Rc<GraphicsCallbackResponder>,
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
-        if kind.is_app_control() {
+        if kind.requires_bound_scene() {
             return Err(build_runtime_error(
-                "app control callbacks require an exact scene payload",
+                "selected child callbacks require an exact scene payload",
             )
             .with_identifier("RunMat:graphics:CallbackSource")
             .build());
@@ -624,13 +1127,16 @@ impl RuntimeGraphicsCallbackQueue {
         receiver: &GraphicsReceiverRef,
         kind: GraphicsCallbackKind,
     ) -> Result<u32, RuntimeError> {
-        if self.is_closed() {
-            return Err(build_runtime_error("graphics callback session has retired")
-                .with_identifier("RunMat:graphics:CallbackSessionRetired")
-                .build());
-        }
+        self.require_registration_admission()?;
         let figure = match receiver.kind() {
-            GraphicsReceiverKind::Figure { figure } if !kind.is_app_control() => figure,
+            GraphicsReceiverKind::Figure { figure } if !kind.requires_bound_scene() => figure,
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            GraphicsReceiverKind::Figure { figure }
+                if kind == GraphicsCallbackKind::NativeFigureClose
+                    && crate::builtins::plotting::state::app_menu::owns_native_figure_close(selected, receiver) =>
+            {
+                figure
+            }
             #[cfg(feature = "plot-core")]
             GraphicsReceiverKind::AppControl { figure, .. }
                 if kind.is_app_control()
@@ -639,6 +1145,19 @@ impl RuntimeGraphicsCallbackQueue {
                     ) =>
             {
                 figure
+            }
+            #[cfg(feature = "plot-core")]
+            GraphicsReceiverKind::Menu
+                if kind.requires_presented_menu()
+                    && crate::builtins::plotting::state::app_menu::owns_action(
+                        selected, receiver, kind,
+                    ) =>
+            {
+                receiver.menu_figure().ok_or_else(|| {
+                    build_runtime_error("graphics callback source is retired")
+                        .with_identifier("RunMat:graphics:CallbackSourceRetired")
+                        .build()
+                })?
             }
             _ => {
                 return Err(build_runtime_error(
@@ -666,6 +1185,18 @@ impl RuntimeGraphicsCallbackQueue {
             .build());
         }
         Ok(figure)
+    }
+
+    #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+    pub(crate) fn register_native_figure_close(
+        &self,
+        selected: RuntimeContext,
+        receiver: GraphicsReceiverRef,
+        callback: Rc<GraphicsSelectedBoundCallbackResponder>,
+    ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
+        let kind = GraphicsCallbackKind::NativeFigureClose;
+        let figure = self.validate_graphics_source(&selected, &receiver, kind)?;
+        self.register_inner(selected, figure, kind, Some(receiver), RegisteredCallback::Bound(callback))
     }
 
     /// Replace exactly one live Figure property registration. The queue's
@@ -799,11 +1330,8 @@ impl RuntimeGraphicsCallbackQueue {
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
         let callback = callback.into();
         let representation = callback.representation();
-        if self.is_closed() {
-            return Err(build_runtime_error("graphics callback session has retired")
-                .with_identifier("RunMat:graphics:CallbackSessionRetired")
-                .build());
-        }
+        let menu = receiver.as_ref().filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu).cloned();
+        self.require_registration_admission()?;
         if self.0.registrations.borrow().len() >= self.0.maximum_registrations.get() {
             return Err(
                 build_runtime_error("graphics callback registration capacity exhausted")
@@ -819,6 +1347,8 @@ impl RuntimeGraphicsCallbackQueue {
         })?;
         self.0.next_registration.set(next);
         let live = Arc::new(CallbackClaim::default());
+        #[cfg(feature = "plot-core")]
+        let editor_receiver = receiver.as_ref().filter(|_| kind.is_app_editor()).cloned();
         self.0.registrations.borrow_mut().insert(
             id,
             Registration {
@@ -844,10 +1374,17 @@ impl RuntimeGraphicsCallbackQueue {
                 representation,
                 registration: id,
                 figure,
+                menu,
                 kind,
+                #[cfg(feature = "plot-core")]
+                editor_receiver,
+                #[cfg(feature = "plot-core")]
+                editor_final_draft: None,
                 live,
                 closed: Arc::clone(&self.0.closed),
+                quarantined: Arc::clone(&self.0.quarantined),
                 sender: self.0.sender.clone(),
+                pending: Arc::clone(&self.0.pending),
                 admission_wake: Arc::clone(&self.0.admission_wake),
                 wait_wake: Arc::clone(&self.0.wait_wake),
             },
@@ -944,8 +1481,18 @@ impl Drop for ActiveCallbackGuard<'_> {
             }
             let queued = head.replace(InFlight::Indeterminate(Arc::clone(&self.envelope)));
             drop(head);
+            // No later request can pass an indeterminate head. Settle work
+            // that never started, including any producer racing this fence.
+            self.owner.quarantined.store(true, Ordering::Release);
             if let Some(InFlight::Ready(ready)) = queued {
                 if let Some(reply) = &ready.reply {
+                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                }
+            }
+            loop {
+                let received = { self.owner.receiver.borrow().try_recv() };
+                let Ok(envelope) = received else { break };
+                if let Some(reply) = &envelope.reply {
                     reply.reject_queued(GraphicsCallbackHostFailure::Retired);
                 }
             }
@@ -963,7 +1510,7 @@ impl CallbackDrain<'_> {
     /// Settle at most one FIFO envelope, including a retired envelope. Keep
     /// the next envelope queued until the same exclusive drain asks for it.
     async fn dispatch_one(&mut self) -> Result<DispatchStep, GraphicsCallbackDriveError> {
-        self.queue.dispatch_next(None).await
+        self.queue.dispatch_next(None, false, None).await
     }
 }
 
@@ -971,6 +1518,8 @@ impl RuntimeGraphicsCallbackQueue {
     async fn dispatch_next(
         &self,
         parent: Option<&Arc<Envelope>>,
+        wait_override: bool,
+        mut workspace: Option<&mut GraphicsCallbackWorkspaceHandoff<'_>>,
     ) -> Result<DispatchStep, GraphicsCallbackDriveError> {
         let queue = self;
         if queue.is_closed() {
@@ -983,7 +1532,10 @@ impl RuntimeGraphicsCallbackQueue {
             let frames = queue.0.active.borrow();
             match (frames.last(), parent) {
                 (None, None) => {}
-                #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+                #[cfg(any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
                 (Some(frame), Some(parent))
                     if Arc::ptr_eq(&frame.envelope, parent)
                         && frame
@@ -1003,35 +1555,43 @@ impl RuntimeGraphicsCallbackQueue {
         let current = queue.0.in_flight.borrow().clone();
         let envelope = match current {
             Some(InFlight::Indeterminate(envelope)) => {
-                return Err(build_runtime_error(format!(
-                    "graphics callback may have run before drain abandonment (registration {}, figure {}, kind {:?})",
-                    envelope.registration, envelope.event.figure, envelope.event.kind
-                ))
-                .with_identifier("RunMat:graphics:CallbackIndeterminate")
-                .build().into());
+                return Err(callback_indeterminate(&envelope).into());
             }
             Some(InFlight::Ready(envelope)) => envelope,
             None => {
-                let received = queue.0.receiver.borrow().try_recv();
-                match received {
-                    Ok(envelope) => {
-                        let envelope = Arc::new(envelope);
-                        *queue.0.in_flight.borrow_mut() =
-                            Some(InFlight::Ready(Arc::clone(&envelope)));
-                        envelope
-                    }
-                    Err(TryRecvError::Empty | TryRecvError::Disconnected) => {
-                        return Ok(DispatchStep::Empty)
-                    }
-                }
+                let Some(envelope) = queue.next_envelope(wait_override) else {
+                    return Ok(DispatchStep::Empty);
+                };
+                *queue.0.in_flight.borrow_mut() = Some(InFlight::Ready(Arc::clone(&envelope)));
+                envelope
             }
         };
+        #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+        if envelope.event.kind == GraphicsCallbackKind::NativeFigureClose {
+            if let Some(parent) = parent.filter(|parent| queue.native_close_conflicts(parent, &envelope)) {
+                if wait_override {
+                    // An ordinary child may borrow that live scene in a nested
+                    // wait. Physical retirement cannot hand it back.
+                    if let Some(reply) = &envelope.reply {
+                        reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                    }
+                    envelope.pending.release();
+                    *queue.0.in_flight.borrow_mut() = None;
+                } else {
+                    queue.defer_native_figure_close(parent, &envelope)?;
+                }
+                return Ok(DispatchStep::Settled);
+            }
+        }
         let selected = {
             let registrations = queue.0.registrations.borrow();
             registrations
                 .get(&envelope.registration)
                 .and_then(|registration| {
-                    (registration.figure == envelope.event.figure
+                    (registration.receiver.as_ref().filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu)
+                        .map_or(registration.figure == envelope.event.figure, |receiver| {
+                            receiver.menu_figure() == Some(envelope.event.figure)
+                        })
                         && registration.kind == envelope.event.kind
                         && Arc::ptr_eq(&registration.live, &envelope.claim)
                         && registration.live.is_live())
@@ -1060,7 +1620,14 @@ impl RuntimeGraphicsCallbackQueue {
             *queue.0.in_flight.borrow_mut() = None;
             return Ok(DispatchStep::Settled);
         };
-        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let selected = match envelope.reply.as_ref().and_then(|reply| reply.execution()) {
+            Some(generation) => selected.with_cancellation_token(generation.clone()),
+            None => selected,
+        };
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
         let selected = if let Some(parent) = parent {
             let frames = queue.0.active.borrow();
             let frame = frames.last().expect("validated parent frame");
@@ -1077,13 +1644,14 @@ impl RuntimeGraphicsCallbackQueue {
         } else {
             selected
         };
-        if envelope
-            .reply
-            .as_ref()
-            .is_some_and(|reply| reply.is_retired())
-        {
-            *queue.0.in_flight.borrow_mut() = None;
-            return Ok(DispatchStep::Settled);
+        if let Some(reply) = envelope.reply.as_ref() {
+            if reply.execution().is_some_and(|token| token.is_cancelled()) {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+            if reply.is_retired() {
+                *queue.0.in_flight.borrow_mut() = None;
+                return Ok(DispatchStep::Settled);
+            }
         }
         let mut cooperation = selected.cpu_cooperation();
         cooperation
@@ -1103,18 +1671,25 @@ impl RuntimeGraphicsCallbackQueue {
                     )
                 }),
         };
-        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-        let nested_scene_admitted = queue.nested_scene_admitted(parent, &envelope);
-        #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
-        let nested_scene_admitted = parent.is_none();
-        let gesture_live = || {
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        let nested_scene_admitted = || queue.nested_scene_admitted(parent, &envelope);
+        #[cfg(not(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )))]
+        let nested_scene_admitted = || parent.is_none();
+        let input_live = || {
             #[cfg(feature = "plot-core")]
-            if let Some(gesture) = &envelope.app_gesture {
-                return gesture.is_live();
+            if let Some(input) = &envelope.app_input {
+                return input.is_live();
             }
             true
         };
-        if !payload_valid() || !nested_scene_admitted || !gesture_live() {
+        let event_is_current = || payload_valid() && nested_scene_admitted() && input_live();
+        if !event_is_current() {
             if let Some(reply) = &envelope.reply {
                 reply.reject_queued(GraphicsCallbackHostFailure::Retired);
             }
@@ -1126,10 +1701,42 @@ impl RuntimeGraphicsCallbackQueue {
                 .with_identifier("RunMat:graphics:CallbackFrameCapacity")
                 .build()
         })?;
+        if let Some(workspace) = &mut workspace {
+            // The exact pending event passed selection and cooperation.
+            // Publish the caller's admitted prefix before the first child.
+            workspace.before_callback()?;
+            if selected.is_cancelled() {
+                return Err(crate::execution::ExecutionServiceError::Cancelled
+                    .into_runtime_error_in_context(Some(&selected))
+                    .into());
+            }
+            if queue.is_closed() || parent.is_some_and(|parent| !parent.claim.is_live()) {
+                return Err(build_runtime_error("nested graphics callback authority has retired")
+                    .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+                    .build()
+                    .into());
+            }
+            // Canonical workspace publication can drop a retired owner.
+            // Recheck the exact presentation before beginning any callback.
+            if !event_is_current() {
+                if let Some(reply) = &envelope.reply {
+                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                }
+                *queue.0.in_flight.borrow_mut() = None;
+                return Ok(DispatchStep::Settled);
+            }
+        }
         // The owner may replace or retire this registration while the
         // cooperation turn is pending. Starting an invocation and
         // retiring its claim have one atomic winner.
         let event = envelope.event;
+        let can_close_own_figure = event.kind == GraphicsCallbackKind::NativeFigureClose
+            || (parent.is_none() && matches!(
+                event.kind,
+                GraphicsCallbackKind::AppButtonPushed
+                    | GraphicsCallbackKind::AppButtonValueChanged
+                    | GraphicsCallbackKind::AppTabSelectionChanged
+            ));
         let mutation = receiver
             .as_ref()
             .zip(envelope.payload.as_ref())
@@ -1137,6 +1744,15 @@ impl RuntimeGraphicsCallbackQueue {
                 GraphicsCallbackMutationScope::begin(
                     payload.figure_and_scene().0.clone(),
                     payload.figure_and_scene().1.clone(),
+                    can_close_own_figure.then(|| Arc::clone(&claim)),
+                    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+                    envelope.app_input.as_ref().and_then(AppInput::opening_editor),
+                    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+                    if event.kind == GraphicsCallbackKind::ContextMenuOpening {
+                        envelope.app_input.as_ref().and_then(AppInput::opening_popup)
+                    } else {
+                        None
+                    },
                 )
             });
         let Some(mut invocation) = claim.begin() else {
@@ -1146,7 +1762,14 @@ impl RuntimeGraphicsCallbackQueue {
             *queue.0.in_flight.borrow_mut() = None;
             return Ok(DispatchStep::Settled);
         };
-        if !gesture_live() {
+        #[cfg(feature = "plot-core")]
+        let input_started = envelope
+            .app_input
+            .as_ref()
+            .is_none_or(AppInput::begin_dispatch);
+        #[cfg(not(feature = "plot-core"))]
+        let input_started = true;
+        if !input_started {
             invocation.abort_before_invocation();
             if let Some(reply) = &envelope.reply {
                 reply.reject_queued(GraphicsCallbackHostFailure::Retired);
@@ -1166,9 +1789,20 @@ impl RuntimeGraphicsCallbackQueue {
             .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
         queue.0.active.borrow_mut().push(ActiveCallback {
             envelope: Arc::clone(&envelope),
-            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            receiver: receiver.clone(),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             mutation: mutation.as_ref().map(|(scope, _)| scope.clone()),
-            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             cancellation: callback_selected.cancellation(),
         });
         let mut active = ActiveCallbackGuard {
@@ -1177,6 +1811,7 @@ impl RuntimeGraphicsCallbackQueue {
             settled: false,
         };
         *queue.0.in_flight.borrow_mut() = None;
+        envelope.pending.release();
         let result = callback_selected
             .scope(async {
                 match &callback {
@@ -1196,25 +1831,36 @@ impl RuntimeGraphicsCallbackQueue {
                 }
             })
             .await;
-        let payload_after_valid = mutation
+        let final_scene = mutation
             .as_ref()
             .zip(receiver.as_ref())
             .zip(envelope.payload.as_ref())
-            .is_some_and(|(((scope, _), receiver), payload)| {
+            .and_then(|(((scope, _), receiver), payload)| {
                 scope
                     .final_scene(payload.figure_and_scene().0, payload.figure_and_scene().1)
-                    .is_some_and(|scene| {
+                    .filter(|scene| {
                         crate::plotting_hooks::graphics_callback_payload_valid_at_scene(
                             receiver,
                             envelope.event.kind,
                             payload,
-                            &scene,
+                            scene,
                         )
                     })
             });
+        // A top-level app callback can close its own Figure. The registry
+        // atomically retires its still-active claim before dropping the
+        // control. A generic revoke or replacement is not proof of close.
+        let closed_own_figure = can_close_own_figure
+            && claim.selected_figure_closed()
+            && mutation
+                .as_ref()
+                .zip(envelope.payload.as_ref())
+                .is_some_and(|((scope, _), payload)| {
+                    let (figure, original) = payload.figure_and_scene();
+                    scope.committed_figure_retirement(figure, original)
+                });
         let authority_lost = callback.representation() == IngressRepresentation::Bound
-            && (!payload_after_valid
-                || !claim.is_live()
+            && (!(closed_own_figure || (final_scene.is_some() && claim.is_live()))
                 || queue.is_closed()
                 || selected.is_cancelled());
         let authority_lost = authority_lost
@@ -1222,7 +1868,10 @@ impl RuntimeGraphicsCallbackQueue {
                 queue.0.in_flight.borrow().as_ref(),
                 Some(InFlight::Indeterminate(_))
             );
-        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
         let authority_lost = authority_lost
             || !queue.adopt_nested_scene(
                 parent,
@@ -1266,8 +1915,14 @@ impl RuntimeGraphicsCallbackQueue {
                             | GraphicsCallbackKind::ZoomActionPost
                             | GraphicsCallbackKind::AppButtonPushed
                             | GraphicsCallbackKind::AppButtonValueChanged
-                            | GraphicsCallbackKind::AppTabSelectionChanged,
+                            | GraphicsCallbackKind::AppTabSelectionChanged
+                            | GraphicsCallbackKind::MenuSelected
+                            | GraphicsCallbackKind::ContextMenuOpening
+                            | GraphicsCallbackKind::NativeFigureClose,
                         GraphicsCallbackResult::Completed
+                    ) | (
+                        GraphicsCallbackKind::AppEditorInput | GraphicsCallbackKind::AppEditorDraft,
+                        GraphicsCallbackResult::AppEditor(_)
                     )
                 );
                 if envelope.reply.is_some() && !valid {
@@ -1288,6 +1943,13 @@ impl RuntimeGraphicsCallbackQueue {
                     );
                 }
                 if let Some(reply) = &envelope.reply {
+                    let value = if event.kind == GraphicsCallbackKind::ContextMenuOpening {
+                        GraphicsCallbackResult::ContextMenuOpened(
+                            final_scene.expect("bound opening passed its final scene checks"),
+                        )
+                    } else {
+                        value
+                    };
                     reply.complete(Ok(value));
                 }
             }
@@ -1297,7 +1959,11 @@ impl RuntimeGraphicsCallbackQueue {
                 }
                 let local = error.failure_origin()
                     == crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation
-                    && queue.callback_scope_live(&selected, &claim, receiver.as_ref());
+                    && if closed_own_figure {
+                        !queue.is_closed() && !selected.is_cancelled()
+                    } else {
+                        queue.callback_scope_live(&selected, &claim, receiver.as_ref())
+                    };
                 return Err(if local {
                     GraphicsCallbackDriveError::Callback(error)
                 } else {

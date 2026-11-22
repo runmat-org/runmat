@@ -134,6 +134,7 @@ pub(crate) fn is_handle_target_valid(handle: &runmat_value::HandleRef) -> bool {
             runmat_value::GraphicsReceiverKind::Axes { .. }
             | runmat_value::GraphicsReceiverKind::UiTable { .. }
             | runmat_value::GraphicsReceiverKind::AppControl { .. }
+            | runmat_value::GraphicsReceiverKind::Menu
             | runmat_value::GraphicsReceiverKind::GridLayoutOptions { .. }
             | runmat_value::GraphicsReceiverKind::PlotChild { .. } => {
                 // Exact class lookup also authenticates the registry lease.

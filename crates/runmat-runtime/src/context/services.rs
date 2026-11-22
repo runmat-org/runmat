@@ -2456,6 +2456,23 @@ impl RuntimeServicePorts {
             self.shared.graphics_callbacks.as_ref()
         }
     }
+
+    /// Restore only the selected graphics capabilities of an already
+    /// validated foreground caller after selecting its retained callback body.
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn with_selected_foreground_graphics(mut self, caller: &Self) -> Self {
+        let graphics = caller.graphics_presentation().cloned();
+        let callbacks = caller.graphics_callback_queue().cloned();
+        let shared = Rc::make_mut(&mut self.shared);
+        if let Some(selected) = &mut shared.selected_ui {
+            selected.graphics = graphics;
+            selected.callbacks = callbacks;
+        } else {
+            shared.graphics_presentation = graphics;
+            shared.graphics_callbacks = callbacks;
+        }
+        self
+    }
     port_accessors!(
         with_object,
         object,
@@ -2558,12 +2575,37 @@ impl RuntimeServicePorts {
             .filter(|service| service.is_selected_for_presentation())
     }
 
+    /// Check dormant lazy app ownership without granting access to a surface.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn supports_web_app_execution_input(&self) -> bool {
+        self.installed_graphics_presentation()
+            .is_some_and(|service| service.supports_web_app_execution_input())
+    }
+
+    /// Bind the foreground callback flight to this exact installed host.
+    /// A dormant lazy host can admit the flight before opening any surface.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn select_web_app_execution_input(
+        &self,
+        runtime: &RuntimeContext,
+        execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<Rc<dyn RuntimeGraphicsPresentationService>, RuntimeError> {
+        let presentation = self.installed_graphics_presentation().ok_or_else(|| {
+            RuntimeCapabilityError::new(RuntimeCapability::GraphicsPresentation, "selected app input")
+                .into_runtime_error()
+        })?;
+        presentation.select_web_app_execution_input(runtime, execution)?;
+        Ok(presentation.clone())
+    }
+
     #[cfg(feature = "plot-core")]
     pub(crate) fn explicit_app_figure_presentation(
         &self,
     ) -> Option<&Rc<dyn RuntimeGraphicsPresentationService>> {
         self.installed_graphics_presentation()
-            .filter(|service| service.mounts_first_explicit_app_figure())
+            .filter(|service| service.mounts_explicit_app_figures())
     }
 
     /// Retire the same selected scope's host even if it is still dormant.
@@ -2574,7 +2616,7 @@ impl RuntimeServicePorts {
         }
     }
 
-    #[cfg(all(test, feature = "plot-core"))]
+    #[cfg(feature = "plot-core")]
     pub(crate) fn require_fresh_app_figure_presentation(
         &self,
         operation: &'static str,

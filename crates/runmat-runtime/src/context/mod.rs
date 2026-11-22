@@ -12,7 +12,10 @@ pub(crate) use build_task_context::{
     replace_task_actions, task_action_inputs, validate_detached_build_plan_edit,
     validate_plan_index_receiver, validate_task_index_receiver,
 };
-pub use build_task_context::{build_task_callback_key, AuthoredBuildPlan, AuthoredBuildTask, BuildPlanSnapshot, BuildTaskSnapshot};
+pub use build_task_context::{
+    build_task_callback_key, AuthoredBuildPlan, AuthoredBuildTask, BuildPlanSnapshot,
+    BuildTaskSnapshot,
+};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;
@@ -24,26 +27,63 @@ mod cleanup_lifecycle;
 pub use cleanup_completion::RuntimeFunctionCleanup;
 mod current_class_product;
 mod graphics_presentation;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(feature = "plot-core")]
 #[doc(hidden)]
-pub use graphics_presentation::{NativeFigureWaitCompletion, NativeOrdinaryHandleWaitCompletion};
+pub use graphics_presentation::RuntimeContextPopupCompletion;
+#[cfg(feature = "plot-core")]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::app_control::{
+    AppControlFocusReceipt, AppControlFocusRequest,
+};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub use crate::object::handle_validity::OrdinaryHandleWaitRequest;
+#[cfg(feature = "plot-core")]
+#[doc(hidden)]
+pub use graphics_presentation::AppControlFocusCompletion;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub use graphics_presentation::{NativeFigureWaitCompletion, NativeOrdinaryHandleWaitCompletion};
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 mod web_graphics;
+#[cfg(any(all(test, feature = "plot-core"), all(target_arch = "wasm32", feature = "plot-web")))]
+#[path = "web_graphics/routes.rs"]
+pub(crate) mod web_surface_routes;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::{app_control::AppControlWaitRequest, AxesWaitRequest};
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use graphics_presentation::WebGraphicsWait;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use runmat_plot::web::SelectedAppInput as WebGraphicsInputEvent;
 pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use web_graphics::{WebAppEditorCommit, WebAppEditorFocus, WebAppEditorInput};
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
-pub use web_graphics::{WebAppSurfaceOpener, WebGraphicsAttachment, WebMountedAppSurface};
+pub use web_graphics::{
+    WebAppSurfaceMode, WebAppSurfaceOpener, WebGraphicsAttachment, WebMountedAppSurface,
+};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
-pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
+pub use crate::builtins::plotting::state::app_control::NativeAppControlWaitRequest;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
-pub use crate::builtins::plotting::state::app_control::NativeAppControlWaitRequest;
+pub use crate::builtins::plotting::state::NativeAxesWaitRequest;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::PreparedAxesTickLabelProjection;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use native_graphics::window_placement::{
     NativeFigurePlacementCompletion, NativeFigurePlacementRequest,
@@ -57,7 +97,13 @@ pub use runmat_plot::gui::host_loop::{
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use runmat_plot::gui::WindowConfig as NativeWindowConfig;
 mod graphics_callbacks;
+#[cfg(feature = "plot-core")]
+pub use graphics_callbacks::GraphicsAppEditorIngressError;
 pub(crate) use graphics_callbacks::GraphicsCallbackMutationScope;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use graphics_presentation::{
+    WebContextLinePickingResult, WebContextPopupPresentation, WebGraphicsInputRequest,
+};
 mod arity;
 pub(crate) mod call_projection;
 mod catch;
@@ -78,19 +124,19 @@ mod host_web;
 pub(crate) mod profiler;
 pub use profiler::{
     PreparedProfilerCollector, ProfilerAction, ProfilerCallEdge, ProfilerCapacities,
-    ProfilerCollectorError, ProfilerCollectorStatus, ProfilerControlBudget, ProfilerControlParseError,
-    ProfilerControlRequest, ProfilerControlResult, ProfilerControlStatus, ProfilerFault,
-    ProfilerFunctionTotals, ProfilerHistoryMode, ProfilerHistoryObservation, ProfilerInfoProjection,
-    ProfilerInvocationObservation, ProfilerLanguageProjection, ProfilerLineKind,
-    ProfilerLineInstructionSite, ProfilerLineObservation, ProfilerOptions,
-    ProfilerReportPrerequisites, ProfilerSnapshot, ProfilerStatementLineEvidence,
-    ProfilerSnapshotHistoryObservation, ProfilerTruncatedBy, RuntimeProfilerFrame,
-    ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence,
-    ProfilerDefinitionSource, ProfilerDefinitionTarget,
-    ProfilerFunctionMetadataRecipe, ProfilerNameOwnerRecipe,
+    ProfilerCollectorError, ProfilerCollectorStatus, ProfilerControlBudget,
+    ProfilerControlParseError, ProfilerControlRequest, ProfilerControlResult,
+    ProfilerControlStatus, ProfilerDefinitionSource, ProfilerDefinitionTarget, ProfilerFault,
+    ProfilerFunctionMetadataRecipe, ProfilerFunctionTotals, ProfilerHistoryMode,
+    ProfilerHistoryObservation, ProfilerInfoProjection, ProfilerInvocationObservation,
     ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
-    ProfilerKnownFunctionTableProjection, ProfilerKnownFunctionTableEvidence, ProfilerLiveStopReceipt,
-    ProfilerKnownReportProjection, ProfilerObservedFunctionRelations,
+    ProfilerKnownFunctionTableEvidence, ProfilerKnownFunctionTableProjection,
+    ProfilerKnownReportProjection, ProfilerLanguageProjection, ProfilerLineInstructionSite,
+    ProfilerLineKind, ProfilerLineObservation, ProfilerLiveStopReceipt, ProfilerNameOwnerRecipe,
+    ProfilerObservedFunctionRelations, ProfilerOptions, ProfilerReportPrerequisites,
+    ProfilerScriptDefinition, ProfilerScriptSource, ProfilerScriptSourceEvidence, ProfilerSnapshot,
+    ProfilerSnapshotHistoryObservation, ProfilerStatementLineEvidence, ProfilerTruncatedBy,
+    RuntimeProfilerFrame,
 };
 pub(crate) mod host_presentation;
 mod local_task_admission;
@@ -172,6 +218,11 @@ pub use source_analyzer::{
     AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeSourceAnalyzer,
 };
 
+#[cfg(feature = "plot-core")]
+pub use crate::builtins::plotting::properties::{
+    FigureInspectorEdit, FigureInspectorSnapshot, GraphicsInspectorValue, SelectedFigureInspection,
+    SelectedFigureInspector, SelectedGraphicsInspection, SelectedGraphicsInspector,
+};
 pub use arity::RuntimeInvocationArity;
 pub use callable_artifacts::{
     RuntimeCallableArtifactBundle, RuntimeCallableArtifactCommit, RuntimeCallableArtifactError,
@@ -185,19 +236,28 @@ pub use current_class_product::{
     admit_current_class_product_with, CurrentClassProductFuture, CurrentClassProductResolution,
     CurrentClassProductResolver,
 };
+#[doc(hidden)]
+pub use graphics_callbacks::GraphicsCallbackWorkspaceHandoff;
 pub use graphics_callbacks::{
     GraphicsBoundCallbackResponder, GraphicsCallbackDisposition, GraphicsCallbackDriveError,
-    GraphicsCallbackHandler, GraphicsCallbackHostEvent, GraphicsCallbackHostFailure,
-    GraphicsCallbackHostTicket, GraphicsCallbackIngress, GraphicsCallbackIngressError,
-    GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackRegistration,
-    GraphicsCallbackResponder, GraphicsCallbackResult, GraphicsCallbackRolePayload,
-    GraphicsSelectedBoundCallbackResponder, RuntimeGraphicsCallbackQueue,
-    WeakRuntimeGraphicsCallbackQueue,
+    GraphicsCallbackExecutionIngress, GraphicsCallbackHandler, GraphicsCallbackHostEvent,
+    GraphicsCallbackHostFailure, GraphicsCallbackHostTicket, GraphicsCallbackIngress,
+    GraphicsCallbackIngressError, GraphicsCallbackIngressFailure, GraphicsCallbackKind,
+    GraphicsCallbackRegistration, GraphicsCallbackResponder, GraphicsCallbackResult,
+    GraphicsCallbackRolePayload, GraphicsSelectedBoundCallbackResponder,
+    RuntimeGraphicsCallbackQueue, WeakRuntimeGraphicsCallbackQueue,
 };
 #[cfg(feature = "plot-core")]
 pub(crate) use graphics_presentation::complete_fresh_selected as complete_fresh_graphics;
 #[cfg(feature = "plot-core")]
 pub(crate) use graphics_presentation::complete_selected as complete_selected_graphics;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use graphics_presentation::retire_selected_scene;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use graphics_presentation::stage_selected_scene;
 #[cfg(all(test, feature = "plot-core"))]
 pub(crate) use graphics_presentation::GraphicsFlushEffectSource;
 #[cfg(feature = "plot-core")]
@@ -205,8 +265,6 @@ pub(crate) use graphics_presentation::{
     attach_disposition as attach_graphics_disposition,
     await_completion as await_graphics_completion,
 };
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use graphics_presentation::{retire_selected_scene, stage_selected_scene};
 pub use graphics_presentation::{
     GraphicsCallbackPolicy, GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushRate,
     GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, GraphicsSceneStaging,
@@ -235,17 +293,17 @@ pub use host_script_vault::{
     RuntimeScriptSecretVault, ScriptSecretName, ScriptSecretValue, ScriptVaultError,
     ScriptVaultLease, ScriptVaultQuery, ScriptVaultReply,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use host_web::ExternalWebFile;
 pub(crate) use host_web::{
     invalid_viewer_close_handle, SelectedWebViewer, MAX_VIEWER_DOCUMENT_BYTES,
 };
 pub use host_web::{
     ExternalWebLaunch, ExternalWebTarget, GeneratedWebViewerReport, PreparedWebViewerPresentation,
-    RuntimeExternalWebService, RuntimePreparedWebViewer, RuntimeWebViewerService, RuntimeWebViewerTab,
-    SelectedWebDocument, WebFileLocation, WebNavigation, WebViewerCommitOutcome,
-    WebViewerContent, WebViewerOptions, WebViewerRequest, WebViewerTab,
+    RuntimeExternalWebService, RuntimePreparedWebViewer, RuntimeWebViewerService,
+    RuntimeWebViewerTab, SelectedWebDocument, WebFileLocation, WebNavigation,
+    WebViewerCommitOutcome, WebViewerContent, WebViewerOptions, WebViewerRequest, WebViewerTab,
 };
-#[cfg(not(target_arch = "wasm32"))]
-pub use host_web::ExternalWebFile;
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
 #[cfg(target_arch = "wasm32")]
 pub use local_tasks::BrowserLocalTaskSupervisor;
@@ -295,11 +353,6 @@ pub(crate) use services::complete_process_output_requires_evidence;
 pub(crate) use services::test_managed_selection;
 #[cfg(not(target_arch = "wasm32"))]
 pub use services::RuntimeProcessService;
-#[cfg(not(target_arch = "wasm32"))]
-pub use services::{
-    RuntimeAuthoredBuildPlan, RuntimeBuildToolIntent, RuntimeBuildToolSource, RuntimeBuildToolTask,
-    RuntimeCompiledBuildFile,
-};
 pub use services::{
     ForeignCall, ForeignCallCompletion, HostInteraction, NativeCapability,
     NativeLinkedCallbackPort, NativeLinkedDynamicPort, NativeLinkedHostPorts, ParallelCapability,
@@ -317,6 +370,11 @@ pub use services::{
     RuntimeSpmdAdmission, RuntimeSpmdGangLease, RuntimeSpmdOutput, RuntimeSpmdRetainedOutput,
     RuntimeSpmdService, RuntimeWholeWorkObservationAuthority, RuntimeWholeWorkObservationPermit,
     RuntimeWholeWorkProbeLease, RuntimeWholeWorkSelection, RuntimeWorkspaceService,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use services::{
+    RuntimeAuthoredBuildPlan, RuntimeBuildToolIntent, RuntimeBuildToolSource, RuntimeBuildToolTask,
+    RuntimeCompiledBuildFile,
 };
 pub use source_evaluation::{
     execute_assignin_effect, execute_assignin_effect_view, execute_selected_dynamic_workspace,
@@ -338,14 +396,14 @@ pub use tcp::{
     RuntimeTcpService,
 };
 pub(crate) use timer::{TimerAdmissionError, TimerFailureReceipt, TimerPhase};
-pub(crate) use timing::{StopwatchToken, ZonedCivilCalendar};
 pub use timing::{
-    measure_selected_benchmark, measure_selected_numerical_benchmark, measure_selected_workload_column,
-    BenchmarkTask, DeterministicTimingService, NumericalBenchmarkTask, RuntimeCalendarInstant,
-    RuntimeObservationClockDomain,
+    measure_selected_benchmark, measure_selected_numerical_benchmark,
+    measure_selected_workload_column, BenchmarkTask, DeterministicTimingService,
+    NumericalBenchmarkTask, RuntimeCalendarInstant, RuntimeObservationClockDomain,
     RuntimeObservationClockMode, RuntimeObservationComparisonError,
     RuntimePhysicalClockObservation, RuntimePhysicalObservationClock, RuntimeTimingService,
 };
+pub(crate) use timing::{StopwatchToken, ZonedCivilCalendar};
 pub use user_path::{
     RuntimeUserPathService, UserPathMutation, UserPathServiceError, UserPathSetting,
     UserPathSnapshot,

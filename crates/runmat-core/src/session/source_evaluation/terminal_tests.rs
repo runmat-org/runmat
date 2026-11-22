@@ -131,3 +131,134 @@ fn captured_source_terminal_modes_preserve_original_owner_and_committed_prefix()
         }
     });
 }
+
+#[test]
+fn compiled_drawnow_hands_nested_source_one_canonical_workspace() {
+    use runmat_runtime::context::{
+        GraphicsCallbackPolicy, GraphicsCallbackReceipt, GraphicsCallbackWorkspaceHandoff,
+        GraphicsFlushDisposition, GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation,
+        RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService, RuntimeServiceFuture,
+    };
+    use std::cell::RefCell;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::Context;
+
+    struct Flush {
+        future: RuntimeServiceFuture<Result<GraphicsFlushReceipt, RuntimeError>>,
+        disposition: GraphicsFlushDisposition,
+    }
+
+    impl Future for Flush {
+        type Output = Result<GraphicsFlushReceipt, RuntimeError>;
+
+        fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+            self.disposition = GraphicsFlushDisposition::Indeterminate;
+            let outcome = self.future.as_mut().poll(cx);
+            if matches!(&outcome, Poll::Ready(Ok(_))) {
+                self.disposition = GraphicsFlushDisposition::Published;
+            }
+            outcome
+        }
+    }
+
+    impl RuntimeGraphicsFlushOperation for Flush {
+        fn disposition(&self) -> GraphicsFlushDisposition {
+            self.disposition
+        }
+
+        fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+            self.disposition
+        }
+    }
+
+    struct SelectedTurn {
+        child: RefCell<Option<(RuntimeContext, SessionSourceEvaluation)>>,
+        base: BaseWorkspaceOwner,
+    }
+
+    impl RuntimeGraphicsPresentationService for SelectedTurn {
+        fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+            panic!("capture the exact compiled drawnow invocation")
+        }
+
+        fn prepare_flush_in_context(
+            &self,
+            runtime: &RuntimeContext,
+            request: GraphicsFlushRequest,
+        ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+            assert_eq!(request.callbacks, GraphicsCallbackPolicy::Process);
+            let runtime = runtime.clone();
+            let (child_runtime, child) = self.child.borrow_mut().take().expect("one exact turn");
+            let base = self.base.clone();
+            Ok(Box::pin(Flush {
+                disposition: GraphicsFlushDisposition::NotPublished,
+                future: Box::pin(async move {
+                    let mut handoff = GraphicsCallbackWorkspaceHandoff::capture(&runtime);
+                    handoff.before_callback()?;
+                    assert_eq!(
+                        base.snapshot().unwrap().get("counter"),
+                        Some(&Value::Num(10.0))
+                    );
+                    let result = child.evaluate(child_runtime).await;
+                    handoff.resume()?;
+                    result?;
+                    Ok(GraphicsFlushReceipt {
+                        presentation: GraphicsPresentation::NoFigure,
+                        callbacks: GraphicsCallbackReceipt::Processed,
+                    })
+                }),
+            }))
+        }
+    }
+
+    runmat_gc::gc_test_context(|| {
+        let owner = BaseWorkspaceOwner::new();
+        let base = Rc::new(BaseWorkspaceService::new(owner.clone()));
+        let runtime = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let evaluator = SessionSourceEvaluator::new(owner.clone(), runtime.local_identity());
+        let _publication = evaluator
+            .publish_for_execution(runmat_vm::FunctionRegistry::default(), None)
+            .unwrap();
+        let bound = evaluator.bind_background_authority().unwrap();
+        RuntimeWorkspaceService::assign_with_context(
+            base.as_ref(),
+            &runtime,
+            "counter",
+            Value::Num(0.0),
+        )
+        .unwrap();
+        let ports = RuntimeServicePorts::default()
+            .with_workspace(base.clone())
+            .with_base_workspace(base)
+            .with_source_evaluation(bound);
+        let child_runtime = runtime.with_service_ports(ports.clone());
+        let child = SessionSourceEvaluation::prepare(
+            &child_runtime,
+            Arc::from("child_saw_prefix = prefix; counter = counter + 1;"),
+            Arc::from("<compiled child menu callback>"),
+            0,
+        )
+        .unwrap();
+        let turn = Rc::new(SelectedTurn {
+            child: RefCell::new(Some((child_runtime.clone(), child))),
+            base: owner.clone(),
+        });
+        let parent_runtime =
+            child_runtime.with_service_ports(ports.with_graphics_presentation(turn.clone()));
+        let parent = SessionSourceEvaluation::prepare(
+            &parent_runtime,
+            Arc::from("counter = counter + 10; prefix = 91; drawnow; resumed_at = counter; counter = counter + 100;"),
+            Arc::from("<compiled parent menu callback>"),
+            0,
+        ).unwrap();
+        futures::executor::block_on(parent.evaluate(parent_runtime)).unwrap();
+        assert!(turn.child.borrow().is_none());
+        let snapshot = owner.snapshot().unwrap();
+        assert_eq!(snapshot.get("child_saw_prefix"), Some(&Value::Num(91.0)));
+        assert_eq!(snapshot.get("resumed_at"), Some(&Value::Num(11.0)));
+        assert_eq!(snapshot.get("counter"), Some(&Value::Num(111.0)));
+    });
+}

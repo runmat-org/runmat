@@ -44,6 +44,8 @@ impl BuiltinObjectArrayFamily {
                     standard::AXES,
                     standard::UI_AXES,
                     standard::UI_TABLE,
+                    standard::UI_MENU,
+                    standard::UI_CONTEXT_MENU,
                     standard::GRAPHICS_SURFACE,
                 ]
                 .into_iter()

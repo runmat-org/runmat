@@ -122,7 +122,11 @@ impl RuntimeGraphicsScene {
             .require_graphics_presentation("figure frame")
             .map_err(super::super::RuntimeCapabilityError::into_runtime_error)?;
         let _scope = runtime.enter();
-        service.admit_scene_update(&RuntimeGraphicsSceneProposal {
+        service.admit_scene_update(&self.proposal()?)
+    }
+
+    pub(crate) fn proposal(&self) -> Result<RuntimeGraphicsSceneProposal, RuntimeError> {
+        Ok(RuntimeGraphicsSceneProposal {
             receiver: self.receiver.clone(),
             scene: self.scene().clone(),
             retained_bytes: self
@@ -151,6 +155,32 @@ impl RuntimeGraphicsScene {
     }
     pub fn figure(&self) -> &runmat_plot::plots::Figure {
         self.snapshot.figure.as_ref()
+    }
+
+    /// Wire one live editor region into the acknowledgment of this exact
+    /// scene. Neither serialized frames nor an unregistered slot can
+    /// produce an editor lease.
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    #[doc(hidden)]
+    pub fn record_app_editor_region(
+        &self,
+        geometry: &mut runmat_plot::plots::app_geometry::AppFrameGeometry,
+        slot: u32,
+        clipped: [f32; 4],
+    ) -> Option<(GraphicsReceiverRef, crate::context::GraphicsCallbackIngress)> {
+        let crate::builtins::plotting::state::app_control::AppEditorProjection {
+            receiver: control,
+            ingress,
+            input_mode,
+            ..
+        } = crate::builtins::plotting::state::app_control::project_editor(self, slot)?;
+        geometry
+            .record_editor_with_mode(control.clone(), clipped, input_mode)
+            .then_some((control, ingress))
     }
 
     pub(crate) fn retained_byte_upper_bound(&self) -> Option<usize> {

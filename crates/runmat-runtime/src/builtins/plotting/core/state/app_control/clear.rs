@@ -82,27 +82,36 @@ fn replacement_figure(
     Ok(figure)
 }
 
-pub(crate) fn clear_selected_figure(
+struct ClearCandidate {
+    source: FigureOwner,
+    kept: u64,
+    figure: Figure,
+    #[cfg(any(test, feature = "menu-qualification"))]
+    menus: app_menu::ClearMenuPlan,
+}
+
+fn prepare_clear(
     runtime: &RuntimeContext,
-    work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     mode: AppClearMode,
     name: &'static str,
-) -> BuiltinResult<()> {
-    work.check()?;
+    #[cfg(any(test, feature = "menu-qualification"))] retained_reservation: Option<
+        app_menu::ClearMenuPlan,
+    >,
+) -> BuiltinResult<ClearCandidate> {
     if !matches!(
         selection.receiver().kind(),
         GraphicsReceiverKind::Figure { .. }
     ) {
         return Err(failure(name, "clear target must be a live app Figure"));
     }
-    let (source, kept) = {
+    let (source, kept, menus) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
             .map_err(|source| map_figure_error(name, source))?;
         if state.figure.kind() != FigureKind::Ui
-            && (state.ordinary_control_owner != Some(runtime.local_identity())
+            && (state.control_owner != Some(runtime.local_identity())
                 || state.figure.app_control_frames().is_empty())
         {
             return Err(failure(
@@ -110,29 +119,118 @@ pub(crate) fn clear_selected_figure(
                 "typed clear requires its original app Figure owner",
             ));
         }
+        #[cfg(any(test, feature = "menu-qualification"))]
+        let menus = if let Some(mut menus) = retained_reservation {
+            menus.refresh(runtime, &guard, selection, name)?;
+            menus
+        } else {
+            app_menu::ClearMenuPlan::capture(
+                runtime,
+                &guard,
+                state,
+                selection,
+                mode == AppClearMode::Reset,
+                name,
+            )?
+        };
+        #[cfg(not(any(test, feature = "menu-qualification")))]
+        let menus = ();
         (
             state.figure.snapshot(),
             kept_subtrees(runtime, state, mode, name)?,
+            menus,
         )
     };
+    let figure = replacement_figure(&source, kept, mode, name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let figure = {
+        let mut figure = figure;
+        menus.project_into(&mut figure);
+        figure
+    };
+    #[cfg(not(any(test, feature = "menu-qualification")))]
+    let () = menus;
+    Ok(ClearCandidate {
+        source,
+        kept,
+        figure,
+        #[cfg(any(test, feature = "menu-qualification"))]
+        menus,
+    })
+}
+
+fn admit_clear(
+    runtime: &RuntimeContext,
+    service: &dyn RuntimeGraphicsPresentationService,
+    selection: &GraphicsPropertySelection,
+    candidate: &ClearCandidate,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let bytes = candidate
+        .figure
+        .retained_snapshot_bytes()
+        .ok_or_else(|| failure(name, "clear scene retention overflowed"))?;
+    let proposal =
+        RuntimeGraphicsSceneProposal::from_property(selection, &candidate.source, bytes)?;
+    let _scope = runtime.enter();
+    service.admit_scene_update(&proposal)
+}
+
+pub(crate) async fn clear_selected_figure(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    mode: AppClearMode,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    work.check()?;
+    let candidate = prepare_clear(
+        runtime,
+        selection,
+        mode,
+        name,
+        #[cfg(any(test, feature = "menu-qualification"))]
+        None,
+    )?;
     let service = runtime
         .service_ports()
         .require_graphics_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    let candidate = replacement_figure(&source, kept, mode, name)?;
-    let bytes = candidate
-        .retained_snapshot_bytes()
-        .ok_or_else(|| failure(name, "clear scene retention overflowed"))?;
-    let proposal = RuntimeGraphicsSceneProposal::from_property(selection, &source, bytes)?;
-    let _scope = runtime.enter();
-    service.admit_scene_update(&proposal)?;
+    admit_clear(runtime, service.as_ref(), selection, &candidate, name)?;
     stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
-
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let mut reservation = candidate
+        .menus
+        .reserve_callbacks(runtime, work, selection, name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let (refresh, candidate, first_error) = if let Some(reservation) = reservation.as_mut() {
+        let first_error = reservation.run(runtime, work, name).await?;
+        let selected = GraphicsPropertySelection::capture(selection.receiver().clone())
+            .map_err(|source| map_figure_error(name, source))?;
+        let latest = prepare_clear(runtime, &selected, mode, name, Some(candidate.menus))?;
+        admit_clear(runtime, service.as_ref(), &selected, &latest, name)?;
+        stage_successor_for_flush(runtime, work, service.as_ref(), &selected, name)?;
+        (Some(selected), latest, first_error)
+    } else {
+        (None, candidate, None)
+    };
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let selection = refresh.as_ref().unwrap_or(selection);
+    let _scope = runtime.enter();
+    let ClearCandidate {
+        source,
+        kept,
+        figure: candidate,
+        #[cfg(any(test, feature = "menu-qualification"))]
+        menus,
+    } = candidate;
     let handle = selection.figure_handle();
     let receiver = selection.figure_receiver();
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     let waiters;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let retired_menus;
     let (mut retired, scene) = {
         let mut guard = registry();
         let state = selection
@@ -143,11 +241,23 @@ pub(crate) fn clear_selected_figure(
         {
             return Err(failure(name, "app Figure changed during clear"));
         }
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if !menus.is_current(state) {
+            return Err(failure(
+                name,
+                "menu tree changed during selected Figure clear",
+            ));
+        }
         let mutation = admitted_mutation(runtime, selection, state, name)?;
         work.check()?;
-        let state = guard.figures.get_mut(&handle).expect("selected app Figure");
+        let PlotRegistry {
+            figures,
+            plot_children: _plot_children,
+            ..
+        } = &mut *guard;
+        let state = figures.get_mut(&handle).expect("selected app Figure");
         #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
-        let before = receiver_wait::FigureScalarSnapshot::capture(handle, state);
+        let before = receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state);
         let mut successor =
             FigureState::new_unowned(handle, state.take_figure_receiver(), candidate);
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -156,7 +266,11 @@ pub(crate) fn clear_selected_figure(
         }
         successor.revision = state.revision.wrapping_add(1);
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
-        successor.ordinary_control_owner = state.ordinary_control_owner;
+        successor.control_owner = state.control_owner;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        {
+            retired_menus = menus.transfer(_plot_children, state, &mut successor);
+        }
         #[cfg(target_arch = "wasm32")]
         {
             successor.invocation_owner = state.invocation_owner.take();
@@ -169,7 +283,20 @@ pub(crate) fn clear_selected_figure(
                     1_u64.checked_shl(*slot).is_some_and(|bit| kept & bit != 0)
                 }),
             );
+            #[cfg(all(
+                not(any(test, feature = "menu-qualification")),
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                )
+            ))]
+            for entry in successor.app_controls.values_mut() {
+                // Retained controls cannot keep an assignment into the
+                // retired menu tree of the previous Figure scene.
+                entry.context_menu = None;
+            }
         }
+        state.retire_app_control_receivers();
         let retired = std::mem::replace(state, successor);
         if let Some(mutation) = mutation {
             let recorded =
@@ -194,6 +321,13 @@ pub(crate) fn clear_selected_figure(
         (retired, scene)
     };
     retirement.arm();
+    #[cfg(any(test, feature = "menu-qualification"))]
+    {
+        if let Some(reservation) = reservation {
+            reservation.committed();
+        }
+        retired_menus.release(runtime);
+    }
     release_entries(
         runtime,
         retired
@@ -206,5 +340,9 @@ pub(crate) fn clear_selected_figure(
     #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     receiver_wait::wake_figure_property_waiters(waiters);
     notify_current_with_kind(&scene, FigureEventKind::Cleared);
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(error) = first_error {
+        return Err(error);
+    }
     Ok(())
 }

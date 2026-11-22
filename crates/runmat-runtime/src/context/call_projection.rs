@@ -263,6 +263,24 @@ impl CallProjection {
         }
     }
 
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn snapshot_for_background_callback(
+        &self,
+        session: &crate::context::state::CallState,
+    ) -> Self {
+        let mut selected = self.snapshot();
+        // The exact source and resolution facts remain selected. A retained
+        // callback can run while the registering VM driver is parked, so its
+        // invokers must start from the session's own callable entry points.
+        if !matches!(selected.semantic_invoker.baseline.as_ref(), Some(None)) {
+            selected.semantic_invoker.baseline = Some(session.semantic_invoker.clone());
+        }
+        if !matches!(selected.bound_invoker.baseline.as_ref(), Some(None)) {
+            selected.bound_invoker.baseline = Some(session.bound_invoker.clone());
+        }
+        selected
+    }
+
     fn token_snapshot(&self) -> Result<(u64, u64), HostAllocationError> {
         let next = self
             .next_token

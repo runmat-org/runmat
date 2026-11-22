@@ -84,6 +84,16 @@ pub(super) async fn plot_builtin_with_runtime(
         &runmat_builtins::PLOT_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    let cancellation = runtime.map(crate::context::RuntimeContext::cancellation);
+    let check_geometry = || {
+        if let (Some(runtime), Some(original)) = (runtime, cancellation.as_ref()) {
+            if original.is_cancelled() || !original.same_generation(&runtime.cancellation()) {
+                return Err(crate::execution::ExecutionServiceError::Cancelled
+                    .into_runtime_error_in_context(Some(runtime)));
+            }
+        }
+        Ok(())
+    };
     let (prepared, _) =
         super::op_common::axes_target::prepare_axes_call(runtime, BUILTIN_NAME, args.view())?;
     let explicit = prepared.is_explicit();
@@ -201,12 +211,17 @@ pub(super) async fn plot_builtin_with_runtime(
             .map_err(map_plot_invalid_argument)?;
         let (x_data, y_data) = numeric_plot_data_pair(x_tensor, y_tensor, "plot")
             .map_err(map_plot_invalid_argument)?;
-        plots.push(
-            build_line_plot_from_numeric_data(x_data, y_data, &label, &appearance)
-                .map_err(map_plot_invalid_argument)?,
-        );
+        let mut line = build_line_plot_from_numeric_data(x_data, y_data, &label, &appearance)
+            .map_err(map_plot_invalid_argument)?;
+        line.prepare_host_bounds(&check_geometry)?;
+        plots.push(line);
     }
 
+    let publish_aggregate = matches!(
+        crate::context::host_allocation::HostAllocationReceipt::policy(runtime),
+        Ok(crate::context::host_allocation::HostAllocationPolicy::Unbounded)
+    );
+    check_geometry()?;
     let mut plots_opt = Some(plots);
     let plot_index_out = std::rc::Rc::new(std::cell::RefCell::new(None));
     let plot_index_slot = std::rc::Rc::clone(&plot_index_out);
@@ -221,6 +236,9 @@ pub(super) async fn plot_builtin_with_runtime(
         if !hold_enabled {
             // Rendering cleared the axes and reset the color order; resume it after these series.
             continue_line_color_cycle_after(axes_index, total);
+        }
+        if publish_aggregate {
+            figure.publish_prepared_axes_geometry(axes_index);
         }
         Ok(())
     });
@@ -726,6 +744,21 @@ pub(crate) mod tests {
             Value::Tensor(tensor_from(&[1.0, 2.0])),
         ]))
         .expect("plot should return a handle");
+        let figure_handle = current_figure_handle();
+        let axes = current_axes_handle_for_figure(figure_handle).unwrap();
+        let limits = || {
+            get_builtin(vec![Value::Num(axes), Value::String("XLim".into())]).unwrap()
+        };
+        let geometry = || {
+            clone_figure(figure_handle)
+                .unwrap()
+                .committed_axes_geometry(0)
+                .expect("plot published exact host bounds")
+                .data_bounds
+        };
+        let initial_limits = limits();
+        let initial_bounds = geometry();
+        assert_eq!((initial_bounds.min.x, initial_bounds.max.x), (0., 1.));
         assert_eq!(
             get_builtin(vec![Value::Num(handle), Value::String("Type".into())]).unwrap(),
             Value::String("line".into())
@@ -750,6 +783,55 @@ pub(crate) mod tests {
             .unwrap(),
             Value::String("Series A".into())
         );
+        let after_style = geometry();
+        assert_eq!(initial_bounds.min, after_style.min);
+        assert_eq!(initial_bounds.max, after_style.max);
+        assert_eq!(initial_limits, limits());
+
+        block_on(plot_builtin(vec![
+            Value::Tensor(tensor_from(&[-4.0, 6.0])),
+            Value::Tensor(tensor_from(&[1.0, 2.0])),
+        ]))
+        .expect("plot should replace the selected series");
+        let replacement_bounds = geometry();
+        assert_eq!((replacement_bounds.min.x, replacement_bounds.max.x), (-4., 6.));
+        assert_ne!(initial_limits, limits());
+
+        set_hold(HoldMode::On);
+        block_on(plot_builtin(vec![
+            Value::Tensor(tensor_from(&[10.0, 12.0])),
+            Value::Tensor(tensor_from(&[1.0, 2.0])),
+        ]))
+        .expect("hold on should preserve both series");
+        let figure = clone_figure(figure_handle).unwrap();
+        assert_eq!(figure.plots().count(), 2);
+        let combined = figure.committed_axes_geometry(0).unwrap().data_bounds;
+        assert_eq!((combined.min.x, combined.max.x), (-4.0, 12.0));
+        let Value::Tensor(prepared_limits) = limits() else {
+            panic!("expected numeric X limits for the combined scene");
+        };
+        let prepared_limits = prepared_limits.materialize_f64();
+        assert!(prepared_limits[0] <= -4.0 && prepared_limits[1] >= 12.0);
+
+        crate::builtins::plotting::state::append_active_plot(
+            "plot",
+            PlotRenderOptions::default(),
+            |figure, index| {
+                figure.add_line_plot_on_axes(
+                    LinePlot::new(vec![-24.0, 40.0], vec![1.0, 2.0]).unwrap(),
+                    index,
+                );
+                Ok(())
+            },
+        )
+        .unwrap();
+        let figure = clone_figure(figure_handle).unwrap();
+        assert!(figure.committed_axes_geometry(0).is_none());
+        let Value::Tensor(fallback_limits) = limits() else {
+            panic!("expected canonical X limits for the unprepared scene");
+        };
+        let fallback_limits = fallback_limits.materialize_f64();
+        assert!(fallback_limits[0] <= -24.0 && fallback_limits[1] >= 40.0);
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

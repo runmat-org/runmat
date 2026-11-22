@@ -1829,8 +1829,8 @@ pub async fn render_figure_rgba_bytes(
             .axes_metadata(axes_index)
             .map(|meta| {
                 (
-                    meta.x_ticks.clone(),
-                    meta.y_ticks.clone(),
+                    meta.x_ticks.as_deref().map(<[f64]>::to_vec),
+                    meta.y_ticks.as_deref().map(<[f64]>::to_vec),
                     meta.x_tick_format.clone(),
                     meta.y_tick_format.clone(),
                     meta.x_tick_label_rotation.unwrap_or(0.0),

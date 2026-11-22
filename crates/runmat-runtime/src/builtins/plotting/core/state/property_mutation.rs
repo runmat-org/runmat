@@ -46,6 +46,8 @@ pub(crate) use axes_properties::{
 };
 #[path = "property_mutation/figure.rs"]
 mod figure;
+#[path = "property_mutation/group_visibility.rs"]
+mod group_visibility;
 pub(crate) use figure::{
     set_figure_background_color_for_property, set_figure_name_for_property,
     set_figure_number_title_for_property, set_figure_position_for_property,

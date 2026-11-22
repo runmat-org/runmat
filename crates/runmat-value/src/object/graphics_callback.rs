@@ -17,6 +17,11 @@ pub enum GraphicsCallbackKind {
     AppButtonPushed,
     AppButtonValueChanged,
     AppTabSelectionChanged,
+    MenuSelected,
+    ContextMenuOpening,
+    NativeFigureClose,
+    AppEditorInput,
+    AppEditorDraft,
 }
 
 impl GraphicsCallbackKind {
@@ -25,15 +30,114 @@ impl GraphicsCallbackKind {
     }
 
     pub fn is_app_control(self) -> bool {
-        self.is_app_button() || self == Self::AppTabSelectionChanged
+        self.is_app_button() || self.is_app_editor() || self == Self::AppTabSelectionChanged
+    }
+
+    pub fn is_app_editor(self) -> bool {
+        matches!(self, Self::AppEditorInput | Self::AppEditorDraft)
+    }
+
+    pub fn requires_bound_scene(self) -> bool {
+        self.is_app_control() || self.requires_presented_menu() || self == Self::NativeFigureClose
+    }
+
+    pub fn requires_presented_menu(self) -> bool {
+        matches!(self, Self::MenuSelected | Self::ContextMenuOpening)
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GraphicsAppEditorCommit {
+    Enter,
+    Blur,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GraphicsAppEditorOutcome {
+    /// No changing callback is installed and committed Value is untouched.
+    DraftUnobserved,
+    /// The selected changing callback observed a draft without an editor commit.
+    DraftObserved,
+    Unchanged,
+    Rejected,
+    Committed,
+}
+
+impl GraphicsAppEditorOutcome {
+    pub fn is_draft(self) -> bool {
+        matches!(self, Self::DraftUnobserved | Self::DraftObserved)
+    }
+}
+
+/// Host text is kept out of diagnostic formatting. The selected ingress
+/// accepts these only with the canvas's matching focus receipt.
+#[derive(Clone)]
+pub enum GraphicsAppEditorChange {
+    Draft(std::sync::Arc<str>),
+    /// Queue-owned notification inside a terminal edit, never a host input.
+    FinalDraft(std::sync::Arc<str>),
+    Commit {
+        text: std::sync::Arc<str>,
+        reason: GraphicsAppEditorCommit,
+    },
+}
+
+impl std::fmt::Debug for GraphicsAppEditorChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Draft(_) => f.write_str("Draft"),
+            Self::FinalDraft(_) => f.write_str("FinalDraft"),
+            Self::Commit { reason, .. } => f.debug_tuple("Commit").field(reason).finish(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub enum GraphicsCallbackResult {
     Completed,
     Suppress(bool),
     DataTipText(Vec<String>),
+    AppEditor(GraphicsAppEditorOutcome),
+    /// The selected opening command settled. Only the queue issues this
+    /// receipt, carrying the final scene it admitted, before popup painting.
+    ContextMenuOpened(super::GraphicsSceneLease),
+}
+
+impl PartialEq for GraphicsCallbackResult {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Completed, Self::Completed) => true,
+            (Self::Suppress(left), Self::Suppress(right)) => left == right,
+            (Self::DataTipText(left), Self::DataTipText(right)) => left == right,
+            (Self::ContextMenuOpened(left), Self::ContextMenuOpened(right)) => {
+                left.shares_lease(right)
+            }
+            (Self::AppEditor(left), Self::AppEditor(right)) => left == right,
+            _ => false,
+        }
+    }
+}
+
+/// Distances in pixels from two different bottom-left origins on the
+/// selected opening hit. The renderer, not a language caller, proves them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ContextInteractionCoordinates {
+    pub location: [f64; 2],
+    pub screen_location: [f64; 2],
+    /// Present only when the selected table painter proved the original hit.
+    pub table: Option<ContextTableInteraction>,
+}
+
+/// Exact row/column hit in the original painted table, with one-based indices.
+/// `None` is an empty array in the event data, not an index of zero.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ContextTableInteraction {
+    pub display_row: Option<usize>,
+    pub display_column: Option<usize>,
+    pub row: Option<usize>,
+    pub column: Option<usize>,
+    pub row_header: bool,
+    pub column_header: bool,
 }
 
 /// Descriptive host selection, not authority minted by numeric coordinates.
@@ -62,6 +166,43 @@ pub enum GraphicsCallbackRolePayload {
         group: super::GraphicsReceiverRef,
         tab: super::GraphicsReceiverRef,
     },
+    /// A menu-bar selection.
+    MenuBarSelection {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        menu_tree: super::GraphicsSceneLease,
+        menu: super::GraphicsReceiverRef,
+    },
+    /// A selected popup leaf or newly presented branch. Explicit `open` has
+    /// no attached hit target.
+    ContextMenuSelection {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        target: Option<super::GraphicsReceiverRef>,
+        context: super::GraphicsReceiverRef,
+        menu: super::GraphicsReceiverRef,
+        interaction: Option<ContextInteractionCoordinates>,
+        branch_opened: bool,
+    },
+    /// An opening request owns the ContextMenu, not any of its leaf items.
+    ContextMenuOpening {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        target: super::GraphicsReceiverRef,
+        context: super::GraphicsReceiverRef,
+        interaction: Option<ContextInteractionCoordinates>,
+    },
+    /// The native host provides an independent exact physical frame proof.
+    NativeFigureClose {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+    },
+    AppEditor {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        control: super::GraphicsReceiverRef,
+        change: GraphicsAppEditorChange,
+    },
 }
 
 impl GraphicsCallbackRolePayload {
@@ -70,7 +211,12 @@ impl GraphicsCallbackRolePayload {
             Self::Action { figure, scene, .. }
             | Self::Filter { figure, scene, .. }
             | Self::AppButton { figure, scene, .. }
-            | Self::AppTabSelection { figure, scene, .. } => (figure, scene),
+            | Self::AppTabSelection { figure, scene, .. }
+            | Self::MenuBarSelection { figure, scene, .. }
+            | Self::ContextMenuSelection { figure, scene, .. }
+            | Self::ContextMenuOpening { figure, scene, .. }
+            | Self::NativeFigureClose { figure, scene }
+            | Self::AppEditor { figure, scene, .. } => (figure, scene),
         }
     }
 
@@ -93,6 +239,29 @@ impl GraphicsCallbackRolePayload {
             ) | (
                 Self::AppTabSelection { .. },
                 GraphicsCallbackKind::AppTabSelectionChanged
+            ) | (
+                Self::MenuBarSelection { .. } | Self::ContextMenuSelection { .. },
+                GraphicsCallbackKind::MenuSelected
+            ) | (
+                Self::ContextMenuOpening { .. },
+                GraphicsCallbackKind::ContextMenuOpening
+            ) | (
+                Self::NativeFigureClose { .. },
+                GraphicsCallbackKind::NativeFigureClose
+            ) | (
+                Self::AppEditor {
+                    change: GraphicsAppEditorChange::Draft(_)
+                        | GraphicsAppEditorChange::Commit { .. },
+                    ..
+                },
+                GraphicsCallbackKind::AppEditorInput
+            ) | (
+                Self::AppEditor {
+                    change: GraphicsAppEditorChange::Draft(_)
+                        | GraphicsAppEditorChange::FinalDraft(_),
+                    ..
+                },
+                GraphicsCallbackKind::AppEditorDraft
             )
         )
     }
@@ -105,6 +274,9 @@ pub enum GraphicsCallbackHostFailure {
     CallbackFailed,
     InvalidResult,
     Retired,
+    /// The pending gesture was intentionally discarded before invocation
+    /// because its BusyAction is cancel and the active callback blocked it.
+    BusyActionCancelled,
     /// The selected callback may already have produced effects when its
     /// session retired. The host must not replay the gesture.
     Indeterminate,

@@ -148,6 +148,7 @@ impl PlotRenderer {
                 &cam,
                 ax_idx,
                 is_first_axes,
+                None,
             )?;
             log::debug!(
                 "runmat-plot: renderer.axes_to_viewports.axes_render_ok axes_index={}",

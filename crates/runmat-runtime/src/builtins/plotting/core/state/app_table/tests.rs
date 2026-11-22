@@ -589,6 +589,43 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let after_styles = host.presentations.get();
         assert_eq!(after_styles, 15);
 
+        let parent_args = [parent.value().clone(), Value::from("Text"), Value::from("Unreturned")];
+        host.reject_presentation.set(true);
+        assert!(futures::executor::block_on(super::super::app_menu::construct(
+            &runtime, super::super::app_menu::Role::Item,
+            crate::call::FunctionArgumentView::from_slice(&parent_args),
+        )).is_err());
+        assert!(clone_figure(owner).unwrap().app_menu_bar().is_none());
+        let parent_selection = crate::builtins::plotting::properties::select_graphics_property(
+            parent.value(), "test",
+        ).unwrap().unwrap();
+        assert!(super::super::app_menu::child_receivers_in_paint_order(&runtime, &parent_selection)
+            .unwrap().is_empty());
+        host.reject_presentation.set(false);
+
+        let menu = futures::executor::block_on(super::super::app_menu::construct(
+            &runtime,
+            super::super::app_menu::Role::Context,
+            crate::call::FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+        )).unwrap();
+        let context_menu_args = [Value::from("ContextMenu"), menu.value().clone()];
+        let set_context = |target: &Value| {
+            futures::executor::block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime), target,
+                    crate::call::FunctionArgumentView::from_slice(&context_menu_args), "set",
+                ),
+            )
+        };
+        let read_context = |target: &Value| {
+            futures::executor::block_on(crate::builtins::plotting::properties::get_receiver_properties(
+                target, Some("ContextMenu"), "get",
+            ))
+        };
+        set_context(table.value()).unwrap();
+        assert_eq!(read_context(table.value()).unwrap(), Some(menu.value().clone()));
+        let after_styles = host.presentations.get();
+
         let alias = table.value().clone();
         let delete = |target: &Value| {
             futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
@@ -640,6 +677,9 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         .unwrap();
         assert_eq!(selection.receiver().kind(), replacement.receiver().kind());
         assert!(!selection.receiver().shares_lease(replacement.receiver()));
+        assert!(read_context(&alias).is_err());
+        assert!(matches!(read_context(replacement_table.value()).unwrap(), Some(Value::ObjectArray(array))
+            if array.is_empty() && array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)));
         assert!(delete(&alias).is_err());
         assert!(graphics_receiver_valid(replacement.receiver()));
         assert_eq!(host.presentations.get(), after_styles + 2);

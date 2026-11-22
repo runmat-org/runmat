@@ -95,6 +95,11 @@ pub struct RuntimeContextState {
         RefCell<crate::builtins::plotting::state::callbacks::GraphicsRootStore>,
     #[cfg(feature = "plot-core")]
     pub(crate) graphics_app_data: Cell<GraphicsAppDataState>,
+    #[cfg(feature = "plot-core")]
+    pub(super) app_control_receivers: runmat_value::GraphicsReceiverIssuer,
+    /// One host-held inspector panel; the session does not keep it open.
+    #[cfg(feature = "plot-core")]
+    pub(super) figure_inspector_panel: RefCell<std::rc::Weak<()>>,
     pub(crate) events: RefCell<crate::EventRegistry>,
     pub(crate) runmat_extensions_enabled: Cell<bool>,
     pub(crate) language_mode: Cell<super::RuntimeLanguageMode>,
@@ -164,6 +169,10 @@ impl RuntimeContextState {
             graphics_values: RefCell::new(Default::default()),
             #[cfg(feature = "plot-core")]
             graphics_app_data: Cell::new(GraphicsAppDataState::Empty),
+            #[cfg(feature = "plot-core")]
+            app_control_receivers: runmat_value::GraphicsReceiverIssuer::default(),
+            #[cfg(feature = "plot-core")]
+            figure_inspector_panel: RefCell::new(std::rc::Weak::new()),
             events: RefCell::new(crate::EventRegistry::default()),
             runmat_extensions_enabled: Cell::new(false),
             computational_threads: Cell::new(

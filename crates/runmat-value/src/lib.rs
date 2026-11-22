@@ -94,6 +94,7 @@ pub use object::zoned_datetime;
 pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::FeaMeshLocation;
+pub use object::{GraphicsAppEditorChange, GraphicsAppEditorCommit, GraphicsAppEditorOutcome};
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
@@ -101,7 +102,8 @@ pub use object::{
     DeferredTallStep, DeferredTallUnary, DynamicPropertyAdmissionError, DynamicPropertyDef,
     ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
-    GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,
+    GraphicsCallbackRolePayload, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer,
+    GraphicsReceiverKind,
     GraphicsReceiverOwner, GraphicsReceiverRef, GraphicsSceneLease, HandleRef, Listener,
     MemmapElementType, MemmapFieldState, MemmapFormatPresentationState, MemmapReceiverAuthority,
     MemmapReceiverState, ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError,
@@ -112,6 +114,7 @@ pub use object::{
     SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
     SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder, ValidatedObjectArrayParts,
 };
+pub use object::{ContextInteractionCoordinates, ContextTableInteraction};
 pub use object::{
     DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
