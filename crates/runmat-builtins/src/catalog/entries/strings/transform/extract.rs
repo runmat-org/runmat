@@ -73,7 +73,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element. In a memory-limited host workspace, use numeric positions, a single literal substring, or a literal pattern object. Regular expressions and arrays of alternatives require an unrestricted host workspace. Distributed and tall inputs are not supported."],
+            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element. A memory-limited host workspace supports numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions require an unrestricted host workspace. Distributed and tall inputs are not supported."],
         },
     ],
     examples: &[BuiltinExample {
