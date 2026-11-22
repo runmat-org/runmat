@@ -201,6 +201,7 @@ impl<'view, 'data> LinearCertificates<'view, 'data> {
     async fn corrected(
         &self,
         values: &[BigRational],
+        exact_cost: Option<&[BigRational]>,
         cooperation: &mut ScalarCooperation,
     ) -> BuiltinResult<Option<BigRational>> {
         if !self.consistent || values.len() != self.model.b.len() {
@@ -232,8 +233,12 @@ impl<'view, 'data> LinearCertificates<'view, 'data> {
         };
         let mut bound = -rhs;
         for col in 0..model.f.len() {
-            let Some(cost) = BigRational::from_float(model.f[col]) else {
-                return Ok(None);
+            let cost = match exact_cost {
+                Some(cost) => cost[col].clone(),
+                None => match BigRational::from_float(model.f[col]) {
+                    Some(cost) => cost,
+                    None => return Ok(None),
+                },
             };
             let entries = model.a.colptr[col]..model.a.colptr[col + 1];
             let Some(product) = terminal::dot(
@@ -273,7 +278,31 @@ impl<'view, 'data> LinearCertificates<'view, 'data> {
         dual: &[f64],
         cooperation: &mut ScalarCooperation,
     ) -> BuiltinResult<Option<ExactLowerBound>> {
-        if dual.len() != self.model.b.len() || !self.consistent {
+        self.best_lower_bound(dual, None, cooperation).await
+    }
+
+    /// Verify a caller's exact linear objective on these same issued rows.
+    /// A tangent objective can contain coefficients that are not binary64.
+    #[cfg(test)]
+    pub(super) async fn lower_bound_for_exact_cost(
+        &self,
+        dual: &[f64],
+        cost: &[BigRational],
+        cooperation: &mut ScalarCooperation,
+    ) -> BuiltinResult<Option<ExactLowerBound>> {
+        self.best_lower_bound(dual, Some(cost), cooperation).await
+    }
+
+    async fn best_lower_bound(
+        &self,
+        dual: &[f64],
+        exact_cost: Option<&[BigRational]>,
+        cooperation: &mut ScalarCooperation,
+    ) -> BuiltinResult<Option<ExactLowerBound>> {
+        if dual.len() != self.model.b.len()
+            || exact_cost.is_some_and(|cost| cost.len() != self.model.f.len())
+            || !self.consistent
+        {
             return Ok(None);
         }
         let mut best: Option<BigRational> = None;
@@ -282,7 +311,7 @@ impl<'view, 'data> LinearCertificates<'view, 'data> {
             self.model.identity,
             cooperation,
             async |candidate: &[BigRational], cooperation: &mut ScalarCooperation| {
-                if let Some(bound) = self.corrected(candidate, cooperation).await? {
+                if let Some(bound) = self.corrected(candidate, exact_cost, cooperation).await? {
                     if best.as_ref().is_none_or(|old| old < &bound) {
                         best = Some(bound);
                     }

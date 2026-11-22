@@ -59,6 +59,112 @@ fn correction_uses_original_signed_singleton_and_equality_bounds() {
         assert_eq!(bound.value(), &expected);
     }
 }
+
+#[test]
+fn original_quadratic_cap_bounds_rank_deficient_holdings_and_zero_risk_trades() {
+    use super::super::quadratic_cap::QuadraticCap;
+
+    block_on(async {
+        // x = [holding1, holding2, buy1, sell1]. Holding1 - buy1 + sell1 = 0.
+        // The rank-one risk is (holding1 + holding2)^2, independent of trades.
+        let fixture = Fixture {
+            a: CscMatrix::new(
+                5,
+                4,
+                vec![0, 2, 3, 5, 7],
+                vec![0, 1, 2, 0, 3, 0, 4],
+                vec![1., -1., -1., -1., -1., 1., -1.],
+            ),
+            b: vec![0.; 5],
+            f: vec![-2., -1., 0.5, 0.5],
+            cones: vec![ZeroConeT(1), NonnegativeConeT(4)],
+        };
+        let view = fixture.view();
+        let upper = CscMatrix::new(4, 4, vec![0, 1, 3, 3, 3], vec![0, 0, 1], vec![1., 1., 1.]);
+        let mut work = cooperation();
+        let cap = QuadraticCap::borrow(&view, &upper, 0.5, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        let dual = [0.5, 0., 0., 0., 0.];
+        let multiplier = BigRational::new(3.into(), 2.into());
+        let point = |values: [f64; 4]| values.map(|value| BigRational::from_float(value).unwrap());
+        let optimal = point([0.5, 0., 0.5, 0.]);
+        let best = BigRational::new((-3).into(), 4.into());
+        let receipt = cap
+            .verify(&optimal, &dual, &multiplier, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(receipt.objective, best);
+        assert_eq!(receipt.lower_bound, best);
+
+        let third = BigRational::new(1.into(), 3.into());
+        let sixth = BigRational::new(1.into(), 6.into());
+        let suboptimal = [third.clone(), sixth, third, BigRational::zero()];
+        let receipt = cap
+            .verify(&suboptimal, &dual, &multiplier, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(receipt.lower_bound, best);
+        assert_eq!(receipt.objective, BigRational::new((-2).into(), 3.into()));
+
+        let above = (0.5_f64).next_up();
+        let outside = point([above, 0., above, 0.]);
+        let invalid_trade = point([0.5, 0., 0., 0.]);
+        assert!(!cap.satisfies_cap(&outside, &mut work).await.unwrap());
+        assert!(cap.satisfies_cap(&invalid_trade, &mut work).await.unwrap());
+        for invalid in [outside, invalid_trade] {
+            assert!(cap
+                .verify(&invalid, &dual, &multiplier, &mut work)
+                .await
+                .unwrap()
+                .is_none());
+        }
+        let negative = BigRational::from_integer((-1).into());
+        assert!(cap
+            .verify(&optimal, &dual, &negative, &mut work)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(cap
+            .verify(&optimal, &dual, &BigRational::zero(), &mut work)
+            .await
+            .unwrap()
+            .is_none());
+        // Squaring this radius in binary64 would give zero, while the
+        // exact cap multiplier lies above binary64's finite range.
+        let tiny = f64::from_bits(1);
+        let cap = QuadraticCap::borrow(&view, &upper, tiny, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        let radius = BigRational::from_float(tiny).unwrap();
+        let multiplier = BigRational::new(3.into(), 4.into()) / &radius;
+        let receipt = cap
+            .verify(&point([tiny, 0., tiny, 0.]), &dual, &multiplier, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            receipt.objective,
+            BigRational::new((-3).into(), 2.into()) * radius
+        );
+        assert_eq!(receipt.objective, receipt.lower_bound);
+        let above = tiny.next_up();
+        assert!(!cap
+            .satisfies_cap(&point([above, 0., above, 0.]), &mut work)
+            .await
+            .unwrap());
+
+        let indefinite = CscMatrix::new(4, 4, vec![0, 1, 3, 3, 3], vec![0, 0, 1], vec![1., 2., 1.]);
+        assert!(QuadraticCap::borrow(&view, &indefinite, 0.5, &mut work)
+            .await
+            .unwrap()
+            .is_none());
+    });
+}
 #[test]
 fn absent_or_conflicting_bounds_do_not_manufacture_finite_corrections() {
     let free = Fixture {

@@ -8,6 +8,8 @@ pub(crate) mod matrix;
 pub(crate) mod terminal;
 pub(crate) mod solve;
 pub(crate) mod linear;
+#[cfg(test)]
+pub(crate) mod quadratic_cap;
 pub(crate) use recovery::certify as propose_exact_candidates;
 mod recovery;
 mod role;
