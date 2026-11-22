@@ -4458,7 +4458,7 @@ mod positioned_axes_tests {
 
         let clip = Rect::from_min_max(pos2(0., 0.), pos2(80., 60.));
         let axes = Rect::from_min_max(pos2(8., 10.), pos2(72., 54.));
-        let selected = |figure| {
+        let selected = |figure: &crate::plots::Figure| {
             let mut hits = super::SecondaryMap::default();
             hits.set_viewport(super::hit_rect(clip));
             super::record_context_axes(figure, &[axes], clip, &mut hits);

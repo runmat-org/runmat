@@ -116,7 +116,7 @@ fn submitted_planar_line_sample_uses_painted_order_and_marker_discard() {
                     )
                     .unwrap();
                 if send {
-                    emission.submit([encoder.finish()]);
+                    emission.queue().submit(Some(encoder.finish()));
                 }
                 receipt.expect("supports the exact ordinary direct draw")
             })
