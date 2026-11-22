@@ -16,6 +16,10 @@ pub(super) async fn evaluate_interpolant(
     if spec.grid_vectors.is_empty() {
         return Err(invalid("cannot evaluate an empty griddedInterpolant"));
     }
+    let cubic = spec.method == InterpMethod::Cubic;
+    if cubic {
+        require_cubic_workspace(runtime)?;
+    }
     validate_grid_value_shape(
         &spec.grid_vectors,
         &spec.values,
@@ -93,17 +97,21 @@ pub(super) async fn evaluate_interpolant(
     let mut out = Vec::new();
     out.try_reserve_exact(output_count)
         .map_err(|_| invalid("interpolant output exceeds available memory"))?;
+    let mut query_scratch = match &plan.coords {
+        QueryCoords::Explicit(_) => Vec::new(),
+        QueryCoords::FullGrid { .. } => vec![0.0; grid_rank],
+    };
+    let mut work = CubicWork::new(runtime.filter(|_| cubic));
     for series in 0..extra_count {
         let series_offset = series * grid_size;
-        plan.for_each_point(|point| {
-            out.push(interpolate_point(
-                spec,
-                values.as_ref(),
-                point,
-                series_offset,
-            ))
-        })?;
+        for query in 0..plan.len() {
+            let point = plan.point_at(query, &mut query_scratch);
+            out.push(
+                interpolate_point(spec, values.as_ref(), point, series_offset, &mut work).await?,
+            );
+        }
     }
+    work.flush().await?;
     finish_interpolant_output(out, out_shape, spec.values.numeric_dtype())
 }
 

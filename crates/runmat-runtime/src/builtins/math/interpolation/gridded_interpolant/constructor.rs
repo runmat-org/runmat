@@ -297,6 +297,27 @@ pub(super) fn validate_method_support(
     extrapolation: ExtrapolationMethod,
 ) -> BuiltinResult<()> {
     let rank = grid_vectors.len();
+    if extrapolation == ExtrapolationMethod::Cubic && method != InterpMethod::Cubic {
+        return Err(unsupported(
+            "RunMat currently requires cubic interpolation to select cubic extrapolation",
+        ));
+    }
+    if method == InterpMethod::Cubic {
+        for (dim, grid) in grid_vectors.iter().enumerate() {
+            if grid.len() < 4 {
+                return Err(invalid(format!(
+                    "cubic interpolation requires at least four grid points in dimension {}",
+                    dim + 1
+                )));
+            }
+            if !cubic_axis_is_uniform(grid) {
+                return Err(invalid(format!(
+                    "cubic interpolation requires uniform spacing in dimension {}",
+                    dim + 1
+                )));
+            }
+        }
+    }
     if is_step_method(method) && rank != 1 {
         return Err(unsupported(
             "next and previous griddedInterpolant methods are currently supported for 1-D grids",
@@ -351,4 +372,99 @@ pub(super) fn validate_method_support(
         return Err(invalid("pchip requires at least four grid points"));
     }
     Ok(())
+}
+
+fn cubic_axis_is_uniform(grid: &[f64]) -> bool {
+    let first = grid[0];
+    let step = (grid[grid.len() - 1] - first) / (grid.len() - 1) as f64;
+    if !step.is_finite() || step <= 0.0 {
+        return false;
+    }
+    let ideal = |index: usize| step.mul_add(index as f64, first);
+    grid.iter().enumerate().all(|(index, &actual)| {
+        let expected = ideal(index);
+        let rounding = 4.0 * f64::EPSILON * actual.abs().max(expected.abs()).max(step);
+        (actual - expected).abs() <= rounding.min(step / 16.0)
+    }) || cubic_axis_is_rounded_single(grid)
+}
+
+/// Find an affine grid whose coordinates round to the supplied single
+/// values. Coordinates can reach this owner widened to double (e.g. slice).
+/// Each sample constrains the common origin by its own binary32 rounding
+/// interval. Testing one step inferred from two rounded endpoints loses
+/// valid lines, especially when they cross a power of two.
+fn cubic_axis_is_rounded_single(grid: &[f64]) -> bool {
+    if !grid
+        .iter()
+        .all(|&value| value.is_finite() && f64::from(value as f32) == value)
+    {
+        return false;
+    }
+    let first = binary32_rounding_cell(grid[0]);
+    let last = binary32_rounding_cell(grid[grid.len() - 1]);
+    let last_index = (grid.len() - 1) as f64;
+    // Round the outer slope bounds outward. The final roundtrip checks
+    // the original values directly, including ties-to-even.
+    let mut lo = ((last.0 - first.1) / last_index).next_down().max(0.0);
+    let mut hi = ((last.1 - first.0) / last_index).next_up();
+    while lo <= hi {
+        let step = lo.midpoint(hi);
+        let mut start_lo = (f64::NEG_INFINITY, 0);
+        let mut start_hi = (f64::INFINITY, 0);
+        for (index, &value) in grid.iter().enumerate() {
+            let (lower, upper) = binary32_rounding_cell(value);
+            let lower = (-step).mul_add(index as f64, lower);
+            let upper = (-step).mul_add(index as f64, upper);
+            if lower > start_lo.0 {
+                start_lo = (lower, index);
+            }
+            if upper < start_hi.0 {
+                start_hi = (upper, index);
+            }
+        }
+        if start_lo.0 <= start_hi.0 {
+            return step > 0.0
+                && [start_lo.0.midpoint(start_hi.0), start_lo.0, start_hi.0]
+                    .into_iter()
+                    .any(|start| {
+                        grid.iter().enumerate().all(|(index, &value)| {
+                            f64::from(step.mul_add(index as f64, start) as f32) == value
+                        })
+                    });
+        }
+        // This conflicting pair gives the direction to search. Increasing
+        // the step lowers later origin bounds faster than earlier bounds.
+        if start_lo.1 > start_hi.1 {
+            lo = step.next_up();
+        } else if start_lo.1 < start_hi.1 {
+            hi = step.next_down();
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+fn binary32_rounding_cell(value: f64) -> (f64, f64) {
+    let single = value as f32;
+    let below = f64::from(single.next_down());
+    let above = f64::from(single.next_up());
+    // At the last finite value, use the next value at the same spacing for
+    // the overflow midpoint. All these midpoints are exact in binary64.
+    let lower = if below.is_finite() {
+        below.midpoint(value)
+    } else {
+        value - (above - value) * 0.5
+    };
+    let upper = if above.is_finite() {
+        value.midpoint(above)
+    } else {
+        value + (value - below) * 0.5
+    };
+    if single.to_bits() & 1 == 0 {
+        (lower, upper)
+    } else {
+        // Both exact midpoint ties round to the even neighbor.
+        (lower.next_up(), upper.next_down())
+    }
 }

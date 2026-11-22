@@ -230,6 +230,25 @@ fn one_dimensional_linear_interpolation_and_none_extrapolation() {
     }
 }
 
+#[test]
+fn keys_cubic_stencil_interpolates_samples_and_reproduces_quadratics() {
+    // Keys (1981), equations 6 and 15, at a quarter of the cell.
+    let weights = keys_cubic_cell_weights(0.25);
+    assert_eq!(weights, [-9.0, 111.0, 29.0, -3.0].map(|n| n / 128.0));
+    assert_eq!(
+        keys_cubic_cell_weights(0.75),
+        [weights[3], weights[2], weights[1], weights[0]]
+    );
+    assert_eq!(keys_cubic_cell_weights(0.0), [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(keys_cubic_cell_weights(1.0), [0.0, 0.0, 1.0, 0.0]);
+    let quadratic: f64 = weights
+        .into_iter()
+        .zip([1.0, 0.0, 1.0, 4.0])
+        .map(|(weight, value)| weight * value)
+        .sum();
+    assert_eq!(quadratic, 0.0625);
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn one_dimensional_queries_preserve_rank_zero_and_rank_one_projection() {
@@ -479,16 +498,139 @@ fn extrapolation_method_is_independent_from_interpolation_method() {
 }
 
 #[test]
-fn unsupported_cubic_method_is_explicit() {
-    let err = call(vec![
-        row(&[10.0, 20.0, 40.0]),
-        Value::String("cubic".to_string().into()),
-    ])
-    .expect_err("cubic is not implemented yet");
+fn cubic_reproduces_nodes_and_quadratics_in_the_first_and_last_cells() {
+    let cubic = || {
+        call(vec![
+            col(&[0.0, 1.0, 2.0, 3.0]),
+            col(&[0.0, 1.0, 4.0, 9.0]),
+            Value::from("cubic"),
+        ])
+        .unwrap()
+    };
+    let query = [0.0, 0.25, 1.25, 2.75, 3.0];
+    let out = subsref(cubic(), vec![row(&query)]).unwrap();
+    let Value::Tensor(out) = out.value() else {
+        panic!("expected one row of cubic values");
+    };
+    assert_eq!(out.materialize_f64(), query.map(|x| x * x));
+    let Value::Object(object) = cubic() else {
+        panic!("expected a cubic interpolant");
+    };
+    assert_eq!(
+        object.properties().get(EXTRAPOLATION_METHOD),
+        Some(&Value::from("cubic"))
+    );
+    let err = subsref(Value::Object(object), vec![Value::Num(3.25)])
+        .expect_err("cubic extrapolation is not implemented");
     assert_eq!(
         err.identifier(),
         Some("RunMat:griddedInterpolant:UnsupportedMethod")
     );
+
+    let single_grid: Vec<_> = (0..10).map(|i| (f64::from(i) / 10.0) as f32).collect();
+    let single_interpolant = |grid: Vec<f32>| {
+        let values: Vec<_> = (0..10).map(|i| (i * i) as f32).collect();
+        call(vec![
+            Value::Tensor(Tensor::from_f32(grid, vec![1, 10]).unwrap()),
+            Value::Tensor(Tensor::from_f32(values, vec![10, 1]).unwrap()),
+            Value::from("cubic"),
+            Value::from("none"),
+        ])
+    };
+    // The rounded endpoints alone imply a different single value at six
+    // interior positions. The common rounding intervals contain step 0.1.
+    let single = single_interpolant(single_grid.clone())
+        .expect("a uniformly spaced axis rounded to single precision");
+    let out = subsref(single, vec![row(&[-0.1, f64::from(0.2_f32)])]).unwrap();
+    let Value::Tensor(out) = out.value() else {
+        panic!("expected single-precision cubic values");
+    };
+    assert_eq!(out.numeric_dtype(), NumericDType::F32);
+    assert!(out.materialize_f64()[0].is_nan());
+    assert_eq!(out.materialize_f64()[1], 4.0);
+    let mut nonuniform = single_grid;
+    nonuniform[5] = 0.515;
+    let err =
+        single_interpolant(nonuniform).expect_err("materially irregular single-precision axis");
+    assert!(err.message().contains("requires uniform spacing"));
+
+    for (grid, phrase) in [
+        (&[0.0, 1.0, 2.0][..], "at least four grid points"),
+        (&[0.0, 1.0, 2.0, 4.0][..], "requires uniform spacing"),
+    ] {
+        let err = call(vec![
+            col(grid),
+            col(grid),
+            Value::from("cubic"),
+            Value::from("none"),
+        ])
+        .expect_err("cubic requires a uniform four-point grid");
+        assert_eq!(
+            err.identifier(),
+            Some("RunMat:griddedInterpolant:InvalidInput")
+        );
+        assert!(err.message().contains(phrase), "{err}");
+    }
+
+    let ledger = crate::context::host_effect::ManagedHostEffectLedger::new(64 * 1024);
+    let runtime = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_service_ports(
+        crate::context::RuntimeServicePorts::default()
+            .with_parallel(Rc::new(ManagedSplineService(ledger.clone()))),
+    );
+    let error = block_on(gridded_interpolant_builtin(
+        Some(runtime),
+        vec![
+            col(&[0.0, 1.0, 4.0, 9.0]),
+            Value::CharArray(runmat_value::CharArray::new_row("CUBIC")),
+        ],
+    ))
+    .expect_err("cubic cannot acquire an unaccounted finite workspace");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
+}
+
+#[test]
+fn one_high_rank_cubic_query_checks_cancellation_before_finishing_its_stencil() {
+    use crate::execution::{CpuCooperationBudget, CpuCooperationPolicy};
+    use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+    use std::{cell::Cell, num::NonZeroU64};
+
+    // The six-dimensional interior uses 4^6 leaves for one output point.
+    let values = vec![1.0; 4_usize.pow(6)];
+    let spec = parse_constructor(vec![
+        Value::Tensor(Tensor::new(values.clone(), vec![4; 6]).unwrap()),
+        Value::from("cubic"),
+    ])
+    .unwrap();
+    let source = CancellationSource::new();
+    let runtime = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_cancellation_token(source.token());
+    let turns = Rc::new(Cell::new(0));
+    let budget = {
+        let turns = Rc::clone(&turns);
+        CpuCooperationBudget::with_test_turn(
+            CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(256).unwrap()),
+            source.token(),
+            move || {
+                turns.set(turns.get() + 1);
+                source.cancel(CancellationReason::User);
+                Box::pin(async { Ok(()) })
+            },
+        )
+    };
+    let mut work = CubicWork::with_test_budget(&runtime, budget);
+    let error = block_on(interpolate_point(&spec, &values, &[2.25; 6], 0, &mut work))
+        .expect_err("one query must reach a cancellation checkpoint before completion");
+    assert_eq!(error.identifier(), Some("RunMat:Cancelled"));
+    assert_eq!(turns.get(), 1);
 }
 
 #[test]

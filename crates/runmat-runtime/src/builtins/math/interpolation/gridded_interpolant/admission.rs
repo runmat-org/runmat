@@ -1,5 +1,15 @@
 use super::*;
 
+pub(super) fn require_cubic_workspace(
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        BUILTIN_NAME,
+        "cubic interpolation workspace requires unrestricted host memory",
+    )
+}
+
 pub(super) async fn gather_values(
     values: &crate::call::BuiltinArguments,
     runtime: Option<&crate::context::RuntimeContext>,

@@ -79,8 +79,9 @@ async fn slice_with_runtime(
     work.check()?;
     let mut surfaces = Vec::with_capacity(count);
     for query in parsed.queries {
+        // Caller's matrices were checked at ingress. Plane matrices use
+        // only validated axis samples and the selected in-grid location.
         let query = query_grid(query, &parsed.axes, runtime, &work).await?;
-        input::validate_query(&query, &parsed.axes)?;
         work.check()?;
         surfaces.push(interpolate_surface(query, &interpolant, runtime, &work).await?);
     }
@@ -172,8 +173,15 @@ async fn interpolate_surface(
     work.check()?;
     let color = input::float_tensor(color.value(), "interpolated volume")?;
     let [x, y, z] = query;
-    let rows = x.shape()[0];
-    let cols = x.shape()[1];
+    let [rows, cols] = x.shape() else {
+        return Err(invalid("slice: expected a two-dimensional query surface"));
+    };
+    let (rows, cols) = (*rows, *cols);
+    if color.shape() != x.shape() {
+        return Err(invalid(
+            "slice: interpolated color data must match the query surface shape",
+        ));
+    }
     use crate::builtins::plotting::common::tensor_to_surface_grid_matlab_xy;
     let mut surface = SurfacePlot::from_coordinate_grids(
         tensor_to_surface_grid_matlab_xy(x.clone(), rows, cols, "slice")?,
