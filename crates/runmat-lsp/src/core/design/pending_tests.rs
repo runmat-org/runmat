@@ -6,7 +6,7 @@ use runmat_language::Dialect;
 const PART: &str = "part battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
 const TOP: &str =
     "import { battery } from \"./mechanical/body\"\n\nassembly drone {\n    instance battery : battery\n}\n";
-const CIRCUIT: &str = "use sheet buck from \"../power\" as reg\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+const CIRCUIT: &str = "import { buck as reg } from \"../power\"\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
 
 fn analyze(
     path: &str,

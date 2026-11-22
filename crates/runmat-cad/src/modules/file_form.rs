@@ -1,7 +1,7 @@
 //! Designs named by file, and names imported without their kind.
 //!
 //! A `from` that names one design file: `model = { part = l_bracket, from = "../l_bracket.part" }`
-//! or `use part bracket from "../parts/bracket.part" as b`. An import names a design without
+//! or `import { bracket as b } from "../parts/bracket.part"`. An import names a design without
 //! its kind (`import { bracket } from "../parts"`); [`ModuleScope::kind_of`] finds it.
 //!
 //! The file form and the folder form resolve through the same scope: the file must be a design

@@ -3,6 +3,7 @@
 //! ```text
 //! import { bracket } from "./parts/bracket.part"
 //! import { wing } from "./wing.assembly" @ "R3"
+//! import { spar_b } from "./parts/spar_b.part" @ "B"
 //!
 //! assembly a {
 //!     instance left : bracket = {
@@ -12,7 +13,7 @@
 //!     instance port : wing = {
 //!         overrides = {
 //!             "rib@ribs[3]/clip" = { configuration = named(name = heavy), inputs = { thickness = 2 mm } }
-//!             spar = { replace = part("parts/spar_b.part", revision = "B") }
+//!             spar = { replace = spar_b }
 //!             "rib@ribs[7]" = { suppressed = true }
 //!         }
 //!     }
@@ -33,7 +34,7 @@
 //! | `configuration = <selection>` | the configuration |
 //! | `inputs = { <name> = <value>, … }` | input values on top of the configuration |
 //! | `suppressed = true` | suppression |
-//! | `replace = <kind>("<file>"[, part = <name>][, revision = "<rev>"])` | another definition |
+//! | `replace = <design>` | another definition: a design an import gives (`spar_b`, or `lib.spar_b`), pinned on its import line |
 //! | `placement = …`, `representation = …`, `material = …`, `property = …`, `flexible = …` | the same fields as on an occurrence |
 //! | `when = <condition>` | the condition every override of the target takes |
 
@@ -45,7 +46,7 @@ use runmat_language::json::{
 };
 use runmat_types::Span;
 
-const KINDS: &[&str] = &["part", "assembly", "circuit"];
+pub(super) const KINDS: &[&str] = &["part", "assembly", "circuit"];
 
 /// `(line key, override tag, the override's value field)` for the one-value overrides.
 const PLAIN_OVERRIDES: &[(&str, &str, &str)] = &[
@@ -110,7 +111,7 @@ pub fn print(name: &str, fields: &[(String, Json)], hook: &dyn ValueSyntax) -> O
         Some(doc) => {
             let fields: Vec<(String, Json)> = fields
                 .iter()
-                // `replace = part("<file>", …)` overrides keep the file form (`print_replace`).
+                // Overrides print their designs by local name (`print_replace`).
                 .map(|(k, v)| match k.as_str() {
                     "overrides" => (k.clone(), v.clone()),
                     _ => (k.clone(), crate::modules::unbound_tree(k, v, doc)),
@@ -352,41 +353,13 @@ fn target_head(path: &str) -> String {
     }
 }
 
-/// `replace = part(<name>[, from = "<folder>"][, revision = "<rev>"])`: in a known document
-/// the design prints by symbol (`crate::modules::unbound`), else as
-/// `part("<file>", part = <name>, revision = "<rev>")`.
+/// `replace = <design>`: the design by the local name its import gives (pinned on the import
+/// line, as an instance's design is).
 fn print_replace(source: &Json, hook: &dyn ValueSyntax) -> Option<String> {
     let definition = source.get("definition")?;
     let kind = definition.get("kind")?.as_str()?;
     if !KINDS.contains(&kind) {
         return None;
-    }
-    let definition = &hook
-        .document_path()
-        .and_then(|doc| crate::modules::unbound("definition", definition, doc))
-        .unwrap_or_else(|| definition.clone());
-    let mut arguments = Vec::new();
-    match (definition.get("file"), definition.get("name")) {
-        (Some(file), _) => arguments.push(quote(file.as_str()?)),
-        (None, Some(name)) if is_identifier(name.as_str()?) => {
-            arguments.push(name.as_str()?.to_string())
-        }
-        _ => return None,
-    }
-    if let Json::Object(entries) = definition {
-        for (key, value) in entries {
-            match (key.as_str(), value) {
-                ("kind" | "file" | "name", _) => {}
-                ("from", Json::String(f)) if f.starts_with('.') || f.starts_with('/') => {
-                    arguments.push(format!("from = {}", quote(f)))
-                }
-                ("from", Json::String(package)) => arguments.push(format!("from = {package}")),
-                ("part", Json::String(part)) if is_identifier(part) => {
-                    arguments.push(format!("part = {part}"))
-                }
-                _ => return None,
-            }
-        }
     }
     if let Json::Object(entries) = source {
         if entries
@@ -396,16 +369,18 @@ fn print_replace(source: &Json, hook: &dyn ValueSyntax) -> Option<String> {
             return None;
         }
     }
-    match source.get("context") {
-        None => {}
+    let pin = match source.get("context") {
+        None => None,
         Some(context) => match context.decode::<XrefContext>().ok()? {
-            XrefContext::Live => {}
-            XrefContext::Pinned { revision } => {
-                arguments.push(format!("revision = {}", quote(&revision.0)))
-            }
+            XrefContext::Live => None,
+            XrefContext::Pinned { revision } => Some(revision.0),
         },
-    }
-    Some(format!("replace = {kind}({})", arguments.join(", ")))
+    };
+    let (symbol, from) = import_of(kind, definition, hook)?;
+    Some(format!(
+        "replace = {}",
+        import_name(&symbol, &from, pin.as_deref())
+    ))
 }
 
 /// One override's line inside its block, or `None` when it has no line form.
@@ -532,94 +507,30 @@ fn print_overrides(overrides: &Json, hook: &dyn ValueSyntax) -> Option<String> {
     Some(out)
 }
 
+/// Reads `replace = <design>`: a local name an import gives, or `lib.name` through a namespace
+/// import. [`super::imports::resolve`] maps it through the file's imports.
 fn lower_replace(expr: &Expr) -> Result<Json, LowerError> {
-    let span = expr.span();
-    let usage = "`replace = <kind>(<name>[, from = \"<folder>\"][, revision = \"<rev>\"])`";
-    let Expr::Call(call) = expr else {
-        return Err(error(span, format!("expected {usage}")));
+    let usage = "`replace = <design>`, with the design imported at the head of the file";
+    let local = match expr {
+        Expr::Reference(reference) => {
+            let segments = reference.segments();
+            (!segments.is_empty()
+                && segments.len() <= 2
+                && segments.iter().all(|s| is_identifier(s)))
+            .then(|| segments.join("."))
+        }
+        _ => None,
     };
-    let kind = match call.callee() {
-        Some(Expr::Reference(reference)) => match reference.segments().as_slice() {
-            [kind] if KINDS.contains(&kind.as_str()) => kind.clone(),
-            _ => return Err(error(span, format!("expected {usage}"))),
-        },
-        _ => return Err(error(span, format!("expected {usage}"))),
+    let Some(local) = local else {
+        return Err(error(expr.span(), format!("expected {usage}")));
     };
-    let mut file = None;
-    let mut symbol = None;
-    let mut from = None;
-    let mut part = None;
-    let mut revision = None;
-    for argument in call.arguments() {
-        match argument {
-            ast::Argument::Positional(Expr::String(text)) if file.is_none() && symbol.is_none() => {
-                file = Some(text.value())
-            }
-            // The module form: the design by name, resolved through the folder scope.
-            ast::Argument::Positional(Expr::Reference(r))
-                if file.is_none() && symbol.is_none() && r.segments().len() == 1 =>
-            {
-                symbol = Some(r.segments().remove(0))
-            }
-            ast::Argument::Named(named) => {
-                let key = named.name().map(|n| n.text()).unwrap_or_default();
-                match (key.as_str(), named.value()) {
-                    ("part", Some(Expr::Reference(r))) if r.segments().len() == 1 => {
-                        part = Some(r.segments().remove(0))
-                    }
-                    ("revision", Some(Expr::String(text))) => revision = Some(text.value()),
-                    ("from", Some(Expr::String(text))) => from = Some(text.value()),
-                    ("from", Some(Expr::Reference(r))) => from = Some(r.segments().join(".")),
-                    _ => {
-                        return Err(error(
-                            named.span(),
-                            format!("`{key}` is not an argument of {usage}"),
-                        ))
-                    }
-                }
-            }
-            other => {
-                let at = match &other {
-                    ast::Argument::Positional(e) => e.span(),
-                    ast::Argument::Named(n) => n.span(),
-                };
-                return Err(error(at, format!("expected {usage}")));
-            }
-        }
-    }
-    let mut definition = vec![("kind".to_string(), Json::String(kind))];
-    match (file, symbol) {
-        (Some(file), None) if from.is_none() => {
-            definition.push(("file".into(), Json::String(file)));
-            if let Some(part) = part {
-                definition.push(("part".into(), Json::String(part)));
-            }
-        }
-        (None, Some(name)) if part.is_none() => {
-            definition.push(("name".into(), Json::String(name)));
-            if let Some(from) = from {
-                let from = if from.starts_with('.') || from.starts_with('/') || !from.contains('/')
-                {
-                    from
-                } else {
-                    format!("./{from}")
-                };
-                definition.push(("from".into(), Json::String(from)));
-            }
-        }
-        _ => return Err(error(span, format!("expected {usage}"))),
-    }
-    let mut source = vec![("definition".to_string(), Json::Object(definition))];
-    if let Some(revision) = revision {
-        source.push((
-            "context".into(),
-            Json::Object(vec![
-                ("context".into(), Json::String("pinned".into())),
-                ("revision".into(), Json::String(revision)),
-            ]),
-        ));
-    }
-    Ok(Json::Object(source))
+    Ok(Json::Object(vec![(
+        "definition".to_string(),
+        Json::Object(vec![
+            ("kind".to_string(), Json::String(String::new())),
+            ("import".to_string(), Json::String(local)),
+        ]),
+    )]))
 }
 
 /// Reads one entry of an `overrides` record (`"<target>" = { … }`) into its overrides.

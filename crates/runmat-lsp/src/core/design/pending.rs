@@ -27,7 +27,7 @@ fn under(pending: &str, listing: &str) -> bool {
 /// The folder listings a `use` line's `from` names, as the dialect's compiler resolves it.
 fn listings(dialect: Dialect, path: &str, from: &str) -> Vec<String> {
     match dialect {
-        Dialect::Circuit | Dialect::CircuitLayout => {
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
             runmat_circuit::runtime::modules::folder_dependencies(path, from)
         }
         _ => runmat_cad::modules::from_listings(path, from),

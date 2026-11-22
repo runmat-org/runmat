@@ -580,17 +580,28 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     out
 }
 
-/// The file's head: the version header and the `use` lines.
+/// The file's head: its import lines.
 pub fn print_head(uses: &[UseItem]) -> String {
     let mut out = String::new();
-    for u in uses {
-        out.push_str(&u.print());
+    for line in runmat_language::document::print_imports(uses) {
+        out.push_str(&line);
         out.push('\n');
     }
     if !uses.is_empty() {
         out.push('\n');
     }
     out
+}
+
+/// The layout's `circuit = <name>` field: the local name of the circuit it imports (its first
+/// named import).
+pub fn circuit_line(uses: &[UseItem]) -> Option<String> {
+    let u = uses.iter().find(|u| u.symbol.is_some())?;
+    let name = u
+        .alias
+        .clone()
+        .or_else(|| u.symbol.as_ref().map(|(_, n)| n.clone()))?;
+    Some(format!("{} = {}", words::CIRCUIT, name_text(&name)))
 }
 
 /// A board as a whole `.circuit.layout` file.
@@ -604,6 +615,11 @@ pub fn print_board(board: &Board, uses: &[UseItem]) -> String {
         words::LAYOUT,
         name_text(&board.name)
     ));
+    if let Some(line) = circuit_line(uses) {
+        out.push_str(INDENT);
+        out.push_str(&line);
+        out.push('\n');
+    }
     for p in &printed {
         out.push_str(INDENT);
         out.push_str(&p.text);

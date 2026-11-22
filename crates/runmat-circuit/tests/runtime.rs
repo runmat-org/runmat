@@ -13,7 +13,6 @@ use runmat_circuit::runtime::{
 };
 use runmat_circuit::syntax::board::{parse_board, print_board};
 use runmat_circuit::syntax::print_circuit;
-use runmat_language::document::UseItem;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -29,13 +28,10 @@ fn project_files() -> [(&'static str, String); 3] {
     sc.design.name = "io".into();
     sc.board.name = "io".into();
     let circuit = print_circuit(&sc.design).expect("the scenario prints");
-    let uses = vec![UseItem {
-        symbol: Some(("circuit".into(), "io".into())),
-        from: String::new(),
-        alias: None,
-        revision: None,
-        span: Default::default(),
-    }];
+    let uses = vec![runmat_circuit::syntax::board::circuit_import(
+        "io.circuit",
+        "io",
+    )];
     let layout = print_board(&sc.board, &uses);
     [
         ("io.circuit", circuit),
@@ -143,9 +139,8 @@ fn either_file_opens_the_same_circuit_and_board() {
     let files = files();
     assert_eq!(
         runtime::dependencies(LAYOUT, &files[LAYOUT]),
-        // The layout names its circuit by symbol: the host lists the folder, and the circuit
-        // it reads there names its lock.
-        vec!["/p/".to_owned()]
+        // The layout imports its circuit's file; the circuit names its lock.
+        vec![CIRCUIT.to_owned()]
     );
     assert_eq!(
         runtime::dependencies(CIRCUIT, &files[CIRCUIT]),
@@ -190,9 +185,11 @@ fn errors_are_diagnostics_in_their_own_file() {
         &missing,
         &CompileOptions::default(),
     );
-    // The layout names its circuit by symbol: with no file of the folder declaring it, the
-    // error is on the layout's `use circuit` line.
-    assert_eq!(out.diagnostics[0].message, "no `circuit io` in this folder");
+    // The layout imports its circuit's file: with the file gone, the error is on the import.
+    assert_eq!(
+        out.diagnostics[0].message,
+        "\"./io.circuit\" can't be read: no file /p/io.circuit"
+    );
     assert_eq!(out.diagnostics[0].path, LAYOUT);
 }
 

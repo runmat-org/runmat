@@ -33,11 +33,11 @@
     },
     {
       "name": "keyword.control.circuit-layout",
-      "match": "(?<![\\w])(?:constrain|property|layout|assign|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|private|layout|assign|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.circuit-layout",
-      "match": "(?<![\\w])(?:component_class|fabrication|component|diff_pair|dimension|footprint|net_class|fiducial|compare|graphic|keepout|outline|package|stackup|version|cutout|finish|layout|limits|region|layer|track|name|pour|room|rule|sync|text|arc|net|via)(?![\\w])"
+      "match": "(?<![\\w])(?:component_class|fabrication|component|diff_pair|dimension|footprint|net_class|fiducial|circuit|compare|graphic|keepout|outline|package|stackup|version|cutout|finish|layout|limits|region|layer|track|name|pour|room|rule|sync|text|arc|net|via)(?![\\w])"
     },
     {
       "name": "keyword.other.circuit-layout",
@@ -74,6 +74,7 @@
           "layout",
           "let",
           "link",
+          "private",
           "property",
           "runmat",
           "solved",
@@ -86,6 +87,7 @@
         "scope": "storage.type.circuit-layout",
         "words": [
           "arc",
+          "circuit",
           "compare",
           "component",
           "component_class",

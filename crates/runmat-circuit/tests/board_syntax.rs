@@ -621,20 +621,23 @@ fn written_forms_and_diagnostics() {
     }
     let named = parse_board("other.circuit.layout", &file(""));
     assert!(named.diagnostics[0].message.contains("its file is `other`"));
-    // `use` lines are kept and printed.
-    let used = parse_board(PATH, &format!("use circuit ctl\n{}", file("")));
-    assert!(used.diagnostics.is_empty(), "{:#?}", used.diagnostics);
-    assert_eq!(used.uses[0].symbol, Some(("circuit".into(), "ctl".into())));
-    let printed = print_board(used.board.as_ref().unwrap(), &used.uses);
-    assert!(printed.contains("use circuit ctl\n"));
-    // A circuit named by its file is an error that gives the symbol form.
-    let file_form = parse_board(
+    // Imports are kept and printed; the name's kind is the file's to say.
+    let used = parse_board(
         PATH,
-        &format!("use circuit ctl from \"./ctl.circuit\"\n{}", file("")),
+        &format!("import {{ ctl }} from \"./ctl.circuit\"\n{}", file("")),
     );
+    assert!(used.diagnostics.is_empty(), "{:#?}", used.diagnostics);
+    assert_eq!(used.uses[0].symbol, Some((String::new(), "ctl".into())));
+    let printed = print_board(used.board.as_ref().unwrap(), &used.uses);
+    assert!(
+        printed.starts_with("import { ctl } from \"./ctl.circuit\"\n\n"),
+        "{printed}"
+    );
+    // A `use` line is an error that gives the import to write.
+    let refused = parse_board(PATH, &format!("use circuit ctl\n{}", file("")));
     assert_eq!(
-        file_form.diagnostics[0].message,
-        "name the design: write `use circuit ctl as …`, not the file \"./ctl.circuit\""
+        refused.diagnostics[0].message,
+        "`use` is replaced by `import` since 0.7.4: write `import { ctl } from \"./ctl.circuit\"`"
     );
 }
 

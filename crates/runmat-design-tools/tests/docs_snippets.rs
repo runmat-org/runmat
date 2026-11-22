@@ -35,7 +35,14 @@ use runmat_design_tools::Files;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const LANGUAGES: &[&str] = &["part", "assembly", "drawing", "circuit", "circuit.layout"];
+const LANGUAGES: &[&str] = &[
+    "part",
+    "assembly",
+    "drawing",
+    "circuit",
+    "circuit.layout",
+    "module",
+];
 
 struct Block {
     page: String,
@@ -264,7 +271,7 @@ fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String>
             }
             out
         }
-        "circuit" => {
+        "circuit" | "module" => {
             let parsed = runmat_circuit::syntax::parse_circuit(&path, &source);
             let mut out = messages(&parsed.diagnostics);
             if out.is_empty() && parsed.design.is_none() {

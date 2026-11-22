@@ -612,6 +612,7 @@ assembly rig {
 }
 
 const OVERRIDES: &str = r#"import { wing } from "./wing.assembly" @ "R3"
+import { spar } from "./parts/spar_b.part" @ "B"
 
 assembly rig {
     instance port : wing = {
@@ -619,7 +620,7 @@ assembly rig {
         // The heavy clip on the third rib.
         overrides = {
             "rib@ribs[3]/clip" = { configuration = { select = named, name = heavy }, inputs = { thickness = 2 mm } }
-            spar = { replace = part(spar, from = "./parts", revision = "B") }
+            spar = { replace = spar }
             "rib@ribs[7]" = { suppressed = true }
             "box@grid[1,2]/lid" = { representation = envelope, flexible = true }
         }
@@ -659,7 +660,8 @@ fn occurrence_overrides_read_and_print_as_an_overrides_record() {
     for line in [
         "            \"rib@ribs[3]/clip\" = { configuration = ",
         "inputs = { thickness = 2 mm } }\n",
-        "            spar = { replace = part(spar, from = \"./parts/spar_b.part\", revision = \"B\") }\n",
+        "            spar = { replace = spar }\n",
+        "import { spar } from \"./parts/spar_b.part\" @ \"B\"\n",
         "            \"rib@ribs[7]\" = { suppressed = true }\n",
     ] {
         assert!(printed.contains(line), "{line}\n---\n{printed}");
@@ -671,6 +673,8 @@ fn occurrence_overrides_read_and_print_as_an_overrides_record() {
         "spar = { colour = red }",
         "spar = { }",
         "spar = { replace = part(spar) }",
+        "spar = { replace = galley }",
+        "spar = { replace = \"./parts/spar_b.part\" }",
     ] {
         let text = OVERRIDES.replace("\"rib@ribs[7]\" = { suppressed = true }", bad);
         assert!(!parse_rig(&text).diagnostics.is_empty(), "{bad}");
@@ -955,4 +959,38 @@ fn a_word_the_language_also_uses_names_a_sketch() {
     let document = parsed.document.expect("the part");
     let ids: Vec<&str> = document.features.iter().map(|f| f.id.0.as_str()).collect();
     assert_eq!(ids, ["section", "body"]);
+}
+
+#[test]
+fn a_private_input_reads_and_prints_back() {
+    let text =
+        "part p {\n    private input wall : length = 2 mm\n    input width : length = 40 mm\n}\n";
+    let parsed = parse_part("p.part", text);
+    let doc = parsed
+        .document
+        .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
+    assert!(doc.inputs[0].private);
+    assert!(!doc.inputs[1].private);
+    assert_eq!(print_part(&doc, &[]).unwrap(), text);
+    // `private` goes only before an input, and only before a declaration.
+    for (text, message) in [
+        (
+            "part p {\n    private let w = 2 mm\n}\n",
+            "`let` can't be `private` in a part",
+        ),
+        (
+            "part p {\n    private constrain 1 = 1\n}\n",
+            "`private` goes before a declaration",
+        ),
+    ] {
+        let parsed = parse_part("p.part", text);
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.starts_with(message)),
+            "{text}: {:?}",
+            parsed.diagnostics
+        );
+    }
 }

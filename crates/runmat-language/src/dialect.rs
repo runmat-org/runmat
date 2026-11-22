@@ -1,6 +1,6 @@
 //! The dialect registry: one grammar, one dialect per file kind.
 //!
-//! `.fea`, `.part`, `.assembly`, `.drawing`, `.circuit` and `.circuit.layout` share the lexer,
+//! `.fea`, `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout` and `.module` share the lexer,
 //! the expression grammar, the lossless tree, the formatter and the highlighter. A dialect says
 //! which words head its file-level declarations, which words open clauses in block headers,
 //! and which generic statement forms it takes. Domain vocabulary (`extrude`, `mate`, `net`)
@@ -17,6 +17,9 @@ pub enum Dialect {
     Drawing,
     Circuit,
     CircuitLayout,
+    /// `.module`: shared declarations other files import (0.7.4 language §3.1), such as circuit
+    /// library entries.
+    Module,
 }
 
 /// A statement form that lives in the grammar, shared by every dialect that takes it.
@@ -127,9 +130,18 @@ pub fn word_summary(word: &str) -> Option<&'static str> {
         "circuit" => "A circuit: components joined by nets, on one or more sheets.",
         "sheet" => "A schematic sheet of a circuit, or a drawing sheet.",
         "layout" => "A board layout: footprints, tracks, vias and pours for a circuit.",
+        "private" => "Keeps a declaration out of the file's interface: importers can't name it.",
         _ => return None,
     })
 }
+
+/// The word before a declaration that keeps it out of the file's interface
+/// (`private input t : length = 3 mm`). A module exports every other declaration; a part exports
+/// its inputs, materials and configurations unless they are `private`.
+pub const PRIVATE_WORD: &str = "private";
+
+/// Words that modify the declaration after them.
+pub const MODIFIER_WORDS: &[&str] = &[PRIVATE_WORD];
 
 /// The second version-header word.
 pub const STD_HEADER_WORD: &str = "std";
@@ -162,6 +174,10 @@ pub struct DialectSpec {
 }
 
 const DESIGN_FORMS: &[GenericForm] = GenericForm::ALL;
+
+/// What a `.module` declares today: circuit library entries (`footprint lcc18 = { … }`,
+/// `symbol buffer = { … }`, `part "LDO-3V3" = { … }`).
+pub const MODULE_DECLARATIONS: &[&str] = &["footprint", "symbol", "part"];
 
 pub const DIALECTS: &[DialectSpec] = &[
     DialectSpec {
@@ -227,6 +243,15 @@ pub const DIALECTS: &[DialectSpec] = &[
         forms: DESIGN_FORMS,
         fea_statements: false,
     },
+    DialectSpec {
+        dialect: Dialect::Module,
+        extension: "module",
+        label: "Module",
+        declarations: &[],
+        value_declarations: MODULE_DECLARATIONS,
+        forms: &[GenericForm::Publish],
+        fea_statements: false,
+    },
 ];
 
 impl Dialect {
@@ -237,6 +262,7 @@ impl Dialect {
         Dialect::Drawing,
         Dialect::Circuit,
         Dialect::CircuitLayout,
+        Dialect::Module,
     ];
 
     pub fn spec(self) -> &'static DialectSpec {
@@ -297,6 +323,10 @@ mod tests {
         assert_eq!(
             Dialect::for_path("ctl.circuit.layout"),
             Some(Dialect::CircuitLayout)
+        );
+        assert_eq!(
+            Dialect::for_path("lib/devices.module"),
+            Some(Dialect::Module)
         );
         assert_eq!(Dialect::for_path("notes.md"), None);
         assert_eq!(Dialect::for_path(".part"), None);

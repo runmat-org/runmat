@@ -344,16 +344,19 @@ fn misplaced_statements_are_diagnosed() {
 #[test]
 fn use_lines_read_print_and_resolve() {
     let power = "circuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
-    let main = "use sheet buck from \"./power\" as reg\nuse interface usb2 from \"./power\"\nuse library passives from \"lib/passives\" @ \"R3\"\nuse \"lib/connectors\" as conn\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+    let main = "import { buck as reg, usb2 } from \"./power\"\nimport * as passives from \"lib/passives\" @ \"R3\"\nimport * as conn from \"lib/connectors\"\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
     let parsed = parse_circuit("ctl.circuit", main);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let mut design = parsed.design.unwrap();
     assert_eq!(design.uses.len(), 4);
     assert_eq!(design.uses[0].local_name(), Some("reg"));
     assert_eq!(design.uses[2].revision.as_deref(), Some("R3"));
-    // The use lines print back and read the same.
+    // The imports print back and read the same.
     let printed = print_circuit(&design).unwrap();
-    assert!(printed.contains("use sheet buck from \"./power\" as reg\n"));
+    assert!(
+        printed.starts_with("import { buck as reg, usb2 } from \"./power\"\n"),
+        "{printed}"
+    );
     assert_eq!(
         parse_circuit("ctl.circuit", &printed).design.unwrap(),
         design
@@ -369,18 +372,18 @@ fn use_lines_read_print_and_resolve() {
     assert!(design.sheets.contains_key("reg") && design.sheets.contains_key("ldo"));
     assert!(design.interfaces.contains_key("usb2"));
     assert!(!design.net_classes.contains_key("rail"));
-    // Errors: an unknown kind, a name used twice, a folder without a name, a missing file.
+    // Errors: a `use` line, a name imported twice, a whole circuit file under a namespace, a
+    // missing file.
     for (line, message) in [
-        ("use part R1 from \"./x\"", "not one of them"),
         (
-            "use sheet a from \"./x\"\nuse sheet a from \"./y\"",
-            "already used",
+            "use sheet a from \"./x\"",
+            "write `import { a } from \"./x\"`",
         ),
-        ("use \"lib/x\"", "under a name"),
         (
-            "use circuit p from \"./p.circuit\"",
-            "name the design: write `use circuit p as …`",
+            "import { a } from \"./x\"\nimport { a } from \"./y\"",
+            "already imported",
         ),
+        ("import * as p from \"./p.circuit\"", "imported by name"),
     ] {
         let p = parse_circuit("ctl.circuit", &format!("{line}\ncircuit ctl {{\n}}\n"));
         assert!(
@@ -389,9 +392,12 @@ fn use_lines_read_print_and_resolve() {
             p.diagnostics
         );
     }
-    let mut missing = parse_circuit("ctl.circuit", "use circuit p\ncircuit ctl {\n}\n")
-        .design
-        .unwrap();
+    let mut missing = parse_circuit(
+        "ctl.circuit",
+        "import { p } from \"./p.circuit\"\ncircuit ctl {\n}\n",
+    )
+    .design
+    .unwrap();
     assert!(runmat_circuit::syntax::resolve_uses(
         &mut missing,
         &|_: &runmat_circuit::ir::CircuitUse| Err("unread".into())

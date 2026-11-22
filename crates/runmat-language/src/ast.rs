@@ -308,6 +308,11 @@ pub trait Headed {
         self.node().child(NodeKind::Name).map(Name)
     }
 
+    /// Whether the declaration is written `private`: kept out of its file's interface.
+    fn is_private(&self) -> bool {
+        written_private(self.node())
+    }
+
     /// The tokens between the name and the `{`.
     fn header(&self) -> Option<SyntaxNode> {
         self.node().child(NodeKind::Header)
@@ -434,7 +439,21 @@ impl Statement {
     }
 }
 
+/// Whether `node` holds a `private` modifier.
+fn written_private(node: &SyntaxNode) -> bool {
+    node.child(NodeKind::Modifier).is_some_and(|modifier| {
+        modifier
+            .first_child_token()
+            .is_some_and(|token| token.text() == crate::dialect::PRIVATE_WORD)
+    })
+}
+
 impl ValueStatement {
+    /// Whether the statement is written `private`: kept out of its file's interface.
+    pub fn is_private(&self) -> bool {
+        written_private(&self.0)
+    }
+
     /// `let`, `input`, `property` or a registry word (`feature`, `plane`, `component`).
     pub fn keyword(&self) -> String {
         direct_tokens(&self.0)

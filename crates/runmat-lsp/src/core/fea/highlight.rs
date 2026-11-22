@@ -70,7 +70,8 @@ fn vocabulary() -> &'static Vocabulary {
 /// The vocabulary of a dialect's generated grammar (`runmat_language::textmate_grammar`).
 pub(crate) fn dialect_vocabulary(dialect: runmat_language::Dialect) -> &'static Vocabulary {
     use runmat_language::Dialect;
-    static VOCABULARIES: [OnceLock<Vocabulary>; 6] = [
+    static VOCABULARIES: [OnceLock<Vocabulary>; 7] = [
+        OnceLock::new(),
         OnceLock::new(),
         OnceLock::new(),
         OnceLock::new(),
@@ -85,6 +86,7 @@ pub(crate) fn dialect_vocabulary(dialect: runmat_language::Dialect) -> &'static 
         Dialect::Drawing => 3,
         Dialect::Circuit => 4,
         Dialect::CircuitLayout => 5,
+        Dialect::Module => 6,
     };
     VOCABULARIES[slot].get_or_init(|| {
         let grammar: serde_json::Value =

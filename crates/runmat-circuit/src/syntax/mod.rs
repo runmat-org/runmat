@@ -185,9 +185,15 @@ impl Reader<'_> {
     }
 }
 
-/// Parses a `.circuit` source.
+/// Parses a `.circuit` source, or a `.module` of library entries (by `path`'s extension).
 pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
-    let syntax = parse_source(Dialect::Circuit, source);
+    let module = Dialect::for_path(path) == Some(Dialect::Module);
+    let dialect = if module {
+        Dialect::Module
+    } else {
+        Dialect::Circuit
+    };
+    let syntax = parse_source(dialect, source);
     let mut reader = Reader {
         path,
         diagnostics: syntax.diagnostics.clone(),
@@ -196,6 +202,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     let mut loose_sheets = Vec::new();
     let mut uses: Vec<crate::ir::CircuitUse> = Vec::new();
     let mut declared = Design::default();
+    let mut private = std::collections::BTreeSet::new();
     for item in syntax.file().items() {
         match item {
             Item::Declaration(declaration)
@@ -203,6 +210,16 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
                     .contains(&declaration.keyword().as_str()) =>
             {
                 let name = declaration.name().map(|n| n.text()).unwrap_or_default();
+                if declaration.is_private() {
+                    if module {
+                        private.insert(name.clone());
+                    } else {
+                        reader.diagnostics.push(diagnostic(
+                            declaration.keyword_span(),
+                            "`private` keeps a module's entry out of its interface; a circuit's own declarations are already its own",
+                        ));
+                    }
+                }
                 read_declared(
                     &mut reader,
                     &mut declared,
@@ -225,18 +242,28 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
                 loose_sheets.push(declaration);
             }
             Item::Declaration(_) | Item::Error(_) => {}
-            Item::Use(declaration) => {
-                if let Some(u) = reader.note(read_use(&declaration, &uses)) {
-                    uses.push(u);
+            Item::Use(declaration) => reader.diagnostics.push(board::use_refused(&declaration)),
+            Item::Import(import) => {
+                if let Some(read) = reader.note(read_import(&import, &uses)) {
+                    uses.extend(read);
                 }
             }
-            Item::Import(import) => reader.diagnostics.push(diagnostic(
-                import.span(),
-                "a circuit reads other files with `use`",
-            )),
         }
     }
-    let library = design.is_none() && loose_sheets.is_empty();
+    let library = module || (design.is_none() && loose_sheets.is_empty());
+    let entries = !(declared.footprints.is_empty()
+        && declared.symbols.is_empty()
+        && declared.parts.is_empty());
+    if !module && library && entries {
+        // 0.7.4: a library is a module; the import lines that name it change only the extension.
+        reader.diagnostics.push(diagnostic(
+            Span::default(),
+            format!(
+                "library entries live in a `.module` file since 0.7.4: rename this file to `{}.module` and import from that path",
+                Dialect::Circuit.stem(path)
+            ),
+        ));
+    }
     let mut design = design.unwrap_or_else(|| {
         if !library {
             reader.diagnostics.push(diagnostic(
@@ -244,9 +271,10 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
                 "expected a `circuit <name> { … }` declaration",
             ));
         }
-        Design::new(&Dialect::Circuit.stem(path))
+        Design::new(&dialect.stem(path))
     });
     design.library = library;
+    design.private = private;
     for sheet in loose_sheets {
         read_sheet(&mut reader, &mut design, &sheet);
     }
@@ -281,83 +309,66 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     }
 }
 
-/// A `use` line, checked against the kinds a circuit takes and the names already used.
-fn read_use(
-    declaration: &ast::UseDeclaration,
+/// An `import` line's names, checked against the names already imported.
+fn read_import(
+    import: &ast::Import,
     earlier: &[crate::ir::CircuitUse],
-) -> Read<crate::ir::CircuitUse> {
-    let item = board::use_item(declaration)?;
-    let u = crate::ir::CircuitUse {
-        symbol: item.symbol,
-        from: item.from,
-        alias: item.alias,
-        revision: item.revision,
-    };
-    if let Some((kind, _)) = &u.symbol {
-        if !crate::ir::CircuitUse::KINDS.contains(&kind.as_str()) {
+) -> Read<Vec<crate::ir::CircuitUse>> {
+    let mut out: Vec<crate::ir::CircuitUse> = Vec::new();
+    for item in board::import_uses(import)? {
+        let u = crate::ir::CircuitUse {
+            symbol: item.symbol,
+            from: item.from,
+            alias: item.alias,
+            revision: item.revision,
+        };
+        let lower = u.from.to_ascii_lowercase();
+        if u.symbol.is_none()
+            && (lower.ends_with(crate::runtime::CIRCUIT_SUFFIX)
+                || lower.ends_with(crate::runtime::MODULE_SUFFIX))
+        {
             return Err(diagnostic(
-                declaration.span(),
+                import.span(),
                 format!(
-                    "a circuit uses {}; `{kind}` is not one of them",
-                    crate::ir::CircuitUse::KINDS.join(", ")
-                ),
-            ));
-        }
-    } else if u.is_library_file() {
-        if u.alias.is_some() {
-            return Err(diagnostic(
-                declaration.span(),
-                format!(
-                    "a library brings its declarations in by their own names: write `use \"{}\"`",
+                    "a file's entries are imported by name: `import {{ <name>, … }} from \"{}\"`",
                     u.from
                 ),
             ));
         }
-        if earlier.iter().any(|e| e.from == u.from) {
-            return Err(diagnostic(
-                declaration.span(),
-                format!("\"{}\" is already used", u.from),
-            ));
+        if let Some(name) = u.local_name() {
+            if earlier
+                .iter()
+                .chain(&out)
+                .any(|e| e.local_name() == Some(name))
+            {
+                return Err(diagnostic(
+                    import.span(),
+                    format!("`{name}` is already imported; give one of them `as <name>`"),
+                ));
+            }
         }
-    } else if u.alias.is_none() {
-        return Err(diagnostic(
-            declaration.span(),
-            "a whole folder is used under a name: `use \"<folder>\" as <name>`; a library file is used as `use \"<path>.circuit\"`",
-        ));
+        out.push(u);
     }
-    if let Some(name) = u.local_name() {
-        if earlier.iter().any(|e| e.local_name() == Some(name)) {
-            return Err(diagnostic(
-                declaration.span(),
-                format!("`{name}` is already used; give one of them `as <name>`"),
-            ));
-        }
-    }
-    Ok(u)
+    Ok(out)
 }
 
-fn use_text(u: &crate::ir::CircuitUse) -> String {
-    let mut out = String::from("use ");
-    if let Some((kind, name)) = &u.symbol {
-        out.push_str(&format!("{kind} {name}"));
-        if !u.from.is_empty() {
-            out.push_str(" from ");
-        }
-    }
-    if !u.from.is_empty() {
-        out.push_str(&quote(&u.from));
-    }
-    if let Some(r) = &u.revision {
-        out.push_str(&format!(" @ {}", quote(r)));
-    }
-    if let Some(a) = &u.alias {
-        out.push_str(&format!(" as {a}"));
-    }
-    out
+/// The import lines for a design's imports, in order.
+fn import_lines(uses: &[crate::ir::CircuitUse]) -> Vec<String> {
+    let items: Vec<runmat_language::document::UseItem> = uses
+        .iter()
+        .map(|u| runmat_language::document::UseItem {
+            symbol: u.symbol.clone(),
+            from: u.from.clone(),
+            alias: u.alias.clone(),
+            revision: u.revision.clone(),
+            span: Span::default(),
+        })
+        .collect();
+    runmat_language::document::print_imports(&items)
 }
 
-/// Brings in what a design's `use` lines name: the sheets, interfaces and net classes of used
-/// circuits (`load` resolves a `use` line to the design that declares it). A `sheet` or `interface`
+/// Brings in what a design's imports name: the sheets, interfaces and net classes of imported
+/// circuits (`load` resolves an import to the design that declares it). A `sheet` or `interface`
 /// use takes that one item under its local name, with the sheets it instances. The design's
 /// own declarations win over used ones of the same name; a name two uses bring in is an
 /// error. `library` uses name part libraries, which the pool resolves.
@@ -375,13 +386,25 @@ pub fn resolve_uses(
         }
     };
     for u in design.uses.clone() {
-        let Some((kind, name)) = &u.symbol else {
+        let Some((written, name)) = &u.symbol else {
             continue;
         };
-        if kind == "library" {
+        if written == "library" {
             continue;
         }
         let used = load(&u)?;
+        // An import names no kind: the name's declaration gives it. A library's entries are
+        // the pool's (`crate::runtime::libraries`).
+        if used.library {
+            continue;
+        }
+        let kind = match written.as_str() {
+            "" => crate::runtime::modules::declared_kind(&used, name)
+                .ok_or_else(|| format!("\"{}\" declares no `{name}`", u.from))?
+                .to_owned(),
+            kind => kind.to_owned(),
+        };
+        let kind = &kind;
         let local = u.local_name().unwrap_or(name).to_owned();
         let mut add_sheet =
             |design: &mut Design, sheet: &str, as_name: &str| -> Result<(), String> {

@@ -1,23 +1,19 @@
-//! Design files composed as modules: folders are scopes, and designs name each other by
-//! kind-qualified symbol (report 12, design B, §3).
+//! Design files composed as modules: a file names another file's design only through an
+//! import (report 12, design B, §3; 0.7.4 language §3.3).
 //!
-//! - **Same folder:** every design and `.m` file in a folder is in scope with no `use`.
-//!   `use part seat_frame as left` places the folder's `part seat_frame`.
-//! - **Other folders:** `use part seat_frame from "./cabin" as left` names one design in another
-//!   folder; a file-level `use "./cabin" as cabin` brings a folder in under an alias, and
-//!   `use cabin.part.seat_frame as left` names a design in it.
-//! - **Packages:** a `+hardware` folder in the referring folder or any folder above it is the
-//!   package `hardware` (`use part rivet from hardware as r`, nested `+a/+b` is `a.b`), as MATLAB
-//!   reaches `+pkg/fn.m` as `pkg.fn`.
-//! - **Pins:** `use part wing_skeleton from "//wing/skeleton" @ "R3" as skeleton`; `//` is the
-//!   project root (the outermost folder holding `runmat.toml`).
-//! - **Files:** `from` may name one design file instead of its folder:
-//!   `model = { part = l_bracket, from = "../l_bracket.part" }` or
-//!   `use part seat_frame from "./cabin/seat_frame.part" as left`. The named design must be one
-//!   the file declares; with no name (`model = { from = "../l_bracket.part" }`) the file's own
-//!   design is used. See [`file_form`].
-//! - A `file = "arm.part"` key names a design by path, and is an error that says which symbol to
+//! - **Files:** `import { seat_frame } from "./cabin/seat_frame.part"` names one design a file
+//!   declares; `import { seat_frame as left } from …` gives it another local name.
+//! - **Folders:** `import { seat_frame } from "./cabin"` names the design the folder holds;
+//!   `import * as cabin from "./cabin"` brings the folder in, and `cabin.seat_frame` names it.
+//! - **Packages:** a `+hardware` folder in the importing folder or any folder above it is the
+//!   package `hardware` (nested `+a/+b` is `a.b`), as MATLAB reaches `+pkg/fn.m` as `pkg.fn`.
+//! - **Pins:** `import { wing_skeleton } from "//wing/skeleton" @ "R3"`; `//` is the project
+//!   root (the outermost folder holding `runmat.toml`).
+//! - A design named by its file path (`file = "arm.part"`) is an error that gives the import to
 //!   write. Non-design sources (STEP) keep their paths.
+//!
+//! Imports map local names to `{kind, name, from}` symbols (`crate::syntax::imports`) before
+//! [`bind`] runs; [`file_form`] covers a `from` that names one file.
 //!
 //! The model keeps one identity for a definition: its resolved file ([`DefinitionRef`]). Text
 //! holds the symbol. [`bind`] turns the symbols a parse lowered into files through a
@@ -517,28 +513,22 @@ fn file_form_errors(json: &Json, key: &str, at: &str, errors: &mut Vec<(String, 
                     .find(|(k, _)| k == "file")
                     .and_then(|(_, v)| v.as_str())
                 {
-                    if let Some(kind) = kind_of_file(file) {
+                    if kind_of_file(file).is_some() {
                         let name = stem_name(file);
-                        let folder = folder_of(file);
-                        let from = if folder.is_empty() {
-                            String::new()
+                        let path = if file.starts_with('.') || file.starts_with('/') {
+                            file.to_string()
                         } else {
-                            format!(", from = \"./{folder}\"")
+                            format!("./{file}")
                         };
-                        let written = if is_definition_key(key) {
-                            format!(
-                                "`use {kind} {name} as …`{}",
-                                if folder.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(" with `from \"./{folder}\"`")
-                                }
-                            )
+                        let named = if is_definition_key(key) {
+                            format!("`{{ kind = …, name = {name} }}`")
                         } else if interface {
-                            format!("`part = {name}{from}`")
+                            format!("`part = {name}`")
                         } else {
-                            format!("`model = {{ {kind} = {name}{from} }}`")
+                            format!("`model = {name}`")
                         };
+                        let written =
+                            format!("`import {{ {name} }} from \"{path}\"`, then {named}");
                         errors.push((
                             at.to_string(),
                             format!("name the design: write {written}, not the file \"{file}\""),
@@ -580,6 +570,18 @@ pub fn bind(json: &mut Json, doc: &str, scope: &ModuleScope) -> Vec<(String, Str
             .find(|(k, _)| k == "from")
             .and_then(|(_, v)| v.as_str())
             .map(str::to_string);
+        // A definition names a design only through an import (`syntax::imports`), which gives
+        // it a `from`; the file's folder is not searched.
+        if from.is_none() && matches!(site, Site::Definition) {
+            errors.push((
+                at.to_string(),
+                format!(
+                    "`{name}` is not imported: add `import {{ {name} }} from \"./{name}.{}\"` (or the file that declares it)",
+                    if kind.is_empty() { "part" } else { kind.as_str() }
+                ),
+            ));
+            return;
+        }
         let file = match scope.locate(doc, &kind, &name, from.as_deref()) {
             Ok(f) => f,
             Err(e) => {

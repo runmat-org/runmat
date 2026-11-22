@@ -80,9 +80,11 @@ assembly frame {
 
 - `plane = { plane = explicit, point = […], normal = […] }` gives the plane.
 - `hand = symmetric(point, normal)` places the seed's own design reflected, for a part that is its own mirror image about that plane (in the part's own coordinates).
-- `hand = opposite(source, configuration, point, normal)` places the opposite-hand design: `source = { definition = { kind = part, name = <design> } }` names it, `configuration` selects the member that is the seed's mirror image about the plane `point`, `normal` (in the part's own coordinates), and the BOM lists both part numbers. A part with a left- and a right-hand version usually carries the other hand as a configuration with its own part number:
+- `hand = opposite(source, configuration, point, normal)` places the opposite-hand design: `source = { definition = { kind = part, name = <design> } }` names it by the local name its import gives, `configuration` selects the member that is the seed's mirror image about the plane `point`, `normal` (in the part's own coordinates), and the BOM lists both part numbers. A part with a left- and a right-hand version usually carries the other hand as a configuration with its own part number:
 
 ```assembly fragment
+import { rib } from "./rib.part"
+
 mirror ribs_port = {
     seeds = [rib]
     plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
@@ -96,7 +98,7 @@ See [Product families and configurations](/docs/mcad/guides/configurations) for 
 
 ## Fasteners
 
-`fasteners <name> = { … }` lays out a fastener set along a path through a stack of occurrences, such as a riveted lap joint. The fastener's family is a part, found by name like any other design:
+`fasteners <name> = { … }` lays out a fastener set along a path through a stack of occurrences, such as a riveted lap joint. The fastener's family is a part, named through its import like any other design:
 
 ```part file=hi_lok.part
 part hi_lok {

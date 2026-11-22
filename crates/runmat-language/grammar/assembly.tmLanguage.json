@@ -33,7 +33,7 @@
     },
     {
       "name": "keyword.control.assembly",
-      "match": "(?<![\\w])(?:constrain|assembly|property|assign|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|assembly|property|private|assign|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.assembly",
@@ -74,6 +74,7 @@
           "input",
           "let",
           "link",
+          "private",
           "property",
           "runmat",
           "solved",

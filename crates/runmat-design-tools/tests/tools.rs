@@ -558,9 +558,12 @@ drawing sheet {
         ("/p/d/sheet.drawing".to_owned(), drawing.to_owned()),
         ("/p/d/bracket_v2.part".to_owned(), part("bracket")),
         ("/p/d/other.part".to_owned(), part("other")),
-        // The layout's circuit, in a file not named for it.
+        // The layout's circuit, in a file not named for it, imported from the folder.
         ("/b/main.circuit".to_owned(), IO_CIRCUIT.to_owned()),
-        ("/b/io.circuit.layout".to_owned(), IO_LAYOUT.to_owned()),
+        (
+            "/b/io.circuit.layout".to_owned(),
+            IO_LAYOUT.replacen("from \"./io.circuit\"", "from \".\"", 1),
+        ),
     ]
     .into();
     let project: Vec<String> = all.keys().cloned().collect();
@@ -596,7 +599,7 @@ drawing sheet {
         dependency_files("/p/d/sheet.drawing", drawing, &files),
         ["/p/d/bracket_v2.part"]
     );
-    let board = dependency_files("/b/io.circuit.layout", IO_LAYOUT, &all);
+    let board = dependency_files("/b/io.circuit.layout", &all["/b/io.circuit.layout"], &all);
     assert!(board.contains(&"/b/main.circuit".to_owned()), "{board:?}");
     assert!(board.iter().all(|p| !p.ends_with('/')), "{board:?}");
 }

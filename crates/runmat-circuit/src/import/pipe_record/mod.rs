@@ -185,13 +185,10 @@ pub fn import_records(
         );
     }
     if let Some(b) = board {
-        let uses = [runmat_language::document::UseItem {
-            symbol: Some(("circuit".into(), name.clone())),
-            from: String::new(),
-            alias: None,
-            revision: None,
-            span: Default::default(),
-        }];
+        let uses = [crate::syntax::board::circuit_import(
+            &format!("{target_stem}.circuit"),
+            &name,
+        )];
         out.insert(
             format!("{target_stem}{LAYOUT_SUFFIX}"),
             crate::syntax::board::print_board(&b.board, &uses),

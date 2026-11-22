@@ -181,7 +181,7 @@ impl Session {
                 Some(text),
                 0,
                 0,
-                format!("{circuit_path} can't be read; the layout's `use circuit` line names it"),
+                format!("{circuit_path} can't be read; the layout's import names it"),
             )]
         })?;
         let project = load_with(circuit_path, &circuit_text, &inputs, options, false)?;
@@ -242,9 +242,10 @@ impl Session {
         self.timings = SessionTimings::default();
         let t = now();
         let (circuit_path, layout_path) = if is_layout(path) {
-            let circuit = layout_circuit(path, &head_uses(Dialect::CircuitLayout, text), files);
+            let circuit =
+                layout_circuit(path, text, &head_uses(Dialect::CircuitLayout, text), files);
             let Some(Ok(circuit)) = circuit else {
-                // The whole reader reports a missing or unresolved `use circuit` line.
+                // The whole reader reports a missing or unresolved circuit import.
                 return load(path, text, files, options).map(|_| ());
             };
             (circuit, path.to_owned())

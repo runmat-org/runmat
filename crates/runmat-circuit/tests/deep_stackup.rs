@@ -27,9 +27,10 @@ circuit deep {
 }
 "#;
 
-const LAYOUT_TEXT: &str = r#"use circuit deep
+const LAYOUT_TEXT: &str = r#"import { deep } from "./deep.circuit"
 
 layout deep {
+    circuit = deep
     outline = [[0, 0], [40, 0], [40, 20], [0, 20]]
     limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
 }
@@ -306,5 +307,33 @@ fn kicad_export_refuses_a_board_deeper_than_kicad_holds() {
     assert!(
         text.contains("\"In30.Cu\"") && text.contains("(31 \"B.Cu\" signal)"),
         "KiCad's full 32-layer table"
+    );
+}
+
+#[test]
+fn a_layout_names_its_circuit_by_an_imported_name() {
+    let mut files = Files::new();
+    files.insert(CIRCUIT.into(), CIRCUIT_TEXT.into());
+    let messages = |layout: &str, files: &Files| -> Vec<String> {
+        runtime::compile(LAYOUT, layout, files, &CompileOptions::default())
+            .diagnostics
+            .iter()
+            .map(|d| d.message.clone())
+            .collect()
+    };
+    // The field names the import; without it the layout has no circuit.
+    let unnamed = LAYOUT_TEXT.replace("    circuit = deep\n", "");
+    assert!(messages(&unnamed, &files)
+        .iter()
+        .any(|m| m.starts_with("a layout imports its schematic and names it")));
+    // A name no import gives is an error on the field.
+    let wrong = LAYOUT_TEXT.replace("circuit = deep", "circuit = other");
+    assert!(parse_board(LAYOUT, &wrong).diagnostics.iter().any(|d| d.message
+        == "`other` is not imported; import the circuit first: `import { other } from \"./other.circuit\"`"));
+    // The written layout compiles.
+    assert!(
+        runtime::compile(LAYOUT, LAYOUT_TEXT, &files, &CompileOptions::default())
+            .index
+            .is_some()
     );
 }

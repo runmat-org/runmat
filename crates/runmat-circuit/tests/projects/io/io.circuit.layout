@@ -1,6 +1,7 @@
-use circuit io
+import { io } from "./io.circuit"
 
 layout io {
+    circuit = io
     stackup rigid {
         finish = ENIG
         layer "F.Mask" = { kind = mask, thickness = 0.02, material = solder_mask }

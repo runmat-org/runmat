@@ -33,7 +33,7 @@ pub(super) fn compile(
             files,
             text,
         ),
-        Dialect::Circuit | Dialect::CircuitLayout => {
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
             let options = runmat_circuit::runtime::CompileOptions {
                 values: values.clone(),
                 ..Default::default()

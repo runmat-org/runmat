@@ -199,7 +199,7 @@ export function grammarText(source) {
 
 // ---------------------------------------------------------------------------- design dialects
 //
-// `.part`, `.assembly`, `.drawing`, `.circuit` and `.circuit.layout` share the `.fea` lexer and
+// `.part`, `.assembly`, `.drawing`, `.circuit`, `.circuit.layout` and `.module` share the `.fea` lexer and
 // generic forms; each grammar is read from the same two kinds of table:
 //   grammar words     runmat-language dialect registry (src/dialect.rs): the dialect's
 //                     declaration words, the generic form words, value, clause and literal words
@@ -250,6 +250,8 @@ export const DESIGN_DIALECTS = [
     { dialect: "Drawing", name: "drawing", extension: "drawing", statements: { source: CAD_SYNTAX, from: /^pub const DRAWING: DocumentGrammar/m, to: /^};/m, pattern: /named\("([a-z_]+)"/g } },
     { dialect: "Circuit", name: "circuit", extension: "circuit", statements: { source: "crates/runmat-circuit/src/syntax/mod.rs", from: /^pub mod words \{/m, to: /pub const ALL/, pattern: /: &str = "([a-z_]+)"/g }, operations: CIRCUIT_SIMULATION_OPERATIONS, clauses: CIRCUIT_MEASURE_FIELDS, units: CIRCUIT_UNITS, quoted: CIRCUIT_QUOTED },
     { dialect: "CircuitLayout", name: "circuit-layout", extension: "circuit.layout", statements: { source: "crates/runmat-circuit/src/syntax/layout.rs", from: /^pub mod words \{/m, to: /pub const ALL/, pattern: /: &str = "([a-z_]+)"/g }, units: CIRCUIT_UNITS },
+    // A module's file-level words are its value declarations (`footprint lcc18 = { … }`).
+    { dialect: "Module", name: "module", extension: "module", declarations: { source: DIALECT_SOURCE, from: /^pub const MODULE_DECLARATIONS/m, to: /;/, pattern: /"([a-z_]+)"/g }, units: CIRCUIT_UNITS, quoted: CIRCUIT_QUOTED },
 ];
 
 const snakeCase = name => name.replace(/[A-Z]/g, (letter, index) => (index ? "_" : "") + letter.toLowerCase());
@@ -277,6 +279,7 @@ function dialectWords(source, dialect) {
         declarations: spec.includes("declarations") ? quoted(spec.slice(spec.indexOf("declarations")).split("]")[0]) : [],
         forms: [...between(/pub const fn word\(self\)/, /^    \}/m).matchAll(/=> "([a-z_]+)"/g)].map(match => match[1]),
         header: quoted(between(/pub const STD_HEADER_WORD/, /;/)),
+        modifiers: quoted(between(/pub const PRIVATE_WORD/, /;/)),
         values: quoted(between(/pub const VALUE_WORDS/, /;/)),
         clauses: quoted(between(/pub const CLAUSE_WORDS/, /;/)),
         literals: quoted(between(/pub const VALUE_LITERALS/, /;/)),
@@ -288,8 +291,8 @@ export function designVocabulary(source, entry) {
     const words = dialectWords(source, entry.dialect);
     const suffix = entry.name;
     const groups = [
-        { id: "declarations", scope: `keyword.control.${suffix}`, names: words.declarations },
-        { id: "generic forms", scope: `keyword.control.${suffix}`, names: [...words.forms, ...words.header, ...words.values] },
+        { id: "declarations", scope: `keyword.control.${suffix}`, names: entry.declarations ? wordsIn(source, entry.declarations) : words.declarations },
+        { id: "generic forms", scope: `keyword.control.${suffix}`, names: [...words.forms, ...words.header, ...words.values, ...words.modifiers] },
         { id: "clauses", scope: `keyword.other.${suffix}`, names: [...words.clauses, ...wordsIn(source, entry.clauses)] },
         { id: "literals", scope: `constant.language.${suffix}`, names: words.literals },
         { id: "statements", scope: `storage.type.${suffix}`, names: wordsIn(source, entry.statements) },

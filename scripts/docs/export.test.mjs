@@ -224,7 +224,7 @@ test("every committed grammar ships with an extension index the site selects by"
         buildSourceDocs(options);
         const index = JSON.parse(readFileSync(join(options.output, "design/grammars.json")));
         assert.equal(index.schema_version, 1);
-        assert.deepEqual(index.grammars.map(grammar => grammar.extension), ["circuit.layout", "assembly", "circuit", "drawing", "part", "fea"]);
+        assert.deepEqual(index.grammars.map(grammar => grammar.extension), ["circuit.layout", "assembly", "circuit", "drawing", "module", "part", "fea"]);
         for (const grammar of index.grammars) {
             const shipped = JSON.parse(readFileSync(join(options.output, grammar.path)));
             assert.equal(shipped.scopeName, grammar.scopeName);

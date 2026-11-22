@@ -137,6 +137,11 @@ fn values(pairs: &[(&str, AxisValue)]) -> VariantSelection {
 
 /// A bracket on a plate, a sub-assembly of two bolts, typed configurations.
 fn bracket_project() -> MemorySource {
+    bracket_project_with(&[])
+}
+
+/// The bracket project with `private` written on these bracket inputs.
+fn bracket_project_with(private: &[&str]) -> MemorySource {
     let mut src = MemorySource::default();
     add_part(
         &mut src,
@@ -149,6 +154,7 @@ fn bracket_project() -> MemorySource {
     s.part_number = Some("BR-1".into());
     s.configurations = vec![ConfigurationName::new("light")];
     s.inputs = vec![(InputName::new("thickness"), QuantityKindId::new("length"))];
+    s.private_inputs = private.iter().map(|n| InputName::new(*n)).collect();
     src.add_part(
         s,
         ConfiguredSummary {
@@ -433,6 +439,30 @@ fn a03_typed_configurations_are_checked() {
     src.add_assembly(top);
     let r = run(&src, "rig.assembly", &ResolveRequest::default());
     assert!(codes(&r).contains(&DiagCode::AsmUnknownConfiguration));
+}
+
+#[test]
+fn a03b_a_private_input_is_set_only_by_its_own_file() {
+    let mut src = bracket_project_with(&["thickness"]);
+    let mut top = (*src.assemblies[&(FilePath::new("rig.assembly"), None)]).clone();
+    top.occurrences
+        .iter_mut()
+        .find(|o| o.name == "bracket")
+        .unwrap()
+        .configuration = ConfigurationSelection::Inputs {
+        base: None,
+        values: [(InputName::new("thickness"), mm(3.0))]
+            .into_iter()
+            .collect(),
+    };
+    src.add_assembly(top);
+    let r = run(&src, "rig.assembly", &ResolveRequest::default());
+    assert!(
+        errors(&r).iter().any(|e| e
+            .ends_with("input `thickness` is private to `bracket.part`; only that file sets it")),
+        "{:?}",
+        errors(&r)
+    );
 }
 
 // ------------------------------------------------------------------------------ variants

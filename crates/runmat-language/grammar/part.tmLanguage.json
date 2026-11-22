@@ -37,7 +37,7 @@
     },
     {
       "name": "keyword.control.part",
-      "match": "(?<![\\w])(?:constrain|property|assign|export|runmat|solved|check|input|part|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|private|assign|export|runmat|solved|check|input|part|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.part",
@@ -146,6 +146,7 @@
           "let",
           "link",
           "part",
+          "private",
           "property",
           "runmat",
           "solved",

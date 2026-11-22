@@ -88,6 +88,8 @@ pub enum NodeKind {
     // ---------------------------------------------------------------- pieces
     /// One name token in a declaring position.
     Name,
+    /// A word before a declaration that modifies it (`private`).
+    Modifier,
     /// A dotted path in a target position (`input.width`, `source.parameter.x`).
     Path,
     /// Type syntax after `:` (`length`, `region<solid>`), kept as tokens.
@@ -174,7 +176,7 @@ impl NodeKind {
             Type | Unit | Version => 10,
             Clause => 6,
             NumberLiteral | StringLiteral => 11,
-            Name => 12,
+            Name | Modifier => 12,
         }
     }
 

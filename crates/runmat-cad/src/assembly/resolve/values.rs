@@ -192,6 +192,15 @@ impl<'a, 'b> Resolver<'a, 'b> {
                 format!("`{}` has no input `{}`", s.definition, name),
             ));
         };
+        if s.private_inputs.contains(name) {
+            return Err((
+                DiagCode::AsmInputType,
+                format!(
+                    "input `{}` is private to `{}`; only that file sets it",
+                    name, s.definition
+                ),
+            ));
+        }
         let Some(info) = self.ctx.units.kind(kind) else {
             return Err((
                 DiagCode::AsmInputType,

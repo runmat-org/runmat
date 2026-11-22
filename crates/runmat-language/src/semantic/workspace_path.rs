@@ -25,9 +25,9 @@ pub fn kind_of_file(path: &str) -> Option<&'static str> {
         .map(|(k, _)| *k)
 }
 
-/// Whether a `from` path names one design file (the file form) rather than a folder.
+/// Whether a `from` path names one design file or module (the file form) rather than a folder.
 pub fn is_file_path(from: &str) -> bool {
-    kind_of_file(from).is_some() || from.ends_with(".circuit.layout")
+    kind_of_file(from).is_some() || from.ends_with(".circuit.layout") || from.ends_with(".module")
 }
 
 /// The folder holding `path`: `""` for a relative top-level file, `"/"` for a file at the root

@@ -49,6 +49,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// package and `sync { }` statements). The highlighter is generated from this table.
 pub mod words {
     pub const LAYOUT: &str = "layout";
+    /// `circuit = io`: the imported circuit the layout lays out.
+    pub const CIRCUIT: &str = "circuit";
     pub const SYNC: &str = "sync";
     pub const VERSION: &str = "version";
     pub const COMPARE: &str = "compare";

@@ -168,7 +168,7 @@
       "kind": "language",
       "area": "ecad",
       "status": "release",
-      "acceptance": "A .circuit with no circuit block is a library of footprint, symbol and part declarations; use \"<path>.circuit\" brings them into scope, libraries use other libraries, and duplicate names, cycles and missing files are errors that name the files.",
+      "acceptance": "A .circuit with no circuit block is a library of footprint, symbol and part declarations; a file imports the entries it uses by name (import { \"GPS-M12\" } from \"<path>.circuit\") with the footprints and symbols they use, libraries import from other libraries, and duplicate names, cycles and missing files are errors that name the files.",
       "landed_in": "0.7.1"
     },
     {
