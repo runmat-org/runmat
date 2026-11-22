@@ -96,10 +96,11 @@ pub(super) async fn sample(
     for &target in targets {
         work.check()?;
         clamped |= target < min.risk || target > maximum_risk;
-        let target = target.max(min.risk);
-        if fixed_return {
-            // If the minimum-variance QP already attains the LP's
-            // maximum return, only its risk is on the efficient frontier.
+        if target < min.risk || fixed_return {
+            // Below-range requests use the already certified minimum. A
+            // search at its rounded risk can accept a different point.
+            // If the minimum already attains maximum return, it is the
+            // only efficient endpoint.
             append_weights(&mut output, &min.weights, work).await?;
         } else if target >= max.risk {
             append_weights(&mut output, &max.weights, work).await?;

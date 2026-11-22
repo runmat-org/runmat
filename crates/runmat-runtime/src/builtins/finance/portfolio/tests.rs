@@ -2131,6 +2131,49 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         [2, 3],
         &[0.8, 0.2, 0.821875, 0.178125, 0.84375, 0.15625],
     );
+    // A below-only target must return the certified minimum itself. It
+    // must report the clamp even without an above-range request in the call.
+    let [minimum, _, _] = block_on(frontier::estimate(
+        &runtime,
+        net_max.value(),
+        Some(&Value::string("Min")),
+        1,
+    ))
+    .unwrap();
+    let below = [
+        net_max.value().clone(),
+        Value::Num(0.5),
+        Value::string("Method"),
+        Value::string("iterative"),
+    ];
+    let [clamped, _, _] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&below),
+        1,
+    ))
+    .unwrap();
+    let (Value::Tensor(minimum), Value::Tensor(clamped)) = (
+        minimum.as_ref().unwrap().value(),
+        clamped.as_ref().unwrap().value(),
+    ) else {
+        panic!("expected certified minimum and below-range holdings");
+    };
+    assert_eq!(clamped.shape(), minimum.shape());
+    assert!(clamped
+        .as_f64_slice()
+        .unwrap()
+        .iter()
+        .zip(minimum.as_f64_slice().unwrap())
+        .all(|(actual, selected)| actual.to_bits() == selected.to_bits()));
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetRiskOutOfRange"
+        );
+    }
     let target_risk = 0.803125_f64.sqrt();
     let risk_args = [
         net_max.value().clone(),
