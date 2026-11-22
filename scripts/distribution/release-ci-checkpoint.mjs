@@ -4,20 +4,24 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const BASELINE = "0c8e1e15ed26b501846021c2b6076bfac5d6253d";
-export const CI_RUN = 43367308557;
+export const BASELINE = "b218f8ad66dcb1def5fab80875c8c6f7b05940ce";
+export const CI_RUN = 44870312552;
 const REPOSITORY = "runmat-org/runmat";
 const COHORTS = ["authored-cli-physics", "driver-recovery-physics", "circuit-large-board-performance", "cad-airliner-drawing-memory"];
 const MANIFESTS = new Set(["crates/runmat-cad/wasm/Cargo.toml", "crates/runmat-design-tools/Cargo.toml"]);
+const WASM_REGISTRY = "crates/runmat-runtime/src/builtins/generated_wasm_registry.rs";
+const REGISTRY_FINGERPRINT = /^pub const REGISTRY_SOURCE_FINGERPRINT: &str = "sha256:[0-9a-f]{64}";$/m;
 const ALLOWED = new Set([
-  ...MANIFESTS, ".github/workflows/ci.yml", ".github/workflows/release.yml",
+  ...MANIFESTS, WASM_REGISTRY, ".github/workflows/ci.yml", ".github/workflows/release.yml",
   "scripts/verify-release-version.mjs", "scripts/publish-crates.mjs", "scripts/publish-crates.test.mjs",
   "scripts/distribution/release-ci-checkpoint.mjs", "scripts/distribution/release-ci-checkpoint.test.mjs",
   "qualification/scientific/evidence/publication-metadata-20261113.json",
   ...COHORTS.flatMap(name => [
     `qualification/scientific/receipts/${name}.json`,
     `qualification/scientific/reviews/publication-metadata-20261113-${name}.json`,
+    `qualification/scientific/reviews/g132-authoring-catalog-move-20261120-${name}.json`,
   ]),
+  "qualification/scientific/evidence/g132-authoring-catalog-move-20261120.json",
 ]);
 
 export function validateDelta(changes, before, after) {
@@ -28,6 +32,12 @@ export function validateDelta(changes, before, after) {
     if (MANIFESTS.has(change.path)) {
       assert.equal(after(change.path), before(change.path).replace(/^publish = false\n/m, ""),
         `Full CI required for dependency, feature or other manifest changes: ${change.path}`);
+    }
+    if (change.path === WASM_REGISTRY) {
+      const entries = text => text.replace(REGISTRY_FINGERPRINT, "");
+      assert(REGISTRY_FINGERPRINT.test(after(change.path)), "Missing wasm registry source fingerprint");
+      assert.equal(entries(after(change.path)), entries(before(change.path)),
+        "Full CI required for changed wasm builtin registry entries");
     }
     if (change.path === ".github/workflows/ci.yml") {
       const normalized = after(change.path).replace(/^          scripts\/publish-crates\.test\.mjs\n/m, "")
