@@ -432,7 +432,11 @@ fn compiled_graphics_integer_cohort_crosses_only_explicit_host_boundaries() {
         order = colororder(); \
         if size(order, 1) ~= 2 || order(2, 3) ~= 1; error('colororder mismatch'); end; \
         status = close(uint8(41)); \
-        if status ~= 1; error('close status mismatch'); end;";
+        if status ~= 1; error('close status mismatch'); end; \
+        f = figure('Visible', 'off'); \
+        if ~isgraphics(f); error('expected a live Figure before close'); end; \
+        close(f); \
+        if isgraphics(f); error('no-output close left the Figure live'); end;";
     execute_source(input).expect("execute compiled graphics integer cohort");
 }
 

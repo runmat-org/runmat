@@ -2604,9 +2604,12 @@ mod tests {
             let closing_label = select(closing_label.value()).receiver().clone();
             assert_eq!(&commands.borrow()[before_label..], ["label_create"]);
             let before_close = commands.borrow().len();
-            assert!(futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+            // This is the raw builtin result. The caller's statement
+            // projection removes the fixed status when it requests no outputs.
+            let status = futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
                 &runtime, "close", std::slice::from_ref(app.value()), 0,
-            )).unwrap().value().is_empty());
+            )).unwrap();
+            assert_eq!(status.value().as_slice(), &[Value::Num(1.0)]);
             assert_eq!(&commands.borrow()[before_close..], ["lifecycle_delete", "label_delete"]);
             assert!(!graphics_receiver_valid(&closing_label));
             assert!(!graphics_receiver_valid(&closing_menu));
@@ -2789,7 +2792,11 @@ mod tests {
                             &runtime, command, std::slice::from_ref(target), 0,
                         ),
                     )).unwrap().unwrap();
-                    assert!(output.value().is_empty());
+                    if close_parent {
+                        assert_eq!(output.value().as_slice(), &[Value::Num(1.0)]);
+                    } else {
+                        assert!(output.value().is_empty());
+                    }
                     futures::executor::block_on(queue.process()).unwrap();
                     check_lifecycle_yield(before, interruptible.unwrap_or(true), pending.map(futures::executor::block_on));
                     assert!(!graphics_receiver_valid(control_selection.receiver()));
