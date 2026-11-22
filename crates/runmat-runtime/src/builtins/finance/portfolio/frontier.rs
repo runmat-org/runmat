@@ -5,6 +5,7 @@
 //! LP owner maximizes portfolio return, using exact trade coordinates for
 //! supported proportional costs. Each solver certifies its supplied model.
 
+use super::covariance::{covariance_upper, nonconvex, push_coefficient, verify_covariance};
 use super::*;
 use crate::builtins::math::optim::{
     common::conic::{linear as exact_linear, Model as ConicRows},
@@ -592,35 +593,6 @@ fn infeasible() -> RuntimeError {
         "Infeasible",
         "the original portfolio constraints are infeasible",
     )
-}
-
-fn nonconvex() -> RuntimeError {
-    failure("Nonconvex", "AssetCovar is not positive semidefinite")
-}
-
-/// Verify previously validated symmetric covariance with the same owner as
-/// the frontier. Admit its workspace before creating the sparse projection.
-pub(super) async fn verify_covariance(
-    assets: usize,
-    covariance: &[f64],
-    method: &'static str,
-    work: &mut Work<'_>,
-) -> BuiltinResult<()> {
-    work.check()?;
-    crate::context::host_allocation::require_unbounded_workspace(
-        Some(work.runtime),
-        method,
-        "the selected covariance certificate requires an unbounded workspace",
-    )?;
-    work.cooperation.pin_allocation_epoch()?;
-    work.check()?;
-    let upper = covariance_upper(assets, covariance, false, work).await?;
-    let valid = qp::certify_covariance(&upper, &mut work.cooperation).await?;
-    work.check()?;
-    if !valid {
-        return Err(nonconvex());
-    }
-    Ok(())
 }
 
 fn unbounded() -> RuntimeError {
@@ -1280,65 +1252,5 @@ async fn constraint_rows(
     Ok((
         CscMatrix::new(nrows, columns, pointers, indices, coefficients),
         b,
-    ))
-}
-
-fn push_coefficient(
-    indices: &mut Vec<usize>,
-    coefficients: &mut Vec<f64>,
-    row: usize,
-    coefficient: f64,
-    runtime: &RuntimeContext,
-) -> BuiltinResult<()> {
-    if coefficient != 0. {
-        indices.try_reserve(1).map_err(|_| reserve(runtime))?;
-        coefficients.try_reserve(1).map_err(|_| reserve(runtime))?;
-        indices.push(row);
-        coefficients.push(coefficient);
-    }
-    Ok(())
-}
-
-async fn covariance_upper(
-    n: usize,
-    covariance: &[f64],
-    cash: bool,
-    work: &mut Work<'_>,
-) -> BuiltinResult<CscMatrix<f64>> {
-    let dimension = n
-        .checked_add(usize::from(cash))
-        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-    let pointers = dimension
-        .checked_add(1)
-        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-    let mut pointers = backing(pointers, work.runtime)?;
-    let mut indices = Vec::new();
-    let mut coefficients = Vec::new();
-    pointers.push(0);
-    for (column, values) in covariance.chunks_exact(n).enumerate() {
-        for (chunk, values) in values[..=column].chunks(Work::CHUNK).enumerate() {
-            for (offset, &value) in values.iter().enumerate() {
-                push_coefficient(
-                    &mut indices,
-                    &mut coefficients,
-                    chunk * Work::CHUNK + offset,
-                    value,
-                    work.runtime,
-                )?;
-            }
-            work.completed(values.len()).await?;
-        }
-        pointers.push(coefficients.len());
-    }
-    if cash {
-        // No variance or covariance comes from the risk-free holding.
-        pointers.push(coefficients.len());
-    }
-    Ok(CscMatrix::new(
-        dimension,
-        dimension,
-        pointers,
-        indices,
-        coefficients,
     ))
 }

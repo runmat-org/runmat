@@ -175,14 +175,12 @@ pub(super) fn get(
     read_authored_pair(runtime, args, "getCosts", [BUY, SELL], products)
 }
 
-#[cfg(test)]
 pub(super) struct Proportional<'a> {
     buy: Option<&'a [f64]>,
     sell: Option<&'a [f64]>,
     initial: &'a [f64],
 }
 
-#[cfg(test)]
 fn retained<'a>(
     fields: &Fields<'a>,
     property: Property,
@@ -192,12 +190,13 @@ fn retained<'a>(
     retained_tensor(value, [assets, 1]).map(|value| value.map(doubles))
 }
 
-#[cfg(test)]
 impl<'a> Proportional<'a> {
+    #[cfg(test)]
     pub(super) fn initial(&self) -> &'a [f64] {
         self.initial
     }
 
+    #[cfg(test)]
     pub(super) fn rates(&self, index: usize) -> [f64; 2] {
         [
             self.buy.map_or(0., |values| values[index]),
@@ -205,6 +204,7 @@ impl<'a> Proportional<'a> {
         ]
     }
 
+    #[cfg(test)]
     pub(super) async fn has_nonzero(&self, work: &mut Work<'_>) -> BuiltinResult<bool> {
         for values in self.buy.into_iter().chain(self.sell) {
             for chunk in values.chunks(Work::CHUNK) {

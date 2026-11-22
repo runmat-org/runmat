@@ -107,7 +107,6 @@ pub(super) async fn set(
     publish_fields_with_certificate(&work, fields, evidence.as_ref().or(inherited))
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(super) enum CovarianceKind {
     Diagonal,
@@ -115,7 +114,6 @@ pub(super) enum CovarianceKind {
 }
 
 /// The input has already passed the shared Real covariance shape/value checks.
-#[cfg(test)]
 pub(super) async fn covariance_kind(
     value: Real<'_>,
     method: &'static str,
@@ -127,11 +125,10 @@ pub(super) async fn covariance_kind(
     if rows == 1 || columns == 1 || diagonal_covariance(data, rows, work).await? {
         return Ok(CovarianceKind::Diagonal);
     }
-    frontier::verify_covariance(rows, data, method, work).await?;
+    covariance::verify_covariance(rows, data, method, work).await?;
     Ok(CovarianceKind::Correlated)
 }
 
-#[cfg(test)]
 pub(super) async fn diagonal_covariance(
     data: &[f64],
     rows: usize,
@@ -152,7 +149,6 @@ pub(super) async fn diagonal_covariance(
 /// Return proxy shared with the numerical frontier. A solver certificate
 /// may supply its exact fixed risky budget; explicit weights supply their
 /// own cash position and never inherit the constraint.
-#[cfg(test)]
 pub(super) async fn gross_return(
     weights: &[f64],
     mean: &[f64],
@@ -174,7 +170,6 @@ pub(super) async fn gross_return(
 }
 
 /// The same arithmetic drives public measurements and net-target acceptance.
-#[cfg(test)]
 pub(super) struct GrossReturn {
     risky: f64,
     invested: f64,
@@ -182,7 +177,6 @@ pub(super) struct GrossReturn {
     fixed_budget: Option<f64>,
 }
 
-#[cfg(test)]
 impl GrossReturn {
     pub(super) fn new(risk_free: f64, fixed_budget: Option<f64>) -> Self {
         Self {

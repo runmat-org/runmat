@@ -174,10 +174,10 @@ fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() 
     impl crate::context::RuntimeBuiltinService for ScopedPortfolio {
         fn bindings_by_name(&self, name: &str) -> Vec<crate::builtin::RuntimeBuiltinBinding> {
             PortfolioCall::STAGED
-            .into_iter()
-            .filter(|call| call.identity().name == name)
-            .map(invocation::staged_binding)
-            .collect()
+                .into_iter()
+                .filter(|call| call.identity().name == name)
+                .map(invocation::staged_binding)
+                .collect()
         }
     }
 
@@ -252,6 +252,54 @@ fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() 
     );
     assert_eq!(
         read(PortfolioCall::GetBudget, &copy, 3)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:Portfolio:TooManyOutputs"),
+    );
+    let supplied = [original.value().clone(), tensor([2, 2], &[1., 0., 0., 0.5])];
+    let observed = |call: PortfolioCall, count| {
+        block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &runtime,
+            call.identity().name,
+            &supplied,
+            count,
+        ))
+    };
+    let pair = observed(PortfolioCall::EstimatePortMoments, 2).unwrap();
+    assert!(pair.value().has_retained_output_claim());
+    let values = pair.value().as_slice();
+    assert!(matches!(&values[0], Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[1., 0.5][..])));
+    assert!(matches!(&values[1], Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.25, 0.25][..])));
+    assert_eq!(
+        observed(PortfolioCall::EstimatePortMoments, 1)
+            .unwrap()
+            .value()
+            .as_slice(),
+        &values[..1],
+    );
+    assert_eq!(
+        observed(PortfolioCall::EstimatePortRisk, 1)
+            .unwrap()
+            .value()
+            .as_slice(),
+        &values[..1],
+    );
+    assert_eq!(
+        observed(PortfolioCall::EstimatePortReturn, 1)
+            .unwrap()
+            .value()
+            .as_slice(),
+        &values[1..],
+    );
+    assert!(observed(PortfolioCall::EstimatePortMoments, 0)
+        .unwrap()
+        .value()
+        .as_slice()
+        .is_empty());
+    assert_eq!(
+        observed(PortfolioCall::EstimatePortRisk, 2)
             .unwrap_err()
             .identifier(),
         Some("RunMat:Portfolio:TooManyOutputs"),
@@ -633,7 +681,10 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let reset = set_defaults(&runtime, &[renamed.value().clone()]).unwrap();
     expect_bound_types(&reset, &["simple", "simple"]);
     expect_tensor(object(&reset), "UpperBound", [0, 0], &[]);
-    assert_eq!(object(&reset).property("Name"), object(&renamed).property("Name"));
+    assert_eq!(
+        object(&reset).property("Name"),
+        object(&renamed).property("Name")
+    );
     expect_bound_types(&renamed, &["simple", "conditional"]);
     let cleared = set_bounds(
         &runtime,
@@ -1198,7 +1249,10 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     };
     assert!(codes.shared_shape().is_admitted());
     assert!(dictionary.data_owner().is_exact());
-    assert!(dictionary.data().iter().all(|label| label.has_retained_claim()));
+    assert!(dictionary
+        .data()
+        .iter()
+        .all(|label| label.has_retained_claim()));
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(default_constraints);
     assert_eq!(ledger.snapshot().free_bytes(), retained);

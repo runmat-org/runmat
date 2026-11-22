@@ -31,7 +31,8 @@ mod box_budget;
 mod linear;
 #[path = "portfolio/moments.rs"]
 mod moments;
-#[cfg(test)]
+#[path = "portfolio/covariance.rs"]
+mod covariance;
 #[path = "portfolio/evaluation.rs"]
 mod evaluation;
 #[path = "portfolio/costs.rs"]

@@ -19,10 +19,13 @@ pub enum PortfolioCall {
     SetInitPort,
     SetCosts,
     GetCosts,
+    EstimatePortRisk,
+    EstimatePortReturn,
+    EstimatePortMoments,
 }
 
 impl PortfolioCall {
-    pub const STAGED: [Self; 10] = [
+    pub const STAGED: [Self; 13] = [
         Self::Constructor,
         Self::GetBudget,
         Self::GetAssetMoments,
@@ -33,6 +36,9 @@ impl PortfolioCall {
         Self::SetInitPort,
         Self::SetCosts,
         Self::GetCosts,
+        Self::EstimatePortRisk,
+        Self::EstimatePortReturn,
+        Self::EstimatePortMoments,
     ];
 
     pub fn method_name(self) -> Option<&'static str> {
@@ -52,6 +58,9 @@ impl PortfolioCall {
                 Self::SetInitPort => "Portfolio.setInitPort",
                 Self::SetCosts => "Portfolio.setCosts",
                 Self::GetCosts => "Portfolio.getCosts",
+                Self::EstimatePortRisk => "Portfolio.estimatePortRisk",
+                Self::EstimatePortReturn => "Portfolio.estimatePortReturn",
+                Self::EstimatePortMoments => "Portfolio.estimatePortMoments",
             },
         }
     }
@@ -68,6 +77,9 @@ impl PortfolioCall {
             Self::SetInitPort => &SET_INIT_PORT,
             Self::SetCosts => &SET_COSTS,
             Self::GetCosts => &GET_COSTS,
+            Self::EstimatePortRisk => &ESTIMATE_RISK,
+            Self::EstimatePortReturn => &ESTIMATE_RETURN,
+            Self::EstimatePortMoments => &ESTIMATE_MOMENTS,
         }
     }
 
@@ -155,6 +167,22 @@ const SELL_COST: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "The proportional sale cost per asset.",
     ..BUY_COST
 };
+const PORT_WEIGHTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "pwgt",
+    ty: BuiltinParamType::NumericArray,
+    description: "The real double weight matrix, with one portfolio per column.",
+    ..PORTFOLIO
+};
+const PORT_RISK: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "prsk",
+    description: "A column of standard deviations in input portfolio order.",
+    ..PORT_WEIGHTS
+};
+const PORT_RETURN: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "pret",
+    description: "A column of expected portfolio returns in input portfolio order.",
+    ..PORT_WEIGHTS
+};
 const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PORTFOLIO.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:Portfolio:TooManyOutputs"),
@@ -203,6 +231,32 @@ const GET_MOMENTS: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[TOO_MANY_OUTPUTS],
+};
+const ESTIMATE_RISK: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "prsk = estimatePortRisk(p,pwgt)",
+        inputs: &[PORTFOLIO, PORT_WEIGHTS],
+        outputs: &[PORT_RISK],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[TOO_MANY_OUTPUTS],
+};
+const ESTIMATE_RETURN: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "pret = estimatePortReturn(p,pwgt)",
+        inputs: &[PORTFOLIO, PORT_WEIGHTS],
+        outputs: &[PORT_RETURN],
+    }],
+    ..ESTIMATE_RISK
+};
+const ESTIMATE_MOMENTS: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[prsk,pret] = estimatePortMoments(p,pwgt)",
+        inputs: &[PORTFOLIO, PORT_WEIGHTS],
+        outputs: &[PORT_RISK, PORT_RETURN],
+    }],
+    ..ESTIMATE_RISK
 };
 const GET_BOUNDS: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {

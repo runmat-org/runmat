@@ -24,18 +24,6 @@ pub(in crate::builtins) async fn readback_tolerances(
     Ok((controls.feasibility, controls.optimality))
 }
 
-pub(in crate::builtins) async fn certify_covariance(
-    upper: &clarabel::algebra::CscMatrix<f64>,
-    cooperation: &mut ScalarCooperation,
-) -> BuiltinResult<bool> {
-    crate::context::host_allocation::require_unbounded_workspace(
-        cooperation.runtime(),
-        super::NAME,
-        "the exact covariance certificate has no finite workspace bound",
-    )?;
-    super::psd::certify(upper, cooperation).await
-}
-
 pub(in crate::builtins) async fn solve(
     problem: Problem,
     cooperation: &mut ScalarCooperation,

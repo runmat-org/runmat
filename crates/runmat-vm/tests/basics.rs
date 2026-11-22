@@ -65,6 +65,12 @@ held = named.setInitPort(0.5, 2);
 costed = setCosts(held, 0.125, [0.25, 0.5]);
 [buy, sell] = costed.getCosts();
 buyPrefix = getCosts(costed);
+measured = Portfolio(costed, "AssetCovar", [4, 9], "RiskFreeRate", 0.125);
+w = [1, 0; 0, 0.5];
+riskOnly = estimatePortRisk(measured, w);
+returnOnly = measured.estimatePortReturn(w);
+[riskPair, returnPair] = estimatePortMoments(measured, w);
+riskPrefix = measured.estimatePortMoments(w);
 "#,
     );
     let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
@@ -133,6 +139,13 @@ buyPrefix = getCosts(costed);
     assert!(matches!(read("sell"), Value::Tensor(value)
         if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.25, 0.5][..])));
     assert_eq!(read("buyPrefix"), read("buy"));
+    assert!(matches!(read("riskPair"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[2.0, 1.5][..])));
+    assert!(matches!(read("returnPair"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[-0.0625, 0.1875][..])));
+    assert_eq!(read("riskOnly"), read("riskPair"));
+    assert_eq!(read("riskPrefix"), read("riskPair"));
+    assert_eq!(read("returnOnly"), read("returnPair"));
 
     assert!(interpret_in_context(&bytecode, unselected).is_err());
     let cancellation = CancellationSource::new();

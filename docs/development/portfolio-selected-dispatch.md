@@ -36,6 +36,28 @@ uses `getBudget(p)`, `p.getBudget()` and `p.getAssetMoments()`. The documented
 no-parenthesis dotted form still needs a class-method read path that
 preserves ordinary stored-property resolution.
 
+## Measure supplied portfolios
+
+Pass a real double matrix of risky-asset weights to
+[`estimatePortRisk`](https://www.mathworks.com/help/finance/portfolio.estimateportrisk.html),
+[`estimatePortReturn`](https://www.mathworks.com/help/finance/portfolio.estimateportreturn.html)
+or [`estimatePortMoments`](https://www.mathworks.com/help/finance/portfolio.estimateportmoments.html).
+Rows follow asset order; each column is one portfolio. Each result is a
+column in the same portfolio order. The combined call returns risk first
+and expected return second. Its one-output form evaluates only risk.
+Function calls and dotted methods share the same selected binding.
+
+Measurements use the supplied weights directly. They do not solve or
+enforce the portfolio's budget, group, or turnover constraints. Return
+includes the risk-free cash balance and subtracts configured trading costs.
+Risk uses the same covariance verification as the optimizer. A diagonal or
+already certified covariance can be measured under a finite allocation
+grant; certifying a new correlated covariance still requires the exact
+unbounded verification workspace. The archived R2026a pages could not be
+retrieved. MathWorks documents these argument and result shapes in both its
+current reference and earlier Financial Toolbox guide. The treatment of
+zero-column input still needs a pinned executable observation.
+
 ## Bound constraints
 
 The constructor accepts the [documented BoundType text inputs](https://www.mathworks.com/help/finance/portfolio.html):

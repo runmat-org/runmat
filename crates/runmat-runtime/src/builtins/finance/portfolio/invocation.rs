@@ -2,8 +2,8 @@
 //! does not install these bindings or declare this class.
 
 use super::{
-    allocation, asset_names, bounds, box_budget, construct, costs, moments, BuiltinResult,
-    RootedValue, RuntimeContext, Work,
+    allocation, asset_names, bounds, box_budget, construct, costs, evaluation, moments,
+    BuiltinResult, RootedValue, RuntimeContext, Work,
 };
 use crate::builtin::{
     admitted_builtin_future_with, continuation_layout_for, rejected_builtin_future,
@@ -29,6 +29,13 @@ pub(super) fn staged_binding(call: PortfolioCall) -> RuntimeBuiltinBinding {
         PortfolioCall::SetInitPort => |input| invoke(input, PortfolioCall::SetInitPort),
         PortfolioCall::SetCosts => |input| invoke(input, PortfolioCall::SetCosts),
         PortfolioCall::GetCosts => |input| invoke(input, PortfolioCall::GetCosts),
+        PortfolioCall::EstimatePortRisk => |input| invoke(input, PortfolioCall::EstimatePortRisk),
+        PortfolioCall::EstimatePortReturn => {
+            |input| invoke(input, PortfolioCall::EstimatePortReturn)
+        }
+        PortfolioCall::EstimatePortMoments => {
+            |input| invoke(input, PortfolioCall::EstimatePortMoments)
+        }
     };
     RuntimeBuiltinBinding::new(
         BuiltinBindingIdentity {
@@ -91,6 +98,18 @@ async fn execute(
         PortfolioCall::SetAssetList => asset_names::set_asset_list(runtime, args).await?,
         PortfolioCall::SetInitPort => costs::set_init_port(runtime, args).await?,
         PortfolioCall::SetCosts => costs::set(runtime, args).await?,
+        PortfolioCall::EstimatePortRisk
+        | PortfolioCall::EstimatePortReturn
+        | PortfolioCall::EstimatePortMoments => {
+            let method = match call {
+                PortfolioCall::EstimatePortRisk => evaluation::Measure::Risk,
+                PortfolioCall::EstimatePortReturn => evaluation::Measure::Return,
+                PortfolioCall::EstimatePortMoments => evaluation::Measure::Moments,
+                _ => unreachable!("selected Portfolio measurement"),
+            };
+            let outputs = evaluation::evaluate(runtime, args, method, requested.max(1)).await?;
+            return publish_pair(runtime, call, outputs, requested);
+        }
         PortfolioCall::GetBudget
         | PortfolioCall::GetAssetMoments
         | PortfolioCall::GetBounds
