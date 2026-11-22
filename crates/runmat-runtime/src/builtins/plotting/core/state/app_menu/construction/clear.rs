@@ -85,6 +85,7 @@ impl ClearMenuPlan {
         runtime: &RuntimeContext,
         guard: &PlotRegistry,
         figure: &GraphicsPropertySelection,
+        reserved: bool,
         name: &'static str,
     ) -> BuiltinResult<()> {
         let state = owned_figure(guard, runtime, figure, name)?;
@@ -93,7 +94,7 @@ impl ClearMenuPlan {
                 !state
                     .app_menus
                     .entry(receiver)
-                    .is_some_and(|entry| entry.deletion_reserved)
+                    .is_some_and(|entry| entry.deletion_reserved == reserved)
             })
         {
             return Err(error(
@@ -109,16 +110,14 @@ impl ClearMenuPlan {
     pub(in super::super::super) fn reserve_callbacks<'a>(
         &self,
         runtime: &'a RuntimeContext,
-        work: &CoordinateWork<'_>,
+        guard: &mut PlotRegistry,
         figure: &GraphicsPropertySelection,
         name: &'static str,
     ) -> BuiltinResult<Option<ReservedMenuClear<'a>>> {
         if self.removal.0.is_empty() {
             return Ok(None);
         }
-        let mut guard = registry();
-        let state = owned_figure(&guard, runtime, figure, name)?;
-        work.check()?;
+        let state = owned_figure(guard, runtime, figure, name)?;
         if !self.is_current(state) {
             return Err(error(name, "menu tree changed before clear callbacks"));
         }

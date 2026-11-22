@@ -128,6 +128,11 @@ decoration handles stay valid. Links between surviving axes keep working.
 `clf(f,"reset")` also deletes protected descendants. If the host refuses
 the selected clear or the invocation is cancelled before publication,
 the original grid scene and its handles remain live.
+Clearing a grid with a `DeleteFcn` runs the callback while the grid and
+its children are still live. The grid reports `BeingDeleted` during that
+call. Ordinary clear skips callbacks in retained subtrees; reset runs
+them for the grids it removes. Changes made by the callback itself are
+not rolled back if a later check abandons the clear.
 Run `selected_app_clear_preserves_protected_subtree_until_reset` to
 qualify these rules, including chart-index compaction and link membership.
 

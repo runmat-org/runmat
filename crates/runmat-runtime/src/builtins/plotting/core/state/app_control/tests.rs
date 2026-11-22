@@ -1464,6 +1464,33 @@ impl RuntimeSourceEvaluationService for EvaluateCallback {
         request: SessionSourceEvaluation,
     ) -> RuntimeServiceFuture<BuiltinResult<crate::execution::RootedValueSequence>> {
         self.calls.set(self.calls.get() + 1);
+        if let "clear_visible_grid" | "clear_protected_grid" = request.source() {
+            assert_eq!(request.source_label(), "<grid DeleteFcn>");
+            let tag = request.source().to_owned();
+            return Box::pin(async move {
+                let selection = {
+                    let guard = registry();
+                    let receiver = guard.figures.values().flat_map(|state| state.app_controls.values())
+                        .find(|entry| {
+                            entry.class == runmat_types::standard::UI_GRID_LAYOUT
+                                && entry.owner == runtime.local_identity()
+                                && entry.properties.tag.as_deref() == Some(tag.as_str())
+                        }).expect("the selected Grid is live through its DeleteFcn");
+                    GraphicsPropertySelection::capture_in_registry(receiver.receiver.clone(), &guard).unwrap()
+                };
+                assert_eq!(
+                    read(Some(&runtime), &selection, Some("BeingDeleted"), "get")?,
+                    Value::Bool(true),
+                );
+                let value = graphics_receiver::graphics_receiver_object(selection.receiver().clone())
+                    .unwrap().unwrap();
+                // Recursive deletion of the same object cannot steal this
+                // reservation or run its callback twice.
+                assert!(try_delete(Some(&runtime), &value).await?);
+                assert!(graphics_receiver_valid(selection.receiver()));
+                Ok(crate::execution::RootedValueSequence::empty())
+            });
+        }
         let close = match request.source() {
             "42" => None,
             "close(gcf)" => Some(
@@ -4191,10 +4218,16 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let host = Rc::new(Host::default());
+        let deletions = Rc::new(Cell::new(0));
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(
-                    RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+                    RuntimeServicePorts::default()
+                        .with_graphics_presentation(host.clone())
+                        .with_source_evaluation(Rc::new(EvaluateCallback {
+                            calls: deletions.clone(),
+                            close: Rc::new(RefCell::new(None)),
+                        })),
                 );
         let _scope = runtime.enter();
         let args = |values: &[Value]| {
@@ -4537,12 +4570,16 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         // Grid-backed and direct axes are separate selected scene paths.
         // Use the reset Figure for the Grid phase, with the losing axes
         // plotted first so protected charts have to change dense indices.
-        let new_grid = || futures::executor::block_on(create_grid_layout(
+        let new_grid = |callback: &str| futures::executor::block_on(create_grid_layout(
             &runtime,
-            FunctionArgumentView::from_slice(std::slice::from_ref(figure.value())),
+            FunctionArgumentView::from_slice(&[
+                figure.value().clone(),
+                Value::from("Tag"), Value::from(callback),
+                Value::from("DeleteFcn"), Value::from(callback),
+            ]),
         )).unwrap();
-        let visible_grid = new_grid();
-        let protected_grid = new_grid();
+        let visible_grid = new_grid("clear_visible_grid");
+        let protected_grid = new_grid("clear_protected_grid");
         let new_axes = |parent: &Value| crate::builtins::plotting::uiaxes::uiaxes_builtin(
             Some(runtime.clone()), args(std::slice::from_ref(parent)),
         ).unwrap();
@@ -4618,11 +4655,17 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             crate::call::BuiltinArguments::from_borrowed(std::slice::from_ref(figure.value()), Some(&cancellable)).unwrap(),
         )).is_err());
         assert!(before.ensure_current().is_ok());
+        assert_eq!(deletions.get(), 0);
         assert!(charts.iter().all(graphics_receiver_valid));
         assert!(graphics_receiver_valid(&title_receiver));
         data_indices([Some(0), Some(1), Some(2)], second_index, &[visible_index, first_index, second_index]);
 
         assert_eq!(clear(false).unwrap(), *figure.value());
+        assert_eq!(deletions.get(), 1, "ordinary clear invokes only the visible Grid callback");
+        assert_eq!(
+            read(Some(&runtime), &selected(protected_grid.value()), Some("BeingDeleted"), "get").unwrap(),
+            Value::Bool(false),
+        );
         assert!(!graphics_receiver_valid(&visible_receiver));
         assert!(!graphics_receiver_valid(&charts[0]));
         assert!(decode_axes_handle(visible_alias).is_err());
@@ -4636,6 +4679,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert_eq!(snapshot.axes_metadata(first_index).unwrap().title.as_deref(), Some("Retained grid chart"));
 
         assert_eq!(clear(true).unwrap(), *figure.value());
+        assert_eq!(deletions.get(), 2, "reset invokes the retained Grid callback exactly once");
         assert!(charts.iter().all(|receiver| !graphics_receiver_valid(receiver)));
         for retired in [&first_receiver, &second_receiver, &title_receiver, &first_layout_receiver] {
             assert!(!graphics_receiver_valid(retired));

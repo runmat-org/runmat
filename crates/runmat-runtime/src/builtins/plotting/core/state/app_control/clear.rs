@@ -108,6 +108,13 @@ struct ClearCandidate {
     retained_plot_remap: Option<Vec<Option<usize>>>,
 }
 
+#[cfg(any(test, feature = "menu-qualification"))]
+struct ClearRefresh<'a> {
+    menus: app_menu::ClearMenuPlan,
+    menus_reserved: bool,
+    controls: &'a lifecycle::ClearReservation,
+}
+
 fn validate_retained_axes(
     state: &FigureState,
     runtime: &RuntimeContext,
@@ -172,9 +179,7 @@ fn capture_clear(
     selection: &GraphicsPropertySelection,
     mode: AppClearMode,
     name: &'static str,
-    #[cfg(any(test, feature = "menu-qualification"))] retained_reservation: Option<
-        app_menu::ClearMenuPlan,
-    >,
+    #[cfg(any(test, feature = "menu-qualification"))] refresh: Option<ClearRefresh<'_>>,
 ) -> BuiltinResult<ClearSource> {
     if !matches!(
         selection.receiver().kind(),
@@ -197,22 +202,29 @@ fn capture_clear(
             ));
         }
         #[cfg(any(test, feature = "menu-qualification"))]
-        let menus = if let Some(mut menus) = retained_reservation {
-            menus.refresh(runtime, &guard, selection, name)?;
-            menus
-        } else {
-            app_menu::ClearMenuPlan::capture(
-                runtime,
-                &guard,
-                state,
-                selection,
-                mode == AppClearMode::Reset,
-                name,
-            )?
+        let (menus, kept) = match refresh {
+            Some(ClearRefresh {
+                mut menus,
+                menus_reserved,
+                controls,
+            }) => {
+                menus.refresh(runtime, &guard, selection, menus_reserved, name)?;
+                (menus, controls.kept(state, runtime, name)?)
+            }
+            None => (
+                app_menu::ClearMenuPlan::capture(
+                    runtime,
+                    &guard,
+                    state,
+                    selection,
+                    mode == AppClearMode::Reset,
+                    name,
+                )?,
+                kept_subtrees(runtime, state, mode, name)?,
+            ),
         };
         #[cfg(not(any(test, feature = "menu-qualification")))]
-        let menus = ();
-        let kept = kept_subtrees(runtime, state, mode, name)?;
+        let (menus, kept) = ((), kept_subtrees(runtime, state, mode, name)?);
         let grid_axes: Vec<_> = state
             .figure
             .app_grid_axes()
@@ -221,8 +233,6 @@ fn capture_clear(
             })
             .collect();
         validate_retained_axes(state, runtime, &grid_axes, name)?;
-        #[cfg(any(test, feature = "menu-qualification"))]
-        super::lifecycle::require_synchronous_clear_safe(state, kept, name)?;
         (
             state.figure.snapshot(),
             kept,
@@ -374,16 +384,59 @@ pub(crate) async fn clear_selected_figure(
         name,
     )?;
     #[cfg(any(test, feature = "menu-qualification"))]
-    let mut reservation = candidate
-        .source
-        .menus
-        .reserve_callbacks(runtime, work, selection, name)?;
+    let (mut menu_reservation, mut control_reservation) = {
+        let mut guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|source| map_figure_error(name, source))?;
+        if !FigureOwner::ptr_eq(&candidate.source.source, &state.figure.snapshot())
+            || kept_subtrees(runtime, state, mode, name)? != candidate.source.kept
+            || !candidate.source.menus.is_current(state)
+        {
+            return Err(failure(name, "Figure changed before clear callbacks"));
+        }
+        let controls = lifecycle::FigureDeletion::capture_removing(
+            runtime,
+            selection,
+            state,
+            |slot| !kept_slot(candidate.source.kept, slot),
+            name,
+        )?;
+        work.check_invocation()?;
+        let menus = candidate
+            .source
+            .menus
+            .reserve_callbacks(runtime, &mut guard, selection, name)?;
+        let controls = (menus.is_some() || controls.has_callbacks()).then(|| {
+            let state = guard
+                .figures
+                .get_mut(&selection.figure_handle())
+                .expect("selected Figure");
+            controls.reserve_for_clear(state, selection.figure_receiver())
+        });
+        (menus, controls)
+    };
     #[cfg(any(test, feature = "menu-qualification"))]
-    let (refresh, candidate, first_error) = if let Some(reservation) = reservation.as_mut() {
-        let first_error = reservation.run(runtime, work, name).await?;
+    let (refresh, candidate, first_error) = if let Some(controls) = control_reservation.as_mut() {
+        let menu_error = if let Some(menus) = menu_reservation.as_mut() {
+            menus.run(runtime, work, name).await?
+        } else {
+            None
+        };
+        let control_error = controls.run(runtime, work, name).await?;
         let selected = GraphicsPropertySelection::capture(selection.receiver().clone())
             .map_err(|source| map_figure_error(name, source))?;
-        let latest = capture_clear(runtime, &selected, mode, name, Some(candidate.source.menus))?;
+        let latest = capture_clear(
+            runtime,
+            &selected,
+            mode,
+            name,
+            Some(ClearRefresh {
+                menus: candidate.source.menus,
+                menus_reserved: menu_reservation.is_some(),
+                controls,
+            }),
+        )?;
         let latest = staged_clear(
             runtime,
             work,
@@ -393,7 +446,7 @@ pub(crate) async fn clear_selected_figure(
             mode,
             name,
         )?;
-        (Some(selected), latest, first_error)
+        (Some(selected), latest, menu_error.or(control_error))
     } else {
         (None, candidate, None)
     };
@@ -426,8 +479,15 @@ pub(crate) async fn clear_selected_figure(
         let state = selection
             .validate(&guard)
             .map_err(|source| map_figure_error(name, source))?;
+        let check_kept = || kept_subtrees(runtime, state, mode, name);
+        #[cfg(any(test, feature = "menu-qualification"))]
+        let current_kept = control_reservation
+            .as_ref()
+            .map_or_else(check_kept, |controls| controls.kept(state, runtime, name))?;
+        #[cfg(not(any(test, feature = "menu-qualification")))]
+        let current_kept = check_kept()?;
         if !FigureOwner::ptr_eq(&source, &state.figure.snapshot())
-            || kept_subtrees(runtime, state, mode, name)? != kept
+            || current_kept != kept
             || (!grid_axes.is_empty() && active_axes != state.active_axes)
         {
             return Err(failure(name, "app Figure changed during clear"));
@@ -534,7 +594,10 @@ pub(crate) async fn clear_selected_figure(
     retirement.arm();
     #[cfg(any(test, feature = "menu-qualification"))]
     {
-        if let Some(reservation) = reservation {
+        if let Some(reservation) = menu_reservation {
+            reservation.committed();
+        }
+        if let Some(reservation) = control_reservation {
             reservation.committed();
         }
         retired_menus.release(runtime);

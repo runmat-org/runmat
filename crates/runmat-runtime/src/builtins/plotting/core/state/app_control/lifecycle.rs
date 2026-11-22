@@ -205,7 +205,19 @@ impl FigureDeletion {
         state: &FigureState,
         name: &'static str,
     ) -> BuiltinResult<Self> {
-        let slots = state.figure.app_control_frames().iter().map(|frame| frame.slot).collect::<Vec<_>>();
+        Self::capture_removing(runtime, selection, state, |_| true, name)
+    }
+
+    pub(super) fn capture_removing(
+        runtime: &RuntimeContext,
+        selection: &GraphicsPropertySelection,
+        state: &FigureState,
+        remove: impl Fn(u32) -> bool,
+        name: &'static str,
+    ) -> BuiltinResult<Self> {
+        let slots = state.figure.app_control_frames().iter()
+            .filter_map(|frame| remove(frame.slot).then_some(frame.slot))
+            .collect::<Vec<_>>();
         let actions = deletion_actions(runtime, selection, state, &slots, name)?
             .ok_or_else(|| failure(name, "a control deletion is already active in this Figure"))?;
         Ok(Self { slots, actions })
@@ -213,6 +225,27 @@ impl FigureDeletion {
 
     pub(in super::super) fn reserve(&self, state: &mut FigureState) {
         mark_reserved(state, &self.slots);
+    }
+
+    pub(super) fn has_callbacks(&self) -> bool {
+        !self.actions.is_empty()
+    }
+
+    pub(super) fn reserve_for_clear(
+        self,
+        state: &mut FigureState,
+        figure: &GraphicsReceiverRef,
+    ) -> ClearReservation {
+        self.reserve(state);
+        state.app_menus.bump_edit_generation();
+        ClearReservation {
+            figure: figure.clone(),
+            targets: self.slots.iter().map(|&slot| {
+                (slot, state.app_controls[&slot].receiver.clone())
+            }).collect(),
+            actions: self.actions,
+            committed: false,
+        }
     }
 
     pub(in super::super) async fn run(
@@ -225,23 +258,96 @@ impl FigureDeletion {
     }
 }
 
-pub(super) fn require_synchronous_clear_safe(
-    state: &FigureState,
-    kept: u64,
-    name: &'static str,
-) -> BuiltinResult<()> {
-    if state.app_menus.is_closing() {
-        return Err(failure(name, "Figure is being deleted"));
+/// Clear can yield to user callbacks after admitting its scene. Hold the
+/// original exact removal set through that yield and release it on abort.
+pub(super) struct ClearReservation {
+    figure: GraphicsReceiverRef,
+    targets: Vec<(u32, GraphicsReceiverRef)>,
+    actions: DeletionActions,
+    committed: bool,
+}
+
+impl ClearReservation {
+    pub(super) async fn run(
+        &mut self,
+        runtime: &RuntimeContext,
+        work: &CoordinateWork<'_>,
+        name: &'static str,
+    ) -> BuiltinResult<Option<RuntimeError>> {
+        run_deletion_callbacks(runtime, work, std::mem::take(&mut self.actions), name).await
     }
-    for (slot, entry) in &state.app_controls {
-        if kept.checked_shr(*slot).is_none_or(|kept| kept & 1 == 0) && needs_async_removal(entry) {
-            return Err(failure(
-                name,
-                "selected Figure clear requires Label deletion callbacks",
-            ));
+
+    pub(super) fn kept(
+        &self,
+        state: &FigureState,
+        runtime: &RuntimeContext,
+        name: &'static str,
+    ) -> BuiltinResult<u64> {
+        if state.figure.app_control_frames().len() != state.app_controls.len() {
+            return Err(failure(name, "app Figure children changed during clear callbacks"));
         }
+        let bit = |slot| 1_u64.checked_shl(slot)
+            .ok_or_else(|| failure(name, "clear control slot is out of bounds"));
+        let mut remove = 0;
+        for (slot, receiver) in &self.targets {
+            if !state.app_controls.get(slot).is_some_and(|entry| {
+                entry.owner == runtime.local_identity()
+                    && entry.is_live_receiver(receiver) && entry.deletion != Deletion::Live
+            }) {
+                return Err(failure(name, "selected control clear reservation changed"));
+            }
+            remove |= bit(*slot)?;
+        }
+        let mut kept = 0;
+        let mut seen = 0;
+        for frame in state.figure.app_control_frames() {
+            let selected = HierarchyControl::from_frame(state, runtime.local_identity(), frame, name)?;
+            if !selected.entry.is_live_receiver(&selected.entry.receiver) {
+                return Err(failure(name, "a control retired during clear callbacks"));
+            }
+            let mask = bit(frame.slot)?;
+            seen |= mask;
+            if remove & mask != 0 {
+                continue;
+            }
+            if let Some(parent) = frame.parent_slot {
+                if bit(parent)? & remove != 0 {
+                    return Err(failure(name, "an unreserved child entered the clear subtree"));
+                }
+            }
+            kept |= mask;
+        }
+        if remove & seen != remove {
+            return Err(failure(name, "a reserved control left the clear scene"));
+        }
+        Ok(kept)
     }
-    Ok(())
+
+    pub(super) fn committed(mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for ClearReservation {
+    fn drop(&mut self) {
+        if self.committed || self.targets.is_empty() {
+            return;
+        }
+        let GraphicsReceiverKind::Figure { figure } = self.figure.kind() else {
+            return;
+        };
+        let mut guard = registry();
+        let Some(state) = guard.figures.get_mut(&FigureHandle::from(figure)).filter(|state| {
+            state.figure_receiver.as_ref().is_some_and(|live| live.shares_lease(&self.figure))
+        }) else { return; };
+        for (slot, receiver) in &self.targets {
+            if let Some(entry) = state.app_controls.get_mut(slot)
+                .filter(|entry| entry.is_live_receiver(receiver)) {
+                entry.deletion = Deletion::Live;
+            }
+        }
+        state.app_menus.bump_edit_generation();
+    }
 }
 
 type DeletionActions = Vec<(GraphicsReceiverRef, LifecycleAction)>;
