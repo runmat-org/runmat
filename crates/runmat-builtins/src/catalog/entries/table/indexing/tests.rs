@@ -38,7 +38,7 @@ fn path() -> ValueFact {
 
 #[test]
 fn methods_have_distinct_canonical_bindings_and_signatures() {
-    assert_eq!(ENTRIES.len(), 7);
+    assert_eq!(ENTRIES.len(), 9);
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -162,6 +162,27 @@ fn nominal_labels_are_cell_character_rows_and_general_paths_remain_unknown() {
     assert_eq!(cell.element.kind, ValueKindFact::Character);
     assert_eq!(cell.element.shape, ShapeFact::from(vec![Some(1), None]));
     assert!(!cell.elements_complete);
+    let levels = infer_catalog_call(
+        &nominal::GETLEVELS_ENTRY,
+        &call(vec![receiver(standard::NOMINAL)], 1),
+    );
+    assert!(levels.diagnostics.is_empty());
+    assert_eq!(levels.outputs[0].shape, ShapeFact::from(vec![Some(1), None]));
+    assert!(matches!(&levels.outputs[0].kind, ValueKindFact::Object(object)
+        if object.runtime_class == Some(standard::NOMINAL.owned())));
+    let dimension = |class| ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+        class, domain: NumericDomain::Real,
+    }));
+    let counts = infer_catalog_call(&nominal::LEVELCOUNTS_ENTRY,
+        &call(vec![receiver(standard::NOMINAL), dimension(NumericClass::Single)], 1));
+    assert!(counts.diagnostics.is_empty());
+    assert_eq!(counts.outputs[0].kind, ValueKindFact::Numeric(NumericFact {
+        class: NumericClass::Double, domain: NumericDomain::Real,
+    }));
+    for args in [vec![receiver(standard::CATEGORICAL)],
+        vec![receiver(standard::NOMINAL), dimension(NumericClass::Int8)]] {
+        assert!(!infer_catalog_call(&nominal::LEVELCOUNTS_ENTRY, &call(args, 1)).diagnostics.is_empty());
+    }
     assert!(!infer_catalog_call(
         &nominal::GETLABELS_ENTRY,
         &call(vec![receiver(standard::CATEGORICAL)], 1)

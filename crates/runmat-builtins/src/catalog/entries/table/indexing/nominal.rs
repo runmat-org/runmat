@@ -22,6 +22,27 @@ const LABELS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Row cell array of character-vector level labels.",
 };
+const LEVELS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "L",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Row nominal array with one observation per declared level.",
+};
+const DIMENSION: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "dim",
+    ty: BuiltinParamType::NumericScalar,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Positive single or double integer selecting a dimension.",
+};
+const COUNTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "C",
+    ty: BuiltinParamType::NumericArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Double array with one count for each declared level along the selected dimension.",
+};
 const UNDEFINED: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "tf",
     ty: BuiltinParamType::LogicalArray,
@@ -47,6 +68,25 @@ const GETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         inputs: &[A],
         outputs: &[LABELS],
     }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const GETLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "L = nominal.getlevels(A)",
+        inputs: &[A],
+        outputs: &[LEVELS],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const LEVELCOUNTS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor { label: "C = nominal.levelcounts(A)", inputs: &[A], outputs: &[COUNTS] },
+        BuiltinSignatureDescriptor { label: "C = nominal.levelcounts(A, dim)", inputs: &[A, DIMENSION], outputs: &[COUNTS] },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: ERRORS,
@@ -109,6 +149,54 @@ const GETLABELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
+const GETLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.getlevels"), slug: Some("nominal.getlevels"),
+    summary: "List the declared levels of a nominal array.",
+    description: "`getlevels(A)` returns a row nominal array with one observation per level, in dictionary order. Unused levels appear in the result.",
+    keywords: &["nominal", "getlevels", "dictionary"],
+    related: &["nominal", "nominal.getlabels", "nominal.levelcounts"],
+    sections: &[BuiltinDocumentationSection { heading: "Read the level dictionary", paragraphs: &[
+        "The result shares the original level dictionary. RunMat returns a 1-by-0 nominal array when the dictionary is empty; this shape awaits a pinned R2026a comparison.",
+        "The directly selected method admits its result under finite host memory. Dotted lookup currently requires unrestricted host workspace.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "list-declared-levels", title: "Include a level with no observations",
+        program: "A = nominal([3 1], {'low','high','unused'}, [1 3 5]); L = getlevels(A);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(strcmp(class(L),'nominal')); assert(isequal(size(L),[1 3])); assert(isequal(levelcounts(L),[1 1 1]));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks getlevels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.getlevels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+const LEVELCOUNTS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.levelcounts"), slug: Some("nominal.levelcounts"),
+    summary: "Count observations at each nominal level.",
+    description: "`levelcounts(A)` counts each declared level along the first nonsingleton dimension. Use `levelcounts(A, dim)` to choose a dimension. Counts follow dictionary order, and unused levels receive zero.",
+    keywords: &["nominal", "levelcounts", "count", "dimension"],
+    related: &["nominal", "nominal.getlevels", "nominal.isundefined"],
+    sections: &[BuiltinDocumentationSection { heading: "Choose the count dimension", paragraphs: &[
+        "For a matrix, `dim = 1` counts down columns and `dim = 2` counts across rows. RunMat replaces that axis with the level axis, keeps the other dimensions, and skips undefined observations.",
+        "The directly selected method admits its result under finite host memory. Dotted lookup currently requires unrestricted host workspace.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "count-by-row", title: "Count each level across rows",
+        program: "A = nominal([1 1 2;2 2 NaN], {'low','high','unused'}, [1 2 3]); C = levelcounts(A,2);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(C,[2 1 0;0 2 0]));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks levelcounts reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.levelcounts.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
 const ISUNDEFINED_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("nominal.isundefined"), slug: Some("nominal.isundefined"),
@@ -167,6 +255,14 @@ pub(super) const GETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
     super::inference::nominal_getlabels,
     false,
     &[],
+);
+pub(super) const GETLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.getlevels",
+    GETLEVELS_DOCUMENTATION, &GETLEVELS_DESCRIPTOR, super::inference::nominal_getlevels, false, &[],
+);
+pub(super) const LEVELCOUNTS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.levelcounts",
+    LEVELCOUNTS_DOCUMENTATION, &LEVELCOUNTS_DESCRIPTOR, super::inference::nominal_levelcounts, false, &[],
 );
 pub(super) const ISUNDEFINED_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()),

@@ -99,12 +99,13 @@ pub(super) fn nominal_subsref(request: &CallRequest, entry: &BuiltinCatalogEntry
     infer(request, entry, standard::NOMINAL, false)
 }
 
-fn nominal_read_diagnostics(request: &CallRequest) -> Vec<InferenceDiagnostic> {
+fn nominal_read_diagnostics(request: &CallRequest, allow_dimension: bool) -> Vec<InferenceDiagnostic> {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
+    if !(1..=(1 + usize::from(allow_dimension))).contains(&request.arguments.len()) {
         diagnostics.push(argument_error(
             "RM-NOMINAL-READ-ARITY",
-            "expected one nominal input",
+            if allow_dimension { "expected a nominal array and an optional dimension" }
+            else { "expected one nominal input" },
             0,
         ));
     }
@@ -132,7 +133,7 @@ pub(super) fn nominal_getlabels(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = nominal_read_diagnostics(request);
+    let diagnostics = nominal_read_diagnostics(request, false);
     let output = ValueFact::proven(
         ValueKindFact::Cell(CellFact {
             element: Box::new(ValueFact::proven(
@@ -149,11 +150,48 @@ pub(super) fn nominal_getlabels(
     finish_fixed(entry, request, output, diagnostics)
 }
 
+pub(super) fn nominal_getlevels(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let output = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::NOMINAL.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        ShapeFact::from(vec![Some(1), None]),
+        StorageFact::Opaque,
+    );
+    finish_fixed(entry, request, output, nominal_read_diagnostics(request, false))
+}
+
+pub(super) fn nominal_levelcounts(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = nominal_read_diagnostics(request, true);
+    if let Some(dimension) = request.arguments.get(1) {
+        if !matches!(&dimension.kind, ValueKindFact::Unknown | ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::Single | NumericClass::Double,
+            domain: NumericDomain::Real,
+        })) || dimension.shape.is_definitely_nonscalar() {
+            diagnostics.push(argument_error(
+                "RM-NOMINAL-LEVELCOUNTS-DIM",
+                "dim must be a positive single or double integer",
+                1,
+            ));
+        }
+    }
+    let output = ValueFact::proven(
+        ValueKindFact::Numeric(NumericFact { class: NumericClass::Double, domain: NumericDomain::Real }),
+        ShapeFact::Unknown,
+        StorageFact::Dense,
+    );
+    finish_fixed(entry, request, output, diagnostics)
+}
+
 pub(super) fn nominal_isundefined(
     request: &CallRequest,
     entry: &BuiltinCatalogEntry,
 ) -> CallInference {
-    let diagnostics = nominal_read_diagnostics(request);
+    let diagnostics = nominal_read_diagnostics(request, false);
     let shape = if diagnostics.is_empty() {
         request
             .arguments
