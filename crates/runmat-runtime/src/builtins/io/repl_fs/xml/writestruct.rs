@@ -112,16 +112,18 @@ impl Options {
 }
 
 fn bool_option(value: &Value, name: &str) -> BuiltinResult<bool> {
-    match value {
-        Value::Bool(value) => Ok(*value),
-        Value::Num(number) if *number == 0.0 || *number == 1.0 => Ok(*number == 1.0),
-        Value::Int(number) if number.try_to_u64().is_some_and(|n| n <= 1) => {
-            Ok(number.try_to_u64() == Some(1))
-        }
-        _ => Err(invalid_option(format!(
-            "writestruct: {name} must be true, false, 0, or 1"
-        ))),
-    }
+    let from_double = |number: f64| (number == 0.0 || number == 1.0).then_some(number == 1.0);
+    let flag = match value {
+        Value::Bool(value) => Some(*value),
+        Value::LogicalArray(array) if array.data.len() == 1 => Some(array.data[0] != 0),
+        Value::Num(number) => from_double(*number),
+        Value::Int(number) => number.try_to_u64().filter(|&n| n <= 1).map(|n| n == 1),
+        Value::Tensor(tensor) if tensor.len() == 1 => tensor
+            .numeric_value_at(0)
+            .and_then(|number| from_double(number.materialize_f64())),
+        _ => None,
+    };
+    flag.ok_or_else(|| invalid_option(format!("writestruct: {name} must be true, false, 0, or 1")))
 }
 
 #[runtime_builtin(
@@ -157,6 +159,21 @@ async fn writestruct_builtin(
     }
     let path = value_to_path(&args[1], OPERATION.name(), "filename")
         .map_err(|err| xml_error_with_source(OPERATION, XmlDiagnosticKind::InvalidArgument, err))?;
+    if path
+        .to_str()
+        .and_then(|text| text.split_once("://"))
+        .is_some_and(|(scheme, _)| {
+            ["s3", "wasb", "wasbs", "hdfs"]
+                .iter()
+                .any(|known| scheme.eq_ignore_ascii_case(known))
+        })
+    {
+        return Err(xml_error(
+            OPERATION,
+            XmlDiagnosticKind::InvalidArgument,
+            "writestruct: use a path in the selected filesystem; direct cloud URLs are not supported",
+        ));
+    }
     let options = Options::parse(&args, &path)?;
     let destination = XmlFsPath::capture(path).map_err(|err| xml_io_error(OPERATION, err))?;
     let mut cooperation = XmlCooperation::new(runtime.as_ref(), OPERATION);
@@ -184,19 +201,12 @@ async fn serialize(
     cooperation: &mut XmlCooperation,
 ) -> BuiltinResult<String> {
     match options.file_type {
-        FileType::Json => crate::builtins::io::json::jsonencode::encode_host_value(
+        FileType::Json => crate::builtins::io::json::jsonencode::encode_structure_file(
             structure,
             options.pretty,
             !options.preserve_nonfinite,
         ),
         FileType::Xml => {
-            let Value::Struct(st) = structure else {
-                return Err(xml_error(
-                    OPERATION,
-                    XmlDiagnosticKind::Projection,
-                    "writestruct: an XML document needs a scalar root structure",
-                ));
-            };
             let style = serialize::StructXmlStyle {
                 pretty: options.pretty,
                 attribute_suffix: Some(&options.attribute_suffix),
@@ -205,9 +215,32 @@ async fn serialize(
             if options.pretty {
                 output.push('\n');
             }
-            style
-                .write_struct(&options.root, st.fields.iter(), 0, &mut output, cooperation)
-                .await?;
+            match structure {
+                Value::Struct(st) => {
+                    style
+                        .write_struct(&options.root, st.fields.iter(), 0, &mut output, cooperation)
+                        .await?
+                }
+                Value::StructArray(array) if array.len() == 1 => {
+                    let element = array.get_linear(0).expect("scalar structure array");
+                    style
+                        .write_struct(
+                            &options.root,
+                            element.fields.iter(),
+                            0,
+                            &mut output,
+                            cooperation,
+                        )
+                        .await?;
+                }
+                _ => {
+                    return Err(xml_error(
+                        OPERATION,
+                        XmlDiagnosticKind::Projection,
+                        "writestruct: an XML document needs a scalar root structure",
+                    ))
+                }
+            }
             Ok(output)
         }
     }
@@ -225,15 +258,21 @@ mod tests {
         let _lock = fs::provider_override_lock();
         let provider = Arc::new(MemoryFsProvider::new());
         let _selected = fs::replace_provider(provider.clone());
-        let write = |filename: &str, tail: Vec<Value>| {
-            let structure = Value::Struct(StructValue::from_fields_unbounded([
-                ("idAtt".into(), Value::string("<&\"")),
-                ("n".into(), Value::Num(f64::NAN)),
-            ]));
+        let write_value = |structure: Value, filename: &str, tail: Vec<Value>| {
             let mut args = vec![structure, Value::string(filename)];
             args.extend(tail);
             let args = crate::execution::RootedValues::new(args).unwrap().into();
             futures::executor::block_on(writestruct_builtin(None, args))
+        };
+        let write = |filename: &str, tail: Vec<Value>| {
+            write_value(
+                Value::Struct(StructValue::from_fields_unbounded([
+                    ("idAtt".into(), Value::string("<&\"")),
+                    ("n".into(), Value::Num(f64::NAN)),
+                ])),
+                filename,
+                tail,
+            )
         };
         let read = |filename| {
             let path = fs::current_dir().unwrap().join(filename);
@@ -277,5 +316,129 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:writestruct:InvalidOption"));
         assert_eq!(read("data.txt"), xml);
+
+        let item = |name: &str, count: f64| {
+            StructValue::from_fields_unbounded([
+                ("Name".into(), Value::string(name)),
+                ("Count".into(), Value::Num(count)),
+            ])
+        };
+        let json = |value: Value| {
+            write_value(
+                value,
+                "items.json",
+                vec![
+                    Value::string("PrettyPrint"),
+                    Value::Tensor(runmat_value::Tensor::new(vec![0.0], vec![1, 1]).unwrap()),
+                    Value::string("PreserveInfAndNaN"),
+                    Value::Bool(false),
+                ],
+            )
+            .unwrap();
+            let text = read("items.json");
+            assert!(!text.contains('\n'));
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()
+        };
+        let expected = serde_json::json!([
+            {"Name": "first", "Count": 7},
+            {"Name": "second", "Count": null},
+        ]);
+        let single = runmat_value::StructArray::new(vec![item("one", 3.0)], vec![1, 1]).unwrap();
+        assert_eq!(
+            json(Value::StructArray(single)),
+            serde_json::json!({"Name": "one", "Count": 3})
+        );
+        for shape in [vec![1, 2], vec![2, 1, 1]] {
+            let items = Value::StructArray(
+                runmat_value::StructArray::new(
+                    vec![item("first", 7.0), item("second", f64::NAN)],
+                    shape,
+                )
+                .unwrap(),
+            );
+            assert_eq!(json(items.clone()), expected);
+            let nested = Value::Struct(StructValue::from_fields_unbounded([(
+                "Items".into(),
+                items,
+            )]));
+            assert_eq!(json(nested)["Items"], expected);
+        }
+        let grid = Value::StructArray(
+            runmat_value::StructArray::new(
+                vec![
+                    item("A", 1.0),
+                    item("B", 2.0),
+                    item("C", 3.0),
+                    item("D", 4.0),
+                ],
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
+        let grid = json(grid);
+        assert_eq!(grid[0][1]["Name"].as_str(), Some("C"));
+        assert_eq!(grid[1][0]["Name"].as_str(), Some("B"));
+
+        for shape in [vec![1, 3], vec![3, 1]] {
+            let tags = Value::StringArray(
+                runmat_value::StringArray::new(
+                    vec![
+                        "a<&".into(),
+                        runmat_value::StringElement::Missing,
+                        "c".into(),
+                    ],
+                    shape,
+                )
+                .unwrap(),
+            );
+            let record = StructValue::from_fields_unbounded([
+                ("idAttribute".into(), Value::string("r\"")),
+                ("Tag".into(), tags),
+                (
+                    "Exact".into(),
+                    Value::Tensor(
+                        runmat_value::Tensor::new_integer(
+                            runmat_value::IntegerStorage::U64(vec![u64::MAX]),
+                            vec![1, 1],
+                        )
+                        .unwrap(),
+                    ),
+                ),
+            ]);
+            let scalar = Value::StructArray(
+                runmat_value::StructArray::new(vec![record], vec![1, 1]).unwrap(),
+            );
+            write_value(scalar, "items.xml", vec![]).unwrap();
+            assert_eq!(
+                read("items.xml"),
+                concat!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<struct id=\"r&quot;\">\n",
+                    "    <Tag>a&lt;&amp;</Tag>\n    <Tag></Tag>\n    <Tag>c</Tag>\n",
+                    "    <Exact>18446744073709551615</Exact>\n</struct>\n",
+                )
+            );
+        }
+        let before = read("items.xml");
+        let nonscalar = Value::StructArray(
+            runmat_value::StructArray::new(vec![item("A", 1.0), item("B", 2.0)], vec![1, 2])
+                .unwrap(),
+        );
+        let error = write_value(nonscalar, "items.xml", vec![]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:writestruct:ProjectionFailed")
+        );
+        assert_eq!(read("items.xml"), before);
+        for uri in [
+            "s3://bucket/a.xml",
+            "wasb://bucket/a.json",
+            "hdfs://store/a.xml",
+        ] {
+            let error = write(uri, vec![]).unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:writestruct:InvalidArgument")
+            );
+        }
     }
 }
