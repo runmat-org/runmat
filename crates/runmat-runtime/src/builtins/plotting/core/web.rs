@@ -594,6 +594,27 @@ pub(crate) mod wasm {
         })
     }
 
+    #[cfg(feature = "menu-qualification")]
+    pub(super) fn present_grid_scroll(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> BuiltinResult<bool> {
+        let figure = request.figure().clone();
+        let scene = request.scene().clone();
+        SURFACES.with(|slot| {
+            let mut surfaces = slot.try_borrow_mut().map_err(|_| web_error("selected app surface is busy"))?;
+            let entry = surfaces.get_mut(&port.surface_id()).ok_or_else(|| web_error("selected app surface was destroyed"))?;
+            validate_selected_surface(entry, port, runtime, &figure, &scene)?;
+            let device = entry.renderer.web_surface_device_identity();
+            let painted = crate::context::with_selected_web_render(runtime, device, || {
+                entry.renderer.present_grid_scroll(request)
+            })?.map_err(|cause| web_error(format!("could not present the selected Grid scroll: {cause}")))?;
+            validate_selected_surface(entry, port, runtime, &figure, &scene)?;
+            Ok(painted)
+        })
+    }
+
     pub(super) fn focus_selected_app_editor(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,

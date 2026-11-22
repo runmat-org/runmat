@@ -217,6 +217,8 @@ pub(in crate::gui) enum WindowRenderError {
     Surface(#[from] wgpu::SurfaceError),
     #[error("ordered axes composition failed: {0}")]
     AxisComposition(String),
+    #[error("the selected Grid scroll was cancelled or its scene was replaced")]
+    GridScrollRetired,
 }
 #[cfg(feature = "gui")]
 impl<'window> PlotWindow<'window> {
@@ -441,6 +443,7 @@ impl<'window> PlotWindow<'window> {
             presentation_count: Default::default(),
             app_geometry: None,
             app_geometry_scene: None,
+            app_wheel_pointer: None,
             on_app_gesture: None,
             context_popup: None,
             context_opening: None,
@@ -583,6 +586,7 @@ impl<'window> PlotWindow<'window> {
     }
 
     pub(super) fn invalidate_app_geometry(&mut self) {
+        self.app_wheel_pointer = None;
         self.context_opening = None;
         self.context_line = None;
         self.native_context_release = None;
@@ -665,6 +669,33 @@ impl<'window> PlotWindow<'window> {
             .then_some((size, scale))
     }
 
+    fn queue_app_grid_wheel(&self, delta: &winit::event::MouseScrollDelta) -> bool {
+        let queue = || {
+            if self.plot_overlay.app_grid_wheel_is_priority_blocked()
+                || self.context_opening.is_some()
+                || self.active_drag_axes.is_some()
+            {
+                return None;
+            }
+            self.active_app_viewport()?;
+            let scene = self.app_geometry_scene.as_ref()?;
+            let surface = self.app_geometry.as_ref()?;
+            let ppp = self.pixels_per_point.max(0.5);
+            let point = self.app_wheel_pointer?.map(|coordinate| coordinate / ppp);
+            let delta = match delta {
+                winit::event::MouseScrollDelta::LineDelta(x, y) => {
+                    let unit = f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
+                    [-f64::from(*x) * unit, -f64::from(*y) * unit]
+                }
+                winit::event::MouseScrollDelta::PixelDelta(delta) => {
+                    [-delta.x / f64::from(ppp), -delta.y / f64::from(ppp)]
+                }
+            };
+            Some(surface.queue_grid_wheel(&scene.figure, &scene.scene, point, delta))
+        };
+        queue().unwrap_or(false)
+    }
+
     pub(super) fn present_explicit_context_popup(
         &mut self,
         request: crate::plots::app_geometry::ProgrammaticContextPopup,
@@ -738,6 +769,36 @@ impl<'window> PlotWindow<'window> {
             self.dismiss_context_popup_and_redraw();
         }
         paint
+    }
+
+    pub(super) fn present_grid_scroll(
+        &mut self,
+        request: crate::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, super::frame_command::FrameError> {
+        use super::frame_command::FrameError;
+        let Some(viewport) = self.active_app_viewport() else { return Ok(false) };
+        let Some(surface) = self.app_geometry.clone() else { return Ok(false) };
+        if !self.app_geometry_scene.as_ref().is_some_and(|scene| {
+            scene.figure.shares_lease(request.figure()) && scene.scene.shares_lease(request.scene())
+        }) || !surface.queue_programmatic_grid_scroll(&request)
+        {
+            return Ok(false);
+        }
+        let access = self.plot_renderer.wgpu_renderer.access.clone();
+        match access.with_shared(|emission| self.render_with_emission(emission))
+            .map_err(|error| FrameError::Render(error.to_string()))?
+        {
+            Err(WindowRenderError::GridScrollRetired) => return Ok(false),
+            Err(error) => return Err(FrameError::Render(error.to_string())),
+            Ok(()) => {}
+        }
+        if self.active_app_viewport() == Some(viewport)
+            && surface.did_present_programmatic_grid_scroll(&request)
+        {
+            Ok(true)
+        } else {
+            Err(FrameError::Render("the exact Grid scroll frame was not acknowledged".into()))
+        }
     }
 
     /// Attach a signal that lets external callers request the window to close.
@@ -849,7 +910,24 @@ impl<'window> PlotWindow<'window> {
                 }
                 if window_id == window.id() {
                     match event {
-                        WindowEvent::Focused(false) => self.native_menu_key = None,
+                        WindowEvent::CursorMoved { position, .. } => {
+                            self.app_wheel_pointer = Some([position.x as f32, position.y as f32]);
+                        }
+                        WindowEvent::CursorLeft { .. } | WindowEvent::Moved(_) => {
+                            self.app_wheel_pointer = None;
+                        }
+                        WindowEvent::Focused(false) => {
+                            self.app_wheel_pointer = None;
+                            self.native_menu_key = None;
+                        }
+                        WindowEvent::MouseWheel { delta, .. }
+                            if !modifiers.control_key()
+                                && !modifiers.super_key()
+                                && self.queue_app_grid_wheel(delta) =>
+                        {
+                            window.request_redraw();
+                            return;
+                        }
                         WindowEvent::KeyboardInput {
                             event: key,
                             is_synthetic: false,
@@ -1766,6 +1844,11 @@ impl<'window> PlotWindow<'window> {
             self.egui_renderer.free_texture(id);
         }
 
+        if app_frame.as_ref().is_some_and(|(_, attempt, viewport, _)| {
+            !attempt.grid_request_admits_paint(|| self.active_app_viewport() == Some(*viewport))
+        }) {
+            return Err(WindowRenderError::GridScrollRetired);
+        }
         // Submit commands
         emission.queue().submit(
             egui_prepare_commands

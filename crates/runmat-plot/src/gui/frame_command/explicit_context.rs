@@ -1,18 +1,24 @@
-//! A popup command moves only through the already selected window's frame port.
+//! Explicit draw operations use the already selected window's frame port.
 
 use super::*;
-use crate::plots::app_geometry::{ProgrammaticContextPopup, ProgrammaticPopupReceipt};
+use crate::plots::app_geometry::{GridScrollRequest, ProgrammaticContextPopup, ProgrammaticPopupReceipt};
 
-type PopupResult = Result<ProgrammaticPopupReceipt, FrameError>;
+type DrawResult<T> = Result<T, FrameError>;
+pub(in crate::gui) type ExplicitContextCommand = SelectedDrawCommand<ProgrammaticContextPopup, ProgrammaticPopupReceipt>;
+pub(in crate::gui) type GridScrollCommand = SelectedDrawCommand<GridScrollRequest, bool>;
+pub type ExplicitContextTicket = SelectedDrawTicket<ProgrammaticContextPopup, ProgrammaticPopupReceipt>;
+pub type GridScrollTicket = SelectedDrawTicket<GridScrollRequest, bool>;
 
-pub(in crate::gui) struct ExplicitContextCommand {
+pub(in crate::gui) struct SelectedDrawCommand<R, T> {
     target: FrameTarget,
-    request: Option<ProgrammaticContextPopup>,
-    response: Option<oneshot::Sender<PopupResult>>,
+    request: Option<R>,
+    response: Option<oneshot::Sender<DrawResult<T>>>,
     state: Arc<FrameState>,
+    accepts: fn(&R, &SelectedFrameScene) -> bool,
+    published: fn(&T) -> Option<bool>,
 }
 
-impl ExplicitContextCommand {
+impl<R, T> SelectedDrawCommand<R, T> {
     pub(in crate::gui) fn window_id(&self) -> Option<WindowId> {
         self.target.window_id()
     }
@@ -21,29 +27,24 @@ impl ExplicitContextCommand {
         mut self,
         lifetime: &Arc<std::sync::atomic::AtomicBool>,
         current: Option<&SelectedFrameScene>,
-        present: impl FnOnce(ProgrammaticContextPopup) -> PopupResult,
+        present: impl FnOnce(R) -> DrawResult<T>,
     ) {
         let Some(request) = self.request.take() else {
             return;
         };
-        let selected = current.is_some_and(|current| {
-            current.figure.shares_lease(request.figure())
-                && current.scene.shares_lease(request.scene())
-        });
-        if !self.target.matches_window_lifetime(lifetime) || !selected || !request.is_current() {
+        let selected = current.is_some_and(|current| (self.accepts)(&request, current));
+        if !self.target.matches_window_lifetime(lifetime) || !selected {
             return;
         }
         if !self.state.begin() {
             return;
         }
         let result = present(request);
-        match &result {
-            Ok(ProgrammaticPopupReceipt::Presented | ProgrammaticPopupReceipt::Withdrawn) => {
+        match result.as_ref().ok().and_then(self.published) {
+            Some(true) => {
                 self.state.presented();
             }
-            Ok(
-                ProgrammaticPopupReceipt::OutsideFigure | ProgrammaticPopupReceipt::NoVisibleItems,
-            ) => {
+            Some(false) => {
                 self.state.not_presented();
             }
             // A renderer failure after admission can be indeterminate.
@@ -55,7 +56,7 @@ impl ExplicitContextCommand {
     }
 }
 
-impl Drop for ExplicitContextCommand {
+impl<R, T> Drop for SelectedDrawCommand<R, T> {
     fn drop(&mut self) {
         self.state.abandon();
     }
@@ -66,11 +67,47 @@ impl FramePort {
         &self,
         request: ProgrammaticContextPopup,
     ) -> ExplicitContextTicket {
+        self.selected_draw(
+            request,
+            |request, current| {
+                current.figure.shares_lease(request.figure())
+                    && current.scene.shares_lease(request.scene())
+                    && request.is_current()
+            },
+            |receipt| match receipt {
+                ProgrammaticPopupReceipt::Presented | ProgrammaticPopupReceipt::Withdrawn => Some(true),
+                ProgrammaticPopupReceipt::OutsideFigure | ProgrammaticPopupReceipt::NoVisibleItems => Some(false),
+                ProgrammaticPopupReceipt::Unavailable => None,
+            },
+            NativeWindowRequest::ExplicitContext,
+        )
+    }
+
+    pub fn present_grid_scroll(&self, request: GridScrollRequest) -> GridScrollTicket {
+        self.selected_draw(
+            request,
+            |request, current| {
+                current.figure.shares_lease(request.figure())
+                    && current.scene.shares_lease(request.scene())
+                    && request.is_current()
+            },
+            |painted| Some(*painted),
+            NativeWindowRequest::GridScroll,
+        )
+    }
+
+    fn selected_draw<R, T>(
+        &self,
+        request: R,
+        accepts: fn(&R, &SelectedFrameScene) -> bool,
+        published: fn(&T) -> Option<bool>,
+        enqueue: fn(SelectedDrawCommand<R, T>) -> NativeWindowRequest,
+    ) -> SelectedDrawTicket<R, T> {
         let (response, receiver) = oneshot::channel();
         let state = Arc::new(FrameState::default());
-        ExplicitContextTicket {
+        SelectedDrawTicket {
             sender: Arc::clone(&self.sender),
-            command: Some(ExplicitContextCommand {
+            command: Some(SelectedDrawCommand {
                 target: FrameTarget::Window {
                     id: self.window_id,
                     lifetime: self.close_signal.clone(),
@@ -78,23 +115,29 @@ impl FramePort {
                 request: Some(request),
                 response: Some(response),
                 state: state.clone(),
+                accepts,
+                published,
             }),
             receiver,
             state,
+            enqueue,
         }
     }
 }
 
 /// Lazy request on the existing event loop. A dropped, undispatched request
-/// cannot open a popup, even if its message later reaches the window owner.
-pub struct ExplicitContextTicket {
+/// cannot affect pixels, even if its message later reaches the window owner.
+pub struct SelectedDrawTicket<R, T> {
     sender: Arc<dyn FrameCommandSender>,
-    command: Option<ExplicitContextCommand>,
-    receiver: oneshot::Receiver<PopupResult>,
+    command: Option<SelectedDrawCommand<R, T>>,
+    receiver: oneshot::Receiver<DrawResult<T>>,
     state: Arc<FrameState>,
+    enqueue: fn(SelectedDrawCommand<R, T>) -> NativeWindowRequest,
 }
 
-impl ExplicitContextTicket {
+impl<R, T> Unpin for SelectedDrawTicket<R, T> {}
+
+impl<R, T> SelectedDrawTicket<R, T> {
     pub fn disposition(&self) -> FrameDisposition {
         self.state.disposition()
     }
@@ -104,14 +147,14 @@ impl ExplicitContextTicket {
     }
 }
 
-impl Future for ExplicitContextTicket {
-    type Output = PopupResult;
+impl<R, T> Future for SelectedDrawTicket<R, T> {
+    type Output = DrawResult<T>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(command) = self.command.take() {
             if let Err(error) = self
                 .sender
-                .send(NativeWindowRequest::ExplicitContext(command))
+                .send((self.enqueue)(command))
             {
                 self.state.abandon();
                 return Poll::Ready(Err(error));
@@ -125,7 +168,7 @@ impl Future for ExplicitContextTicket {
     }
 }
 
-impl Drop for ExplicitContextTicket {
+impl<R, T> Drop for SelectedDrawTicket<R, T> {
     fn drop(&mut self) {
         self.state.abandon();
     }

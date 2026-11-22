@@ -572,6 +572,46 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             && (self.0.opener.is_some() || self.0.routes.borrow().live_routes().next().is_some())
     }
 
+    #[cfg(feature = "menu-qualification")]
+    fn supports_app_grid_scroll(&self, runtime: &RuntimeContext) -> bool {
+        self.admits_staged_menu_qualification(runtime)
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn prepare_grid_scroll<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> Result<super::graphics_presentation::RuntimeGridScrollCompletion<'a>, RuntimeError> {
+        self.0.check(runtime)?;
+        let receiver = request.figure().clone();
+        let selected = self.0.figure_selection(&receiver)
+            .ok_or_else(|| error("no selected canvas owns the Grid Figure"))?;
+        let generation = runtime.cancellation();
+        let check = move |selected: &Rc<Selection>| {
+            self.0.check(runtime)?;
+            if runtime.execution_assignment().is_some()
+                || generation.is_cancelled()
+                || !generation.same_generation(&runtime.cancellation())
+                || !self.0.figure_selection(&receiver).is_some_and(|current| Rc::ptr_eq(selected, &current))
+                || !self.supports_app_grid_scroll(runtime)
+            {
+                return Err(error("Grid scroll belongs to another invocation or canvas"));
+            }
+            selected.port.check_live(runtime)
+        };
+        check(&selected)?;
+        if !request.is_current() {
+            return Err(error("Grid scroll selection has retired"));
+        }
+        Ok(Box::pin(async move {
+            check(&selected)?;
+            let presented = selected.port.present_grid_scroll(runtime, request)?;
+            check(&selected)?;
+            Ok(presented)
+        }))
+    }
+
     fn prepare_explicit_context_popup<'a>(
         &'a self,
         runtime: &'a RuntimeContext,

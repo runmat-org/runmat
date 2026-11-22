@@ -3725,6 +3725,28 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert!(futures::executor::block_on(store_member_traced_in_context(
                 &runtime, grouped.value().clone(), "Scrollable".into(), Value::Bool(true), None,
             )).is_err());
+            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+            {
+                let scroll = |location: &[Value]| {
+                    let args = [std::slice::from_ref(grouped.value()), location].concat();
+                    futures::executor::block_on(grid_scroll::dispatch(
+                        &runtime, FunctionArgumentView::from_slice(&args),
+                    )).unwrap_err().to_string()
+                };
+                for location in [
+                    vec![Value::from("left")],
+                    vec![Value::from("right"), Value::from("bottom")],
+                    vec![Value::from("bottom"), Value::from("right")],
+                    vec![Value::Num(100.0), Value::Num(-30.0)],
+                    vec![Value::Tensor(Tensor::new(vec![100.0, -30.0], vec![1, 2]).unwrap())],
+                ] {
+                    assert!(scroll(&location).contains("Scrollable on"));
+                }
+                assert!(scroll(&[Value::from("top"), Value::from("bottom")]).contains("one horizontal"));
+                assert!(scroll(&[Value::Num(-5.0), Value::Num(2.0)]).contains("nonnegative x"));
+                assert!(scroll(&[Value::Tensor(Tensor::new(vec![100.0, -30.0], vec![2, 1]).unwrap())])
+                    .contains("vector shape"));
+            }
             let move_parent = |control: &Value, to: &Value| {
                 futures::executor::block_on(store_member_traced_in_context(
                     &runtime,

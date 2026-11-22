@@ -315,6 +315,16 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
                 }
                 return;
             }
+            NativeWindowRequest::GridScroll(command) => {
+                if let Some(hosted) = command.window_id().and_then(|id| self.windows.get_mut(&id)) {
+                    if let Some(lifetime) = hosted._lifecycle_registration.signal() {
+                        command.dispatch(&lifetime, hosted.presented_scene.as_ref(), |request| {
+                            hosted.window.present_grid_scroll(request)
+                        });
+                    }
+                }
+                return;
+            }
         };
         let Some(window_id) = command.window_id() else {
             return;

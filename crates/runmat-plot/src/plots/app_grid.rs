@@ -40,6 +40,12 @@ pub struct GridSpec {
     pub row_spacing: f64,
     pub column_spacing: f64,
     pub padding: [f64; 4],
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scrollable: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Default for GridSpec {
@@ -50,6 +56,7 @@ impl Default for GridSpec {
             row_spacing: 10.0,
             column_spacing: 10.0,
             padding: [10.0; 4],
+            scrollable: false,
         }
     }
 }
@@ -129,18 +136,26 @@ impl GridSpec {
             return None;
         }
         let [left, bottom, _, top] = self.padding;
+        let can_scroll = children.clone().next().is_some()
+            && self.rows.iter().chain(&self.columns).any(|track| matches!(track, GridTrack::Fixed(_)));
         let columns = self.columns_at_width(width, children.clone(), &mut measure)?;
         let mut fit = requirements(&self.rows, children, Some(&columns), false, &mut measure)?;
+        let rows = Axis::resolve(&self.rows, self.row_spacing, height - top - bottom, &mut fit);
+        let limits = if can_scroll {
+            [
+                (left + columns.extent() + self.padding[2] - width).max(0.0),
+                (top + rows.extent() + bottom - height).max(0.0),
+            ]
+        } else {
+            [0.0; 2]
+        };
         Some(GridGeometry {
-            rows: Axis::resolve(
-                &self.rows,
-                self.row_spacing,
-                height - top - bottom,
-                &mut fit,
-            ),
+            rows,
             columns,
             left,
             top: height - top,
+            height,
+            limits,
         })
     }
 
@@ -308,6 +323,55 @@ pub struct GridGeometry {
     columns: Axis,
     left: f64,
     top: f64,
+    height: f64,
+    limits: [f64; 2],
+}
+
+/// Edges of the measured content along one axis. The leading edges are
+/// left and top; the trailing edges are right and bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridScrollEdge {
+    Leading,
+    Trailing,
+}
+
+/// Presenter requests use typed direct-child keys from the exact live Grid.
+/// A language adapter must validate child receiver identity before issuing one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GridScrollCommand {
+    Edges { horizontal: Option<GridScrollEdge>, vertical: Option<GridScrollEdge> },
+    /// Display x at the left and y at the bottom of the viewport, relative
+    /// to the initial lower-left origin. Grid scrolling down uses negative y.
+    Pixels { x: f64, y: f64 },
+    Reveal(runmat_value::GraphicsGridChild),
+}
+
+impl GridScrollCommand {
+    pub(crate) fn is_valid(self) -> bool {
+        match self {
+            Self::Edges { horizontal, vertical } => horizontal.is_some() || vertical.is_some(),
+            Self::Pixels { x, y } => x.is_finite() && x >= 0.0 && x.fract() == 0.0
+                && y.is_finite() && y.fract() == 0.0,
+            Self::Reveal(_) => true,
+        }
+    }
+}
+
+/// Resolved viewport in logical pixels, with offsets increasing right/down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GridScrollProjection {
+    pub offset: [f64; 2],
+    pub limits: [f64; 2],
+    /// True only for this attempted paint when a request resolved.
+    pub request_applied: bool,
+}
+
+impl GridScrollProjection {
+    pub(crate) fn translate(self, mut rect: [f64; 4]) -> [f64; 4] {
+        rect[0] -= self.offset[0];
+        rect[1] += self.offset[1];
+        rect
+    }
 }
 
 impl GridGeometry {
@@ -325,6 +389,53 @@ impl GridGeometry {
             y_end - y_start,
         ])
     }
+
+    /// Use the already measured tracks. Scrolling changes the visible origin
+    /// without rerunning fit, resizing children or shifting the Grid itself.
+    /// The clip is the exact visible parent-relative lower-left rectangle,
+    /// so Reveal also works when an ancestor cuts off part of this Grid.
+    pub(crate) fn project_scroll(
+        &self,
+        previous: [f64; 2],
+        request: Option<GridScrollCommand>,
+        clip: [f64; 4],
+        reveal_cell: Option<GridCell>,
+    ) -> GridScrollProjection {
+        let clamp = |offset: [f64; 2]| std::array::from_fn(|axis| {
+            if offset[axis].is_finite() { offset[axis].clamp(0.0, self.limits[axis]) } else { 0.0 }
+        });
+        let offset = clamp(previous);
+        let edge = |current, limit, edge| match edge {
+            Some(GridScrollEdge::Leading) => 0.0,
+            Some(GridScrollEdge::Trailing) => limit,
+            None => current,
+        };
+        let reveal = |current: f64, start: f64, end: f64, clip_start: f64, clip_end: f64| {
+            let first = start - clip_start;
+            let last = end - clip_end;
+            if last <= first { current.clamp(last, first) } else { first }
+        };
+        let projected = match request.filter(|request| request.is_valid()) {
+            Some(GridScrollCommand::Edges { horizontal, vertical }) => Some([
+                edge(offset[0], self.limits[0], horizontal),
+                edge(offset[1], self.limits[1], vertical),
+            ]),
+            Some(GridScrollCommand::Pixels { x, y }) => Some([x, -y]),
+            Some(GridScrollCommand::Reveal(_)) => reveal_cell.and_then(|cell| self.rect(cell))
+                .filter(|_| clip.iter().all(|component| component.is_finite()) && clip[2] > 0.0 && clip[3] > 0.0)
+                .map(|cell| [
+                    reveal(offset[0], cell[0], cell[0] + cell[2], clip[0], clip[0] + clip[2]),
+                    reveal(offset[1], self.height - cell[1] - cell[3], self.height - cell[1],
+                        self.height - clip[1] - clip[3], self.height - clip[1]),
+                ]),
+            None => None,
+        };
+        GridScrollProjection {
+            offset: projected.map_or(offset, clamp),
+            limits: self.limits,
+            request_applied: projected.is_some(),
+        }
+    }
 }
 
 struct Axis {
@@ -334,6 +445,10 @@ struct Axis {
 }
 
 impl Axis {
+    fn extent(&self) -> f64 {
+        self.ends[self.count - 1]
+    }
+
     fn resolve(tracks: &[GridTrack], spacing: f64, available: f64, fit: &mut [FitNeed]) -> Self {
         let lengths = Self::intrinsic_lengths(tracks, spacing, fit);
         let fixed: f64 = lengths[..tracks.len()].iter().sum();

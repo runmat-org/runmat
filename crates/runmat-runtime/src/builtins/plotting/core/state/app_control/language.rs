@@ -307,6 +307,7 @@ async fn construct(
         modern_editor,
     )?;
     require_editor_input(runtime, frame.editor_input, name)?;
+    require_grid_scroll(runtime, &frame, name)?;
     let class = if classic {
         runmat_types::standard::UI_CONTROL
     } else {
@@ -534,6 +535,7 @@ pub(crate) async fn set(
         |frame| {
             let edited = edit(frame, args, None, name, classic_range, modern_editor)?;
             require_editor_input(runtime, frame.editor_input, name)?;
+            require_grid_scroll(runtime, frame, name)?;
             if edited.callback.is_some() || edited.editor_draft_callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
@@ -559,6 +561,27 @@ fn require_editor_input(
             name,
             "the selected graphics host cannot present multiline editor input",
         ));
+    }
+    Ok(())
+}
+
+fn require_grid_scroll(
+    runtime: &RuntimeContext,
+    frame: &AppControlFrame,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    if frame.grid.as_ref().is_some_and(|grid| grid.scrollable) {
+        #[cfg(feature = "menu-qualification")]
+        if runtime
+            .service_ports()
+            .graphics_presentation()
+            .is_some_and(|host| host.supports_app_grid_scroll(runtime))
+        {
+            return Ok(());
+        }
+        #[cfg(not(feature = "menu-qualification"))]
+        let _ = runtime;
+        return Err(failure(name, "the selected graphics host cannot present GridLayout scrolling"));
     }
     Ok(())
 }

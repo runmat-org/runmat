@@ -6,9 +6,10 @@ use crate::plots::app_control::{
 };
 #[cfg(test)]
 use crate::plots::app_geometry::SecondaryTarget;
-use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
-use crate::plots::app_grid::{AppGridPlacement, GridCell, GridMeasure};
+use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry, AppGeometryAttempt};
+use crate::plots::app_grid::{AppGridPlacement, GridCell, GridMeasure, GridScrollCommand};
 use crate::plots::figure::UiTablePresentation;
+use runmat_value::GraphicsGridChild;
 use egui::{
     pos2, vec2, Align, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Vec2,
 };
@@ -39,6 +40,7 @@ pub fn paint_tree(
         frames,
         &[],
         &[],
+        None,
         interactive,
         activation,
         |_, _, _, _, _, _| {},
@@ -53,6 +55,7 @@ pub(crate) fn paint_tree_with_editors(
     frames: &[AppControlFrame],
     tables: &[UiTablePresentation],
     axes: &[(usize, AppGridPlacement)],
+    scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
     mut editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
@@ -64,6 +67,7 @@ pub(crate) fn paint_tree_with_editors(
         frames: &'a [AppControlFrame],
         tables: &'a [UiTablePresentation],
         axes: &'a [(usize, AppGridPlacement)],
+        scroll: Option<&'a AppGeometryAttempt>,
         layer: Id,
         interactive: bool,
         activation: &'a mut F,
@@ -223,6 +227,23 @@ pub(crate) fn paint_tree_with_editors(
                 ) else {
                     return;
                 };
+                let (offset, request) = self.scroll.map_or(([0.0; 2], None), |attempt| {
+                    attempt.grid_scroll(frame.slot)
+                });
+                let reveal_cell = match request {
+                    Some(GridScrollCommand::Reveal(key)) => children.clone().find_map(|(cell, child)| {
+                        (child.key() == key && child.is_visible()).then_some(cell)
+                    }),
+                    _ => None,
+                };
+                let viewport = layout.project_scroll(
+                    offset, request, parent_relative(bounds, clipped), reveal_cell,
+                );
+                let scroll_parent = (grid.scrollable && self.scroll.is_some()).then(|| {
+                    let parent = self.geometry.secondary.replace_grid_scroll_owner(Some(frame.slot));
+                    self.geometry.record_grid_scroll(frame.slot, viewport, parent);
+                    parent
+                });
                 self.record_secondary(frame, clipped, parent_viewport);
                 let [left, bottom, right, top] = grid.padding;
                 self.geometry.record(
@@ -244,7 +265,7 @@ pub(crate) fn paint_tree_with_editors(
                 }
                 for (cell, child) in children {
                     if let Some(rect) = layout.rect(cell) {
-                        let child_bounds = relative_rect(bounds, rect);
+                        let child_bounds = relative_rect(bounds, viewport.translate(rect));
                         match child {
                             GridChild::Control(control) => self.paint_child(
                                 ui, control, bounds, child_bounds, clipped, depth + 1,
@@ -306,6 +327,9 @@ pub(crate) fn paint_tree_with_editors(
                             }
                         }
                     }
+                }
+                if let Some(parent) = scroll_parent {
+                    self.geometry.secondary.replace_grid_scroll_owner(parent);
                 }
                 return;
             }
@@ -494,6 +518,7 @@ pub(crate) fn paint_tree_with_editors(
         frames,
         tables,
         axes,
+        scroll,
         layer,
         interactive,
         activation: &mut activation,
@@ -578,6 +603,20 @@ enum GridChild<'a> {
     Control(&'a AppControlFrame),
     Table(&'a UiTablePresentation),
     Axes(usize),
+}
+
+impl GridChild<'_> {
+    fn key(&self) -> GraphicsGridChild {
+        match *self {
+            Self::Control(frame) => GraphicsGridChild::AppControl(frame.slot),
+            Self::Table(table) => GraphicsGridChild::UiTable(table.id()),
+            Self::Axes(index) => GraphicsGridChild::UiAxes(index),
+        }
+    }
+
+    fn is_visible(&self) -> bool {
+        !matches!(self, Self::Control(frame) if !frame.visible)
+    }
 }
 
 fn grid_children<'a>(
@@ -1123,6 +1162,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         row_spacing: 0.0,
         column_spacing: 0.0,
         padding: [0.0; 4],
+        scrollable: false,
     });
     let child = |slot: u8| {
         let mut frame = AppControlFrame::defaults(u32::from(slot), AppControlKind::PushButton);
@@ -1172,7 +1212,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let id = ui.id();
                 cells = paint_tree_with_editors(
-                    ui, viewport, id, &controls, &[], &axes, false,
+                    ui, viewport, id, &controls, &[], &axes, None, false,
                     |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                 ).axes_grid_cells;
             });
@@ -1207,7 +1247,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let id = ui.id();
                 let mut geometry = paint_tree_with_editors(
-                    ui, display, id, &controls, &[], &axes, true,
+                    ui, display, id, &controls, &[], &axes, None, true,
                     |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                 );
                 geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
@@ -1264,6 +1304,162 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         assert!(interaction.table.is_none());
     }
 
+    {
+        use crate::plots::app_geometry::AppGeometrySurface;
+        use crate::plots::app_grid::GridScrollEdge;
+        use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
+        let context = egui::Context::default();
+        let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(280.0, 170.0));
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 43 }, 1);
+        let grid_receiver = GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 43, slot: 0 }, 2);
+        let scene = GraphicsSceneLease::candidate(43);
+        let mut grid = frames[0].clone();
+        let spec = grid.grid.as_mut().unwrap();
+        spec.rows = vec![GridTrack::Fixed(140.0); 2];
+        spec.columns = vec![GridTrack::Fixed(160.0); 3];
+        spec.scrollable = true;
+        let mut last = child(2);
+        last.grid_cell = Some(GridCell { row: [2, 2], column: [3, 3] });
+        let controls = [grid, child(1), last];
+        let axes = [(7, AppGridPlacement {
+            parent_slot: 0,
+            cell: GridCell { row: [2, 2], column: [2, 2] },
+        })];
+        let paint_controls = |attempt: &AppGeometryAttempt, controls: &[AppControlFrame], axes: &[(usize, AppGridPlacement)]| {
+            let mut observation = None;
+            let _ = context.run(egui::RawInput { screen_rect: Some(viewport), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let id = ui.id();
+                    observation = Some(paint_tree_with_editors(
+                        ui, viewport, id, controls, &[], axes, Some(attempt), true,
+                        |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
+                    ));
+                });
+            });
+            let mut geometry = observation.unwrap();
+            geometry.secondary.set_viewport([0.0, 0.0, 280.0, 170.0]);
+            for cell in &geometry.axes_grid_cells {
+                if let Some(hit) = cell.input {
+                    let inner = cell.outer.shrink(4.0);
+                    geometry.secondary.measure_grid_axes(
+                        hit, cell.index, [inner.left(), inner.top(), inner.right(), inner.bottom()], None,
+                    );
+                }
+            }
+            geometry
+        };
+        let paint = |attempt| paint_controls(attempt, &controls, &axes);
+        let submit = |attempt| {
+            let geometry = paint(&attempt);
+            assert!(surface.presented(attempt, geometry));
+            surface.read_grid_scroll(&figure, &scene, 0).unwrap()
+        };
+        let request = |command| surface.begin_grid_scroll(&figure, &scene, &grid_receiver, command).unwrap();
+        let initial = submit(surface.begin(&figure, &scene).unwrap());
+        assert_eq!(initial.offset, [0.0, 0.0]);
+        assert_eq!(initial.limits, [200.0, 110.0]);
+        assert!(surface.read(&figure, &scene, 2).is_none());
+        assert!(surface.begin_grid_scroll(
+            &figure, &scene, &grid_receiver, GridScrollCommand::Pixels { x: -1.0, y: 30.0 },
+        ).is_none());
+        assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap(), initial);
+
+        let attempt = request(GridScrollCommand::Pixels { x: 100.0, y: -30.0 });
+        let geometry = paint(&attempt);
+        assert_eq!(geometry.get(2).unwrap().position, [220.0, -80.0, 160.0, 140.0]);
+        assert_eq!(geometry.secondary.target([250.0, 130.0]), Some(SecondaryTarget::AppControl(2)));
+        let chart = geometry.axes_grid_cells[0];
+        assert_eq!(chart.outer, Rect::from_min_size(pos2(60.0, 110.0), vec2(160.0, 140.0)));
+        assert!(chart.clip.bottom() <= viewport.bottom());
+        assert!(surface.presented(attempt, geometry));
+        assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap().offset, [100.0, 30.0]);
+
+        let reveal = submit(request(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(2))));
+        assert!(reveal.request_applied);
+        assert_eq!(reveal.offset, [200.0, 110.0]);
+        let top = GridScrollCommand::Edges { horizontal: None, vertical: Some(GridScrollEdge::Leading) };
+        let abandoned = request(top);
+        let abandoned_geometry = paint(&abandoned);
+        let repaint = submit(surface.begin(&figure, &scene).unwrap());
+        assert_eq!(repaint.offset, reveal.offset);
+        assert!(!surface.presented(abandoned, abandoned_geometry));
+        assert_eq!(submit(request(top)).offset, [200.0, 0.0]);
+        let missing = submit(request(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(9))));
+        assert!(!missing.request_applied);
+        assert_eq!(missing.offset, [200.0, 0.0]);
+        assert!(surface.begin_grid_scroll(
+            &figure, &GraphicsSceneLease::candidate(43), &grid_receiver, top,
+        ).is_none());
+        assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap().offset, missing.offset);
+
+        // Physical wheel uses the acknowledged frontmost hit, including an
+        // axes cell. Queue deltas without claiming an unpainted position.
+        let point = [20.0, 150.0];
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        let mut foreground = paint(&attempt);
+        foreground.secondary.push([0.0, 140.0, 40.0, 169.0], None);
+        assert!(surface.presented(attempt, foreground));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0, 40.0]));
+        submit(surface.begin(&figure, &scene).unwrap());
+        assert_eq!(surface.grid_axes_at(point), Some(7));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0; 2]));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, [300.0, 150.0], [0.0, 40.0]));
+        assert!(!surface.queue_grid_wheel(
+            &figure, &GraphicsSceneLease::candidate(43), point, [0.0, 40.0],
+        ));
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, 40.0]));
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, 1000.0]));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0, 10.0]));
+        assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap().offset, missing.offset);
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, -40.0]));
+        let superseded = surface.begin(&figure, &scene).unwrap();
+        let superseded_geometry = paint(&superseded);
+        surface.invalidate_grid_pointer_frame(&figure, &scene);
+        assert!(!surface.presented(superseded, superseded_geometry));
+        assert!(surface.read_grid_scroll(&figure, &scene, 0).is_none());
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
+
+        use crate::plots::app_geometry::GridScrollRequest;
+        use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+        let allowed = Arc::new(AtomicBool::new(true));
+        let request = |command| {
+            let allowed = allowed.clone();
+            GridScrollRequest::new(figure.clone(), scene.clone(), grid_receiver.clone(), command,
+                move || allowed.load(Ordering::Acquire)).unwrap()
+        };
+        let corner = request(GridScrollCommand::Edges {
+            horizontal: Some(GridScrollEdge::Leading), vertical: Some(GridScrollEdge::Leading),
+        });
+        assert!(surface.queue_programmatic_grid_scroll(&corner));
+        assert!(!surface.did_present_programmatic_grid_scroll(&corner));
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(attempt.grid_request_admits_paint(|| true));
+        assert_eq!(submit(attempt).offset, [0.0; 2]);
+        assert!(surface.did_present_programmatic_grid_scroll(&corner));
+        assert!(!surface.queue_programmatic_grid_scroll(&corner));
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [0.0; 2]);
+        assert!(!surface.did_present_programmatic_grid_scroll(&corner));
+
+        let cancelled = request(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(2)));
+        assert!(surface.queue_programmatic_grid_scroll(&cancelled));
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(!attempt.grid_request_admits_paint(|| false));
+        allowed.store(false, Ordering::Release);
+        assert!(!attempt.grid_request_admits_paint(|| true));
+        drop(attempt);
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [0.0; 2]);
+        assert!(!surface.did_present_programmatic_grid_scroll(&cancelled));
+
+        let empty = GraphicsSceneLease::candidate(43);
+        let attempt = surface.begin(&figure, &empty).unwrap();
+        let geometry = paint_controls(&attempt, &controls[..1], &[]);
+        assert!(surface.presented(attempt, geometry));
+        assert_eq!(surface.read_grid_scroll(&figure, &empty, 0).unwrap().limits, [0.0; 2]);
+        assert!(!surface.queue_grid_wheel(&figure, &empty, point, [0.0, 40.0]));
+    }
+
     // Two equal-length overlapping spans used to distribute their deficits
     // in paint order. Reassigning Children then moved the measured cells.
     let overlapping = GridSpec {
@@ -1272,6 +1468,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         row_spacing: 0.0,
         column_spacing: 0.0,
         padding: [0.0; 4],
+        scrollable: false,
     };
     let cell = |column| GridCell { row: [1, 1], column };
     let left = (cell([1, 2]), 100.0);
@@ -1466,6 +1663,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         row_spacing: 0.0,
         column_spacing: 0.0,
         padding: [0.0; 4],
+        scrollable: false,
     });
     leaf.parent_slot = Some(nested.slot);
     leaf.text = "M".into();

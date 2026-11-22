@@ -461,6 +461,20 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         saved.schema_version,
         FigureScene::APP_CONTROL_SCHEMA_VERSION
     );
+    assert!(!serde_json::to_string(&saved).unwrap().contains("\"scrollable\""));
+    let mut scrollable = saved.clone();
+    scrollable.app_controls.iter_mut().find(|control| control.slot == grid.slot)
+        .unwrap().grid.as_mut().unwrap().scrollable = true;
+    assert!(scrollable.clone().into_figure().unwrap_err().contains("schema version 25"));
+    scrollable.schema_version = FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION;
+    let scrollable = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scrollable).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    let recaptured = FigureScene::capture(&scrollable);
+    assert_eq!(recaptured.schema_version, FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION);
+    assert!(recaptured.app_controls.iter().find(|control| control.slot == grid.slot)
+        .unwrap().grid.as_ref().unwrap().scrollable);
     let mut styled = saved.clone();
     styled.app_controls[0].label_text_style.vertical_alignment = AppVerticalAlignment::Top;
     styled.app_controls[0].label_text_style.italic = true;

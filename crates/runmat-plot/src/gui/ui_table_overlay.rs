@@ -772,6 +772,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         padding: [0.0; 4],
         row_spacing: 0.0,
         column_spacing: 0.0,
+        scrollable: false,
     });
     let mut sibling = AppControlFrame::defaults(1, AppControlKind::Label);
     sibling.parent_slot = Some(0);
@@ -816,6 +817,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                         &[grid.clone(), sibling.clone()],
                         std::slice::from_ref(&table),
                         &[],
+                        None,
                         true,
                         |_| {},
                         |_, _, _, _, _, _| {},

@@ -1365,6 +1365,7 @@ impl PlotOverlay {
                         figure.app_control_frames(),
                         figure.ui_tables(),
                         &grid_axes,
+                        app_input.map(|(attempt, _)| attempt),
                         canvas_epoch.is_some(),
                         |activation| {
                             app_activation.get_or_insert(activation.slot);
@@ -1542,6 +1543,11 @@ impl PlotOverlay {
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
     pub(crate) fn has_context_popup(&self) -> bool {
         self.context_popup.is_some()
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn app_grid_wheel_is_priority_blocked(&self) -> bool {
+        self.has_context_popup() || self.menu_bar_state.is_open() || self.cad_overlay.pointer_captured()
     }
 
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
