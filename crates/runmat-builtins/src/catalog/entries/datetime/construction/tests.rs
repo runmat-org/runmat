@@ -1,44 +1,13 @@
 use super::*;
 use crate::*;
 use runmat_types::{
-    CallRequest, CellFact, DimensionFact, EffectKind, LiteralContext, LiteralValue, NumericClass,
-    NumericDomain, NumericFact, ObjectFact, OutputSelection, RequestedOutputCount, ShapeFact,
-    ValueFact, ValueKindFact,
+    CellFact, DimensionFact, EffectKind, LiteralValue, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ShapeFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
-fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>, outputs: usize) -> CallRequest {
-    CallRequest {
-        arguments,
-        literals: LiteralContext::new(literals),
-        outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
-    }
-}
-
-fn number(shape: ShapeFact) -> ValueFact {
-    ValueFact::proven(
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }),
-        shape,
-        runmat_types::StorageFact::Dense,
-    )
-}
-
-fn text(shape: ShapeFact) -> ValueFact {
-    ValueFact::proven(
-        ValueKindFact::String,
-        shape,
-        runmat_types::StorageFact::Dense,
-    )
-}
-
-fn shape(rows: usize, cols: usize) -> ShapeFact {
-    ShapeFact::Shaped {
-        dims: vec![DimensionFact::Known(rows), DimensionFact::Known(cols)],
-    }
-}
+mod fixtures;
+use fixtures::{number, request, shape, text};
 
 #[test]
 fn datetime_is_one_canonical_identity_with_clock_and_host_contract() {
