@@ -5,6 +5,7 @@ use crate::context::host_allocation::{
 };
 use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
+use crate::RuntimeError;
 use runmat_types::standard;
 use runmat_value::{NumericDType, Tensor};
 
