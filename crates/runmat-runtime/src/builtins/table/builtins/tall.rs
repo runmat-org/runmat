@@ -5,8 +5,8 @@ use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
 use runmat_value::{
-    DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan, DeferredTallStep,
-    DeferredTallUnary, ObjectInstance, Value,
+    DeferredFileDatastoreOperation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
+    DeferredTallStep, DeferredTallUnary, ObjectInstance, Value,
 };
 
 use crate::context::{
@@ -385,7 +385,7 @@ pub(crate) async fn gather_tall(
             input_generation,
             locations,
             builtin_reader,
-            suffix_rows,
+            operation,
         } => {
             runtime
                 .scope(file_datastore::evaluate(
@@ -395,7 +395,7 @@ pub(crate) async fn gather_tall(
                     input_generation,
                     locations,
                     builtin_reader,
-                    suffix_rows,
+                    operation,
                 ))
                 .await?
         }
@@ -527,7 +527,7 @@ pub(crate) fn extract_tall(
         error(
             "extract",
             "RunMat:tall:UnsupportedSource",
-            "tall extraction requires retained host text or a row-wise arrayDatastore over retained text",
+            "tall extraction requires retained host text, a row-wise arrayDatastore over retained text, or an untransformed nonuniform FileDatastore",
         )
     })?;
     captured
@@ -589,6 +589,19 @@ pub(super) fn tail_tall(
             "the tall value has no deferred execution plan",
         )
     })?;
+    if matches!(
+        plan.evaluation_in(&runtime.session_lease()),
+        Some(DeferredTallEvaluation::FileDatastore {
+            operation: DeferredFileDatastoreOperation::ExtractText(_),
+            ..
+        })
+    ) {
+        return Err(error(
+            "tail",
+            "RunMat:tall:UnsupportedSource",
+            "tail cannot follow extraction from a tall file datastore",
+        ));
+    }
     let suffix = plan
         .row_suffix_in(&runtime.session_lease(), count)
         .ok_or_else(|| {

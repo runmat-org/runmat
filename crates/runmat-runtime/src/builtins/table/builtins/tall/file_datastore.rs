@@ -5,6 +5,7 @@ use super::{
     input::{filesystem, locations, resolve_file_locations, BatchAuthority},
     suffix::Suffix,
 };
+use crate::builtins::strings::transform::extract::FileCellExtraction;
 use crate::builtins::table::prelude::FILE_DATASTORE_CLASS;
 use crate::call::descriptor::{CallableTarget, RepeatableCallable};
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
@@ -14,8 +15,8 @@ use runmat_builtins::FileDatastoreReadMode;
 use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{BuiltinId, EffectKind};
 use runmat_value::{
-    CellArray, CharArray, DeferredFileDatastoreLocation, DeferredTallPlan, ObjectInstance, Tensor,
-    Value,
+    CellArray, CharArray, DeferredFileDatastoreLocation, DeferredFileDatastoreOperation,
+    DeferredTallPlan, ObjectInstance, Tensor, Value,
 };
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -280,7 +281,7 @@ pub(super) async fn evaluate(
     generation: &Weak<()>,
     locations: &[DeferredFileDatastoreLocation],
     builtin_reader: Option<&BuiltinId>,
-    suffix_rows: Option<usize>,
+    operation: DeferredFileDatastoreOperation<'_>,
 ) -> BuiltinResult<RootedValue> {
     runtime
         .service_ports()
@@ -307,6 +308,29 @@ pub(super) async fn evaluate(
         paths: locations::Cursor::file_datastore(locations, selected_read.sources),
         partial: None,
         interrupted: false,
+    };
+    let suffix_rows = match operation {
+        DeferredFileDatastoreOperation::Rows { suffix_rows } => suffix_rows,
+        DeferredFileDatastoreOperation::ExtractText(selector) => {
+            if selected_read.uniform {
+                return Err(unsupported("gather"));
+            }
+            let mut extraction = batches
+                .authority
+                .guard(FileCellExtraction::new(runtime, selector))
+                .await?;
+            while let Some(observation) = batches.next().await? {
+                batches
+                    .authority
+                    .guard(extraction.append(observation.value()))
+                    .await?;
+            }
+            batches.authority.check()?;
+            let value = extraction.finish()?;
+            let result = RootedValue::in_captured_context(value, runtime, allocation)?;
+            batches.authority.check()?;
+            return Ok(result);
+        }
     };
     let mut budget = runtime.cpu_cooperation();
     let mut rows = if selected_read.uniform {

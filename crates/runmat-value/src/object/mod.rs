@@ -84,8 +84,8 @@ pub use selected_class::{
     SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
 };
 pub use tall::{
-    DeferredFileDatastoreLocation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
-    DeferredTallStep, DeferredTallUnary,
+    DeferredFileDatastoreLocation, DeferredFileDatastoreOperation, DeferredTallEvaluation,
+    DeferredTallInput, DeferredTallPlan, DeferredTallStep, DeferredTallUnary,
 };
 
 #[cfg(test)]

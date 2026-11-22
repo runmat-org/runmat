@@ -405,12 +405,15 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
         .with_selected_graph_program(crate::execution::DeferredGraphProgram::new(Rc::new(
             DatastoreTestProgram,
         )));
-    let tail = block_on(async {
+    let (tail, extracted) = block_on(async {
         let mut entries = Vec::new();
         for (path, content) in [
             ("/data/first.txt", "first"),
             ("/data/second.txt", "second"),
             ("/data/last.txt", "last"),
+            ("/data/matches-a.txt", "a12b3"),
+            ("/data/matches-b.txt", "c7d89"),
+            ("/data/matches-uneven.txt", "e5"),
             ("/data/rows-a.txt", "1 11\n2 12\n3 13\n"),
             ("/data/rows-b.txt", "4 14\n5 15\n"),
             ("/data/folder/a.txt", "direct file"),
@@ -552,7 +555,8 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
                 );
                 verify_partial_readers(&runtime).await;
                 verify_pinned_folders(&runtime).await;
-                tail
+                let extracted = verify_pinned_text_extraction(&runtime).await;
+                (tail, extracted)
             })
             .await
             .unwrap();
@@ -564,10 +568,12 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
             .unwrap();
         replacement
             .run(async {
-                let error = call(&runtime, "gather", &[tail.value().clone()])
-                    .await
-                    .unwrap_err();
-                assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
+                for value in [&tail, &extracted] {
+                    let error = call(&runtime, "gather", &[value.value().clone()])
+                        .await
+                        .unwrap_err();
+                    assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
+                }
             })
             .await
             .unwrap();
@@ -581,7 +587,7 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
         base.write(Path::new("/data/first.txt"), b"newer")
             .await
             .unwrap();
-        selected
+        let tail = selected
             .run(async {
                 let tail = call(&runtime, "tail", &[tail.value().clone(), Value::Num(1.0)])
                     .await
@@ -589,10 +595,18 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
                 assert!(call(&runtime, "gather", &[tail.value().clone()])
                     .await
                     .is_err());
+                let first = text_file_source(&runtime, &["first.txt"]).await;
+                let extracted = call(&runtime, "extract", &[first.value().clone(), Value::Num(1.0)])
+                    .await
+                    .unwrap();
+                assert!(call(&runtime, "gather", &[extracted.value().clone()])
+                    .await
+                    .is_err());
                 tail
             })
             .await
-            .unwrap()
+            .unwrap();
+        (tail, extracted)
     });
     let error = block_on(crate::call_builtin_async_in_context(
         &runtime,
@@ -601,4 +615,94 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
     ))
     .unwrap_err();
     assert_eq!(error.identifier(), Some("RunMat:tall:FileDatastoreInput"));
+    let error = block_on(call(&runtime, "gather", &[extracted.value().clone()])).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:tall:FileDatastoreInput"));
+}
+
+async fn text_file_source(runtime: &RuntimeContext, paths: &[&str]) -> RootedValue {
+    let paths = Value::StringArray(
+        StringArray::new(
+            paths.iter().map(|path| (*path).into()).collect(),
+            vec![paths.len(), 1],
+        )
+        .unwrap(),
+    );
+    let datastore = call(
+        runtime,
+        "fileDatastore",
+        &[
+            paths,
+            Value::from("ReadFcn"),
+            Value::function_handle("fileread".into()),
+        ],
+    )
+    .await
+    .unwrap();
+    call(runtime, "tall", &[datastore.value().clone()])
+        .await
+        .unwrap()
+}
+
+async fn verify_pinned_text_extraction(runtime: &RuntimeContext) -> RootedValue {
+    async fn verify(
+        runtime: &RuntimeContext,
+        plan: &RootedValue,
+        shape: &[usize],
+        expected: &[&str],
+    ) {
+        let result = call(runtime, "gather", &[plan.value().clone()]).await.unwrap();
+        let Value::Cell(cells) = result.value() else {
+            panic!("file-backed extraction must preserve the cell result");
+        };
+        assert_eq!(cells.shape(), shape);
+        assert_eq!(cells.data().len(), expected.len());
+        for (index, text) in expected.iter().enumerate() {
+            assert_eq!(
+                cells.get_column_major(index),
+                Some(&Value::CharArray(CharArray::new_row(text)))
+            );
+        }
+    }
+
+    let pair = text_file_source(runtime, &["matches-a.txt", "matches-b.txt"]).await;
+    let positions = Tensor::new(vec![5.0, 2.0], vec![2, 1]).unwrap();
+    let selected = call(
+        runtime,
+        "extract",
+        &[pair.value().clone(), Value::Tensor(positions)],
+    )
+    .await
+    .unwrap();
+    verify(runtime, &selected, &[2, 1], &["3", "7"]).await;
+
+    let empty = call(
+        runtime,
+        "extract",
+        &[pair.value().clone(), Value::from("z")],
+    )
+    .await
+    .unwrap();
+    verify(runtime, &empty, &[2, 0], &[]).await;
+
+    let pattern = call(runtime, "digitsPattern", &[]).await.unwrap();
+    let matches = call(runtime, "extract", &[pair.value().clone(), pattern.value().clone()])
+        .await
+        .unwrap();
+    verify(runtime, &matches, &[2, 2], &["12", "7", "3", "89"]).await;
+
+    let single = text_file_source(runtime, &["matches-a.txt"]).await;
+    let singleton = call(runtime, "extract", &[single.value().clone(), pattern.value().clone()])
+        .await
+        .unwrap();
+    verify(runtime, &singleton, &[2, 1], &["12", "3"]).await;
+
+    let uneven = text_file_source(runtime, &["matches-a.txt", "matches-uneven.txt"]).await;
+    let deferred = call(runtime, "extract", &[uneven.value().clone(), pattern.value().clone()])
+        .await
+        .unwrap();
+    let failure = call(runtime, "gather", &[deferred.value().clone()])
+        .await
+        .unwrap_err();
+    assert_eq!(failure.identifier(), Some("RunMat:extract:InvalidArgument"));
+    matches
 }

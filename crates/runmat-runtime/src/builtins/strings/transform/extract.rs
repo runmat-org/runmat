@@ -72,27 +72,7 @@ async fn extract_materialized(
             let cell_output = matches!(subject, Value::CharArray(_) | Value::Cell(_));
             let mut work = Work::new(NAME, runtime)?;
             let mut matcher = Matcher::new(selector, false, &mut work).await?;
-            if matches!(&matcher, Matcher::Literal(_)) {
-                literal::extract(&text, &mut matcher, cell_output, runtime, &mut work).await
-            } else if matches!(&matcher, Matcher::Alternatives(_)) {
-                let runtime =
-                    runtime.ok_or_else(|| invalid("selected match assembly requires a runtime"))?;
-                alternatives::extract(&text, &mut matcher, cell_output, runtime, &mut work).await
-            } else {
-                require_unbounded_workspace(
-                    runtime,
-                    NAME,
-                    "match array assembly requires an unbounded workspace",
-                )?;
-                let result =
-                    by_pattern(&text, &mut matcher, cell_output, runtime, &mut work).await?;
-                require_unbounded_workspace(
-                    runtime,
-                    NAME,
-                    "host allocation policy changed during pattern extraction",
-                )?;
-                Ok(result)
-            }
+            extract_patterns(&text, &mut matcher, cell_output, runtime, &mut work).await
         }
     }?;
     if let (Some(owner), Some(runtime)) = (&owner, runtime) {
@@ -103,8 +83,36 @@ async fn extract_materialized(
     Ok(result)
 }
 
+async fn extract_patterns(
+    text: &TextArray<'_>,
+    matcher: &mut Matcher<'_>,
+    cell_output: bool,
+    runtime: Option<&RuntimeContext>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Value> {
+    if matches!(&*matcher, Matcher::Literal(_)) {
+        literal::extract(text, matcher, cell_output, runtime, work).await
+    } else if matches!(&*matcher, Matcher::Alternatives(_)) {
+        let runtime = runtime.ok_or_else(|| invalid("selected match assembly requires a runtime"))?;
+        alternatives::extract(text, matcher, cell_output, runtime, work).await
+    } else {
+        require_unbounded_workspace(
+            runtime,
+            NAME,
+            "match array assembly requires an unbounded workspace",
+        )?;
+        let result = by_pattern(text, matcher, cell_output, runtime, work).await?;
+        require_unbounded_workspace(
+            runtime,
+            NAME,
+            "host allocation policy changed during pattern extraction",
+        )?;
+        Ok(result)
+    }
+}
+
 mod tall_rows;
-pub(crate) use tall_rows::extract_retained_rows;
+pub(crate) use tall_rows::{extract_retained_rows, FileCellExtraction};
 
 async fn by_position(
     subject: &Value,

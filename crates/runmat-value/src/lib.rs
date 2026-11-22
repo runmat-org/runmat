@@ -100,8 +100,9 @@ pub use object::{GraphicsAppEditorChange, GraphicsAppEditorCommit, GraphicsAppEd
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
-    DeferredFileDatastoreLocation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
-    DeferredTallStep, DeferredTallUnary, DynamicPropertyAdmissionError, DynamicPropertyDef,
+    DeferredFileDatastoreLocation, DeferredFileDatastoreOperation, DeferredTallEvaluation,
+    DeferredTallInput, DeferredTallPlan, DeferredTallStep, DeferredTallUnary,
+    DynamicPropertyAdmissionError, DynamicPropertyDef,
     ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
     GraphicsCallbackRolePayload, GraphicsGridChild, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer,

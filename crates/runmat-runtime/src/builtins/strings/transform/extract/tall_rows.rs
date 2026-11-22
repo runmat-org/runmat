@@ -3,6 +3,120 @@ use super::*;
 use crate::indexing::{plan::build_row_span_plan, value::read_with_plan_in_context};
 use std::num::NonZeroUsize;
 
+/// Nonuniform FileDatastore output is one cell per observation. Validate and
+/// release each input before the cursor advances; retain only extracted cells.
+pub(crate) struct FileCellExtraction<'a> {
+    selector: FileCellSelector<'a>,
+    work: Work<'a>,
+    runtime: &'a RuntimeContext,
+    rows: usize,
+    width: Option<usize>,
+    cells: Vec<Value>,
+}
+
+enum FileCellSelector<'a> {
+    Position(usize),
+    Positions(&'a Value, usize),
+    Pattern(Matcher<'a>),
+}
+
+impl<'a> FileCellExtraction<'a> {
+    pub(crate) async fn new(runtime: &'a RuntimeContext, selector: &'a Value) -> BuiltinResult<Self> {
+        let mut work = Work::new(NAME, Some(runtime))?;
+        let selector = match selector {
+            Value::Num(_) | Value::Int(_) => FileCellSelector::Position(position(selector, 0)?),
+            Value::Tensor(positions) if positions.len() == 1 => {
+                FileCellSelector::Position(position(selector, 0)?)
+            }
+            Value::Tensor(positions) if positions.shape() == [positions.len(), 1] => {
+                FileCellSelector::Positions(selector, positions.len())
+            }
+            Value::Tensor(_) => return Err(invalid(file_positions_shape())),
+            _ => FileCellSelector::Pattern(Matcher::new(selector, false, &mut work).await?),
+        };
+        Ok(Self {
+            selector,
+            work,
+            runtime,
+            rows: 0,
+            width: None,
+            cells: Vec::new(),
+        })
+    }
+
+    pub(crate) async fn append(&mut self, value: &Value) -> BuiltinResult<()> {
+        self.work.check()?;
+        if !matches!(value, Value::CharArray(_)) {
+            return Err(invalid("each nonuniform file reader result must be a character vector"));
+        }
+        let text = TextArray::new(NAME, value)?;
+        let runtime = Some(self.runtime);
+        let result = match &mut self.selector {
+            FileCellSelector::Pattern(matcher) => {
+                extract_patterns(&text, matcher, true, runtime, &mut self.work).await?
+            }
+            selector => {
+                let selected = match selector {
+                    FileCellSelector::Position(selected) => *selected,
+                    FileCellSelector::Positions(positions, rows) => {
+                        if self.rows >= *rows {
+                            return Err(invalid(file_positions_shape()));
+                        }
+                        position(positions, self.rows)?
+                    }
+                    FileCellSelector::Pattern(_) => unreachable!("pattern arm above"),
+                };
+                position_cells::extract(&text, &[1, 1], 1, true, |_| Ok(selected), runtime).await?
+            }
+        };
+        let Value::Cell(result) = result else {
+            return Err(invalid("file reader extraction did not produce cells"));
+        };
+        let width = result.data().len();
+        if self.width.is_some_and(|previous| previous != width) {
+            return Err(invalid(
+                "pattern extraction requires the same number of matches in each element",
+            ));
+        }
+        self.cells
+            .try_reserve(width)
+            .map_err(|_| invalid("cannot allocate match array"))?;
+        // The scalar input returns a column of matches. In the final physical
+        // cell layout these matches are consecutive across one subject row.
+        for chunk in result.data().chunks(256) {
+            self.work.checkpoint(chunk.len() as u64).await?;
+            self.cells.extend_from_slice(chunk);
+        }
+        self.rows = self
+            .rows
+            .checked_add(1)
+            .ok_or_else(|| invalid("text row count exceeds platform limits"))?;
+        self.width = Some(width);
+        self.work.check()
+    }
+
+    pub(crate) fn finish(self) -> BuiltinResult<Value> {
+        self.work.check()?;
+        if matches!(&self.selector, FileCellSelector::Positions(_, rows) if *rows != self.rows) {
+            return Err(invalid(file_positions_shape()));
+        }
+        let shape = [self.rows, 1];
+        let shape = if matches!(self.selector, FileCellSelector::Pattern(_)) {
+            literal::ResultShape::from_source(&shape, self.rows, self.width.unwrap_or(0), true)
+                .to_vec()
+        } else {
+            shape.to_vec()
+        };
+        CellArray::new_with_shape(self.cells, shape)
+            .map(Value::Cell)
+            .map_err(|cause| invalid(&cause))
+    }
+}
+
+fn file_positions_shape() -> &'static str {
+    "positions must be scalar or match the text array size"
+}
+
 pub(crate) async fn extract_retained_rows(
     runtime: &RuntimeContext,
     subject: &Value,

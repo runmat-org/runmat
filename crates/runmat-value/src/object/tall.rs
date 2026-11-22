@@ -32,6 +32,11 @@ pub enum DeferredFileDatastoreLocation {
     TerminalPattern { directory: PathBuf, name: String },
 }
 
+pub enum DeferredFileDatastoreOperation<'a> {
+    Rows { suffix_rows: Option<usize> },
+    ExtractText(&'a Value),
+}
+
 #[derive(Clone, Debug)]
 enum Source {
     InMemory(Value),
@@ -44,6 +49,7 @@ enum Source {
         input_generation: Weak<()>,
         locations: Arc<[DeferredFileDatastoreLocation]>,
         builtin_reader: Option<BuiltinId>,
+        uniform: bool,
     },
     ParquetDatastore {
         descriptor: Value,
@@ -109,7 +115,7 @@ pub enum DeferredTallEvaluation<'a> {
         input_generation: &'a Weak<()>,
         locations: &'a [DeferredFileDatastoreLocation],
         builtin_reader: Option<&'a BuiltinId>,
-        suffix_rows: Option<usize>,
+        operation: DeferredFileDatastoreOperation<'a>,
     },
     ParquetDatastore {
         descriptor: &'a Value,
@@ -171,6 +177,7 @@ impl DeferredTallPlan {
                 input_generation,
                 locations: locations.into(),
                 builtin_reader,
+                uniform,
             },
             source_class: (!uniform).then_some(standard::CELL),
             projected_logical: None,
@@ -238,7 +245,11 @@ impl DeferredTallPlan {
     }
 
     pub fn row_suffix_in(&self, session: &Weak<()>, count: usize) -> Option<Self> {
-        if count == 0 || !self.belongs_to(session) {
+        if count == 0
+            || !self.belongs_to(session)
+            || (matches!(&self.source, Source::FileDatastore { .. })
+                && !self.extract_selectors.is_empty())
+        {
             return None;
         }
         let mut steps = self.steps.clone();
@@ -282,19 +293,21 @@ impl DeferredTallPlan {
         })
     }
 
-    /// Defer a transform of retained row-addressable host text. Datastore
-    /// cursors and callback-produced partitions do not have this geometry.
+    /// Defer text extraction from retained arrays or a nonuniform file
+    /// datastore. In the latter case each reader result is one cell in a
+    /// column, regardless of the shape returned by the reader.
     pub fn extract_text_in(&self, session: &Weak<()>, selector: Value) -> Option<Self> {
+        let supported = match &self.source {
+            Source::InMemory(_) | Source::WholeRowArrayDatastore { .. } => matches!(
+                self.underlying_class(),
+                Some(standard::STRING | standard::CHAR | standard::CELL)
+            ),
+            Source::FileDatastore { uniform: false, .. } => self.steps.is_empty(),
+            _ => false,
+        };
         if !self.belongs_to(session)
             || self.projected_logical.is_some()
-            || !matches!(
-                &self.source,
-                Source::InMemory(_) | Source::WholeRowArrayDatastore { .. }
-            )
-            || !matches!(
-                self.underlying_class()?,
-                standard::STRING | standard::CHAR | standard::CELL
-            )
+            || !supported
             || self
                 .steps
                 .iter()
@@ -347,16 +360,27 @@ impl DeferredTallPlan {
                 input_generation,
                 locations,
                 builtin_reader,
+                uniform,
             },
             None,
         ) = (&self.source, self.projected_logical)
         {
+            let operation = match self.steps.as_slice() {
+                [DeferredTallStep::ExtractText(index)] if !*uniform => {
+                    DeferredFileDatastoreOperation::ExtractText(
+                        self.extract_selectors.get(*index)?.as_ref(),
+                    )
+                }
+                _ => DeferredFileDatastoreOperation::Rows {
+                    suffix_rows: suffix()?,
+                }
+            };
             return Some(DeferredTallEvaluation::FileDatastore {
                 descriptor,
                 input_generation,
                 locations,
                 builtin_reader: builtin_reader.as_ref(),
-                suffix_rows: suffix()?,
+                operation,
             });
         }
         Some(match (self.projected_logical, self.steps.as_slice()) {

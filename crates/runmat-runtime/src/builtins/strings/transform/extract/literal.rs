@@ -17,13 +17,22 @@ pub(super) struct ResultShape<'a> {
 }
 impl<'a> ResultShape<'a> {
     pub(super) fn new(text: &TextArray<'a>, width: usize, cell_output: bool) -> Self {
-        let mut prefix = text.shape.len();
-        while prefix > 1 && text.shape[prefix - 1] == 1 {
+        Self::from_source(text.shape, text.len, width, cell_output)
+    }
+
+    pub(super) fn from_source(
+        source: &'a [usize],
+        len: usize,
+        width: usize,
+        cell_output: bool,
+    ) -> Self {
+        let mut prefix = source.len();
+        while prefix > 1 && source[prefix - 1] == 1 {
             prefix -= 1;
         }
         Self {
-            source: text.shape,
-            len: text.len,
+            source,
+            len,
             width,
             prefix,
             cell_output,

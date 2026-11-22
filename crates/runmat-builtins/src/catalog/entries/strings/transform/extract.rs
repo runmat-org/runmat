@@ -73,11 +73,15 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Extract text from tall values",
-            paragraphs: &["In an unrestricted session, pass retained host text or a row-wise arrayDatastore with OutputType='same' to tall, then call extract. Use gather to evaluate the result. The datastore's ReadSize sets the row batches; the extracted result keeps the same shape and order regardless of batch size. A Pattern array must have first dimension 1. Pass positions and patterns as ordinary arrays."],
+            paragraphs: &[
+                "In an unrestricted session, pass retained host text or a row-wise arrayDatastore with OutputType='same' to tall, then call extract. Use gather to evaluate the result. The datastore's ReadSize sets the row batches; the extracted result keeps the same shape and order regardless of batch size.",
+                "A selected pinned FileDatastore can also supply the input. Use its default UniformRead=false and a ReadFcn that returns one character vector per file, such as @fileread. Call extract directly on the tall datastore. Gather runs the captured reader for each file and returns a cell array in file order. Use a scalar position, a column of positions with one row per file, or a pattern.",
+                "A Pattern array must have first dimension 1. Pass positions and patterns as ordinary arrays.",
+            ],
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element, including across tall batches. A memory-limited host workspace supports ordinary numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions and tall extraction require an unrestricted host workspace. Distributed inputs, file-backed tall extraction, and tall selectors are unavailable."],
+            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element, including across tall batches. A memory-limited host workspace supports ordinary numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions and tall extraction require an unrestricted host workspace. FileDatastore extraction does not compose with other deferred transforms. UniformRead=true, Parquet columns, distributed inputs and tall selectors are unavailable."],
         },
     ],
     examples: &[BuiltinExample {
@@ -122,6 +126,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             kind: BuiltinEvidenceKind::IntegrationTest,
             label: "Deferred numeric and pattern extraction across retained row partitions",
             location: "crates/runmat-vm/tests/tables_timetables.rs::tall_extract_preserves_positions_and_global_match_lanes_across_row_chunks",
+        }, BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::UnitTest,
+            label: "Pinned file reads, text extraction, and stale input refusal",
+            location: "crates/runmat-runtime/src/builtins/table/builtins/tall/file_datastore/tests.rs::pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells",
         }],
         notes: &[],
     },
