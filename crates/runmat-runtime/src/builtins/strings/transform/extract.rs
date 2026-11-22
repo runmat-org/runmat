@@ -37,17 +37,10 @@ pub(super) async fn extract_builtin(
         }
         _ => {
             let cell_output = matches!(&subject, Value::CharArray(_) | Value::Cell(_));
-            if cell_output {
-                require_unbounded_workspace(
-                    runtime,
-                    NAME,
-                    "cell match array assembly requires an unbounded workspace",
-                )?;
-            }
             let mut work = Work::new(NAME, runtime)?;
             let mut matcher = Matcher::new(&selector, false, &mut work).await?;
-            if !cell_output && matches!(&matcher, Matcher::Literal(_)) {
-                literal::extract(&text, &mut matcher, runtime, &mut work).await
+            if matches!(&matcher, Matcher::Literal(_)) {
+                literal::extract(&text, &mut matcher, cell_output, runtime, &mut work).await
             } else {
                 require_unbounded_workspace(
                     runtime,
@@ -255,7 +248,7 @@ async fn by_pattern(
         work.checkpoint(1).await?;
     }
     let width = width.unwrap_or(0);
-    let shape = literal::ResultShape::new(text, width).to_vec();
+    let shape = literal::ResultShape::new(text, width, cell_output).to_vec();
     let size = text
         .len
         .checked_mul(width)

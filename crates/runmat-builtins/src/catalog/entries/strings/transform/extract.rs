@@ -69,11 +69,11 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Extract pattern matches",
-            paragraphs: &["Pass a substring, a pattern object, or an array of alternatives. For a column of strings that each contain two matches, the result has two columns: one for the first match and one for the second."],
+            paragraphs: &["Pass a substring, a pattern object, or an array of alternatives. For a column of strings that each contain two matches, the result has two columns: one for the first match and one for the second. A character vector or cell array of character vectors returns its matches as a cell array."],
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. String results for a single literal selector, including a literal pattern object, use admitted exact storage in finite host contexts. Every match shares one matched-text owner. Cell results, regular expressions and pattern alternatives still require unrestricted workspace. Distributed and tall inputs are not supported."],
+            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element. In a memory-limited host workspace, use a single literal substring or a literal pattern object. Regular expressions, arrays of alternatives, and numeric-position extraction into cells require an unrestricted host workspace. Distributed and tall inputs are not supported."],
         },
     ],
     examples: &[BuiltinExample {
@@ -87,6 +87,18 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
             source: "assert(isequal(initial, \"R\"));",
+        },
+    }, BuiltinExample {
+        id: "extract-character-matches",
+        title: "Find matches in a character vector",
+        program: "separators = extract('a:b:c', ':');",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(iscell(separators) && numel(separators) == 2 && isequal(separators{1}, ':') && isequal(separators{2}, ':'));",
         },
     }],
     evidence: BuiltinDocumentationEvidence {

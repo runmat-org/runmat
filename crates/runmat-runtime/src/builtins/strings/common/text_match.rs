@@ -350,6 +350,13 @@ impl<'a> Work<'a> {
         }
     }
 
+    pub(crate) fn captured_host_allocation(
+        &self,
+    ) -> BuiltinResult<Option<&CapturedHostAllocation>> {
+        self.check()?;
+        Ok(self.owner.as_ref())
+    }
+
     pub(crate) async fn checkpoint(&mut self, units: u64) -> BuiltinResult<()> {
         self.check()?;
         checkpoint(&mut self.budget, self.runtime, units).await?;

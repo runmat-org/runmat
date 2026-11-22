@@ -1098,7 +1098,9 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
         ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
         RuntimeServicePorts,
     };
-    use runmat_value::{ExactArrayStorage, SharedShape, Utf8Text};
+    use runmat_value::{
+        ExactArrayStorage, OutputListStorage, SharedShape, Utf16CodeUnit, Utf8Text,
+    };
     use std::rc::Rc;
     struct Finite(ManagedHostEffectLedger);
     impl RuntimeParallelService for Finite {
@@ -1217,12 +1219,72 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
         pattern.clone()
     ))
     .is_err());
-    assert!(block(extract_builtin(
+    let character = block(extract_builtin(
         Some(runtime.clone()),
         Value::CharArray(CharArray::new_row(".")),
-        pattern.clone()
+        pattern.clone(),
     ))
-    .is_err());
+    .unwrap();
+    let Value::Cell(array) = &character else {
+        panic!("a single character match returns a cell")
+    };
+    assert_eq!(array.shape(), [1, 1]);
+    assert!(
+        matches!(array.get_column_major(0), Some(Value::CharArray(chars))
+        if chars.data() == [Utf16CodeUnit::from_raw(46)])
+    );
+    drop(character);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let symbol = "😀";
+    let subjects = CellArray::from_column_major(
+        vec![
+            Value::CharArray(CharArray::new_row("😀x😀")),
+            Value::CharArray(CharArray::new_row("😀y😀")),
+        ],
+        vec![2, 1],
+    )
+    .unwrap();
+    let cells = block(extract_builtin(
+        Some(runtime.clone()),
+        Value::Cell(subjects),
+        Value::from(symbol),
+    ))
+    .unwrap();
+    let Value::Cell(array) = &cells else {
+        panic!("cell input returns a cell")
+    };
+    assert_eq!(array.shape(), [2, 2]);
+    let Some(Value::CharArray(first)) = array.get_column_major(0) else {
+        panic!("expected a character row")
+    };
+    let expected_units = [
+        Utf16CodeUnit::from_raw(0xd83d),
+        Utf16CodeUnit::from_raw(0xde00),
+    ];
+    assert_eq!(first.data(), expected_units);
+    assert!(array
+        .data()
+        .iter()
+        .all(|value| matches!(value, Value::CharArray(chars)
+        if chars.shape.as_slice() == [1, 2] && std::ptr::eq(chars.data(), first.data()))));
+    let raw = OutputListStorage::requested_bytes(4).unwrap()
+        + ExactArrayStorage::<Utf16CodeUnit>::requested_bytes(2).unwrap()
+        + 2 * SharedShape::requested_bytes_for_rank(2).unwrap();
+    let retained = HostAllocationPlan::retained_exact_output_bytes(raw as u64, 4).unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+    let alias = cells.clone();
+    drop(cells);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+    drop(alias);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    for (legacy_shape, expected_shape) in [(vec![], [0, 0]), (vec![0], [1, 0])] {
+        let subject = Value::Cell(CellArray::new_with_shape(vec![], legacy_shape).unwrap());
+        for context in [None, Some(runtime.clone())] {
+            let empty = block(extract_builtin(context, subject.clone(), pattern.clone())).unwrap();
+            assert!(matches!(empty, Value::Cell(cells) if cells.shape() == expected_shape));
+        }
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert!(block(extract_builtin(
         Some(runtime),
         Value::from("."),
