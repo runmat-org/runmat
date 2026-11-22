@@ -2448,7 +2448,16 @@ mod tests {
                 Value::from("Tag"), Value::from("callback_discoverable"),
                 Value::from("DeleteFcn"), Value::from("lifecycle_delete"),
             ]).unwrap();
-            let retained_child = create(&runtime, Role::Item, &[retained_context.value().clone()]).unwrap();
+            let other_callback_context = create(&runtime, Role::Context, &[
+                app.value().clone(),
+                Value::from("HandleVisibility"), Value::from("callback"),
+                Value::from("Tag"), Value::from("callback_discoverable"),
+            ]).unwrap();
+            let retained_child = create(&runtime, Role::Item, &[
+                retained_context.value().clone(),
+                Value::from("HandleVisibility"), Value::from("callback"),
+                Value::from("Tag"), Value::from("callback_child"),
+            ]).unwrap();
             let retained_menu = create(&runtime, Role::Item, &[
                 clear_figure.value().clone(),
                 Value::from("HandleVisibility"), Value::from("off"),
@@ -2507,6 +2516,8 @@ mod tests {
             ]), visible_context.value().clone(), "the real attachment is not a second parent");
             let hidden_find = find(&[retained_context.value().clone()]);
             assert!(matches!(hidden_find, Value::ObjectArray(array) if array.is_empty()));
+            assert!(matches!(get(&select(retained_context.value()), "Children").unwrap(),
+                Value::ObjectArray(array) if array.is_empty()));
             assert!(matches!(find(&[
                 Value::from("Type"), Value::from("uicontextmenu"), Value::from("Tag"),
                 Value::from("callback_discoverable"),
@@ -2535,6 +2546,12 @@ mod tests {
             assert_eq!(&commands.borrow()[before_clear..], ["lifecycle_clear_delete"]);
             assert!(kept.iter().all(graphics_receiver_valid));
             assert!(removed.iter().all(|receiver| !graphics_receiver_valid(receiver)));
+            assert!(graphics_receiver_valid(select(other_callback_context.value()).receiver()));
+            assert!(matches!(find(&[
+                Value::Num(f64::from(exact.figure_handle().as_u32())),
+                Value::from("Type"), Value::from("uicontextmenu"),
+                Value::from("Tag"), Value::from("callback_discoverable"),
+            ]), Value::ObjectArray(array) if array.is_empty()));
             assert!(matches!(find(&[
                 Value::from("Type"), Value::from("uimenu"), Value::from("Tag"),
                 Value::from("mixed_find_leaf"),
@@ -2929,6 +2946,8 @@ mod tests {
                             assert_eq!(app_menu::read(Some(&runtime), &selection, Some("Children"), "test")?, original);
                         }
                         if edit_survivor {
+                            assert!(runtime.graphics_callback_mutation().is_none(),
+                                "lifecycle discovery must not install mutation authority");
                             let figure = GraphicsPropertySelection::capture(selection.figure_receiver().clone()).unwrap();
                             let discover = [
                                 Value::Num(f64::from(figure.figure_handle().as_u32())),
@@ -2945,6 +2964,26 @@ mod tests {
                                 found, Some("Tag"), "test",
                             ).await?.unwrap();
                             assert_eq!(tag, Value::CharArray(runmat_value::CharArray::new_row("callback_discoverable")));
+                            let all_figures = crate::call_builtin_sequence_async_with_outputs_in_context(
+                                &runtime, "findobj", &discover[1..], 1,
+                            ).await?;
+                            assert_eq!(all_figures.value().as_slice(), std::slice::from_ref(found),
+                                "another Figure's callback-only ContextMenu stays hidden");
+                            let menu = super::super::super::properties::select_graphics_property(
+                                found, "test",
+                            )?.unwrap();
+                            let child = app_menu::read(Some(&runtime), &menu, Some("Children"), "test")?;
+                            let tag = super::super::super::properties::get_receiver_properties(
+                                &child, Some("Tag"), "test",
+                            ).await?.unwrap();
+                            assert_eq!(tag, Value::CharArray(runmat_value::CharArray::new_row("callback_child")));
+                            let background = runtime.background_callback_runtime(false, "findobj")?;
+                            let detached = crate::call_builtin_sequence_async_with_outputs_in_context(
+                                &background, "findobj", &discover, 1,
+                            ).await?;
+                            assert!(matches!(detached.value().as_slice(),
+                                [Value::ObjectArray(array)] if array.is_empty()),
+                                "a retained background projection cannot borrow lifecycle discovery");
                             let sibling = app_menu::child_receivers_in_paint_order(&runtime, &figure)?
                                 .into_iter().find_map(|receiver| {
                                     let selected = GraphicsPropertySelection::capture(receiver).ok()?;

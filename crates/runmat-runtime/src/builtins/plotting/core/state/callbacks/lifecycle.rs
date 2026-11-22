@@ -2,11 +2,11 @@
 //! as pointer callbacks. They never create a host gesture or drain the queue.
 
 use super::super::{
-    graphics_receiver, map_figure_error, registry, GraphicsPropertySelection, PlotRegistry,
+    graphics_receiver, map_figure_error, registry, FigureState, GraphicsPropertySelection, PlotRegistry,
 };
 use super::{retain_behavior_in_context, PlotCallableToken};
 use crate::builtins::plotting::coordinate_admission::CoordinateWork;
-use crate::context::{RuntimeContext, SessionSourceEvaluation};
+use crate::context::{GraphicsLifecycleDiscovery, RuntimeContext, SessionSourceEvaluation};
 use crate::execution::RootedValue;
 use crate::BuiltinResult;
 use runmat_value::{GraphicsReceiverRef, Tensor, Value};
@@ -90,6 +90,12 @@ impl LifecycleAction {
         selected = selected
             .with_cancellation_token(cancellation.clone())
             .with_graphics_callback_mutation(runtime.graphics_callback_mutation());
+        let discovery = GraphicsLifecycleDiscovery::new(
+            runtime,
+            selection.figure_receiver().clone(),
+            receiver.clone(),
+        );
+        selected = selected.with_graphics_lifecycle_discovery(&discovery);
         // Restore only the foreground operation's already-selected graphics
         // port. The retained body cannot admit a different host/session.
         let services = selected
@@ -174,7 +180,7 @@ impl LifecycleAction {
             if let Err(cause) = check() {
                 return std::task::Poll::Ready(Err(cause));
             }
-            task.as_mut().poll(cx)
+            discovery.during_poll(|| task.as_mut().poll(cx))
         });
         runtime
             .cpu_cooperation()
@@ -183,6 +189,27 @@ impl LifecycleAction {
             .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))??;
         check()
     }
+}
+
+/// Recheck the callback's exact source under the read's existing registry
+/// guard. A relocated or retired source cannot lend visibility to a Figure.
+pub(in super::super) fn can_discover(
+    guard: &PlotRegistry,
+    state: &FigureState,
+    runtime: &RuntimeContext,
+) -> bool {
+    let Some(figure) = state.figure_receiver.as_ref() else {
+        return false;
+    };
+    if state.control_owner != Some(runtime.local_identity()) {
+        return false;
+    }
+    runtime
+        .graphics_lifecycle_discovery_source(figure)
+        .is_some_and(|source| {
+            GraphicsPropertySelection::capture_in_registry(source, guard)
+                .is_ok_and(|selection| selection.figure_receiver().shares_lease(figure))
+        })
 }
 
 pub(in super::super) async fn invoke_callable(

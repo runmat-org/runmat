@@ -21,6 +21,17 @@ impl HandleDiscovery {
         }
     }
 
+    fn for_read(guard: &PlotRegistry, _state: &FigureState, runtime: &RuntimeContext) -> Self {
+        let discovery = Self::selected(guard, runtime);
+        #[cfg(any(test, feature = "menu-qualification"))]
+        let discovery = Self {
+            in_callback: discovery.in_callback
+                || callbacks::lifecycle::can_discover(guard, _state, runtime),
+            ..discovery
+        };
+        discovery
+    }
+
     pub(super) fn includes(self, entry: &Entry) -> bool {
         entry
             .properties
@@ -91,7 +102,7 @@ fn direct_figure_children<'a>(
     name: &'static str,
 ) -> BuiltinResult<Option<FigureChildren<'a>>> {
     let figure = selection.figure_handle();
-    let visibility = HandleDiscovery::selected(guard, runtime);
+    let visibility = HandleDiscovery::for_read(guard, state, runtime);
     let mut unsupported =
         state.figure.sg_title.is_some() || state.figure.geometry_source().is_some();
     let mut has_live_axes = false;
@@ -396,7 +407,7 @@ pub(crate) fn read_figure_children(
             .chain(children.tables)
             .map(DiscoveryHandle::Retained);
         let menus = figure_menu_children(
-            &guard, state, selection, runtime, HandleDiscovery::selected(&guard, runtime), name,
+            &guard, state, selection, runtime, HandleDiscovery::for_read(&guard, state, runtime), name,
         )?;
         menus.into_iter().chain(controls)
             .chain(children.axes.into_iter().map(|(_, value)| value))
@@ -472,7 +483,7 @@ pub(super) fn read_children(
         }
         if parent.frame.grid.is_some() {
             grid::visible_grid_children(
-                state, slot, runtime, HandleDiscovery::selected(&guard, runtime), name,
+                state, slot, runtime, HandleDiscovery::for_read(&guard, state, runtime), name,
             )?.into_iter().rev()
                 .map(|child| DiscoveryHandle::Retained(child.value.clone()))
                 .collect()
@@ -481,7 +492,7 @@ pub(super) fn read_children(
             state,
             Some(&parent),
             owner,
-            HandleDiscovery::selected(&guard, runtime),
+            HandleDiscovery::for_read(&guard, state, runtime),
             name,
         )?
         .into_iter()
@@ -540,7 +551,7 @@ fn menu_candidates<'a>(
         return Ok(Vec::new());
     }
     app_menu::owned_figure(guard, runtime, selection, name)?;
-    let visibility = HandleDiscovery::selected(guard, runtime);
+    let visibility = HandleDiscovery::for_read(guard, state, runtime);
     let mut pending = Vec::new();
     let mut candidates = Vec::new();
     if selection.receiver().kind() == GraphicsReceiverKind::Menu {
@@ -596,7 +607,7 @@ pub(crate) fn find_subtree(
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
         let owner = runtime.local_identity();
-        let visibility = HandleDiscovery::selected(&guard, runtime);
+        let visibility = HandleDiscovery::for_read(&guard, state, runtime);
         let mut stack = Vec::new();
         let mut candidates: Vec<DiscoveryCandidate<'_>> = Vec::new();
         let mut axes = Vec::new();

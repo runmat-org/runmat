@@ -447,7 +447,7 @@ pub(crate) fn read(
     }
     #[cfg(any(test, feature = "menu-qualification"))]
     if property == "children" {
-        let children = construction::visible_children(&guard, state, runtime, selection)
+        let children = construction::visible_children(&guard, state, runtime, selection, true)
             .rev()
             .map(|(_, entry)| entry.value.clone())
             .collect();
