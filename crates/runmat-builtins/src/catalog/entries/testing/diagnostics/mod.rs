@@ -387,8 +387,8 @@ pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = {
         infer: inference::log,
         effects: &[
             EffectKind::EnvironmentWrite,
-            EffectKind::Clock,
             EffectKind::FilesystemWrite,
+            EffectKind::Clock,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
         ],

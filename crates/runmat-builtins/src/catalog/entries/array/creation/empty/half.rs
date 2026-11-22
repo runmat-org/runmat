@@ -12,6 +12,7 @@ pub const HALF_EMPTY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         slug: Some("half.empty"),
         summary: "Create an empty half-precision array.",
         description: "Use `half.empty` for a 0-by-0 half array. Pass separate dimensions or a row vector of dimensions to set its shape. At least one dimension must be zero. Negative dimensions become zero; trailing singleton dimensions beyond the second are removed.",
+        keywords: &["half precision", "empty array", "array dimensions"],
         related: &["half", "empty", "zeros"],
         examples: &[BuiltinExample {
             id: "shape",
