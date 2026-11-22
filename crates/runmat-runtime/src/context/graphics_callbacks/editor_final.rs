@@ -8,6 +8,11 @@ use std::{
     task::Poll,
 };
 
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 impl GraphicsCallbackIngress {
     /// Compose two already-issued property claims without exposing callable
     /// authority on the presenter thread. Only the commit route may carry it.
