@@ -127,6 +127,118 @@ describe("streamed remote workspace transport", () => {
     }
   });
 
+  const sealProject = `proj_${"a".repeat(32)}`;
+  const otherSealProject = `proj_${"b".repeat(32)}`;
+  const sealOptions = { baseUrl: `https://api.example/v1/projects/${sealProject}`, authToken: "project-secret" };
+  const sealKey = () => streamedWorkspaceSchemas.sealedCommitKey.parse({
+    authority: Array(32).fill(7),
+    logical: { root: "/artifacts", excluded_subtrees: ["private", "logs"] },
+    start: {
+      id: Array(16).fill(3), expected_revision: revision,
+      selection: { root: "/design/artifacts", excluded_subtrees: ["private", "logs"] },
+    },
+    finish: { id: Array(16).fill(3), edit_count: 10_002, fingerprint: Array(32).fill(5) },
+  });
+
+  it("retains and confirms only the exact selected sealed key using the existing HTTP client", async () => {
+    const key = sealKey();
+    const supplied = structuredClone(key);
+    const { authority, start, finish } = key;
+    const retired = new AbortController();
+    const workspaceSeals = {
+      projectId: sealProject, retired: retired.signal,
+      checkpoint: vi.fn((logical: typeof key.logical) => {
+        expect(logical).toEqual(key.logical);
+        return start.selection;
+      }),
+    };
+    expect(createRemoteWorkspaceTransport(sealOptions).workspaceSeals).toBeUndefined();
+    expect(() => createRemoteWorkspaceTransport({ baseUrl: sealOptions.baseUrl, workspaceSeals }))
+      .toThrow(/selected authenticated project/);
+    expect(() => createRemoteWorkspaceTransport({ ...sealOptions, workspaceSeals: { ...workspaceSeals, projectId: otherSealProject } }))
+      .toThrow(/selected authenticated project/);
+    expect(() => createRemoteWorkspaceTransport({ ...sealOptions, headers: { authorization: "duplicate" }, workspaceSeals }))
+      .toThrow(/selected authenticated project/);
+
+    const verified = () => response({ project_id: sealProject, identity: authority });
+    const fetch = vi.fn().mockImplementationOnce(async () => {
+      // Alter the caller's copy after admission. The owned Start and Finish
+      // sent to the Server must be the original, including large edit counts.
+      supplied.start.selection.excluded_subtrees.reverse();
+      supplied.finish.edit_count = 1;
+      return verified();
+    }).mockResolvedValueOnce(response(null))
+      .mockImplementationOnce(verified).mockResolvedValueOnce(response(true))
+      .mockImplementationOnce(verified).mockResolvedValueOnce(response(false))
+      .mockImplementationOnce(verified).mockResolvedValueOnce(response({ confirmed: true }));
+    vi.stubGlobal("fetch", fetch);
+    const selected = createRemoteWorkspaceTransport({ ...sealOptions, workspaceSeals }).workspaceSeals!;
+    await expect(selected.retain(supplied)).resolves.toBeUndefined();
+    await expect(selected.confirm(key)).resolves.toBe(true);
+    await expect(selected.confirm(key)).resolves.toBe(false);
+    await expect(selected.confirm(key)).rejects.toThrow();
+    expect(fetch.mock.calls.map(([url]) => url.split("/workspace/").at(-1))).toEqual([
+      "authority", "publication/seal/retain", "authority", "publication/seal/confirm",
+      "authority", "publication/seal/confirm",
+      "authority", "publication/seal/confirm",
+    ]);
+    for (const [index, [, init]] of fetch.mock.calls.entries()) {
+      expect(init).toMatchObject({
+        method: "POST", credentials: "omit", redirect: "error",
+        headers: { Authorization: "Bearer project-secret", "Content-Type": "application/cbor" },
+      });
+      expect(decodeStreamedWorkspace(new Uint8Array(init.body))).toEqual(index % 2 ? { authority, start, finish } : null);
+    }
+  });
+
+  it("refuses stale or mismapped seal claims without sending a retain or confirmation", async () => {
+    const key = sealKey();
+    const retired = new AbortController();
+    let nextScope = { ...key.start.selection, excluded_subtrees: [...key.start.selection.excluded_subtrees].reverse() };
+    const workspaceSeals = { projectId: sealProject, retired: retired.signal, checkpoint: () => nextScope };
+    const selected = createRemoteWorkspaceTransport({ ...sealOptions, workspaceSeals }).workspaceSeals!;
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(selected.retain(key)).rejects.toThrow(/scope is no longer selected/);
+    nextScope = key.start.selection;
+    await expect(selected.confirm({ ...key, finish: { ...key.finish, id: Array(16).fill(4) } }))
+      .rejects.toThrow(/differs from the original publication/);
+    expect(fetch).not.toHaveBeenCalled();
+
+    fetch.mockResolvedValueOnce(response({ project_id: sealProject, identity: Array(32).fill(8) }));
+    await expect(selected.confirm(key)).rejects.toThrow(/authority is no longer selected/);
+    fetch.mockImplementationOnce(async () => {
+      nextScope = { ...key.start.selection, root: "/different/artifacts" };
+      return response({ project_id: sealProject, identity: key.authority });
+    });
+    await expect(selected.retain(key)).rejects.toThrow(/scope is no longer selected/);
+    nextScope = key.start.selection;
+    retired.abort(new Error("workspace selection retired"));
+    await expect(selected.confirm(key)).rejects.toThrow(/workspace selection retired/);
+    expect(fetch.mock.calls.map(([url]) => url.split("/workspace/").at(-1))).toEqual(["authority", "authority"]);
+  });
+
+  it("does not accept a seal acknowledgement after the owning mount retires", async () => {
+    const key = sealKey();
+    const retired = new AbortController();
+    const workspaceSeals = { projectId: sealProject, retired: retired.signal, checkpoint: () => key.start.selection };
+    const selected = createRemoteWorkspaceTransport({ ...sealOptions, workspaceSeals }).workspaceSeals!;
+    let reply!: (value: Response) => void;
+    let dispatched!: (signal: AbortSignal) => void;
+    const held = new Promise<Response>(resolve => { reply = resolve; });
+    const sent = new Promise<AbortSignal>(resolve => { dispatched = resolve; });
+    const fetch = vi.fn().mockResolvedValueOnce(response({ project_id: sealProject, identity: key.authority }))
+      .mockImplementationOnce(async (_url, init) => { dispatched(init.signal); return held; });
+    vi.stubGlobal("fetch", fetch);
+    const rejected = expect(selected.retain(key)).rejects.toThrow(/workspace selection retired/);
+    const signal = await sent;
+    retired.abort(new Error("workspace selection retired"));
+    expect(signal.aborted).toBe(true);
+    reply(response(null));
+    await rejected;
+    expect(fetch.mock.calls.map(([url]) => url.split("/workspace/").at(-1))).toEqual(["authority", "publication/seal/retain"]);
+  });
+
   it("uses exact 64-bit CBOR integers and reads bounded typed manifest frames", async () => {
     const bytes = encodeStreamedWorkspace({ size: 4_294_967_297 });
     expect(decodeWorkspace(bytes)).toEqual({ size: 4_294_967_297n });

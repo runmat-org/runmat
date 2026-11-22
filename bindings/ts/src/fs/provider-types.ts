@@ -1,4 +1,5 @@
 import type { AtomicCreateResult, PinnedInputLookup, PinnedInputPage } from "../generated/collaboration-contracts";
+import type { WorkspaceSealedCommitKey } from "./workspace-streamed.js";
 import type {
   WorkspaceCaptureRequest, WorkspaceSnapshot, WorkspacePublicationRequest,
   WorkspacePublicationOutcome, WorkspaceManifestRequest, WorkspaceManifestOutcome,
@@ -70,10 +71,21 @@ export interface RunMatWorkspaceScratch {
   open(signal: AbortSignal): Promise<RunMatWorkspaceScratchBacking>;
 }
 
+/** Optional trusted writable host port. Retirement cancels its pending calls.
+ * The complete original logical and wire scopes must survive forwarding. */
+export interface RunMatWorkspaceSealPort {
+  readonly retired: AbortSignal;
+  resolveAuthority(signal: AbortSignal): RunMatMaybePromise<WorkspaceDraftAuthority>;
+  retain(key: WorkspaceSealedCommitKey, signal: AbortSignal): RunMatMaybePromise<void>;
+  /** Check that this exact seal was retained; does not establish commit. */
+  confirm(key: WorkspaceSealedCommitKey, signal: AbortSignal): RunMatMaybePromise<boolean>;
+}
+
 /** One optional, fully bound host capability. The operation's AbortSignal
  * retires every byte callback and pending effect for that original selection. */
 export interface RunMatWorkspaceTransfer {
   readonly transactionScratch?: RunMatWorkspaceScratch;
+  readonly workspaceSeals?: RunMatWorkspaceSealPort;
   /** Absolute virtual trees that belong to the host rather than the workspace. */
   readonly reservedWorkspaceRoots?: readonly string[];
   /** This trusted provider port reauthorizes the selected writable project;

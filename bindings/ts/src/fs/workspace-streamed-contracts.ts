@@ -30,6 +30,7 @@ const nonzeroDigest = revision.refine(value => value.some(byte => byte !== 0), "
 const safeSize = z.number().int().nonnegative().safe();
 const scope = z.object({ root, excluded_subtrees: z.array(relative).max(MAX_WORKSPACE_SCOPE_EXCLUSIONS) }).strict();
 const publicationStart = z.object({ id, selection: scope, expected_revision: revision }).strict() satisfies z.ZodType<WorkspacePublicationStart>;
+const publicationFinish = z.object({ id, edit_count: safeSize, fingerprint: revision }).strict() satisfies z.ZodType<WorkspacePublicationFinish>;
 const workspaceContentSchema = z.object({ size: safeSize, sha256: revision }).strict() satisfies z.ZodType<WorkspaceContentIdentity>;
 const staged = z.object({ stage_id: token, content: workspaceContentSchema }).strict();
 const cursor = z.object({ revision, token }).strict();
@@ -75,7 +76,16 @@ export const streamedWorkspaceSchemas = {
   ]) satisfies z.ZodType<WorkspacePublicationAttemptStatus>,
   append: z.object({ id, start: safeSize, edits: z.array(edit).min(1).max(MAX_WORKSPACE_PAGE_ENTRIES) }).strict() satisfies z.ZodType<WorkspacePublicationAppend>,
   ack: z.object({ next: safeSize }).strict(),
-  finish: z.object({ id, edit_count: safeSize, fingerprint: revision }).strict() satisfies z.ZodType<WorkspacePublicationFinish>,
+  finish: publicationFinish,
+  sealedCommitKey: z.object({
+    authority: revision.refine(value => value.some(byte => byte !== 0), "Invalid workspace seal authority"),
+    logical: scope,
+    start: publicationStart,
+    finish: publicationFinish,
+  }).strict().refine(({ start, finish }) =>
+    equalBytes(start.id, finish.id) && finish.edit_count > 0, "Workspace seal differs from the original publication"),
+  sealRetained: z.null(),
+  sealConfirmed: z.boolean(),
 };
 
 export function excludes(selection: { excluded_subtrees: readonly string[] }, path: string): boolean {

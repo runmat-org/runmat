@@ -68,6 +68,92 @@ impl SealedWorkspaceCommitKey {
         &self.finish
     }
 
+    fn validate_finish(&self, expected: &WorkspacePublicationFinish) -> io::Result<()> {
+        if self.finish != *expected
+            || self.finish.id != self.start.id
+            || self.finish.edit_count == 0
+        {
+            return Err(invalid("workspace receipt differs from the sealed finish"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_authority(&self, attested: [u8; 32]) -> io::Result<()> {
+        if attested == [0; 32] || attested != self.authority {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                "workspace receipt belongs to a different authenticated writer or project",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn reopen_selected<'a>(
+        &self,
+        provider: &'a Arc<dyn FsProvider>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspaceTransferAccess<'a>> {
+        checkpoint()?;
+        let access = reopen(provider, &self.logical, &self.start.selection)?;
+        let authority = access.transfer.prepare_workspace_seal(checkpoint).await?;
+        self.verify_authority(authority.identity)?;
+        checkpoint()?;
+        reopen(provider, &self.logical, &self.start.selection)
+    }
+
+    /// Re-attest a fresh selected provider and confirm only this known seal.
+    /// Retain both original scopes: an overlay may exclude reserved roots
+    /// from the wire selection, but must still reopen exactly the same map.
+    /// This checks seal retention, not the outcome of Finish.
+    pub async fn confirm_with_selected_provider(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        expected: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<bool> {
+        self.validate_finish(expected)?;
+        if provider.path_namespace() != FsPathNamespace::VirtualRooted {
+            return Err(missing_streaming());
+        }
+        let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        let access = self.reopen_selected(provider, &mut check).await?;
+        let matched = access
+            .transfer
+            .confirm_workspace_seal(self, &mut check)
+            .await?;
+        check()?;
+        reopen(provider, &self.logical, &self.start.selection)?;
+        Ok(matched)
+    }
+
+    /// After reconnecting, query the original Finish on a freshly attested
+    /// provider. The saved key is not an authorization grant. If the receipt
+    /// is missing, leave the record unresolved and do not restage edits.
+    pub async fn lookup_with_selected_provider(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        expected: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.validate_finish(expected)?;
+        if provider.path_namespace() != FsPathNamespace::VirtualRooted {
+            return Err(missing_streaming());
+        }
+        let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        let access = self.reopen_selected(provider, &mut check).await?;
+        let outcome = lookup_exact(access.transfer, &self.finish, &mut check).await?;
+        self.reopen_selected(provider, &mut check).await?;
+        Ok(outcome)
+    }
+
     /// Query only the original receipt. The host must supply an identity
     /// freshly attested for this provider and a checkpoint which fences that
     /// selection. Missing means unresolved; it never authorizes restaging.
@@ -78,18 +164,8 @@ impl SealedWorkspaceCommitKey {
         expected: &WorkspacePublicationFinish,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>> {
-        if attested_authority == [0; 32] || attested_authority != self.authority {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                "workspace receipt belongs to a different authenticated writer or project",
-            ));
-        }
-        if self.finish != *expected
-            || self.finish.id != self.start.id
-            || self.finish.edit_count == 0
-        {
-            return Err(invalid("workspace receipt differs from the sealed finish"));
-        }
+        self.verify_authority(attested_authority)?;
+        self.validate_finish(expected)?;
         if provider.path_namespace() != FsPathNamespace::VirtualRooted {
             return Err(missing_streaming());
         }

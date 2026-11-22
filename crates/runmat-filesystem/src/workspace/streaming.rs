@@ -1,4 +1,5 @@
 //! Optional streaming capability on the existing filesystem provider.
+use crate::workspace_access::SealedWorkspaceCommitKey;
 use crate::FileHandle;
 use async_trait::async_trait;
 pub use runmat_workspace_contracts::streaming::*;
@@ -156,6 +157,35 @@ pub trait WorkspaceTransfer: Send + Sync {
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>>;
 
+    /// Obtain the current writable installation/project/writer from the
+    /// selected host before staging an explicitly recoverable publication.
+    async fn prepare_workspace_seal(
+        &self,
+        _checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspaceDraftAuthority> {
+        Err(seals_unavailable())
+    }
+
+    /// Retain this original, complete key. The selected host must independently
+    /// authorize the sealed identity; this is neither Finish nor a restage.
+    async fn retain_workspace_seal(
+        &self,
+        _key: &SealedWorkspaceCommitKey,
+        _checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<()> {
+        Err(seals_unavailable())
+    }
+
+    /// Check whether this known seal was retained. True does not establish
+    /// that Finish committed; false is not evidence of rollback.
+    async fn confirm_workspace_seal(
+        &self,
+        _key: &SealedWorkspaceCommitKey,
+        _checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<bool> {
+        Err(seals_unavailable())
+    }
+
     /// Scoped draft recovery is optional and cannot be emulated with reads
     /// or edits through the legacy publication path.
     async fn publication_attempt(
@@ -169,4 +199,11 @@ pub trait WorkspaceTransfer: Send + Sync {
             "workspace draft attempt authority is unavailable",
         ))
     }
+}
+
+pub(crate) fn seals_unavailable() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "workspace seal authority is unavailable",
+    )
 }

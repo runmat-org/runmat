@@ -9,7 +9,7 @@ import type {
   RunMatWorkspaceTransfer
 } from "../fs/provider-types.js";
 
-const PACKAGE_MOUNT_ROOT = "/__runmat/packages";
+export const PACKAGE_MOUNT_ROOT = "/__runmat/packages";
 
 export interface BrowserTreeEntry {
   path: string;
@@ -183,10 +183,27 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     }
     const transfer = workspace.workspaceTransfer;
     if (!transfer) return;
+    const seals = transfer.workspaceSeals;
+    const workspaceSeals: RunMatWorkspaceTransfer["workspaceSeals"] = seals ? {
+      retired: seals.retired,
+      resolveAuthority: seals.resolveAuthority.bind(seals),
+      retain(key, signal) {
+        key = streamedWorkspaceSchemas.sealedCommitKey.parse(key);
+        requirePackageFreeScope(key.start.selection);
+        // Rust reopens both original scopes. Forward the proof unchanged.
+        return seals.retain(key, signal);
+      },
+      confirm(key, signal) {
+        key = streamedWorkspaceSchemas.sealedCommitKey.parse(key);
+        requirePackageFreeScope(key.start.selection);
+        return seals.confirm(key, signal);
+      },
+    } : undefined;
     this.workspaceTransfer = {
       reservedWorkspaceRoots: [...new Set([...(transfer.reservedWorkspaceRoots ?? []), PACKAGE_MOUNT_ROOT])],
       ...(transfer.transactionScratch ? { transactionScratch: transfer.transactionScratch } : {}),
       ...(transfer.draftAuthority ? { draftAuthority: transfer.draftAuthority } : {}),
+      ...(workspaceSeals ? { workspaceSeals } : {}),
       manifest(request, signal) {
         requirePackageFreeScope(request.selection);
         return transfer.manifest(request, signal);
@@ -458,12 +475,28 @@ function requirePackageFreeRoot(root: string): void {
 }
 
 function requirePackageFreeScope(selection: WorkspaceTransferScope): void {
-  const { root } = streamedWorkspaceSchemas.scope.parse(selection);
-  requirePackageFreeRoot(root);
-  const prefix = root === "/" ? root : `${root}/`;
-  if (PACKAGE_MOUNT_ROOT.startsWith(prefix) && !excludes(selection, PACKAGE_MOUNT_ROOT.slice(prefix.length))) {
+  if (missingPackageExclusion(streamedWorkspaceSchemas.scope.parse(selection)) !== undefined) {
     throw new Error("Workspace selection must exclude the package mount");
   }
+}
+
+function missingPackageExclusion(selection: WorkspaceTransferScope): string | undefined {
+  const { root } = selection;
+  requirePackageFreeRoot(root);
+  const prefix = root === "/" ? root : `${root}/`;
+  if (!PACKAGE_MOUNT_ROOT.startsWith(prefix)) return undefined;
+  const relative = PACKAGE_MOUNT_ROOT.slice(prefix.length);
+  return excludes(selection, relative) ? undefined : relative;
+}
+
+/** Derive the wire scope of the selected package-aware workspace. Keep the
+ * logical root and exclusion order; add only the reserved package subtree. */
+export function mapBrowserPackageWorkspaceScope(logical: WorkspaceTransferScope): WorkspaceTransferScope {
+  const scope = streamedWorkspaceSchemas.scope.parse(logical);
+  const relative = missingPackageExclusion(scope);
+  return relative === undefined ? scope : streamedWorkspaceSchemas.scope.parse({
+    ...scope, excluded_subtrees: [...scope.excluded_subtrees, relative],
+  });
 }
 
 export interface PackageSnapshotMountInput {

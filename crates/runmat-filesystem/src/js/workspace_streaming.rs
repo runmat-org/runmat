@@ -4,6 +4,7 @@
 use super::{convert::js_error, provider::JsFsProvider};
 use crate::{
     workspace::{streaming::*, WorkspacePublicationId, WorkspacePublicationOutcome},
+    workspace_access::SealedWorkspaceCommitKey,
     FileHandle,
 };
 use async_trait::async_trait;
@@ -31,6 +32,7 @@ pub(super) struct JsWorkspaceTransfer {
     lookup: Function,
     publication_attempt: Option<Function>,
     draft_authority: Option<JsDraftAuthority>,
+    seals: Option<JsWorkspaceSeals>,
     pub(super) transaction_scratch: Option<super::JsWorkspaceScratch>,
 }
 
@@ -39,6 +41,70 @@ struct JsDraftAuthority {
     owner: JsValue,
     retired: AbortSignal,
     resolve: Function,
+}
+
+#[derive(Clone)]
+struct JsWorkspaceSeals {
+    owner: JsValue,
+    retired: AbortSignal,
+    resolve: Function,
+    retain: Function,
+    confirm: Function,
+}
+
+impl JsWorkspaceSeals {
+    fn optional(transfer: &JsValue) -> Result<Option<Self>, JsValue> {
+        let owner = Reflect::get(transfer, &"workspaceSeals".into())?;
+        if owner.is_undefined() {
+            return Ok(None);
+        }
+        if !owner.is_object() {
+            return Err(js_error(
+                "workspaceTransfer.workspaceSeals must be an object",
+            ));
+        }
+        let retired = Reflect::get(&owner, &"retired".into())?
+            .dyn_into::<AbortSignal>()
+            .map_err(|_| js_error("workspace seals require a provider retirement signal"))?;
+        Ok(Some(Self {
+            resolve: method(&owner, "resolveAuthority")?,
+            retain: method(&owner, "retain")?,
+            confirm: method(&owner, "confirm")?,
+            owner,
+            retired,
+        }))
+    }
+
+    async fn call<T>(
+        &self,
+        function: &Function,
+        key: Option<&SealedWorkspaceCommitKey>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        parse: impl FnOnce(JsValue) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let mut check = || {
+            checkpoint()?;
+            if self.retired.aborted() {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "workspace seal authority was retired",
+                ));
+            }
+            Ok(())
+        };
+        check()?;
+        let call = TransferCall::new()?;
+        let signal: JsValue = call.signal().into();
+        let value = if let Some(key) = key {
+            invoke(&self.owner, function, &[encode(key)?, signal], &mut check).await?
+        } else {
+            invoke(&self.owner, function, &[signal], &mut check).await?
+        };
+        let result = parse(value)?;
+        check()?;
+        call.complete();
+        Ok(result)
+    }
 }
 
 impl JsWorkspaceTransfer {
@@ -99,6 +165,7 @@ impl JsWorkspaceTransfer {
             };
         Ok(Some(Self {
             transaction_scratch: super::JsWorkspaceScratch::optional(&owner)?,
+            seals: JsWorkspaceSeals::optional(&owner)?,
             reserved_roots,
             manifest: method(&owner, "manifest")?,
             open_download: method(&owner, "openDownload")?,
@@ -136,6 +203,14 @@ impl JsWorkspaceTransfer {
 }
 
 impl JsFsProvider {
+    pub fn workspace_seal_retirement(&self) -> Option<AbortSignal> {
+        self.streaming_host()
+            .ok()?
+            .seals
+            .as_ref()
+            .map(|port| port.retired.clone())
+    }
+
     pub fn workspace_draft_retirement(&self) -> Option<AbortSignal> {
         self.streaming_host()
             .ok()?
@@ -178,18 +253,7 @@ impl JsFsProvider {
             &mut check,
         )
         .await?;
-        let authority: WorkspaceDraftAuthority = decode(value)?;
-        let project = authority.project_id.strip_prefix("proj_");
-        if authority.identity == [0; 32]
-            || !project.is_some_and(|project| {
-                project.len() == 32
-                    && project
-                        .bytes()
-                        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-            })
-        {
-            return Err(invalid("workspace draft authority is invalid"));
-        }
+        let authority = parse_authority(value, "workspace draft authority is invalid")?;
         check()?;
         call.complete();
         Ok(authority)
@@ -198,6 +262,59 @@ impl JsFsProvider {
 
 #[async_trait(?Send)]
 impl WorkspaceTransfer for JsFsProvider {
+    async fn prepare_workspace_seal(
+        &self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspaceDraftAuthority> {
+        let port = self
+            .streaming_host()?
+            .seals
+            .as_ref()
+            .ok_or_else(seals_unavailable)?;
+        port.call(&port.resolve, None, checkpoint, |value| {
+            parse_authority(value, "workspace seal authority is invalid")
+        })
+        .await
+    }
+
+    async fn retain_workspace_seal(
+        &self,
+        key: &SealedWorkspaceCommitKey,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<()> {
+        let port = self
+            .streaming_host()?
+            .seals
+            .as_ref()
+            .ok_or_else(seals_unavailable)?;
+        port.call(&port.retain, Some(key), checkpoint, |value| {
+            if value.is_undefined() {
+                Ok(())
+            } else {
+                Err(invalid("invalid workspace seal acknowledgement"))
+            }
+        })
+        .await
+    }
+
+    async fn confirm_workspace_seal(
+        &self,
+        key: &SealedWorkspaceCommitKey,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<bool> {
+        let port = self
+            .streaming_host()?
+            .seals
+            .as_ref()
+            .ok_or_else(seals_unavailable)?;
+        port.call(&port.confirm, Some(key), checkpoint, |value| {
+            value
+                .as_bool()
+                .ok_or_else(|| invalid("invalid workspace seal confirmation"))
+        })
+        .await
+    }
+
     async fn publication_attempt(
         &self,
         action: WorkspacePublicationAttemptAction,
@@ -597,6 +714,22 @@ fn decode<T: DeserializeOwned>(value: JsValue) -> io::Result<T> {
     serde_wasm_bindgen::from_value(value).map_err(response_error)
 }
 
+fn parse_authority(value: JsValue, message: &'static str) -> io::Result<WorkspaceDraftAuthority> {
+    let authority: WorkspaceDraftAuthority = decode(value)?;
+    let project = authority.project_id.strip_prefix("proj_");
+    if authority.identity == [0; 32]
+        || !project.is_some_and(|project| {
+            project.len() == 32
+                && project
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        })
+    {
+        return Err(invalid(message));
+    }
+    Ok(authority)
+}
+
 fn input_error(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, error.to_string())
 }
@@ -628,9 +761,14 @@ fn host_error(error: JsValue) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FsProvider, MemoryFsProvider, OpenFlags};
+    use crate::{workspace_access::WorkspaceTransaction, FsProvider, MemoryFsProvider, OpenFlags};
     use sha2::{Digest, Sha256};
-    use std::{cell::Cell, io::SeekFrom, path::Path};
+    use std::{
+        cell::{Cell, RefCell},
+        io::SeekFrom,
+        path::Path,
+        sync::Arc,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     fn provider(workspace: &JsValue) -> JsFsProvider {
@@ -648,6 +786,7 @@ mod tests {
         let inline_only = provider(&JsValue::UNDEFINED);
         assert!(inline_only.workspace_transfer().is_none());
         assert!(inline_only.workspace_draft_retirement().is_none());
+        assert!(inline_only.workspace_seal_retirement().is_none());
         assert!(!inline_only.supports_workspace_transactions());
         let host = Function::new_no_args(r#"
             return {
@@ -871,5 +1010,237 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    }
+
+    #[wasm_bindgen_test]
+    async fn selected_seal_retains_original_mapped_key_before_finish_and_fences_recovery() {
+        let host = Function::new_no_args(
+            r#"
+            const retired = new AbortController();
+            const host = {
+                reservedWorkspaceRoots: ['/__runmat/packages'],
+                events: [], identity: 3, refuseSeal: true,
+                retire() { retired.abort(); },
+                manifest() {
+                    this.events.push('manifest');
+                    return {type: 'page', page: {revision: Array(32).fill(1), entries: [], next: null}};
+                },
+                openDownload() { throw new Error('unexpected download'); },
+                openUpload(expected) {
+                    this.events.push('upload');
+                    return {
+                        demand() { throw new Error('unexpected demand'); },
+                        write() { throw new Error('unexpected write'); },
+                        finish() { return {stage_id: 'selected-upload', content: expected}; }
+                    };
+                },
+                startPublication() {
+                    this.events.push('start');
+                    return {next: 0};
+                },
+                appendPublication(request) {
+                    this.events.push('append');
+                    return {next: request.start + request.edits.length};
+                },
+                finishPublication(request) {
+                    if (!this.recorded || !this.key || JSON.stringify(request) !== JSON.stringify(this.key.finish))
+                        throw new Error('finish must use the exact retained and recorded key');
+                    this.events.push('finish');
+                    this.outcome = {type: 'published', receipt: {id: request.id, revision: Array(32).fill(2)}};
+                    throw Object.assign(new Error('lost finish reply'), {code: 'Timeout'});
+                },
+                lookupPublication(request) {
+                    if (!this.outcome || JSON.stringify(request) !== JSON.stringify(this.key.finish))
+                        throw new Error('lookup must use the exact original finish');
+                    this.events.push('lookup');
+                    if (this.rotateOnLookup) this.identity = 4;
+                    return this.hideReceipt ? null : this.outcome;
+                },
+                workspaceSeals: {
+                    retired: retired.signal,
+                    resolveAuthority(signal) {
+                        if (signal.aborted) throw new Error('cancelled');
+                        host.events.push('attest');
+                        return {project_id: 'proj_' + 'a'.repeat(32), identity: Array(32).fill(host.identity)};
+                    },
+                    retain(key, signal) {
+                        if (signal.aborted) throw new Error('cancelled');
+                        host.events.push('retain');
+                        if (host.refuseSeal) throw Object.assign(new Error('refused'), {code: 'PermissionDenied'});
+                        host.key = key;
+                    },
+                    confirm(key, signal) {
+                        if (signal.aborted) throw new Error('cancelled');
+                        host.events.push('confirm');
+                        if (JSON.stringify(key) !== JSON.stringify(host.key)) throw new Error('changed key');
+                        return true;
+                    }
+                }
+            };
+            return host;
+        "#,
+        )
+        .call0(&JsValue::UNDEFINED)
+        .unwrap();
+        let selected: Arc<dyn FsProvider> = Arc::new(provider(&host));
+        let recorded = RefCell::new(None);
+        // A rejected seal leaves the caller's record unset. A writer change
+        // after recording the key leaves the key intact and still prevents Finish.
+        for (refuse, switch_writer) in [(true, false), (false, true), (false, false)] {
+            Reflect::set(&host, &"refuseSeal".into(), &JsValue::from_bool(refuse)).unwrap();
+            let txn = WorkspaceTransaction::capture(
+                Arc::clone(&selected),
+                "/".into(),
+                true,
+                256 * 1024,
+                &mut || Ok(()),
+            )
+            .await
+            .unwrap();
+            txn.view()
+                .write(Path::new("/study.fea"), b"")
+                .await
+                .unwrap();
+            let result = txn
+                .commit_with_selected_seal(&mut || Ok(()), &mut || Ok(()), |key| {
+                    *recorded.borrow_mut() = Some(key);
+                    Reflect::set(&host, &"recorded".into(), &JsValue::TRUE).unwrap();
+                    if switch_writer {
+                        Reflect::set(&host, &"identity".into(), &4.into()).unwrap();
+                    }
+                    async { Ok(()) }
+                })
+                .await;
+            let events: Vec<String> =
+                decode(Reflect::get(&host, &"events".into()).unwrap()).unwrap();
+            let before_finish = ["manifest", "attest", "upload", "start", "append", "retain"];
+            if refuse {
+                assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
+                assert!(recorded.borrow().is_none());
+                assert_eq!(events, before_finish);
+                Reflect::set(&host, &"events".into(), &Array::new()).unwrap();
+            } else if switch_writer {
+                assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
+                assert!(recorded.borrow().is_some());
+                assert_eq!(&events[..6], &before_finish);
+                assert_eq!(&events[6..], ["attest"]);
+                *recorded.borrow_mut() = None;
+                Reflect::set(&host, &"identity".into(), &3.into()).unwrap();
+                Reflect::set(&host, &"recorded".into(), &JsValue::FALSE).unwrap();
+                Reflect::set(&host, &"events".into(), &Array::new()).unwrap();
+            } else {
+                assert!(matches!(
+                    result.unwrap(),
+                    Some(WorkspacePublicationOutcome::Published { .. })
+                ));
+                assert_eq!(&events[..6], &before_finish);
+                assert_eq!(&events[6..], ["attest", "finish", "attest", "lookup"]);
+            }
+        }
+
+        let key = recorded.into_inner().unwrap();
+        let retained: SealedWorkspaceCommitKey =
+            decode(Reflect::get(&host, &"key".into()).unwrap()).unwrap();
+        assert!(key == retained);
+        assert!(key.logical_selection().excluded_subtrees.is_empty());
+        assert_eq!(
+            key.wire_selection().excluded_subtrees,
+            ["__runmat/packages"]
+        );
+        let expected = key.finish_request();
+        Reflect::set(
+            &host,
+            &"reservedWorkspaceRoots".into(),
+            &Array::of1(&"/private".into()),
+        )
+        .unwrap();
+        let remapped: Arc<dyn FsProvider> = Arc::new(provider(&host));
+        assert_eq!(
+            key.confirm_with_selected_provider(&remapped, expected, &mut || Ok(()))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied,
+        );
+        assert!(key
+            .confirm_with_selected_provider(&selected, expected, &mut || Ok(()))
+            .await
+            .unwrap());
+        Reflect::set(&host, &"identity".into(), &4.into()).unwrap();
+        assert_eq!(
+            key.confirm_with_selected_provider(&selected, expected, &mut || Ok(()))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied,
+        );
+        method(&host, "retire").unwrap().call0(&host).unwrap();
+        assert_eq!(
+            key.confirm_with_selected_provider(&selected, expected, &mut || Ok(()))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied,
+        );
+        let events: Vec<String> = decode(Reflect::get(&host, &"events".into()).unwrap()).unwrap();
+        assert_eq!(&events[10..], ["attest", "confirm", "attest"]);
+
+        // Reconnect with a new provider and abort controller. Only the
+        // retained wire key carries over; the old host is retired.
+        let fresh = Function::new_with_args(
+            "previous",
+            r#"
+                const events = [];
+                const retired = new AbortController();
+                const reconnected = {
+                    ...previous,
+                    events, identity: 3, reservedWorkspaceRoots: ['/__runmat/packages'],
+                    workspaceSeals: {
+                        retired: retired.signal,
+                        resolveAuthority() {
+                            events.push('attest');
+                            return { project_id: 'proj_' + 'a'.repeat(32), identity: Array(32).fill(reconnected.identity) };
+                        },
+                        retain() { throw new Error('reconnect must not restage'); },
+                        confirm() { throw new Error('seal retention is not a finish receipt'); }
+                    }
+                };
+                return reconnected;
+            "#,
+        )
+        .call1(&JsValue::UNDEFINED, &host)
+        .unwrap();
+        let reconnected: Arc<dyn FsProvider> = Arc::new(provider(&fresh));
+        assert!(matches!(
+            retained
+                .lookup_with_selected_provider(&reconnected, expected, &mut || Ok(()))
+                .await
+                .unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+        Reflect::set(&fresh, &"hideReceipt".into(), &JsValue::TRUE).unwrap();
+        assert!(retained
+            .lookup_with_selected_provider(&reconnected, expected, &mut || Ok(()))
+            .await
+            .unwrap()
+            .is_none());
+        Reflect::set(&fresh, &"hideReceipt".into(), &JsValue::FALSE).unwrap();
+        Reflect::set(&fresh, &"rotateOnLookup".into(), &JsValue::TRUE).unwrap();
+        assert_eq!(
+            retained
+                .lookup_with_selected_provider(&reconnected, expected, &mut || Ok(()))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied,
+        );
+        let events: Vec<String> = decode(Reflect::get(&fresh, &"events".into()).unwrap()).unwrap();
+        assert_eq!(
+            events,
+            [
+                "attest", "lookup", "attest", "attest", "lookup", "attest", "attest", "lookup",
+                "attest"
+            ]
+        );
     }
 }
