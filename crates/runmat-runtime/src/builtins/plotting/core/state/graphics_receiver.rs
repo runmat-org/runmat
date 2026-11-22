@@ -1839,8 +1839,13 @@ mod tests {
                 ..event
             };
             let axes = axes_graphics_receiver(figure, 0).unwrap().unwrap();
+            // In MATLAB mode gca takes no Figure argument. Select the existing
+            // leased Figure under the fixture runtime before asking for gca.
+            let focus = GraphicsPropertySelection::capture(figure_receiver.clone()).unwrap();
+            let authority = PropertyMutationTarget::selected(focus).with_runtime(Some(&runtime));
+            select_current_figure_if_exists_for_property(&authority, figure).unwrap();
             let axes_alias = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
-                &runtime, "gca", std::slice::from_ref(&numeric), 1,
+                &runtime, "gca", &[], 1,
             )).unwrap();
             let Value::Num(axis_number) = axes_alias.value() else {
                 panic!("ordinary gca must retain its published numeric alias");
