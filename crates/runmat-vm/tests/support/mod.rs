@@ -37,8 +37,15 @@ fn run_with_stack<T>(f: impl FnOnce() -> T) -> Result<T, RuntimeError> {
 }
 
 pub fn compile_source(source: &str) -> Result<runmat_vm::Bytecode, RuntimeError> {
+    compile_source_with_lowering_context(source, &LoweringContext::empty())
+}
+
+pub fn compile_source_with_lowering_context(
+    source: &str,
+    context: &LoweringContext<'_>,
+) -> Result<runmat_vm::Bytecode, RuntimeError> {
     let ast = runmat_parser::parse(source).map_err(|err| RuntimeError::new(err.to_string()))?;
-    compile_program(&ast, &LoweringContext::empty())
+    compile_program(&ast, context)
 }
 
 /// Compile one RunMat command submission whose root definitions publish names.

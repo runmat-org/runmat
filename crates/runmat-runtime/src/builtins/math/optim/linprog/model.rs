@@ -5,7 +5,7 @@ use clarabel::{
     solver::{NonnegativeConeT, SupportedConeT, ZeroConeT},
 };
 
-pub(in crate::builtins::math::optim) struct LinearProgram {
+pub(in crate::builtins) struct LinearProgram {
     pub f: Vec<f64>,
     pub a_ineq: clarabel::algebra::CscMatrix<f64>,
     pub b_ineq: Vec<f64>,

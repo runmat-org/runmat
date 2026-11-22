@@ -7,6 +7,7 @@ mod test_helpers;
 
 use captured_arguments::is_expand_all_cell_contents;
 
+#[cfg(feature = "native-accel")]
 use runmat_accelerate::ShapeInfo;
 use runmat_value::{IntegerStorage, Value};
 use runmat_vm::Instr;
@@ -25,6 +26,257 @@ fn execute_source_result(
 ) -> Result<runmat_runtime::execution::RootedValues, Box<runmat_runtime::RuntimeError>> {
     let bytecode = compile_source(source).expect("compile source");
     interpret(&bytecode).map_err(Box::new)
+}
+
+#[cfg(feature = "portfolio-qualification")]
+#[test]
+fn compiled_portfolio_uses_the_selected_constructor_and_receiver_methods() {
+    use runmat_execution::cancellation::CancellationSource;
+    use runmat_runtime::builtin::{
+        portfolio_qualification_bare_calls, qualify_portfolio, RuntimeBuiltinBinding,
+    };
+    use runmat_runtime::context::{RuntimeBuiltinService, RuntimeContext};
+    use runmat_runtime::execution::RuntimeExecutionService;
+    use std::rc::Rc;
+    use test_helpers::{compile_source_with_lowering_context, interpret_in_context};
+
+    let unselected = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let runtime = qualify_portfolio(&unselected).expect("admit Portfolio callable scope");
+    assert!(runtime.service_ports().builtin().is_none());
+    let compile = |source: &str| {
+        let context = runmat_hir::LoweringContext::empty()
+            .with_selected_bare_calls(portfolio_qualification_bare_calls(&runtime));
+        compile_source_with_lowering_context(source, &context).expect("compile Portfolio source")
+    };
+    let bytecode = compile(
+        r#"
+emptyModel = Portfolio;
+original = Portfolio(Mean=[0.25, 0.5], Covar=1, budget=1);
+copy = Portfolio(original, "LowerBudget", 0.5);
+[originalLower, originalUpper] = getBudget(original);
+[copyLower, copyUpper] = copy.getBudget();
+[meanOut, covarianceOut] = copy.getAssetMoments();
+budgetProperty = copy.LowerBudget;
+bounded = setBounds(original, 0.25, 0.75, BoundType="Conditional");
+defaulted = bounded.setDefaultConstraints();
+boundCategories = bounded.BoundType;
+defaultCategories = defaulted.BoundType;
+[defaultLower, defaultUpper] = getBounds(defaulted);
+named = setAssetList(original, 'Alpha', "Beta");
+defaultNames = original.setAssetList();
+unchangedNames = named.setAssetList();
+held = named.setInitPort(0.5, 2);
+costed = setCosts(held, 0.125, [0.25, 0.5]);
+[buy, sell] = costed.getCosts();
+buyPrefix = getCosts(costed);
+measured = Portfolio(costed, "AssetCovar", [4, 9], "RiskFreeRate", 0.125);
+w = [1, 0; 0, 0.5];
+riskOnly = estimatePortRisk(measured, w);
+returnOnly = measured.estimatePortReturn(w);
+[riskPair, returnPair] = estimatePortMoments(measured, w);
+riskPrefix = measured.estimatePortMoments(w);
+frontierModel = defaulted.setInitPort(0.5);
+[allLimits, purchases, sales] = estimateFrontierLimits(frontierModel);
+minOnly = frontierModel.estimateFrontierLimits("Min");
+maxOnly = frontierModel.estimateFrontierLimits('Max');
+explicitBoth = frontierModel.estimateFrontierLimits([]);
+grid = frontierModel.estimateFrontier(3);
+defaultGrid = estimateFrontier(frontierModel);
+onePoint = frontierModel.estimateFrontier(1);
+byReturn = estimateFrontierByReturn(frontierModel, [0.4375, 0.375]);
+byRisk = frontierModel.estimateFrontierByRisk(sqrt(0.625));
+iterativeRisk = estimateFrontierByRisk(frontierModel, sqrt(0.625), Method="iterative");
+shortable = Portfolio(Mean=[1, 0], Covar=[1, 2; 2, 5], budget=1);
+[shortWeights, shortPurchases, shortSales] = shortable.estimateFrontierByRisk([1, 5, 0.5]);
+boundedReturn = Portfolio(Mean=[1, 0], Covar=[1, 0; 0, 1], AInequality=[3, 0], bInequality=1);
+boundedReturnWeights = boundedReturn.estimateFrontierByRisk([0.25, 0]);
+boundedReturnRisks = estimatePortRisk(boundedReturn, boundedReturnWeights);
+"#,
+    );
+    let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
+    let read = |name: &str| {
+        let slot = bytecode
+            .var_names
+            .iter()
+            .find_map(|(&slot, binding)| (binding == name).then_some(slot))
+            .expect("compiled workspace slot");
+        values.get(slot).expect("selected workspace value")
+    };
+    assert!(matches!(read("emptyModel"), Value::Object(value) if value.is_authored_portfolio()));
+    assert_eq!(read("originalLower"), &Value::Num(1.0));
+    assert_eq!(read("originalUpper"), &Value::Num(1.0));
+    assert_eq!(read("copyLower"), &Value::Num(0.5));
+    assert_eq!(read("copyUpper"), &Value::Num(1.0));
+    assert_eq!(read("budgetProperty"), read("copyLower"));
+    let Value::Object(copy) = read("copy") else {
+        panic!("copy must still be an authored Portfolio");
+    };
+    assert_eq!(read("meanOut"), copy.property("AssetMean").unwrap());
+    assert_eq!(read("covarianceOut"), copy.property("AssetCovar").unwrap());
+    for (name, code) in [("boundCategories", 1.0), ("defaultCategories", 2.0)] {
+        let Value::Object(categories) = read(name) else {
+            panic!("expected categorical BoundType");
+        };
+        assert!(categories.is_class(runmat_types::standard::CATEGORICAL));
+        let Some(Value::Tensor(codes)) = categories.property("Codes") else {
+            panic!("expected categorical codes");
+        };
+        assert_eq!(codes.shape(), [2, 1]);
+        assert_eq!(codes.as_f64_slice().unwrap(), &[code; 2]);
+    }
+    assert!(matches!(read("defaultLower"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.0, 0.0][..])));
+    assert!(matches!(read("defaultUpper"), Value::Tensor(value) if value.shape() == [0, 0]));
+    let property = |binding, field| {
+        let Value::Object(model) = read(binding) else {
+            panic!("expected authored Portfolio at {binding}");
+        };
+        model.property(field).expect("authored Portfolio property")
+    };
+    let assert_names = |binding, expected: [&str; 2]| {
+        let Value::Cell(list) = property(binding, "AssetList") else {
+            panic!("expected asset name cell row");
+        };
+        assert_eq!(list.shape.as_slice(), &[1, 2]);
+        for (actual, label) in list.data().iter().zip(expected) {
+            assert_eq!(
+                actual,
+                &Value::CharArray(runmat_value::CharArray::new_row(label))
+            );
+        }
+    };
+    assert_names("named", ["Alpha", "Beta"]);
+    assert_names("defaultNames", ["Asset1", "Asset2"]);
+    assert_eq!(
+        property("unchangedNames", "AssetList"),
+        property("named", "AssetList")
+    );
+    assert!(matches!(property("held", "InitPort"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.5, 0.5][..])));
+    assert!(matches!(property("held", "BuyCost"), Value::Tensor(value) if value.shape() == [0, 0]));
+    assert!(matches!(read("buy"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.125, 0.125][..])));
+    assert!(matches!(read("sell"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.25, 0.5][..])));
+    assert_eq!(read("buyPrefix"), read("buy"));
+    assert!(matches!(read("riskPair"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[2.0, 1.5][..])));
+    assert!(matches!(read("returnPair"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[-0.0625, 0.1875][..])));
+    assert_eq!(read("riskOnly"), read("riskPair"));
+    assert_eq!(read("riskPrefix"), read("riskPair"));
+    assert_eq!(read("returnOnly"), read("returnPair"));
+    let expect_frontier = |name, shape, expected: &[f64]| {
+        let Value::Tensor(value) = read(name) else {
+            panic!("expected the real frontier matrix {name}");
+        };
+        assert_eq!(value.shape(), shape, "{name}");
+        let actual = value.as_f64_slice().expect("double frontier weights");
+        assert_eq!(actual.len(), expected.len(), "{name}");
+        for (&actual, &expected) in actual.iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{name}: {actual} vs {expected}"
+            );
+        }
+    };
+    expect_frontier("allLimits", [2, 2], &[0.5, 0.5, 0., 1.]);
+    expect_frontier("explicitBoth", [2, 2], &[0.5, 0.5, 0., 1.]);
+    expect_frontier("purchases", [2, 2], &[0., 0., 0., 0.5]);
+    expect_frontier("sales", [2, 2], &[0., 0., 0.5, 0.]);
+    expect_frontier("minOnly", [2, 1], &[0.5, 0.5]);
+    expect_frontier("maxOnly", [2, 1], &[0., 1.]);
+    expect_frontier("onePoint", [2, 1], &[0.5, 0.5]);
+    expect_frontier("grid", [2, 3], &[0.5, 0.5, 0.25, 0.75, 0., 1.]);
+    assert!(matches!(read("defaultGrid"), Value::Tensor(value) if value.shape() == [2, 10]));
+    expect_frontier("byReturn", [2, 2], &[0.25, 0.75, 0.5, 0.5]);
+    expect_frontier("byRisk", [2, 1], &[0.25, 0.75]);
+    expect_frontier("iterativeRisk", [2, 1], &[0.25, 0.75]);
+    // Under w1+w2=1, variance is (1+w2)^2+w2^2. The two caps
+    // expose different exact shortable optima, not an uncapped maximum.
+    // Below the true minimum risk the third column is the original minimum.
+    expect_frontier("shortWeights", [2, 3], &[2., -1., 5., -4., 1.5, -0.5]);
+    expect_frontier("shortPurchases", [2, 3], &[2., 0., 5., 0., 1.5, 0.]);
+    expect_frontier("shortSales", [2, 3], &[0., 1., 0., 4., 0., 0.5]);
+    // The most profitable uncapped feasible holding has w1 = 1/3 with
+    // free w2, so no binary64 portfolio can attain its exact return.
+    // Both smaller requested caps have attainable solutions.
+    expect_frontier("boundedReturnWeights", [2, 2], &[0.25, 0., 0., 0.]);
+    let Value::Tensor(bounded_risks) = read("boundedReturnRisks") else {
+        panic!("expected the measured risk of each admitted bounded-return portfolio");
+    };
+    let risks = bounded_risks.as_f64_slice().unwrap();
+    assert_eq!(bounded_risks.shape(), [2, 1]);
+    assert!(risks[0] <= 0.25 && risks[0] > 0.25 - 1e-6);
+    assert_eq!(risks[1], 0.);
+
+    let unavailable = compile(
+        "p = Portfolio(Mean=[1, 0], Covar=[1, 0; 0, 1], AInequality=[3, 0], bInequality=1); result = p.estimateFrontierByRisk(0.5);",
+    );
+    let error = interpret_in_context(&unavailable, runtime.clone())
+        .expect_err("above-range risk needs a publishable uncapped endpoint");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:Unverified"));
+
+    assert!(interpret_in_context(&bytecode, unselected).is_err());
+    let cancellation = CancellationSource::new();
+    let replaced = runtime
+        .clone()
+        .with_cancellation_token(cancellation.token());
+    assert!(portfolio_qualification_bare_calls(&replaced).is_empty());
+    let error = interpret_in_context(&compile("result = Portfolio();"), replaced)
+        .expect_err("a new cancellation generation cannot reuse the grant");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Portfolio:QualificationScope")
+    );
+    let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let foreign = foreign.with_service_ports(runtime.service_ports().clone());
+    assert!(portfolio_qualification_bare_calls(&foreign).is_empty());
+    let error = interpret_in_context(&compile("result = Portfolio();"), foreign)
+        .expect_err("a foreign session cannot reuse the grant");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Portfolio:QualificationScope")
+    );
+    struct ScopedCatalog;
+    impl RuntimeBuiltinService for ScopedCatalog {
+        fn bindings_by_name(&self, _: &str) -> Vec<RuntimeBuiltinBinding> {
+            Vec::new()
+        }
+    }
+    let scoped = runtime.clone().with_service_ports(
+        runtime
+            .service_ports()
+            .clone()
+            .with_builtin(Rc::new(ScopedCatalog)),
+    );
+    assert!(portfolio_qualification_bare_calls(&scoped).is_empty());
+    for source in ["result = sqrt(0.625);", "result = Portfolio();"] {
+        let error = interpret_in_context(&compile(source), scoped.clone())
+            .expect_err("the explicit catalog must not use ambient or selected fallback");
+        assert_eq!(error.identifier(), Some("RunMat:UndefinedFunction"));
+    }
+    let error = interpret_in_context(
+        &compile("p = Portfolio(); [first, second, third] = p.getBudget();"),
+        runtime.clone(),
+    )
+    .expect_err("the selected getter has at most two outputs");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:TooManyOutputs"));
+    let error = interpret_in_context(
+        &compile("p = Portfolio(); result = p.getBudget(1);"),
+        runtime.clone(),
+    )
+    .expect_err("the selected getter takes no input after its receiver");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:InvalidInput"));
+
+    let shadowed = compile("Portfolio = 7; result = Portfolio;");
+    let values = interpret_in_context(&shadowed, runtime).expect("ordinary variable shadows call");
+    let slot = shadowed
+        .var_names
+        .iter()
+        .find_map(|(&slot, name)| (name == "result").then_some(slot))
+        .unwrap();
+    assert_eq!(values.get(slot), Some(&Value::Num(7.0)));
 }
 
 #[test]
@@ -700,72 +952,46 @@ fn call_builtin_multi_output_advances_pc_for_zero_outputs() {
 
 #[test]
 fn array_construct_like_and_size_vector_inference() {
-    // zeros('like', A)
-    let src_like = "A = rand(3,4); B = zeros('like', A);";
-    let bytecode_like = compile_source(src_like).expect("compile semantic like");
-    if let Some(graph_like) = bytecode_like.accel_graph.as_ref() {
-        let last_like = graph_like.nodes.last().expect("node");
-        let out_id = *last_like.outputs.first().unwrap();
-        let out_info = graph_like.value(out_id).expect("out value");
-        match &out_info.shape {
-            ShapeInfo::Tensor(dims) => {
-                assert_eq!(dims, &vec![Some(3), Some(4)]);
-            }
-            other => panic!("unexpected shape: {:?}", other),
-        }
-    } else {
-        assert!(
-            bytecode_like
-                .fusion_metadata
-                .mir_fusion_candidate_group_count
-                == 0
-                || bytecode_like.fusion_metadata.instruction_window_count == 0,
-            "accel graph omission requires no candidate groups or no instruction windows"
-        );
-        let result_slot = bytecode_like
-            .var_names
-            .iter()
-            .find_map(|(&slot, name)| (name == "B").then_some(slot))
-            .expect("authored zeros-like output");
-        let vars_like = interpret(&bytecode_like).expect("execute zeros-like fallback");
-        let Value::Tensor(tensor_like) = &vars_like[result_slot] else {
-            panic!("expected tensor result for zeros('like', A)");
-        };
-        assert_eq!(tensor_like.shape(), vec![3, 4]);
-        assert_eq!(tensor_like.materialize_f64(), vec![0.0; 12]);
+    for (source, shape) in [
+        ("A = rand(3,4); B = zeros('like', A);", [3, 4]),
+        ("sz = [5,6]; B = zeros(sz);", [5, 6]),
+    ] {
+        let bytecode = compile_source(source).expect("compile array construction");
+        assert_array_construction_shape(&bytecode, shape);
     }
+}
 
-    // zeros([5,6]) via size vector
-    let src_sz = "sz = [5,6]; B = zeros(sz);";
-    let bytecode_sz = compile_source(src_sz).expect("compile semantic sz");
-    if let Some(graph_sz) = bytecode_sz.accel_graph.as_ref() {
-        let last_sz = graph_sz.nodes.last().expect("node");
-        let out_id_sz = *last_sz.outputs.first().unwrap();
-        let out_info_sz = graph_sz.value(out_id_sz).expect("out value");
-        match &out_info_sz.shape {
-            ShapeInfo::Tensor(dims) => {
-                assert_eq!(dims, &vec![Some(5), Some(6)]);
+fn assert_array_construction_shape(bytecode: &runmat_vm::Bytecode, shape: [usize; 2]) {
+    #[cfg(feature = "native-accel")]
+    {
+        if let Some(graph) = bytecode.accel_graph.as_ref() {
+            let node = graph.nodes.last().expect("output node");
+            let output = graph
+                .value(*node.outputs.first().expect("array output"))
+                .expect("array output shape");
+            match &output.shape {
+                ShapeInfo::Tensor(dims) => assert_eq!(dims.as_slice(), &shape.map(Some)),
+                other => panic!("unexpected array shape: {other:?}"),
             }
-            other => panic!("unexpected shape: {:?}", other),
+            return;
         }
-    } else {
         assert!(
-            bytecode_sz.fusion_metadata.mir_fusion_candidate_group_count == 0
-                || bytecode_sz.fusion_metadata.instruction_window_count == 0,
+            bytecode.fusion_metadata.mir_fusion_candidate_group_count == 0
+                || bytecode.fusion_metadata.instruction_window_count == 0,
             "accel graph omission requires no candidate groups or no instruction windows"
         );
-        let result_slot = bytecode_sz
-            .var_names
-            .iter()
-            .find_map(|(&slot, name)| (name == "B").then_some(slot))
-            .expect("authored zeros-size output");
-        let vars_sz = interpret(&bytecode_sz).expect("execute zeros-size fallback");
-        let Value::Tensor(tensor_sz) = &vars_sz[result_slot] else {
-            panic!("expected tensor result for zeros(sz)");
-        };
-        assert_eq!(tensor_sz.shape(), vec![5, 6]);
-        assert_eq!(tensor_sz.materialize_f64(), vec![0.0; 30]);
     }
+    let result_slot = bytecode
+        .var_names
+        .iter()
+        .find_map(|(&slot, name)| (name == "B").then_some(slot))
+        .expect("authored output");
+    let vars = interpret(bytecode).expect("execute zero array construction");
+    let Value::Tensor(tensor) = &vars[result_slot] else {
+        panic!("expected a tensor for the zeros output");
+    };
+    assert_eq!(tensor.shape(), shape);
+    assert_eq!(tensor.materialize_f64(), vec![0.0; shape[0] * shape[1]]);
 }
 
 #[test]

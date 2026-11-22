@@ -73,7 +73,7 @@ pub(super) async fn solve_linprog(
     controls: &mut options::Controls,
     products: super::compiled::Products,
 ) -> BuiltinResult<LinprogOutcome> {
-    let mut validation = super::compiled::SuppliedRows;
+    let mut validation = super::compiled::SuppliedRows::default();
     let execution = solve_validated(problem, cooperation, controls, products, &mut validation)?;
     execution.await
 }

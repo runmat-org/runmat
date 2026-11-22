@@ -1,5 +1,8 @@
 //! Original compiled-model authority is additional to ordinary QP checks.
 use super::*;
+#[cfg(any(test, feature = "portfolio-qualification"))]
+use crate::builtins::math::optim::common::point_projection::ProjectPoint;
+use crate::builtins::math::optim::common::point_projection::{KeepPoint, PointProjection};
 pub(in crate::builtins::math::optim) use crate::builtins::math::optim::linprog::compiled::CertificateCandidate;
 use conic::LinearRowRole;
 use num_rational::BigRational;
@@ -15,6 +18,18 @@ pub(in crate::builtins::math::optim::quadprog) use warm::WarmSupplied;
 
 /// Acceptance of the original model, never a replacement for QP PSD/KKT checks.
 pub(in crate::builtins::math::optim) trait Validation {
+    /// Only the supplied interior-point route may project auxiliaries. The
+    /// resulting point still passes all original QP measurements.
+    async fn project_solution(
+        &mut self,
+        _: &mut [f64],
+        _: &mut ScalarCooperation,
+    ) -> BuiltinResult<bool> {
+        Ok(true)
+    }
+    fn tight_supplied_inequality(&self) -> Option<usize> {
+        None
+    }
     fn saved_working_set(&self) -> Option<&runmat_value::warm_start::LinearWorkingSetData> {
         None
     }
@@ -72,8 +87,44 @@ pub(in crate::builtins::math::optim) trait Validation {
     ) -> BuiltinResult<bool>;
 }
 /// Public quadprog's supplied matrices are its original model.
-pub(in crate::builtins::math::optim::quadprog) struct SuppliedModel;
-impl Validation for SuppliedModel {
+pub(in crate::builtins::math::optim::quadprog) struct SuppliedModel<P = KeepPoint> {
+    projection: P,
+    tight_row: Option<usize>,
+}
+
+impl Default for SuppliedModel<KeepPoint> {
+    fn default() -> Self {
+        Self {
+            projection: KeepPoint,
+            tight_row: None,
+        }
+    }
+}
+
+impl SuppliedModel<KeepPoint> {
+    #[cfg(any(test, feature = "portfolio-qualification"))]
+    pub(in crate::builtins::math::optim::quadprog) fn projected<P>(
+        projection: P,
+        tight_row: Option<usize>,
+    ) -> SuppliedModel<ProjectPoint<P>> {
+        SuppliedModel {
+            projection: ProjectPoint(projection),
+            tight_row,
+        }
+    }
+}
+
+impl<P: PointProjection> Validation for SuppliedModel<P> {
+    async fn project_solution(
+        &mut self,
+        point: &mut [f64],
+        c: &mut ScalarCooperation,
+    ) -> BuiltinResult<bool> {
+        self.projection.apply(point, c).await
+    }
+    fn tight_supplied_inequality(&self) -> Option<usize> {
+        self.tight_row
+    }
     async fn stopped_candidate(
         &mut self,
         _: &[f64],

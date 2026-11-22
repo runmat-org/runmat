@@ -1,5 +1,12 @@
 use super::{fea, geometry};
 
+// Exercise the authored Portfolio value before enabling class registration.
+#[cfg(any(test, feature = "portfolio-qualification"))]
+#[path = "finance/portfolio.rs"]
+mod portfolio_constructor;
+#[cfg(feature = "portfolio-qualification")]
+pub(crate) use portfolio_constructor::qualification;
+
 /// Register immutable value classes that are part of the runtime itself.
 ///
 /// Execution workers call this before encoding or decoding portable values so

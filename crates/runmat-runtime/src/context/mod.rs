@@ -63,6 +63,7 @@ pub use crate::builtins::plotting::state::{app_control::AppControlWaitRequest, A
 pub use graphics_presentation::WebGraphicsWait;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 pub use runmat_plot::web::SelectedAppInput as WebGraphicsInputEvent;
+#[cfg(feature = "plot-core")]
 pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 pub use web_graphics::{WebAppEditorCommit, WebAppEditorFocus, WebAppEditorInput};

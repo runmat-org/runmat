@@ -11,7 +11,7 @@ pub(in crate::builtins::math::optim) use validation::{
 };
 pub(super) use validation::{SuppliedModel, Terminal, WarmSupplied};
 
-pub(in crate::builtins::math::optim) struct Problem {
+pub(in crate::builtins) struct Problem {
     /// Canonical upper triangle of the full symmetric Hessian.
     pub p: Matrix,
     pub f: Vec<f64>,
@@ -40,6 +40,11 @@ pub(in crate::builtins::math::optim) struct Prepared {
 impl Prepared {
     pub(in crate::builtins::math::optim) fn algorithm(&self) -> runmat_builtins::OptimAlgorithm {
         self.controls.algorithm
+    }
+
+    #[cfg(any(test, feature = "portfolio-qualification"))]
+    pub(super) fn constraint_tolerance(&self) -> f64 {
+        self.controls.feasibility
     }
 }
 pub(in crate::builtins::math::optim) async fn prepare(
