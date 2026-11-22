@@ -109,6 +109,19 @@ pub(super) async fn datetime_builtin(
         .as_deref()
         .is_some_and(|zone| !zone.is_empty())
     {
+        if options.convert_from.is_none() && matches!(positional_inputs.len(), 3 | 6 | 7) {
+            if options.input_format.is_some() {
+                return Err(datetime_argument_error(
+                    "datetime: InputFormat requires text input, not civil components",
+                ));
+            }
+            return zoned::from_fixed_civil_scalar(&mut work, positional_inputs, &options)
+                .await
+                .map_err(|mut error| {
+                    error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+                    error
+                });
+        }
         if options.convert_from.is_none()
             && positional_inputs.len() == 1
             && zoned::is_now(&positional_inputs[0])
@@ -126,7 +139,7 @@ pub(super) async fn datetime_builtin(
                 });
         }
         return Err(datetime_argument_error(
-            "datetime: unsupported option 'TimeZone' outside POSIX-time construction or the single text input 'now'",
+            "datetime: TimeZone requires POSIX-time construction, 'now', or scalar civil components with a fixed offset",
         ));
     }
     let mut budget = runtime

@@ -19,7 +19,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Clip datetime and duration arrays",
             paragraphs: &[
                 "Unzoned datetime and duration inputs clip their real floating components using bounds of the same temporal class. Use a double scalar `-Inf` or `Inf`, including a one-element double array, to leave the lower or upper side unchanged. The result keeps the input shape, Format, class and retained object metadata. Missing NaT and duration components stay missing.",
-                "For zoned datetime arrays and table or timetable variables, create the values and datetime bounds from POSIX time in UTC, with a fixed UTC offset, or with a bundled IANA name such as `America/New_York`. RunMat compares the instants and keeps the input TimeZone and Format. Zoned timetable row times remain unsupported. Finite numeric bounds and calendarDuration inputs report an error.",
+                "Zoned datetime arrays and table or timetable variables can come from POSIX time in UTC, a fixed offset, or a bundled IANA zone such as `America/New_York`. To create a scalar bound without POSIX arithmetic, use `datetime(2024,1,1,'TimeZone','UTC')` or a fixed offset. RunMat compares the instants and keeps the input TimeZone and Format. Named-zone civil constructors and zoned component arrays remain unavailable. Finite numeric bounds and calendarDuration inputs report an error.",
             ],
         },
         BuiltinDocumentationSection {

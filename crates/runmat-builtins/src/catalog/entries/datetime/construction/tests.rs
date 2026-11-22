@@ -289,6 +289,43 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
             .diagnostics
             .is_empty()
     );
+
+    let civil = |year_shape, zone: &str| {
+        inference::infer(
+            &request(
+                vec![
+                    number(year_shape),
+                    number(ShapeFact::Scalar),
+                    number(ShapeFact::Scalar),
+                    text(),
+                    text(),
+                ],
+                vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::Unknown,
+                    LiteralValue::Unknown,
+                    LiteralValue::String("TimeZone".into()),
+                    LiteralValue::String(zone.into()),
+                ],
+                1,
+            ),
+            &DATETIME_CATALOG_ENTRY,
+        )
+    };
+    let selected = civil(ShapeFact::Scalar, "+05:30");
+    assert!(selected.diagnostics.is_empty());
+    assert_eq!(selected.outputs[0].shape, ShapeFact::Scalar);
+    let ValueKindFact::Object(selected) = &selected.outputs[0].kind else {
+        panic!("fixed-offset civil datetime");
+    };
+    assert!(selected.properties_complete);
+    assert!(selected
+        .properties
+        .contains_key(runmat_types::standard::DATETIME_INSTANT_SECONDS_PROPERTY));
+    assert!(!civil(ShapeFact::Scalar, "America/New_York")
+        .diagnostics
+        .is_empty());
+    assert!(!civil(shape(2, 1), "UTC").diagnostics.is_empty());
 }
 
 #[test]

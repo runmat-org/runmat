@@ -1459,6 +1459,66 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
     .unwrap_err();
     assert!(error.message().contains("open lower bound"));
 
+    // Construct ordinary civil bounds through the public datetime builtin.
+    // The fixed offset crosses the epoch without a serial-date round trip.
+    let before_civil = ledger.snapshot().live_reserved_bytes;
+    {
+        let civil = |fields: &[f64], zone: &str| {
+            let mut arguments = fields.iter().copied().map(Value::Num).collect::<Vec<_>>();
+            arguments.extend([Value::from("TimeZone"), Value::from(zone)]);
+            block_on(crate::call_builtin_async_in_context(
+                &runtime, "datetime", &arguments,
+            ))
+        };
+        let midnight = civil(&[1970., 1., 1.], "+05:30").unwrap();
+        let Value::Object(midnight) = midnight.value() else {
+            panic!("fixed-offset civil datetime");
+        };
+        assert_eq!(
+            midnight.property("Format"),
+            Some(&Value::from("dd-MMM-yyyy"))
+        );
+        assert_eq!(
+            ZonedArray::from_object(midnight)
+                .unwrap()
+                .unwrap()
+                .at(0)
+                .unwrap()
+                .unwrap()
+                .parts(),
+            (-19_800, 0),
+        );
+        let civil_lower = civil(&[1970., 1., 1., 1., 0., 0., 0.000001], "+01:00").unwrap();
+        let civil_upper = civil(&[1970., 1., 1., 0., 0., 0.5], "UTC").unwrap();
+        let clipped = block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "clip",
+            &[
+                x.value().clone(),
+                civil_lower.value().clone(),
+                civil_upper.value().clone(),
+            ],
+        ))
+        .unwrap();
+        let Value::Object(clipped) = clipped.value() else {
+            panic!("zoned result");
+        };
+        let values = ZonedArray::from_object(clipped).unwrap().unwrap();
+        assert_eq!(values.shape(), &shape);
+        assert_eq!(values.zone(), "-08:00");
+        assert_eq!(clipped.property("Format"), input.property("Format"));
+        assert_eq!(
+            (0..4)
+                .map(|index| values.at(index).unwrap().map(|instant| instant.parts()))
+                .collect::<Vec<_>>(),
+            [Some((0, 1)), None, Some((0, 1)), Some((0, 500_000_000))],
+        );
+        assert!(civil(&[2024., 11., 3., 1., 30., 0.], "America/New_York").is_err());
+        assert!(civil(&[1970., 1., 1., 0., 0., 0.5, 0.], "UTC").is_err());
+        assert!(civil(&[1970., 1., 1., 1e16, 0., 0.], "UTC").is_err());
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before_civil);
+
     // These two New York timestamps share the same local 01:30 label. Only
     // the earlier instant needs to move up to the UTC lower bound.
     let before_fold = ledger.snapshot().live_reserved_bytes;
