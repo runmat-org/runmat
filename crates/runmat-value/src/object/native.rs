@@ -370,7 +370,9 @@ impl Trace for NativeObjectPayload {
             | Self::AuthoredPortfolio(_) => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
-            Self::DeferredTall(value) => value.get().source().trace(tracer),
+            Self::DeferredTall(value) => value
+                .get()
+                .for_each_retained_value(|value| value.trace(tracer)),
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
             Self::OptimizationProblem(value) => value.get().trace(tracer),
@@ -1094,7 +1096,9 @@ impl ObjectInstance {
                     visitor(snapshot);
                 }
             }
-            Some(NativeObjectPayload::DeferredTall(value)) => visitor(value.get().source()),
+            Some(NativeObjectPayload::DeferredTall(value)) => {
+                value.get().for_each_retained_value(visitor)
+            }
             _ => {}
         }
     }
@@ -1140,9 +1144,7 @@ impl ObjectInstance {
                     _ => None,
                 }
             }
-            Some(NativeObjectPayload::DeferredTall(value)) if index == 0 => {
-                Some(value.get().source())
-            }
+            Some(NativeObjectPayload::DeferredTall(value)) => value.get().retained_value_at(index),
             _ => None,
         }
     }

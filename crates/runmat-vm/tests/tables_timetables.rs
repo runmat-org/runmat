@@ -241,6 +241,48 @@ assert(istabular(gather(tall(table()))));
 }
 
 #[test]
+fn tall_extract_preserves_positions_and_global_match_lanes_across_row_chunks() {
+    let _strict = runmat_runtime::compatibility::push_runmat_extensions_enabled(false);
+    execute_source(
+        r#"
+S = ["A12b3"; "C4d56"; "E7f89"];
+P = digitsPattern(1, Inf);
+I = uint16([1;3;4]);
+one = tall(arrayDatastore(S, 'ReadSize', 3, 'OutputType', 'same'));
+multi = tall(arrayDatastore(S, 'ReadSize', 1, 'OutputType', 'same'));
+oneMatches = extract(one, P);
+multiMatches = extract(multi, P);
+onePositions = extract(one, I);
+multiPositions = extract(multi, I);
+assert(strcmp(class(oneMatches), 'tall') && strcmp(class(multiMatches), 'tall'));
+assert(strcmp(class(onePositions), 'tall') && strcmp(class(multiPositions), 'tall'));
+expected = ["12","3"; "4","56"; "7","89"];
+assert(isequal(gather(oneMatches), expected));
+assert(isequal(gather(multiMatches), expected));
+assert(isequal(gather(onePositions), ["A";"d";"8"]));
+assert(isequal(gather(multiPositions), extract(S, I)));
+assert(isequal(gather(extract(tall(S), 2)), extract(S, 2)));
+assert(isequal(gather(extract(multi, "not found")), extract(S, "not found")));
+C = {'A12b3','F01g2';'C4d56','H3i45';'E7f89','J6k78'};
+CM = tall(arrayDatastore(C, 'ReadSize', 2, 'OutputType', 'same'));
+assert(isequal(gather(extract(CM, P)), extract(C, P)));
+assert(isequal(gather(extract(CM, 2)), extract(C, 2)));
+S = ["12"; "3x45"];
+bad = extract(tall(arrayDatastore(S, 'ReadSize', 1, 'OutputType', 'same')), P);
+assert(strcmp(class(bad), 'tall'));
+caught = false;
+try
+    gather(bad);
+catch E
+    caught = strcmp(E.identifier, 'RunMat:extract:InvalidArgument');
+end
+assert(caught);
+"#,
+    )
+    .expect("compiled tall extraction defers materialization and preserves global shape");
+}
+
+#[test]
 fn categorical_dictionary_and_selector_surface_executes_from_scripts() {
     let _runmat = runmat_runtime::compatibility::push_runmat_extensions_enabled(true);
     let vars = execute_source(

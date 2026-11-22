@@ -1,6 +1,7 @@
 //! Typed, session-fenced deferred operations over retained host sources.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use runmat_types::{standard, BuiltinId, StaticClassIdentity};
@@ -11,6 +12,7 @@ use crate::Value;
 pub enum DeferredTallStep {
     RowSuffix(usize),
     Unary(DeferredTallUnary),
+    ExtractText(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +35,10 @@ pub enum DeferredFileDatastoreLocation {
 #[derive(Clone, Debug)]
 enum Source {
     InMemory(Value),
-    WholeRowArrayDatastore(Value),
+    WholeRowArrayDatastore {
+        descriptor: Value,
+        read_size: std::num::NonZeroUsize,
+    },
     FileDatastore {
         descriptor: Value,
         input_generation: Weak<()>,
@@ -50,10 +55,10 @@ enum Source {
 impl Source {
     fn retained_value(&self) -> &Value {
         match self {
-            Self::InMemory(value) | Self::WholeRowArrayDatastore(value) => value,
-            Self::FileDatastore { descriptor, .. } | Self::ParquetDatastore { descriptor, .. } => {
-                descriptor
-            }
+            Self::InMemory(value) => value,
+            Self::WholeRowArrayDatastore { descriptor, .. }
+            | Self::FileDatastore { descriptor, .. }
+            | Self::ParquetDatastore { descriptor, .. } => descriptor,
         }
     }
 
@@ -63,8 +68,11 @@ impl Source {
             // Concatenating all same-class partitions along dimension one
             // yields the original source, regardless of ReadSize. This
             // immutable descriptor has no cursor or callbacks to replay.
-            Self::WholeRowArrayDatastore(Value::Object(datastore)) => datastore.property("Data"),
-            Self::WholeRowArrayDatastore(_)
+            Self::WholeRowArrayDatastore {
+                descriptor: Value::Object(datastore),
+                ..
+            } => datastore.property("Data"),
+            Self::WholeRowArrayDatastore { .. }
             | Self::FileDatastore { .. }
             | Self::ParquetDatastore { .. } => None,
         }
@@ -78,6 +86,7 @@ pub struct DeferredTallPlan {
     source_class: Option<StaticClassIdentity>,
     projected_logical: Option<bool>,
     steps: Vec<DeferredTallStep>,
+    extract_selectors: Vec<Rc<Value>>,
 }
 
 /// The value layer admits the original plan and exposes its retained source.
@@ -92,6 +101,8 @@ pub enum DeferredTallEvaluation<'a> {
     Pipeline {
         input: DeferredTallInput<'a>,
         steps: &'a [DeferredTallStep],
+        extract_selectors: &'a [Rc<Value>],
+        partition_rows: Option<std::num::NonZeroUsize>,
     },
     FileDatastore {
         descriptor: &'a Value,
@@ -116,6 +127,7 @@ impl DeferredTallPlan {
             source_class: Some(source_class),
             projected_logical: None,
             steps: Vec::new(),
+            extract_selectors: Vec::new(),
         }
     }
 
@@ -126,13 +138,18 @@ impl DeferredTallPlan {
         session: Weak<()>,
         source: Value,
         source_class: StaticClassIdentity,
+        read_size: std::num::NonZeroUsize,
     ) -> Self {
         Self {
             session,
-            source: Source::WholeRowArrayDatastore(source),
+            source: Source::WholeRowArrayDatastore {
+                descriptor: source,
+                read_size,
+            },
             source_class: Some(source_class),
             projected_logical: None,
             steps: Vec::new(),
+            extract_selectors: Vec::new(),
         }
     }
 
@@ -158,6 +175,7 @@ impl DeferredTallPlan {
             source_class: (!uniform).then_some(standard::CELL),
             projected_logical: None,
             steps: Vec::new(),
+            extract_selectors: Vec::new(),
         }
     }
 
@@ -179,6 +197,7 @@ impl DeferredTallPlan {
             source_class: Some(source_class),
             projected_logical: None,
             steps: Vec::new(),
+            extract_selectors: Vec::new(),
         }
     }
 
@@ -194,6 +213,7 @@ impl DeferredTallPlan {
                 underlying == standard::TABLE || underlying == standard::TIMETABLE,
             ),
             steps: Vec::new(),
+            extract_selectors: Vec::new(),
         })
     }
 
@@ -210,6 +230,8 @@ impl DeferredTallPlan {
                 .any(|step| matches!(step, DeferredTallStep::Unary(_)))
         {
             Some(standard::DOUBLE)
+        } else if class == standard::CHAR && !self.extract_selectors.is_empty() {
+            Some(standard::CELL)
         } else {
             Some(class)
         }
@@ -234,6 +256,7 @@ impl DeferredTallPlan {
             source_class: self.source_class,
             projected_logical: self.projected_logical,
             steps,
+            extract_selectors: self.extract_selectors.clone(),
         })
     }
 
@@ -255,6 +278,41 @@ impl DeferredTallPlan {
             source_class: self.source_class,
             projected_logical: self.projected_logical,
             steps,
+            extract_selectors: self.extract_selectors.clone(),
+        })
+    }
+
+    /// Defer a transform of retained row-addressable host text. Datastore
+    /// cursors and callback-produced partitions do not have this geometry.
+    pub fn extract_text_in(&self, session: &Weak<()>, selector: Value) -> Option<Self> {
+        if !self.belongs_to(session)
+            || self.projected_logical.is_some()
+            || !matches!(
+                &self.source,
+                Source::InMemory(_) | Source::WholeRowArrayDatastore { .. }
+            )
+            || !matches!(
+                self.underlying_class()?,
+                standard::STRING | standard::CHAR | standard::CELL
+            )
+            || self
+                .steps
+                .iter()
+                .any(|step| matches!(step, DeferredTallStep::Unary(_)))
+        {
+            return None;
+        }
+        let mut steps = self.steps.clone();
+        let mut extract_selectors = self.extract_selectors.clone();
+        steps.push(DeferredTallStep::ExtractText(extract_selectors.len()));
+        extract_selectors.push(Rc::new(selector));
+        Some(Self {
+            session: self.session.clone(),
+            source: self.source.clone(),
+            source_class: self.source_class,
+            projected_logical: None,
+            steps,
+            extract_selectors,
         })
     }
 
@@ -314,6 +372,11 @@ impl DeferredTallPlan {
                     None => DeferredTallInput::Borrowed(self.source.gathered_value()?),
                 },
                 steps,
+                extract_selectors: &self.extract_selectors,
+                partition_rows: match &self.source {
+                    Source::WholeRowArrayDatastore { read_size, .. } => Some(*read_size),
+                    _ => None,
+                },
             },
         })
     }
@@ -322,8 +385,18 @@ impl DeferredTallPlan {
         self.session.strong_count() > 0 && self.session.ptr_eq(session)
     }
 
-    pub(super) fn source(&self) -> &Value {
-        self.source.retained_value()
+    pub(super) fn retained_value_at(&self, index: usize) -> Option<&Value> {
+        match index {
+            0 => Some(self.source.retained_value()),
+            index => self.extract_selectors.get(index - 1).map(AsRef::as_ref),
+        }
+    }
+
+    pub(super) fn for_each_retained_value<'a>(&'a self, mut visit: impl FnMut(&'a Value)) {
+        visit(self.source.retained_value());
+        for selector in &self.extract_selectors {
+            visit(selector);
+        }
     }
 }
 
