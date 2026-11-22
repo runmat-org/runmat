@@ -321,6 +321,9 @@ where
             }
         }
         let output = {
+            // Held/append writes can reach here without clearing an Axes.
+            // Enlist those commits in the same scene transaction as replace.
+            get_state_mut(&mut reg, handle);
             let PlotRegistry {
                 figures,
                 plot_children,

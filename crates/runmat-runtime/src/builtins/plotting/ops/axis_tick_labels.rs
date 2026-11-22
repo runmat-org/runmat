@@ -140,7 +140,7 @@ fn current_labels(
         }
     };
     if let Some(labels) = explicit {
-        return Ok(labels);
+        return Ok(labels.to_vec());
     }
     let format = current_format(builtin, axis, target)?;
     let formatter = runmat_plot::core::plot_utils::TickLabelFormatter::new(format.as_deref());
@@ -188,17 +188,14 @@ fn current_ticks(
             axis_bounds(bounds, axis),
         )
     };
-    Ok(ticks.unwrap_or_else(|| {
-        let (lo, hi) = bounds.unwrap_or((-1.0, 1.0));
-        runmat_plot::core::plot_utils::generate_major_ticks(lo, hi)
-    }))
+    Ok(runmat_plot::plots::figure::numeric_ticks_for_readback(ticks.as_deref(), bounds).into_owned())
 }
 
 fn axis_ticks(
     axis: TickAxis,
-    x_ticks: Option<Vec<f64>>,
-    y_ticks: Option<Vec<f64>>,
-) -> Option<Vec<f64>> {
+    x_ticks: Option<runmat_plot::plots::figure::AxisTickValues>,
+    y_ticks: Option<runmat_plot::plots::figure::AxisTickValues>,
+) -> Option<runmat_plot::plots::figure::AxisTickValues> {
     match axis {
         TickAxis::X => x_ticks,
         TickAxis::Y => y_ticks,
@@ -234,12 +231,12 @@ fn set_labels(
         )
         .map_err(|err| plotting_error_with_source(builtin, format!("{builtin}: {err}"), err))?;
         let (labels_x, labels_y) = match axis {
-            TickAxis::X => (Some(labels), y_labels),
-            TickAxis::Y => (x_labels, Some(labels)),
+            TickAxis::X => (Some(labels.into()), y_labels),
+            TickAxis::Y => (x_labels, Some(labels.into())),
         };
         let (ticks_x, ticks_y) = match axis {
-            TickAxis::X => (Some(ticks), y_ticks),
-            TickAxis::Y => (x_ticks, Some(ticks)),
+            TickAxis::X => (Some(ticks.into()), y_ticks),
+            TickAxis::Y => (x_ticks, Some(ticks.into())),
         };
         set_axis_ticks_for_axes_for_property(property, handle, axes_index, ticks_x, ticks_y)
             .map_err(|err| plotting_error_with_source(builtin, format!("{builtin}: {err}"), err))?;

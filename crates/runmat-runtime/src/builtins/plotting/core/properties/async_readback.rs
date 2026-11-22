@@ -296,6 +296,7 @@ async fn set_child_properties_from_source(
             PropertySetHandle::PlotChild(id, child),
             args,
             builtin,
+            None,
         )?
         .complete_compatibility(builtin),
     }

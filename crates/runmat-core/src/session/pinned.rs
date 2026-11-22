@@ -105,9 +105,45 @@ impl RunMatSession {
         request: ExecutionRequest,
         inputs: Option<RunInputSelection>,
     ) -> ExecutionResponse {
+        self.execute_request_with_input_scope(
+            request,
+            inputs,
+            #[cfg(target_arch = "wasm32")]
+            None,
+        )
+        .await
+    }
+
+    /// Arm the original same-worker graphics callback queue for this Browser
+    /// command. This publishes a revocable view, never the session or a drain.
+    #[cfg(target_arch = "wasm32")]
+    #[doc(hidden)]
+    pub async fn execute_request_with_browser_app_input(
+        &mut self,
+        request: ExecutionRequest,
+        inputs: Option<RunInputSelection>,
+        publish: impl FnOnce(crate::WebAppExecutionInput) + 'static,
+    ) -> ExecutionResponse {
+        self.execute_request_with_input_scope(request, inputs, Some(Box::new(publish)))
+            .await
+    }
+
+    async fn execute_request_with_input_scope(
+        &mut self,
+        request: ExecutionRequest,
+        inputs: Option<RunInputSelection>,
+        #[cfg(target_arch = "wasm32")] app_input: Option<
+            super::host_services::WebAppExecutionInputPublisher,
+        >,
+    ) -> ExecutionResponse {
         let Some(inputs) = inputs else {
             self.pinned_inputs = None;
             self.captured_project = None;
+            #[cfg(target_arch = "wasm32")]
+            return self
+                .execute_request_with_browser_input_owner(request, app_input)
+                .await;
+            #[cfg(not(target_arch = "wasm32"))]
             return self.execute_request(request).await;
         };
         let (captured_filesystem, _) =
@@ -208,7 +244,11 @@ impl RunMatSession {
             text: None,
             identity: None,
         };
-        let mut response = match filesystem.run(self.execute_request(request)).await {
+        #[cfg(target_arch = "wasm32")]
+        let execute = self.execute_request_with_browser_input_owner(request, app_input);
+        #[cfg(not(target_arch = "wasm32"))]
+        let execute = self.execute_request(request);
+        let mut response = match filesystem.run(execute).await {
             Ok(response) => response,
             Err(error) => ExecutionResponse {
                 dependency_lock: None,

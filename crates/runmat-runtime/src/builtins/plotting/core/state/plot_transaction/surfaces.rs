@@ -84,6 +84,8 @@ impl PreparedPlotTarget {
                         receiver: Some(receiver),
                         value: None,
                         app_data: AppData::default(),
+                        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+                        context: Default::default(),
                     },
                 ));
             }

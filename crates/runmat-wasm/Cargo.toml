@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 default = ["gpu"]
 # Session-free saved-scene playback; uses the same renderer implementation.
 graphics-replay = []
+menu-qualification = ["runmat-runtime/menu-qualification"]
 jit = ["runmat-core/jit"]
 gpu = ["runmat-accelerate/wgpu", "dep:wgpu"]
 occt-wasm-host = [

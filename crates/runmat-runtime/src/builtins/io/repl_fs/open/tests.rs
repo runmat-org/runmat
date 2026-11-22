@@ -14,7 +14,7 @@ fn invalid_names_reject_without_host_or_provider_access() {
     );
     for value in [resident, pages, Value::Num(1.0)] {
         assert_eq!(
-            block_on(open_builtin(
+            block_on(open_document(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![value])
             ))
@@ -98,7 +98,7 @@ fn call(args: Vec<Value>) -> BuiltinResult<crate::execution::RootedValue> {
     let selected = context.clone();
     block_on(context.scope(async move {
         let _outputs = crate::output_count::push_output_count(outputs).expect("output-count scope");
-        open_builtin(
+        open_document(
             Some(selected),
             crate::builtins::common::test_support::builtin_arguments(args),
         )
@@ -221,7 +221,7 @@ fn open_variable_name_requests_host_editor() {
     set_workspace(&[("answer", Value::Num(42.0))]);
 
     let (context, recorder) = crate::context::document_test_support::recording_context();
-    let result = block_on(context.scope(open_builtin(
+    let result = block_on(context.scope(open_document(
         Some(context.clone()),
         crate::builtins::common::test_support::builtin_arguments(vec![Value::from("answer")]),
     )))
@@ -242,7 +242,7 @@ fn editor_file_requires_a_host_and_delivers_the_resolved_path() {
     let path = directory.path().join("editor.m");
     std::fs::write(&path, "value = 1;\n").unwrap();
     let args = vec![Value::from(path.to_string_lossy().into_owned())];
-    let error = block_on(open_builtin(
+    let error = block_on(open_document(
         None,
         crate::builtins::common::test_support::builtin_arguments(args.clone()),
     ))
@@ -252,7 +252,7 @@ fn editor_file_requires_a_host_and_delivers_the_resolved_path() {
         Some("RunMat:host:DocumentInteractionUnavailable")
     );
     let (context, recorder) = crate::context::document_test_support::recording_context();
-    block_on(context.scope(open_builtin(
+    block_on(context.scope(open_document(
         Some(context.clone()),
         crate::builtins::common::test_support::builtin_arguments(args),
     )))
@@ -290,7 +290,7 @@ fn zero_output_extension_handler_is_handled_without_viewer_fallthrough() {
     let _semantic_outputs =
         crate::output_context::push_output_count(0).expect("output-count scope");
     assert_eq!(
-        block_on(open_builtin(
+        block_on(open_document(
             None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::from(
                 path.to_string_lossy().into_owned()

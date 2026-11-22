@@ -161,8 +161,8 @@ fn set_ticks(
         )
         .map_err(|err| plotting_error_with_source(builtin, format!("{builtin}: {err}"), err))?;
         let (x, y) = match axis {
-            TickAxis::X => (Some(ticks), y_ticks),
-            TickAxis::Y => (x_ticks, Some(ticks)),
+            TickAxis::X => (Some(ticks.into()), y_ticks),
+            TickAxis::Y => (x_ticks, Some(ticks.into())),
         };
         set_axis_ticks_for_axes_for_property(property, handle, axes_index, x, y)
             .map_err(|err| plotting_error_with_source(builtin, format!("{builtin}: {err}"), err))

@@ -23,6 +23,7 @@ pub enum FigureWaitCondition {
     Tag(Option<String>),
     NumberTitle(Option<bool>),
     Visible(Option<bool>),
+    Position(Option<[f64; 4]>),
 }
 
 /// Keep retirement distinct from a satisfied property for the language caller.
@@ -49,34 +50,41 @@ impl FigureWaitCondition {
             Self::Tag(Some(value)) => value == &state.tag,
             Self::NumberTitle(Some(value)) => *value == state.figure.number_title,
             Self::Visible(Some(value)) => *value == state.figure.visible,
+            Self::Position(Some(value)) => *value == state.position_for_property(),
             _ => false,
         }
     }
 
-    fn matches_commit(&self, before: &FigureScalarSnapshot, state: &FigureState) -> bool {
+    fn matches_commit(&self, before: &FigurePropertyWaitSnapshot, state: &FigureState) -> bool {
         let changed = match self {
             Self::Name(_) => before.name != state.figure.name.as_deref().unwrap_or_default(),
             Self::Tag(_) => before.tag != state.tag,
             Self::NumberTitle(_) => before.number_title != state.figure.number_title,
             Self::Visible(_) => before.visible != state.figure.visible,
+            Self::Position(_) => before.position != state.position_for_property(),
             Self::Close => return false,
         };
         changed
             && (matches!(
                 self,
-                Self::Name(None) | Self::Tag(None) | Self::NumberTitle(None) | Self::Visible(None)
+                Self::Name(None)
+                    | Self::Tag(None)
+                    | Self::NumberTitle(None)
+                    | Self::Visible(None)
+                    | Self::Position(None)
             ) || self.initially_matches(state))
     }
 }
 
-pub(super) struct FigureScalarSnapshot {
+pub(super) struct FigurePropertyWaitSnapshot {
     name: String,
     tag: String,
     number_title: bool,
     visible: bool,
+    position: [f64; 4],
 }
 
-impl FigureScalarSnapshot {
+impl FigurePropertyWaitSnapshot {
     /// Capture only when a property waiter needs a before/after comparison.
     /// Call under the Figure registry so no watcher can register mid-write.
     pub(super) fn capture(handle: FigureHandle, state: &FigureState) -> Option<Self> {
@@ -100,6 +108,7 @@ impl FigureScalarSnapshot {
             tag: state.tag.clone(),
             number_title: state.figure.number_title,
             visible: state.figure.visible,
+            position: state.position_for_property(),
         })
     }
 }
@@ -109,7 +118,7 @@ impl FigureScalarSnapshot {
 pub(super) fn latch_figure_property_commit(
     handle: FigureHandle,
     state: &FigureState,
-    before: Option<FigureScalarSnapshot>,
+    before: Option<FigurePropertyWaitSnapshot>,
 ) -> Vec<Arc<FigureWaitState>> {
     let (Some(before), Some(observers), Some(receiver)) =
         (before, FIGURE_OBSERVERS.get(), &state.figure_receiver)
@@ -181,16 +190,58 @@ impl Drop for FigureWaitSubscription {
 
 /// The host admits this exact Figure and binds a private invocation token
 /// before entering the wait. The process-wide registry cannot grant access.
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
 pub(crate) async fn wait_for_captured_figure(
     runtime: &RuntimeContext,
     receiver: GraphicsReceiverRef,
     condition: FigureWaitCondition,
 ) -> BuiltinResult<FigureWaitOutcome> {
-    let original = runtime.cancellation();
-    let cancelled =
-        || ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime));
-    if original.is_cancelled() {
-        return Err(cancelled());
+    prepare_figure_wait(runtime, receiver, condition)?.await
+}
+
+/// Register synchronously with the exact admitted receiver. A Figure close
+/// before the caller's first poll is still a committed retirement.
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+pub(crate) fn prepare_figure_wait(
+    runtime: &RuntimeContext,
+    receiver: GraphicsReceiverRef,
+    condition: FigureWaitCondition,
+) -> BuiltinResult<impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_> {
+    let subscription = subscribe_figure(runtime, &receiver, condition)?;
+    Ok(observe_figure(runtime, receiver, subscription))
+}
+
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub(crate) fn prepare_browser_figure_wait(
+    runtime: &RuntimeContext,
+    receiver: GraphicsReceiverRef,
+    condition: FigureWaitCondition,
+) -> BuiltinResult<(
+    impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
+    Box<dyn Fn() -> bool>,
+)> {
+    let subscription = subscribe_figure(runtime, &receiver, condition)?;
+    let watch = subscription.as_ref().map(|entry| Arc::clone(&entry.waiter));
+    let observed = receiver.clone();
+    let complete = move || {
+        watch
+            .as_ref()
+            .is_none_or(|watch| watch.matched.load(Ordering::Acquire))
+            || super::figure_receiver_retired(&observed)
+    };
+    Ok((
+        observe_figure(runtime, receiver, subscription),
+        Box::new(complete),
+    ))
+}
+
+fn subscribe_figure(
+    runtime: &RuntimeContext,
+    receiver: &GraphicsReceiverRef,
+    condition: FigureWaitCondition,
+) -> BuiltinResult<Option<FigureWaitSubscription>> {
+    if runtime.is_cancelled() {
+        return Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime)));
     }
     let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
         return Err(invalid_figure());
@@ -207,14 +258,24 @@ pub(crate) async fn wait_for_captured_figure(
                 state
                     .figure_receiver
                     .as_ref()
-                    .is_some_and(|current| current.shares_lease(&receiver))
+                    .is_some_and(|current| current.shares_lease(receiver))
             })
             .ok_or_else(invalid_figure)?;
-        if condition.initially_matches(state) {
-            return Ok(FigureWaitOutcome::PropertySatisfied);
-        }
-        FigureWaitSubscription::new(handle, receiver.clone(), condition)
+        (!condition.initially_matches(state))
+            .then(|| FigureWaitSubscription::new(handle, receiver.clone(), condition))
     };
+    Ok(subscription)
+}
+
+async fn observe_figure(
+    runtime: &RuntimeContext,
+    receiver: GraphicsReceiverRef,
+    subscription: Option<FigureWaitSubscription>,
+) -> BuiltinResult<FigureWaitOutcome> {
+    let Some(subscription) = subscription else {
+        return Ok(FigureWaitOutcome::PropertySatisfied);
+    };
+    let original = runtime.cancellation();
     let outcome = await_cancellable_with_token(
         &original,
         poll_fn(|context| {
@@ -233,7 +294,7 @@ pub(crate) async fn wait_for_captured_figure(
     .await
     .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
     if !original.same_generation(&runtime.cancellation()) {
-        return Err(cancelled());
+        return Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime)));
     }
     Ok(outcome)
 }
@@ -246,13 +307,246 @@ fn invalid_figure() -> crate::RuntimeError {
         .build()
 }
 
+/// Observe one admitted Axes/UIAxes through its parent window. A committed
+/// edit to the parent scene does not replace the Axes lifetime.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[doc(hidden)]
+pub struct AxesWaitRequest {
+    runtime: crate::context::RuntimeContextLocalId,
+    generation: runmat_execution::CancellationToken,
+    selection: super::GraphicsPropertySelection,
+    condition: Option<crate::builtins::plotting::properties::axes_wait_condition::AxesWaitCondition>,
+    arguments: crate::call::BuiltinArguments,
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+enum AxesObservation {
+    Settled(FigureWaitOutcome),
+    Pending {
+        retirement: runmat_execution::CancellationToken,
+        property: Option<Arc<super::axes_wait_property::Watch>>,
+    },
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+impl AxesWaitRequest {
+    pub(crate) fn prepare(
+        runtime: &RuntimeContext,
+        selection: super::GraphicsPropertySelection,
+        arguments: crate::call::BuiltinArguments,
+        condition: Option<crate::builtins::plotting::properties::axes_wait_condition::AxesWaitCondition>,
+    ) -> BuiltinResult<Self> {
+        let request = Self {
+            runtime: runtime.local_identity(),
+            generation: runtime.cancellation(),
+            selection,
+            condition,
+            arguments,
+        };
+        request.check(runtime)?;
+        request.entry(&registry(), runtime)?;
+        Ok(request)
+    }
+
+    pub(crate) fn parent_scene(&self) -> (&GraphicsReceiverRef, &runmat_value::GraphicsSceneLease) {
+        (
+            self.selection.figure_receiver(),
+            self.selection.scene_lease(),
+        )
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn generation(&self) -> &runmat_execution::CancellationToken {
+        &self.generation
+    }
+
+    pub(crate) fn check(&self, runtime: &RuntimeContext) -> BuiltinResult<()> {
+        if self.generation.is_cancelled()
+            || !self.generation.same_generation(&runtime.cancellation())
+        {
+            return Err(
+                ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime))
+            );
+        }
+        if runtime.execution_assignment().is_some() || self.runtime != runtime.local_identity() {
+            return Err(invalid_axes(
+                "the original Axes wait invocation is no longer selected",
+            ));
+        }
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "waitfor",
+            "waiting for an Axes requires an unbounded workspace",
+        )
+    }
+
+    fn entry(
+        &self,
+        registry: &super::PlotRegistry,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<usize> {
+        let GraphicsReceiverKind::Axes { index, .. } = self.selection.receiver().kind() else {
+            return Err(invalid_axes("expected an exact Axes or UIAxes"));
+        };
+        let axes = self
+            .selection
+            .validate(registry)
+            .ok()
+            .and_then(|state| state.axes_receivers.get(&index))
+            .filter(|entry| {
+                entry
+                    .value
+                    .as_ref()
+                    .is_none_or(|value| value.is_visible_to(Some(runtime)))
+            });
+        if axes.is_none() {
+            return Err(invalid_axes(
+                "the Axes no longer belongs to the selected Figure scene",
+            ));
+        }
+        Ok(index)
+    }
+
+    fn subscribe(&mut self, runtime: &RuntimeContext) -> BuiltinResult<AxesObservation> {
+        self.check(runtime)?;
+        // The normalized equality target can own a complete label vector.
+        // Transfer it into the observer instead of cloning under the lock.
+        let condition = self.condition.take();
+        let mut guard = registry();
+        let index = match self.entry(&guard, runtime) {
+            Ok(index) => index,
+            Err(_) if super::axes_receiver_retired(self.selection.receiver()) => {
+                return Ok(AxesObservation::Settled(FigureWaitOutcome::Retired));
+            }
+            Err(error) => return Err(error),
+        };
+        let state = guard
+            .figures
+            .get_mut(&self.selection.figure_handle())
+            .expect("the selected Figure is still locked");
+        let entry = state
+            .axes_receivers
+            .get_mut(&index)
+            .expect("the selected Axes is still locked");
+        let property = if let Some(condition) = condition {
+            let (meta, layout) = super::axes_read_metadata(&state.figure, index)
+                .ok_or_else(|| invalid_axes("the selected Axes metadata is unavailable"))?;
+            let value = condition
+                .read(&state.figure, index, meta, layout)
+                .ok_or_else(|| condition.unavailable())?;
+            let Some(watch) = entry.property_waiters.subscribe(condition, value) else {
+                return Ok(AxesObservation::Settled(
+                    FigureWaitOutcome::PropertySatisfied,
+                ));
+            };
+            Some(watch)
+        } else {
+            None
+        };
+        Ok(AxesObservation::Pending {
+            retirement: entry.retirement_token(),
+            property,
+        })
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) async fn observe(
+        mut self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        let observation = self.subscribe(runtime)?;
+        self.observe_prepared(runtime, observation).await
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    pub(crate) fn prepare_browser(
+        mut self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<(
+        impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
+        Box<dyn Fn() -> bool>,
+    )> {
+        let observation = self.subscribe(runtime)?;
+        let complete: Box<dyn Fn() -> bool> = match &observation {
+            AxesObservation::Settled(_) => Box::new(|| true),
+            AxesObservation::Pending {
+                retirement,
+                property,
+            } => {
+                let (retirement, property) = (retirement.clone(), property.clone());
+                Box::new(move || {
+                    retirement.is_cancelled()
+                        || property.as_ref().is_some_and(|watch| watch.settled())
+                })
+            }
+        };
+        Ok((self.observe_prepared(runtime, observation), complete))
+    }
+
+    async fn observe_prepared(
+        self,
+        runtime: &RuntimeContext,
+        observation: AxesObservation,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        let (retirement, property) = match observation {
+            AxesObservation::Settled(outcome) => return Ok(outcome),
+            AxesObservation::Pending {
+                retirement,
+                property,
+            } => (retirement, property),
+        };
+        let mut retired = std::pin::pin!(retirement.cancelled());
+        let outcome = await_cancellable_with_token(
+            &self.generation,
+            poll_fn(|cx| {
+                // A property that matched in an earlier commit remains visible
+                // even if the original Axes was deleted before this poll.
+                if let Some(watch) = &property {
+                    if let Poll::Ready(result) = watch.poll(cx) {
+                        return Poll::Ready(result.map(|()| FigureWaitOutcome::PropertySatisfied));
+                    }
+                }
+                std::future::Future::poll(retired.as_mut(), cx)
+                    .map(|_| Ok(FigureWaitOutcome::Retired))
+            }),
+        )
+        .await
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+        self.check(runtime)?;
+        // Original language receiver remains rooted until the wait completes.
+        drop(self.arguments);
+        outcome
+    }
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) fn invalid_axes(message: &'static str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!("waitfor: {message}"))
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:SelectedAxesRequired")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::builtins::plotting::state::{
         clear_figure, close_figure, figure_graphics_receiver, new_figure_handle, reset_plot_state,
-        select_figure, set_figure_name, set_figure_number_title, set_figure_tag_for_property,
-        set_figure_visible, PropertyMutationTarget,
+        select_figure, set_figure_name, set_figure_number_title, set_figure_position_for_property,
+        set_figure_tag_for_property, set_figure_visible, PropertyMutationTarget,
     };
     use crate::builtins::plotting::tests::lock_plot_registry;
     use crate::execution::RuntimeExecutionService;
@@ -316,6 +610,17 @@ mod tests {
             Poll::Ready(Ok(FigureWaitOutcome::Retired))
         ));
         assert!(graphics_receiver_valid(&successor));
+
+        let mut prepared = Box::pin(
+            prepare_figure_wait(&runtime, successor.clone(), FigureWaitCondition::Close).unwrap(),
+        );
+        close_figure(Some(handle)).unwrap();
+        assert!(matches!(
+            prepared.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(FigureWaitOutcome::Retired))
+        ));
+        select_figure(handle);
+        let successor = figure_graphics_receiver(handle).unwrap().unwrap();
 
         let mut abandoned = Box::pin(wait_for_captured_figure_close(&runtime, successor.clone()));
         assert!(abandoned.as_mut().poll(&mut cx).is_pending());
@@ -436,6 +741,75 @@ mod tests {
             visible.as_mut().poll(&mut cx),
             Poll::Ready(Ok(Outcome::PropertySatisfied))
         ));
+        let authored = [20.0, 30.0, 320.0, 240.0];
+        let placed = [-40.0, 50.0, 480.0, 360.0];
+        let position = |figure, value| {
+            set_figure_position_for_property(&PropertyMutationTarget::alias(), figure, value)
+                .unwrap();
+        };
+        position(handle, authored);
+        assert!(matches!(
+            wait(Condition::Position(Some(authored)))
+                .as_mut()
+                .poll(&mut cx),
+            Poll::Ready(Ok(Outcome::PropertySatisfied))
+        ));
+        let mut position_changed = wait(Condition::Position(None));
+        let mut position_equal = wait(Condition::Position(Some(placed)));
+        assert!(position_changed.as_mut().poll(&mut cx).is_pending());
+        assert!(position_equal.as_mut().poll(&mut cx).is_pending());
+        let before = wakes.0.load(Ordering::Relaxed);
+        position(handle, authored);
+        position(other, placed);
+        assert_eq!(wakes.0.load(Ordering::Relaxed), before);
+        position(handle, placed);
+        position(handle, authored);
+        assert!(matches!(
+            position_changed.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(Outcome::PropertySatisfied))
+        ));
+        assert!(matches!(
+            position_equal.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(Outcome::PropertySatisfied))
+        ));
+
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        {
+            use crate::builtins::plotting::state::{
+                record_native_window_position, GraphicsPropertySelection,
+            };
+            let selection = GraphicsPropertySelection::capture(receiver.clone()).unwrap();
+            let unselected_scene = runmat_value::GraphicsSceneLease::candidate(handle.as_u32());
+            let mut observed = wait(Condition::Position(Some(placed)));
+            assert!(observed.as_mut().poll(&mut cx).is_pending());
+            let before = wakes.0.load(Ordering::Relaxed);
+            assert!(!record_native_window_position(
+                &receiver,
+                &unselected_scene,
+                Some(placed)
+            ));
+            assert!(record_native_window_position(
+                &receiver,
+                selection.scene_lease(),
+                Some(authored)
+            ));
+            assert_eq!(wakes.0.load(Ordering::Relaxed), before);
+            assert!(record_native_window_position(
+                &receiver,
+                selection.scene_lease(),
+                Some(placed)
+            ));
+            assert!(record_native_window_position(
+                &receiver,
+                selection.scene_lease(),
+                None
+            ));
+            assert!(matches!(
+                observed.as_mut().poll(&mut cx),
+                Poll::Ready(Ok(Outcome::PropertySatisfied))
+            ));
+        }
+
         let mut reset = wait(Condition::Name(Some(String::new())));
         assert!(reset.as_mut().poll(&mut cx).is_pending());
         clear_figure(Some(handle)).unwrap();

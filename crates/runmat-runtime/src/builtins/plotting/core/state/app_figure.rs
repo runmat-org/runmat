@@ -37,19 +37,52 @@ impl SelectedAppFigure {
         kind: AppControlKind,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
-        Self::capture_for(selection, Some((runtime.local_identity(), kind)), builtin)?
-            .ok_or_else(|| invalid_parent(builtin))
+        Self::capture_child_parent_for_class(selection, runtime, kind, None, builtin)
+    }
+
+    pub(super) fn capture_child_parent_for_class(
+        selection: GraphicsPropertySelection,
+        runtime: &crate::context::RuntimeContext,
+        kind: AppControlKind,
+        class: Option<runmat_types::StaticClassIdentity>,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        let allow_ordinary = kind.supports_ordinary_figure()
+            && match kind {
+                AppControlKind::TextEditField => {
+                    class == Some(runmat_types::standard::UI_CONTROL)
+                        || class == Some(runmat_types::standard::UI_EDIT_FIELD)
+                }
+                AppControlKind::NumericEditField => {
+                    class == Some(runmat_types::standard::UI_NUMERIC_EDIT_FIELD)
+                }
+                _ => true,
+            };
+        Self::capture_for(
+            selection,
+            Some((runtime.local_identity(), kind, allow_ordinary)),
+            builtin,
+        )?
+        .ok_or_else(|| invalid_parent(builtin))
     }
 
     fn capture_for(
         selection: GraphicsPropertySelection,
-        child: Option<(crate::context::RuntimeContextLocalId, AppControlKind)>,
+        child: Option<(crate::context::RuntimeContextLocalId, AppControlKind, bool)>,
         builtin: &'static str,
     ) -> BuiltinResult<Option<Self>> {
         let guard = registry();
         let state = selection
             .validate(&guard)
             .map_err(|source| super::map_figure_error(builtin, source))?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        require_open_parent(state, builtin)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if let Some((owner, _, _)) = child {
+            if state.figure_value.as_ref().is_some_and(|value| !value.belongs_to_owner(owner)) {
+                return Err(invalid_parent(builtin));
+            }
+        }
         let invalid = || {
             super::super::plotting_error(
                 builtin,
@@ -58,12 +91,12 @@ impl SelectedAppFigure {
         };
         let parent_slot = match selection.receiver().kind() {
             GraphicsReceiverKind::Figure { .. }
-                if child.is_none_or(|(_, kind)| kind.accepts_parent(None)) =>
+                if child.is_none_or(|(_, kind, _)| kind.accepts_parent(None)) =>
             {
                 None
             }
             GraphicsReceiverKind::AppControl { slot, .. }
-                if child.is_some_and(|(runtime, kind)| {
+                if child.is_some_and(|(runtime, kind, _)| {
                     state
                         .app_controls
                         .get(&slot)
@@ -79,11 +112,11 @@ impl SelectedAppFigure {
             _ => return Err(invalid()),
         };
         if state.figure.kind() != FigureKind::Ui {
-            let Some((runtime, kind)) = child else {
+            let Some((runtime, _, allow_ordinary)) = child else {
                 return Ok(None);
             };
-            if !kind.supports_ordinary_figure()
-                || state.ordinary_control_owner != Some(runtime)
+            if !allow_ordinary
+                || state.control_owner != Some(runtime)
                 || state.figure.geometry_source().is_some()
             {
                 return Err(invalid());
@@ -124,6 +157,12 @@ impl SelectedAppFigure {
                 FigureError::StalePlotSnapshot => parent_changed(builtin),
                 source => super::map_figure_error(builtin, source),
             })?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        require_open_parent(state, builtin)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if self.parent_slot.is_some_and(|slot| !super::app_control::lifecycle::admits_live_control_mutation(state, slot)) {
+            return Err(parent_changed(builtin));
+        }
         if state.revision != self.revision
             || !FigureOwner::ptr_eq(&state.figure.snapshot(), &self.figure)
         {
@@ -131,6 +170,17 @@ impl SelectedAppFigure {
         }
         Ok(self.selection)
     }
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn require_open_parent(state: &super::FigureState, builtin: &'static str) -> BuiltinResult<()> {
+    if state.app_menus.is_closing() {
+        return Err(super::super::plotting_error(
+            builtin,
+            format!("{builtin}: cannot attach children to a deleting Figure"),
+        ));
+    }
+    Ok(())
 }
 
 fn invalid_parent(builtin: &'static str) -> RuntimeError {

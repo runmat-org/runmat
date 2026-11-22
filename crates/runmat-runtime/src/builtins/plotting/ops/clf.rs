@@ -20,26 +20,29 @@ use super::state::{clear_figure_with_builtin, figure_handles, FigureHandle};
     context = true,
     builtin_path = "crate::builtins::plotting::clf"
 )]
-pub fn clf_builtin(
+pub async fn clf_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    let _scope = runtime.as_ref().map(|runtime| runtime.enter());
-    crate::output_count::validate_fixed_outputs(
-        &CLF_DESCRIPTOR,
-        &CLF_ERROR_TOO_MANY_OUTPUTS,
-        "clf",
-    )
-    .map_err(super::coordinate_admission::terminal)?;
-    let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "clf")?;
+    let work = {
+        let _scope = runtime.as_ref().map(|runtime| runtime.enter());
+        crate::output_count::validate_fixed_outputs(
+            &CLF_DESCRIPTOR,
+            &CLF_ERROR_TOO_MANY_OUTPUTS,
+            "clf",
+        )
+        .map_err(super::coordinate_admission::terminal)?;
+        super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "clf")?
+    };
     let args = arguments.view();
     if let Some((target @ Value::HandleObject(_), controls)) = args.split_first() {
-        return work.finish(clf_app_figure(runtime.as_ref(), &work, target, controls));
+        return work.finish(clf_app_figure(runtime.as_ref(), &work, target, controls).await);
     }
+    let _scope = runtime.as_ref().map(|runtime| runtime.enter());
     work.finish(clf_impl(args, &work).map(Value::Num))
 }
 
-fn clf_app_figure(
+async fn clf_app_figure(
     runtime: Option<&crate::context::RuntimeContext>,
     work: &super::coordinate_admission::CoordinateWork<'_>,
     figure: &Value,
@@ -52,9 +55,12 @@ fn clf_app_figure(
         _ => return Err(failure("clf: expected one app Figure and optional 'reset'")),
     };
     let runtime = runtime.ok_or_else(|| failure("clf: app clear requires its Runtime"))?;
-    let selection = super::properties::select_graphics_property(figure, "clf")?
-        .ok_or_else(|| failure("clf: expected an exact live app Figure"))?;
-    clear_selected_figure(runtime, work, &selection, mode, "clf")?;
+    let selection = {
+        let _scope = runtime.enter();
+        super::properties::select_graphics_property(figure, "clf")?
+            .ok_or_else(|| failure("clf: expected an exact live app Figure"))?
+    };
+    clear_selected_figure(runtime, work, &selection, mode, "clf").await?;
     Ok(figure.clone())
 }
 
@@ -142,6 +148,7 @@ fn is_reset_selector(value: &Value) -> bool {
 pub(crate) mod tests {
     use super::*;
     use crate::builtins::plotting::tests::ensure_plot_test_env;
+    use futures::executor::block_on;
     use runmat_builtins::{
         BuiltinIntegerBackendRule, BuiltinIntegerComputationDomain, BuiltinIntegerOutputClassRule,
     };
@@ -255,10 +262,10 @@ pub(crate) mod tests {
 
         for storage in storages {
             let value = Value::Tensor(Tensor::new_integer(storage, vec![1, 1]).expect("figure"));
-            let err = clf_builtin(
+            let err = block_on(clf_builtin(
                 None,
                 crate::builtins::common::test_support::builtin_arguments(vec![value]),
-            )
+            ))
             .expect_err("typed integer extension must be gated");
             assert_eq!(
                 err.identifier(),
@@ -270,12 +277,12 @@ pub(crate) mod tests {
     #[test]
     fn compatibility_mode_rejects_runmat_all_selector_before_plot_state_access() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
-        let err = clf_builtin(
+        let err = block_on(clf_builtin(
             None,
             crate::builtins::common::test_support::builtin_arguments(vec![Value::String(
                 "all".into(),
             )]),
-        )
+        ))
         .expect_err("RunMat-only all selector");
         assert_eq!(
             err.identifier(),
@@ -286,13 +293,13 @@ pub(crate) mod tests {
     #[test]
     fn compatibility_mode_rejects_separate_variadic_targets() {
         let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
-        let err = clf_builtin(
+        let err = block_on(clf_builtin(
             None,
             crate::builtins::common::test_support::builtin_arguments(vec![
                 Value::Num(1.0),
                 Value::Num(2.0),
             ]),
-        )
+        ))
         .expect_err("RunMat-only variadic targets");
         assert_eq!(
             err.identifier(),

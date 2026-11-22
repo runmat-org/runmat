@@ -96,6 +96,10 @@ impl RuntimeContext {
     ) -> Result<BackgroundCallbackAuthority, crate::RuntimeError> {
         let captured =
             self.background_callback_services(requires_source_evaluation, "graphics callback")?;
+        let calls = self
+            .selected_call_projection()
+            .borrow()
+            .snapshot_for_background_callback(&self.state.call.borrow());
         // Do not clone a caller's constructor/Value payload merely to clear it.
         let mut selected = RuntimeContext {
             profiler_parent: None,
@@ -127,9 +131,7 @@ impl RuntimeContext {
             output_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
-            call_projection: super::super::poll_projection::PollProjection::legacy(
-                self.selected_call_projection().borrow().snapshot(),
-            ),
+            call_projection: super::super::poll_projection::PollProjection::legacy(calls),
             call_projection_lineage: Rc::new(()),
             formatted_display_scope: None,
             console_capture_projection: super::super::poll_projection::PollProjection::legacy(

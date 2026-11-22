@@ -12,6 +12,9 @@ mod view_fit;
 mod render_frame;
 #[path = "plot_renderer/camera_pass.rs"]
 mod camera_pass;
+#[path = "plot_renderer/line_fragment_sample.rs"]
+mod line_fragment_sample;
+pub use line_fragment_sample::{LineFragmentSampleError, PendingLineFragment};
 #[path = "plot_renderer/axes_viewports.rs"]
 mod axes_viewports;
 #[path = "plot_renderer/grid_lines.rs"]

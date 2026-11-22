@@ -4,7 +4,7 @@ mod path;
 mod tests;
 use crate::builtins::common::fs::path_to_string;
 use crate::builtins::common::path_search::should_treat_as_path;
-use crate::execution::RootedValue;
+use crate::execution::{RootedValue, RootedValueSequence};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use path::resolve_open_path;
 use runmat_builtins::BuiltinErrorDescriptor;
@@ -21,9 +21,42 @@ const BUILTIN_NAME: &str = "open";
     name = "open",
     binding_variant = "default",
     context = true,
+    output_sequence = true,
     builtin_path = "crate::builtins::io::repl_fs::open"
 )]
 async fn open_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValueSequence> {
+    // The class is not yet in the product catalog. Exercise its actual
+    // function dispatch without enabling the constructors or method publicly.
+    #[cfg(all(any(test, feature = "menu-qualification"), feature = "plot-core"))]
+    if let Some((receiver @ Value::HandleObject(handle), rest)) = args.view().split_first() {
+        if handle.class_name == runmat_types::standard::UI_CONTEXT_MENU {
+            if requested_output_count() != 0 {
+                return Err(open_error(
+                    &OPEN_ERROR_OUTPUT_COUNT,
+                    "opening a ContextMenu returns no outputs",
+                ));
+            }
+            let runtime = runtime.as_ref().ok_or_else(|| {
+                open_error(
+                    &OPEN_ERROR_UNSUPPORTED,
+                    "opening a ContextMenu requires its selected Runtime",
+                )
+            })?;
+            crate::builtins::plotting::state::app_menu::dispatch_explicit_context_open(
+                runtime, receiver, rest,
+            )
+            .await?;
+            return Ok(RootedValueSequence::empty());
+        }
+    }
+    use crate::builtin::CanonicalBuiltinOutput;
+    open_document(runtime, args).await?.into_rooted_sequence()
+}
+
+async fn open_document(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {

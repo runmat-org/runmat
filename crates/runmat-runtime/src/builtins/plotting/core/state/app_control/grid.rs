@@ -227,7 +227,6 @@ pub(super) fn reaccept_layout(
     work.check()
 }
 
-#[cfg(test)]
 pub(super) fn apply_size(
     spec: &mut GridSpec,
     value: &Value,

@@ -4,6 +4,8 @@ use crate::plots::app_control::{
     direct_tabs, AppControlFrame, AppControlKind, AppFontWeight, AppTextAlignment,
     AppVerticalAlignment, TabLocation, MAX_APP_CONTROLS_PER_FIGURE,
 };
+#[cfg(test)]
+use crate::plots::app_geometry::SecondaryTarget;
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
 use crate::plots::app_grid::{GridCell, GridMeasure};
 use egui::{
@@ -27,20 +29,98 @@ pub fn paint_tree(
     layer: Id,
     frames: &[AppControlFrame],
     interactive: bool,
-    mut activation: impl FnMut(AppControlActivation),
+    activation: impl FnMut(AppControlActivation),
 ) -> AppFrameGeometry {
-    struct Layout<'a, F> {
+    paint_tree_with_editors(
+        ui,
+        viewport,
+        layer,
+        frames,
+        interactive,
+        activation,
+        |_, _, _, _, _, _| {},
+    )
+}
+
+pub(crate) fn paint_tree_with_editors(
+    ui: &mut egui::Ui,
+    viewport: Rect,
+    layer: Id,
+    frames: &[AppControlFrame],
+    interactive: bool,
+    mut activation: impl FnMut(AppControlActivation),
+    mut editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+) -> AppFrameGeometry {
+    struct Layout<'a, F, E> {
         frames: &'a [AppControlFrame],
         layer: Id,
         interactive: bool,
         activation: &'a mut F,
+        editor: &'a mut E,
         intrinsic: IntrinsicMeasurements<'a>,
         geometry: AppFrameGeometry,
         track_tooltip: bool,
         tooltip: Option<(Rect, &'a str)>,
     }
 
-    impl<'a, F: FnMut(AppControlActivation)> Layout<'a, F> {
+    impl<'a, F, E> Layout<'a, F, E>
+    where
+        F: FnMut(AppControlActivation),
+        E: FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+    {
+        fn secondary_enabled(&self, frame: &AppControlFrame) -> bool {
+            let mut owner = frame;
+            for _ in 0..MAX_APP_CONTROLS_PER_FIGURE {
+                if !owner.enabled || !owner.visible {
+                    return false;
+                }
+                let Some(parent) = owner.parent_slot else {
+                    return true;
+                };
+                let Some(parent) = self.frames.iter().find(|frame| frame.slot == parent) else {
+                    return false;
+                };
+                owner = parent;
+            }
+            false
+        }
+
+        fn record_secondary(
+            &mut self,
+            frame: &AppControlFrame,
+            clipped: Rect,
+            parent_viewport: Rect,
+        ) -> bool {
+            let enabled = self.secondary_enabled(frame);
+            let rect = [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y];
+            if enabled {
+                // Qualify direct ordinary controls first. Nested container
+                // content and decorations need their own origin witness.
+                let parent = (frame.parent_slot.is_none()
+                    && matches!(
+                        frame.kind,
+                        AppControlKind::Label
+                            | AppControlKind::PushButton
+                            | AppControlKind::StateButton { .. }
+                            | AppControlKind::CheckBox { .. }
+                    ))
+                .then(|| {
+                    [
+                        parent_viewport.left(),
+                        parent_viewport.top(),
+                        parent_viewport.right(),
+                        parent_viewport.bottom(),
+                    ]
+                });
+                self.geometry
+                    .secondary
+                    .push_app_control(rect, frame.slot, parent);
+            } else {
+                self.geometry.secondary.push(rect, None);
+            }
+            enabled
+        }
+
         fn paint(
             &mut self,
             ui: &mut egui::Ui,
@@ -95,6 +175,25 @@ pub fn paint_tree(
                 );
             }
             let position = parent_relative(parent_viewport, bounds);
+            if frame.kind.is_edit_field() {
+                self.geometry.record(
+                    frame.slot,
+                    AppControlGeometry {
+                        position,
+                        inner_position: Some(position),
+                    },
+                );
+                (self.editor)(ui, frame, bounds, clipped, self.layer, &mut self.geometry);
+                let region = [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y];
+                if !self.secondary_enabled(frame)
+                    || !self.geometry.record_secondary_editor(frame.slot, region)
+                {
+                    // An unavailable editor may obscure another control,
+                    // but it cannot give that control a physical hit.
+                    self.geometry.secondary.push(region, None);
+                }
+                return;
+            }
             if let Some(grid) = &frame.grid {
                 let frames = self.frames;
                 let children = grid_children(frames, frame.slot);
@@ -109,6 +208,7 @@ pub fn paint_tree(
                 ) else {
                     return;
                 };
+                self.record_secondary(frame, clipped, parent_viewport);
                 let [left, bottom, right, top] = grid.padding;
                 self.geometry.record(
                     frame.slot,
@@ -141,6 +241,7 @@ pub fn paint_tree(
                 }
                 return;
             }
+            let eligible = self.record_secondary(frame, clipped, parent_viewport);
             if let AppControlKind::TabGroup {
                 location,
                 selected_slot,
@@ -174,7 +275,24 @@ pub fn paint_tree(
             if let Some(input) =
                 paint_clipped(ui, bounds, clip, self.layer, frame, self.interactive)
             {
+                if eligible {
+                    // Raw egui click responses don't give a custom widget
+                    // focus. Use the admitted primary activation to select
+                    // the same widget that keyboard context opening checks.
+                    ui.memory_mut(|memory| memory.request_focus(self.layer.with(frame.slot)));
+                }
                 (self.activation)(input);
+            }
+            if eligible
+                && self.interactive
+                && frame.kind.is_pressable()
+                && ui.memory(|memory| memory.has_focus(self.layer.with(frame.slot)))
+            {
+                let center = clipped.center();
+                self.geometry.secondary.record_focus(
+                    [center.x, center.y],
+                    crate::plots::app_geometry::SecondaryTarget::AppControl(frame.slot),
+                );
             }
             if let Some(content) = content {
                 let visible = clipped.intersect(content);
@@ -233,6 +351,7 @@ pub fn paint_tree(
                     if cell_clip.width() <= 0.0 || cell_clip.height() <= 0.0 {
                         continue;
                     }
+                    let eligible = self.record_secondary(tab, cell_clip, viewport);
                     let selected = selected_slot == Some(tab.slot);
                     if !selected {
                         self.geometry.record_input(
@@ -247,6 +366,13 @@ pub fn paint_tree(
                     }
                     let response = (self.interactive && !selected)
                         .then(|| ui.interact(cell_clip, self.layer.with(tab.slot), Sense::click()));
+                    if eligible && response.as_ref().is_some_and(egui::Response::has_focus) {
+                        let center = cell_clip.center();
+                        self.geometry.secondary.record_focus(
+                            [center.x, center.y],
+                            crate::plots::app_geometry::SecondaryTarget::AppControl(tab.slot),
+                        );
+                    }
                     let visuals = ui.visuals();
                     let style = if selected {
                         &visuals.widgets.active
@@ -274,6 +400,7 @@ pub fn paint_tree(
             if let Some(tab) = tabs().find(|tab| Some(tab.slot) == selected_slot) {
                 let body_clip = clip.intersect(body).intersect(ui.clip_rect());
                 if body_clip.width() > 0.0 && body_clip.height() > 0.0 {
+                    self.record_secondary(tab, body_clip, viewport);
                     let position = parent_relative(body, body);
                     self.geometry.record(
                         tab.slot,
@@ -300,6 +427,7 @@ pub fn paint_tree(
         layer,
         interactive,
         activation: &mut activation,
+        editor: &mut editor,
         intrinsic: IntrinsicMeasurements {
             frames,
             widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
@@ -739,19 +867,55 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         let mut button = AppControlFrame::defaults(5, kind);
         button.parent_slot = Some(3);
         button.position = [90.0, 10.0, 40.0, 20.0];
-        for (interactive, visible, enabled, location, accepted) in [
-            (false, true, true, pos2(136.0, 222.0), false),
-            (true, true, true, pos2(136.0, 222.0), true),
-            (true, true, true, pos2(154.0, 222.0), false),
-            (true, false, true, pos2(136.0, 222.0), false),
-            (true, true, false, pos2(136.0, 222.0), false),
+        for (interactive, visible, enabled, location, accepted, secondary) in [
+            (
+                false,
+                true,
+                true,
+                pos2(136.0, 222.0),
+                false,
+                Some(SecondaryTarget::AppControl(5)),
+            ),
+            (
+                true,
+                true,
+                true,
+                pos2(136.0, 222.0),
+                true,
+                Some(SecondaryTarget::AppControl(5)),
+            ),
+            (
+                true,
+                true,
+                true,
+                pos2(154.0, 222.0),
+                false,
+                Some(SecondaryTarget::Figure),
+            ),
+            (
+                true,
+                false,
+                true,
+                pos2(136.0, 222.0),
+                false,
+                Some(SecondaryTarget::Figure),
+            ),
+            (true, true, false, pos2(136.0, 222.0), false, None),
         ] {
             panel.visible = visible;
             button.enabled = enabled;
             let frames = [panel.clone(), button.clone()];
+            let (activation, mut geometry, focused) =
+                click_with_geometry(&frames, interactive, location, vec2(400.0, 300.0));
             assert_eq!(
-                click_at(&frames, interactive, location),
+                activation,
                 accepted.then_some(AppControlActivation { slot: 5 })
+            );
+            assert_eq!(focused, accepted.then_some(Id::new("fixture").with(5_u32)));
+            geometry.secondary.set_viewport([0.0, 0.0, 400.0, 300.0]);
+            assert_eq!(
+                geometry.secondary.target([location.x, location.y]),
+                secondary
             );
         }
         if matches!(kind, AppControlKind::CheckBox { .. }) {
@@ -765,6 +929,31 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         }
         assert_eq!(button.kind, kind);
     }
+
+    let mut passive = AppControlFrame::defaults(7, AppControlKind::Label);
+    passive.position = [100.0, 50.0, 50.0, 40.0];
+    let location = pos2(135.0, 220.0);
+    let mut geometry = click_with_geometry(
+        &[panel.clone(), passive.clone()],
+        false,
+        location,
+        vec2(400.0, 300.0),
+    )
+    .1;
+    geometry.secondary.set_viewport([0.0, 0.0, 400.0, 300.0]);
+    assert_eq!(
+        geometry.secondary.target([location.x, location.y]),
+        Some(SecondaryTarget::AppControl(7))
+    );
+    passive.enabled = false;
+    let mut geometry =
+        click_with_geometry(&[panel, passive], false, location, vec2(400.0, 300.0)).1;
+    geometry.secondary.set_viewport([0.0, 0.0, 400.0, 300.0]);
+    assert_eq!(
+        geometry.secondary.target([location.x, location.y]),
+        None,
+        "disabled foreground blocks the eligible panel behind it"
+    );
 }
 
 #[cfg(test)]
@@ -1093,7 +1282,7 @@ fn click_with_geometry(
     interactive: bool,
     location: egui::Pos2,
     dimensions: egui::Vec2,
-) -> (Option<AppControlActivation>, AppFrameGeometry) {
+) -> (Option<AppControlActivation>, AppFrameGeometry, Option<Id>) {
     use egui::{Event, Modifiers, PointerButton, RawInput};
     let screen = Rect::from_min_size(pos2(0.0, 0.0), dimensions);
     let context = egui::Context::default();
@@ -1133,5 +1322,6 @@ fn click_with_geometry(
     assert!(frame(vec![Event::PointerMoved(location), event(true)])
         .0
         .is_none());
-    frame(vec![event(false)])
+    let (activation, geometry) = frame(vec![event(false)]);
+    (activation, geometry, context.memory(|memory| memory.focused()))
 }

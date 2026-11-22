@@ -5,6 +5,7 @@
 
 use super::frame_command::{
     FrameError, FramePort, NativeWindowGeometry, NativeWindowRequest, SelectedFrameScene,
+    WindowCloseInput,
 };
 use super::lifecycle::{self, frame_ports};
 use super::{PlotWindow, WindowConfig};
@@ -203,6 +204,7 @@ impl Drop for WindowOpenReceipt {
 struct HostedWindow {
     window: PlotWindow<'static>,
     presented_scene: Option<SelectedFrameScene>,
+    close_input: WindowCloseInput,
     #[cfg(target_os = "linux")]
     pending_placement: Option<placement::PendingX11Placement>,
     last_render_time: Instant,
@@ -303,6 +305,16 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
                 }
                 return;
             }
+            NativeWindowRequest::ExplicitContext(command) => {
+                if let Some(hosted) = command.window_id().and_then(|id| self.windows.get_mut(&id)) {
+                    if let Some(lifetime) = hosted._lifecycle_registration.signal() {
+                        command.dispatch(&lifetime, hosted.presented_scene.as_ref(), |popup| {
+                            hosted.window.present_explicit_context_popup(popup)
+                        });
+                    }
+                }
+                return;
+            }
         };
         let Some(window_id) = command.window_id() else {
             return;
@@ -329,15 +341,23 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
         };
         let (figure, selected_scene) = frame.take_figure();
         let on_app_gesture = frame.take_app_gesture_sink();
+        let context_popup = frame.take_context_popup();
+        let editors = frame.take_editors();
+        let selected_close = frame.take_selected_close();
+        hosted.close_input.begin_frame(selected_close.is_some());
         hosted.presented_scene = None;
-        let app_scene = if figure.app_control_frames().is_empty() {
+        let app_scene = if figure.kind() != crate::plots::figure::FigureKind::Ui
+            && figure.app_control_frames().is_empty()
+            && figure.app_menu_bar().is_none()
+            && context_popup.is_none()
+        {
             None
         } else {
             selected_scene.clone()
         };
         let result = hosted
             .window
-            .set_frame_figure(figure, app_scene, on_app_gesture)
+            .set_frame_figure(figure, app_scene, on_app_gesture, editors, context_popup)
             .map_err(|error| FrameError::Prepare(error.to_string()))
             .and_then(|()| {
                 hosted
@@ -346,6 +366,9 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
                     .map_err(|error| FrameError::Render(error.to_string()))
             });
         if result.is_ok() {
+            if let Some((selection, submit)) = selected_scene.as_ref().zip(selected_close) {
+                hosted.close_input.presented(window_id, lifetime, selection.clone(), submit);
+            }
             hosted.presented_scene = selected_scene;
         }
         // render() returns only after output.present(); mere delivery is not a receipt.
@@ -353,7 +376,7 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
     }
 
     fn window_event(&mut self, target: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-        if self
+        if self.shutdown.load(Ordering::Acquire) || self
             .windows
             .get(&window_id)
             .is_some_and(HostedWindow::close_requested)
@@ -364,10 +387,33 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
         let Some(hosted) = self.windows.get_mut(&window_id) else {
             return;
         };
+        if matches!(&event, WindowEvent::CloseRequested) && hosted.close_input.close_requested() {
+            return;
+        }
+        if matches!(&event, WindowEvent::KeyboardInput { event, .. }
+            if event.state == ElementState::Pressed && !event.repeat && event.physical_key == PhysicalKey::Code(KeyCode::Escape))
+            && (hosted.window.plot_overlay.has_context_popup()
+                || hosted.window.context_opening.is_some()
+                || hosted.window.context_line.is_some())
+        {
+            hosted.window.dismiss_context_popup_and_redraw();
+            return;
+        }
+        if matches!(&event, WindowEvent::KeyboardInput { event, .. }
+            if event.state == ElementState::Pressed && !event.repeat && event.physical_key == PhysicalKey::Code(KeyCode::Escape))
+            && hosted
+                .window
+                .plot_overlay
+                .dismiss_menu_bar(&hosted.window.egui_ctx)
+        {
+            hosted.window.window.request_redraw();
+            return;
+        }
         let close = match &event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => true,
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape))
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
+                (matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape))
+                    && !hosted.window.app_editors.captures_escape())
                     || (matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyQ))
                         && (hosted.modifiers.super_key() || hosted.modifiers.control_key()))
             }
@@ -412,6 +458,7 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
             }
         }
         for hosted in self.windows.values_mut() {
+            hosted.close_input.poll(&mut Context::from_waker(std::task::Waker::noop()));
             #[cfg(target_os = "linux")]
             placement::observe_x11_placement(hosted);
             hosted.window.handle_event(
@@ -521,6 +568,7 @@ fn open_window(
             HostedWindow {
                 window,
                 presented_scene: None,
+                close_input: WindowCloseInput::default(),
                 #[cfg(target_os = "linux")]
                 pending_placement: None,
                 last_render_time: Instant::now(),

@@ -1,6 +1,7 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
 use super::ui_table_icon_textures::TableIconTextures;
+use crate::plots::app_geometry::ContextTableLayout;
 use crate::plots::figure::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
     UiTableIconAlignment, UiTableTextAlignment,
@@ -14,8 +15,13 @@ const CELL_HORIZONTAL_PAD: f32 = 6.0;
 const CELL_ICON_SIZE: f32 = 13.0;
 const CELL_ICON_GAP: f32 = 3.0;
 
-pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure, textures: &TableIconTextures) {
-    const ROW: f32 = 21.0;
+pub(super) fn paint(
+    ui: &egui::Ui,
+    available: Rect,
+    figure: &Figure,
+    textures: &TableIconTextures,
+    mut record_hit_region: impl FnMut(u32, Rect, Rect, ContextTableLayout),
+) {
     if available.width() <= 0.0 || available.height() <= 0.0 {
         return;
     }
@@ -29,45 +35,45 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure, textures: &
             ),
             vec2(width, height),
         );
-        let bounds = full.intersect(available);
+        let full_points = super::hit_rect(full);
+        if !full_points.into_iter().all(f32::is_finite) {
+            continue;
+        }
+        let bounds = full.intersect(available).intersect(ui.clip_rect());
         if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
             continue;
         }
+        let columns = table.columns();
+        let layout =
+            ContextTableLayout::direct_preview(full_points, table.rows().len(), columns.len());
+        record_hit_region(table.id(), bounds, available, layout);
         let painter = ui.painter().with_clip_rect(bounds);
         painter.rect_filled(full, 3.0, visuals.extreme_bg_color);
-        let header = Rect::from_min_size(full.min, vec2(full.width(), ROW));
+        let header = paint_rect(layout.header_rect());
         painter.rect_filled(header, 3.0, visuals.faint_bg_color);
-        let columns = table.columns();
-        if !columns.is_empty() {
-            let column_width = full.width() / columns.len() as f32;
-            for (col, label) in columns.iter().enumerate() {
-                let x = full.left() + col as f32 * column_width;
-                let rect = Rect::from_min_size(pos2(x, full.top()), vec2(column_width, ROW));
-                cell(&painter, rect, label, visuals.text_color());
-                for (row, values) in table.rows().iter().enumerate() {
-                    let y = full.top() + ROW * (row + 1) as f32;
-                    if y + ROW > full.bottom() - ROW {
-                        break;
-                    }
-                    let rect = Rect::from_min_size(pos2(x, y), vec2(column_width, ROW));
-                    let style = table.cell_style(row, col);
-                    let raster = match &style.icon {
-                        Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
-                        _ => None,
-                    };
-                    paint_styled_cell(
-                        &painter,
-                        rect,
-                        &values[col],
-                        table.cell_text_tail(row, col),
-                        style,
-                        visuals.text_color(),
-                        raster,
-                    );
-                }
+        let shown = layout.shown_rows();
+        for (col, label) in columns.iter().enumerate() {
+            let rect = paint_rect(layout.cell_rect(0, col));
+            cell(&painter, rect, label, visuals.text_color());
+            for (row, values) in table.rows().iter().take(shown).enumerate() {
+                let rect = paint_rect(layout.cell_rect(row + 1, col));
+                let style = table.cell_style(row, col);
+                let raster = match &style.icon {
+                    Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
+                    _ => None,
+                };
+                paint_styled_cell(
+                    &painter,
+                    rect,
+                    &values[col],
+                    table.cell_text_tail(row, col),
+                    style,
+                    visuals.text_color(),
+                    raster,
+                );
             }
         }
-        let separator_y = (full.bottom() - ROW).max(full.top());
+        let separator_y = layout.footer_top();
         painter.line_segment(
             [
                 pos2(full.left(), separator_y),
@@ -75,8 +81,6 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure, textures: &
             ],
             Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
         );
-        let available_rows = ((full.height() / ROW).floor().max(2.0) as usize) - 2;
-        let shown = table.rows().len().min(available_rows);
         let footer = Rect::from_min_max(pos2(full.left(), separator_y), full.max);
         cell(
             &painter,
@@ -91,6 +95,10 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure, textures: &
             visuals.text_color(),
         );
     }
+}
+
+fn paint_rect([left, top, right, bottom]: [f32; 4]) -> Rect {
+    Rect::from_min_max(pos2(left, top), pos2(right, bottom))
 }
 
 fn cell(painter: &Painter, rect: Rect, text: &str, color: egui::Color32) {

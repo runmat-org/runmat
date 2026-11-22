@@ -10,6 +10,27 @@ import { installStudyGeometryProvider, type StudyGeometryNativeExports, type Stu
 import type { OpenTelemetryNativeExports, OpenTelemetryExportStats, OpenTelemetryStartupHeaders } from "./observability.js";
 export type { OpenTelemetryExportStats, OpenTelemetryStartupHeaders } from "./observability.js";
 import { checkNativeSource } from "./source-check.js";
+import {
+  bindAppGraphicsEditor,
+  isAppGraphicsGeneration,
+  parseActiveAppGraphicsSelection,
+  validateAppGraphicsSurface,
+  type ActiveAppGraphicsEditorHandler,
+  type AppGraphicsEditorEvent,
+  type AppGraphicsEditorHandler,
+  type AppEditorContextTrigger,
+} from "./app-graphics-input.js";
+export type {
+  ActiveAppGraphicsEditorHandler,
+  AppGraphicsEditorEvent,
+  AppGraphicsEditorFocus,
+  AppGraphicsEditorHandler,
+  AppGraphicsEditorReceipt,
+  AppEditorContextContacts,
+  AppEditorContextTrigger,
+  AppEditorContextClosure,
+  AppEditorContextPopup,
+} from "./app-graphics-input.js";
 import { listNativeProjectEntrypoints, runNativeProjectEntrypoint, prepareNativeNamedClusterProgram } from "./project-entrypoints.js";
 import type {
   NamedProjectEntrypoint, ProjectEntrypointContext, ProjectEntrypointDescription,
@@ -731,6 +752,22 @@ export type AppGraphicsPointerEvent = Extract<
 >;
 export type AppGraphicsPointerHandler = (event: AppGraphicsPointerEvent) => Promise<boolean>;
 
+/** Trusted, focused menu events travel with the selected app-surface lease. */
+export type AppGraphicsMenuInputEvent =
+  | { kind: "menuHints"; pressed: boolean }
+  | { kind: "menuMnemonic" | "menuAccelerator"; key: string }
+  | { kind: "menuDismiss" }
+  | { kind: "menuContext" };
+export type AppGraphicsInputEvent = AppGraphicsPointerEvent | AppGraphicsMenuInputEvent;
+export type AppGraphicsInputHandler = (event: AppGraphicsInputEvent) => Promise<boolean>;
+/** Display-only fields from the original selected app Figure attachment. */
+export type AppFigureInspectorSnapshot = Readonly<{
+  name: string;
+  numberTitle: boolean;
+  visible: boolean;
+}>;
+export type AppFigureInspectorReader = () => Promise<AppFigureInspectorSnapshot>;
+
 export type StdoutStreamKind = "stdout" | "stderr" | "clear";
 
 export interface StdoutEntry {
@@ -877,10 +914,16 @@ export type AppGraphicsSurfaceOpener = (
   signal: AbortSignal
 ) => MountedAppGraphicsSurface | Promise<MountedAppGraphicsSurface>;
 
+export interface AppGraphicsSurfaceOptions {
+  /** The host can retain and independently retire more than one canvas. */
+  readonly multiple?: boolean;
+}
+
 export interface MountedAppGraphicsSurface {
   surfaceId: number;
-  /** Called once after the exact app Figure committed its first frame. */
-  published(figure: number): void;
+  /** Called once after the exact app Figure committed its first frame.
+   * Older Runtime packages omit the attachment epoch. */
+  published(figure: number, attachmentEpoch?: number): void;
 }
 
 export interface AxesInfo {
@@ -1014,6 +1057,8 @@ export interface ExecuteRequest {
   };
   requestedOutputs?: number;
   retainFigures?: boolean;
+  /** Opt in to the input-only bridge for this selected Browser run. */
+  allowActiveAppGraphicsInput?: true;
 }
 
 export interface ExecuteResult {
@@ -1458,9 +1503,21 @@ export interface RunMatSessionHandle {
   /** Reserve one installed, unbound app canvas for a subsequent fresh Figure. */
   reserveAppGraphicsSurface?(surfaceId: number): Promise<void>;
   /** Install a host that mounts a canvas only when an actual app Figure is requested. */
-  setAppGraphicsSurfaceOpener?(opener: AppGraphicsSurfaceOpener): Promise<void>;
+  setAppGraphicsSurfaceOpener?(opener: AppGraphicsSurfaceOpener, options?: AppGraphicsSurfaceOptions): Promise<void>;
+  /** @internal Opt in only for an app host with the selected DOM editor. */
+  setStagedAppEditorSurfaceOpener?(opener: AppGraphicsSurfaceOpener): Promise<void>;
+  /** Retire the committed attachment from its first-frame receipt. */
+  retireAppGraphicsSurface?(surfaceId: number, attachmentEpoch: number): Promise<void>;
   /** Capture this attachment for one installed DOM handler. Reattach invalidates it. */
-  captureAppGraphicsPointer?(surfaceId: number): Promise<AppGraphicsPointerHandler>;
+  captureAppGraphicsPointer?(surfaceId: number): Promise<AppGraphicsInputHandler>;
+  /** Bind a handler to one running command and surface. It expires when either owner retires. */
+  captureActiveAppGraphicsPointer?(surfaceId: number): Promise<AppGraphicsInputHandler>;
+  /** Focus an editor on the selected attachment while the session is idle. */
+  captureAppGraphicsEditor?(surfaceId: number): Promise<AppGraphicsEditorHandler>;
+  /** Bind an editor to an opted-in run and its currently selected attachment. */
+  captureActiveAppGraphicsEditor?(surfaceId: number): Promise<ActiveAppGraphicsEditorHandler>;
+  /** Optional idle reader for the exact mounted app Figure. Reattach invalidates it. */
+  captureAppFigureInspector?(surfaceId: number): Promise<AppFigureInspectorReader>;
   /** Retire the selected presentation/callback owner without destroying the canvas. */
   detachGraphicsSurface?(): Promise<void>;
   dispose(): void;
@@ -1599,8 +1656,20 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   attachGraphicsSurface?: (surfaceId: number) => void;
   reserveAppGraphicsSurface?: (surfaceId: number) => void;
   setAppGraphicsSurfaceOpener?: (opener: AppGraphicsSurfaceOpener) => void;
+  setMultiAppGraphicsSurfaceOpener?: (opener: AppGraphicsSurfaceOpener) => void;
+  setStagedAppEditorSurfaceOpener?: (opener: AppGraphicsSurfaceOpener) => void;
+  retireAppGraphicsSurface?: (surfaceId: number, attachmentEpoch: number) => void;
   captureAppGraphicsPointerEpoch?: (surfaceId: number) => number;
-  handleAppGraphicsPointer?: (surfaceId: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
+  handleAppGraphicsPointer?: (surfaceId: number, epoch: number, event: AppGraphicsInputEvent) => Promise<boolean>;
+  captureActiveAppGraphicsPointerSelection?: (surfaceId: number) => unknown;
+  handleActiveAppGraphicsPointer?: (surfaceId: number, runGeneration: number, surfaceEpoch: number, event: AppGraphicsInputEvent) => Promise<boolean>;
+  beginAppGraphicsEditor?: (surfaceId: number, epoch: number, x: number, y: number) => unknown;
+  handleAppGraphicsEditor?: (surfaceId: number, epoch: number, focusGeneration: number, event: AppGraphicsEditorEvent) => Promise<unknown>;
+  beginActiveAppGraphicsEditor?: (surfaceId: number, runGeneration: number, surfaceEpoch: number, x: number, y: number) => unknown;
+  handleActiveAppGraphicsEditor?: (surfaceId: number, runGeneration: number, surfaceEpoch: number, focusGeneration: number, event: AppGraphicsEditorEvent) => Promise<unknown>;
+  openAppEditorContext?: (surfaceId: number, epoch: number, focusGeneration: number, trigger: AppEditorContextTrigger) => Promise<unknown>;
+  openActiveAppEditorContext?: (surfaceId: number, runGeneration: number, epoch: number, focusGeneration: number, trigger: AppEditorContextTrigger) => Promise<unknown>;
+  readAppFigureInspector?: (surfaceId: number, attachmentEpoch: number) => AppFigureInspectorSnapshot;
   detachGraphicsSurface?: () => void;
   dispose?: () => void;
   telemetryConsent(): boolean;
@@ -2851,11 +2920,94 @@ export async function importWorkspaceState(state: Uint8Array): Promise<boolean> 
 class WebRunMatSession implements RunMatSessionHandle {
   private disposed = false;
   private feaAdmissionHook: FeaRunAdmissionHook | null = null;
+  declare readonly captureActiveAppGraphicsPointer?: (surfaceId: number) => Promise<AppGraphicsInputHandler>;
+  declare readonly captureAppGraphicsEditor?: (surfaceId: number) => Promise<AppGraphicsEditorHandler>;
+  declare readonly captureActiveAppGraphicsEditor?: (surfaceId: number) => Promise<ActiveAppGraphicsEditorHandler>;
+  declare readonly setStagedAppEditorSurfaceOpener?: (opener: AppGraphicsSurfaceOpener) => Promise<void>;
+  declare readonly captureAppFigureInspector?: (surfaceId: number) => Promise<AppFigureInspectorReader>;
 
   constructor(
     private readonly native: RunMatNativeSession,
     private readonly closePackageCache: () => void = () => {}
-  ) {}
+  ) {
+    const capture = native.captureActiveAppGraphicsPointerSelection;
+    const send = native.handleActiveAppGraphicsPointer;
+    if (typeof capture === "function" && typeof send === "function") {
+      this.captureActiveAppGraphicsPointer = async (surfaceId) => {
+        this.ensureActive();
+        const { runGeneration, surfaceEpoch } = parseActiveAppGraphicsSelection(capture.call(native, surfaceId));
+        return async (event) => {
+          this.ensureActive();
+          return send.call(native, surfaceId, runGeneration, surfaceEpoch, event);
+        };
+      };
+    }
+    const captureEpoch = native.captureAppGraphicsPointerEpoch;
+    const beginEditor = native.beginAppGraphicsEditor;
+    const sendEditor = native.handleAppGraphicsEditor;
+    const openEditorContext = native.openAppEditorContext;
+    if (typeof captureEpoch === "function" && typeof beginEditor === "function" && typeof sendEditor === "function") {
+      this.captureAppGraphicsEditor = async (surfaceId) => {
+        this.ensureActive();
+        validateAppGraphicsSurface(surfaceId);
+        const epoch = captureEpoch.call(native, surfaceId);
+        if (!isAppGraphicsGeneration(epoch)) {
+          throw new Error("The selected app editor did not return a valid attachment epoch.");
+        }
+        this.ensureActive();
+        return bindAppGraphicsEditor(
+          () => this.ensureActive(),
+          (x, y) => beginEditor.call(native, surfaceId, epoch, x, y),
+          (focusGeneration, event) => sendEditor.call(native, surfaceId, epoch, focusGeneration, event),
+          typeof openEditorContext === "function"
+            ? (focusGeneration, contacts) => openEditorContext.call(native, surfaceId, epoch, focusGeneration, contacts)
+            : undefined,
+        );
+      };
+    }
+    const beginActiveEditor = native.beginActiveAppGraphicsEditor;
+    const sendActiveEditor = native.handleActiveAppGraphicsEditor;
+    const openActiveEditorContext = native.openActiveAppEditorContext;
+    if (typeof capture === "function" && typeof beginActiveEditor === "function" && typeof sendActiveEditor === "function") {
+      this.captureActiveAppGraphicsEditor = async (surfaceId) => {
+        this.ensureActive();
+        validateAppGraphicsSurface(surfaceId);
+        const { runGeneration, surfaceEpoch } = parseActiveAppGraphicsSelection(capture.call(native, surfaceId));
+        this.ensureActive();
+        const editor = bindAppGraphicsEditor(
+          () => this.ensureActive(),
+          (x, y) => beginActiveEditor.call(native, surfaceId, runGeneration, surfaceEpoch, x, y),
+          (focusGeneration, event) => sendActiveEditor.call(native, surfaceId, runGeneration, surfaceEpoch, focusGeneration, event),
+          typeof openActiveEditorContext === "function"
+            ? (focusGeneration, contacts) => openActiveEditorContext.call(native, surfaceId, runGeneration, surfaceEpoch, focusGeneration, contacts)
+            : undefined,
+        );
+        return Object.freeze({ ...editor, runGeneration, surfaceEpoch });
+      };
+    }
+    const read = native.readAppFigureInspector;
+    const setStagedEditorOpener = native.setStagedAppEditorSurfaceOpener;
+    if (typeof setStagedEditorOpener === "function"
+      && this.captureActiveAppGraphicsPointer && this.captureAppGraphicsEditor && this.captureActiveAppGraphicsEditor
+      && typeof native.handleAppGraphicsPointer === "function"
+      && typeof openEditorContext === "function" && typeof openActiveEditorContext === "function"
+      && typeof native.retireAppGraphicsSurface === "function") {
+      this.setStagedAppEditorSurfaceOpener = async (opener) => {
+        this.ensureActive();
+        setStagedEditorOpener.call(native, opener);
+      };
+    }
+    if (typeof captureEpoch === "function" && typeof read === "function") {
+      this.captureAppFigureInspector = async (surfaceId) => {
+        this.ensureActive();
+        const attachmentEpoch = captureEpoch.call(native, surfaceId);
+        return async () => {
+          this.ensureActive();
+          return read.call(native, surfaceId, attachmentEpoch);
+        };
+      };
+    }
+  }
 
   private ensureActive(): void {
     if (this.disposed) {
@@ -2865,6 +3017,9 @@ class WebRunMatSession implements RunMatSessionHandle {
 
   async executeRequest(request: ExecuteRequest): Promise<ExecuteResult> {
     this.ensureActive();
+    if (request.allowActiveAppGraphicsInput && !this.captureActiveAppGraphicsPointer) {
+      throw new Error("The loaded runmat-wasm module does not expose selected app input during execution.");
+    }
     try {
       return await this.native.executeRequest(request);
     } catch (error) {
@@ -3214,11 +3369,12 @@ class WebRunMatSession implements RunMatSessionHandle {
     if (this.disposed) {
       return;
     }
-    if (typeof this.native.dispose === "function") {
-      this.native.dispose();
-    }
-    this.closePackageCache();
     this.disposed = true;
+    try {
+      if (typeof this.native.dispose === "function") this.native.dispose();
+    } finally {
+      this.closePackageCache();
+    }
   }
 
   telemetryConsent(): boolean {
@@ -3276,13 +3432,28 @@ class WebRunMatSession implements RunMatSessionHandle {
     this.native.reserveAppGraphicsSurface(surfaceId);
   }
 
-  async setAppGraphicsSurfaceOpener(opener: AppGraphicsSurfaceOpener): Promise<void> {
+  async setAppGraphicsSurfaceOpener(opener: AppGraphicsSurfaceOpener, options?: AppGraphicsSurfaceOptions): Promise<void> {
     this.ensureActive();
+    if (options?.multiple && typeof this.native.setMultiAppGraphicsSurfaceOpener === "function"
+      && typeof this.native.retireAppGraphicsSurface === "function") {
+      this.native.setMultiAppGraphicsSurfaceOpener(opener);
+      return;
+    }
     requireNativeFunction(this.native, "setAppGraphicsSurfaceOpener");
     this.native.setAppGraphicsSurfaceOpener(opener);
   }
 
-  async captureAppGraphicsPointer(surfaceId: number): Promise<AppGraphicsPointerHandler> {
+  async retireAppGraphicsSurface(surfaceId: number, attachmentEpoch: number): Promise<void> {
+    this.ensureActive();
+    if (!Number.isInteger(surfaceId) || surfaceId < 0 || surfaceId > 0xffff_ffff
+      || !Number.isInteger(attachmentEpoch) || attachmentEpoch <= 0 || attachmentEpoch > 0xffff_ffff) {
+      throw new Error("Retirement requires an exact app surface and attachment epoch.");
+    }
+    requireNativeFunction(this.native, "retireAppGraphicsSurface");
+    this.native.retireAppGraphicsSurface(surfaceId, attachmentEpoch);
+  }
+
+  async captureAppGraphicsPointer(surfaceId: number): Promise<AppGraphicsInputHandler> {
     this.ensureActive();
     const native = this.native;
     requireNativeFunction(native, "captureAppGraphicsPointerEpoch");

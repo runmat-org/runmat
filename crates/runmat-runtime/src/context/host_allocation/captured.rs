@@ -87,6 +87,13 @@ impl CapturedHostAllocation {
     ) -> Result<(), HostAllocationError> {
         self.check_token(runtime)?;
         if let Some(checkpoint) = &self.checkpoint {
+            if !runtime
+                .service_ports()
+                .parallel()
+                .is_some_and(|parallel| checkpoint.context.matches_parallel_owner(parallel))
+            {
+                return Err(HostAllocationError::StaleAuthority);
+            }
             checkpoint.owner.check()?;
         }
         self.check_token(runtime)

@@ -5,10 +5,42 @@
 
 use super::app_grid::{GridCell, GridSpec};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
 pub const MAX_APP_LABEL_FONT_NAME_BYTES: usize = 1_024;
+
+/// Live editor behavior shared by the original value, acknowledged frame
+/// and focused input lease. Ordinary and modern editors stay single-line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppEditorInputMode {
+    #[default]
+    SingleLine,
+    Multiline,
+}
+
+impl AppEditorInputMode {
+    pub fn accepts_text(self, text: &str) -> bool {
+        text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && !text.contains(['\r', '\0'])
+            && (self == Self::Multiline || !text.contains('\n'))
+    }
+
+    /// Normalize bounded Windows line breaks at input; never accept a lone
+    /// carriage return or allocate from an over-limit paste.
+    pub fn normalize_text(self, text: &str) -> Option<Cow<'_, str>> {
+        if text.len() > MAX_APP_CONTROL_TEXT_BYTES {
+            return None;
+        }
+        let text = if self == Self::Multiline && text.contains("\r\n") {
+            Cow::Owned(text.replace("\r\n", "\n"))
+        } else {
+            Cow::Borrowed(text)
+        };
+        self.accepts_text(&text).then_some(text)
+    }
+}
 
 /// A font-family request, never a path or a resource loader.
 pub fn valid_app_label_font_name(name: &str) -> bool {
@@ -46,6 +78,12 @@ pub enum AppControlKind {
     CheckBox {
         value: bool,
     },
+    // Live selected staging only. No replay or browser wire representation
+    // exists until the native and browser editor presenters are enabled.
+    #[serde(skip)]
+    TextEditField,
+    #[serde(skip)]
+    NumericEditField,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +211,10 @@ pub struct AppControlFrame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid_cell: Option<GridCell>,
     pub kind: AppControlKind,
+    /// Only the live editor presenter consumes this mode. Editors cannot
+    /// publish a replay wire frame.
+    #[serde(skip)]
+    pub editor_input: AppEditorInputMode,
     pub position: [f64; 4],
     pub text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -215,6 +257,12 @@ impl AppControlFrame {
                 "Check Box",
                 AppTextAlignment::Left,
             ),
+            AppControlKind::TextEditField => {
+                ([100.0, 100.0, 100.0, 22.0], "", AppTextAlignment::Left)
+            }
+            AppControlKind::NumericEditField => {
+                ([100.0, 100.0, 100.0, 22.0], "0", AppTextAlignment::Right)
+            }
         };
         Self {
             slot,
@@ -222,6 +270,7 @@ impl AppControlFrame {
             grid: (kind == AppControlKind::GridLayout).then(GridSpec::default),
             grid_cell: None,
             kind,
+            editor_input: AppEditorInputMode::default(),
             position,
             text: text.into(),
             tooltip: String::new(),
@@ -260,6 +309,9 @@ impl AppControlFrame {
             && 0.0 < self.points
             && self.points <= 512.0
             && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && (self.editor_input == AppEditorInputMode::SingleLine
+                || self.kind == AppControlKind::TextEditField)
+            && (!self.kind.is_edit_field() || self.editor_input.accepts_text(&self.text))
             && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
             && (self.kind.has_styled_text() || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
@@ -287,6 +339,10 @@ impl AppControlFrame {
 }
 
 impl AppControlKind {
+    pub fn is_edit_field(self) -> bool {
+        matches!(self, Self::TextEditField | Self::NumericEditField)
+    }
+
     pub fn accepts_children(self) -> bool {
         matches!(
             self,
@@ -324,7 +380,12 @@ impl AppControlKind {
         self.is_pressable()
             || matches!(
                 self,
-                Self::Label | Self::ButtonGroup | Self::TabGroup { .. } | Self::Tab
+                Self::Label
+                    | Self::ButtonGroup
+                    | Self::TabGroup { .. }
+                    | Self::Tab
+                    | Self::TextEditField
+                    | Self::NumericEditField
             )
     }
 
@@ -335,7 +396,7 @@ impl AppControlKind {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
             // Check boxes are ordinary children of a ButtonGroup. They do
             // not participate in its radio/toggle selection semantics.
-            Self::CheckBox { .. } => matches!(
+            Self::CheckBox { .. } | Self::TextEditField | Self::NumericEditField => matches!(
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),

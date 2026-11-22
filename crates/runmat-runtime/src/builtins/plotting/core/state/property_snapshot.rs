@@ -10,6 +10,7 @@ pub(crate) struct FigurePropertySnapshot {
     pub(crate) axes: Vec<f64>,
     pub(crate) current_axes: Option<f64>,
     pub(crate) sg_title: Option<f64>,
+    pub(crate) has_menus: bool,
     pub(crate) tag: String,
     pub(crate) waitbar: Option<WaitbarState>,
 }
@@ -21,12 +22,111 @@ pub(crate) struct AxesPropertySnapshot {
     pub(crate) alias: Option<f64>,
     pub(crate) meta: runmat_plot::plots::AxesMetadata,
     pub(crate) axes: FigureAxesState,
+    pub(crate) derived: AxesDerivedReadback,
+    pub(crate) prepared_automatic_ticks: [Option<runmat_plot::core::plot_utils::MajorTicks>; 2],
+    pub(crate) decorations: [Option<f64>; 10],
+}
+
+/// The geometry needed by the canonical property projection. Reading a
+/// stored property never needs to materialize plot data.
+#[derive(Clone, Copy)]
+pub(crate) enum AxesDerivedQuery {
+    None,
+    All,
+    XyLimits,
+    ZLimits,
+    ColorLimits,
+    XTicks,
+    YTicks,
+    XTickLabels,
+    YTickLabels,
+}
+
+pub(crate) struct AxesDerivedReadback {
     pub(crate) display_bounds: AxisDisplayBoundsSnapshot,
     pub(crate) x_limits: Option<(f64, f64)>,
     pub(crate) y_limits: Option<(f64, f64)>,
     pub(crate) z_limits: Option<(f64, f64)>,
     pub(crate) color_limits: Option<(f64, f64)>,
-    pub(crate) decorations: [Option<f64>; 10],
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum AxesLimitProperty {
+    X,
+    Y,
+    Z,
+    Color,
+}
+
+impl AxesDerivedReadback {
+    pub(crate) fn limit(&self, property: AxesLimitProperty) -> Option<(f64, f64)> {
+        match property {
+            AxesLimitProperty::X => self.x_limits,
+            AxesLimitProperty::Y => self.y_limits,
+            AxesLimitProperty::Z => self.z_limits.or(Some((0.0, 1.0))),
+            AxesLimitProperty::Color => self.color_limits,
+        }
+    }
+}
+
+fn project_readback(
+    meta: &runmat_plot::plots::AxesMetadata,
+    xy: Option<runmat_plot::core::BoundingBox>,
+    auto_z: Option<runmat_plot::core::BoundingBox>,
+    color: Option<runmat_plot::plots::surface::ScalarColorRange>,
+) -> AxesDerivedReadback {
+    let display_bounds =
+        xy.and_then(|bounds| runmat_plot::plots::figure::display_bounds_2d(bounds, Some(meta)));
+    AxesDerivedReadback {
+        display_bounds,
+        x_limits: displayed_xy_limit(display_bounds, LinkAxesAxis::X).or(meta.x_limits),
+        y_limits: displayed_xy_limit(display_bounds, LinkAxesAxis::Y).or(meta.y_limits),
+        z_limits: meta.z_limits.or_else(|| {
+            auto_z.map(|bounds| super::axes_modes::z_limits_from_data(bounds, Some(meta)))
+        }),
+        color_limits: color.and_then(super::axes_modes::displayed_color_limits),
+    }
+}
+
+/// The outer option denotes proof from the exact commit. A known, missing
+/// bound on an empty Axes still has canonical readback ([NaN, NaN]).
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) fn committed_axes_limit(
+    figure: &Figure,
+    index: usize,
+    meta: &runmat_plot::plots::AxesMetadata,
+    property: AxesLimitProperty,
+) -> Option<Option<(f64, f64)>> {
+    use runmat_plot::plots::surface::ScalarColorRange;
+    let (xy, auto_z, color) = match property {
+        AxesLimitProperty::X | AxesLimitProperty::Y => {
+            let geometry = figure.committed_axes_geometry(index)?;
+            (Some(geometry.data_bounds), None, None)
+        }
+        AxesLimitProperty::Z if meta.z_limits.is_some() => (None, None, None),
+        AxesLimitProperty::Z => {
+            let geometry = figure.committed_axes_geometry(index)?;
+            (
+                None,
+                geometry.has_3d_content.then_some(geometry.data_bounds),
+                None,
+            )
+        }
+        AxesLimitProperty::Color => {
+            let range = match meta.color_limits {
+                Some((lo, hi)) => ScalarColorRange::Known(lo, hi),
+                None => figure.committed_axes_geometry(index)?.scalar_color_range,
+            };
+            if range == ScalarColorRange::Unavailable {
+                return None;
+            }
+            (None, None, Some(range))
+        }
+    };
+    Some(project_readback(meta, xy, auto_z, color).limit(property))
 }
 
 pub(crate) fn axes_property_snapshot_alias(
@@ -34,8 +134,11 @@ pub(crate) fn axes_property_snapshot_alias(
     index: usize,
     decorations: &[PlotObjectKind],
     with_alias: bool,
+    query: AxesDerivedQuery,
 ) -> Result<AxesPropertySnapshot, FigureError> {
-    axes_snapshot_from_registry(&mut registry(), handle, index, None, decorations, with_alias)
+    axes_snapshot_from_registry(
+        &mut registry(), handle, index, None, decorations, with_alias, query,
+    )
 }
 
 pub(crate) fn figure_property_snapshot_alias(
@@ -47,8 +150,8 @@ pub(crate) fn figure_property_snapshot_alias(
         .figures
         .get(&handle)
         .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
-    let selection = if state.figure.kind() == FigureKind::Plot
-        && !state.figure.app_control_frames().is_empty()
+    let selection = if state.has_menu_discovery()
+        || (state.figure.kind() == FigureKind::Plot && !state.figure.app_control_frames().is_empty())
     {
         let receiver = state
             .figure_receiver
@@ -68,6 +171,7 @@ impl GraphicsPropertySelection {
         &self,
         decorations: &[PlotObjectKind],
         with_alias: bool,
+        query: AxesDerivedQuery,
     ) -> Result<AxesPropertySnapshot, FigureError> {
         let GraphicsReceiverKind::Axes { index, .. } = self.receiver().kind() else {
             return Err(FigureError::InvalidAxesHandle);
@@ -81,6 +185,7 @@ impl GraphicsPropertySelection {
             Some(self.clone()),
             decorations,
             with_alias,
+            query,
         )
     }
     pub(crate) fn figure_snapshot(&self, with_sg_title: bool) -> Result<FigurePropertySnapshot, FigureError> {
@@ -100,6 +205,7 @@ fn axes_snapshot_from_registry(
     selection: Option<GraphicsPropertySelection>,
     decorations: &[PlotObjectKind],
     with_alias: bool,
+    query: AxesDerivedQuery,
 ) -> Result<AxesPropertySnapshot, FigureError> {
     let mut selected = [None; 10];
     for &kind in decorations {
@@ -115,12 +221,75 @@ fn axes_snapshot_from_registry(
     validate_axes_index(state, index)?;
     let meta = super::axes_metadata_for_read(&state.figure, index)
         .ok_or(FigureError::InvalidAxesHandle)?;
-    let display_bounds = display_bounds_for_state_axes(state, index);
-    let x_limits = displayed_xy_limit(display_bounds, LinkAxesAxis::X).or(meta.x_limits);
-    let y_limits = displayed_xy_limit(display_bounds, LinkAxesAxis::Y).or(meta.y_limits);
-    let z_limits = super::axes_modes::z_limits_for_state_axes(state, index);
-    let color_limits = super::axes_modes::displayed_color_limits(
-        super::axes_modes::color_limits_for_state_axes(state, index),
+    let use_xy = match query {
+        AxesDerivedQuery::All | AxesDerivedQuery::XyLimits => true,
+        AxesDerivedQuery::XTicks => meta.x_ticks.is_none(),
+        AxesDerivedQuery::YTicks => meta.y_ticks.is_none(),
+        AxesDerivedQuery::XTickLabels => meta.x_tick_labels.is_none() && meta.x_ticks.is_none(),
+        AxesDerivedQuery::YTickLabels => meta.y_tick_labels.is_none() && meta.y_ticks.is_none(),
+        _ => false,
+    };
+    use runmat_plot::plots::figure::AxisTickDimension;
+    let prepared_automatic_ticks = [AxisTickDimension::X, AxisTickDimension::Y].map(|axis| {
+        let requires_auto = match axis {
+            AxisTickDimension::X => {
+                meta.x_ticks.is_none()
+                    && matches!(
+                        query,
+                        AxesDerivedQuery::All
+                            | AxesDerivedQuery::XTicks
+                            | AxesDerivedQuery::XTickLabels
+                    )
+            }
+            AxisTickDimension::Y => {
+                meta.y_ticks.is_none()
+                    && matches!(
+                        query,
+                        AxesDerivedQuery::All
+                            | AxesDerivedQuery::YTicks
+                            | AxesDerivedQuery::YTickLabels
+                    )
+            }
+        };
+        requires_auto
+            .then(|| {
+                state
+                    .figure
+                    .committed_automatic_axis_ticks(index, axis)
+                    .copied()
+            })
+            .flatten()
+    });
+    let use_z = matches!(query, AxesDerivedQuery::All | AxesDerivedQuery::ZLimits);
+    let use_color = matches!(query, AxesDerivedQuery::All | AxesDerivedQuery::ColorLimits);
+    let geometry = (use_xy || use_z || use_color)
+        .then(|| state.figure.committed_axes_geometry(index))
+        .flatten();
+    let auto_z = use_z
+        && meta.z_limits.is_none()
+        && geometry.map_or_else(
+            || state.figure.axes_has_3d_content(index),
+            |geometry| geometry.has_3d_content,
+        );
+    let bounds = (use_xy || auto_z).then(|| {
+        geometry.map_or_else(
+            || state.figure.data_bounds_for_axes(index),
+            |geometry| geometry.data_bounds,
+        )
+    });
+    let color = use_color.then(|| {
+        let range = match (meta.color_limits, geometry) {
+            (Some((lo, hi)), _) => runmat_plot::plots::surface::ScalarColorRange::Known(lo, hi),
+            (None, Some(geometry)) => geometry.scalar_color_range,
+            (None, None) => super::axes_modes::color_limits_for_state_axes(state, index),
+        };
+        range
+    });
+    let derived = project_readback(
+        &meta,
+        bounds.filter(|_| use_xy),
+        bounds.filter(|_| auto_z),
+        color,
     );
     Ok(AxesPropertySnapshot {
         selection,
@@ -134,12 +303,9 @@ fn axes_snapshot_from_registry(
             cols: state.figure.axes_cols.max(1),
             active_index: state.active_axes,
         },
-        display_bounds,
-        x_limits,
-        y_limits,
-        z_limits,
-        color_limits,
         decorations: selected,
+        derived,
+        prepared_automatic_ticks,
     })
 }
 
@@ -170,15 +336,11 @@ fn figure_snapshot_from_registry(
         selection,
         handle,
         figure: state.figure.snapshot(),
-        position: {
-            let authored = state.figure.position;
-            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-            let authored = state.observed_native_position.unwrap_or(authored);
-            authored
-        },
+        position: state.position_for_property(),
         axes,
         current_axes,
         sg_title,
+        has_menus: state.has_menu_discovery(),
         tag: state.tag.clone(),
         waitbar: state.waitbar.clone(),
     })

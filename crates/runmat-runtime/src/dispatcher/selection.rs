@@ -74,6 +74,17 @@ pub(super) fn select_registered_builtin(
             authority,
         }));
     }
+    #[cfg(feature = "plot-core")]
+    if let Some(binding) = context
+        .filter(|_| scoped.is_none() && selected_legacy.is_none())
+        .and_then(|runtime| runtime.selected_graphics_language_binding(name))
+    {
+        return Ok(Some(SelectedRegisteredBuiltin {
+            origin: SelectedBindingOrigin::CanonicalOrScoped,
+            implementation: SelectedImplementation::Canonical(binding),
+            authority: None,
+        }));
+    }
     Ok(selected_legacy.map(|builtin| SelectedRegisteredBuiltin {
         origin: SelectedBindingOrigin::LegacyInventory,
         implementation: SelectedImplementation::Legacy(builtin.implementation),

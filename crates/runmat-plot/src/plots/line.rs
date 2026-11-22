@@ -40,7 +40,7 @@ pub struct LinePlot {
 
     /// Generated rendering data (cached)
     vertices: Option<Vec<Vertex>>,
-    bounds: Option<BoundingBox>,
+    bounds: Option<LineBounds>,
     dirty: bool,
     gpu_vertices: Option<GpuVertexBuffer>,
     gpu_vertex_count: Option<usize>,
@@ -52,6 +52,54 @@ pub struct LinePlot {
     gpu_pack_viewport_px: Option<(u32, u32)>,
     gpu_pack_view_bounds: Option<(f32, f32, f32, f32)>,
     gpu_pack_log_axes: (bool, bool),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum LineBounds {
+    /// Computed from the exact host source during plot preparation.
+    PreparedHost(BoundingBox),
+    /// Supplied by a resident source or derived by the ordinary renderer.
+    Rendering(BoundingBox),
+}
+
+impl LineBounds {
+    fn extent(self) -> BoundingBox {
+        match self {
+            Self::PreparedHost(bounds) | Self::Rendering(bounds) => bounds,
+        }
+    }
+}
+
+fn host_line_bounds<E>(
+    x: &NumericPlotData,
+    y: &NumericPlotData,
+    mut check: impl FnMut() -> Result<(), E>,
+) -> Result<BoundingBox, E> {
+    // Match the renderer's f64-to-f32 coordinate conversion, including wide
+    // integer inputs. Do not create a temporary copy of the paired values.
+    let point = |index| {
+        let coordinate = |data: &NumericPlotData| {
+            data.storage()
+                .value_at(index)
+                .expect("validated line host source")
+                .materialize_f64() as f32
+        };
+        Vec3::new(coordinate(x), coordinate(y), 0.0)
+    };
+    check()?;
+    if x.is_empty() {
+        return Ok(BoundingBox::new(Vec3::ZERO, Vec3::ZERO));
+    }
+    let first = point(0);
+    let mut bounds = BoundingBox::new(first, first);
+    for index in 1..x.len() {
+        if index % 4096 == 0 {
+            check()?;
+        }
+        bounds.expand(point(index));
+    }
+    check()?;
+    Ok(bounds)
 }
 
 #[derive(Debug, Clone)]
@@ -298,7 +346,7 @@ impl LinePlot {
             handle_visibility: style.handle_visibility,
             visible: true,
             vertices: None,
-            bounds: Some(bounds),
+            bounds: Some(LineBounds::Rendering(bounds)),
             dirty: false,
             gpu_vertices: Some(buffer),
             gpu_vertex_count: Some(vertex_count),
@@ -336,7 +384,7 @@ impl LinePlot {
             handle_visibility: style.handle_visibility,
             visible: true,
             vertices: None,
-            bounds: Some(bounds),
+            bounds: Some(LineBounds::Rendering(bounds)),
             dirty: false,
             gpu_vertices: None,
             gpu_vertex_count: None,
@@ -608,34 +656,40 @@ impl LinePlot {
         }
     }
 
-    /// Get the bounding box of the data
+    /// Prepare exact host bounds before committing a new line to a figure.
+    /// No renderer buffers, allocation, or resident readback are needed.
+    pub fn prepare_host_bounds<E>(
+        &mut self,
+        check: impl FnMut() -> Result<(), E>,
+    ) -> Result<(), E> {
+        if let (Some(x), Some(y)) = (&self.source_x, &self.source_y) {
+            let bounds = host_line_bounds(x, y, check)?;
+            self.bounds = Some(LineBounds::PreparedHost(bounds));
+        }
+        Ok(())
+    }
+
+    pub(super) fn prepared_host_bounds(&self) -> Option<BoundingBox> {
+        match self.bounds {
+            Some(LineBounds::PreparedHost(bounds)) => Some(bounds),
+            _ => None,
+        }
+    }
+
+    /// Get the bounding box of the data.
     pub fn bounds(&mut self) -> BoundingBox {
         // Source replacement invalidates bounds; style/geometry dirtiness does not.
-        if self.bounds.is_some() {
-            return self.bounds.unwrap_or_default();
+        if let Some(bounds) = self.bounds {
+            return bounds.extent();
         }
-        if self.source_x.is_none() && self.source_y.is_none() {
-            let bounds = BoundingBox::new(Vec3::ZERO, Vec3::ZERO);
-            self.bounds = Some(bounds);
-            return bounds;
-        }
-        if self.dirty || self.bounds.is_none() {
-            let (x_data, y_data) = self
-                .host_xy_f64()
-                .expect("validated line host source")
-                .unwrap_or_default();
-            let points: Vec<Vec3> = x_data
-                .iter()
-                .zip(y_data.iter())
-                .map(|(&x, &y)| Vec3::new(x as f32, y as f32, 0.0))
-                .collect();
-            self.bounds = Some(if points.is_empty() {
-                BoundingBox::new(Vec3::ZERO, Vec3::ZERO)
-            } else {
-                BoundingBox::from_points(&points)
-            });
-        }
-        self.bounds.unwrap()
+        let bounds = match (&self.source_x, &self.source_y) {
+            (Some(x), Some(y)) => host_line_bounds(x, y, || Ok::<_, std::convert::Infallible>(()))
+                .expect("infallible bounds projection"),
+            (None, None) => BoundingBox::new(Vec3::ZERO, Vec3::ZERO),
+            _ => unreachable!("validated line host source"),
+        };
+        self.bounds = Some(LineBounds::Rendering(bounds));
+        bounds
     }
 
     fn pack_gpu_vertices_if_needed(
@@ -647,9 +701,9 @@ impl LinePlot {
     ) -> Result<(), String> {
         let bounds = self
             .bounds
-            .as_ref()
+            .map(LineBounds::extent)
             .ok_or_else(|| "missing line bounds".to_string())?;
-        let stroke_bounds = super::stroke::stroke_bounds(*bounds, view_bounds);
+        let stroke_bounds = super::stroke::stroke_bounds(bounds, view_bounds);
         let pack_bounds_key = (
             stroke_bounds.min.x,
             stroke_bounds.max.x,
@@ -1222,10 +1276,25 @@ mod tests {
     fn cached_data_bounds_survive_style_changes_but_not_source_replacement() {
         let mut line = LinePlot::new(vec![0., 2.], vec![1., 3.]).unwrap();
         let original = line.bounds();
+        assert!(line.prepared_host_bounds().is_none());
+        line.prepare_host_bounds(|| Ok::<(), ()>(())).unwrap();
         line.set_line_width(8.);
-        assert_eq!(line.bounds().min, original.min);
-        assert_eq!(line.bounds().max, original.max);
+        let prepared = line.prepared_host_bounds().unwrap();
+        assert_eq!(prepared.min, original.min);
+        assert_eq!(prepared.max, original.max);
         line.update_data(vec![-5., 9.], vec![-2., 7.]).unwrap();
+        assert!(line.prepared_host_bounds().is_none());
+        let mut checks = 0;
+        let preparation = line.prepare_host_bounds(|| {
+            checks += 1;
+            if checks == 2 {
+                Err("cancelled before publication")
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(preparation, Err("cancelled before publication"));
+        assert!(line.prepared_host_bounds().is_none());
         let updated = line.bounds();
         assert_eq!(updated.min, Vec3::new(-5., -2., 0.));
         assert_eq!(updated.max, Vec3::new(9., 7., 0.));
@@ -1320,7 +1389,7 @@ mod tests {
         let mut plot = LinePlot::new(Vec::new(), Vec::new()).unwrap();
         plot.source_x = None;
         plot.source_y = None;
-        plot.bounds = Some(expected);
+        plot.bounds = Some(LineBounds::Rendering(expected));
         plot.dirty = false;
 
         plot.set_line_width(3.0);

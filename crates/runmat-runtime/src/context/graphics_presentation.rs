@@ -24,6 +24,36 @@ pub(crate) use selected::complete_selected;
 #[cfg(feature = "plot-core")]
 pub use selected::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
 
+#[cfg(feature = "plot-core")]
+#[doc(hidden)]
+pub type RuntimeContextPopupCompletion<'a> = Pin<
+    Box<
+        dyn Future<
+                Output = Result<
+                    runmat_plot::plots::app_geometry::ProgrammaticPopupReceipt,
+                    RuntimeError,
+                >,
+            > + 'a,
+    >,
+>;
+
+/// Work admitted by one exact browser input. A deferred popup remains owned
+/// by the selected renderer while the session drains its existing queue.
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub enum WebGraphicsInputRequest {
+    NoCallback,
+    ContextPresented(WebContextPopupPresentation),
+    Callback(super::GraphicsCallbackHostTicket),
+    ContextOpening(runmat_plot::plots::app_geometry::ContextPopupOpeningHandle),
+    ContextPicking(runmat_plot::plots::app_geometry::ContextLinePickingHandle),
+}
+
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use runmat_plot::plots::app_geometry::{
+    ContextLinePickingResult as WebContextLinePickingResult,
+    ContextPopupPresentation as WebContextPopupPresentation,
+};
+
 /// Borrow the original invocation and the exact host selected for the wait.
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
@@ -35,10 +65,26 @@ pub type NativeFigureWaitCompletion<'a> =
 pub type NativeOrdinaryHandleWaitCompletion<'a> =
     Pin<Box<dyn Future<Output = Result<(), RuntimeError>> + 'a>>;
 
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+#[doc(hidden)]
+pub type WebGraphicsWait<'a> =
+    Pin<Box<dyn Future<Output = Result<super::FigureWaitOutcome, RuntimeError>> + 'a>>;
+
 /// A host-owned reservation for the first frame of one fresh app Figure.
 /// Dropping it before commit must retire only the reserved presentation.
 #[cfg(feature = "plot-core")]
 pub trait RuntimeFreshAppFigureReservation {
+    /// Bind the owning pending reservation to the exact first scene before
+    /// the provisional Figure enters the registry. Hosts with synchronous
+    /// admission have no retained reservation to bind.
+    fn select_first_scene(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _scene: &RuntimeGraphicsScene,
+    ) -> Result<(), RuntimeError> {
+        Ok(())
+    }
+
     /// Verify that the first frame belongs to this same reservation and receiver.
     fn check_presented(
         &self,
@@ -53,6 +99,11 @@ pub trait RuntimeFreshAppFigureReservation {
 #[cfg(feature = "plot-core")]
 pub type RuntimeFreshAppFigurePreparation =
     super::RuntimeServiceFuture<Result<Box<dyn RuntimeFreshAppFigureReservation>, RuntimeError>>;
+
+#[cfg(feature = "plot-core")]
+#[doc(hidden)]
+pub type AppControlFocusCompletion<'a> =
+    Pin<Box<dyn Future<Output = Result<super::AppControlFocusReceipt, RuntimeError>> + 'a>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsFlushRate {
@@ -131,6 +182,17 @@ pub trait RuntimeGraphicsFlushOperation:
 /// Drop retires pending work where possible; callers first use `abandon` to
 /// atomically determine whether cancellation or host dispatch won.
 pub trait RuntimeGraphicsPresentationService {
+    #[cfg(feature = "menu-qualification")]
+    fn admits_staged_menu_qualification(&self, _runtime: &super::RuntimeContext) -> bool {
+        false
+    }
+
+    /// The host has selected the staged edit-field constructor for this session.
+    /// Unqualified presenters do not add a language entry.
+    fn admits_staged_edit_fields(&self) -> bool {
+        false
+    }
+
     /// A lazy host can be installed without claiming the ordinary graphics
     /// capability until it owns a selected surface.
     fn is_selected_for_presentation(&self) -> bool {
@@ -153,6 +215,15 @@ pub trait RuntimeGraphicsPresentationService {
     /// is not a pixel receipt or a price for a not-yet-produced scene.
     #[cfg(feature = "plot-core")]
     fn admit_scene_update(
+        &self,
+        _proposal: &RuntimeGraphicsSceneProposal,
+    ) -> Result<(), RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    /// Inspect a Figure already attached to the selected presenter.
+    #[cfg(feature = "plot-core")]
+    fn admit_property_inspection(
         &self,
         _proposal: &RuntimeGraphicsSceneProposal,
     ) -> Result<(), RuntimeError> {
@@ -185,10 +256,10 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
-    /// A dormant browser attachment may request its first selected surface
-    /// for an explicitly created, visible app Figure.
+    /// A selected host owns presentation for an explicitly created,
+    /// visible app Figure. Surface admission may still refuse it.
     #[cfg(feature = "plot-core")]
-    fn mounts_first_explicit_app_figure(&self) -> bool {
+    fn mounts_explicit_app_figures(&self) -> bool {
         false
     }
 
@@ -202,6 +273,18 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
+    /// Preserve the exact still-open editor into one callback-owned scene
+    /// only if the same view can present and acknowledge it in place.
+    #[cfg(feature = "plot-core")]
+    fn prepare_app_editor_successor(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _original: &runmat_plot::plots::app_geometry::AppEditorReceipt,
+        _successor: &runmat_value::GraphicsSceneLease,
+    ) -> Option<runmat_plot::plots::app_geometry::AppEditorSceneContinuation> {
+        None
+    }
+
     /// Present the first scene of a provisional Figure admitted by
     /// admit_fresh_app_figure. Existing native hosts use the usual exact
     /// scene operation; a web host may consume one explicitly reserved canvas.
@@ -211,6 +294,31 @@ pub trait RuntimeGraphicsPresentationService {
         scene: RuntimeGraphicsScene,
     ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
         self.present_scene_update(scene)
+    }
+
+    /// Prepare one explicit popup on the original selected Figure. A
+    /// provider may refuse without polling or creating a window or canvas.
+    #[cfg(feature = "plot-core")]
+    #[doc(hidden)]
+    fn prepare_explicit_context_popup<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: runmat_plot::plots::app_geometry::ProgrammaticContextPopup,
+    ) -> Result<RuntimeContextPopupCompletion<'a>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    /// Read the published pixels of an exact ContextMenu on this viewport.
+    /// `None` means there is no acknowledged frame, not that the menu is off.
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    fn context_popup_readback(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+        _menu: &runmat_value::GraphicsReceiverRef,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::ContextPopupReadback>, RuntimeError> {
+        Ok(None)
     }
 
     /// Read a completed layout from the current selected viewport. Providers
@@ -224,6 +332,38 @@ pub trait RuntimeGraphicsPresentationService {
         _slot: u32,
     ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
         Ok(None)
+    }
+
+    /// Multiline input needs a real selected widget. A single-line DOM
+    /// bridge must not advertise it merely because Runtime can store it.
+    #[cfg(feature = "plot-core")]
+    #[doc(hidden)]
+    fn supports_app_editor_input(
+        &self,
+        mode: runmat_plot::plots::app_control::AppEditorInputMode,
+    ) -> bool {
+        mode == runmat_plot::plots::app_control::AppEditorInputMode::SingleLine
+    }
+
+    /// Prepare keyboard focus on the exact already presented control. A
+    /// host must use its selected input owner, and may acknowledge only
+    /// after that owner observes focus on the original widget. A draw,
+    /// pointer click or Figure-window activation is not a focus receipt.
+    /// Without polling, no host work may start. Dropping pending work must
+    /// retire the request so a later frame cannot grant focus.
+    #[cfg(feature = "plot-core")]
+    #[doc(hidden)]
+    fn prepare_app_control_focus<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: &'a super::AppControlFocusRequest,
+    ) -> Result<AppControlFocusCompletion<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "the selected graphics host cannot acknowledge control keyboard focus",
+        )
+        .with_builtin("uicontrol")
+        .with_identifier("RunMat:uicontrol:SelectedFocusUnavailable")
+        .build())
     }
 
     /// Admit placement of one already-owned native Figure. Providers without
@@ -270,6 +410,22 @@ pub trait RuntimeGraphicsPresentationService {
         )
     }
 
+    /// Observe an exact Axes through its already-owned native parent window.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn prepare_native_axes_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::NativeAxesWaitRequest,
+    ) -> Result<NativeFigureWaitCompletion<'a>, RuntimeError> {
+        Err(
+            crate::build_runtime_error("the selected graphics host cannot wait on a native Axes")
+                .with_builtin("waitfor")
+                .with_identifier("RunMat:waitfor:NativeAxesWaitUnavailable")
+                .build(),
+        )
+    }
+
     /// Select this control's existing parent window and the owning callback
     /// lane before observing a committed control update.
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -304,7 +460,7 @@ pub trait RuntimeGraphicsPresentationService {
         .build())
     }
 
-    /// Shared browser SDK call routes a pointer event through the installed
+    /// The browser SDK routes input through the installed
     /// selected surface. A replay-only or external host exports no callback.
     #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
     fn web_app_input_epoch(
@@ -315,15 +471,213 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
+    /// Retire one attachment by its original ID and epoch, without closing
+    /// the Runtime Figure or any sibling surface.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn retire_web_app_surface(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _attachment_epoch: u32,
+    ) -> Result<(), RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    /// Read inspector fields using the existing Web attachment; no edit grant.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn read_web_figure_inspector(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _attachment_epoch: u32,
+    ) -> Result<super::FigureInspectorSnapshot, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
     #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
     fn request_web_app_input(
         &self,
         _runtime: &super::RuntimeContext,
         _surface: u32,
         _epoch: u32,
-        _event: super::WebGraphicsPointerEvent,
+        _event: super::WebGraphicsInputEvent,
+    ) -> Result<WebGraphicsInputRequest, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn poll_web_context_opening(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _handle: &runmat_plot::plots::app_geometry::ContextPopupOpeningHandle,
+        _execution: Option<&super::GraphicsCallbackExecutionIngress>,
+        _accepted: bool,
+        _cx: &mut std::task::Context<'_>,
+    ) -> Result<std::task::Poll<Option<WebContextPopupPresentation>>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn poll_web_context_line(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _handle: &runmat_plot::plots::app_geometry::ContextLinePickingHandle,
+        _execution: Option<&super::GraphicsCallbackExecutionIngress>,
+        _cx: &mut std::task::Context<'_>,
+    ) -> Result<std::task::Poll<WebContextLinePickingResult>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn supports_web_app_execution_input(&self) -> bool {
+        false
+    }
+
+    /// Capture the already-selected surface routes for this admitted flight.
+    /// A renderer bound to a different session grants no foreground access.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn select_web_app_execution_input(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<(), RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn web_app_execution_input_epoch(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<u32, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    /// Admit the exact selected Browser Figure in the opted-in foreground run.
+    /// A live Figure supports its observed properties. Canvas loss before a
+    /// result is an error and cannot be mistaken for Figure retirement.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn prepare_web_figure_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _receiver: runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+        _condition: super::FigureWaitCondition,
+    ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "waitfor: the selected Browser host cannot observe Figure retirement",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:BrowserFigureWaitUnavailable")
+        .build())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn prepare_web_axes_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::AxesWaitRequest,
+    ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "waitfor: the selected Browser host cannot observe Axes retirement",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:BrowserAxesWaitUnavailable")
+        .build())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn prepare_web_app_control_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::AppControlWaitRequest,
+    ) -> Result<WebGraphicsWait<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "waitfor: the selected Browser host cannot observe this app control",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:BrowserControlWaitUnavailable")
+        .build())
+    }
+
+    /// Admit input without starting a second drain. The existing foreground
+    /// driver owns the execution lease and the eventual callback receipt.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn request_web_app_execution_input(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _event: super::WebGraphicsInputEvent,
+        _execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<WebGraphicsInputRequest, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn begin_web_app_editor(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _point: [f32; 2],
+    ) -> Result<Option<super::WebAppEditorFocus>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn request_web_app_editor(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _generation: u32,
+        _event: super::WebAppEditorInput,
     ) -> Result<Option<super::GraphicsCallbackHostTicket>, RuntimeError> {
         Err(selected::unavailable())
+    }
+
+    /// Focus and subsequent DOM events are owned by one exact running
+    /// Browser invocation. These routes must never start an idle drain.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn begin_web_app_execution_editor(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _point: [f32; 2],
+        _execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<Option<super::WebAppEditorFocus>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn request_web_app_execution_editor(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _generation: u32,
+        _event: super::WebAppEditorInput,
+        _execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<Option<super::GraphicsCallbackHostTicket>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    /// Release this invocation’s route grants and focus; leave surfaces attached.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn retire_web_app_execution_input(
+        &self,
+        _execution: &super::GraphicsCallbackExecutionIngress,
+    ) {
     }
 
     /// Transfer a selected scene's presentation to this host without presenting
@@ -339,6 +693,20 @@ pub trait RuntimeGraphicsPresentationService {
     fn retire(&self) {}
 
     fn retire_scene(&self, _receiver: &runmat_value::GraphicsReceiverRef) {}
+}
+
+#[cfg(feature = "plot-core")]
+impl super::RuntimeContext {
+    pub(crate) fn selected_graphics_language_binding(
+        &self,
+        name: &str,
+    ) -> Option<crate::builtin::RuntimeBuiltinBinding> {
+        #[cfg(feature = "menu-qualification")]
+        if let Some(binding) = crate::builtins::plotting::state::app_menu::selected_qualification_binding(self, name) {
+            return Some(binding);
+        }
+        crate::builtins::plotting::state::app_control::selected_language_binding(self, name)
+    }
 }
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -369,7 +737,10 @@ pub(crate) fn stage_selected_scene(
     }
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 pub(crate) fn retire_selected_scene(receiver: &runmat_value::GraphicsReceiverRef) {
     if let Some(service) = super::scope::active_runtime_context()
         .and_then(|runtime| runtime.service_ports().graphics_presentation().cloned())

@@ -555,6 +555,55 @@ impl PlotRenderer {
         axes_index: usize,
         clear_background: bool,
     ) -> Result<RenderResult, Box<dyn std::error::Error>> {
+        self.render_camera_to_viewport_inner(
+            emission, encoder, target_view, viewport_scissor, config,
+            camera, axes_index, clear_background, None,
+        )
+    }
+
+    /// Render a normal single-camera frame with an optional one-pixel receipt
+    /// from its actual direct Line fragments. Pass capabilities from the
+    /// renderer's selected adapter. No receipt is available for a depth-tested
+    /// or mixed scene, or an unsupported physical pixel or device.
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_camera_to_viewport_with_line_sample(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        adapter_flags: wgpu::DownlevelFlags,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        viewport_scissor: (u32, u32, u32, u32),
+        config: &PlotRenderConfig,
+        camera: &Camera,
+        axes_index: usize,
+        clear_background: bool,
+        physical_pixel: [u32; 2],
+    ) -> Result<(RenderResult, Option<PendingLineFragment>), Box<dyn std::error::Error>> {
+        use super::line_fragment_sample::LineFragmentRequest;
+        emission.ensure_device(&self.wgpu_renderer.access)?;
+        let mut sample = adapter_flags.contains(wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE)
+            .then_some(LineFragmentRequest { pixel: physical_pixel, completion: None });
+        let rendered = self.render_camera_to_viewport_inner(
+            emission, encoder, target_view, viewport_scissor, config,
+            camera, axes_index, clear_background, sample.as_mut(),
+        )?;
+        Ok((rendered, sample.and_then(|sample| sample.completion)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_camera_to_viewport_inner(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        viewport_scissor: (u32, u32, u32, u32),
+        config: &PlotRenderConfig,
+        camera: &Camera,
+        axes_index: usize,
+        clear_background: bool,
+        sample: Option<&mut super::line_fragment_sample::LineFragmentRequest>,
+    ) -> Result<RenderResult, Box<dyn std::error::Error>> {
         log::debug!(
             "runmat-plot: renderer.camera_to_viewport.start axes_index={} viewport=({}, {}, {}, {}) clear_background={}",
             axes_index,
@@ -591,6 +640,7 @@ impl PlotRenderer {
             camera,
             axes_index,
             clear_background,
+            sample,
         )
     }
 }

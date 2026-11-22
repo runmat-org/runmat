@@ -12,18 +12,24 @@ pub(super) async fn create(
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
     let PreparedControl {
+        class,
         mut frame,
         properties,
         action,
+        draft_action,
         ..
     } = prepared;
     let kind = frame.kind;
     let ordinary_tabs = kind.has_tab_header() || kind == AppControlKind::Tab;
+    let ordinary_figure = ordinary_tabs || class == runmat_types::standard::UI_CONTROL;
+    let editor = kind.is_edit_field();
     if !(kind.has_styled_text()
         || kind.is_pressable()
         || kind == AppControlKind::GridLayout
-        || ordinary_tabs)
-        || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header()))
+        || ordinary_tabs
+        || editor)
+        || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header() || editor))
+        || (draft_action.is_some() && kind != AppControlKind::TextEditField)
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()
         || !frame.is_valid()
@@ -39,7 +45,7 @@ pub(super) async fn create(
             "cannot open a fresh app Figure from a selected callback",
         ));
     }
-    if ordinary_tabs && runtime.execution_assignment().is_some() {
+    if ordinary_figure && runtime.execution_assignment().is_some() {
         return Err(failure(name, "requires a foreground ordinary Figure owner"));
     }
     work.check()?;
@@ -48,9 +54,8 @@ pub(super) async fn create(
         .require_fresh_app_figure_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
         .clone();
-    let (mut figure, tag) = if ordinary_tabs {
-        // The default tab containers use figure, not uifigure; stage the
-        // ordinary plot state before asking the host to present the scene.
+    let (mut figure, tag) = if ordinary_figure {
+        // Stage figure and its first child together before presenting them.
         (FigureState::blank(FigureKind::Plot), String::new())
     } else {
         super::super::super::properties::prepare_app_figure(
@@ -76,18 +81,18 @@ pub(super) async fn create(
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let (rooted, entry) =
-        prepare_control_entry(runtime, handle, kind, slot, false, properties, name)?;
+        prepare_control_entry(runtime, handle, class, slot, false, properties, name)?;
     let mut state = FigureState::new_unowned(handle, Some(receiver), figure);
     state.tag = tag;
-    if ordinary_tabs {
-        state.ordinary_control_owner = Some(runtime.local_identity());
-    }
+    state.control_owner = FigureState::control_owner_for(runtime);
+    #[cfg(any(test, feature = "menu-qualification"))]
+    state.retain_app_figure_value(runtime, None, name)?;
     let group = if let Some(group) = group {
         let action = activation::prepare(runtime, group, None, name)?;
         let (_rooted_group, entry) = prepare_control_entry(
             runtime,
             handle,
-            group,
+            modern_class(group),
             0,
             false,
             ControlProperties::default(),
@@ -116,7 +121,7 @@ pub(super) async fn create(
             Ok::<_, RuntimeError>(receiver)
         })
         .transpose()?;
-    if let Some(action) = action {
+    for action in [action, draft_action].into_iter().flatten() {
         activation::install(runtime, child.clone(), action, name)?;
         work.check()?;
     }

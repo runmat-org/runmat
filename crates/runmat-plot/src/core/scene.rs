@@ -11,6 +11,22 @@ use std::collections::HashMap;
 /// Unique identifier for scene nodes
 pub type NodeId = u64;
 
+/// Identifies the source of one actual Figure draw in its immutable scene.
+/// The plot index routes a visible sample back to the Runtime registry; it
+/// is never a language handle and must not cross a scene revision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FigureSeriesPrimitive {
+    pub plot_index: usize,
+    pub kind: FigureSeriesPrimitiveKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FigureSeriesPrimitiveKind {
+    LineStroke,
+    LineMarker,
+    Other,
+}
+
 /// Scene node representing a renderable object
 #[derive(Debug, Clone)]
 pub struct SceneNode {
@@ -23,6 +39,9 @@ pub struct SceneNode {
 
     /// Axes index this node belongs to (for subplots). Row-major index in [0, rows*cols).
     pub axes_index: usize,
+
+    /// CAD, annotations and host-created helper nodes have no series source.
+    pub figure_series: Option<FigureSeriesPrimitive>,
 
     // Hierarchy
     pub parent: Option<NodeId>,
@@ -759,6 +778,7 @@ mod tests {
             cast_shadows: true,
             receive_shadows: true,
             axes_index: 0,
+            figure_series: None,
             parent: None,
             children: Vec::new(),
             render_data: None,
@@ -778,6 +798,7 @@ mod tests {
             cast_shadows: true,
             receive_shadows: true,
             axes_index: 0,
+            figure_series: None,
             parent: Some(parent_id),
             children: Vec::new(),
             render_data: None,
@@ -810,6 +831,7 @@ mod tests {
             cast_shadows: false,
             receive_shadows: false,
             axes_index: 0,
+            figure_series: None,
             parent: None,
             children: Vec::new(),
             render_data: None,
@@ -832,6 +854,7 @@ mod tests {
             cast_shadows: false,
             receive_shadows: false,
             axes_index: 0,
+            figure_series: None,
             parent: None,
             children: Vec::new(),
             render_data: None,

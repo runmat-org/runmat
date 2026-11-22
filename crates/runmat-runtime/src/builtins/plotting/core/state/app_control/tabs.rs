@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[cfg(test)]
 pub(super) fn default_group_kind() -> AppControlKind {
     AppControlKind::TabGroup {
         location: runmat_plot::plots::app_control::TabLocation::Top,
@@ -13,7 +12,6 @@ pub(super) fn default_group_kind() -> AppControlKind {
 /// Capture a real parent from the current hierarchy. The reference does not
 /// specify the precedence of several candidate groups; never select one by
 /// HashMap order or use a hidden, foreign, or replay-only group as authority.
-#[cfg(test)]
 pub(super) fn implicit_parent(
     runtime: &RuntimeContext,
     kind: AppControlKind,
@@ -26,9 +24,10 @@ pub(super) fn implicit_parent(
                 .figures
                 .get(&guard.current)
                 .map(|state| {
-                    state.figure_receiver.clone().ok_or_else(|| {
-                        failure(name, "current Figure has no admitted receiver")
-                    })
+                    state
+                        .figure_receiver
+                        .clone()
+                        .ok_or_else(|| failure(name, "current Figure has no admitted receiver"))
                 })
                 .transpose()?
         } else {
@@ -41,7 +40,8 @@ pub(super) fn implicit_parent(
                     .map(move |frame| (*figure, state, frame))
             });
             if let Some((figure, state, frame)) = groups.next() {
-                if groups.next().is_some() || figure != guard.current || frame.parent_slot.is_some() {
+                if groups.next().is_some() || figure != guard.current || frame.parent_slot.is_some()
+                {
                     return Err(failure(name, "provide an explicit live tab group"));
                 }
                 let group =

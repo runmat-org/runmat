@@ -38,7 +38,8 @@ import {
   FEA_RUN_DATASET_SCHEMA_VERSION,
   type RunMatSessionHandle,
   type RunInputSelection,
-  type AppGraphicsPointerEvent,
+  type AppGraphicsInputEvent,
+  type AppGraphicsEditorEvent,
   type InputDialogHandler,
   type ClipboardHandler,
   type ExternalWebHandler,
@@ -192,9 +193,20 @@ interface NativeSession {
   attachGraphicsSurface?: (surface: number) => void;
   reserveAppGraphicsSurface?: (surface: number) => void;
   setAppGraphicsSurfaceOpener?: (opener: import("./index.js").AppGraphicsSurfaceOpener) => void;
+  setMultiAppGraphicsSurfaceOpener?: (opener: import("./index.js").AppGraphicsSurfaceOpener) => void;
+  setStagedAppEditorSurfaceOpener?: (opener: import("./index.js").AppGraphicsSurfaceOpener) => void;
   detachGraphicsSurface?: () => void;
+  retireAppGraphicsSurface?: (surface: number, epoch: number) => void;
   captureAppGraphicsPointerEpoch?: (surface: number) => number;
-  handleAppGraphicsPointer?: (surface: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
+  handleAppGraphicsPointer?: (surface: number, epoch: number, event: AppGraphicsInputEvent) => Promise<boolean>;
+  captureActiveAppGraphicsPointerSelection?: (surface: number) => { runGeneration: number; surfaceEpoch: number };
+  handleActiveAppGraphicsPointer?: (surface: number, generation: number, epoch: number, event: AppGraphicsInputEvent) => Promise<boolean>;
+  beginAppGraphicsEditor?: (surface: number, epoch: number, x: number, y: number) => unknown;
+  handleAppGraphicsEditor?: (surface: number, epoch: number, focus: number, event: AppGraphicsEditorEvent) => Promise<unknown>;
+  beginActiveAppGraphicsEditor?: (surface: number, run: number, epoch: number, x: number, y: number) => unknown;
+  handleActiveAppGraphicsEditor?: (surface: number, run: number, epoch: number, focus: number, event: AppGraphicsEditorEvent) => Promise<unknown>;
+  openAppEditorContext?: (surface: number, epoch: number, focus: number, trigger: import("./index.js").AppEditorContextTrigger) => Promise<unknown>;
+  openActiveAppEditorContext?: (surface: number, run: number, epoch: number, focus: number, trigger: import("./index.js").AppEditorContextTrigger) => Promise<unknown>;
   setInputHandler?: (handler: ((req: InputRequest) => unknown) | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
@@ -256,19 +268,46 @@ describe("initRunMat wiring", () => {
   });
 
   it("selects graphics only by explicit session attachment and propagates refusal", async () => {
+    const executeRequest = vi.fn(createMockNativeSession().executeRequest);
     const attachGraphicsSurface = vi.fn();
     const reserveAppGraphicsSurface = vi.fn();
     const setAppGraphicsSurfaceOpener = vi.fn();
+    const setMultiAppGraphicsSurfaceOpener = vi.fn();
+    const setStagedAppEditorSurfaceOpener = vi.fn();
     const detachGraphicsSurface = vi.fn();
+    const retireAppGraphicsSurface = vi.fn();
     const captureAppGraphicsPointerEpoch = vi.fn().mockReturnValueOnce(31).mockReturnValueOnce(32);
     const handleAppGraphicsPointer = vi.fn().mockResolvedValue(false);
+    const captureActiveAppGraphicsPointerSelection = vi.fn()
+      .mockReturnValueOnce({ runGeneration: 17, surfaceEpoch: 32 })
+      .mockReturnValueOnce({ runGeneration: 18, surfaceEpoch: 32 });
+    const handleActiveAppGraphicsPointer = vi.fn();
+    const focus = { generation: 9, bounds: [1, 2, 20, 30], value: "old", placeholder: "Input" };
+    const beginAppGraphicsEditor = vi.fn().mockReturnValue(focus);
+    const beginActiveAppGraphicsEditor = vi.fn().mockReturnValue(focus);
+    const handleAppGraphicsEditor = vi.fn().mockResolvedValue("committed");
+    const handleActiveAppGraphicsEditor = vi.fn().mockResolvedValue("draftObserved");
+    const openAppEditorContext = vi.fn();
+    const openActiveAppEditorContext = vi.fn();
     const native = createMockNativeSession({
+      executeRequest,
       attachGraphicsSurface,
       reserveAppGraphicsSurface,
       setAppGraphicsSurfaceOpener,
+      setMultiAppGraphicsSurfaceOpener,
+      setStagedAppEditorSurfaceOpener,
       detachGraphicsSurface,
+      retireAppGraphicsSurface,
       captureAppGraphicsPointerEpoch,
       handleAppGraphicsPointer,
+      captureActiveAppGraphicsPointerSelection,
+      handleActiveAppGraphicsPointer,
+      beginAppGraphicsEditor,
+      beginActiveAppGraphicsEditor,
+      handleAppGraphicsEditor,
+      handleActiveAppGraphicsEditor,
+      openAppEditorContext,
+      openActiveAppEditorContext,
     });
     __internals.setNativeModuleOverride({
       stringElementWireSchemaVersion: () => 1, default: async () => {},
@@ -285,6 +324,19 @@ describe("initRunMat wiring", () => {
     const signal = new AbortController().signal;
     await expect(setAppGraphicsSurfaceOpener.mock.calls[0]?.[0](signal)).resolves.toBe(mount);
     expect(opener).toHaveBeenCalledWith(signal);
+    expect(setMultiAppGraphicsSurfaceOpener).not.toHaveBeenCalled();
+    await session.setAppGraphicsSurfaceOpener!(opener, { multiple: true });
+    expect(setMultiAppGraphicsSurfaceOpener).toHaveBeenCalledWith(opener);
+    expect(setAppGraphicsSurfaceOpener).toHaveBeenCalledTimes(1);
+    native.retireAppGraphicsSurface = undefined;
+    await session.setAppGraphicsSurfaceOpener!(opener, { multiple: true });
+    expect(setAppGraphicsSurfaceOpener).toHaveBeenCalledTimes(2);
+    expect(setMultiAppGraphicsSurfaceOpener).toHaveBeenCalledTimes(1);
+    expect(setStagedAppEditorSurfaceOpener).not.toHaveBeenCalled();
+    native.retireAppGraphicsSurface = retireAppGraphicsSurface;
+    await session.setStagedAppEditorSurfaceOpener!(opener);
+    expect(setStagedAppEditorSurfaceOpener).toHaveBeenCalledTimes(1);
+    expect(setStagedAppEditorSurfaceOpener).toHaveBeenCalledWith(opener);
     await session.reserveAppGraphicsSurface!(7);
     expect(reserveAppGraphicsSurface).toHaveBeenCalledWith(7);
     expect(attachGraphicsSurface).not.toHaveBeenCalled();
@@ -292,26 +344,137 @@ describe("initRunMat wiring", () => {
     expect(attachGraphicsSurface).toHaveBeenCalledTimes(1);
     expect(attachGraphicsSurface).toHaveBeenCalledWith(7);
     const firstPointer = await session.captureAppGraphicsPointer!(7);
+    await session.retireAppGraphicsSurface!(7, 32);
+    expect(retireAppGraphicsSurface).toHaveBeenCalledWith(7, 32);
+    await expect(session.retireAppGraphicsSurface!(7, 0)).rejects.toThrow("attachment epoch");
+    expect(retireAppGraphicsSurface).toHaveBeenCalledTimes(1);
+    expect(detachGraphicsSurface).not.toHaveBeenCalled();
     await session.detachGraphicsSurface!();
     expect(detachGraphicsSurface).toHaveBeenCalledTimes(1);
     const retired = new Error("selected surface retired");
     await session.attachGraphicsSurface!(7);
     const replacementPointer = await session.captureAppGraphicsPointer!(7);
     const event = { kind: "mouseUp", x: 12, y: 25, button: 0 } as const;
-    handleAppGraphicsPointer.mockRejectedValueOnce(retired).mockResolvedValueOnce(true);
-    await expect(firstPointer(event)).rejects.toBe(retired);
+    const key = { kind: "menuMnemonic", key: "é" } as const;
+    const openFocused = { kind: "menuContext" } as const;
+    handleAppGraphicsPointer.mockRejectedValueOnce(retired).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    await expect(firstPointer(openFocused)).rejects.toBe(retired);
     await expect(replacementPointer(event)).resolves.toBe(true);
-    expect(handleAppGraphicsPointer.mock.calls).toEqual([[7, 31, event], [7, 32, event]]);
+    await expect(replacementPointer(key)).resolves.toBe(true);
+    await expect(replacementPointer(openFocused)).resolves.toBe(false);
+    expect(handleAppGraphicsPointer.mock.calls).toEqual([[7, 31, openFocused], [7, 32, event], [7, 32, key], [7, 32, openFocused]]);
+    const optedIn: ExecuteRequest = {
+      source: { kind: "text", name: "<test>", text: "1" },
+      allowActiveAppGraphicsInput: true,
+    };
+    await session.executeRequest(optedIn);
+    expect(executeRequest).toHaveBeenCalledWith(optedIn);
+    const earlierRun = await session.captureActiveAppGraphicsPointer!(7);
+    const currentRun = await session.captureActiveAppGraphicsPointer!(7);
+    handleActiveAppGraphicsPointer.mockRejectedValueOnce(retired).mockResolvedValueOnce(true);
+    await expect(earlierRun(event)).rejects.toBe(retired);
+    await expect(currentRun(openFocused)).resolves.toBe(true);
+    expect(handleActiveAppGraphicsPointer.mock.calls).toEqual([[7, 17, 32, event], [7, 18, 32, openFocused]]);
+    expect(handleAppGraphicsPointer).toHaveBeenCalledTimes(4);
+
+    captureAppGraphicsPointerEpoch.mockReturnValueOnce(81);
+    captureActiveAppGraphicsPointerSelection.mockReturnValueOnce({ runGeneration: 19, surfaceEpoch: 32 });
+    const idleEditor = await session.captureAppGraphicsEditor!(7);
+    const activeEditor = await session.captureActiveAppGraphicsEditor!(7);
+    expect(activeEditor).toMatchObject({ runGeneration: 19, surfaceEpoch: 32 });
+    await expect(idleEditor.begin(12, 25)).resolves.toEqual(focus);
+    await expect(activeEditor.begin(12, 25)).resolves.toEqual(focus);
+    expect(beginAppGraphicsEditor.mock.calls).toEqual([[7, 81, 12, 25]]);
+    expect(beginActiveAppGraphicsEditor.mock.calls).toEqual([[7, 19, 32, 12, 25]]);
+    const contacts = { press: [12, 25], release: [13, 25] } as const;
+    let hidePopup!: (state: "hidden" | "retired") => void;
+    const nativeClose = new Promise<"hidden" | "retired">((resolve) => { hidePopup = resolve; });
+    openActiveAppEditorContext.mockResolvedValueOnce({ closed: nativeClose });
+    const popup = await activeEditor.openContext!(focus.generation, contacts);
+    expect(openActiveAppEditorContext.mock.calls).toEqual([[7, 19, 32, 9, contacts]]);
+    expect(popup).not.toBeNull();
+    hidePopup("hidden");
+    await expect(popup!.closed).resolves.toBe("hidden");
+    await expect(activeEditor.openContext!(focus.generation, {
+      ...contacts, release: [Number.NaN, 25],
+    })).rejects.toThrow("two exact canvas contacts");
+    expect(openActiveAppEditorContext).toHaveBeenCalledTimes(1);
+    const keyboard = { kind: "keyboard" } as const;
+    openActiveAppEditorContext.mockResolvedValueOnce({ closed: Promise.resolve("retired") });
+    const fromKey = await activeEditor.openContext!(focus.generation, keyboard);
+    expect(openActiveAppEditorContext.mock.calls[1]).toEqual([7, 19, 32, 9, keyboard]);
+    await expect(fromKey!.closed).resolves.toBe("retired");
+    beginActiveAppGraphicsEditor.mockReturnValueOnce(null);
+    await expect(activeEditor.begin(0, 0)).resolves.toBeNull();
+    const draft = { kind: "draft", text: "edited" } as const;
+    const commit = { kind: "commit", reason: "blur", text: "edited" } as const;
+    await expect(activeEditor.input(focus.generation, draft)).resolves.toBe("draftObserved");
+    await expect(idleEditor.input(focus.generation, commit)).resolves.toBe("committed");
+    expect(handleActiveAppGraphicsEditor.mock.calls).toEqual([[7, 19, 32, 9, draft]]);
+    expect(handleAppGraphicsEditor.mock.calls).toEqual([[7, 81, 9, commit]]);
+
+    await expect(activeEditor.begin(1e100, 0)).rejects.toThrow("finite canvas coordinates");
+    expect(beginActiveAppGraphicsEditor).toHaveBeenCalledTimes(2);
+    beginActiveAppGraphicsEditor.mockReturnValueOnce({ ...focus, bounds: [20, 2, 1, 30] });
+    await expect(activeEditor.begin(12, 25)).rejects.toThrow("invalid focus");
+    captureActiveAppGraphicsPointerSelection.mockReturnValueOnce({ runGeneration: 2 ** 32, surfaceEpoch: 32 });
+    await expect(session.captureActiveAppGraphicsEditor!(7)).rejects.toThrow("did not return valid generation identities");
+    await expect(activeEditor.input(0, draft)).rejects.toThrow("valid focus generation");
+    for (const invalidText of ["multi\nline", "\ud800", "🚀".repeat(1025)]) {
+      await expect(activeEditor.input(9, { kind: "draft", text: invalidText })).rejects.toThrow("single-line text");
+    }
+    expect(handleActiveAppGraphicsEditor).toHaveBeenCalledTimes(1);
+    handleActiveAppGraphicsEditor.mockResolvedValueOnce("committed");
+    await expect(activeEditor.input(9, draft)).rejects.toThrow("invalid receipt");
+    handleActiveAppGraphicsEditor.mockRejectedValueOnce(retired);
+    await expect(activeEditor.input(9, commit)).rejects.toBe(retired);
+    expect(handleActiveAppGraphicsEditor).toHaveBeenCalledTimes(3);
+    expect(handleAppGraphicsEditor).toHaveBeenCalledTimes(1);
+
     attachGraphicsSurface.mockImplementation(() => { throw retired; });
     await expect(session.attachGraphicsSurface!(7)).rejects.toBe(retired);
     native.attachGraphicsSurface = undefined;
     await expect(session.attachGraphicsSurface!(7)).rejects.toThrow("attachGraphicsSurface");
     native.detachGraphicsSurface = undefined;
     await expect(session.detachGraphicsSurface!()).rejects.toThrow("detachGraphicsSurface");
+    let releaseCommit!: (receipt: unknown) => void;
+    handleActiveAppGraphicsEditor.mockImplementationOnce(() => new Promise(resolve => { releaseCommit = resolve; }));
+    const pendingCommit = activeEditor.input(9, commit);
     session.dispose();
+    releaseCommit("committed");
+    await expect(pendingCommit).rejects.toThrow("disposed");
+    await expect(activeEditor.begin(12, 25)).rejects.toThrow("disposed");
+    await expect(idleEditor.input(9, commit)).rejects.toThrow("disposed");
+    await expect(currentRun(event)).rejects.toThrow("disposed");
     await expect(replacementPointer(event)).rejects.toThrow("disposed");
     await expect(session.attachGraphicsSurface!(7)).rejects.toThrow("disposed");
     await expect(session.detachGraphicsSurface!()).rejects.toThrow("disposed");
+    await expect(session.setStagedAppEditorSurfaceOpener!(opener)).rejects.toThrow("disposed");
+  });
+
+  it("refuses active app input when the loaded Wasm lacks the matched bridge", async () => {
+    const executeRequest = vi.fn();
+    const native = createMockNativeSession({
+      executeRequest,
+      setStagedAppEditorSurfaceOpener: vi.fn(),
+      captureActiveAppGraphicsPointerSelection: vi.fn(),
+      beginActiveAppGraphicsEditor: vi.fn(),
+      captureAppGraphicsPointerEpoch: vi.fn(),
+      handleAppGraphicsEditor: vi.fn(),
+    });
+    __internals.setNativeModuleOverride({
+      stringElementWireSchemaVersion: () => 1, default: async () => {},
+      initRunMat: async () => native,
+    } as NativeModule);
+    const session = await initRunMat({ enableGpu: false });
+    expect(session.captureActiveAppGraphicsPointer).toBeUndefined();
+    expect(session.captureActiveAppGraphicsEditor).toBeUndefined();
+    expect(session.captureAppGraphicsEditor).toBeUndefined();
+    expect(session.setStagedAppEditorSurfaceOpener).toBeUndefined();
+    await expect(session.executeRequest({
+      source: { kind: "text", name: "<test>", text: "1" }, allowActiveAppGraphicsInput: true,
+    })).rejects.toThrow("selected app input during execution");
+    expect(executeRequest).not.toHaveBeenCalled();
   });
 
   it("forwards selected host presenters without replacing the request abort signal", async () => {

@@ -1128,6 +1128,30 @@ impl RuntimeContext {
     }
 
     #[cfg(feature = "plot-core")]
+    pub(crate) fn app_control_receivers(&self) -> &runmat_value::GraphicsReceiverIssuer {
+        &self.state.app_control_receivers
+    }
+
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn figure_inspector_panel(&self) -> std::rc::Weak<()> {
+        self.state.figure_inspector_panel.borrow().clone()
+    }
+
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn replace_figure_inspector_panel(
+        &self,
+        expected: &std::rc::Weak<()>,
+        panel: &Rc<()>,
+    ) -> bool {
+        let mut current = self.state.figure_inspector_panel.borrow_mut();
+        if !current.ptr_eq(expected) {
+            return false;
+        }
+        *current = Rc::downgrade(panel);
+        true
+    }
+
+    #[cfg(feature = "plot-core")]
     pub(crate) fn prune_revoked_graphics_values(&self) {
         let managed_backing = {
             let values = self.state.graphics_values.borrow();
@@ -1257,6 +1281,43 @@ impl RuntimeContext {
             runmat_value::Value::CharArray(chars) => chars.try_row_string().unwrap_or_default(),
             _ => None,
         }
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn retain_prepared_plot_behavior_source(
+        &self,
+        slot: u64,
+        source: super::SessionSourceEvaluation,
+    ) -> crate::BuiltinResult<()> {
+        let mut values = self.state.graphics_values.borrow_mut();
+        let root = values.get_mut(&slot).filter(|root| {
+            root.live.load(std::sync::atomic::Ordering::Acquire)
+                && root.behavior_authority.is_some()
+                && root.behavior_source.is_none()
+                && source.session() == self.local_identity()
+        }).ok_or_else(|| {
+            crate::build_runtime_error("graphics callback cannot retain this source authority")
+                .with_identifier("RunMat:graphics:CallbackSource")
+                .build()
+        })?;
+        root.behavior_source = Some(Box::new(source));
+        Ok(())
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn prepared_plot_behavior_source(
+        &self,
+        slot: u64,
+    ) -> crate::BuiltinResult<Option<super::SessionSourceEvaluation>> {
+        let values = self.state.graphics_values.borrow();
+        let root = values.get(&slot)
+            .filter(|root| root.live.load(std::sync::atomic::Ordering::Acquire))
+            .ok_or_else(|| {
+                crate::build_runtime_error("graphics callback root has retired")
+                    .with_identifier("RunMat:graphics:CallbackSourceRetired")
+                    .build()
+            })?;
+        Ok(root.behavior_source.as_deref().cloned())
     }
 
     /// Invalidate only this session's staged host-effect invocations when its

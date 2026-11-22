@@ -13,6 +13,33 @@ invalidates the old attachment, including a Figure A-to-B-to-A transition. The e
 plot domain remains SharedGlobalRegistry. The port does not claim a private
 session registry, cross-worker authority or callback authority.
 
+## Menu keyboard input
+
+The focused app surface can route a menu key through the same input turn as a
+pointer gesture. The turn checks the original attachment and its active Figure
+before calling the renderer. Camera input and replay do not carry menu keys.
+The renderer selects a mnemonic only from rows painted for the current menu
+revision. A branch opening or leaf selection can reach the callback queue only
+after its frame presents. Changing the scene or losing the surface retires the
+previous input receipt.
+
+The selected input wire distinguishes Alt hint changes, mnemonic characters,
+accelerator characters and dismissal. The embedding host must listen to its
+own focused canvas, ignore composition and repeated strokes, and leave text
+input to the focused editor. A pointer-only embedding does not expose keyboard
+navigation. This transport does not enable the language constructors or establish
+access to screen coordinates for context-menu callback data.
+
+The selected popup owner polls the original opening callback ticket. A pending
+ticket keeps its popup pending, and retiring the exact attachment prevents
+mounting. The idle caller drains the existing queue before polling; a
+foreground caller must leave draining to the admitted execution. The popup is
+acknowledged only after its own paint, even if the Figure presented an earlier
+sizing pass. Programmatic opening uses the same selected canvas and renderer.
+It skips the opening callback and can return an outside-viewport or
+no-visible-items result without a paint claim. A bare selected `uifigure`
+records its viewport even before controls or a menu bar are attached.
+
 `admit_scene_update` validates the original Runtime, surface lifetime, current
 Figure target and exact receiver/scene lease without rendering. The later
 `present_scene_update` independently checks the resulting exact scene and

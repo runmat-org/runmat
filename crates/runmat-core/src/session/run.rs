@@ -451,6 +451,33 @@ impl RunMatSession {
         request: crate::abi::ExecutionRequest,
         selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
+        self.execute_request_at_selected_owner(
+            request,
+            selection,
+            #[cfg(target_arch = "wasm32")]
+            None,
+        )
+        .await
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) async fn execute_request_with_browser_input_owner(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        app_input: Option<super::host_services::WebAppExecutionInputPublisher>,
+    ) -> crate::abi::ExecutionResponse {
+        self.execute_request_at_selected_owner(request, SourceSelection::Literal, app_input)
+            .await
+    }
+
+    async fn execute_request_at_selected_owner(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
+        #[cfg(target_arch = "wasm32")] app_input: Option<
+            super::host_services::WebAppExecutionInputPublisher,
+        >,
+    ) -> crate::abi::ExecutionResponse {
         let _admission = self.admit_execution(None);
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -483,7 +510,53 @@ impl RunMatSession {
             };
         }
         #[cfg(target_arch = "wasm32")]
-        self.execute_request_with_cleanup(request, selection).await
+        {
+            if let Some(publish) = app_input {
+                let failure_context = unresolved_source_context(&request.source);
+                let failure = |error| crate::abi::ExecutionResponse {
+                    dependency_lock: None,
+                    source_context: failure_context,
+                    result: Err(RunError::Runtime(error)),
+                };
+                let Some(queue) = self.graphics_callbacks.clone() else {
+                    return failure(
+                        build_runtime_error("no selected Browser app input owner")
+                            .with_identifier("RunMat:graphics:WebInputUnavailable")
+                            .build(),
+                    );
+                };
+                let runtime = self
+                    .runtime_context
+                    .clone()
+                    .with_cancellation_token(_admission.token());
+                if !runtime.service_ports().supports_web_app_execution_input() {
+                    return failure(
+                        build_runtime_error(
+                            "the selected Browser host does not provide foreground app input",
+                        )
+                        .with_identifier("RunMat:graphics:WebInputUnavailable")
+                        .build(),
+                    );
+                }
+                let owning_runtime = runtime.clone();
+                return match queue
+                    .drive_execution_with_host_input(&runtime, move |ingress| async move {
+                        let _input = super::host_services::WebAppExecutionInputOwner::publish(
+                            owning_runtime,
+                            ingress,
+                            publish,
+                        )?;
+                        Ok(self.execute_request_with_cleanup(request, selection).await)
+                    })
+                    .await
+                {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(error)) => failure(error),
+                    Err(error) => failure(error.into_runtime_error()),
+                };
+            }
+            self.execute_request_with_cleanup(request, selection).await
+        }
     }
 
     async fn execute_request_with_cleanup(

@@ -27,6 +27,12 @@ pub(super) struct AppTableEntry {
     pub(super) receiver_value: GraphicsValueToken,
     pub(super) data: GraphicsValueToken,
     pub(super) app_data: AppData,
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) context_menu: Option<GraphicsReceiverRef>,
     styles: Arc<[styles::AppliedStyle]>,
 }
 
@@ -168,6 +174,12 @@ pub(crate) async fn create(
                 receiver_value,
                 data: retained,
                 app_data: AppData::default(),
+                #[cfg(any(
+                    test,
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                ))]
+                context_menu: None,
                 styles: Arc::default(),
             },
         );

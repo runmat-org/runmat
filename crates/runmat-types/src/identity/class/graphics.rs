@@ -21,6 +21,9 @@ const APP_CONTROL_GRAPHICS_TYPES: &[(&str, StaticClassIdentity)] = &[
     ("uibutton", standard::UI_PUSH_BUTTON),
     ("uistatebutton", standard::UI_STATE_BUTTON),
     ("uicheckbox", standard::UI_CHECK_BOX),
+    ("uicontrol", standard::UI_CONTROL),
+    ("uieditfield", standard::UI_EDIT_FIELD),
+    ("uinumericeditfield", standard::UI_NUMERIC_EDIT_FIELD),
 ];
 
 pub fn app_control_graphics_leaf(class: &ClassIdentity) -> Option<StaticClassIdentity> {

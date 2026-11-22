@@ -1,4 +1,4 @@
-//! Turn exact selected button input into the state change and callback.
+//! Turn exact selected control input into the state change and callback.
 
 use super::*;
 #[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
@@ -23,6 +23,17 @@ pub(super) struct RegisteredAction {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     ingress: GraphicsCallbackIngress,
+}
+
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+impl RegisteredAction {
+    pub(super) fn editor_ingress(&self) -> Option<GraphicsCallbackIngress> {
+        (self.role.is_app_editor() && self.ingress.is_live()).then(|| self.ingress.clone())
+    }
 }
 
 #[cfg(any(
@@ -56,6 +67,15 @@ pub(super) fn prepare(
     let Some(role) = action_role(kind) else {
         return Ok(None);
     };
+    prepare_role(runtime, role, value, name)
+}
+
+pub(super) fn prepare_role(
+    runtime: &RuntimeContext,
+    role: GraphicsCallbackKind,
+    value: Option<&Value>,
+    name: &'static str,
+) -> BuiltinResult<Option<PreparedAction>> {
     let token = value
         .filter(|value| !is_empty(value))
         .map(|value| {
@@ -77,7 +97,11 @@ pub(super) fn prepare(
             callbacks::retain_behavior_in_context(Some(runtime), value.clone(), name)
         })
         .transpose()?;
-    if role == GraphicsCallbackKind::AppButtonPushed && token.is_none() {
+    if matches!(
+        role,
+        GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppEditorDraft
+    ) && token.is_none()
+    {
         return Ok(None);
     }
     let queue = runtime
@@ -162,6 +186,7 @@ pub(super) fn install(
             replace_action(
                 runtime,
                 &selection,
+                role,
                 Some(RegisteredAction {
                     token: action.token,
                     #[cfg(any(
@@ -186,22 +211,20 @@ pub(super) fn install(
     Ok(())
 }
 
-pub(super) fn clear_push(
+pub(super) fn clear_action(
     runtime: &RuntimeContext,
     selection: &GraphicsPropertySelection,
+    role: GraphicsCallbackKind,
     name: &'static str,
 ) -> BuiltinResult<()> {
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
-    let old = replace_action(runtime, selection, None, name)?;
+    let old = replace_action(runtime, selection, role, None, name)?;
     if let Some(queue) = runtime
         .service_ports()
         .graphics_callback_queue()
         .and_then(|queue| queue.upgrade())
     {
-        queue.clear_graphics_property_response(
-            selection.receiver(),
-            GraphicsCallbackKind::AppButtonPushed,
-        );
+        queue.clear_graphics_property_response(selection.receiver(), role);
     }
     retirement.arm();
     drop(old);
@@ -211,6 +234,7 @@ pub(super) fn clear_push(
 fn replace_action(
     runtime: &RuntimeContext,
     selection: &GraphicsPropertySelection,
+    role: GraphicsCallbackKind,
     action: Option<RegisteredAction>,
     name: &'static str,
 ) -> BuiltinResult<Option<RegisteredAction>> {
@@ -225,14 +249,16 @@ fn replace_action(
         .figures
         .get_mut(&selection.figure_handle())
         .expect("validated figure");
-    Ok(std::mem::replace(
-        &mut state
-            .app_controls
-            .get_mut(&slot)
-            .expect("validated control")
-            .action,
-        action,
-    ))
+    let entry = state
+        .app_controls
+        .get_mut(&slot)
+        .expect("validated control");
+    let target = if role == GraphicsCallbackKind::AppEditorDraft {
+        &mut entry.editor_draft
+    } else {
+        &mut entry.action
+    };
+    Ok(std::mem::replace(target, action))
 }
 
 /// Submit input from an exact presented surface. A slot alone cannot select
@@ -255,12 +281,10 @@ pub(super) fn request_activation(
 
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) fn submit_presented_activation(
-    gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+    gesture: runmat_plot::plots::app_geometry::AppSurfaceGesture,
     host_queue: &std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> BuiltinResult<()> {
-    let Some((ingress, event, payload)) =
-        select_activation(gesture.figure(), gesture.scene(), gesture.slot())?
-    else {
+    let Some((ingress, event, payload)) = select_surface_activation(&gesture)? else {
         return Ok(());
     };
     ingress
@@ -278,16 +302,15 @@ pub(crate) fn submit_presented_activation(
 
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 pub(crate) fn request_presented_activation(
-    gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+    gesture: runmat_plot::plots::app_geometry::AppSurfaceGesture,
     host_queue: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    execution: Option<&crate::context::GraphicsCallbackExecutionIngress>,
 ) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
-    let Some((ingress, event, payload)) =
-        select_activation(gesture.figure(), gesture.scene(), gesture.slot())?
-    else {
+    let Some((ingress, event, payload)) = select_surface_activation(&gesture)? else {
         return Ok(None);
     };
     ingress
-        .request_app_gesture(event, payload, gesture, host_queue)
+        .request_app_gesture(event, payload, gesture, host_queue, execution)
         .map(Some)
         .map_err(|error| {
             failure(
@@ -298,6 +321,33 @@ pub(crate) fn request_presented_activation(
                 ),
             )
         })
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn select_surface_activation(
+    gesture: &runmat_plot::plots::app_geometry::AppSurfaceGesture,
+) -> BuiltinResult<
+    Option<(
+        GraphicsCallbackIngress,
+        GraphicsCallbackHostEvent,
+        GraphicsCallbackRolePayload,
+    )>,
+> {
+    if gesture.opening_attachment().is_some() {
+        return Err(failure(
+            "app control",
+            "a context opening needs its pre-paint receipt owner",
+        ));
+    }
+    if gesture.menu_revision().is_some() || gesture.context_attachment().is_some()
+        || gesture.programmatic_context().is_some()
+    {
+        return super::super::app_menu::select_presented_action(gesture);
+    }
+    select_activation(gesture.figure(), gesture.scene(), gesture.slot())
 }
 
 #[cfg(any(
@@ -368,7 +418,7 @@ fn select_activation(
             let Some(action) = &entry.action else {
                 return Ok(None);
             };
-            if action.role == GraphicsCallbackKind::AppTabSelectionChanged
+            if !action.role.is_app_button()
                 || !action_matches(state, id, &entry.receiver, action.role, true)
             {
                 return Ok(None);
@@ -395,9 +445,11 @@ fn select_activation(
     )))
 }
 
-enum Change {
+pub(super) enum Change {
     Push,
-    ButtonValue(bool, bool),
+    ClassicEditCommand,
+    ValueChanged { previous: Value, value: Value },
+    ValueChanging(Value),
     Tab(tabs::TabChange),
 }
 
@@ -409,6 +461,9 @@ async fn invoke(
     source: Option<SessionSourceEvaluation>,
 ) -> BuiltinResult<GraphicsCallbackResult> {
     const NAME: &str = "app control";
+    if event.kind.is_app_editor() {
+        return edit_field::handle_selected_input(runtime, event, &payload, token, source).await;
+    }
     let (control, tab) = match &payload {
         GraphicsCallbackRolePayload::AppButton { control, .. } => (control, None),
         GraphicsCallbackRolePayload::AppTabSelection { group, tab, .. } => (group, Some(tab)),
@@ -447,7 +502,10 @@ async fn invoke(
         if let Some((_, scene)) = update {
             notify_current(&scene);
         }
-        Change::ButtonValue(values.0, values.1)
+        Change::ValueChanged {
+            previous: Value::Bool(values.0),
+            value: Value::Bool(values.1),
+        }
     } else {
         Change::Push
     };
@@ -462,7 +520,7 @@ async fn invoke(
     Ok(GraphicsCallbackResult::Completed)
 }
 
-async fn run_callback(
+pub(super) async fn run_callback(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     control: &GraphicsReceiverRef,
@@ -501,17 +559,58 @@ async fn run_callback(
     work.check()
 }
 
-async fn present_successor(
+pub(in super::super) async fn present_successor(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     receiver: &GraphicsReceiverRef,
     original: &GraphicsSceneLease,
 ) -> BuiltinResult<()> {
+    present_selected_successor(runtime, work, receiver, original, None, false).await
+}
+
+pub(super) async fn present_successor_with_editor(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    receiver: &GraphicsReceiverRef,
+    original: &GraphicsSceneLease,
+    draft: Option<(&runmat_plot::plots::app_geometry::AppEditorReceipt, bool)>,
+) -> BuiltinResult<()> {
+    let editor = draft.and_then(|(receipt, eligible)| eligible.then_some(receipt));
+    present_selected_successor(runtime, work, receiver, original, editor, draft.is_some()).await
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(in super::super) async fn present_context_opening_successor(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    receiver: &GraphicsReceiverRef,
+    original: &GraphicsSceneLease,
+) -> BuiltinResult<()> {
+    let scope = runtime.graphics_callback_mutation();
+    let editor = scope.as_ref().and_then(|scope| scope.opening_editor());
+    // A real change that retires focus must still present. The exact opening
+    // anchor will refuse to mount on that new frame, without undoing the write.
+    present_selected_successor(runtime, work, receiver, original, editor, false).await
+}
+
+async fn present_selected_successor(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    receiver: &GraphicsReceiverRef,
+    original: &GraphicsSceneLease,
+    editor: Option<&runmat_plot::plots::app_geometry::AppEditorReceipt>,
+    require_focus: bool,
+) -> BuiltinResult<()> {
     const NAME: &str = "app control";
     work.check()?;
-    let successor = runtime
+    let scope = runtime
         .graphics_callback_mutation()
-        .and_then(|scope| scope.final_scene(receiver, original))
+        .ok_or_else(|| failure(NAME, "control input no longer owns its scene"))?;
+    if scope.committed_figure_retirement(receiver, original) {
+        return Ok(());
+    }
+    let successor = scope
+        .final_scene(receiver, original)
         .ok_or_else(|| failure(NAME, "control input no longer owns its scene"))?;
     if successor.shares_lease(original) {
         return Ok(());
@@ -544,13 +643,29 @@ async fn present_successor(
         .service_ports()
         .require_graphics_presentation(NAME)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    let continuation =
+        editor.and_then(|editor| service.prepare_app_editor_successor(runtime, editor, scene.scene()));
     present(runtime, service.as_ref(), &scene).await?;
+    if require_focus && !continuation.is_some_and(|continuation| continuation.retained_focus()) {
+        return Err(crate::build_runtime_error(
+            "changing callback retired the editor's presented focus",
+        )
+        .with_identifier("RunMat:graphics:EditorFocusRetired")
+        .build());
+    }
     work.check()
 }
 
 fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResult<RootedValue> {
     let (class, event) = match &change {
-        Change::ButtonValue(..) => ("matlab.ui.eventdata.ValueChangedData", "ValueChanged"),
+        Change::ClassicEditCommand => {
+            return Err(failure(
+                name,
+                "classic edit Callback requires a selected command",
+            ));
+        }
+        Change::ValueChanged { .. } => ("matlab.ui.eventdata.ValueChangedData", "ValueChanged"),
+        Change::ValueChanging(_) => ("matlab.ui.eventdata.ValueChangingData", "ValueChanging"),
         Change::Push => ("matlab.ui.eventdata.ButtonPushedData", "ButtonPushed"),
         Change::Tab(_) => (
             "matlab.ui.eventdata.SelectionChangedData",
@@ -559,10 +674,10 @@ fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResu
     };
     let mut data = runmat_value::UnboundedObjectBuilder::with_property_capacity(
         class,
-        if matches!(&change, Change::Push) {
-            2
-        } else {
-            4
+        match &change {
+            Change::Push => 2,
+            Change::ValueChanging(_) => 3,
+            _ => 4,
         },
     );
     data.insert("Source".into(), source.clone());
@@ -571,10 +686,19 @@ fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResu
         Value::CharArray(runmat_value::CharArray::new_row(event)),
     );
     match change {
+        Change::ClassicEditCommand => unreachable!("classic edit has no admitted event payload"),
         Change::Push => rooted_event(data),
-        Change::ButtonValue(previous, value) => {
-            data.insert("PreviousValue".into(), Value::Bool(previous));
-            data.insert("Value".into(), Value::Bool(value));
+        Change::ValueChanging(value) => {
+            let value = RootedValue::new(value).map_err(|source| source.into_runtime_error())?;
+            data.insert("Value".into(), value.value().clone());
+            rooted_event(data)
+        }
+        Change::ValueChanged { previous, value } => {
+            let previous =
+                RootedValue::new(previous).map_err(|source| source.into_runtime_error())?;
+            let value = RootedValue::new(value).map_err(|source| source.into_runtime_error())?;
+            data.insert("PreviousValue".into(), previous.value().clone());
+            data.insert("Value".into(), value.value().clone());
             rooted_event(data)
         }
         Change::Tab(change) => {

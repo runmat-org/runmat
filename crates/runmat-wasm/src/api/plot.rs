@@ -94,11 +94,18 @@ pub(crate) fn app_surface_opener(
                 .ok_or_else(|| app_surface_error("the selected host has no app publication receiver"))?;
             // Keep the exact host abort signal across the first-frame
             // transaction and for the lifetime of the selected surface.
-            Ok(WebMountedAppSurface::new(surface, move |figure| {
-                if published.call1(&JsValue::UNDEFINED, &JsValue::from(figure)).is_err() {
-                    log::warn!("selected app host could not receive its Figure publication");
-                }
-            }, move || drop(retirement)))
+            Ok(WebMountedAppSurface::new_with_epoch(
+                surface,
+                move |figure, epoch| {
+                    if published
+                        .call2(&JsValue::UNDEFINED, &JsValue::from(figure), &JsValue::from(epoch))
+                        .is_err()
+                    {
+                        log::warn!("selected app host could not receive its Figure publication");
+                    }
+                },
+                move || drop(retirement),
+            ))
         })
     })
 }
@@ -301,9 +308,40 @@ impl PlotSurfaceEventPayload {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn selected_app_pointer_event(
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum MenuInputPayload {
+    MenuHints { pressed: bool },
+    MenuMnemonic { key: char },
+    MenuAccelerator { key: char },
+    MenuDismiss,
+    MenuContext,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn selected_app_input_event(
     value: JsValue,
-) -> Result<runmat_plot::core::PlotEvent, JsValue> {
+) -> Result<runmat_plot::web::SelectedAppInput, JsValue> {
+    use runmat_plot::{plots::menu_bar::MenuKey, web::SelectedAppInput};
+    let kind = js_sys::Reflect::get(&value, &JsValue::from_str("kind"))?;
+    if matches!(
+        kind.as_string().as_deref(),
+        Some("menuHints" | "menuMnemonic" | "menuAccelerator" | "menuDismiss" | "menuContext")
+    ) {
+        let key = match serde_wasm_bindgen::from_value(value)
+            .map_err(|error| js_error(&error.to_string()))?
+        {
+            MenuInputPayload::MenuHints { pressed } => MenuKey::Hints(pressed),
+            MenuInputPayload::MenuMnemonic { key } if !key.is_control() => MenuKey::Mnemonic(key),
+            MenuInputPayload::MenuAccelerator { key } if !key.is_control() => {
+                MenuKey::Accelerator(key)
+            }
+            MenuInputPayload::MenuDismiss => MenuKey::Dismiss,
+            MenuInputPayload::MenuContext => MenuKey::OpenContext,
+            _ => return Err(js_error("invalid selected menu key")),
+        };
+        return Ok(SelectedAppInput::Menu(key));
+    }
     let payload: PlotSurfaceEventPayload =
         serde_wasm_bindgen::from_value(value).map_err(|error| js_error(&error.to_string()))?;
     if [payload.x, payload.y, payload.dx, payload.dy]
@@ -316,7 +354,8 @@ pub(crate) fn selected_app_pointer_event(
     }
     payload
         .pointer_event()
-        .ok_or_else(|| js_error("selected app input accepts pointer events only"))
+        .map(SelectedAppInput::Pointer)
+        .ok_or_else(|| js_error("invalid selected app input kind"))
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -23,26 +23,70 @@ use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
-#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+#[path = "app_control/classic.rs"]
+mod classic;
+#[path = "app_control/focus.rs"]
+mod focus;
+pub use focus::{AppControlFocusReceipt, AppControlFocusRequest};
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[path = "app_control/wait.rs"]
 mod wait;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub use wait::NativeAppControlWaitRequest;
-#[cfg(test)]
+pub use wait::AppControlWaitRequest as NativeAppControlWaitRequest;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use wait::AppControlWaitRequest;
 #[path = "app_control/fresh_passive.rs"]
 mod fresh_passive;
 #[path = "app_control/label_text.rs"]
 mod label_text;
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) fn bounded_ui_display_text(value: &Value, name: &'static str) -> BuiltinResult<String> {
+    label_text::display(value, name)
+}
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) fn parse_ui_switch(value: &Value, name: &'static str) -> BuiltinResult<bool> {
+    language::on_off(value, name)
+}
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) use language::parse_color as parse_ui_color;
+#[path = "app_control/edit_field.rs"]
+mod edit_field;
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
+pub(crate) use language::selected_language_binding;
+#[cfg(feature = "menu-qualification")]
+pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;
-// Constructor and pointer ingress fixtures do not register a language or
-// host API. The selected property routes below remain live.
+// Other constructors remain local fixtures until their hosts are qualified.
 #[cfg(test)]
 use language::{
-    create_button, create_button_group, create_check_box, create_grid_layout, create_label,
-    create_panel, create_tab, create_tab_group,
+    create_button, create_button_group, create_check_box, create_classic_control,
+    create_edit_field, create_grid_layout, create_panel, create_tab,
+    create_tab_group,
 };
+#[cfg(any(
+    test,
+    all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    )
+))]
+pub(super) use language::create_label;
 #[path = "app_control/activation.rs"]
 mod activation;
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) use activation::present_context_opening_successor;
 #[cfg(test)]
 use activation::request_activation;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
@@ -57,26 +101,65 @@ mod grid;
 mod reparent;
 #[path = "app_control/discovery.rs"]
 mod discovery;
-pub(crate) use discovery::{find_subtree, read_axes_children, read_figure_children};
+pub(crate) use discovery::{
+    find_subtree, read_axes_children, read_figure_children, SubtreeTraversal,
+};
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(crate) use discovery::{find_menu_roots, select_menu_figure_alias};
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) use discovery::publish_retained_graphics_handles;
 #[path = "app_control/clear.rs"]
 mod clear;
 pub(crate) use clear::{clear_selected_figure, AppClearMode};
 #[cfg(test)]
 use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
+#[cfg(any(test, feature = "menu-qualification"))]
+#[path = "app_control/lifecycle.rs"]
+pub(super) mod lifecycle;
 
 pub(super) struct Entry {
+    // Drop the lease before the entry wakes waiters or releases callbacks.
+    receiver_lifetime: Option<runmat_value::GraphicsReceiverOwner>,
     pub(super) receiver: GraphicsReceiverRef,
+    // The issuer owns language identity. A renderer can reuse a paint kind
+    // across classes, but cannot change the class of an issued receiver.
+    pub(super) class: runmat_types::StaticClassIdentity,
     pub(super) owner: RuntimeContextLocalId,
     pub(super) app_data: AppData,
-    receiver_value: callbacks::GraphicsValueToken,
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) context_menu: Option<GraphicsReceiverRef>,
+    pub(super) receiver_value: callbacks::GraphicsValueToken,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
+    editor_draft: Option<activation::RegisteredAction>,
     // Language properties belong to the control. Scene frames contain only
     // the projections needed to paint it.
     properties: ControlProperties,
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(test, feature = "menu-qualification"))]
+    deletion: lifecycle::Deletion,
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     waiters: wait::ControlWaiters,
+}
+
+impl Entry {
+    pub(super) fn retire_receiver(&mut self) {
+        drop(self.receiver_lifetime.take());
+    }
+
+    pub(super) fn is_live_receiver(&self, receiver: &GraphicsReceiverRef) -> bool {
+        self.receiver.shares_lease(receiver)
+            && self.receiver_lifetime.is_some()
+            && self.receiver_value.is_live()
+    }
 }
 
 #[derive(Default)]
@@ -86,15 +169,25 @@ struct ControlProperties {
     text: Option<callbacks::GraphicsValueToken>,
     tooltip: Option<callbacks::GraphicsValueToken>,
     user_data: Option<callbacks::GraphicsValueToken>,
+    classic_range: Option<classic::ControlRange>,
+    edit_field: Option<edit_field::EditFieldState>,
+    #[cfg(any(test, feature = "menu-qualification"))]
+    lifecycle: lifecycle::Properties,
 }
 
 impl ControlProperties {
     fn has_replacement(&self) -> bool {
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if self.lifecycle.has_replacement() {
+            return true;
+        }
         self.tag.is_some()
             || self.handle_visibility.is_some()
             || self.text.is_some()
             || self.tooltip.is_some()
             || self.user_data.is_some()
+            || self.classic_range.is_some()
+            || self.edit_field.is_some()
     }
 
     fn replace_present(self, current: &mut Self) -> Self {
@@ -110,6 +203,14 @@ impl ControlProperties {
             user_data: self
                 .user_data
                 .and_then(|user_data| current.user_data.replace(user_data)),
+            classic_range: self
+                .classic_range
+                .and_then(|range| current.classic_range.replace(range)),
+            edit_field: self
+                .edit_field
+                .and_then(|state| current.edit_field.replace(state)),
+            #[cfg(any(test, feature = "menu-qualification"))]
+            lifecycle: self.lifecycle.replace_present(&mut current.lifecycle),
         }
     }
 
@@ -173,7 +274,7 @@ pub(super) fn layout_cell_in_state(
     child.grid_cell.filter(|cell| grid.contains(*cell))
 }
 
-pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
+fn modern_class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
     use runmat_types::standard::*;
     match kind {
         AppControlKind::Panel => UI_PANEL,
@@ -185,11 +286,13 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
         AppControlKind::CheckBox { .. } => UI_CHECK_BOX,
+        AppControlKind::TextEditField => UI_EDIT_FIELD,
+        AppControlKind::NumericEditField => UI_NUMERIC_EDIT_FIELD,
     }
 }
 
-fn graphics_type(kind: AppControlKind) -> &'static str {
-    runmat_types::standard::app_control_graphics_type(class(kind))
+fn graphics_type(class: runmat_types::StaticClassIdentity) -> &'static str {
+    runmat_types::standard::app_control_graphics_type(class)
         .expect("every live app-control class has a graphics Type")
 }
 
@@ -202,6 +305,9 @@ fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
         | AppControlKind::GridLayout => None,
         AppControlKind::TabGroup { .. } => Some(GraphicsCallbackKind::AppTabSelectionChanged),
         AppControlKind::PushButton => Some(GraphicsCallbackKind::AppButtonPushed),
+        AppControlKind::TextEditField | AppControlKind::NumericEditField => {
+            Some(GraphicsCallbackKind::AppEditorInput)
+        }
         AppControlKind::StateButton { .. } | AppControlKind::CheckBox { .. } => {
             Some(GraphicsCallbackKind::AppButtonValueChanged)
         }
@@ -219,13 +325,15 @@ pub(super) fn action_matches(
         return false;
     };
     figure == parent
-        && state
-            .app_controls
-            .get(&slot)
-            .is_some_and(|entry| entry.receiver.shares_lease(control))
+        && state.app_controls.get(&slot).is_some_and(|entry| {
+            entry.receiver.shares_lease(control)
+                && (!role.is_app_editor() || entry.properties.edit_field.is_some())
+        })
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
-                && action_role(frame.kind) == Some(role)
+                && (action_role(frame.kind) == Some(role)
+                    || (role == GraphicsCallbackKind::AppEditorDraft
+                        && frame.kind == AppControlKind::TextEditField))
                 && (!activating
                     || (frame.enabled
                         && visible_in_hierarchy(state.figure.app_control_frames(), slot)))
@@ -329,10 +437,13 @@ async fn create(
         &work,
         parent,
         PreparedControl {
+            class: modern_class(frame.kind),
             frame,
             properties: ControlProperties::default(),
             action: None,
+            draft_action: None,
             position_supplied: false,
+            context_menu: None,
         },
         NAME,
     )
@@ -345,8 +456,25 @@ fn select_control_parent(
     kind: AppControlKind,
     name: &'static str,
 ) -> BuiltinResult<SelectedAppFigure> {
+    select_control_parent_for_class(runtime, parent, kind, None, name)
+}
+
+fn select_control_parent_for_class(
+    runtime: &RuntimeContext,
+    parent: &Value,
+    kind: AppControlKind,
+    class: Option<runmat_types::StaticClassIdentity>,
+    name: &'static str,
+) -> BuiltinResult<SelectedAppFigure> {
+    let capture = |selection| {
+        SelectedAppFigure::capture_child_parent_for_class(selection, runtime, kind, class, name)
+    };
     if let Some(parent) = super::super::properties::select_graphics_property(parent, name)? {
-        return SelectedAppFigure::capture_child_parent(parent, runtime, kind, name);
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if matches!(parent.receiver().kind(), GraphicsReceiverKind::AppControl { .. }) {
+            lifecycle::require_live(runtime, &parent, name)?;
+        }
+        return capture(parent);
     }
     if kind.supports_ordinary_figure()
         && kind.accepts_parent(None)
@@ -361,7 +489,7 @@ fn select_control_parent(
             .ok_or_else(|| failure(name, "requires an existing ordinary Figure number"))?;
         let selection = GraphicsPropertySelection::capture(receiver)
             .map_err(|error| map_figure_error(name, error))?;
-        let parent = SelectedAppFigure::capture_child_parent(selection, runtime, kind, name)?;
+        let parent = capture(selection)?;
         if parent.figure().kind() == FigureKind::Plot {
             return Ok(parent);
         }
@@ -374,34 +502,46 @@ fn is_ordinary_figure_number(value: &Value) -> bool {
         || matches!(value, Value::Tensor(number) if number.numeric_dtype() == runmat_value::NumericDType::F64)
 }
 
-#[cfg(test)]
 struct PreparedControl {
+    class: runmat_types::StaticClassIdentity,
     frame: AppControlFrame,
     properties: ControlProperties,
     action: Option<activation::PreparedAction>,
+    draft_action: Option<activation::PreparedAction>,
     position_supplied: bool,
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
+    context_menu: Option<GraphicsPropertySelection>,
 }
 
-#[cfg(test)]
 fn prepare_control_entry(
     runtime: &RuntimeContext,
     figure: FigureHandle,
-    kind: AppControlKind,
+    class: runmat_types::StaticClassIdentity,
     slot: u32,
     has_grid_layout: bool,
     properties: ControlProperties,
     name: &'static str,
 ) -> BuiltinResult<(RootedValue, Entry)> {
-    let receiver = issue_graphics_receiver(GraphicsReceiverKind::AppControl {
-        figure: figure.as_u32(),
+    let (receiver, lifetime) = graphics_receiver::issue_app_control_receiver(
+        runtime.app_control_receivers(),
+        figure,
         slot,
-    })
+    )
     .map_err(|source| map_figure_error(name, source.into()))?;
     let layout = has_grid_layout
         .then(|| new_layout_entry(runtime, figure, slot, name))
         .transpose()?;
     let _enter = runtime.enter();
-    let value = graphics_receiver::materialize_receiver_object(class(kind), receiver.clone())
+    let value = graphics_receiver::materialize_receiver_object(class, receiver.clone())
         .map_err(|source| plotting_error_with_source(name, source.to_string(), source))?;
     let rooted = RootedValue::new(value).map_err(|source| source.into_runtime_error())?;
     let receiver_value =
@@ -409,19 +549,34 @@ fn prepare_control_entry(
     Ok((
         rooted,
         Entry {
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            context_menu: None,
+            receiver_lifetime: Some(lifetime),
             receiver,
+            class,
             owner: runtime.local_identity(),
             app_data: AppData::default(),
             receiver_value,
             layout,
             action: None,
+            editor_draft: None,
             properties,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            deletion: lifecycle::Deletion::default(),
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             waiters: wait::ControlWaiters::default(),
         },
     ))
 }
 
-#[cfg(test)]
 async fn create_with_action(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -430,12 +585,39 @@ async fn create_with_action(
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
     let PreparedControl {
+        class,
         mut frame,
         action,
+        draft_action,
         properties,
         position_supplied,
+        #[cfg(any(
+            test,
+            all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                )
+            )
+        ))]
+        context_menu,
     } = prepared;
     let figure = parent.selection().figure_handle();
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
+    if let Some(menu) = &context_menu {
+        let guard = registry();
+        super::app_menu::resolve_control_attachment(&guard, runtime, parent.selection(), menu)?;
+    }
     let source = parent.figure();
     let mut frames = source.app_control_frames().to_vec();
     let slot = (0..runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE as u32)
@@ -450,7 +632,6 @@ async fn create_with_action(
             "control properties are outside the admitted bounds",
         ));
     }
-    let kind = frame.kind;
     let has_grid_layout = frame.grid_cell.is_some();
     frames.push(frame);
     reconcile_tab_selection(&mut frames);
@@ -460,7 +641,7 @@ async fn create_with_action(
     let (rooted, entry) = prepare_control_entry(
         runtime,
         figure,
-        kind,
+        class,
         slot,
         has_grid_layout,
         properties,
@@ -475,6 +656,25 @@ async fn create_with_action(
     let scene = {
         let mut guard = registry();
         let selected = parent.into_current(&guard, name)?;
+        #[cfg(any(
+            test,
+            all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                )
+            )
+        ))]
+        let entry = {
+            let mut entry = entry;
+            if let Some(menu) = &context_menu {
+                entry.context_menu = Some(super::app_menu::resolve_control_attachment(
+                    &guard, runtime, &selected, menu,
+                )?);
+            }
+            entry
+        };
         let state = selected
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
@@ -502,8 +702,8 @@ async fn create_with_action(
         receiver: Some(receiver.clone()),
         parent: scene.receiver.clone(),
     };
-    if let Some(action) = action {
-        activation::install(runtime, receiver, action, name)?;
+    for action in [action, draft_action].into_iter().flatten() {
+        activation::install(runtime, receiver.clone(), action, name)?;
         work.check()?;
     }
     if !defer_paint {
@@ -591,7 +791,7 @@ pub(crate) fn find_ancestor(
     let mut control = HierarchyControl::at(state, owner, slot, name)?;
     let mut candidate = None;
     for _ in 0..runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE {
-        if matches_control(class(control.frame.kind)) {
+        if matches_control(control.entry.class) {
             candidate = Some(control.entry.receiver.clone());
             if closest {
                 return Ok(candidate);
@@ -617,7 +817,14 @@ pub(crate) fn read(
     if name.is_some_and(|name| name.eq_ignore_ascii_case("children")) {
         return discovery::read_children(runtime, &work, selection, builtin);
     }
-    let (frame, action, label_value, parent, measured_geometry) = {
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(name) = name {
+        if let Some(value) = lifecycle::read(runtime, selection, name, builtin)? {
+            work.check()?;
+            return Ok(value);
+        }
+    }
+    let (class, frame, action, label_value, parent, measured_geometry, classic_range) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -637,6 +844,22 @@ pub(crate) fn read(
                 control.entry.properties.handle_visibility().as_str(),
             ));
         }
+        if let Some(name) = name.filter(|_| {
+            control.frame.kind.is_edit_field()
+                && control.entry.class != runmat_types::standard::UI_CONTROL
+        }) {
+            work.check()?;
+            if let Some(value) = control
+                .entry
+                .properties
+                .edit_field
+                .as_ref()
+                .ok_or_else(|| failure(builtin, "control has no selected edit-field state"))?
+                .property(&name.to_ascii_lowercase())?
+            {
+                return Ok(value);
+            }
+        }
         let frame = control.frame.clone();
         let parent = if name.is_some_and(|name| name.eq_ignore_ascii_case("parent")) {
             control
@@ -652,8 +875,19 @@ pub(crate) fn read(
                     Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
                 }));
         let entry = &state.app_controls[&slot];
+        let action = if name.is_some_and(|name| name.eq_ignore_ascii_case("ValueChangingFcn")) {
+            &entry.editor_draft
+        } else {
+            &entry.action
+        };
         let label_value = match name {
             Some(name) if name.eq_ignore_ascii_case("text") => entry.properties.text.clone(),
+            Some(name)
+                if entry.class == runmat_types::standard::UI_CONTROL
+                    && name.eq_ignore_ascii_case("string") =>
+            {
+                entry.properties.text.clone()
+            }
             Some(name) if name.eq_ignore_ascii_case("tooltip") => entry.properties.tooltip.clone(),
             Some(name) if name.eq_ignore_ascii_case("userdata") => {
                 entry.properties.user_data.clone()
@@ -661,14 +895,13 @@ pub(crate) fn read(
             _ => None,
         };
         (
+            entry.class,
             frame,
-            entry
-                .action
-                .as_ref()
-                .and_then(|action| action.token.clone()),
+            action.as_ref().and_then(|action| action.token.clone()),
             label_value,
             parent,
             measured_geometry,
+            entry.properties.classic_range.unwrap_or_default(),
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
@@ -711,6 +944,33 @@ pub(crate) fn read(
             .map_err(|_| failure(builtin, "control position cannot be materialized"));
     }
     let value = match name.to_ascii_lowercase().as_str() {
+        "style" if class == runmat_types::standard::UI_CONTROL => {
+            Value::CharArray(runmat_value::CharArray::new_row(
+                classic::style_name(frame.kind)
+                    .ok_or_else(|| failure(builtin, "unsupported classic control style"))?,
+            ))
+        }
+        "string" if class == runmat_types::standard::UI_CONTROL => match label_value {
+            Some(value) => value
+                .resolve_in_context(Some(runtime))
+                .ok_or_else(|| failure(builtin, "control String belongs to a retired runtime"))?,
+            None => Value::CharArray(runmat_value::CharArray::new_row(&frame.text)),
+        },
+        "callback"
+            if class == runmat_types::standard::UI_CONTROL
+                && classic::supports_callback(frame.kind) =>
+        {
+            match action {
+                Some(action) => activation::read_action(runtime, Some(action))?,
+                None => Value::CharArray(runmat_value::CharArray::new_row("")),
+            }
+        }
+        "min" if class == runmat_types::standard::UI_CONTROL && classic::has_range(frame.kind) => {
+            Value::Num(classic_range.min)
+        }
+        "max" if class == runmat_types::standard::UI_CONTROL && classic::has_range(frame.kind) => {
+            Value::Num(classic_range.max)
+        }
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?
         }
@@ -734,7 +994,9 @@ pub(crate) fn read(
                 .resolve_in_context(Some(runtime))
                 .ok_or_else(|| failure(builtin, "app parent retired"))?,
             None => {
-                graphics_receiver::graphics_receiver_object(selection.figure_receiver().clone())
+                graphics_receiver::graphics_receiver_object_in_context(
+                    selection.figure_receiver().clone(), Some(runtime),
+                )
                     .map_err(|source| {
                         plotting_error_with_source(builtin, source.to_string(), source)
                     })?
@@ -745,11 +1007,16 @@ pub(crate) fn read(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
-        "innerposition" if frame.kind == AppControlKind::Label => Value::Tensor(
-            Tensor::new(frame.position.to_vec(), vec![1, 4])
-                .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
-        ),
-        "type" => Value::CharArray(runmat_value::CharArray::new_row(graphics_type(frame.kind))),
+        "innerposition"
+            if frame.kind == AppControlKind::Label
+                || (frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL) =>
+        {
+            Value::Tensor(
+                Tensor::new(frame.position.to_vec(), vec![1, 4])
+                    .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
+            )
+        }
+        "type" => Value::CharArray(runmat_value::CharArray::new_row(graphics_type(class))),
         "fontsize"
             if !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout)
                 && !frame.kind.has_tab_header() =>
@@ -767,7 +1034,11 @@ pub(crate) fn read(
             color(frame.background_color, builtin)?
         }
         "visible" if frame.kind != AppControlKind::Tab => Value::Bool(frame.visible),
-        "enable" if frame.kind.is_pressable() || frame.kind == AppControlKind::Label => {
+        "enable"
+            if frame.kind.is_pressable()
+                || frame.kind == AppControlKind::Label
+                || frame.kind.is_edit_field() =>
+        {
             Value::Bool(frame.enabled)
         }
         "wordwrap" if !frame.kind.accepts_children() => Value::Bool(frame.wrap),
@@ -809,18 +1080,30 @@ pub(crate) fn read(
             AppTextAlignment::Right => "righttop",
         }),
         "value" => match frame.kind.value() {
+            Some(value) if class == runmat_types::standard::UI_CONTROL => {
+                Value::Num(classic_range.value(value))
+            }
             Some(value) => Value::Bool(value),
             _ => return Err(failure(builtin, "this control has no Value property")),
         },
         "buttonpushedfcn" if frame.kind == AppControlKind::PushButton => {
             activation::read_action(runtime, action)?
         }
-        "valuechangedfcn" if frame.kind.value().is_some() => {
+        "valuechangedfcn"
+            if frame.kind.value().is_some()
+                || (frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL) =>
+        {
             if matches!(frame.kind, AppControlKind::CheckBox { .. }) && action.is_none() {
                 Value::Tensor(Tensor::zeros(vec![0, 0]))
             } else {
                 activation::read_action(runtime, action)?
             }
+        }
+        "valuechangingfcn"
+            if frame.kind == AppControlKind::TextEditField
+                && class != runmat_types::standard::UI_CONTROL =>
+        {
+            activation::read_action(runtime, action)?
         }
         "selectionchangedfcn" if frame.kind.has_tab_header() => {
             activation::read_action(runtime, action)?
@@ -838,12 +1121,12 @@ pub(crate) fn read(
     Ok(value)
 }
 
-type UpdatedFrame = (
+pub(super) type UpdatedFrame = (
     std::rc::Rc<dyn RuntimeGraphicsPresentationService>,
     RuntimeGraphicsScene,
 );
 
-async fn complete_update(
+pub(super) async fn complete_update(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     updated: Option<UpdatedFrame>,
@@ -999,6 +1282,10 @@ fn commit_control_update<T>(
         .validate(&guard)
         .map_err(|error| map_figure_error(name, error))?;
     let slot = owned_slot(runtime, selection, state, name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if !lifecycle::admits_live_control_mutation(state, slot) {
+        return Err(failure(name, "control is being deleted"));
+    }
     if !FigureOwner::ptr_eq(&state.figure.snapshot(), source) {
         return Err(failure(name, "app figure changed during control update"));
     }
@@ -1014,7 +1301,11 @@ fn commit_control_update<T>(
             .expect("selected control exists under the registry guard"),
     );
     let scene = publish_with_successor(state, candidate, figure, parent, mutation, &predecessor);
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     let wakeups = state.app_controls.get_mut(&slot).and_then(|entry| {
         if !entry.waiters.has_waiters() {
             return None;
@@ -1033,7 +1324,11 @@ fn commit_control_update<T>(
             .map(|(before, after)| entry.waiters.latch_commit(before, after))
     });
     drop(guard);
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     if let Some(wakeups) = wakeups {
         wakeups.wake();
     }
@@ -1056,6 +1351,10 @@ pub(crate) async fn try_delete(
     .flatten();
     match kind {
         Some(GraphicsReceiverKind::AppControl { .. }) => {}
+        #[cfg(any(test, feature = "menu-qualification"))]
+        Some(GraphicsReceiverKind::Figure { .. }) => {
+            return lifecycle::try_delete_retained_figure(runtime, value, NAME).await;
+        }
         Some(GraphicsReceiverKind::GridLayoutOptions { .. }) => {
             return Err(failure(NAME, "layout options retire with their grid child"));
         }
@@ -1070,13 +1369,39 @@ pub(crate) async fn try_delete(
         let state = selection
             .validate(&registry)
             .map_err(|error| map_figure_error(NAME, error))?;
-        (
-            state.figure.snapshot(),
-            owned_slot(runtime, &selection, state, NAME)?,
-        )
+        let slot = owned_slot(runtime, &selection, state, NAME)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if state.app_controls[&slot].deletion != lifecycle::Deletion::Live {
+            return Ok(true);
+        }
+        (state.figure.snapshot(), slot)
     };
     let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let (selection, source, slots, service, candidate, mut cleanup, callback_error) = {
+        let Some(actions) = lifecycle::reserve(runtime, &selection, &source, &slots, NAME)? else {
+            return Ok(true);
+        };
+        let mut cleanup = UnreturnedControl {
+            runtime,
+            receiver: None,
+            parent: selection.figure_receiver().clone(),
+        };
+        if actions.is_empty() {
+            (selection, source, slots, service, candidate, cleanup, None)
+        } else {
+            cleanup.receiver = Some(selection.receiver().clone());
+            let callback_error =
+                lifecycle::run_deletion_callbacks(runtime, &work, actions, NAME).await?;
+            let selection = GraphicsPropertySelection::capture(selection.receiver().clone())
+                .map_err(|cause| map_figure_error(NAME, cause))?;
+            let (source, slot) = selected_control_source(runtime, &selection, NAME)?;
+            let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
+            let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
+            (selection, source, slots, service, candidate, cleanup, callback_error)
+        }
+    };
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
         stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
@@ -1107,6 +1432,8 @@ pub(crate) async fn try_delete(
             ),
         )
     };
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let _ = cleanup.receiver.take();
     release_entries(runtime, retired);
     let mut correction = RepaintOnDrop {
         runtime,
@@ -1118,6 +1445,10 @@ pub(crate) async fn try_delete(
     work.check()?;
     let _ = correction.parent.take();
     notify_current(&scene);
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(cause) = callback_error {
+        return Err(cause);
+    }
     Ok(true)
 }
 
@@ -1138,7 +1469,11 @@ fn remove_subtree(frames: &[AppControlFrame], root: u32) -> (Vec<AppControlFrame
 fn retire_subtree(state: &mut FigureState, slots: &[u32]) -> Vec<Entry> {
     slots
         .iter()
-        .filter_map(|slot| state.app_controls.remove(slot))
+        .filter_map(|slot| {
+            let mut entry = state.app_controls.remove(slot)?;
+            entry.retire_receiver();
+            Some(entry)
+        })
         .collect()
 }
 
@@ -1223,7 +1558,7 @@ fn admit(
     Ok((service, candidate))
 }
 
-fn stage_successor_for_flush(
+pub(super) fn stage_successor_for_flush(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     service: &dyn RuntimeGraphicsPresentationService,
@@ -1265,7 +1600,7 @@ fn admitted_mutation(
     Ok(mutation)
 }
 
-fn publish_with_successor(
+pub(super) fn publish_with_successor(
     state: &mut FigureState,
     candidate: Figure,
     figure: FigureHandle,
@@ -1290,7 +1625,7 @@ fn publish_with_successor(
     }
 }
 
-fn notify_current(scene: &RuntimeGraphicsScene) {
+pub(super) fn notify_current(scene: &RuntimeGraphicsScene) {
     notify_current_with_kind(scene, FigureEventKind::Updated);
 }
 
@@ -1320,7 +1655,7 @@ fn notify_current_with_kind(scene: &RuntimeGraphicsScene, kind: FigureEventKind)
     }
 }
 
-async fn present(
+pub(super) async fn present(
     runtime: &RuntimeContext,
     service: &dyn RuntimeGraphicsPresentationService,
     scene: &RuntimeGraphicsScene,
@@ -1359,14 +1694,12 @@ impl Drop for RepaintOnDrop<'_> {
     }
 }
 
-#[cfg(test)]
 struct UnreturnedControl<'a> {
     runtime: &'a RuntimeContext,
     receiver: Option<GraphicsReceiverRef>,
     parent: GraphicsReceiverRef,
 }
 
-#[cfg(test)]
 impl Drop for UnreturnedControl<'_> {
     fn drop(&mut self) {
         let Some(receiver) = self.receiver.take() else {
@@ -1413,7 +1746,7 @@ fn failure(name: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
         .build()
 }
 
-fn color(value: Option<[f64; 3]>, name: &'static str) -> BuiltinResult<Value> {
+pub(super) fn color(value: Option<[f64; 3]>, name: &'static str) -> BuiltinResult<Value> {
     let (values, shape) = match value {
         Some(color) => (color.to_vec(), vec![1, 3]),
         None => (Vec::new(), vec![0, 0]),
@@ -1426,3 +1759,5 @@ fn color(value: Option<[f64; 3]>, name: &'static str) -> BuiltinResult<Value> {
 #[cfg(test)]
 #[path = "app_control/tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::Host as AppControlTestHost;

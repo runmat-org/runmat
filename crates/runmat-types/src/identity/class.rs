@@ -331,7 +331,12 @@ pub mod standard {
     pub const UI_AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.UIAxes");
     pub const UI_TABLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Table");
     pub const UI_STYLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.style.Style");
+    pub const UI_MENU: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Menu");
+    pub const UI_CONTEXT_MENU: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.container.ContextMenu");
     pub const UI_LABEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Label");
+    pub const UI_CONTROL: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.UIControl");
     pub const UI_PANEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Panel");
     pub const UI_BUTTON_GROUP: StaticClassIdentity =
         StaticClassIdentity::new("matlab.ui.container.ButtonGroup");
@@ -350,6 +355,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.ui.control.StateButton");
     pub const UI_CHECK_BOX: StaticClassIdentity =
         StaticClassIdentity::new("matlab.ui.control.CheckBox");
+    pub const UI_EDIT_FIELD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.EditField");
+    pub const UI_NUMERIC_EDIT_FIELD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.NumericEditField");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =

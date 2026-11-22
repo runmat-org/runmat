@@ -95,6 +95,8 @@ pub use fea_workspace::{
 mod host_driver;
 mod host_services;
 pub use host_services::SessionGraphicsHost;
+#[cfg(target_arch = "wasm32")]
+pub use host_services::{WebAppExecutionInput, WebAppInputEffect};
 mod http_host;
 mod init;
 mod pinned;

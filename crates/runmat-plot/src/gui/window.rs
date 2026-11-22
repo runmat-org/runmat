@@ -57,6 +57,15 @@ pub struct PlotWindow<'window> {
     pub(super) app_geometry: Option<crate::plots::app_geometry::AppGeometrySurface>,
     pub(super) app_geometry_scene: Option<super::frame_command::SelectedFrameScene>,
     pub(super) on_app_gesture: Option<super::frame_command::NativeAppGestureSink>,
+    pub(super) context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
+    pub(super) context_opening: Option<crate::plots::app_geometry::ContextPopupOpening>,
+    pub(super) context_line: Option<crate::plots::app_geometry::PendingLineContext>,
+    pub(super) adapter_flags: wgpu::DownlevelFlags,
+    pub(super) native_context_release: Option<super::window_impl::NativeContextRelease>,
+    pub(super) native_menu_key: Option<super::window_impl::NativeMenuKey>,
+    pub(super) app_editor_bindings: std::sync::Arc<[super::frame_command::NativeAppEditorBinding]>,
+    pub(super) app_editors: super::app_editor::AppEditors,
+    pub(super) app_editor_waker: std::task::Waker,
 }
 
 /// Read-only count of frames submitted to the surface for presentation.

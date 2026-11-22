@@ -265,6 +265,13 @@ mod tests {
                 _ => panic!("expected window geometry query"),
             }
         }
+
+        fn take_popup(&self) -> explicit_context::ExplicitContextCommand {
+            match self.0.lock().unwrap().take().unwrap() {
+                NativeWindowRequest::ExplicitContext(command) => command,
+                _ => panic!("expected explicit context request"),
+            }
+        }
     }
 
     #[test]
@@ -337,5 +344,67 @@ mod tests {
             .take()
             .read(&port.close_signal, Some(&current), || Ok(actual));
         assert_eq!(futures::executor::block_on(ticket).unwrap(), actual);
+
+        use crate::plots::app_geometry::{
+            AppFrameGeometry, ContextMenuPosition, ProgrammaticContextPopup,
+            ProgrammaticPopupReceipt, ProgrammaticPopupResolution,
+        };
+        let menu =
+            GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
+        let mut frame = AppFrameGeometry::default();
+        frame.record_figure_viewport([
+            0.,
+            0.,
+            actual.inner_size[0] as f32 / 1.25,
+            actual.inner_size[1] as f32 / 1.25,
+        ]);
+        assert!(port
+            .app_geometry
+            .presented(port.app_geometry.begin(&figure, &scene).unwrap(), frame));
+        let begin_popup = || {
+            let request = ProgrammaticContextPopup::new(
+                figure.clone(),
+                scene.clone(),
+                menu.clone(),
+                ContextMenuPosition::new([800., 23.]).unwrap(),
+                Vec::new(),
+                Arc::new(AtomicBool::new(true)),
+                || true,
+            )
+            .unwrap();
+            let mut ticket = Box::pin(port.present_explicit_context_popup(request));
+            assert!(queue.0.lock().unwrap().is_none());
+            let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(ticket.as_mut().poll(&mut cx).is_pending());
+            ticket
+        };
+        drop(begin_popup());
+        queue
+            .take_popup()
+            .dispatch(&port.close_signal, Some(&current), |_| {
+                panic!("abandoned explicit menu cannot reach the window")
+            });
+        let rejected = begin_popup();
+        queue
+            .take_popup()
+            .dispatch(&port.close_signal, Some(&successor), |_| {
+                panic!("a successor Figure scene cannot inherit an explicit menu")
+            });
+        assert!(futures::executor::block_on(rejected).is_err());
+        let mut outside = begin_popup();
+        queue
+            .take_popup()
+            .dispatch(&port.close_signal, Some(&current), |request| {
+                assert!(matches!(
+                    request.resolve(&port.app_geometry),
+                    ProgrammaticPopupResolution::OutsideFigure
+                ));
+                Ok(ProgrammaticPopupReceipt::OutsideFigure)
+            });
+        assert_eq!(
+            futures::executor::block_on(outside.as_mut()).unwrap(),
+            ProgrammaticPopupReceipt::OutsideFigure
+        );
+        assert_eq!(outside.disposition(), FrameDisposition::NotPublished);
     }
 }
