@@ -157,7 +157,7 @@ pub async fn load_binding(args: crate::call::BuiltinArguments) -> BuiltinResult<
 pub async fn load_builtin(mesh_path: String, evidence_path: String) -> BuiltinResult<Value> {
     // Both halves use the same admitted provider and working directory,
     // even when the first read has to yield to the browser filesystem broker.
-    let (provider, directory) = runmat_filesystem::capture_provider_for_paths(&[
+    let (selection, paths) = crate::analysis::meshing::MeshFilesystemAuthority::capture(&[
         Path::new(&mesh_path),
         Path::new(&evidence_path),
     ])
@@ -167,39 +167,35 @@ pub async fn load_builtin(mesh_path: String, evidence_path: String) -> BuiltinRe
             format!("failed to select mesh and evidence: {cause}"),
         )
     })?;
-    let check_selection = || {
-        if !std::sync::Arc::ptr_eq(&provider, &runmat_filesystem::current_provider()) {
-            return Err(error(LOAD_NAME, "mesh and evidence selection changed"));
-        }
-        Ok(())
-    };
-    let read = async |name: &str| {
-        check_selection()?;
-        let path = Path::new(name);
-        let resolved = if provider.path_namespace().is_absolute(path) {
-            path.to_owned()
-        } else {
-            directory
-                .as_ref()
-                .expect("relative sources capture their working directory")
-                .join(path)
-        };
-        let bytes = provider
-            .read(&resolved)
+    let read = async |path: &Path, name: &str, maximum| {
+        selection
+            .read(path, maximum)
             .await
-            .map_err(|cause| error(LOAD_NAME, format!("failed to read {name}: {cause}")))?;
-        check_selection()?;
-        Ok::<_, crate::RuntimeError>(bytes)
+            .map_err(|cause| error(LOAD_NAME, format!("failed to read {name}: {cause}")))
     };
-    let mesh_bytes = read(&mesh_path).await?;
-    let evidence_bytes = read(&evidence_path).await?;
-    let artifact = SolverMeshArtifact::canonical_decode(&mesh_bytes)
+    let [mesh, evidence] = paths.as_slice() else {
+        unreachable!("exactly the two input paths were captured");
+    };
+    let mesh_bytes = read(mesh, &mesh_path, SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64).await?;
+    let evidence_bytes = read(evidence, &evidence_path, MeshingEvidence::LIMITS.maximum_encoded_bytes as u64).await?;
+    let artifact = SolverMeshArtifact::canonical_decode_with_cancellation(&mesh_bytes, &selection)
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     let evidence = MeshingEvidence::canonical_decode(&evidence_bytes)
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     evidence
-        .validate(&artifact)
+        .validate_publication_closure(
+            &artifact.geometry,
+            &artifact.resolved_request,
+            artifact.canonical_digest,
+            mesh_bytes.len() as u64,
+        )
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
+    if evidence.resources.generated_nodes != artifact.topology.nodes.len() as u64
+        || evidence.resources.generated_elements != artifact.generated_element_count()
+    {
+        return Err(error(LOAD_NAME, "meshing evidence does not match the mesh entity counts"));
+    }
+    selection.check().map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     mesh_object(MeshPayload { artifact, evidence })
 }
 

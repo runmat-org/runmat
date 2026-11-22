@@ -61,7 +61,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
             "The id must be text. The geometry must be a `geometry.Asset` and the model a `fea.Model`. The model must be bound to the same geometry id and revision as the geometry argument; a model built on another asset, or on an older revision of the same file, is rejected.",
             "The model is fully validated before the study is returned. Missing materials, a model without any constraint or boundary, invalid component references, an inconsistent procedure sequence, or a model whose units or coordinate frame disagree with the geometry all fail at construction with `RunMat:fea:InvalidInput`.",
             "`Execution` takes a `fea.ExecutionPlan` (for example from `fea.ExecutionPlan.defaults`). The plan must cover every procedure step in the model's sequence. Without it, RunMat derives the default plan for the sequence on the CPU backend.",
-            "`Mesh` takes a `meshing.Mesh` from `meshing.generate` or `meshing.load`. Region aliases recorded by the mesher are resolved onto the model's region references, and the mesh and its evidence are persisted to the configured analysis artifact store so that `fea.run` can solve on exactly that mesh. A study without a mesh can be validated and planned, but solving it requires a canonical solver mesh.",
+            "`Mesh` takes a `meshing.Mesh` from `meshing.generate` or `meshing.load`. Region aliases recorded by the mesher resolve onto the model's region references. RunMat saves the canonical mesh and its evidence together through the selected writable filesystem so that `fea.run` can use that mesh. If RunMat cannot verify finalization, it reports the original operation identity. That outcome does not mean publication failed. A study without a mesh can be validated and planned, but solving it requires a canonical solver mesh.",
             "Option names are matched case-insensitively with punctuation ignored. Each option may appear once; any other option name is an error.",
         ] },
         BuiltinDocumentationSection { heading: "Use in a study", paragraphs: &[
@@ -86,7 +86,7 @@ const DOCUMENTATION: BuiltinDocumentation = catalog_entry::documentation(Constru
         BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "A study requires an explicit model", location: "crates/runmat-runtime/src/builtins/fea/mod.rs::fea_study_requires_explicit_model" },
         BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "The Mesh option accepts a jointly validated meshing object", location: "crates/runmat-runtime/src/builtins/fea/mod.rs::fea_study_options_accept_a_jointly_validated_meshing_object" },
     ],
-    notes: &["Supplying `Mesh` persists the mesh and its evidence into the analysis artifact store; that write is the only external effect of this constructor."],
+    notes: &["Supplying `Mesh` reads and writes the selected analysis artifact directory as one publication."],
 });
 
 pub const FEA_STUDY_CATALOG_ENTRY: BuiltinCatalogEntry =

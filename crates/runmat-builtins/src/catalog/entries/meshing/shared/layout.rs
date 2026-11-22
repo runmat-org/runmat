@@ -50,7 +50,12 @@ pub(in crate::catalog::entries::meshing) const fn entry(
         MeshingEffects::Load => (
             BuiltinPurity::DeterministicReadOnly,
             BuiltinSemanticKind::Filesystem,
-            &[EffectKind::FilesystemRead, EffectKind::MayThrow],
+            &[
+                EffectKind::EnvironmentRead,
+                EffectKind::FilesystemRead,
+                EffectKind::MaySuspend,
+                EffectKind::MayThrow,
+            ],
             &[CapabilityRequirement::Filesystem],
             BuiltinPortability::NativeAndWasm,
         ),
@@ -109,7 +114,10 @@ pub(in crate::catalog::entries::meshing) const fn entry(
                 definition.inference,
             )),
             compatibility: BuiltinCompatibility::RunMat,
-            async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+            async_behavior: match definition.effects {
+                MeshingEffects::Load => BuiltinAsyncBehavior::MaySuspend,
+                _ => BuiltinAsyncBehavior::NeverSuspends,
+            },
             purity,
             semantic_kind,
             workspace_effect: None,

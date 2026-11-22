@@ -224,6 +224,17 @@ impl WorkspaceTransaction {
         self,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.commit_with_recovery_authority(checkpoint, &mut || Ok(())).await
+    }
+
+    /// Reconcile a lost final response on the same transfer. Cancellation
+    /// alone cannot undo a committed publication; a changed host authority
+    /// may still prevent lookup and leave the original operation unsettled.
+    pub async fn commit_with_recovery_authority(
+        self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
         if !self.writable {
             return Ok(None);
         }
@@ -317,23 +328,28 @@ impl WorkspaceTransaction {
             .transfer
             .finish_publication(&request, &mut check)
             .await
+            .and_then(|outcome| validate_receipt(request.id, outcome))
         {
-            Ok(outcome) => validate_receipt(request.id, outcome).map(Some),
-            Err(finish_error) => {
-                check_resource(self.resource.as_ref()).map_err(|_| {
-                    io::Error::other(
-                        "workspace commit response was lost after its resource lease was revoked",
-                    )
-                })?;
-                let mut check_receipt = || check_resource(self.resource.as_ref());
-                match access
-                    .transfer
-                    .lookup_publication(&request, &mut check_receipt)
-                    .await
-                {
-                    Ok(Some(outcome)) => validate_receipt(request.id, outcome).map(Some),
-                    _ => Err(finish_error),
+            Ok(outcome) => Ok(Some(outcome)),
+            Err(_) => {
+                let mut check_receipt = || {
+                    recovery_authority()?;
+                    check_resource(self.resource.as_ref())
+                };
+                if check_receipt().is_ok() {
+                    if let Ok(Some(outcome)) = access
+                        .transfer
+                        .lookup_publication(&request, &mut check_receipt)
+                        .await
+                    {
+                        if check_receipt().is_ok() {
+                            if let Ok(outcome) = validate_receipt(request.id, outcome) {
+                                return Ok(Some(outcome));
+                            }
+                        }
+                    }
                 }
+                Err(io::Error::other(crate::workspace::UnverifiedWorkspaceCommit { finish: request }))
             }
         }
     }

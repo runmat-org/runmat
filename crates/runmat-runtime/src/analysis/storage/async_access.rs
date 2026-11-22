@@ -61,11 +61,20 @@ pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
     provider: Arc<dyn runmat_filesystem::FsProvider>,
     writable: bool,
     maximum: u64,
-    mut check_owner: impl FnMut() -> std::io::Result<()>,
+    check_owner: impl Fn() -> std::io::Result<()>,
     operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
 ) -> Result<Result<T, E>, AnalysisPublicationError> {
-    let runtime = crate::context::legacy::active().map(|runtime| runtime.local_identity());
+    let runtime = crate::context::legacy::active_local_identity();
     let cancellation = crate::interrupt::current_interrupt();
+    let mut recovery_authority = || {
+        if crate::context::legacy::active_local_identity() != runtime {
+            return Err(std::io::Error::new(
+                ErrorKind::PermissionDenied,
+                "original simulation result workspace owner changed",
+            ));
+        }
+        check_owner()
+    };
     let mut checkpoint = || {
         let current = crate::interrupt::current_interrupt();
         let same_generation = match (&cancellation, &current) {
@@ -73,7 +82,7 @@ pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
             (None, None) => true,
             _ => false,
         };
-        if crate::context::legacy::active().map(|runtime| runtime.local_identity()) != runtime
+        if crate::context::legacy::active_local_identity() != runtime
             || !same_generation
             || cancellation
                 .as_ref()
@@ -111,7 +120,7 @@ pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
     }
     use runmat_filesystem::workspace::WorkspacePublicationOutcome::*;
     match transaction
-        .commit(&mut checkpoint)
+        .commit_with_recovery_authority(&mut checkpoint, &mut recovery_authority)
         .await
         .map_err(AnalysisPublicationError::from_io)?
     {

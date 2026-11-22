@@ -96,9 +96,27 @@ fn immutable_mesh_collision_uses_the_installed_virtual_provider() {
         );
         assert!(provider.read_project_path(&mesh_path).is_err());
         assert!(provider.read_project_path(&evidence_path).is_err());
+        provider
+            .write_project_path(&mesh_path, b"unselected artifact store")
+            .unwrap();
+        assert_eq!(
+            super::super::solver_mesh_artifact::load_solver_mesh_artifact_async(&mesh_path)
+                .await
+                .unwrap(),
+            supplied.artifact,
+        );
         persist_supplied_mesh(&supplied).await.unwrap();
         // If the second file collides, the first write must stay private.
         selected.remove_project_path(&mesh_path, false).unwrap();
+        let error = super::super::solver_mesh_artifact::load_solver_mesh_artifact_async(&mesh_path)
+            .await
+            .err()
+            .expect("the selected artifact no longer exists");
+        assert!(matches!(
+            error,
+            super::super::solver_mesh_artifact::SolverMeshArtifactLoadError::Read(ref io)
+                if io.kind() == std::io::ErrorKind::NotFound
+        ));
         selected
             .write_project_path(&evidence_path, b"foreign")
             .unwrap();
@@ -118,6 +136,73 @@ fn immutable_mesh_collision_uses_the_installed_virtual_provider() {
         assert!(persist_supplied_mesh(&supplied).await.is_err());
     });
     crate::analysis::replace_fea_runtime(previous_config).unwrap();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn native_supplied_mesh_admits_both_artifacts_before_publishing_either() {
+    use std::sync::Arc;
+    let _guard = crate::analysis::tests::analysis_test_guard();
+    let directory = tempfile::tempdir().unwrap();
+    let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+        runmat_meshing_core::ElementOrder::Tet4,
+    );
+    let supplied = crate::meshing::MeshingExecutionOutput {
+        evidence: runmat_meshing_core::fixtures::canonical_tetrahedron_meshing_evidence(&mesh),
+        artifact: mesh,
+    };
+    let pair = EncodedMeshPair::new(
+        &supplied.artifact,
+        &supplied.evidence,
+        &MeshPersistenceCancellation,
+    )
+    .unwrap();
+    use runmat_filesystem::{FsProvider, NativeFsProvider, SandboxFsProvider};
+    let providers: [(Arc<dyn FsProvider>, PathBuf); 2] = [
+        (Arc::new(NativeFsProvider), directory.path().join("native")),
+        (
+            Arc::new(SandboxFsProvider::new(directory.path().join("sandbox")).unwrap()),
+            PathBuf::from("/project"),
+        ),
+    ];
+    for (provider, descriptor_root) in providers {
+        let previous = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
+            artifact_root: Some(descriptor_root.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+        let _provider = runmat_filesystem::replace_provider(provider.clone());
+        let root = descriptor_root.join("meshes");
+        let mesh = root.join(&pair.files[0].0);
+        let evidence = root.join(&pair.files[1].0);
+        futures::executor::block_on(async {
+            provider.create_dir_all(&root).await.unwrap();
+            provider
+                .write(&evidence, b"different evidence")
+                .await
+                .unwrap();
+            assert!(persist_supplied_mesh(&supplied)
+                .await
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("collision"));
+            assert_eq!(
+                provider.metadata(&mesh).await.err().unwrap().kind(),
+                std::io::ErrorKind::NotFound
+            );
+            assert_eq!(
+                provider.read(&evidence).await.unwrap(),
+                b"different evidence"
+            );
+            provider.remove_file(&evidence).await.unwrap();
+            persist_supplied_mesh(&supplied).await.unwrap();
+            persist_supplied_mesh(&supplied).await.unwrap();
+            assert_eq!(provider.read(&mesh).await.unwrap(), pair.files[0].1);
+            assert_eq!(provider.read(&evidence).await.unwrap(), pair.files[1].1);
+        });
+        crate::analysis::replace_fea_runtime(previous).unwrap();
+    }
 }
 
 #[test]

@@ -8,6 +8,25 @@ pub use runmat_workspace_contracts::{
 
 pub mod streaming;
 
+/// The original streamed finalization is still unsettled. A fresh submission
+/// is not a safe retry. The transcript identity contains no path or authority.
+#[derive(Debug)]
+pub struct UnverifiedWorkspaceCommit {
+    pub finish: streaming::WorkspacePublicationFinish,
+}
+
+impl std::fmt::Display for UnverifiedWorkspaceCommit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("workspace commit could not be verified")
+    }
+}
+
+impl std::error::Error for UnverifiedWorkspaceCommit {}
+
+pub fn unverified_commit(error: &std::io::Error) -> Option<&UnverifiedWorkspaceCommit> {
+    error.get_ref()?.downcast_ref()
+}
+
 /// Original native journal receipt of a visible commit whose durability participating access
 /// could not confirm. Its presence is neither successful recovery nor rejection.
 pub fn indeterminate_receipt(error: &std::io::Error) -> Option<&WorkspacePublicationReceipt> {

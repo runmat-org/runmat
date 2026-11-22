@@ -47,70 +47,69 @@ impl fmt::Display for SolverMeshArtifactLoadError {
 
 impl std::error::Error for SolverMeshArtifactLoadError {}
 
-/// Read through the original asynchronous authority before entering numerical
-/// work. Result-tree inputs use the captured artifact provider; authored inputs
-/// outside that tree retain their original filesystem authority.
+/// Read through the selected invocation before entering numerical work.
+/// An artifact store's path prefix is not the selected filesystem authority:
+/// two projects can both have the same logical result root.
 pub(super) async fn load_solver_mesh_artifact_async(
     path: &Path,
 ) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
-    let store = super::storage::capture_artifact_store()
-        .map_err(|error| SolverMeshArtifactLoadError::Read(std::io::Error::other(error)))?;
-    let (provider, path) = match store.filesystem_scope() {
-        Some((root, provider))
-            if path.starts_with(&root)
-                && !path
-                    .components()
-                    .any(|part| matches!(part, std::path::Component::ParentDir)) =>
-        {
-            let resolved = if provider.path_namespace().is_absolute(path) {
-                path.to_path_buf()
-            } else {
-                provider
-                    .current_dir_override()
-                    .map_or_else(runmat_filesystem::current_dir, Ok)
-                    .map_err(SolverMeshArtifactLoadError::Read)?
-                    .join(path)
-            };
-            (provider, resolved)
-        }
-        _ => runmat_filesystem::capture_provider_path(path)
+    let (selection, resolved) = super::meshing::MeshFilesystemAuthority::capture(&[path])
+        .map_err(SolverMeshArtifactLoadError::Read)?;
+    let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
+    let bytes = match expected_content_address(path) {
+        Some(_) => selection
+            .read_published_workspace(&resolved[0], maximum)
+            .map_err(SolverMeshArtifactLoadError::Read)?,
+        None => None,
+    };
+    let bytes = match bytes {
+        Some(bytes) => bytes,
+        None => selection
+            .read(&resolved[0], maximum)
+            .await
             .map_err(SolverMeshArtifactLoadError::Read)?,
     };
-    let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
-    let oversized = || {
-        SolverMeshArtifactLoadError::Invalid(runmat_meshing_core::MeshingContractError::invalid(
-            "solver mesh canonical bytes",
-            format!("encoded input exceeds the platform ceiling of {maximum} bytes"),
-        ))
-    };
-    // Preflight and verify the provider's returned extent against the original
-    // canonical wire limit. Publication configuration is not input authority.
-    let metadata = provider
-        .metadata(&path)
-        .await
+    let artifact = SolverMeshArtifact::canonical_decode_with_cancellation(&bytes, &selection)
+        .map_err(SolverMeshArtifactLoadError::Invalid)?;
+    selection
+        .check()
         .map_err(SolverMeshArtifactLoadError::Read)?;
-    if metadata.len() > maximum {
-        return Err(oversized());
-    }
-    let bytes = provider
-        .read(&path)
-        .await
-        .map_err(SolverMeshArtifactLoadError::Read)?;
-    if bytes.len() as u64 > maximum {
-        return Err(oversized());
-    }
-    // This is the cancellation-aware form of the synchronous loader's decoder:
-    // the same format/materialization limits and independent sealed validation,
-    // without inventing another allocation allowance or aggregate size cap.
-    SolverMeshArtifact::canonical_decode_with_cancellation(&bytes, &MeshInputControl)
-        .map_err(SolverMeshArtifactLoadError::Invalid)
+    validate_content_address(path, &artifact)?;
+    Ok(artifact)
 }
 
-struct MeshInputControl;
-impl runmat_meshing_core::MeshingCancellationSignal for MeshInputControl {
-    fn is_cancelled(&self) -> bool {
-        crate::interrupt::is_cancelled()
+fn expected_content_address(path: &Path) -> Option<&str> {
+    if path.parent()?.file_name()? != "meshes" {
+        return None;
     }
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| {
+            let stem = name.strip_suffix(".solver-mesh.cbor")?;
+            (stem.len() == 64
+                && stem
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')))
+            .then_some(stem)
+        })
+}
+
+fn validate_content_address(
+    path: &Path,
+    artifact: &SolverMeshArtifact,
+) -> Result<(), SolverMeshArtifactLoadError> {
+    if let Some(expected) = expected_content_address(path) {
+        let actual = super::meshing::encode_digest(artifact.canonical_digest.bytes());
+        if expected != actual {
+            return Err(SolverMeshArtifactLoadError::Invalid(
+                runmat_meshing_core::MeshingContractError::invalid(
+                    "solver mesh canonical bytes",
+                    "payload does not match its content address",
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Reads and independently revalidates the canonical solver contract.
@@ -130,8 +129,41 @@ pub(super) fn load_solver_mesh_artifact(
             .map_err(SolverMeshArtifactLoadError::Invalid)?;
         return Ok(mesh);
     }
-    let bytes = runmat_filesystem::read(path).map_err(SolverMeshArtifactLoadError::Read)?;
-    SolverMeshArtifact::canonical_decode(&bytes).map_err(SolverMeshArtifactLoadError::Invalid)
+    let bytes = if expected_content_address(path).is_some() {
+        let (selection, resolved) = super::meshing::MeshFilesystemAuthority::capture(&[path])
+            .map_err(SolverMeshArtifactLoadError::Read)?;
+        let owned = selection
+            .read_published_workspace(
+                &resolved[0],
+                SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
+            )
+            .map_err(SolverMeshArtifactLoadError::Read)?;
+        match owned {
+            Some(bytes) => bytes,
+            None => {
+                use futures::FutureExt;
+                selection
+                    .read(
+                        &resolved[0],
+                        SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
+                    )
+                    .now_or_never()
+                    .ok_or_else(|| {
+                        SolverMeshArtifactLoadError::Read(std::io::Error::new(
+                            std::io::ErrorKind::WouldBlock,
+                            "selected mesh must be loaded asynchronously",
+                        ))
+                    })?
+                    .map_err(SolverMeshArtifactLoadError::Read)?
+            }
+        }
+    } else {
+        runmat_filesystem::read(path).map_err(SolverMeshArtifactLoadError::Read)?
+    };
+    let artifact = SolverMeshArtifact::canonical_decode(&bytes)
+        .map_err(SolverMeshArtifactLoadError::Invalid)?;
+    validate_content_address(path, &artifact)?;
+    Ok(artifact)
 }
 
 #[cfg(test)]

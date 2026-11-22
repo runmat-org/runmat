@@ -65,7 +65,7 @@ fn infer(
 }
 
 #[test]
-fn artifact_writing_constructor_declares_write_without_suspension() {
+fn artifact_writing_constructor_declares_selected_transaction_effects() {
     let writer = catalog_entry::artifact_writing_entry(ConstructorEntryDefinition {
         provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
         name: "fea.study",
@@ -81,11 +81,10 @@ fn artifact_writing_constructor_declares_write_without_suspension() {
         .contract
         .effects
         .contains(&runmat_types::EffectKind::FilesystemWrite));
-    assert!(!writer
-        .contract
-        .effects
-        .contains(&runmat_types::EffectKind::MaySuspend));
-    assert!(entry().contract.capabilities.is_empty());
+    assert!(writer.contract.effects.contains(&runmat_types::EffectKind::FilesystemRead));
+    assert!(writer.contract.effects.contains(&runmat_types::EffectKind::MaySuspend));
+    assert_eq!(writer.contract.async_behavior, crate::BuiltinAsyncBehavior::MaySuspend);
+    assert!(writer.contract.capabilities.is_empty());
 }
 
 #[test]

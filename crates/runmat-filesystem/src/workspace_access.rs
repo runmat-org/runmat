@@ -277,13 +277,17 @@ impl WorkspaceAccess for NativeAccess {
         maximum_resident_bytes: u64,
     ) -> io::Result<WorkspacePublicationOutcome> {
         self.access(true, || {
-            // Only immediate shared memory-provider validation futures; no runtime or second journal lock.
-            futures::executor::block_on(crate::workspace_native::publish_locked(
+            // Only immediate private-memory validation is legal inside the
+            // native journal lock. Never start a nested local executor.
+            use futures::FutureExt;
+            crate::workspace_native::publish_locked(
                 &self.root,
                 request,
                 None,
                 Some(maximum_resident_bytes.min(self.maximum_resident_bytes)),
-            ))
+            )
+            .now_or_never()
+            .ok_or_else(|| io::Error::other("native workspace publication unexpectedly suspended"))?
         })
     }
     fn read(&self, path: &Path, maximum_bytes: u64) -> io::Result<Vec<u8>> {

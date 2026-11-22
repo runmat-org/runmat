@@ -7,6 +7,9 @@ use sha2::{Digest as _, Sha256};
 
 #[path = "meshing/persistence.rs"]
 mod persistence;
+#[path = "meshing/authority.rs"]
+mod authority;
+pub(crate) use authority::MeshFilesystemAuthority;
 
 use super::{
     atomic_write_bytes, current_fea_runtime_config, default_fea_artifact_root,
@@ -224,7 +227,9 @@ pub(crate) async fn persist_supplied_mesh(
 ) -> Result<ResolvedStudyMesh, super::storage::AnalysisPublicationError> {
     use super::storage;
     let logical = mesh_artifact_directory();
-    let (provider, root) = runmat_filesystem::capture_provider_path(&logical)?;
+    let (selection, mut roots) = MeshFilesystemAuthority::capture(&[&logical])?;
+    let root = roots.pop().expect("exactly one captured mesh directory");
+    let provider = selection.provider();
     let maximum = super::configuration::publication_staging_budget()?;
     // A virtual descriptor retains the selected mesh path, even if a later
     // invocation uses a different working directory. Keep native spelling.
@@ -234,41 +239,35 @@ pub(crate) async fn persist_supplied_mesh(
         } else {
             &logical
         };
-    let persist = |access: &persistence::MeshPersistence| {
-        persist_mesh_in(
-            &output.artifact,
-            &output.evidence,
-            descriptor_directory,
-            access,
-        )
+    let pair = EncodedMeshPair::new(&output.artifact, &output.evidence, &selection)?;
+    let descriptor = pair.descriptor(descriptor_directory);
+    let persist = |access: &dyn runmat_filesystem::workspace_access::WorkspaceAccess,
+                   pair: EncodedMeshPair| {
+        persistence::publish_supplied_pair(access, pair.files, maximum, &|| selection.check())
     };
     // An enclosing artifact operation already owns the private stage.
     if let Some(scoped) = storage::scoped_artifact_provider() {
         let access = persistence::MeshPersistence::for_workspace(
             scoped.workspace_access(&root, true, maximum)?,
         )?;
-        return persist(&access);
+        pair.stage(descriptor_directory, &access, &|| selection.check())?;
+        return Ok(descriptor);
     }
+    selection.check()?;
     match provider.workspace_access(&root, true, maximum) {
-        Ok(scope) => return persist(&persistence::MeshPersistence::for_workspace(scope)?),
+        Ok(scope) => {
+            persist(scope.as_ref(), pair)?;
+            return Ok(descriptor);
+        }
         Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {}
         Err(error) => return Err(error.into()),
     }
-    let original = provider.clone();
     storage::with_workspace_artifact_transaction(
         root.clone(),
-        provider,
+        provider.clone(),
         true,
         maximum,
-        || {
-            if !std::sync::Arc::ptr_eq(&original, &runmat_filesystem::current_provider()) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    "mesh artifact filesystem selection has changed",
-                ));
-            }
-            Ok(())
-        },
+        || selection.check_owner(),
         |store| {
             let (_, staged) = store
                 .filesystem_scope()
@@ -276,10 +275,11 @@ pub(crate) async fn persist_supplied_mesh(
             let access = persistence::MeshPersistence::for_workspace(
                 staged.workspace_access(&root, true, maximum)?,
             )?;
-            persist(&access)
+            pair.stage(descriptor_directory, &access, &|| selection.check())
         },
     )
-    .await?
+    .await??;
+    Ok(descriptor)
 }
 
 /// Persist original admitted inventories without constructing a second mesh owner.
@@ -317,24 +317,57 @@ fn persist_mesh_in(
     root: &Path,
     access: &persistence::MeshPersistence,
 ) -> Result<ResolvedStudyMesh, super::storage::AnalysisPublicationError> {
-    let artifact_digest = encode_digest(artifact.canonical_digest.bytes());
-    let artifact_bytes = artifact
-        .canonical_encode_with_cancellation(&MeshPersistenceCancellation)
-        .map_err(|error| error.to_string())?;
-    let evidence_bytes = evidence
-        .canonical_encode()
-        .map_err(|error| error.to_string())?;
-    let evidence_digest = encode_digest(&Sha256::digest(&evidence_bytes).into());
-    let artifact_path = root.join(format!("{artifact_digest}.solver-mesh.cbor"));
-    let evidence_path = root.join(format!(
-        "{artifact_digest}-{evidence_digest}.meshing-evidence.cbor"
-    ));
-    access.persist_typed(&artifact_path, &artifact_bytes)?;
-    access.persist_typed(&evidence_path, &evidence_bytes)?;
-    Ok(ResolvedStudyMesh {
-        artifact_path: Some(artifact_path.display().to_string()),
-        evidence_path: Some(evidence_path.display().to_string()),
-    })
+    let pair = EncodedMeshPair::new(artifact, evidence, &MeshPersistenceCancellation)?;
+    let descriptor = pair.descriptor(root);
+    for (name, bytes) in &pair.files {
+        access.persist_typed(&root.join(name), bytes)?;
+    }
+    Ok(descriptor)
+}
+
+struct EncodedMeshPair {
+    files: [(PathBuf, Vec<u8>); 2],
+}
+
+impl EncodedMeshPair {
+    fn new(
+        artifact: &runmat_meshing_core::SolverMeshArtifact,
+        evidence: &runmat_meshing_core::MeshingEvidence,
+        cancellation: &dyn runmat_meshing_core::MeshingCancellationSignal,
+    ) -> Result<Self, super::storage::AnalysisPublicationError> {
+        let artifact_digest = encode_digest(artifact.canonical_digest.bytes());
+        let artifact_bytes = artifact
+            .canonical_encode_with_cancellation(cancellation)
+            .map_err(|error| error.to_string())?;
+        let evidence_bytes = evidence.canonical_encode().map_err(|error| error.to_string())?;
+        let evidence_digest = encode_digest(&Sha256::digest(&evidence_bytes).into());
+        Ok(Self {
+            files: [
+                (format!("{artifact_digest}.solver-mesh.cbor").into(), artifact_bytes),
+                (format!("{artifact_digest}-{evidence_digest}.meshing-evidence.cbor").into(), evidence_bytes),
+            ],
+        })
+    }
+
+    fn descriptor(&self, root: &Path) -> ResolvedStudyMesh {
+        ResolvedStudyMesh {
+            artifact_path: Some(root.join(&self.files[0].0).display().to_string()),
+            evidence_path: Some(root.join(&self.files[1].0).display().to_string()),
+        }
+    }
+
+    fn stage(
+        &self,
+        root: &Path,
+        access: &persistence::MeshPersistence,
+        check: &impl Fn() -> std::io::Result<()>,
+    ) -> Result<(), super::storage::AnalysisPublicationError> {
+        for (name, bytes) in &self.files {
+            check()?;
+            access.persist_typed(&root.join(name), bytes)?;
+        }
+        Ok(())
+    }
 }
 
 struct MeshPersistenceCancellation;
@@ -401,7 +434,7 @@ fn compare_canonical(
     ))
 }
 
-fn encode_digest(bytes: &[u8; 32]) -> String {
+pub(super) fn encode_digest(bytes: &[u8; 32]) -> String {
     use std::fmt::Write as _;
 
     let mut encoded = String::with_capacity(bytes.len() * 2);

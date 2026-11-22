@@ -22,6 +22,11 @@ pub enum AnalysisPublicationError {
         /// None when access is blocked by an earlier workspace transaction.
         publication: Option<Box<AnalysisPublicationReceipt>>,
     },
+    /// A streamed finalization may have committed. Keep the original
+    /// transcript identity; submitting a fresh transaction is unsafe.
+    WorkspaceCommitUnverified {
+        finish: runmat_filesystem::workspace::streaming::WorkspacePublicationFinish,
+    },
 }
 impl AnalysisPublicationError {
     pub(crate) fn context(self, context: &str) -> Self {
@@ -46,6 +51,9 @@ impl AnalysisPublicationError {
             .and_then(|cause| cause.downcast_ref::<runmat_canonical_codec::CanonicalCodecError>())
         {
             return codec.clone().into();
+        }
+        if let Some(uncertain) = runmat_filesystem::workspace::unverified_commit(&error) {
+            return Self::WorkspaceCommitUnverified { finish: uncertain.finish };
         }
         match runmat_filesystem::workspace::indeterminate_receipt(&error) {
             Some(receipt) => Self::DurabilityIndeterminate {
@@ -83,6 +91,7 @@ impl std::fmt::Display for AnalysisPublicationError {
             Self::Rejected { message } => f.write_str(message),
             Self::ResourceLimit { .. }
             | Self::DurabilityIndeterminate { .. }
+            | Self::WorkspaceCommitUnverified { .. }
             | Self::EvidenceDurabilityIndeterminate { .. } => {
                 let value = serde_json::to_string(self).map_err(|_| std::fmt::Error)?;
                 f.write_str(&value)

@@ -951,7 +951,7 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
         assert!(files[1].readonly);
         assert!(files.iter().all(|file| file.bytes == FILE));
         let transaction = WorkspaceTransaction::capture(
-            selected,
+            selected.clone(),
             ".artifacts".into(),
             true,
             1 << 20,
@@ -975,16 +975,49 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
         drop(scope);
         assert!(harness.edited.lock().unwrap().is_empty());
         assert!(harness.staged.lock().unwrap().is_empty());
+        harness.lose_finish_reply.store(true, Ordering::SeqCst);
         assert!(matches!(
             transaction.commit(&mut || Ok(())).await.unwrap(),
             Some(WorkspacePublicationOutcome::Published { .. })
         ));
+        {
+            let requests = harness.finish_requests.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[0].0, "publication/finish");
+            assert_eq!(requests[1].0, "publication/lookup");
+            assert_eq!(requests[0].1, requests[1].1);
+        }
     });
     assert_eq!(
         *harness.edited.lock().unwrap(),
         ["new-result.m", "remove:old.m"]
     );
     assert!(!sandbox_dir.path().join(".artifacts").exists());
+    harness.staged.lock().unwrap().clear();
+    block_on(async {
+        let transaction = WorkspaceTransaction::capture(
+            selected,
+            ".artifacts".into(),
+            true,
+            1 << 20,
+            &mut || Ok(()),
+        ).await.unwrap();
+        let view = transaction.view();
+        let scope = view.workspace_access(std::path::Path::new(".artifacts"), true, 1 << 20)
+            .unwrap();
+        scope.atomic_create_new(std::path::Path::new("unverified-result.m"), FILE, 64).unwrap();
+        drop(scope);
+        harness.lose_finish_reply.store(true, Ordering::SeqCst);
+        let failure = transaction.commit_with_recovery_authority(
+            &mut || Ok(()),
+            &mut || Err(std::io::Error::from(ErrorKind::PermissionDenied)),
+        ).await.unwrap_err();
+        let uncertain = crate::workspace::unverified_commit(&failure).unwrap();
+        let requests = harness.finish_requests.lock().unwrap();
+        assert_eq!(requests.len(), 3, "revoked authority may not query a receipt");
+        assert_eq!(requests[2].0, "publication/finish");
+        assert_eq!(uncertain.finish, requests[2].1);
+    });
 }
 
 #[test]
