@@ -1,8 +1,9 @@
 //! Publish a prepared app axes in the exact parent scene.
 
 use super::*;
+use crate::builtins::plotting::coordinate_admission::CoordinateWork;
 use crate::builtins::plotting::properties::AppAxesEdits;
-use crate::context::RuntimeContext;
+use crate::context::{RuntimeContext, RuntimeGraphicsSceneProposal};
 use crate::execution::RootedValue;
 
 pub(super) fn issue_axes(
@@ -30,6 +31,12 @@ pub(crate) fn create_app_axes(
         return publish_app_figure(figure, String::new(), Some(index), runtime, BUILTIN, check);
     };
     let handle = parent.selection().figure_handle();
+    if parent.figure().app_grid_axes().next().is_some() {
+        return Err(grid_axes_error(
+            BUILTIN,
+            "the selected grid axes scene cannot mix direct Figure axes",
+        ));
+    }
     let index = parent.figure().next_ui_axes_slot();
     let layout = edits.resolve_layout(parent.figure().position)?;
 
@@ -82,4 +89,484 @@ pub(crate) fn create_app_axes(
         scene: Some(&scene),
     });
     Ok(rooted)
+}
+
+/// Grid-backed axes use the real axes slot and stage the admitted scene on
+/// the existing host. The following graphics flush measures its viewport.
+pub(crate) fn create_grid_app_axes(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    parent: SelectedAppFigure,
+    edits: AppAxesEdits,
+) -> BuiltinResult<RootedValue> {
+    use runmat_plot::plots::app_grid::AppGridPlacement;
+    const NAME: &str = "uiaxes";
+    let failure = |detail| grid_axes_error(NAME, detail);
+    let parent_slot = parent
+        .parent_slot()
+        .ok_or_else(|| failure("requires an exact live grid parent"))?;
+    if edits.has_authored_layout() {
+        return Err(failure(
+            "a grid, rather than authored Position or Units, lays out these axes",
+        ));
+    }
+    work.check()?;
+    let handle = parent.selection().figure_handle();
+    let source = parent.figure();
+    let index = source.next_ui_axes_slot();
+    let mut frames = source.app_control_frames().to_vec();
+    let grid = frames
+        .iter_mut()
+        .find(|frame| frame.slot == parent_slot)
+        .and_then(|frame| frame.grid.as_mut())
+        .ok_or_else(|| failure("selected grid lost its layout"))?;
+    let cell = grid
+        .auto_place(app_control::grid::occupied_cells(source, parent_slot))
+        .ok_or_else(|| failure("grid has no remaining track capacity"))?;
+    let fresh = Figure::new_with_kind(FigureKind::Ui);
+    // Quote the scene and spare growth of its existing axes storage before
+    // making a full clone. The fresh Figure bounds the new default payload.
+    let budget = (|| {
+        source
+            .app_control_proposal_bytes(&frames, frames.capacity())?
+            .checked_add(source.retained_snapshot_bytes()?)?
+            .checked_add(fresh.retained_snapshot_bytes()?)
+    })()
+    .ok_or_else(|| failure("grid axes scene retention overflowed"))?;
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(NAME)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    let proposal = RuntimeGraphicsSceneProposal::from_property(parent.selection(), source, budget)?;
+    {
+        let _entered = runtime.enter();
+        service.admit_scene_update(&proposal)?;
+    }
+    work.check()?;
+    let mut candidate = source.as_ref().clone();
+    candidate
+        .replace_app_control_frames(frames)
+        .map_err(failure)?;
+    let placed = candidate.add_ui_axes();
+    debug_assert_eq!(placed, index);
+    let layout = edits.resolve_layout(source.position)?;
+    edits.apply(&mut candidate, index, layout);
+    candidate
+        .place_ui_axes_in_app_grid(index, AppGridPlacement { parent_slot, cell })
+        .map_err(failure)?;
+    candidate.set_active_axes_index(index);
+    if candidate
+        .retained_snapshot_bytes()
+        .is_none_or(|actual| actual > budget)
+    {
+        return Err(failure(
+            "materialized grid axes scene exceeds the admitted bound",
+        ));
+    }
+    let (receiver, owner) = issue_axes(handle, index, NAME)?;
+    let value = graphics_receiver::materialize_receiver_object(
+        runmat_types::standard::UI_AXES,
+        receiver.clone(),
+    )
+    .map_err(|error| plotting_error_with_source(NAME, error.to_string(), error))?;
+    let rooted = RootedValue::in_optional_context(value, Some(runtime))?;
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    retirement.arm();
+    let retained = callbacks::retain_value_in_context(Some(runtime), rooted.value().clone(), NAME)?;
+    let layout = app_control::new_layout_entry(
+        runtime,
+        handle,
+        runmat_value::GraphicsGridChild::UiAxes(index),
+        NAME,
+    )?;
+    app_control::stage_successor_for_flush(
+        runtime,
+        work,
+        service.as_ref(),
+        parent.selection(),
+        NAME,
+    )?;
+    work.check()?;
+    let (scene, replaced) = {
+        let mut guard = registry();
+        let selection = parent.into_current(&guard, NAME)?;
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(NAME, cause))?;
+        let mutation = app_control::admitted_mutation(runtime, &selection, state, NAME)?;
+        let predecessor = state.scene_lease.clone();
+        work.check_invocation()?;
+        let state = get_state_mut(&mut guard, handle);
+        let mut entry = AxesReceiverEntry::with_value(receiver, owner, retained);
+        entry.layout = Some(layout);
+        let replaced = state.axes_receivers.insert(index, entry);
+        state.active_axes = index;
+        state.reset_cycle(index);
+        let scene = app_control::publish_with_successor(
+            state,
+            candidate,
+            handle,
+            selection.figure_receiver(),
+            mutation,
+            &predecessor,
+        );
+        guard.current = handle;
+        (scene, replaced)
+    };
+    drop(replaced);
+    app_control::notify_current(&scene);
+    Ok(rooted)
+}
+
+fn grid_axes_error(name: &'static str, detail: &'static str) -> RuntimeError {
+    crate::builtins::plotting::plotting_error(name, format!("{name}: {detail}"))
+}
+
+pub(super) fn grid_child_value<'a>(
+    state: &'a FigureState,
+    index: usize,
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<(&'a GraphicsReceiverRef, &'a callbacks::GraphicsValueToken)> {
+    let receiver = state
+        .axes_receivers
+        .get(&index)
+        .filter(|entry| {
+            entry.layout.is_some() && state.figure.axes_app_grid_placement(index).is_some()
+        })
+        .ok_or_else(|| grid_axes_error(name, "selected app grid axes retired"))?;
+    let value = receiver
+        .value
+        .as_ref()
+        .filter(|value| value.is_visible_to(Some(runtime)))
+        .ok_or_else(|| grid_axes_error(name, "grid axes belongs to another or retired Runtime"))?;
+    Ok((&receiver.receiver, value))
+}
+
+pub(super) fn layout_cell_in_state(
+    state: &FigureState,
+    index: usize,
+    receiver: &GraphicsReceiverRef,
+) -> Option<runmat_plot::plots::app_grid::GridCell> {
+    let child = state.axes_receivers.get(&index)?;
+    let layout = child.layout.as_ref()?;
+    if !layout.receiver.shares_lease(receiver) || !layout.value.is_live() {
+        return None;
+    }
+    let placement = state.figure.axes_app_grid_placement(index)?;
+    let parent = state.app_controls.get(&placement.parent_slot)?;
+    if !parent.is_live_receiver(&parent.receiver)
+        || !child.value.as_ref()?.belongs_to_owner(parent.owner)
+    {
+        return None;
+    }
+    let grid = state
+        .figure
+        .app_control_frames()
+        .iter()
+        .find(|frame| frame.slot == placement.parent_slot)?
+        .grid
+        .as_ref()?;
+    grid.contains(placement.cell).then_some(placement.cell)
+}
+
+pub(crate) fn owns_grid_layout(
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<bool> {
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Ok(false);
+    };
+    let guard = registry();
+    let state = selection
+        .validate(&guard)
+        .map_err(|cause| map_figure_error(name, cause))?;
+    Ok(state.figure.axes_app_grid_placement(index).is_some())
+}
+
+pub(crate) fn read_grid_property(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    property: &str,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let fail = |detail| grid_axes_error(name, detail);
+    let runtime = runtime.ok_or_else(|| fail("requires the original grid axes runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Err(fail("requires exact grid axes"));
+    };
+    let value = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+        grid_child_value(state, index, runtime, name)?;
+        let placement = state
+            .figure
+            .axes_app_grid_placement(index)
+            .expect("selected grid");
+        let layout = state.axes_receivers[&index]
+            .layout
+            .as_ref()
+            .filter(|entry| layout_cell_in_state(state, index, &entry.receiver).is_some())
+            .ok_or_else(|| fail("grid axes layout retired"))?;
+        match property {
+            "layout" => Some(layout.value.clone()),
+            "parent" => Some(
+                state.app_controls[&placement.parent_slot]
+                    .receiver_value
+                    .clone(),
+            ),
+            _ => None,
+        }
+    };
+    let value = if let Some(token) = value {
+        token
+            .resolve_in_context(Some(runtime))
+            .ok_or_else(|| fail("grid axes property retired"))?
+    } else {
+        work.check()?;
+        let geometry = runtime
+            .service_ports()
+            .require_graphics_presentation(name)
+            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+            .presented_grid_axes_geometry(
+                runtime,
+                selection.figure_receiver(),
+                selection.scene_lease(),
+                index,
+            )?
+            .ok_or_else(|| fail("grid axes geometry needs a measured selected viewport"))?;
+        let bounds = if property == "innerposition" {
+            geometry
+                .inner_position
+                .ok_or_else(|| fail("grid axes has no measured plot area"))?
+        } else {
+            geometry.position
+        };
+        Tensor::new(bounds.to_vec(), vec![1, 4])
+            .map(Value::Tensor)
+            .map_err(|_| fail("grid axes position could not be materialized"))?
+    };
+    work.check()?;
+    selection
+        .ensure_current()
+        .map_err(|cause| map_figure_error(name, cause))?;
+    Ok(value)
+}
+
+pub(crate) fn reaccept_layout(
+    runtime: Option<&RuntimeContext>,
+    axes: &GraphicsPropertySelection,
+    value: &Value,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let fail = || grid_axes_error(name, "requires this axes' exact layout-options receiver");
+    let runtime = runtime.ok_or_else(fail)?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let GraphicsReceiverKind::Axes { index, .. } = axes.receiver().kind() else {
+        return Err(fail());
+    };
+    let layout =
+        super::super::properties::select_graphics_property(value, name)?.ok_or_else(fail)?;
+    {
+        let guard = registry();
+        let state = axes
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+        grid_child_value(state, index, runtime, name)?;
+        if !axes
+            .figure_receiver()
+            .shares_lease(layout.figure_receiver())
+            || layout_cell_in_state(state, index, layout.receiver()).is_none()
+        {
+            return Err(fail());
+        }
+        layout
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+    }
+    work.check()?;
+    axes.ensure_current()
+        .map_err(|cause| map_figure_error(name, cause))
+}
+
+pub(super) async fn assign_grid_axes(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    index: usize,
+    row: Option<[u8; 2]>,
+    column: Option<[u8; 2]>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let fail = |detail| grid_axes_error(name, detail);
+    let (source, mut placement) = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+        grid_child_value(state, index, runtime, name)?;
+        (
+            state.figure.snapshot(),
+            state
+                .figure
+                .axes_app_grid_placement(index)
+                .expect("live grid axes"),
+        )
+    };
+    let before = placement;
+    if let Some(row) = row {
+        placement.cell.row = row;
+    }
+    if let Some(column) = column {
+        placement.cell.column = column;
+    }
+    work.check()?;
+    if before == placement {
+        return selection
+            .ensure_current()
+            .map_err(|cause| map_figure_error(name, cause));
+    }
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .clone();
+    let budget = source
+        .retained_snapshot_bytes()
+        .ok_or_else(|| fail("scene retention overflowed"))?;
+    let proposal = RuntimeGraphicsSceneProposal::from_property(selection, &source, budget)?;
+    {
+        let _entered = runtime.enter();
+        service.admit_scene_update(&proposal)?;
+    }
+    work.check()?;
+    let mut candidate = source.as_ref().clone();
+    candidate
+        .place_ui_axes_in_app_grid(index, placement)
+        .map_err(fail)?;
+    let defer = runtime.graphics_callback_mutation().is_some();
+    if defer {
+        app_control::stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
+    }
+    work.check()?;
+    let scene = {
+        let mut guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
+        grid_child_value(state, index, runtime, name)?;
+        if !FigureOwner::ptr_eq(&source, &state.figure.snapshot()) {
+            return Err(fail("selected grid axes scene changed"));
+        }
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if !app_control::lifecycle::admits_live_control_mutation(state, placement.parent_slot) {
+            return Err(fail("grid axes parent is reserved for deletion"));
+        }
+        let predecessor = state.scene_lease.clone();
+        let mutation = app_control::admitted_mutation(runtime, selection, state, name)?;
+        let handle = selection.figure_handle();
+        work.check_invocation()?;
+        app_control::publish_with_successor(
+            get_state_mut(&mut guard, handle),
+            candidate,
+            handle,
+            selection.figure_receiver(),
+            mutation,
+            &predecessor,
+        )
+    };
+    app_control::complete_update(runtime, work, Some((service, scene)), defer).await
+}
+
+pub(super) fn grid_children_to_retire(figure: &Figure, controls: &[u32]) -> Vec<usize> {
+    figure
+        .app_grid_axes()
+        .filter_map(|(index, placement)| controls.contains(&placement.parent_slot).then_some(index))
+        .collect()
+}
+
+pub(crate) async fn try_delete(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<bool> {
+    const NAME: &str = "delete";
+    let Value::HandleObject(handle) = value else {
+        return Ok(false);
+    };
+    if handle.class_name != runmat_types::standard::UI_AXES {
+        return Ok(false);
+    }
+    let Some(selection) = super::super::properties::select_graphics_property(value, NAME)? else {
+        return Ok(false);
+    };
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Ok(false);
+    };
+    if !owns_grid_layout(&selection, NAME)? {
+        return Ok(false);
+    }
+    let fail = |detail| grid_axes_error(NAME, detail);
+    let runtime = runtime.ok_or_else(|| fail("requires the original grid axes Runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), NAME)?;
+    let source = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(NAME, cause))?;
+        grid_child_value(state, index, runtime, NAME)?;
+        state.figure.snapshot()
+    };
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(NAME)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
+        .clone();
+    let budget = source
+        .retained_snapshot_bytes()
+        .ok_or_else(|| fail("scene retention overflowed"))?;
+    let proposal = RuntimeGraphicsSceneProposal::from_property(&selection, &source, budget)?;
+    {
+        let _entered = runtime.enter();
+        service.admit_scene_update(&proposal)?;
+    }
+    work.check()?;
+    let mut candidate = source.as_ref().clone();
+    candidate.retire_axes(index);
+    let defer = runtime.graphics_callback_mutation().is_some();
+    if defer {
+        app_control::stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
+    }
+    work.check()?;
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    let scene = {
+        let mut guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(NAME, cause))?;
+        grid_child_value(state, index, runtime, NAME)?;
+        if !FigureOwner::ptr_eq(&source, &state.figure.snapshot()) {
+            return Err(fail("selected grid axes scene changed"));
+        }
+        let predecessor = state.scene_lease.clone();
+        let mutation = app_control::admitted_mutation(runtime, &selection, state, NAME)?;
+        let figure = selection.figure_handle();
+        work.check_invocation()?;
+        retirement.arm();
+        super::clear_axes::retire_registered_axes(&mut guard, figure, &[index]);
+        let state = get_state_mut(&mut guard, figure);
+        state.active_axes = candidate.active_axes_index;
+        app_control::publish_with_successor(
+            state,
+            candidate,
+            figure,
+            selection.figure_receiver(),
+            mutation,
+            &predecessor,
+        )
+    };
+    app_control::complete_update(runtime, &work, Some((service, scene)), defer).await?;
+    Ok(true)
 }

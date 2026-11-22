@@ -474,9 +474,9 @@ impl WebRenderer {
         Ok(renderer)
     }
 
-    fn pick_axes_index(&self, position: glam::Vec2) -> usize {
+    fn pick_axes_index(&self, position: glam::Vec2) -> Option<usize> {
         for (i, (x, y, w, h)) in self.last_axes_viewports_px.iter().enumerate() {
-            if !self.plot_renderer.figure_axes_is_live(i) {
+            if !self.plot_renderer.figure_axes_is_live(i) || *w == 0 || *h == 0 {
                 continue;
             }
             let x0 = *x as f32;
@@ -484,12 +484,16 @@ impl WebRenderer {
             let x1 = (*x + *w) as f32;
             let y1 = (*y + *h) as f32;
             if position.x >= x0 && position.x <= x1 && position.y >= y0 && position.y <= y1 {
-                return i;
+                return Some(i);
             }
         }
-        (0..self.plot_renderer.figure_axes_count())
-            .find(|index| self.plot_renderer.figure_axes_is_live(*index))
-            .unwrap_or(0)
+        if self.plot_renderer.figure_has_app_grid_axes() {
+            None
+        } else {
+            Some((0..self.plot_renderer.figure_axes_count())
+                .find(|index| self.plot_renderer.figure_axes_is_live(*index))
+                .unwrap_or(0))
+        }
     }
 
     /// Apply a user interaction event (mouse/keyboard) to the renderer state.
@@ -619,7 +623,10 @@ impl WebRenderer {
                     delta.y
                 );
                 if buttons != 0 && delta.length_squared() > f32::EPSILON {
-                    let axes_index = self.pick_axes_index(position);
+                    let Some(axes_index) = self.pick_axes_index(position) else {
+                        self.last_pointer_position = position;
+                        return false;
+                    };
                     let (vx, vy, vw, vh) = self
                         .last_axes_viewports_px
                         .get(axes_index)
@@ -677,7 +684,10 @@ impl WebRenderer {
                         target.z
                     );
                 }
-                let axes_index = self.pick_axes_index(position);
+                let Some(axes_index) = self.pick_axes_index(position) else {
+                    self.last_pointer_position = position;
+                    return false;
+                };
                 if let Some(cam) = self.plot_renderer.axes_camera_mut(axes_index) {
                     let (vx, vy, vw, vh) = self
                         .last_axes_viewports_px
@@ -807,6 +817,18 @@ impl WebRenderer {
             return None;
         }
         self.app_geometry.read(receiver, scene, slot)
+    }
+
+    pub fn presented_grid_axes_geometry(
+        &self,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        index: usize,
+    ) -> Option<crate::plots::app_geometry::AppControlGeometry> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry.read_axes_geometry(receiver, scene, index)
     }
 
     pub fn presented_table_position(
@@ -1741,6 +1763,7 @@ impl WebRenderer {
         }
         let active_axes = self
             .pick_axes_index(self.last_pointer_position)
+            .unwrap_or(0)
             .min(axes.len().saturating_sub(1));
         PlotSurfaceCameraState { active_axes, axes }
     }
@@ -2186,12 +2209,16 @@ impl WebRenderer {
                         emission,
                         &axes_plot_sizes_px,
                     );
-                if axes_plot_rects.len() > 1 {
+                if axes_plot_rects.len() > 1 || self.plot_renderer.figure_has_app_grid_axes() {
                     let sw = self.surface_config.width as f32;
                     let sh = self.surface_config.height as f32;
                     let mut viewports: Vec<(u32, u32, u32, u32)> =
                         Vec::with_capacity(axes_plot_rects.len());
                     for (axes_index, r) in axes_plot_rects.into_iter().enumerate() {
+                        if !r.is_positive() {
+                            viewports.push((0, 0, 0, 0));
+                            continue;
+                        }
                         let rx = (r.min.x * ppp).round().max(0.0);
                         let ry = (r.min.y * ppp).round().max(0.0);
                         let mut rw = (r.width() * ppp).round().max(1.0);

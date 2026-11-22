@@ -150,6 +150,9 @@ fn project_axes_metadata(
     if plan.full {
         add_full_axes_remap(source, plan, remap);
         let mut cloned = source.clone();
+        // A selected-subset export creates a stand-alone axes; the source
+        // app grid is not one of the projected objects.
+        cloned.app_grid_placement = None;
         cloned.overlay_parent = remap_overlay(source, plan, axes_remap)?;
         validate_source_layout(figure, plan.source, &cloned)?;
         return Ok(cloned);
@@ -183,6 +186,7 @@ fn project_axes_metadata(
         next_plot: source.next_plot,
         axes_kind: source.axes_kind,
         overlay_parent: remap_overlay(source, plan, axes_remap)?,
+        app_grid_placement: None,
         y_axis_location: source.y_axis_location.clone(),
         position: source.position,
         position_explicit: source.position_explicit,

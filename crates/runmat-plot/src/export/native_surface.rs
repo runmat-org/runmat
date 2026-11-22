@@ -821,6 +821,10 @@ impl NativeSurfaceRenderContext {
                 let sh = self.config.height as f32;
                 let mut viewports: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(rects.len());
                 for (rect_index, r) in rects.into_iter().enumerate() {
+                    if !r.is_positive() {
+                        viewports.push((0, 0, 0, 0));
+                        continue;
+                    }
                     log::debug!(
                         "runmat-plot: native_surface.render_scene_with_overlay.subplot_rect viewport_index={} rect=({}, {})..({}, {})",
                         rect_index,

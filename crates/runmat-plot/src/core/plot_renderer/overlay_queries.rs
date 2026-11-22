@@ -302,6 +302,9 @@ impl PlotRenderer {
     pub fn figure_requires_axes_layout(&self) -> bool {
         self.figure_axes_count() > 1 || self.figure_axes_use_independent_layout()
     }
+    pub(crate) fn figure_has_app_grid_axes(&self) -> bool {
+        self.last_figure.as_ref().is_some_and(|figure| figure.app_grid_axes().next().is_some())
+    }
     pub fn figure_axes_is_live(&self, axes_index: usize) -> bool {
         self.last_figure
             .as_ref()

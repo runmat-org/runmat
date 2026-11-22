@@ -127,7 +127,7 @@ pub(crate) fn capture_parent(
         {
             let runtime =
                 runtime.ok_or_else(|| error("selected grid needs its originating Runtime"))?;
-            SelectedAppFigure::capture_table_grid(selection, runtime, BUILTIN).map(Some)
+            SelectedAppFigure::capture_grid_child(selection, runtime, BUILTIN).map(Some)
         }
         _ => Err(error("Parent must be an admitted live app figure or grid")),
     }
@@ -445,6 +445,7 @@ pub(crate) async fn create(
         frame.grid_child_order = runmat_plot::plots::app_control::grid_children_in_paint_order(
             source.app_control_frames(),
             source.ui_tables(),
+            source.app_grid_axes(),
             parent_slot,
         );
         frame

@@ -65,6 +65,7 @@ impl FigureScene {
     pub const UI_TABLE_ICON_SCHEMA_VERSION: u32 = 17;
     pub const UI_TABLE_RASTER_ICON_SCHEMA_VERSION: u32 = 18;
     pub const GRID_CHILD_STACKING_SCHEMA_VERSION: u32 = 23;
+    pub const GRID_UI_AXES_SCHEMA_VERSION: u32 = 24;
 
     fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
         if tables.is_empty() {
@@ -149,12 +150,19 @@ impl FigureScene {
     pub const MIXED_APP_COMPONENT_SCHEMA_VERSION: u32 = 19;
 
     fn scene_version(
-        figure_kind: FigureKind,
+        metadata: &FigureMetadata,
         tables: &[crate::plots::figure::UiTablePresentation],
         controls: &[crate::plots::app_control::AppControlFrame],
     ) -> u32 {
+        if metadata
+            .axes_metadata
+            .as_ref()
+            .is_some_and(|axes| axes.iter().any(|axis| axis.app_grid_placement.is_some()))
+        {
+            return Self::GRID_UI_AXES_SCHEMA_VERSION;
+        }
         let features =
-            Self::schema_for_tables(tables).max(Self::schema_for_controls(figure_kind, controls));
+            Self::schema_for_tables(tables).max(Self::schema_for_controls(metadata.kind, controls));
         if !tables.is_empty() && !controls.is_empty() {
             features.max(Self::MIXED_APP_COMPONENT_SCHEMA_VERSION)
         } else {
@@ -178,7 +186,7 @@ impl FigureScene {
 
         Self {
             schema_version: Self::scene_version(
-                snapshot.metadata.kind,
+                &snapshot.metadata,
                 &snapshot.ui_tables,
                 &snapshot.app_controls,
             ),
@@ -236,7 +244,7 @@ impl FigureScene {
 
         Ok(Self {
             schema_version: Self::scene_version(
-                snapshot.metadata.kind,
+                &snapshot.metadata,
                 &snapshot.ui_tables,
                 &snapshot.app_controls,
             ),
@@ -403,6 +411,11 @@ impl FigureScene {
         if !figure.validates_app_grid_order() {
             return Err("figure scene grid order references a child outside its parent".into());
         }
+        if !figure.validates_app_grid_axes() {
+            return Err(
+                "figure scene UIAxes placement has no live app grid covering its cell".into(),
+            );
+        }
 
         Ok(figure)
     }
@@ -446,11 +459,16 @@ impl FigureScene {
     pub(super) fn validate_schema_version(&self) -> Result<(), String> {
         let required_by_tables = Self::schema_for_tables(&self.ui_tables);
         let current = Self::schema_for_controls(self.metadata.kind, &self.app_controls);
-        let required = Self::scene_version(self.metadata.kind, &self.ui_tables, &self.app_controls);
+        let required = Self::scene_version(&self.metadata, &self.ui_tables, &self.app_controls);
         if self.schema_version == 0 || self.schema_version > required {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
                 self.schema_version, required
+            ));
+        }
+        if required == Self::GRID_UI_AXES_SCHEMA_VERSION && self.schema_version < required {
+            return Err(format!(
+                "grid UIAxes placement requires figure scene schema version {required}"
             ));
         }
         if !self.ui_tables.is_empty() && self.schema_version < Self::UI_TABLE_SCHEMA_VERSION {

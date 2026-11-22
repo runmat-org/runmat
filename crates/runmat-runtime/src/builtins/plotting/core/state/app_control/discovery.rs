@@ -104,6 +104,9 @@ fn direct_figure_children<'a>(
             continue;
         };
         has_live_axes = true;
+        if metadata.app_grid_placement.is_some() {
+            continue;
+        }
         let value = state
             .axes_receivers
             .get(&index)
@@ -501,6 +504,7 @@ type DiscoveryCandidate<'a> = (DiscoveryHandle<'a>, &'static str, Option<String>
 enum AppFinding<'a> {
     Control(HierarchyControl<'a>),
     Table(callbacks::GraphicsValueToken),
+    Axes(usize, callbacks::GraphicsValueToken),
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -661,6 +665,18 @@ pub(crate) fn find_subtree(
                     candidates.push((DiscoveryHandle::Retained(value), "uitable", None));
                     continue;
                 }
+                AppFinding::Axes(index, value) => {
+                    candidates.push((DiscoveryHandle::Retained(value), "axes", None));
+                    if max_depth.is_none_or(|max| depth < max) {
+                        let charts = direct_axes_children(
+                            &guard, state, selection.figure_handle(), index, work, Some(runtime), name,
+                        )?;
+                        candidates.extend(charts.into_iter().map(|value| {
+                            (DiscoveryHandle::Retained(value), "surface", None)
+                        }));
+                    }
+                    continue;
+                }
             };
             candidates.push((
                 DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
@@ -678,6 +694,9 @@ pub(crate) fn find_subtree(
                             runmat_value::GraphicsGridChild::UiTable(_) if !controls_only =>
                                 AppFinding::Table(child.value.clone()),
                             runmat_value::GraphicsGridChild::UiTable(_) => continue,
+                            runmat_value::GraphicsGridChild::UiAxes(index) if !controls_only =>
+                                AppFinding::Axes(index, child.value.clone()),
+                            runmat_value::GraphicsGridChild::UiAxes(_) => continue,
                         };
                         stack.push((child, depth + 1));
                     }

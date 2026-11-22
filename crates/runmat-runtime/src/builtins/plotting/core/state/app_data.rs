@@ -103,6 +103,7 @@ pub(super) struct AxesReceiverEntry {
     pub(super) receiver: GraphicsReceiverRef,
     pub(super) alias: Option<u64>,
     pub(super) value: Option<GraphicsValueToken>,
+    pub(super) layout: Option<super::app_control::LayoutEntry>,
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
@@ -132,6 +133,7 @@ impl AxesReceiverEntry {
             receiver,
             alias: None,
             value: None,
+            layout: None,
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),

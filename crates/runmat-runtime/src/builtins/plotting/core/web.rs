@@ -404,6 +404,18 @@ pub(crate) mod wasm {
         })
     }
 
+    pub(super) fn presented_grid_axes_geometry(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        index: usize,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGeometry>> {
+        read_presented_surface(port, runtime, receiver, scene, |entry| {
+            entry.renderer.presented_grid_axes_geometry(receiver, scene, index)
+        })
+    }
+
     pub(super) fn presented_table_position(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,

@@ -2,7 +2,7 @@
 //! and handle; this frame carries literal text for the renderer and replay.
 
 use super::UiTableRasterIcon;
-use crate::plots::app_grid::GridCell;
+pub use crate::plots::app_grid::AppGridPlacement as UiTableGridPlacement;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::sync::Arc;
 
@@ -25,14 +25,6 @@ pub struct UiTablePresentation {
         deserialize_with = "bounded_table_styles"
     )]
     styles: Vec<UiTableStyleLayer>,
-}
-
-/// The table's own parent and inclusive cell, independent of its table id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UiTableGridPlacement {
-    pub parent_slot: u32,
-    pub cell: GridCell,
 }
 
 pub(crate) fn bounded_table_presentations<'de, D: Deserializer<'de>>(

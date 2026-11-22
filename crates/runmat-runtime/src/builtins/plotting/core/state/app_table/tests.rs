@@ -852,12 +852,30 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(member(layout.value(), "Row").unwrap().value(), &row_span);
         let layout_receiver = select(layout.value()).receiver().clone();
         let table_receiver = select(nested.value()).receiver().clone();
+
+        let axes_args = [grid.value().clone(), Value::from("YLim"),
+            Value::Tensor(Tensor::new(vec![-2.0, 3.0], vec![1, 2]).unwrap())];
+        let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            Some(runtime.clone()),
+            BuiltinArguments::from_borrowed(&axes_args, Some(&runtime)).unwrap(),
+        ).unwrap();
+        let axes_receiver = select(axes.value()).receiver().clone();
+        let axes_layout = member(axes.value(), "Layout").unwrap();
+        assert_eq!(member(axes.value(), "Parent").unwrap().value(), grid.value());
+        assert_eq!(member(axes_layout.value(), "Row").unwrap().value(), &Value::Num(2.0));
+        assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(1.0));
+        assert!(assign(axes_layout.value(), "Column", &Value::Num(2.0)).is_err(), "overlap has no supported compositing order");
+        assert!(assign(grid.value(), "BackgroundColor", &Value::from("red")).is_err());
+        assert!(member(axes.value(), "OuterPosition").is_err(), "fixture has no measured viewport");
+        let axes_layout_receiver = select(axes_layout.value()).receiver().clone();
         host.expected_tables.set(0);
         assert!(futures::executor::block_on(super::super::app_control::try_delete(
             Some(&runtime), grid.value(),
         )).unwrap());
         assert!(!graphics_receiver_valid(&layout_receiver));
         assert!(!graphics_receiver_valid(&table_receiver));
+        assert!(!graphics_receiver_valid(&axes_receiver));
+        assert!(!graphics_receiver_valid(&axes_layout_receiver));
         assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
         close_figure(Some(owner)).unwrap();
     });

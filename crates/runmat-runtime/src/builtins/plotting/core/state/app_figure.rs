@@ -29,9 +29,9 @@ impl SelectedAppFigure {
         Self::capture_for(selection, None, builtin)
     }
 
-    /// A table may attach to an exact retained GridLayout, never an inferred
-    /// figure or a coincident control slot from another Runtime.
-    pub(super) fn capture_table_grid(
+    /// Attach a real plot child to the exact retained GridLayout, never an
+    /// inferred Figure or a coincident control slot from another runtime.
+    pub(crate) fn capture_grid_child(
         selection: GraphicsPropertySelection,
         runtime: &crate::context::RuntimeContext,
         builtin: &'static str,
@@ -171,7 +171,7 @@ impl SelectedAppFigure {
         &self.selection
     }
 
-    pub(super) fn parent_slot(&self) -> Option<u32> {
+    pub(crate) fn parent_slot(&self) -> Option<u32> {
         self.parent_slot
     }
 

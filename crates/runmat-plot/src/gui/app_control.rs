@@ -7,7 +7,7 @@ use crate::plots::app_control::{
 #[cfg(test)]
 use crate::plots::app_geometry::SecondaryTarget;
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
-use crate::plots::app_grid::{GridCell, GridMeasure};
+use crate::plots::app_grid::{AppGridPlacement, GridCell, GridMeasure};
 use crate::plots::figure::UiTablePresentation;
 use egui::{
     pos2, vec2, Align, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Vec2,
@@ -38,6 +38,7 @@ pub fn paint_tree(
         layer,
         frames,
         &[],
+        &[],
         interactive,
         activation,
         |_, _, _, _, _, _| {},
@@ -51,6 +52,7 @@ pub(crate) fn paint_tree_with_editors(
     layer: Id,
     frames: &[AppControlFrame],
     tables: &[UiTablePresentation],
+    axes: &[(usize, AppGridPlacement)],
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
     mut editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
@@ -61,6 +63,7 @@ pub(crate) fn paint_tree_with_editors(
     struct Layout<'a, F, E, T> {
         frames: &'a [AppControlFrame],
         tables: &'a [UiTablePresentation],
+        axes: &'a [(usize, AppGridPlacement)],
         layer: Id,
         interactive: bool,
         activation: &'a mut F,
@@ -206,7 +209,7 @@ pub(crate) fn paint_tree_with_editors(
             }
             if let Some(grid) = &frame.grid {
                 let frames = self.frames;
-                let children = grid_children(frames, self.tables, frame.slot);
+                let children = grid_children(frames, self.tables, self.axes, frame.slot);
                 let Some(layout) = grid.resolve(
                     f64::from(bounds.width()),
                     f64::from(bounds.height()),
@@ -266,6 +269,16 @@ pub(crate) fn paint_tree_with_editors(
                                 (self.table_projection)(
                                     ui, table, child_bounds, clipped, bounds, enabled,
                                     &mut self.geometry,
+                                );
+                            }
+                            GridChild::Axes(index) => {
+                                self.geometry.axes_grid_cells.push(
+                                    crate::plots::app_geometry::GridAxesCell {
+                                        index,
+                                        outer: child_bounds,
+                                        clip: clipped.intersect(ui.clip_rect()),
+                                        parent: bounds,
+                                    }
                                 );
                             }
                         }
@@ -457,6 +470,7 @@ pub(crate) fn paint_tree_with_editors(
     let mut paint = Layout {
         frames,
         tables,
+        axes,
         layer,
         interactive,
         activation: &mut activation,
@@ -465,6 +479,7 @@ pub(crate) fn paint_tree_with_editors(
         intrinsic: IntrinsicMeasurements {
             frames,
             tables,
+            axes,
             widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
             heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
         },
@@ -527,7 +542,7 @@ fn paint_tooltip(ui: &egui::Ui, viewport: Rect, layer: Id, anchor: Rect, text: &
         .galley(origin + Vec2::splat(PAD), galley, color);
 }
 
-fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
+pub(super) fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
     [
         f64::from(rect.left()) - f64::from(parent.left()),
         f64::from(parent.bottom()) - f64::from(rect.bottom()),
@@ -539,14 +554,16 @@ fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
 enum GridChild<'a> {
     Control(&'a AppControlFrame),
     Table(&'a UiTablePresentation),
+    Axes(usize),
 }
 
 fn grid_children<'a>(
     frames: &'a [AppControlFrame],
     tables: &'a [UiTablePresentation],
+    axes: &'a [(usize, AppGridPlacement)],
     parent: u32,
 ) -> impl Iterator<Item = (GridCell, GridChild<'a>)> + Clone {
-    grid_children_in_paint_order(frames, tables, parent).into_iter().filter_map(move |key| {
+    grid_children_in_paint_order(frames, tables, axes.iter().copied(), parent).into_iter().filter_map(move |key| {
         match key {
             runmat_value::GraphicsGridChild::AppControl(slot) => {
                 let frame = frames.iter().find(|frame| frame.slot == slot)?;
@@ -555,6 +572,10 @@ fn grid_children<'a>(
             runmat_value::GraphicsGridChild::UiTable(id) => {
                 let table = tables.iter().find(|table| table.id() == id)?;
                 Some((table.grid_placement()?.cell, GridChild::Table(table)))
+            }
+            runmat_value::GraphicsGridChild::UiAxes(index) => {
+                let (_, placement) = axes.iter().find(|(axis, _)| *axis == index)?;
+                Some((placement.cell, GridChild::Axes(index)))
             }
         }
     })
@@ -566,6 +587,7 @@ fn grid_children<'a>(
 struct IntrinsicMeasurements<'a> {
     frames: &'a [AppControlFrame],
     tables: &'a [UiTablePresentation],
+    axes: &'a [(usize, AppGridPlacement)],
     // The existing table limit makes per-frame repeated nested-grid queries
     // bounded without a second table fitting cache.
     widths: [Option<f64>; MAX_APP_CONTROLS_PER_FIGURE],
@@ -585,6 +607,13 @@ impl IntrinsicMeasurements<'_> {
             GridChild::Table(table) => {
                 return super::plot_overlay::ui_table_overlay::measure(painter, table, query);
             }
+            GridChild::Axes(_) => {
+                let [_, _, width, height] = crate::plots::figure::UI_AXES_DEFAULT_POSITION;
+                return Some(match query {
+                    GridMeasure::NaturalWidth => width,
+                    GridMeasure::HeightAtWidth(_) => height,
+                });
+            }
         };
         let index = usize::try_from(frame.slot).ok()?;
         if depth >= MAX_APP_CONTROLS_PER_FIGURE || index >= MAX_APP_CONTROLS_PER_FIGURE {
@@ -601,7 +630,7 @@ impl IntrinsicMeasurements<'_> {
         }
         let size = if let Some(grid) = &frame.grid {
             let frames = self.frames;
-            let children = grid_children(frames, self.tables, frame.slot);
+            let children = grid_children(frames, self.tables, self.axes, frame.slot);
             let descendant =
                 |child: &GridChild<'_>, query| self.measure(painter, child, query, depth + 1);
             match query {
@@ -1104,6 +1133,36 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert_eq!(wide.get(1).unwrap().position, [0.0, 0.0, 100.0, 160.0]);
     assert!(wide.get(2).unwrap().position[2] > narrow.get(2).unwrap().position[2]);
     assert!(wide.get(3).unwrap().position[0] > narrow.get(3).unwrap().position[0]);
+
+    let measured_axes = |width: f32, visible: bool| {
+        let context = egui::Context::default();
+        let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 180.0));
+        let mut grid = frames[0].clone();
+        grid.visible = visible;
+        let controls = [grid, frames[1].clone()];
+        let axes = [(7, AppGridPlacement {
+            parent_slot: 0,
+            cell: GridCell { row: [1, 1], column: [2, 2] },
+        })];
+        let mut cells = Vec::new();
+        let _ = context.run(egui::RawInput { screen_rect: Some(viewport), ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let id = ui.id();
+                cells = paint_tree_with_editors(
+                    ui, viewport, id, &controls, &[], &axes, false,
+                    |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
+                ).axes_grid_cells;
+            });
+        });
+        cells
+    };
+    let narrow_axes = measured_axes(300.0, true);
+    let wide_axes = measured_axes(500.0, true);
+    assert_eq!(narrow_axes.len(), 1);
+    assert_eq!(narrow_axes[0].index, 7);
+    assert_eq!(narrow_axes[0].outer.left(), wide_axes[0].outer.left());
+    assert!(narrow_axes[0].outer.width() < wide_axes[0].outer.width());
+    assert!(measured_axes(500.0, false).is_empty());
 
     // Two equal-length overlapping spans used to distribute their deficits
     // in paint order. Reassigning Children then moved the measured cells.

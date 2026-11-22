@@ -47,8 +47,8 @@ impl PlotRenderer {
         let active_axes: Vec<usize> = axes_viewports
             .iter()
             .enumerate()
-            .filter_map(|(ax_idx, _)| {
-                if !self.figure_axes_is_live(ax_idx) {
+            .filter_map(|(ax_idx, viewport)| {
+                if !self.figure_axes_is_live(ax_idx) || viewport.2 == 0 || viewport.3 == 0 {
                     return None;
                 }
                 axes_to_nodes
@@ -70,7 +70,7 @@ impl PlotRenderer {
         };
 
         for (ax_idx, viewport) in axes_viewports.iter().enumerate() {
-            if !self.figure_axes_is_live(ax_idx) {
+            if !self.figure_axes_is_live(ax_idx) || viewport.2 == 0 || viewport.3 == 0 {
                 continue;
             }
             log::debug!(

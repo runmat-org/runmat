@@ -279,7 +279,23 @@ pub struct GridCell {
     pub column: [u8; 2],
 }
 
+/// A real Figure child and its retained layout refer to these same tracks.
+/// The numeric slot identifies the grid within the presented scene only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppGridPlacement {
+    pub parent_slot: u32,
+    pub cell: GridCell,
+}
+
 impl GridCell {
+    pub fn intersects(self, other: Self) -> bool {
+        self.row[0] <= other.row[1]
+            && other.row[0] <= self.row[1]
+            && self.column[0] <= other.column[1]
+            && other.column[0] <= self.column[1]
+    }
+
     fn single(row: usize, column: usize) -> Self {
         Self {
             row: [row as u8; 2],

@@ -29,6 +29,9 @@ enum LayoutEdit {
 }
 
 impl AppAxesEdits {
+    pub(crate) fn has_authored_layout(&self) -> bool {
+        !self.layout.is_empty()
+    }
     pub(crate) fn resolve_layout(
         &self,
         [_, _, width, height]: [f64; 4],
@@ -84,12 +87,14 @@ impl AppAxesEdits {
 }
 
 pub(crate) fn prepare_app_axes(
+    runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
     builtin: &'static str,
 ) -> BuiltinResult<AppAxesPlan> {
     let mut parent = None;
     let args = if matches!(args.first(), Some(Value::HandleObject(_))) {
         parent = Some(require_parent(
+            runtime,
             args.first().expect("first argument exists"),
             builtin,
         )?);
@@ -111,7 +116,7 @@ pub(crate) fn prepare_app_axes(
             .ok_or_else(|| plotting_error(builtin, "uiaxes: property names must be text"))?;
         let value = &pair[1];
         match canonical_property_name(&key).as_ref() {
-            "parent" if parent.is_none() => parent = Some(require_parent(value, builtin)?),
+            "parent" if parent.is_none() => parent = Some(require_parent(runtime, value, builtin)?),
             "parent" => return Err(plotting_error(builtin, "uiaxes: Parent specified twice")),
             "position" | "outerposition" => edits
                 .layout
@@ -149,9 +154,20 @@ pub(crate) fn prepare_app_axes(
     Ok(AppAxesPlan { parent, edits })
 }
 
-fn require_parent(value: &Value, builtin: &'static str) -> BuiltinResult<SelectedAppFigure> {
+fn require_parent(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<SelectedAppFigure> {
     let selection = select_graphics_property(value, builtin)?
         .ok_or_else(|| plotting_error(builtin, "uiaxes: Parent must be a live app figure"))?;
+    if matches!(selection.receiver().kind(), runmat_value::GraphicsReceiverKind::AppControl { .. }) {
+        if let Some(runtime) = runtime.filter(|runtime| {
+            cfg!(test) || runtime.selected_graphics_language_binding("uigridlayout").is_some()
+        }) {
+            return SelectedAppFigure::capture_grid_child(selection, runtime, builtin);
+        }
+    }
     SelectedAppFigure::capture(selection, builtin)
 }
 

@@ -846,6 +846,18 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         })
     }
 
+    fn presented_grid_axes_geometry(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        index: usize,
+    ) -> Result<Option<AppControlGeometry>, RuntimeError> {
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_grid_axes_geometry(receiver, scene, index)
+        })
+    }
+
     fn stage_scene(
         &self,
         receiver: GraphicsReceiverRef,

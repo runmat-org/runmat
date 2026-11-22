@@ -347,6 +347,17 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
+    #[cfg(feature = "plot-core")]
+    fn presented_grid_axes_geometry(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+        _index: usize,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Multiline input needs a real selected widget. A single-line DOM
     /// bridge must not advertise it merely because Runtime can store it.
     #[cfg(feature = "plot-core")]

@@ -218,6 +218,13 @@ pub(in crate::gui) enum WindowRenderError {
 }
 #[cfg(feature = "gui")]
 impl<'window> PlotWindow<'window> {
+    fn axes_interaction_rects(&self, plot_rect: egui::Rect) -> Vec<egui::Rect> {
+        if self.plot_renderer.figure_has_app_grid_axes() {
+            return self.plot_overlay.axes_plot_rects().to_vec();
+        }
+        self.plot_overlay.compute_subplot_plot_rects(plot_rect, &self.plot_renderer, 1.0)
+    }
+
     fn update_subplot_camera_aspects_for_rect(&mut self, plot_rect: egui::Rect) {
         let expected_axes = self.plot_renderer.figure_axes_count().max(1);
         if !self.plot_renderer.figure_requires_axes_layout() {
@@ -1572,12 +1579,16 @@ impl<'window> PlotWindow<'window> {
             }
 
             // If this figure has multiple displayed axes, render each through its viewport.
-            if axes_plot_rects.len() > 1 {
+            if axes_plot_rects.len() > 1 || self.plot_renderer.figure_has_app_grid_axes() {
                 let mut viewports: Vec<(u32, u32, u32, u32)> = Vec::new();
                 let mut hovered_axes: Option<usize> = None;
                 // Detect hovered subplot for camera interaction
                 let mouse_pos = self.mouse_position;
                 for (i, r) in axes_plot_rects.iter().enumerate() {
+                    if !r.is_positive() {
+                        viewports.push((0, 0, 0, 0));
+                        continue;
+                    }
                     let rx = (r.min.x * ppp).round();
                     let ry = (r.min.y * ppp).round();
                     let rw = (r.width() * ppp).round().max(1.0);
@@ -1821,13 +1832,9 @@ impl<'window> PlotWindow<'window> {
                     let mx = self.mouse_position.x;
                     let my = self.mouse_position.y;
                     if self.plot_renderer.figure_requires_axes_layout() {
-                        let rects = self.plot_overlay.compute_subplot_plot_rects(
-                            plot_rect,
-                            &self.plot_renderer,
-                            1.0,
-                        );
+                        let rects = self.axes_interaction_rects(plot_rect);
                         for (i, r) in rects.into_iter().enumerate() {
-                            if !self.plot_renderer.figure_axes_is_live(i) {
+                            if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive() {
                                 continue;
                             }
                             let rx = r.min.x * self.pixels_per_point;
@@ -1880,12 +1887,8 @@ impl<'window> PlotWindow<'window> {
                 if self.plot_renderer.figure_requires_axes_layout() {
                     // Pan only the subplot captured on mouse-down.
                     if let Some(i) = self.active_drag_axes {
-                        let rects = self.plot_overlay.compute_subplot_plot_rects(
-                            plot_rect,
-                            &self.plot_renderer,
-                            1.0,
-                        );
-                        if let Some(r) = rects.get(i) {
+                        let rects = self.axes_interaction_rects(plot_rect);
+                        if let Some(r) = rects.get(i).filter(|rect| rect.is_positive()) {
                             let rw = r.width() * self.pixels_per_point;
                             let rh = r.height() * self.pixels_per_point;
                             if let Some(cam) = self.plot_renderer.axes_camera_mut(i) {
@@ -1956,13 +1959,9 @@ impl<'window> PlotWindow<'window> {
         // Zoom in/out by scaling the orthographic projection. Anchor zoom at cursor when inside plot area.
         if let Some(plot_rect) = self.plot_overlay.plot_area() {
             if self.plot_renderer.figure_requires_axes_layout() {
-                let rects = self.plot_overlay.compute_subplot_plot_rects(
-                    plot_rect,
-                    &self.plot_renderer,
-                    1.0,
-                );
+                let rects = self.axes_interaction_rects(plot_rect);
                 for (i, r) in rects.iter().enumerate() {
-                    if !self.plot_renderer.figure_axes_is_live(i) {
+                    if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive() {
                         continue;
                     }
                     let rx = r.min.x * self.pixels_per_point;

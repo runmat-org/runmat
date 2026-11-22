@@ -386,6 +386,19 @@ impl FramePort {
         (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
     }
 
+    pub fn presented_grid_axes_geometry(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        index: usize,
+    ) -> Option<AppControlGeometry> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let geometry = self.app_geometry.read_axes_geometry(receiver, scene, index)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
+    }
+
     pub fn presented_table_position(
         &self,
         receiver: &GraphicsReceiverRef,

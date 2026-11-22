@@ -112,6 +112,20 @@ fn render(
         decorations,
         prepared_automatic_ticks: [prepared_x_ticks, prepared_y_ticks],
     } = snapshot;
+    let app_grid = meta.app_grid_placement.is_some();
+    let grid_property = |property| -> BuiltinResult<Value> {
+        let selected = selection.as_ref()
+            .ok_or_else(|| plotting_error(builtin, "grid axes properties require the exact UIAxes handle"))?;
+        let runtime = crate::context::legacy::active();
+        super::super::state::app_axes::read_grid_property(
+            runtime.as_ref(), selected, property, builtin,
+        )
+    };
+    if app_grid {
+        if let Some(property @ ("layout" | "parent" | "position" | "innerposition" | "outerposition")) = property {
+            return grid_property(property);
+        }
+    }
     let object = |kind: PlotObjectKind| {
         decorations[kind as usize].map_or_else(|| handles_value(Vec::new()), Value::Num)
     };
@@ -165,6 +179,9 @@ fn render(
         )
     };
     let parent = || -> BuiltinResult<Value> {
+        if app_grid {
+            return grid_property("parent");
+        }
         if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
             if let Some(selection) = &selection {
                 return super::super::state::graphics_receiver_object(
@@ -227,10 +244,17 @@ fn render(
             );
             st.insert("Type", Value::String("axes".into()));
             st.insert("Parent", parent()?);
-            st.insert("Position", figure_position_value(meta.position));
+            let position = if app_grid {
+                st.insert("Layout", grid_property("layout")?);
+                st.insert("InnerPosition", grid_property("innerposition")?);
+                grid_property("position")?
+            } else {
+                figure_position_value(meta.position)
+            };
+            st.insert("Position", position.clone());
             st.insert("NextPlot", next_plot());
             if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
-                st.insert("OuterPosition", figure_position_value(meta.position));
+                st.insert("OuterPosition", position);
             }
             st.insert("Units", Value::string(meta.units.clone()));
             st.insert("Children", children());

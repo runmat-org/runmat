@@ -272,6 +272,8 @@ pub struct SerializedAxesMetadata {
     pub axes_kind: SerializedAxesKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlay_parent: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_grid_placement: Option<crate::plots::app_grid::AppGridPlacement>,
     #[serde(
         default = "default_y_axis_location",
         skip_serializing_if = "is_left_axis"

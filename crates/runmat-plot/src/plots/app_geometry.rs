@@ -51,6 +51,9 @@ pub struct AppControlGeometry {
 pub struct AppFrameGeometry {
     measured: Vec<(u32, AppControlGeometry)>,
     table_positions: Vec<(u32, [f64; 4])>,
+    axes_positions: Vec<(usize, AppControlGeometry)>,
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
     editors: Vec<editor::EditorRegion>,
     painted_menu_bar: Option<MenuBarObservation>,
@@ -63,6 +66,15 @@ pub struct AppFrameGeometry {
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) request_focused_context: bool,
     pub(crate) figure_viewport: Option<[f32; 4]>,
+}
+
+#[cfg(feature = "egui-overlay")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GridAxesCell {
+    pub(crate) index: usize,
+    pub(crate) outer: egui::Rect,
+    pub(crate) clip: egui::Rect,
+    pub(crate) parent: egui::Rect,
 }
 
 #[derive(Clone, Debug)]
@@ -98,6 +110,14 @@ pub(crate) struct MenuBranches {
 }
 
 impl AppFrameGeometry {
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn record_axes_geometry(&mut self, index: usize, geometry: AppControlGeometry) {
+        self.axes_positions.push((index, geometry));
+    }
+
+    pub fn axes_geometry(&self, index: usize) -> Option<AppControlGeometry> {
+        self.axes_positions.iter().find(|(slot, _)| *slot == index).map(|(_, geometry)| *geometry)
+    }
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn record_table_position(&mut self, id: u32, position: [f64; 4]) {
         if self.table_positions.len() < super::figure::UiTablePresentation::MAX_COMPONENTS
@@ -1137,6 +1157,20 @@ impl AppGeometrySurface {
             return None;
         }
         frame.presented.as_ref()?.table_position(id)
+    }
+
+    pub fn read_axes_geometry(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        index: usize,
+    ) -> Option<AppControlGeometry> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref()?;
+        if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
+            return None;
+        }
+        frame.presented.as_ref()?.axes_geometry(index)
     }
 
     pub fn menu_bar_presentation(

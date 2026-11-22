@@ -41,8 +41,7 @@ requesting on fails because these presenters do not yet own grid offsets.
 ## Keep the release boundary visible
 
 Before registering in stock, qualify the compiled script and actual
-presented geometry on the native and Browser hosts. UIAxes still needs
-to participate in grid placement through its GPU viewport owner. Some of the supported parent types still
+presented geometry on the native and Browser hosts. Some of the supported parent types still
 need their own stock constructors. This path also lacks scroll input and the
 `scroll` operation, cross-Figure transfer, complete Grid context-menu
 hit qualification, and the documented callback queue policies. The
@@ -76,12 +75,36 @@ for the actual shared painter, fit, and clip behavior, and
 versioned replay. Native and Browser live presentations also need receipts
 from the selected product build before stock registration.
 
-UIAxes remains separate. Its GPU viewport must use the measured grid cell
-before rendering charts, ticks, and rulers, and the same geometry must
-reach axes hit testing and selected readback. Table placement does not
-change axes placement. Other Table behavior outside this grid path still
-uses the existing bounded live preview, including its current data and
-property support.
+Other Table behavior outside this grid path still uses the existing bounded
+live preview, including its current data and property support.
+
+## Place UIAxes on the selected host
+
+`uiaxes(g)` and `uiaxes("Parent",g,...)` create an ordinary UIAxes handle in
+the selected UI Figure. Plot into that handle and use its retained
+`Layout.Row` and `Layout.Column` to arrange or span the axes. The measured
+cell sets `Position` and `OuterPosition`; the rendered plot box sets
+`InnerPosition`. Query these after the host presents the current scene.
+The Figure scene codec requires version 24 to replay this relationship and
+still accepts older scenes under their original versions.
+
+The selected path accepts disjoint cells under a single transparent root
+Grid and transparent nested Grid ancestors. The native and Browser GPU
+passes draw their plot data below the app overlay, so overlapping cells
+and opaque Grid ancestors are refused rather than reporting a misleading
+stack order. An axes that is hidden or whose cell is clipped has no
+presented geometry or input target. Fit uses the standard RunMat UIAxes
+size. The path does not yet support arbitrary cross-layer stacking,
+independent plot viewport/scissor for partial clipping, changing the child
+parent or units after placement, or preserving chart data through ordinary
+clear of a grid protected by handle visibility.
+
+Deleting the axes or its containing Grid retires the original axes,
+Layout, and registered chart children. The focused Runtime and Plot
+selectors above cover this state and shared measurement. Also run
+`uiaxes_creates_an_exact_parent_and_shares_plot_dispatch` to confirm its
+existing direct-Figure behavior. Native and Browser product evidence must
+measure and pick the rendered chart before a release enables this path.
 
 Run `selected_control_read_delete_and_slot_reuse_are_exact` with the
 Native `gui,menu-qualification` features so it exercises the selected

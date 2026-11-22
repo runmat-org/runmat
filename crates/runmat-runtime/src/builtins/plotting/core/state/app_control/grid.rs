@@ -23,6 +23,7 @@ pub(super) fn visible_grid_children<'a>(
     for key in runmat_plot::plots::app_control::grid_children_in_paint_order(
         state.figure.app_control_frames(),
         state.figure.ui_tables(),
+        state.figure.app_grid_axes(),
         parent,
     ) {
         match key {
@@ -43,6 +44,15 @@ pub(super) fn visible_grid_children<'a>(
                     key,
                     receiver: &child.receiver,
                     value: &child.receiver_value,
+                });
+            }
+            GraphicsGridChild::UiAxes(index) => {
+                let (receiver, value) =
+                    super::super::app_axes::grid_child_value(state, index, runtime, name)?;
+                visible.push(GridChild {
+                    key,
+                    receiver,
+                    value,
                 });
             }
         }
@@ -91,7 +101,9 @@ pub(super) async fn reorder_children(
             .shares_lease(selection.figure_receiver())
             || !matches!(
                 child.receiver().kind(),
-                GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::UiTable { .. }
+                GraphicsReceiverKind::AppControl { .. }
+                    | GraphicsReceiverKind::UiTable { .. }
+                    | GraphicsReceiverKind::Axes { .. }
             )
         {
             return Err(failure(name, "Children contains an unrelated app handle"));
@@ -152,6 +164,7 @@ pub(super) async fn reorder_children(
     let mut order = runmat_plot::plots::app_control::grid_children_in_paint_order(
         source.app_control_frames(),
         source.ui_tables(),
+        source.app_grid_axes(),
         slot,
     );
     let mut replacements = after.iter().copied();
@@ -247,6 +260,7 @@ pub(super) fn attach(
         .filter(|frame| frame.parent_slot == Some(slot))
         .filter_map(|frame| frame.grid_cell)
         .chain(table_cells(source, slot))
+        .chain(axes_cells(source, slot))
         .collect::<Vec<_>>();
     let spec = frames[parent].grid.as_mut().expect("checked grid spec");
     child.grid_cell = match child.grid_cell {
@@ -269,6 +283,12 @@ fn table_cells(source: &Figure, parent: u32) -> impl Iterator<Item = GridCell> +
     })
 }
 
+fn axes_cells(source: &Figure, parent: u32) -> impl Iterator<Item = GridCell> + '_ {
+    source.app_grid_axes().filter_map(move |(_, placement)| {
+        (placement.parent_slot == parent).then_some(placement.cell)
+    })
+}
+
 pub(in super::super) fn occupied_cells(
     source: &Figure,
     parent: u32,
@@ -279,6 +299,7 @@ pub(in super::super) fn occupied_cells(
         .filter(move |frame| frame.parent_slot == Some(parent))
         .filter_map(|frame| frame.grid_cell)
         .chain(table_cells(source, parent))
+        .chain(axes_cells(source, parent))
 }
 
 /// A request cannot delete tracks still occupied by a child. Leave that
@@ -379,6 +400,9 @@ pub(crate) fn read_layout_member(
             GraphicsGridChild::UiTable(id) => {
                 super::super::app_table::require_owner(state, id, runtime, name)?;
             }
+            GraphicsGridChild::UiAxes(index) => {
+                super::super::app_axes::grid_child_value(state, index, runtime, name)?;
+            }
         }
         layout_cell_in_state(state, child, selection.receiver())
             .ok_or_else(|| failure(name, "layout options retired"))?
@@ -435,6 +459,16 @@ pub(crate) async fn set_layout_members(
     {
         return super::super::app_table::assign_grid_axes(
             runtime, &work, selection, id, row, column, name,
+        )
+        .await;
+    }
+    if let GraphicsReceiverKind::GridLayoutOptions {
+        child: GraphicsGridChild::UiAxes(index),
+        ..
+    } = selection.receiver().kind()
+    {
+        return super::super::app_axes::assign_grid_axes(
+            runtime, &work, selection, index, row, column, name,
         )
         .await;
     }

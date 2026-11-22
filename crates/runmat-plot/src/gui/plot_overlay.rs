@@ -1318,14 +1318,19 @@ impl PlotOverlay {
                 } else {
                     self.toolbar_rect = None;
                 }
-                plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
+                let grid_axes = plot_renderer.last_figure.as_ref()
+                    .map(|figure| figure.app_grid_axes().collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if grid_axes.is_empty() {
+                    plot_area = Some(self.render_plot_area(ui, plot_renderer, config, &mut app_geometry));
+                }
                 if let Some(figure) = &plot_renderer.last_figure {
                     if figure.visible
                         && figure.geometry_source().is_none()
                         && !plot_renderer.has_geometry_scene()
                     {
                         secondary_base.set_viewport(hit_rect(viewport.intersect(ui.clip_rect())));
-                        if app_input.is_some() {
+                        if app_input.is_some() && grid_axes.is_empty() {
                             record_context_axes(
                                 figure,
                                 &self.axes_plot_rects,
@@ -1353,6 +1358,7 @@ impl PlotOverlay {
                         layer,
                         figure.app_control_frames(),
                         figure.ui_tables(),
+                        &grid_axes,
                         canvas_epoch.is_some(),
                         |activation| {
                             app_activation.get_or_insert(activation.slot);
@@ -1373,6 +1379,17 @@ impl PlotOverlay {
                             );
                         },
                     );
+                }
+                if !grid_axes.is_empty() {
+                    plot_area = Some(self.render_plot_area(
+                        ui, plot_renderer, config, &mut app_geometry,
+                    ));
+                    if app_input.is_some() {
+                        if let Some(figure) = &plot_renderer.last_figure {
+                            record_context_axes(figure, &self.axes_plot_rects,
+                                viewport.intersect(ui.clip_rect()), &mut secondary_base);
+                        }
+                    }
                 }
             });
 
@@ -1533,7 +1550,7 @@ impl PlotOverlay {
             .iter()
             .enumerate()
             .filter_map(|(index, rect)| {
-                if !renderer.figure_axes_is_live(index) {
+                if !renderer.figure_axes_is_live(index) || !rect.is_positive() {
                     return None;
                 }
                 let mut camera = renderer.axes_camera(index)?.clone();
@@ -1567,6 +1584,7 @@ impl PlotOverlay {
         ui: &mut egui::Ui,
         plot_renderer: &mut PlotRenderer,
         config: &OverlayConfig,
+        app_geometry: &mut crate::plots::app_geometry::AppFrameGeometry,
     ) -> Rect {
         let available_rect = ui.available_rect_before_wrap();
         let mut rendered_axes_rects: Vec<Rect> = Vec::new();
@@ -1619,12 +1637,42 @@ impl PlotOverlay {
                 .grid_panel_layouts(&rects, grid_cols, plot_renderer, config.font_scale)
                 .into_iter();
             for (i, cell_rect) in rects.iter().enumerate() {
-                let cell_rect = Self::positioned_axes_outer_rect(*cell_rect, plot_renderer, i);
-                let panel_layout = panel_layouts
+                let ordinary_rect = Self::positioned_axes_outer_rect(*cell_rect, plot_renderer, i);
+                let ordinary_layout = panel_layouts
                     .next()
                     .expect("one panel layout per subplot cell");
-                let r =
-                    Self::snap_rect_to_pixels(panel_layout.plot_rect, ui.ctx().pixels_per_point());
+                let grid_owned = plot_renderer.last_figure.as_ref()
+                    .is_some_and(|figure| figure.axes_app_grid_placement(i).is_some());
+                let (cell_rect, panel_layout, parent) = if grid_owned {
+                    let Some(cell) = app_geometry.axes_grid_cells.iter().find(|cell| cell.index == i) else {
+                        rendered_axes_rects.push(Rect::ZERO);
+                        continue;
+                    };
+                    let outer = cell.outer.intersect(cell.clip);
+                    if !outer.is_positive() || outer != cell.outer {
+                        // The chart pass shares its viewport and scissor.
+                        // Until they can separate, never resize a clipped
+                        // plot and report that as the requested grid cell.
+                        rendered_axes_rects.push(Rect::ZERO);
+                        continue;
+                    }
+                    (outer, self.panel_layout_for_axes(outer, plot_renderer, i, config.font_scale), Some(cell.parent))
+                } else {
+                    (ordinary_rect, ordinary_layout, None)
+                };
+                let r = Self::snap_rect_to_pixels(panel_layout.plot_rect, ui.ctx().pixels_per_point());
+                let r = parent.map_or(r, |_| r.intersect(cell_rect));
+                if grid_owned && !r.is_positive() {
+                    rendered_axes_rects.push(Rect::ZERO);
+                    continue;
+                }
+                if let Some(parent) = parent {
+                    let relative = crate::overlay::app_control::parent_relative;
+                    app_geometry.record_axes_geometry(i, crate::plots::app_geometry::AppControlGeometry {
+                        position: relative(parent, cell_rect),
+                        inner_position: Some(relative(parent, r)),
+                    });
+                }
                 plot_renderer.fit_pending_figure_camera_for_viewport(
                     i,
                     (
@@ -1640,6 +1688,10 @@ impl PlotOverlay {
                 rendered_axes_rects.push(r);
                 if !plot_renderer.figure_axes_is_live(i) {
                     continue;
+                }
+                let prior_clip = ui.clip_rect();
+                if grid_owned {
+                    ui.set_clip_rect(prior_clip.intersect(cell_rect));
                 }
                 log::debug!(
                     target: "runmat_plot.axes_layout",
@@ -1718,6 +1770,7 @@ impl PlotOverlay {
                         i,
                         config.font_scale,
                     );
+                    ui.set_clip_rect(prior_clip);
                     continue;
                 }
                 // `axis off` hides the box, grid, ticks and axis labels; the title stays.
@@ -1812,6 +1865,7 @@ impl PlotOverlay {
                 if plot_renderer.overlay_show_legend_for_axes(i) {
                     self.draw_axes_legend(ui, r, plot_renderer, i, config.font_scale);
                 }
+                ui.set_clip_rect(prior_clip);
             }
         } else {
             let panel_layout =
@@ -4305,7 +4359,7 @@ fn record_context_axes(
         }
     }
     for (index, rect) in axes_rects.iter().enumerate() {
-        if !figure.axes_is_live(index) {
+        if !figure.axes_is_live(index) || !rect.is_positive() {
             continue;
         }
         let clipped = rect.intersect(clip);

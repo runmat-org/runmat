@@ -80,6 +80,11 @@ fn replacement_figure(
         .replace_app_control_frames(frames)
         .map_err(|detail| failure(name, detail))?;
     if mode == AppClearMode::Ordinary {
+        if source.app_grid_axes().any(|(_, placement)| {
+            1_u64.checked_shl(placement.parent_slot).is_some_and(|bit| kept & bit != 0)
+        }) {
+            return Err(failure(name, "selected clear cannot yet preserve chart data inside a protected grid subtree"));
+        }
         for table in source.ui_tables().iter().filter(|table| {
             table.grid_placement().is_some_and(|placement| {
                 1_u64.checked_shl(placement.parent_slot).is_some_and(|bit| kept & bit != 0)

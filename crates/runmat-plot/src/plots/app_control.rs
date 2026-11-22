@@ -370,6 +370,7 @@ impl AppControlFrame {
 pub fn grid_children_in_paint_order(
     frames: &[AppControlFrame],
     tables: &[super::figure::UiTablePresentation],
+    axes: impl Iterator<Item = (usize, super::app_grid::AppGridPlacement)> + Clone,
     parent: u32,
 ) -> Vec<GraphicsGridChild> {
     let Some(parent) = frames
@@ -388,6 +389,9 @@ pub fn grid_children_in_paint_order(
                     .grid_placement()
                     .is_some_and(|placement| placement.parent_slot == parent.slot)
         }),
+        GraphicsGridChild::UiAxes(index) => axes
+            .clone()
+            .any(|(axis, placement)| axis == *index && placement.parent_slot == parent.slot),
     };
     let mut order = parent
         .grid_child_order
@@ -408,6 +412,10 @@ pub fn grid_children_in_paint_order(
                         .is_some_and(|placement| placement.parent_slot == parent.slot)
                 })
                 .map(|table| GraphicsGridChild::UiTable(table.id())),
+        )
+        .chain(
+            axes.filter(|(_, placement)| placement.parent_slot == parent.slot)
+                .map(|(index, _)| GraphicsGridChild::UiAxes(index)),
         )
     {
         if !order.contains(&child) {

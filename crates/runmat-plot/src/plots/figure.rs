@@ -259,6 +259,8 @@ pub struct AxesMetadata {
     pub next_plot: Option<AxesNextPlot>,
     pub axes_kind: AxesKind,
     pub overlay_parent: Option<usize>,
+    /// UIAxes placement in an app Grid, independent of subplot and plotyy.
+    pub app_grid_placement: Option<super::app_grid::AppGridPlacement>,
     pub y_axis_location: String,
     pub position: [f64; 4],
     pub position_explicit: bool,
@@ -659,6 +661,7 @@ impl Figure {
         AxesMetadata {
             axes_kind: AxesKind::Cartesian,
             overlay_parent: None,
+            app_grid_placement: None,
             y_axis_location: "left".into(),
             position: [0.13, 0.11, 0.775, 0.815],
             position_explicit: false,
@@ -759,6 +762,10 @@ impl Figure {
             return Err("table placement has no live grid covering its cell");
         }
         self.ui_tables.push(table);
+        if !self.validates_app_grid_axes() {
+            self.ui_tables.pop();
+            return Err("table overlaps a selected app grid axes");
+        }
         Ok(())
     }
 
@@ -844,6 +851,9 @@ impl Figure {
         controls: Option<Vec<super::app_control::AppControlFrame>>,
     ) -> Result<PreparedUiTableProjection, &'static str> {
         if !Self::validates_table_placements(
+            controls.as_deref().unwrap_or(&self.app_control_frames),
+            &tables,
+        ) || !self.validates_grid_axes_scene(
             controls.as_deref().unwrap_or(&self.app_control_frames),
             &tables,
         ) {
@@ -966,6 +976,7 @@ impl Figure {
                     .any(|frame| !frame.kind.supports_ordinary_figure()))
             || !super::app_control::valid_tree(&frames)
             || !Self::validates_table_placements(&frames, &self.ui_tables)
+            || !self.validates_grid_axes_scene(&frames, &self.ui_tables)
         {
             return Err("invalid or oversized app control frame list");
         }
@@ -1006,6 +1017,9 @@ impl Figure {
                     table.id() == id && table.grid_placement()
                         .is_some_and(|placement| Some(placement.parent_slot) == parent)
                 }),
+                runmat_value::GraphicsGridChild::UiAxes(index) =>
+                    self.axes_app_grid_placement(index)
+                        .is_some_and(|placement| Some(placement.parent_slot) == parent),
             });
         }
     }
@@ -1013,7 +1027,7 @@ impl Figure {
     pub(crate) fn validates_app_grid_order(&self) -> bool {
         self.app_control_frames.iter().all(|frame| {
             super::app_control::grid_children_in_paint_order(
-                &self.app_control_frames, &self.ui_tables, frame.slot,
+                &self.app_control_frames, &self.ui_tables, self.app_grid_axes(), frame.slot,
             ).starts_with(&frame.grid_child_order)
         })
     }
@@ -1072,6 +1086,113 @@ impl Figure {
             .unwrap_or(self.axes_metadata.len())
     }
 
+    pub fn axes_app_grid_placement(
+        &self,
+        index: usize,
+    ) -> Option<super::app_grid::AppGridPlacement> {
+        self.axes_metadata(index)?.app_grid_placement
+    }
+
+    pub fn app_grid_axes(
+        &self,
+    ) -> impl Iterator<Item = (usize, super::app_grid::AppGridPlacement)> + Clone + '_ {
+        self.axes_metadata.iter().enumerate().filter_map(|(index, meta)| {
+            (!meta.retired).then_some(meta.app_grid_placement).flatten().map(|placement| (index, placement))
+        })
+    }
+
+    pub(crate) fn validates_app_grid_axes(&self) -> bool {
+        self.validates_grid_axes_scene(&self.app_control_frames, &self.ui_tables)
+    }
+
+    /// The shared surface draws chart GPU primitives underneath its app UI
+    /// layer. Until those layers can interleave, only genuinely disjoint
+    /// cells under transparent grid ancestors can represent this scene.
+    fn validates_grid_axes_scene(
+        &self,
+        frames: &[super::app_control::AppControlFrame],
+        tables: &[UiTablePresentation],
+    ) -> bool {
+        use super::app_control::MAX_APP_GRID_CHILDREN;
+        use super::app_grid::AppGridPlacement;
+        if !self.axes_metadata.iter().any(|axis| axis.app_grid_placement.is_some()) {
+            return true;
+        }
+        if self.kind != FigureKind::Ui || self.geometry_source.is_some()
+            || self.axes_metadata.len() > MAX_APP_GRID_CHILDREN
+            || self.axes_metadata.iter().any(|axis| !axis.retired && axis.app_grid_placement.is_none())
+            || frames.iter().filter(|frame| frame.parent_slot.is_none()).count() != 1
+            || tables.iter().any(|table| table.grid_placement().is_none())
+        {
+            return false;
+        }
+        self.axes_metadata.iter().enumerate().all(|(index, meta)| {
+            let Some(mut placement) = meta.app_grid_placement else { return true; };
+            if meta.retired || meta.presentation != AxesPresentation::Ui || meta.overlay_parent.is_some() {
+                return false;
+            }
+            let mut axis_branch = None;
+            for _ in 0..super::app_control::MAX_APP_CONTROLS_PER_FIGURE {
+                let Some(parent) = frames.iter().find(|frame| frame.slot == placement.parent_slot) else {
+                    return false;
+                };
+                if parent.background_color.is_some()
+                    || !parent.grid.as_ref().is_some_and(|grid| grid.contains(placement.cell))
+                {
+                    return false;
+                }
+                let controls = frames.iter().filter(|frame| frame.parent_slot == Some(parent.slot));
+                let tables = tables.iter().filter_map(UiTablePresentation::grid_placement)
+                    .filter(|other| other.parent_slot == parent.slot);
+                let axes = self.app_grid_axes().filter(|(_, other)| other.parent_slot == parent.slot);
+                if controls.clone().count() + tables.clone().count() + axes.clone().count()
+                    > MAX_APP_GRID_CHILDREN
+                    || controls.filter(|frame| Some(frame.slot) != axis_branch)
+                        .any(|frame| frame.grid_cell.is_some_and(|cell| placement.cell.intersects(cell)))
+                    || tables.into_iter().any(|other| placement.cell.intersects(other.cell))
+                    || axes.filter(|(other, _)| *other != index)
+                        .any(|(_, other)| placement.cell.intersects(other.cell))
+                {
+                    return false;
+                }
+                match (parent.parent_slot, parent.grid_cell) {
+                    (None, None) => return true,
+                    (Some(parent_slot), Some(cell)) => {
+                        axis_branch = Some(parent.slot);
+                        placement = AppGridPlacement { parent_slot, cell };
+                    }
+                    _ => return false,
+                }
+            }
+            false
+        })
+    }
+
+    pub fn place_ui_axes_in_app_grid(
+        &mut self,
+        index: usize,
+        placement: super::app_grid::AppGridPlacement,
+    ) -> Result<(), &'static str> {
+        if self.kind != FigureKind::Ui || self.geometry_source.is_some() {
+            return Err("app grid axes require a UI Figure");
+        }
+        if !self.app_control_frames.iter().any(|frame| frame.slot == placement.parent_slot
+            && frame.grid.as_ref().is_some_and(|grid| grid.contains(placement.cell)))
+        {
+            return Err("UIAxes placement has no live grid covering its cell");
+        }
+        let meta = self.axes_metadata.get_mut(index).filter(|meta| {
+            !meta.retired && meta.presentation == AxesPresentation::Ui && meta.overlay_parent.is_none()
+        }).ok_or("app grid placement requires a live standalone UIAxes")?;
+        let before = meta.app_grid_placement.replace(placement);
+        if !self.validates_app_grid_axes() {
+            self.axes_metadata[index].app_grid_placement = before;
+            return Err("selected app grid axes need disjoint cells and transparent grid ancestors");
+        }
+        self.dirty = true;
+        Ok(())
+    }
+
     /// Add an app axes to this figure without replacing a live axes.
     pub fn add_ui_axes(&mut self) -> usize {
         let index = self.next_ui_axes_slot();
@@ -1113,6 +1234,11 @@ impl Figure {
     pub fn retire_axes(&mut self, axes_index: usize) {
         if !self.axes_is_live(axes_index) {
             return;
+        }
+        if let Some(placement) = self.axes_app_grid_placement(axes_index) {
+            if let Some(parent) = self.app_control_frames.iter_mut().find(|frame| frame.slot == placement.parent_slot) {
+                parent.grid_child_order.retain(|child| *child != runmat_value::GraphicsGridChild::UiAxes(axes_index));
+            }
         }
         self.clear_axes(axes_index);
         let mut metadata = self.inherited_axes_metadata();
@@ -1195,7 +1321,7 @@ impl Figure {
             || self
                 .axes_metadata
                 .iter()
-                .any(|axes| !axes.retired && axes.position_explicit)
+                .any(|axes| !axes.retired && (axes.position_explicit || axes.app_grid_placement.is_some()))
     }
 
     pub fn set_axes_grid_cell(

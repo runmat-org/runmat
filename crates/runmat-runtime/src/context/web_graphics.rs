@@ -932,6 +932,18 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .presented_app_geometry(runtime, figure, scene, slot)
     }
 
+    fn presented_grid_axes_geometry(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        index: usize,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        self.0.check(runtime)?;
+        self.0.live_figure(runtime, figure)?.port
+            .presented_grid_axes_geometry(runtime, figure, scene, index)
+    }
+
     fn presented_table_position(
         &self,
         runtime: &RuntimeContext,

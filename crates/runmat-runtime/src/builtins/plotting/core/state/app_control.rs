@@ -257,6 +257,9 @@ pub(super) fn layout_cell_in_state(
         runmat_value::GraphicsGridChild::UiTable(id) => {
             return super::app_table::layout_cell_in_state(state, id, receiver);
         }
+        runmat_value::GraphicsGridChild::UiAxes(index) => {
+            return super::app_axes::layout_cell_in_state(state, index, receiver);
+        }
     };
     let entry = state.app_controls.get(&slot)?;
     if !entry
@@ -1430,7 +1433,15 @@ pub(crate) async fn try_delete(
         let figure = selection.figure_handle();
         let mutation = admitted_mutation(runtime, &selection, state, NAME)?;
         let predecessor = state.scene_lease.clone();
+        let axes = super::app_axes::grid_children_to_retire(&state.figure, &slots);
+        work.check_invocation()?;
+        if !axes.is_empty() {
+            super::clear_axes::retire_registered_axes(&mut guard, figure, &axes);
+        }
         let state = get_state_mut(&mut guard, figure);
+        if !axes.is_empty() {
+            state.active_axes = candidate.active_axes_index;
+        }
         let removed = retire_subtree(state, &slots);
         (
             removed,
@@ -1571,6 +1582,12 @@ fn admit(
     work.check()?;
     let mut candidate = source.as_ref().clone();
     candidate.prune_ui_table_grid_children(&frames);
+    let retired_axes = source.app_grid_axes().filter_map(|(index, placement)| {
+        (!frames.iter().any(|frame| frame.slot == placement.parent_slot)).then_some(index)
+    }).collect::<Vec<_>>();
+    for index in retired_axes {
+        candidate.retire_axes(index);
+    }
     candidate
         .replace_app_control_frames(frames)
         .map_err(|detail| failure(name, detail))?;
@@ -1750,6 +1767,10 @@ impl Drop for UnreturnedControl<'_> {
                 return;
             }
             let (mut frames, slots) = remove_subtree(state.figure.app_control_frames(), slot);
+            let axes = super::app_axes::grid_children_to_retire(&state.figure, &slots);
+            if !axes.is_empty() {
+                super::clear_axes::retire_registered_axes(&mut guard, figure, &axes);
+            }
             let state = get_state_mut(&mut guard, figure);
             let entries = retire_subtree(state, &slots);
             state.figure.prune_ui_table_grid_children(&frames);
@@ -1758,6 +1779,9 @@ impl Drop for UnreturnedControl<'_> {
                 .figure
                 .replace_app_control_frames(frames)
                 .expect("a subset of the retained frames");
+            if !axes.is_empty() {
+                state.active_axes = state.figure.active_axes_index;
+            }
             state.revision = state.revision.wrapping_add(1);
             entries
         };

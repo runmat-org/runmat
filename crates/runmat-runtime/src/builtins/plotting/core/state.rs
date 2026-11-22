@@ -1232,8 +1232,8 @@ pub(crate) use property_selection::{GraphicsPropertySelection, GraphicsPropertyS
 mod app_figure;
 pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
-mod app_axes;
-pub(crate) use app_axes::create_app_axes;
+pub(crate) mod app_axes;
+pub(crate) use app_axes::{create_app_axes, create_grid_app_axes};
 #[path = "state/app_table.rs"]
 pub(crate) mod app_table;
 #[path = "state/app_control.rs"]

@@ -181,13 +181,26 @@ async fn set_selected_properties_with_runtime(
             builtin,
             runtime,
         ),
-        GraphicsReceiverKind::Axes { index, .. } => set_properties_for_target(
-            &authority,
-            PropertySetHandle::Axes(selection.figure_handle(), index),
-            args,
-            builtin,
-            runtime,
-        ),
+        GraphicsReceiverKind::Axes { index, .. } => {
+            if super::super::state::app_axes::owns_grid_layout(&selection, builtin)? {
+                for pair in args.chunks_exact(2) {
+                    let key = ValidatedStyleValue::new(&pair[0], builtin)?.text()
+                        .ok_or_else(|| property_unavailable(builtin))?;
+                    match canonical_property_name(&key).as_ref() {
+                        "layout" if args.len() == 2 => {
+                            super::super::state::app_axes::reaccept_layout(runtime, &selection, &pair[1], builtin)?;
+                            return Ok(PropertySetOutcome::Complete);
+                        }
+                        "position" | "outerposition" | "innerposition" | "parent" | "units" | "layout" =>
+                            return Err(plotting_error(builtin, "selected grid owns the axes layout")),
+                        _ => {}
+                    }
+                }
+            }
+            set_properties_for_target(
+                &authority, PropertySetHandle::Axes(selection.figure_handle(), index), args, builtin, runtime,
+            )
+        },
         #[cfg(any(test, feature = "menu-qualification"))]
         GraphicsReceiverKind::Menu => {
             super::super::state::app_menu::set(runtime, &selection, args, builtin).await?;

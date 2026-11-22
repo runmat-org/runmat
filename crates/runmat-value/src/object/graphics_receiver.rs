@@ -13,6 +13,7 @@ use std::sync::Arc;
 pub enum GraphicsGridChild {
     AppControl(u32),
     UiTable(u32),
+    UiAxes(usize),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

@@ -480,6 +480,9 @@ impl PlotRenderer {
         let start_time = Instant::now();
         let (rows, cols) = self.figure_axes_grid();
         let axes_count = self.figure_axes_count();
+        if self.figure_has_app_grid_axes() {
+            return Err("UIAxes inside an app grid needs the measured overlay viewport".into());
+        }
         log::debug!(
             "runmat-plot: renderer.scene_to_target.start rows={} cols={} axes_count={} width={} height={}",
             rows,
