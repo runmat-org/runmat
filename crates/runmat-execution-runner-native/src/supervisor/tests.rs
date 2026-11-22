@@ -1148,7 +1148,30 @@ async fn verify_empty_attached_hook_inventory(
     let task = submission.task.as_mut().unwrap();
     task.request.scope_id = context.scope_id;
     task.request.pool_id = context.pool_id;
+    #[cfg(target_os = "linux")]
+    let shared = check_shared_roots.then(ConfinedRootsFixture::new);
+    #[cfg(target_os = "linux")]
+    let profile = shared
+        .as_ref()
+        .map(|fixture| supervisor.capture_shared_root_profile(fixture.configured()).unwrap());
     let store = supervisor.store.lock().await;
+    #[cfg(target_os = "linux")]
+    let (record, _) = if let Some(profile) = &profile {
+        let fixture = shared.as_ref().unwrap();
+        assert!(profile.select(&[runmat_execution::Digest::sha256(b"unapproved")]).is_err());
+        let original = profile.select(&fixture.identifiers).unwrap();
+        let prepared = JobStore::prepare_graph_record_with_shared_roots(
+            submission.clone().into_validated().unwrap(),
+            Default::default(),
+            Some(original),
+        ).unwrap();
+        let (record, created, snapshot) = store.create_prepared_graph(prepared, None, 1).unwrap();
+        drop(snapshot);
+        (record, created)
+    } else {
+        store.create_graph(submission.clone(), 1).unwrap()
+    };
+    #[cfg(not(target_os = "linux"))]
     let (record, _) = store.create_graph(submission.clone(), 1).unwrap();
     let job = record.handle.id;
     let persisted = store.validated_request(job).unwrap();
@@ -1165,6 +1188,13 @@ async fn verify_empty_attached_hook_inventory(
         }
     }).expect("the retained Graph was assigned a local attempt");
     let directory = store.job_dir(job);
+    #[cfg(target_os = "linux")]
+    if check_shared_roots {
+        let refusal = super::driver_files::load_driver_invocation(&directory, None).err().unwrap();
+        assert!(refusal.to_string().contains(
+            "detached native drivers cannot receive selected shared directory handles yet",
+        ));
+    }
     store.assign_program(job, &super::DurableProgramAttempt {
         schema_version: 1,
         request: assigned.clone(),
@@ -1203,8 +1233,8 @@ async fn verify_empty_attached_hook_inventory(
     let _assignment = runtime.enter_execution_assignment(Some(assigned.clone()));
     let _job = runtime.enter_execution_job(Some(job));
     #[cfg(target_os = "linux")]
-    if check_shared_roots {
-        verify_confined_shared_reads(&lease, &runtime, &_job, &assigned);
+    if let Some((fixture, profile)) = shared.as_ref().zip(profile.as_ref()) {
+        verify_confined_shared_reads(fixture, &supervisor, profile, &directory, &lease, &runtime, &_job, &assigned).await;
     }
     #[cfg(not(target_os = "linux"))]
     let _ = check_shared_roots;
@@ -1241,58 +1271,87 @@ async fn verify_empty_attached_hook_inventory(
     assert!(ordinary.empty_attachment_inventory.is_none());
 }
 
-/// This uses the real Linux kernel, two host-opened directory descriptors,
-/// and the original staged assignment from the surrounding durable fixture.
 #[cfg(target_os = "linux")]
-fn verify_confined_shared_reads(
+struct ConfinedRootsFixture {
+    scratch: tempfile::TempDir,
+    first: std::path::PathBuf,
+    second: std::path::PathBuf,
+    identifiers: [runmat_execution::Digest; 2],
+}
+
+#[cfg(target_os = "linux")]
+impl ConfinedRootsFixture {
+    fn new() -> Self {
+        use std::{fs, os::unix::fs::symlink};
+        let scratch = tempfile::tempdir_in("/dev/shm").unwrap();
+        let first = scratch.path().join("first");
+        let second = scratch.path().join("second");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir_all(second.join("data")).unwrap();
+        fs::write(first.join("taskStartup.m"), b"x = 1;").unwrap();
+        fs::write(second.join("taskStartup.m"), b"x = 2;").unwrap();
+        fs::write(second.join("data/payload"), b"payload").unwrap();
+        symlink(second.join("data"), first.join("data")).unwrap();
+        symlink(second.join("missing"), first.join("dangling")).unwrap();
+        let identifiers = [
+            runmat_execution::Digest::sha256(b"profile:root-a:1"),
+            runmat_execution::Digest::sha256(b"profile:root-b:1"),
+        ];
+        Self { scratch, first, second, identifiers }
+    }
+
+    fn configured(&self) -> Vec<(runmat_execution::Digest, std::fs::File)> {
+        vec![
+            (self.identifiers[0], std::fs::File::open(&self.first).unwrap()),
+            (self.identifiers[1], std::fs::File::open(&self.second).unwrap()),
+        ]
+    }
+}
+
+/// Exercise profile issuance, exact durable readback and actual Linux opens.
+#[cfg(target_os = "linux")]
+async fn verify_confined_shared_reads(
+    fixture: &ConfinedRootsFixture,
+    supervisor: &LocalSupervisor,
+    profile: &super::SelectedSharedRootProfile<'_>,
+    directory: &std::path::Path,
     lease: &super::DurableAttemptLease,
     runtime: &runmat_runtime::context::RuntimeContext,
     job: &runmat_runtime::context::ProgramExecutionJobGuard,
     assignment: &runmat_execution::ProgramExecutionAssignment,
 ) {
-    use std::{fs, io::Read, os::unix::fs::symlink};
+    use std::{fs, io::Read};
+    let different_issuer = supervisor.capture_shared_root_profile(fixture.configured()).unwrap();
+    assert!(different_issuer.adopt(lease, runtime, job).await.is_err());
+    let request = directory.join("request.json");
+    let original = fs::read(&request).unwrap();
+    assert!(!String::from_utf8_lossy(&original).contains(fixture.first.to_str().unwrap()));
+    let mut altered: serde_json::Value = serde_json::from_slice(&original).unwrap();
+    altered["graph_shared_roots"]["ordered_grants"].as_array_mut().unwrap().reverse();
+    fs::write(&request, serde_json::to_vec(&altered).unwrap()).unwrap();
+    assert!(profile.adopt(lease, runtime, job).await.is_err());
 
-    // Use an explicitly selected standard Linux scratch mount. The provider
-    // itself receives handles only; unsupported kernels or mounts fail this
-    // selected qualification rather than passing without a confined open.
-    let scratch = tempfile::tempdir_in("/dev/shm").unwrap();
-    let first = scratch.path().join("first");
-    let second = scratch.path().join("second");
-    fs::create_dir(&first).unwrap();
-    fs::create_dir_all(second.join("data")).unwrap();
-    fs::write(first.join("taskStartup.m"), b"x = 1;").unwrap();
-    fs::write(second.join("taskStartup.m"), b"x = 2;").unwrap();
-    fs::write(second.join("data/payload"), b"payload").unwrap();
-    symlink(second.join("data"), first.join("data")).unwrap();
-    symlink(second.join("missing"), first.join("dangling")).unwrap();
-    let identifiers = [
-        runmat_execution::Digest::sha256(b"profile:root-a:1"),
-        runmat_execution::Digest::sha256(b"profile:root-b:1"),
-    ];
-    let configured = || {
-        vec![
-            (identifiers[0], fs::File::open(&first).unwrap()),
-            (identifiers[1], fs::File::open(&second).unwrap()),
-        ]
+    // A new self-consistent digest cannot amend the independently retained
+    // job record, even when the configured issuer and both grants are real.
+    let mut altered: super::store::PersistedRequest = serde_json::from_value(altered).unwrap();
+    let super::store::PersistedWorkload::Graph { submission } = &altered.workload else {
+        panic!("expected the original retained Graph");
     };
-    assert!(lease
-        .select_graph_shared_roots(runtime, job, &[identifiers[1], identifiers[0]], configured())
-        .is_err());
+    altered.request_digest = altered.bind_content_digest(submission.request_digest().unwrap()).unwrap();
+    fs::write(&request, serde_json::to_vec(&altered).unwrap()).unwrap();
+    assert!(profile.adopt(lease, runtime, job).await.is_err());
+    fs::write(&request, original).unwrap();
     {
         let foreign = runmat_execution::ProgramExecutionAssignment {
             worker_id: runmat_execution::identity::WorkerId::derive(&[b"foreign-shared-root-worker"]),
             ..assignment.clone()
         };
         let _foreign = runtime.enter_execution_assignment(Some(foreign));
-        assert!(lease
-            .select_graph_shared_roots(runtime, job, &identifiers, configured())
-            .is_err());
+        assert!(profile.adopt(lease, runtime, job).await.is_err());
     }
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let _active = runtime.scoped_cancellation_token(cancellation.token());
-    let selected = lease
-        .select_graph_shared_roots(runtime, job, &identifiers, configured())
-        .unwrap();
+    let selected = profile.adopt(lease, runtime, job).await.unwrap();
     let roots = selected.roots();
     assert!(roots.open("missing").unwrap().is_none());
     assert!(roots.open("dangling").is_err());
@@ -1313,10 +1372,10 @@ fn verify_confined_shared_reads(
     // Replacing the original directory name must neither retarget its grant
     // nor let the first tier search the replacement. Reads stay descriptor
     // relative while the original live directory is renamed.
-    fs::remove_file(first.join("data")).unwrap();
-    fs::rename(&first, scratch.path().join("moved")).unwrap();
-    fs::create_dir(&first).unwrap();
-    fs::write(first.join("taskStartup.m"), b"x = 3;").unwrap();
+    fs::remove_file(fixture.first.join("data")).unwrap();
+    fs::rename(&fixture.first, fixture.scratch.path().join("moved")).unwrap();
+    fs::create_dir(&fixture.first).unwrap();
+    fs::write(fixture.first.join("taskStartup.m"), b"x = 3;").unwrap();
     roots
         .open("taskStartup.m")
         .unwrap()
@@ -1325,7 +1384,7 @@ fn verify_confined_shared_reads(
         .unwrap();
     assert_eq!(&code, b"x = 1;");
     let mut data = roots.open("data/payload").unwrap().unwrap();
-    assert_eq!(data.root_identity(), identifiers[1]);
+    assert_eq!(data.root_identity(), fixture.identifiers[1]);
     let mut buffer = [0; 16];
     assert_eq!(data.read(&mut buffer).unwrap(), 7);
     assert_eq!(&buffer[..7], b"payload");

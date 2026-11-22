@@ -161,20 +161,20 @@ original durable job and exact staged attempt before recording the first
 tier as empty. This decision has no filesystem root and does not grant
 `getAttachedFilesFolder` access.
 
-The native profile does not yet issue confined shared-directory grants or
-retain their identities in the durable request. The worker validator can
-verify that host-issued roots match the retained order and original job,
-attempt and cancellation generation. It accepts only an opened file under
-the exact root lease; only a root-certified miss can advance the search.
-On Linux, the native attempt owner can adopt already-opened directories
-from a trusted host. The filesystem uses kernel-confined reads on a
-`nodev` mount and rejects symlinks and nested mounts. It does not reopen
-the root by name. Other native platforms do not yet have this backend.
-`AdditionalPaths` remains disabled: the stock profile must authorize and
-retain the ordered grant identities, transfer the directory authority to
-the worker, admit managed allocation, and route both relative source and
-data reads through the selection. A directory name in task input does
-not grant access.
+A trusted Linux embedding host can capture pre-opened directories under
+the live local supervisor profile. The durable Graph request can record
+the selected grant IDs in order without storing their filesystem paths.
+Adoption checks the same live issuer, request, job and immutable attempt.
+Restarting the host does not reconstruct grants from the record.
+Kernel-confined reads on a `nodev` mount reject symlinks and nested mounts;
+the provider never reopens a root by name. Only a certified miss advances
+the search. Other native platforms do not yet have this backend.
+
+`AdditionalPaths` remains disabled in stock execution. The detached
+driver refuses a record with selected shared roots until it can receive
+and verify the original directory authority. The worker still needs
+managed allocation admission and must use the selection for both relative
+source and data. A directory name in task input does not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

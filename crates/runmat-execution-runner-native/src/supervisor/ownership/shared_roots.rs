@@ -10,7 +10,7 @@ use runmat_runtime::context::{
     ProgramExecutionJobGuard, RuntimeContext, SelectedWorkerSharedRoots, WorkerSharedReadGrant,
     WorkerSharedReadRoot, MAX_WORKER_SHARED_ROOTS,
 };
-use std::{fs::File, io, rc::Rc, sync::Arc};
+use std::{io, rc::Rc, sync::Arc};
 
 pub struct DurableSelectedSharedRoots<'a> {
     roots: SelectedWorkerSharedRoots<'a>,
@@ -25,6 +25,15 @@ impl<'a> DurableSelectedSharedRoots<'a> {
 }
 
 impl DurableAttemptLease {
+    pub(in crate::supervisor) fn validate_shared_root_assignment(
+        &self,
+        store: &crate::supervisor::store::JobStore,
+        job: runmat_execution::JobId,
+    ) -> NativeExecutionResult<()> {
+        self.validate(&store.job_dir(job), &self.request)?;
+        store.require_program_assignment(job, &self.request)
+    }
+
     /// Adopt the selected native host's confined directory handles for the
     /// exact retained local Graph job. The host must supply the ordered root
     /// identities from authenticated request metadata and the matching open
@@ -32,12 +41,12 @@ impl DurableAttemptLease {
     /// from task-authored filesystem paths. This does not carry descriptors
     /// to a child process or install a project search path.
     #[doc(hidden)]
-    pub fn select_graph_shared_roots<'a>(
+    pub(in crate::supervisor) fn select_graph_shared_roots<'a>(
         &'a self,
         runtime: &'a RuntimeContext,
         job_guard: &'a ProgramExecutionJobGuard,
         retained: &[Digest],
-        directories: Vec<(Digest, File)>,
+        directories: Vec<(Digest, &ConfinedNativeReadRoot)>,
     ) -> NativeExecutionResult<DurableSelectedSharedRoots<'a>> {
         let job = self
             .job_id
@@ -66,7 +75,7 @@ impl DurableAttemptLease {
             .map(|(identity, directory)| {
                 let live = Arc::downgrade(&live);
                 let cancellation = cancellation.clone();
-                let root = ConfinedNativeReadRoot::from_preopened(directory, move || {
+                let root = directory.restrict_lifetime(move || {
                     live.strong_count() > 0 && !cancellation.is_cancelled()
                 })?;
                 WorkerSharedReadGrant::from_configured_host(

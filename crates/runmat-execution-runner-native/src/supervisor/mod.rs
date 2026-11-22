@@ -22,6 +22,7 @@ pub(crate) mod protocol;
 mod scheduler;
 mod server;
 mod service;
+mod shared_root_profile;
 mod store;
 pub(crate) mod task_hook_attachments;
 #[cfg(all(test, unix))]
@@ -45,6 +46,11 @@ pub use raw_output_model::{
 };
 pub use server::run_local_supervisor;
 pub use service::LocalSupervisor;
+#[doc(hidden)]
+pub use shared_root_profile::RetainedGraphSharedRoots;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use shared_root_profile::SelectedSharedRootProfile;
 pub use store::SupervisorPaths;
 pub use task_hook_attachments::{ExplicitGraphTaskHooks, ExplicitTaskHookFile};
 

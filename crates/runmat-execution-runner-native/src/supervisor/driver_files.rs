@@ -85,6 +85,11 @@ pub(super) fn load_driver_invocation_with(
             "durable driver request identity is invalid".into(),
         ));
     }
+    if request.graph_shared_roots.is_some() {
+        return Err(NativeExecutionError::Configuration(
+            "detached native drivers cannot receive selected shared directory handles yet".into(),
+        ));
+    }
     match request.workload {
         PersistedWorkload::Script {
             source_digest,

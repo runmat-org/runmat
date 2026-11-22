@@ -62,6 +62,20 @@ impl ConfinedNativeReadRoot {
         self.0.clone()
     }
 
+    /// Narrow an approved root to the lifetime of an admitted invocation.
+    /// The retained directory is duplicated directly, without reopening
+    /// any pathname or replacing the original lease checks.
+    pub fn restrict_lifetime(
+        &self,
+        live: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        self.0.check_mount()?;
+        let approved = self.0.clone();
+        Self::from_preopened(approved.directory.try_clone()?, move || {
+            live() && approved.is_valid()
+        })
+    }
+
     /// `None` is reserved for a kernel ENOENT under a still-live selected
     /// root. Symlinks, mount crossings, invalid types, permission errors
     /// and ambiguous path-resolution races stop the search.
