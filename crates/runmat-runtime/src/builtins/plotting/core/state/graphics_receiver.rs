@@ -253,6 +253,7 @@ pub fn axes_graphics_receiver_for_scene(
 
 /// Authenticate a pinned scene and receiver under the same registry guard.
 #[cfg(any(
+    test,
     all(feature = "gui", not(target_arch = "wasm32")),
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
