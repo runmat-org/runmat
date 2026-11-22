@@ -64,6 +64,16 @@ impl DesktopRect {
         }
     }
 
+    #[cfg(any(test, windows, target_os = "macos"))]
+    pub(crate) fn contains_frame(self, frame: Self) -> bool {
+        self.size().is_some()
+            && frame.size().is_some()
+            && self.left <= frame.left
+            && self.top <= frame.top
+            && self.right >= frame.right
+            && self.bottom >= frame.bottom
+    }
+
     #[cfg(any(test, windows, target_os = "linux"))]
     pub(crate) fn figure_content_pixels(
         self,
@@ -251,6 +261,10 @@ impl AppKitFrame {
         })
     }
 
+    pub(crate) fn fits_onscreen(self, area: Self) -> bool {
+        area.desktop_rect().contains_frame(self.desktop_rect())
+    }
+
     fn checked_origin(origin: [f64; 2]) -> Result<[f64; 2], PlacementError> {
         // The window server limits each requested origin coordinate to ±16000.
         if origin.iter().all(|coordinate| coordinate.abs() <= 16000.0) {
@@ -314,6 +328,19 @@ fn appkit_placement_converts_logical_offsets_and_checks_observed_outer_frame() {
         assert!(!observed.observes([origin[0], origin[1] + 0.5], frame.size));
         assert!(!observed.observes(origin, [frame.size[0] + 1.0, frame.size[1]]));
     }
+    let placed = AppKitFrame {
+        origin: frame
+            .placed_origin(area, WindowPlacement::Onscreen)
+            .unwrap(),
+        ..frame
+    };
+    assert!(placed.fits_onscreen(area));
+    let dock_changed = AppKitFrame {
+        origin: [area.origin[0] + 1.0, area.origin[1]],
+        size: [area.size[0] - 1.0, area.size[1]],
+    };
+    assert!(placed.observes(placed.origin, placed.size));
+    assert!(!placed.fits_onscreen(dock_changed));
     assert_eq!(
         frame.placed_origin(area, WindowPlacement::Edges { x: 30000.0, y: 0.0 }),
         Err(PlacementError::InvalidGeometry)
@@ -400,6 +427,26 @@ fn placement_uses_work_area_edges_and_keeps_the_closest_onscreen_origin() {
     );
     assert_eq!(frame.figure_content_pixels(0.0, 1000.0, 0.0), None);
     assert_eq!(Onscreen.origin(area, already_inside), Ok([-1100.0, 47.0]));
+    let edge_fit = DesktopRect {
+        left: area.left,
+        right: area.left + 200.0,
+        ..frame
+    };
+    assert!(area.contains_frame(edge_fit));
+    assert!(!DesktopRect {
+        left: area.left + 1.0,
+        ..area
+    }
+    .contains_frame(edge_fit));
+    assert!(DesktopRect {
+        right: area.right - 1.0,
+        ..area
+    }
+    .contains_frame(edge_fit));
+    assert!(!area.contains_frame(DesktopRect {
+        left: f64::NAN,
+        ..edge_fit
+    }));
     let oversize = DesktopRect {
         bottom: 1000.0,
         ..frame

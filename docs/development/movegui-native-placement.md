@@ -117,7 +117,11 @@ resubmit a move if a panel reservation changes during the request. A
 redirected or ignored move cannot produce a success receipt.
 
 The hosts move visible, restored windows without requesting a resize,
-activating them or raising them. They refuse hidden, minimized or
+activating them or raising them. For `onscreen`, they confirm that the
+observed whole frame still fits the selected window's current usable area.
+If a reservation changes and the frame no longer fits, the host does not
+confirm or repeat the move. Named and vector moves keep their requested
+geometry rules. The hosts refuse hidden, minimized or
 fullscreen windows and windows outside the active macOS Space or X11
 desktop. AppKit and Win32 implement zoomed `onscreen`. X11 `onscreen`
 and other maximized calls remain gated. The
