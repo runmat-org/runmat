@@ -85,6 +85,10 @@ fn compiled_typed_empty_construction_and_observers_preserve_class_and_shape() {
         );
         execute_source(&source).unwrap_or_else(|error| panic!("{class}: {error}"));
     }
+    execute_source(
+        "a = half.empty; b = half.empty(); c = half.empty(2,0,3); d = half.empty(int32([-1 3 2 1])); assert(isa(a,'half') && isa(b,'half') && isa(c,'half') && isa(d,'half')); assert(isequal(size(a),[0 0]) && isequal(size(b),[0 0])); assert(isempty(c) && isequal(size(c),[2 0 3]) && isequal(size(d),[0 3 2]));",
+    )
+    .expect("compiled half empty call forms use intrinsic storage");
 }
 
 #[test]

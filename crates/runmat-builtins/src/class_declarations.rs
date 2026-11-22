@@ -176,7 +176,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
-    if identity.is(standard::STRING) {
+    if identity.is(standard::STRING) || identity.is(standard::HALF) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
             parent: None,
@@ -191,7 +191,10 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     ..MethodAttributes::default()
                 },
                 is_static: true,
-                callable: CallableIdentity::Builtin(BuiltinId("string.empty".into())),
+                callable: CallableIdentity::Builtin(BuiltinId(format!(
+                    "{}.empty",
+                    identity.display_name()
+                ))),
                 implicit_class_argument: None,
             }],
             array_shape: None,

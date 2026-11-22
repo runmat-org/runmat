@@ -361,6 +361,35 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
     }
     assert!(ledger.snapshot().live_reserved_bytes > 0);
     let real_prototype = call(&[Value::Num(-1.0)], 1).unwrap();
+    let before_empty = ledger.snapshot().live_reserved_bytes;
+    let empty_args = [Value::Num(2.0), Value::Num(0.0), Value::Num(3.0)];
+    let empty = block_on(call_builtin_async_with_outputs_in_context(
+        &runtime, "half.empty", &empty_args, 1,
+    ))
+    .unwrap();
+    let Value::Object(object) = empty.value() else {
+        panic!("half.empty must return the intrinsic object")
+    };
+    let array = object.half_array().unwrap();
+    assert_eq!(array.shape(), [2, 0, 3]);
+    assert!(array.as_real_slice().unwrap().is_empty());
+    assert!(ledger.snapshot().live_reserved_bytes > before_empty);
+    drop(empty);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before_empty);
+    assert_eq!(
+        block_on(call_builtin_async_with_outputs_in_context(
+            &runtime, "half.empty", &[Value::Num(3.0)], 1,
+        ))
+        .unwrap_err()
+        .identifier(),
+        Some("RunMat:empty:NonEmptyShape")
+    );
+    let (denied_empty, empty_ledger, _) = self::runtime(1);
+    assert!(block_on(call_builtin_async_with_outputs_in_context(
+        &denied_empty, "half.empty", &empty_args, 1,
+    ))
+    .is_err());
+    assert_eq!(empty_ledger.snapshot().live_reserved_bytes, 0);
     for (builtin, expected_bits) in [
         ("zeros", Some(0)),
         ("ones", Some(0x3c00)),
