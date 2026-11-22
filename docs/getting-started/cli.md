@@ -423,7 +423,9 @@ With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run
 
 Pass `--skip TASK` to omit that task's actions from this run. Repeat the option to skip more than one task. The Plan and its dependency order stay the same: prerequisites and dependents still run unless explicitly skipped. RunMat rejects unknown task names before it starts any task action. Use `--skip` with a run, not with `--tasks`.
 
-This command runs local tasks serially. It does not support the MATLAB-language `buildtool` command, task arguments or groups, incremental builds, continuing after a failure, configurable verbosity, starter BuildFile generation, parallel execution, or Test Browser output.
+This command runs local tasks serially. It does not support task arguments or groups, incremental builds, continuing after a failure, configurable verbosity, starter BuildFile generation, parallel execution, or Test Browser output.
+
+An ordinary native foreground script can use MATLAB command syntax with a task name or an option: `buildtool package -skip check`, `buildtool -tasks`, or `buildtool -buildFile 'tools'`. The last form runs the selected file's defaults. These statements preserve `ans` and ordinary function resolution. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. A bare `buildtool` statement, function-call syntax, and `matlab.buildtool.Plan.load` or `Plan.run` are unavailable.
 
 ## Color and Terminal Output
 

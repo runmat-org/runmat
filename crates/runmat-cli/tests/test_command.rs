@@ -178,6 +178,60 @@ end
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare ");
     std::fs::remove_file(&marker).unwrap();
 
+    let language_path = nested.join("invoke_buildtool.m");
+    let run_language = |source: &str| {
+        std::fs::write(&language_path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&nested)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit", "--offline", "run"])
+            .arg(&language_path)
+            .output()
+            .unwrap()
+    };
+    std::fs::remove_file(&consumed).unwrap();
+    let named_language = run_language(
+        "ans = 17;\nbuildtool consume -buildFile '..' -skip prepare -skip guard\nassert(ans == 17);",
+    );
+    assert!(named_language.status.success(), "{named_language:#?}");
+    assert!(!marker.exists());
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&consumed).unwrap();
+    let language_listing = run_language("buildtool -tasks -buildFile '..'\n");
+    assert!(language_listing.status.success(), "{language_listing:#?}");
+    assert!(String::from_utf8_lossy(&language_listing.stdout)
+        .contains("make - Produce the fixture marker."));
+    assert!(!marker.exists() && !consumed.exists());
+    let language_default = run_language("buildtool -buildFile '..'\n");
+    assert!(language_default.status.success(), "{language_default:#?}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+    let language_failure = run_language("buildtool fail -buildFile '..'\n");
+    assert!(!language_failure.status.success(), "{language_failure:#?}");
+    assert!(String::from_utf8_lossy(&language_failure.stderr).contains("fixture task failure"));
+    let local_shadow = run_language(
+        "buildtool 'local function'\nfunction buildtool(value)\nassert(strcmp(value, 'local function'));\nend\n",
+    );
+    assert!(local_shadow.status.success(), "{local_shadow:#?}");
+    let shadow_path = nested.join("buildtool.m");
+    std::fs::write(
+        &shadow_path,
+        "function buildtool(value)\nassert(strcmp(value, 'path function'));\nfprintf('path precedence');\nend\n",
+    )
+    .unwrap();
+    let path_shadow = run_language("buildtool 'path function'\n");
+    assert!(path_shadow.status.success(), "{path_shadow:#?}");
+    assert!(String::from_utf8_lossy(&path_shadow.stdout).contains("path precedence"));
+    std::fs::remove_file(&shadow_path).unwrap();
+    let workspace_shadow = run_language("buildtool = 42;\nbuildtool consume\n");
+    assert!(!workspace_shadow.status.success(), "{workspace_shadow:#?}");
+    assert!(String::from_utf8_lossy(&workspace_shadow.stderr)
+        .contains("command syntax cannot invoke the workspace variable 'buildtool'"));
+    assert!(!marker.exists() && !consumed.exists());
+
     let standalone_path = nested.join("standalone_plan.m");
     std::fs::write(
         &standalone_path,
@@ -261,6 +315,10 @@ assert(loadStateUnavailable);
     )
     .unwrap();
     let project_marker = std::fs::canonicalize(&project_marker).unwrap();
+    let closed_language = run_language("buildtool -tasks -buildFile '..'\n");
+    assert!(!closed_language.status.success(), "{closed_language:#?}");
+    assert!(String::from_utf8_lossy(&closed_language.stderr)
+        .contains("requires an admitted open MATLAB Project or verified absence"));
     let project_unavailable = || {
         let output = standalone();
         assert_eq!(output.status.code(), Some(1), "{output:#?}");

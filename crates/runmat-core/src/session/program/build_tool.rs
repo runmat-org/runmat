@@ -25,6 +25,9 @@ use crate::session::executable::build_tool::BuildToolReadSelection;
 use crate::session::executable::selected_product::prepare_local_build_tool_graph;
 use crate::{ExecutableUnit, RunError};
 
+#[path = "build_tool/command.rs"]
+mod command;
+
 const PRIMARY: ProgramSourceId = ProgramSourceId(0);
 
 pub(super) struct ForegroundBuildToolFrame {
@@ -35,6 +38,7 @@ pub(super) struct ForegroundBuildToolFrame {
     cancellation: CancellationToken,
     service: Weak<SessionProgramService>,
     compiler: Rc<DynamicFunctionEnvironment>,
+    command_unit: ExecutableUnit,
     live: Cell<bool>,
 }
 
@@ -116,6 +120,7 @@ impl SessionProgramService {
             cancellation: runtime.cancellation(),
             service: Rc::downgrade(self),
             compiler: self.build_tool_environment.borrow().upgrade()?,
+            command_unit: unit.clone(),
             live: Cell::new(true),
         };
         if !frame.matches(runtime) {
@@ -252,6 +257,7 @@ impl RuntimeCompiledBuildFile for CompiledBuildToolSource {
         let Self { frame, file } = *self;
         Ok(Box::pin(async move {
             let (child, plan) = poll_in_frame(&frame, &runtime, async {
+                require_project_authority(&file, &runtime)?;
                 if intent == RuntimeBuildToolIntent::Run {
                     // The host must supply a writable task root before the
                     // authoring function can perform any effects.
@@ -352,8 +358,12 @@ impl PreparedBuildToolChild {
         let filesystem = file
             .read_scope()
             .ok_or_else(|| build_file_error("BuildFile lost its selected filesystem".into()))?;
+        let root = file
+            .captured_path()
+            .and_then(Path::parent)
+            .ok_or_else(|| build_file_error("BuildFile has no selected authoring root".into()))?;
         runtime
-            .scope(filesystem.run(async {
+            .scope(filesystem.run_with_default_directory(root, async {
                 let authoring = service.select_build_file(file)?;
                 let output = {
                     let _program = service.enter_exact_execution(unit, runtime, &self.registry)?;
@@ -456,6 +466,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         self: Box<Self>,
         runtime: RuntimeContext,
         requested: Vec<String>,
+        skip: Vec<String>,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError> {
         self.check_selected(&runtime)?;
         if self.intent != RuntimeBuildToolIntent::Run {
@@ -468,7 +479,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
                 let selected = requested.iter().map(String::as_str).collect::<Vec<_>>();
                 let ordered = self
                     .plan
-                    .ordered_tasks(&selected)
+                    .ordered_tasks_skipping(&selected, &skip)
                     .map_err(|error| build_file_error(error.to_string()))?;
                 for task in ordered {
                     self.check_selected(&runtime)?;
@@ -543,6 +554,36 @@ async fn task_filesystem(
         .await
         .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
         .map_err(|error| build_file_error(error.to_string()))
+}
+
+fn require_project_authority(
+    file: &SelectedBuildFile,
+    runtime: &RuntimeContext,
+) -> Result<(), RuntimeError> {
+    use crate::build_tool::BuildProjectAssociation;
+    use runmat_runtime::context::MatlabProjectLoadState;
+
+    // Reading a descriptor cannot authorize scripts in an ancestor project.
+    let admitted = match file.project_association() {
+        Some(BuildProjectAssociation::Absent) => true,
+        Some(BuildProjectAssociation::Present(project)) => {
+            project.retained_local_project().is_some_and(|selected| {
+                selected
+                    .read(runtime)
+                    .is_ok_and(|project| project.state.load_state == MatlabProjectLoadState::Open)
+            })
+        }
+        _ => false,
+    };
+    if admitted {
+        Ok(())
+    } else {
+        Err(runmat_runtime::build_runtime_error(
+            "BuildTool requires an admitted open MATLAB Project or verified absence",
+        )
+        .with_identifier("RunMat:buildplan:ProjectUnavailable")
+        .build())
+    }
 }
 
 async fn poll_in_frame<T>(

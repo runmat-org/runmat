@@ -1870,6 +1870,7 @@ pub trait RuntimeAuthoredBuildPlan {
         self: Box<Self>,
         runtime: RuntimeContext,
         requested: Vec<String>,
+        skip: Vec<String>,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError>;
 }
 
@@ -1890,6 +1891,34 @@ pub struct RuntimeBuildToolTask {
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
+    /// Identify the exact compiler-projected BuildTool command in the live
+    /// foreground caller, independently of ordinary function resolution.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn is_selected_build_tool_command(
+        &self,
+        _runtime: &RuntimeContext,
+        _source: crate::source_context::RuntimeSourceRef,
+        _span: runmat_types::Span,
+        _word_count: usize,
+    ) -> bool {
+        false
+    }
+
+    /// Invoke only after the ordinary callable resolver declined this name.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn invoke_selected_build_tool_command(
+        &self,
+        _runtime: RuntimeContext,
+        _source: crate::source_context::RuntimeSourceRef,
+        _span: runmat_types::Span,
+        _word_count: usize,
+    ) -> Option<RuntimeServiceFuture<Result<crate::execution::RootedValueSequence, RuntimeError>>>
+    {
+        None
+    }
+
     /// Capture the source for an already-resolved BuildTool command. Leaving
     /// the selected interpreter frame must retire a pending capture.
     #[cfg(not(target_arch = "wasm32"))]

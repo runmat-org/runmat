@@ -191,6 +191,32 @@ entry; the lifecycle owner decides whether to retain or retire the open
 Project. Until a stock host supplies this approval, automatic opening
 remains a selected Core operation.
 
+### Retain a language Plan across calls
+
+The foreground `buildtool` command consumes one call. It resolves the
+original command words after ordinary callable resolution, then captures,
+compiles and runs the exact selected BuildFile. The command's frame retires
+with the original interpreter. A later call cannot reuse that frame.
+
+`Plan.load()` [starts in the current folder](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.load.html).
+It does not search parents the way a bare BuildTool command does. An
+explicit file or directory selects the actual file before compilation.
+The returned editable Plan must retain the original BuildFile and callback
+origins in the session's program owner, independently of the caller's
+generation. Any execution of that value must acquire a fresh foreground
+invocation with the original admitted filesystem and runtime session. A
+cached path or reconstructed callable name cannot supply that authority.
+
+[`Plan.run`](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.run.html)
+uses the current Plan's task names and dependencies, including edits made
+after load. It also returns a `BuildResult` with the observed build and
+task outcomes and durations. The current command runner reports task
+failure as a language error and returns no result on success. Before
+registering the method, preserve those command semantics while collecting
+authentic task outcomes for the typed method result. A Project opened for
+`Plan.run` must retire when that run ends; a Project retained by an
+approved load must remain open with the session.
+
 ## Retain fixed-path startup inputs without opening the project
 
 An R2026a [example collection pointer](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/root/KAXfQgCar2Yb8zOxgvf9hdmLP1Ep.xml)

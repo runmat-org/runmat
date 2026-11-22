@@ -201,7 +201,7 @@ end
                     assert!(!output.exists(), "authoring ran a task");
                     let caller_cwd = runmat_filesystem::current_dir().unwrap();
                     authored
-                        .run(runtime.clone(), Vec::new())
+                        .run(runtime.clone(), Vec::new(), Vec::new())
                         .unwrap()
                         .await
                         .unwrap();

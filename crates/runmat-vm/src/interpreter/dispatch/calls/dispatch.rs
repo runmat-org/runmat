@@ -32,6 +32,7 @@ pub(in crate::interpreter::dispatch) struct CallDispatchContext<'a> {
     pub context: &'a crate::bytecode::program::ExecutionContext,
     pub imports: &'a Vec<(Vec<String>, bool)>,
     pub pc: usize,
+    pub span: Option<runmat_types::Span>,
     pub source_id: Option<runmat_hir::SourceId>,
     pub source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
     pub call_arg_spans: Option<runmat_runtime::callsite::CallsiteSpans>,

@@ -568,25 +568,11 @@ impl RunMatSession {
                 check_task_admission(&runtime)?;
                 require_task_admission_workspace(&runtime)?;
                 let ordered = plan
-                    .ordered_tasks(requested)
+                    .ordered_tasks_skipping(requested, skip)
                     .map_err(|error| build_file_error(error.to_string()))?;
-                let mut skipped = std::collections::HashSet::new();
-                for name in skip {
-                    ensure_invocation_allowed(control, &runtime)?;
-                    check_task_admission(&runtime)?;
-                    if plan.task(name).is_none() {
-                        return Err(build_file_error(format!(
-                            "cannot skip unknown task {name:?}"
-                        )));
-                    }
-                    skipped.insert(name.as_str());
-                }
                 for task in ordered {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;
-                    if skipped.contains(task) {
-                        continue;
-                    }
                     let filesystem = runtime
                         .cpu_cooperation()
                         .await_cancellable(original.isolated_execution_at(root))

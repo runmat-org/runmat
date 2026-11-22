@@ -43,6 +43,7 @@ pub enum BuildPlanError {
     InvalidTaskName(String),
     DuplicateTaskName(String),
     UnknownTaskName(String),
+    UnknownSkippedTaskName(String),
     DuplicateDependencyEdit(String),
     DependencyCycle,
 }
@@ -54,6 +55,7 @@ impl fmt::Display for BuildPlanError {
             Self::InvalidTaskName(name) => write!(fmt, "invalid build task name `{name}`"),
             Self::DuplicateTaskName(name) => write!(fmt, "duplicate build task name `{name}`"),
             Self::UnknownTaskName(name) => write!(fmt, "no build task named `{name}`"),
+            Self::UnknownSkippedTaskName(name) => write!(fmt, "cannot skip unknown task {name:?}"),
             Self::DuplicateDependencyEdit(name) => write!(
                 fmt,
                 "more than one dependency assignment for build task `{name}`"
@@ -563,6 +565,25 @@ impl SelectedBuildPlan {
                     stack.pop();
                 }
             }
+        }
+        Ok(ordered)
+    }
+
+    pub(crate) fn ordered_tasks_skipping(
+        &self,
+        requested: &[&str],
+        skip: &[String],
+    ) -> Result<Vec<&str>, BuildPlanError> {
+        let mut ordered = self.ordered_tasks(requested)?;
+        if !skip.is_empty() {
+            let mut skipped = HashSet::with_capacity(skip.len());
+            for name in skip {
+                if !self.by_name.contains_key(name) {
+                    return Err(BuildPlanError::UnknownSkippedTaskName(name.clone()));
+                }
+                skipped.insert(name.as_str());
+            }
+            ordered.retain(|task| !skipped.contains(task));
         }
         Ok(ordered)
     }

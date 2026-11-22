@@ -427,6 +427,7 @@ fn dispatch_call<'a>(
         context: state.context,
         imports: state.imports,
         pc: *state.pc,
+        span: meta.bytecode.instr_spans.get(*state.pc).copied(),
         source_id: meta.source_id,
         source_ref: meta
             .bytecode

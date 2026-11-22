@@ -60,62 +60,80 @@ impl std::error::Error for BuildToolArgumentError {}
 pub fn parse_build_tool_arguments(
     args: &[Expr],
 ) -> Result<BuildToolCommand, BuildToolArgumentError> {
+    parse_words(
+        args.iter()
+            .map(|arg| command_word(arg).map(|word| (word, arg.span()))),
+    )
+}
+
+/// Consume recorded command words without reparsing the source.
+pub fn parse_build_tool_words(
+    words: impl IntoIterator<Item = String>,
+    span: Span,
+) -> Result<BuildToolCommand, BuildToolArgumentError> {
+    parse_words(words.into_iter().map(|word| Ok((word, span))))
+}
+
+fn parse_words(
+    args: impl IntoIterator<Item = Result<(String, Span), BuildToolArgumentError>>,
+) -> Result<BuildToolCommand, BuildToolArgumentError> {
     let mut build_file = None;
     let mut listing = false;
     let mut requested = Vec::new();
     let mut skip = Vec::new();
-    let mut args = args.iter();
+    let mut args = args.into_iter();
     while let Some(arg) = args.next() {
-        let word = command_word(arg)?;
+        let (word, span) = arg?;
+        validate_word(&word, span)?;
         match word.as_str() {
             "-buildFile" => {
                 if build_file.is_some() {
-                    return Err(argument_error(arg, "specify -buildFile only once"));
+                    return Err(argument_error(span, "specify -buildFile only once"));
                 }
-                let selection = args
+                let (path, path_span) = args
                     .next()
-                    .ok_or_else(|| argument_error(arg, "-buildFile needs a path"))?;
-                let path = command_word(selection)?;
+                    .ok_or_else(|| argument_error(span, "-buildFile needs a path"))??;
+                validate_word(&path, path_span)?;
                 if path.starts_with('-') {
                     return Err(argument_error(
-                        selection,
+                        path_span,
                         "-buildFile needs a path; use ./ for a path starting with '-'",
                     ));
                 }
                 build_file = Some(path);
             }
             "-skip" if !listing => {
-                let task = args
+                let (name, task_span) = args
                     .next()
-                    .ok_or_else(|| argument_error(arg, "-skip needs a task name"))?;
-                let name = command_word(task)?;
+                    .ok_or_else(|| argument_error(span, "-skip needs a task name"))??;
+                validate_word(&name, task_span)?;
                 if name.starts_with('-') {
-                    return Err(argument_error(task, "-skip needs a task name"));
+                    return Err(argument_error(task_span, "-skip needs a task name"));
                 }
                 skip.push(name);
             }
-            "-skip" => return Err(argument_error(arg, "-tasks cannot be combined with -skip")),
+            "-skip" => return Err(argument_error(span, "-tasks cannot be combined with -skip")),
             "-tasks" if !listing && requested.is_empty() && skip.is_empty() => listing = true,
             "-tasks" => {
                 return Err(argument_error(
-                    arg,
+                    span,
                     "specify -tasks once and without named or skipped tasks",
                 ));
             }
             option if option.starts_with('-') => {
                 return Err(argument_error(
-                    arg,
+                    span,
                     format!("unsupported buildtool option {option:?}"),
                 ));
             }
             "all" if listing => {
                 return Err(argument_error(
-                    arg,
+                    span,
                     "buildtool -tasks all requires delegated task groups",
                 ));
             }
             _ if listing => {
-                return Err(argument_error(arg, "-tasks does not select named tasks"));
+                return Err(argument_error(span, "-tasks does not select named tasks"));
             }
             _ => requested.push(word),
         }
@@ -130,9 +148,13 @@ pub fn parse_build_tool_arguments(
     })
 }
 
-fn command_word(arg: &Expr) -> Result<String, BuildToolArgumentError> {
+/// Decode the exact word even when a local or path function wins resolution.
+pub fn command_word(arg: &Expr) -> Result<String, BuildToolArgumentError> {
     let Expr::String(literal, _) = arg else {
-        return Err(argument_error(arg, "expected a literal buildtool word"));
+        return Err(argument_error(
+            arg.span(),
+            "expected a literal buildtool word",
+        ));
     };
     let text = literal
         .strip_prefix('"')
@@ -144,19 +166,23 @@ fn command_word(arg: &Expr) -> Result<String, BuildToolArgumentError> {
                 .and_then(|body| body.strip_suffix('\''))
                 .map(|body| body.replace("''", "'"))
         })
-        .ok_or_else(|| argument_error(arg, "expected a quoted command literal"))?;
-    if text.is_empty() || text.contains('\0') {
-        return Err(argument_error(
-            arg,
-            "buildtool words must be nonempty and contain no NUL",
-        ));
-    }
+        .ok_or_else(|| argument_error(arg.span(), "expected a quoted command literal"))?;
     Ok(text)
 }
 
-fn argument_error(arg: &Expr, message: impl Into<String>) -> BuildToolArgumentError {
+fn validate_word(text: &str, span: Span) -> Result<(), BuildToolArgumentError> {
+    if text.is_empty() || text.contains('\0') {
+        return Err(argument_error(
+            span,
+            "buildtool words must be nonempty and contain no NUL",
+        ));
+    }
+    Ok(())
+}
+
+fn argument_error(span: Span, message: impl Into<String>) -> BuildToolArgumentError {
     BuildToolArgumentError {
-        span: arg.span(),
+        span,
         message: message.into(),
     }
 }

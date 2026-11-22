@@ -72,6 +72,33 @@ impl SessionProgramService {
 
 impl RuntimeProgramService for SessionProgramService {
     #[cfg(not(target_arch = "wasm32"))]
+    fn is_selected_build_tool_command(
+        &self,
+        runtime: &RuntimeContext,
+        source: runmat_runtime::source_context::RuntimeSourceRef,
+        span: runmat_types::Span,
+        word_count: usize,
+    ) -> bool {
+        self.build_tool_command_at(runtime, source, span, word_count)
+            .is_some()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn invoke_selected_build_tool_command(
+        &self,
+        runtime: RuntimeContext,
+        source: runmat_runtime::source_context::RuntimeSourceRef,
+        span: runmat_types::Span,
+        word_count: usize,
+    ) -> Option<
+        runmat_runtime::context::RuntimeServiceFuture<
+            Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError>,
+        >,
+    > {
+        self.foreground_build_tool_command(runtime, source, span, word_count)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn capture_build_tool_source(
         &self,
         runtime: RuntimeContext,

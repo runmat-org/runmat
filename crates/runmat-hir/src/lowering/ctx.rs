@@ -3120,7 +3120,17 @@ impl LoweringCtx {
                         span,
                     )?
                     .callee,
-                args: args.iter().map(command_argument).collect(),
+                args: args
+                    .iter()
+                    .map(|arg| {
+                        if name == "buildtool" {
+                            if let Ok(word) = runmat_parser::build_tool::command_word(arg) {
+                                return CommandArgument::Word(SymbolName(word));
+                            }
+                        }
+                        command_argument(arg)
+                    })
+                    .collect(),
             }),
             AstExpr::FuncHandle(name, _) => {
                 let target = self.resolve_function_handle_target(name, span)?;
