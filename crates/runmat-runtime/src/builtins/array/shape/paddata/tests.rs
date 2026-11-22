@@ -867,11 +867,14 @@ fn managed_named_row_extension_refunds_rejected_prefixes() {
             )
             .unwrap(),
         );
+        let owner =
+            crate::context::host_allocation::CapturedHostAllocation::capture(&runtime).unwrap();
         let error = block_on(crate::builtins::table::append_trailing_default_row_names(
             Some(&runtime),
             &source,
             3,
             6,
+            Some(&owner),
         ))
         .unwrap_err();
         if cancel {
