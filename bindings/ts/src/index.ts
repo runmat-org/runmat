@@ -56,7 +56,9 @@ export {
   REMOTE_DRIVER_COMPLETION_CONTROL_BYTES,
 } from "./execution/remote-driver-resources.js";
 import type { RunInputSelection } from "./generated/collaboration-contracts.js";
+import type { WorkspacePublicationOutcome } from "./generated/fea-workspace-contracts.js";
 import type { AuthoredOutputDisplay, PublishedStudyAssessment } from "./fea-contracts.js";
+import type { WorkspaceSealedCommitKey } from "./fs/index.js";
 export type {
   InputManifest, InputSnapshotReference, RunInputSelection, PinnedEntry, PinnedInputLookup, PinnedInputPage, AtomicCreateResult,
 } from "./generated/collaboration-contracts.js";
@@ -1386,6 +1388,9 @@ export type { FeaRunAdmission, FeaRunAdmissionHook, FeaRunWorkerAdmission, FeaRu
 export { simulationOperationCount, emptySimulationUsage, parseCompletedSimulationUsage } from "./simulation-usage.js";
 import { createFeaRunAdmissionHook, FeaRunAdmissionError, type FeaRunAdmission, type FeaRunAdmissionHook, type FeaRunWorkerAdmission, type FeaRunLease, type FeaRunLeaseState } from "./fea-run-admission.js";
 
+/** Resolve with `true` only after storing the exact key for this prepared plan. */
+export type FeaPublicationRecorder = (planId: string, key: WorkspaceSealedCommitKey) => Promise<true>;
+
 export interface RunMatSessionHandle {
   listProjectEntrypoints(projectPath: string, context?: ProjectEntrypointContext): Promise<ProjectEntrypointDescription[]>;
   runProjectEntrypoint(selection: NamedProjectEntrypoint, options?: RunProjectEntrypointOptions): Promise<ProjectEntrypointRunResult>;
@@ -1416,6 +1421,12 @@ export interface RunMatSessionHandle {
   feaCapabilities(): Promise<FeaCapabilities>;
   planFeaSource(path: string, inputManifest?: RunInputSelection): Promise<FeaExecutionChoices>;
   runFeaSource(path: string, planId: string, inputManifest?: RunInputSelection): Promise<FeaRunResult>;
+  /** Run a prepared plan on a selected writer; record its key before publishing artifacts. */
+  runFeaSourceWithRetainedReceipt?(
+    path: string, planId: string, inputManifest: RunInputSelection | undefined, record: FeaPublicationRecorder,
+  ): Promise<FeaRunResult>;
+  /** Look up a retained publication through the selected writer without replaying the run. */
+  recoverFeaWorkspacePublication?(key: WorkspaceSealedCommitKey): Promise<WorkspacePublicationOutcome | null>;
   setFeaRunAdmission(admission: FeaRunAdmission | FeaRunAdmissionHook | null): void;
   retryPendingFeaSettlement(runId: string): Promise<void>;
   renewFeaRunLease(runId: string, lease: FeaRunLease): void;
@@ -1545,6 +1556,10 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   feaCapabilities?: () => FeaCapabilities | Promise<FeaCapabilities>;
   planFeaSource?: (path: string, inputManifest?: RunInputSelection) => FeaExecutionChoices | Promise<FeaExecutionChoices>;
   runFeaSource?: (path: string, planId: string, inputManifest?: RunInputSelection) => FeaRunResult | Promise<FeaRunResult>;
+  runFeaSourceWithRetainedReceipt?: (
+    path: string, planId: string, inputManifest: RunInputSelection | undefined, record: FeaPublicationRecorder,
+  ) => Promise<FeaRunResult>;
+  recoverFeaWorkspacePublication?: (key: WorkspaceSealedCommitKey) => Promise<WorkspacePublicationOutcome | null>;
   setFeaRunAdmission?: (admission: FeaRunAdmissionHook | null) => void;
   renewFeaRunLease?: (runId: string, lease: FeaRunLease) => void;
   delegateFeaWorker?: (context: LocalFeaWorkerContext) => FeaRunLeaseState;
@@ -2974,6 +2989,24 @@ class WebRunMatSession implements RunMatSessionHandle {
     this.ensureActive();
     if (!this.native.runFeaSource) throw new Error("Reload the current runtime to run this simulation.");
     return this.native.runFeaSource(path, planId, inputManifest);
+  }
+
+  async runFeaSourceWithRetainedReceipt(
+    path: string, planId: string, inputManifest: RunInputSelection | undefined, record: FeaPublicationRecorder,
+  ): Promise<FeaRunResult> {
+    this.ensureActive();
+    if (typeof this.native.runFeaSourceWithRetainedReceipt !== "function") {
+      throw new Error("Reload the current runtime to run with recoverable simulation publication.");
+    }
+    return this.native.runFeaSourceWithRetainedReceipt(path, planId, inputManifest, record);
+  }
+
+  async recoverFeaWorkspacePublication(key: WorkspaceSealedCommitKey): Promise<WorkspacePublicationOutcome | null> {
+    this.ensureActive();
+    if (typeof this.native.recoverFeaWorkspacePublication !== "function") {
+      throw new Error("Reload the current runtime to recover simulation publication.");
+    }
+    return this.native.recoverFeaWorkspacePublication(key);
   }
 
   setFeaRunAdmission(admission: FeaRunAdmission | FeaRunAdmissionHook | null): void {

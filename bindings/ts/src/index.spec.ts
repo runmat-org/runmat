@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import * as defaultFs from "./fs/default.js";
+import { streamedWorkspaceSchemas } from "./fs/workspace-streamed-contracts.js";
 import {
   __internals,
   executeProgramArtifact,
@@ -36,6 +37,7 @@ import {
   FEA_RUN_DATASET_KIND,
   FEA_RUN_DATASET_SCHEMA_VERSION,
   type RunMatSessionHandle,
+  type RunInputSelection,
   type AppGraphicsPointerEvent,
   type InputDialogHandler,
   type ClipboardHandler,
@@ -48,6 +50,7 @@ import {
   type SessionStats,
   type InputRequest,
   type FeaSourceCheckResult,
+  type FeaPublicationRecorder,
   setSignalTraceHandler,
   withSignalTrace
 } from "./index.js";
@@ -472,6 +475,54 @@ describe("initRunMat wiring", () => {
     Reflect.deleteProperty(incompatible, "contract");
     checkFeaSource.mockResolvedValueOnce(incompatible);
     await expect(session.checkFeaSource("models/bracket.fea")).rejects.toThrow("incompatible study format");
+  });
+
+  it("keeps selected FEA publication on its own Wasm methods and preserves the exact key", async () => {
+    const planId = "bfd402f7-84da-46be-b030-3aa480f3e5d0";
+    const inputManifest: RunInputSelection = { snapshotId: "captured", entries: [] };
+    const revision = Array.from({ length: 32 }, () => 1);
+    const id = Array.from({ length: 16 }, () => 2);
+    const key = streamedWorkspaceSchemas.sealedCommitKey.parse({
+      authority: Array.from({ length: 32 }, () => 3),
+      logical: { root: "/artifacts", excluded_subtrees: [] },
+      start: { id, selection: { root: "/project/artifacts", excluded_subtrees: [] }, expected_revision: revision },
+      finish: { id, edit_count: 1, fingerprint: Array.from({ length: 32 }, () => 4) },
+    });
+    const lostReply = new Error("Finish reply was lost");
+    const record = vi.fn<FeaPublicationRecorder>(async () => true);
+    const runFeaSource = vi.fn(async () => { throw new Error("ordinary run was called"); });
+    const runFeaSourceWithRetainedReceipt = vi.fn(async (
+      _path: string, originalPlan: string, _selection: typeof inputManifest | undefined, recorder: FeaPublicationRecorder,
+    ) => {
+      expect(await recorder(originalPlan, key)).toBe(true);
+      throw lostReply;
+    });
+    const published = { type: "published" as const, receipt: { id, revision } };
+    const recoverFeaWorkspacePublication = vi.fn(async () => published);
+    const setModule = (retained: boolean) => __internals.setNativeModuleOverride({
+      stringElementWireSchemaVersion: () => 1, default: async () => {},
+      initRunMat: async () => ({
+        ...createMockNativeSession(), runFeaSource,
+        ...(retained ? { runFeaSourceWithRetainedReceipt, recoverFeaWorkspacePublication } : {}),
+      }),
+    } as NativeModule);
+
+    setModule(false);
+    const old = await initRunMat({ enableGpu: false });
+    await expect(old.runFeaSourceWithRetainedReceipt!("model.fea", planId, inputManifest, record)).rejects.toThrow(/Reload/);
+    await expect(old.recoverFeaWorkspacePublication!(key)).rejects.toThrow(/Reload/);
+    await old.dispose();
+    expect(record).not.toHaveBeenCalled();
+
+    setModule(true);
+    const current = await initRunMat({ enableGpu: false });
+    await expect(current.runFeaSourceWithRetainedReceipt!("model.fea", planId, inputManifest, record)).rejects.toBe(lostReply);
+    expect(runFeaSourceWithRetainedReceipt).toHaveBeenCalledWith("model.fea", planId, inputManifest, record);
+    expect(record).toHaveBeenCalledWith(planId, key);
+    await expect(current.recoverFeaWorkspacePublication!(key)).resolves.toBe(published);
+    expect(recoverFeaWorkspacePublication).toHaveBeenCalledWith(key);
+    expect(runFeaSource).not.toHaveBeenCalled();
+    await current.dispose();
   });
 
   it("forwards dynamic language policy and error namespace updates", async () => {
