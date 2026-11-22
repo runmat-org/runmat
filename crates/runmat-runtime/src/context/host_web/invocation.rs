@@ -695,6 +695,7 @@ mod tests {
             assert!(call(&args, 0).unwrap().value().is_empty());
         }
         let invalid = "RunMat:demo:InvalidArgument";
+        let unknown = "RunMat:demo:ExamplesUnavailable";
         for (args, outputs, identifier) in [
             (vec![], 1, invalid),
             (vec![Value::Num(1.0)], 0, invalid),
@@ -706,9 +707,39 @@ mod tests {
             ),
             (vec![character("demos")], 0, invalid),
             (
+                vec![
+                    character("toolbox"),
+                    character("stats"),
+                    character("regression"),
+                ],
+                0,
+                invalid,
+            ),
+            (
+                vec![character("matlab"), character("getting started")],
+                0,
+                invalid,
+            ),
+            // These products are in the same documentation group, but use
+            // distinct demo families. Never open the page under a wrong pair.
+            (vec![character("simulink"), character("mcb")], 0, unknown),
+            (
+                vec![character("blockset"), character("slcontrol")],
+                0,
+                unknown,
+            ),
+            (
+                vec![
+                    character("toolbox"),
+                    character("Statistics and Machine Learning Toolbox"),
+                ],
+                0,
+                unknown,
+            ),
+            (
                 vec![Value::string("toolbox"), character("https://example.test/")],
                 0,
-                "RunMat:demo:ExamplesUnavailable",
+                unknown,
             ),
         ] {
             assert_eq!(
