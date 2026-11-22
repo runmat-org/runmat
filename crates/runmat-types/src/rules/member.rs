@@ -61,12 +61,43 @@ pub fn infer_member_sequence(base: &ValueFact, member: &MemberName) -> SequenceF
                         crate::StorageFact::Dense,
                     )
                 }
-                Some(crate::ExceptionProperty::Stack) => ValueFact::proven(
+                Some(crate::ExceptionProperty::Cause) => ValueFact::proven(
                     ValueKindFact::Cell(crate::CellFact {
-                        element: Box::new(ValueFact::scalar(ValueKindFact::String)),
+                        element: Box::new(ValueFact::scalar(ValueKindFact::Exception(
+                            crate::ExceptionFact { identifier: None },
+                        ))),
                         elements: Vec::new(),
                         elements_complete: false,
                     }),
+                    crate::ShapeFact::from(vec![None, None]),
+                    crate::StorageFact::Dense,
+                ),
+                Some(crate::ExceptionProperty::Stack) => ValueFact::proven(
+                    ValueKindFact::Struct(crate::StructFact::array(
+                        crate::ExceptionProperty::STACK_FIELDS
+                            .into_iter()
+                            .zip([
+                                ValueFact::proven(
+                                    ValueKindFact::Character,
+                                    crate::ShapeFact::from(vec![Some(1), None]),
+                                    crate::StorageFact::Dense,
+                                ),
+                                ValueFact::proven(
+                                    ValueKindFact::Character,
+                                    crate::ShapeFact::from(vec![Some(1), None]),
+                                    crate::StorageFact::Dense,
+                                ),
+                                ValueFact::scalar(ValueKindFact::Numeric(crate::NumericFact {
+                                    class: crate::NumericClass::Double,
+                                    domain: crate::NumericDomain::Real,
+                                })),
+                            ])
+                            .map(|(field, fact)| (field.to_owned(), fact))
+                            .collect(),
+                        true,
+                        Vec::new(),
+                        false,
+                    )),
                     crate::ShapeFact::from(vec![None, Some(1)]),
                     crate::StorageFact::Dense,
                 ),

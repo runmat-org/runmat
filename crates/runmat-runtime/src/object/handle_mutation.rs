@@ -61,6 +61,37 @@ impl<'a> SelectedHandleMutation<'a> {
         object
     }
 
+    /// Check a read-only consumer of the same rooted generation. Release the
+    /// value guard before the caller performs any console or host effect.
+    #[cfg(test)]
+    pub(crate) fn check_current(&self) -> Result<(), HandleMutationError> {
+        self.check_invocation()?;
+        let target =
+            runmat_gc::gc_read_value(&self.handle.target).map_err(HandleMutationError::Gc)?;
+        if target.is_retired() {
+            return Err(HandleMutationError::Invalid);
+        }
+        let current = live_target(self.handle, &target).ok_or(HandleMutationError::Invalid)?;
+        if !current.shares_generation_with(self.original()) {
+            return Err(HandleMutationError::Changed);
+        }
+        Ok(())
+    }
+
+    fn check_invocation(&self) -> Result<(), HandleMutationError> {
+        if let Some((runtime, generation)) = self.runtime.zip(self.generation.as_ref()) {
+            if generation.is_cancelled() {
+                return Err(HandleMutationError::Runtime(
+                    ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime)),
+                ));
+            }
+            if !generation.same_generation(&runtime.cancellation()) {
+                return Err(HandleMutationError::Changed);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn publish_object(
         self,
         successor: ObjectInstance,
@@ -80,16 +111,7 @@ impl<'a> SelectedHandleMutation<'a> {
         successor: RootedValue,
         admit: impl FnOnce(&ObjectInstance) -> Result<(), RuntimeError>,
     ) -> Result<(), HandleMutationError> {
-        if let Some((runtime, generation)) = self.runtime.zip(self.generation.as_ref()) {
-            if generation.is_cancelled() {
-                return Err(HandleMutationError::Runtime(
-                    ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(runtime)),
-                ));
-            }
-            if !generation.same_generation(&runtime.cancellation()) {
-                return Err(HandleMutationError::Changed);
-            }
-        }
+        self.check_invocation()?;
         let before = self.original();
         let after = live_target(self.handle, successor.value())
             .filter(|object| same_object_kind(before, object))

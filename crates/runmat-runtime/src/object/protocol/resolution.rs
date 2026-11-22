@@ -98,6 +98,9 @@ pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
     if matches!(method.target, ResolvedObjectMethodTarget::Selected(..)) {
         return true;
     }
+    if method.registry_generation.is_none() && method.class.is(runmat_types::standard::MEXCEPTION) {
+        return intrinsic_exception_method(&method.method).as_ref() == Some(method);
+    }
     crate::class_registry::lookup_bound_method(&method.class, &method.method).is_some_and(|bound| {
         Some(bound.registry_generation) == method.registry_generation
             && bound.declaring_class == method.declaring_class
@@ -508,6 +511,13 @@ fn resolve_declared_object_method_kind(
     access: &ObjectAccessContext,
     kind: DeclaredMethodKind,
 ) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
+    if matches!(base, Value::MException(_)) {
+        let method = intrinsic_exception_method(method_name);
+        if method.is_some() {
+            kind.validate(false, method_name.display_name())?;
+        }
+        return Ok(method);
+    }
     if is_deferred_tall_receiver(base) || crate::indexing::object::half::payload(base).is_some() {
         return Ok(None);
     }
@@ -555,6 +565,33 @@ fn resolve_declared_object_method_kind(
         convention: ObjectProtocolCallingConvention::DirectArguments,
         access: method.access,
     }))
+}
+
+/// An actual exception Value has an intrinsic, sealed class. Resolve it from
+/// the immutable standard declaration rather than a mutable class of the same
+/// name, then use the normal resolved-method invocation and output validation.
+fn intrinsic_exception_method(method: &MethodName) -> Option<ResolvedObjectMethod> {
+    let class = runmat_types::standard::MEXCEPTION.owned();
+    let declaration = runmat_builtins::standard_class_declaration(&class)?;
+    let entry = declaration.methods.into_iter().find(|entry| {
+        entry.name == *method
+            && !entry.is_static
+            && !entry.attributes.is_abstract
+            && entry.attributes.access == MemberAccess::Public
+    })?;
+    let CallableIdentity::Builtin(_) = &entry.callable else {
+        return None;
+    };
+    Some(ResolvedObjectMethod {
+        registry_generation: None,
+        class: class.clone(),
+        declaring_class: class,
+        method: entry.name,
+        target: ResolvedObjectMethodTarget::Named(entry.callable),
+        fallback: CallableFallbackPolicy::None,
+        convention: ObjectProtocolCallingConvention::DirectArguments,
+        access: entry.attributes.access,
+    })
 }
 
 #[cfg(test)]

@@ -1053,6 +1053,33 @@ pub(crate) async fn try_call_retained_instance_method_sequence(
     execution.await
 }
 
+/// After ordinary name resolution declines a bare source call, an unqualified
+/// instance method may provide one scalar result or explicitly have no output.
+/// The outer `None` means no instance method was selected. It permits the
+/// caller to continue only its normal uninvolved fallback routes.
+pub async fn try_call_retained_instance_method_for_statement_in_context(
+    method_name: &str,
+    args: &crate::call::BuiltinArguments,
+    context: &crate::context::RuntimeContext,
+) -> Result<Option<Option<crate::execution::RootedValue>>, RuntimeError> {
+    ensure_wasm_builtins_registered();
+    let method_name = ResolvedBuiltinName::resolve(method_name).canonical;
+    // Keep the ordinary distributed and reserved validity routes in front of
+    // instance selection. The caller continues through the existing fallback
+    // with the original arguments when these routes need to be considered.
+    if args.iter().any(|value| matches!(value, Value::Distributed(_)))
+        || selection::select_registered_builtin(method_name, Some(context))?
+            .is_some_and(|selected| selected.implementation.is_handle_validity_query(args.first()))
+    {
+        return Ok(None);
+    }
+    let Some(execution) = instance_execution::select_for_statement(method_name, args, context)?
+    else {
+        return Ok(None);
+    };
+    execution.await
+}
+
 fn finalize_instance_method_result(
     context: Option<&crate::context::RuntimeContext>,
     method_name: &runmat_types::MethodName,

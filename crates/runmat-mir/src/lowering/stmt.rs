@@ -163,30 +163,35 @@ pub(crate) fn lower_stmt_with_replacements(
             let mut value = lower_expr_with_replacements(ctx, expr, &mut stmts, await_replacements)?;
             let secret = bind_local_script_secret_use(stmt, &mut value)?;
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
+            let mut output_source = MirStatementOutputSource::Expression;
             if !secret && !*suppressed
                 && expr.emits_statement_output()
                 && !matches!(expr.kind, HirExprKind::Binding(_))
             {
                 if let Some(ans) = ctx.statement_ans_local()? {
-                    // Evaluate once, then publish through the ordinary binding
-                    // assignment used by every executor. The temporary is also
-                    // the exact source of statement output, never a console read.
-                    let result = ctx.fresh_temp(stmt.span);
-                    stmts.push(MirStmt {
-                        kind: MirStmtKind::Assign {
-                            place: MirPlace::Local(result),
-                            value,
-                        },
-                        span: stmt.span,
-                    });
-                    stmts.push(MirStmt {
-                        kind: MirStmtKind::Assign {
-                            place: MirPlace::Local(ans),
-                            value: MirRvalue::Use(crate::MirOperand::Local(result)),
-                        },
-                        span: stmt.span,
-                    });
-                    value = MirRvalue::Use(crate::MirOperand::Local(result));
+                    if value.may_have_automatic_statement_result() {
+                        output_source = MirStatementOutputSource::AutomaticCall { ans };
+                    } else {
+                        // Evaluate once, then publish through the ordinary binding
+                        // assignment used by every executor. The temporary is also
+                        // the exact source of statement output, never a console read.
+                        let result = ctx.fresh_temp(stmt.span);
+                        stmts.push(MirStmt {
+                            kind: MirStmtKind::Assign {
+                                place: MirPlace::Local(result),
+                                value,
+                            },
+                            span: stmt.span,
+                        });
+                        stmts.push(MirStmt {
+                            kind: MirStmtKind::Assign {
+                                place: MirPlace::Local(ans),
+                                value: MirRvalue::Use(crate::MirOperand::Local(result)),
+                            },
+                            span: stmt.span,
+                        });
+                        value = MirRvalue::Use(crate::MirOperand::Local(result));
+                    }
                 }
             }
             stmts.push(MirStmt {
@@ -200,7 +205,7 @@ pub(crate) fn lower_stmt_with_replacements(
                 };
                 stmts.push(MirStmt {
                     kind: MirStmtKind::StatementOutput(MirStatementOutput {
-                        source: MirStatementOutputSource::Expression,
+                        source: output_source,
                         label,
                     }),
                     span: stmt.span,

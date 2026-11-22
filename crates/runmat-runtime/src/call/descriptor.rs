@@ -980,6 +980,88 @@ pub fn execute_retained_callable_descriptor(
         }
     }
 }
+
+/// Evaluate the selected source call's automatic statement result. Binding and
+/// workspace selection have already run; this entrypoint is never used for
+/// assignment, Feval, argument expansion, or a host's explicit output count.
+pub fn execute_retained_callable_for_statement_in_context<'a>(
+    runtime: &'a crate::context::RuntimeContext,
+    descriptor: CallableDescriptor<crate::call::BuiltinArguments>,
+) -> crate::execution::RuntimeContinuationFuture<'a, Option<crate::execution::RootedValue>> {
+    crate::execution::rooted_continuation::admit_rooted_future_with(
+        Some(runtime.clone()),
+        "automatic statement call",
+        crate::execution::rooted_continuation::semantic_control_error,
+        move |_| {
+            runtime.scope(async move {
+                if descriptor.requested_outputs != 1
+                    || descriptor.metadata.call_kind != CallableCallKind::Direct
+                {
+                    return Err(semantic_error(
+                        "InvalidStatementOutput",
+                        "automatic statement calls require the ordinary direct scalar source role",
+                    ));
+                }
+                let CallableDescriptor {
+                    target,
+                    args,
+                    requested_outputs,
+                    metadata,
+                } = descriptor;
+                match target {
+                    CallableTarget::Resolved {
+                        identity,
+                        fallback_policy,
+                    } if matches!(identity.as_identity(), CallableIdentity::DynamicName(_)) => {
+                        resolved_execution::invoke_unqualified_statement(
+                            runtime,
+                            identity,
+                            args,
+                            metadata,
+                            fallback_policy,
+                        )
+                        .await
+                    }
+                    target => execute_retained_callable_descriptor(
+                        Some(runtime),
+                        CallableDescriptor {
+                            target,
+                            args,
+                            requested_outputs,
+                            metadata,
+                        },
+                    )
+                    .await?
+                    .try_into_single()
+                    .map(Some),
+                }
+            })
+        },
+    )
+}
+
+/// Preserve the root lease when a verified automatic result enters an
+/// executor's transient sequence register. Zero is an empty sequence, never
+/// an ordinary language value.
+pub fn rooted_automatic_output_sequence(
+    runtime: &crate::context::RuntimeContext,
+    output: Option<crate::execution::RootedValue>,
+) -> Result<crate::execution::RootedValueSequence, RuntimeError> {
+    match output {
+        Some(value) => value.try_map_owned(
+            |value| {
+                runmat_value::ValueSequence::single(value)
+                    .map_err(crate::sequence::sequence_error_to_runtime)
+            },
+            |error| error.into_runtime_error(),
+        ),
+        None => crate::execution::RootedValueSequence::in_context(
+            runmat_value::ValueSequence::empty(),
+            runtime,
+        ),
+    }
+}
+
 /// Optional selection differs only in resolver decline, never in argument ownership.
 pub fn try_execute_retained_callable_descriptor(
     runtime: Option<&crate::context::RuntimeContext>,

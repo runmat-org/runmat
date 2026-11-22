@@ -1101,6 +1101,11 @@ impl Compiler {
             }
             MirStmtKind::Expr(value) => {
                 self.pending_place_mutation = None;
+                if matches!(next, Some(MirStmtKind::StatementOutput(output))
+                    if matches!(output.source, runmat_mir::MirStatementOutputSource::AutomaticCall { .. }))
+                {
+                    return self.compile_automatic_statement_call(value);
+                }
                 self.compile_mir_rvalue(value)?;
                 if value.has_statement_result()
                     && !matches!(next, Some(MirStmtKind::StatementOutput(output))
@@ -1125,6 +1130,11 @@ impl Compiler {
                             label: self.statement_output_label(&output.label)?,
                         });
                         self.emit(Instr::Pop);
+                        Ok(())
+                    }
+                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => {
+                        let ans_slot = self.mir_local_slot(ans)?;
+                        self.emit(Instr::PublishAutomaticStatement { ans_slot });
                         Ok(())
                     }
                 }
@@ -1156,6 +1166,37 @@ impl Compiler {
                 self.pending_place_mutation = None;
                 self.compile_mir_sequence_capture(destination.0, source)
             }
+        }
+    }
+
+    fn compile_automatic_statement_call(&mut self, value: &MirRvalue) -> Result<(), CompileError> {
+        if !value.may_have_automatic_statement_result() {
+            return Err(self.compile_error("invalid automatic statement call"));
+        }
+        match value {
+            MirRvalue::Call(call) => {
+                let MirCallee::Static(identity) = &call.callee else {
+                    return Err(self.compile_error("automatic named statement lacks a static name"));
+                };
+                let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+                for arg in &call.args {
+                    self.compile_mir_call_arg(arg)?;
+                }
+                self.emit_call(
+                    Instr::CallAutomaticStatement {
+                        identity: identity.clone(),
+                        fallback_policy: call.fallback_policy,
+                        workspace_name: call
+                            .workspace_first_name
+                            .as_ref()
+                            .map(|name| name.0.clone()),
+                        specs,
+                    },
+                    call,
+                );
+                Ok(())
+            }
+            _ => Err(self.compile_error("invalid automatic statement call")),
         }
     }
 
@@ -4904,6 +4945,7 @@ mod tests {
     };
     use runmat_hir::{FunctionAbi, FunctionId};
     use runmat_mir::{BasicBlock, BasicBlockId, MirLocal, MirLocalId, MirLocalKind, MirTerminator};
+    use runmat_value::Value;
 
     fn empty_function_abi() -> FunctionAbi {
         FunctionAbi {
@@ -5204,6 +5246,12 @@ mod tests {
                 },
             )
         };
+        let (_, constant_instruction) = project(concat!(
+            "classdef ConstantDisplaySource\n properties (Constant)\n",
+            " Numeric = 37.5\n Logical = true\n Text = \"frozen\"\n",
+            " Unsupported = 1e308 * 1e308\n end\n",
+            " properties (Constant, Hidden)\n Hidden = 17.5\n end\n end",
+        ));
         let public_registration = register(public_instruction.clone());
         for (attribute, hidden) in [
             ("Hidden", true),
@@ -5387,6 +5435,26 @@ mod tests {
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ));
         let _entry = runtime.enter();
+        let constants = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+            register(constant_instruction),
+        ])
+        .unwrap();
+        let constants = constants
+            .receiver_declarations(&"ConstantDisplaySource".into())
+            .unwrap();
+        let constants = &constants.class_declarations()["ConstantDisplaySource"].properties;
+        for (name, expected) in [
+            ("Numeric", Value::Num(37.5)),
+            ("Logical", Value::Bool(true)),
+            ("Text", Value::string("frozen")),
+        ] {
+            assert_eq!(
+                constants[name].constant.as_ref().unwrap().to_value(),
+                expected
+            );
+        }
+        assert!(constants["Unsupported"].constant.is_none());
+        assert!(constants["Hidden"].constant.is_none());
         let selected = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
             public_registration,
         ])

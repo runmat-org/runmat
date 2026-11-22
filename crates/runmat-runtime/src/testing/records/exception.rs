@@ -2,8 +2,8 @@
 
 use runmat_test::result::Diagnostic;
 use runmat_value::{
-    ExactArrayInitializationError, ExactArrayStorage, ExceptionStack, MException, MExceptionParts,
-    Utf8Text, Value,
+    ExactArrayInitializationError, ExactArrayStorage, ExceptionCauses, ExceptionStack, MException,
+    MExceptionParts, Utf8Text, Value,
 };
 
 use crate::context::host_allocation::{
@@ -74,6 +74,7 @@ pub(super) fn value(
                 identifier,
                 message,
                 stack,
+                causes: ExceptionCauses::from_runtime_error(original.map(AsRef::as_ref)),
                 original: original.cloned(),
             },
             &permit,

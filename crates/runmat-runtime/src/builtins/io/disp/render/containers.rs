@@ -264,10 +264,10 @@ pub(super) fn append_member_lines(lines: &mut Vec<String>, name: &str, value: &V
 
 /// Borrow an already-read member whose ordinary nested representation can
 /// be rendered without temporary strings or invoking a user formatter.
-struct NestedMember<'a>(&'a Value);
+pub(super) struct NestedMember<'a>(&'a Value);
 
 impl<'a> NestedMember<'a> {
-    fn new(value: &'a Value) -> Option<Self> {
+    pub(super) fn new(value: &'a Value) -> Option<Self> {
         match value {
             Value::Num(_)
             | Value::Int(_)
@@ -290,14 +290,14 @@ impl<'a> NestedMember<'a> {
         }
     }
 
-    fn rows(&self) -> usize {
+    pub(super) fn rows(&self) -> usize {
         match self.0 {
             Value::CharArray(array) if array.cols != 0 => array.rows.max(1),
             _ => 1,
         }
     }
 
-    fn write_member_line(
+    pub(super) fn write_member_line(
         &self,
         out: &mut dyn Write,
         name: &str,

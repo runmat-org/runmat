@@ -73,7 +73,7 @@ pub use row_filter::{
 };
 pub use selected_class::{
     SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverClassDeclaration,
-    SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,
+    SelectedReceiverConstant, SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,
     SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
 };
 pub use tall::{

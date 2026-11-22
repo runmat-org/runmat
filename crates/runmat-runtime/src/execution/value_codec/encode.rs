@@ -402,28 +402,26 @@ fn encode(
             ))
         }
         Value::MException(value) => {
-            let runtime = if let Some(original) = value.original() {
-                if has_opaque_exception_source(original) {
+            let cause_owner = if !value.causes.as_slice().is_empty() {
+                if purpose.durable() {
                     return Err(ValueCodecError::unsupported(
                         path,
-                        "caught exception has a live opaque cause and cannot be transferred or stored",
+                        "durable exception causes require managed reconstruction support",
                     ));
                 }
-                Some(exception_runtime_metadata(original, path, runtime)?)
+                let workspace = workspace.ok_or_else(|| {
+                    ValueCodecError::unsupported(path, "exception causes need a selected codec owner")
+                })?;
+                require_ordinary_exception_causes(workspace, path)?;
+                Some(workspace)
             } else {
                 None
             };
-            InlineValue::Exception(ExceptionValue {
-                identifier: value.identifier.as_str().to_owned(),
-                message: value.message.as_str().to_owned(),
-                stack: value
-                    .stack
-                    .iter()
-                    .map(|frame| frame.as_str().to_owned())
-                    .collect(),
-                causes: Vec::new(),
-                runtime,
-            })
+            let exception = encode_exception_value(value, path, runtime)?;
+            if let Some(owner) = cause_owner {
+                require_ordinary_exception_causes(owner, path)?;
+            }
+            InlineValue::Exception(exception)
         }
         Value::Future(_) | Value::Task(_) | Value::Pool(_) | Value::Job(_) => {
             return Err(ValueCodecError::unsupported(
@@ -500,6 +498,53 @@ fn has_opaque_exception_source(error: &crate::RuntimeError) -> bool {
             }
         }
     }
+}
+
+fn require_ordinary_exception_causes(
+    workspace: &super::ValidationWorkspaceOwner,
+    path: &str,
+) -> Result<(), ValueCodecError> {
+    if !workspace
+        .permits_unbounded_allocation()
+        .map_err(|e| ValueCodecError::allocation(path, e))?
+    {
+        return Err(ValueCodecError::unsupported(
+            path,
+            "managed exception cause encoding requires an admitted cause-list owner",
+        ));
+    }
+    Ok(())
+}
+
+fn encode_exception_value(
+    value: &runmat_value::MException,
+    path: &str,
+    authority: Option<&dyn InlineSourceAuthority>,
+) -> Result<ExceptionValue, ValueCodecError> {
+    let runtime = value.original().map(|original| {
+        if has_opaque_exception_source(original) {
+            return Err(ValueCodecError::unsupported(
+                path, "caught exception has a live opaque cause and cannot be transferred or stored",
+            ));
+        }
+        exception_runtime_metadata(original, path, authority)
+    }).transpose()?;
+    let causes = value
+        .causes
+        .as_slice()
+        .iter()
+        .enumerate()
+        .map(|(index, cause)| {
+            encode_exception_value(cause, &format!("{path}.causes[{index}]"), authority)
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(ExceptionValue {
+        identifier: value.identifier.as_str().to_owned(),
+        message: value.message.as_str().to_owned(),
+        stack: value.stack.iter().map(|frame| frame.as_str().to_owned()).collect(),
+        causes,
+        runtime,
+    })
 }
 
 fn encode_integer_scalar(value: &IntValue) -> InlineValue {

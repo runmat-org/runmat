@@ -1,7 +1,9 @@
 use crate::Utf8Text;
 use runmat_async::RuntimeErrorOwner;
 
+mod causes;
 mod stack;
+pub use causes::{ExceptionCauseError, ExceptionCauses, UnboundedExceptionCausesBuilder};
 pub use stack::ExceptionStack;
 
 #[derive(Debug, Clone)]
@@ -15,6 +17,7 @@ pub struct MExceptionParts {
     pub identifier: Utf8Text,
     pub message: Utf8Text,
     pub stack: ExceptionStack,
+    pub causes: ExceptionCauses,
     pub original: Option<RuntimeErrorOwner>,
 }
 
@@ -52,13 +55,21 @@ impl MException {
         stack: ExceptionStack,
         original: Option<RuntimeErrorOwner>,
     ) -> Self {
+        let causes = ExceptionCauses::from_runtime_error(original.as_deref());
+        Self::from_parts_unbounded(MExceptionParts {
+            identifier,
+            message,
+            stack,
+            causes,
+            original,
+        })
+    }
+
+    /// Move a completed, ordered cause generation with the rest of the
+    /// original exception fields. Use the exact-header path for finite policy.
+    pub fn from_parts_unbounded(parts: MExceptionParts) -> Self {
         Self {
-            data: crate::immutable_metadata::ImmutableMetadata::new(MExceptionParts {
-                identifier,
-                message,
-                stack,
-                original,
-            }),
+            data: crate::immutable_metadata::ImmutableMetadata::new(parts),
         }
     }
 
@@ -87,6 +98,16 @@ impl MException {
         self.data.get().original.as_ref()
     }
 
+    /// MATLAB exceptions have value semantics. Append a retained snapshot
+    /// of the cause without mutating either input or the earlier siblings.
+    pub fn try_append_cause_unbounded(&self, cause: Self) -> Result<Self, ExceptionCauseError> {
+        let causes = self.causes.append_unbounded(cause)?;
+        Ok(Self::from_parts_unbounded(MExceptionParts {
+            causes,
+            ..self.data.get().clone()
+        }))
+    }
+
     /// Consume the exception without cloning the owner of its caught error.
     pub fn into_parts(self) -> MExceptionParts {
         self.data.into_inner()
@@ -103,9 +124,11 @@ impl std::ops::Deref for MException {
 
 impl PartialEq for MException {
     fn eq(&self, other: &Self) -> bool {
-        self.identifier == other.identifier
-            && self.message == other.message
-            && self.stack == other.stack
+        self.data.ptr_eq(&other.data)
+            || (self.identifier == other.identifier
+                && self.message == other.message
+                && self.stack == other.stack
+                && self.causes == other.causes)
     }
 }
 
@@ -130,5 +153,18 @@ mod tests {
         assert_eq!(parts.stack.as_ptr(), retained.stack.as_ptr());
         drop(parts);
         assert_eq!(retained.stack[1].as_str(), "worker");
+
+        // A self-append takes the existing immutable snapshot. Repeated
+        // wrapping cannot create either a cycle or an unbounded drop chain.
+        let leaf = MException::new("RunMat:Leaf".into(), "leaf".into());
+        let mut nested = leaf.clone();
+        for _ in 0..runmat_execution::value::ValueLimits::default().max_depth {
+            nested = leaf.try_append_cause_unbounded(nested).unwrap();
+        }
+        assert!(matches!(
+            leaf.try_append_cause_unbounded(nested),
+            Err(ExceptionCauseError::Limit)
+        ));
+        assert!(leaf.causes.as_slice().is_empty());
     }
 }

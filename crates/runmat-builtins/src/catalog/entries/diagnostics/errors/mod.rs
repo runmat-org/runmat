@@ -1,6 +1,8 @@
+mod add_cause;
 mod contract;
 mod documentation;
 mod inference;
+mod exception;
 
 #[cfg(test)]
 mod tests;
@@ -15,11 +17,26 @@ pub use contract::{
     RETHROW_ERROR_INVALID_ARITY, RETHROW_ERROR_NO_ACTIVE_CATCH, RETHROW_EXTENSIONS,
     RETHROW_INTEGER_AUDIT, RETHROW_TEXT_EXTENSION,
 };
+pub use add_cause::{
+    MEXCEPTION_ADD_CAUSE_DESCRIPTOR, MEXCEPTION_ADD_CAUSE_INPUT_ERROR,
+    MEXCEPTION_ADD_CAUSE_OUTPUT_ERROR,
+};
+pub use exception::{
+    MEXCEPTION_CONSTRUCTOR_DESCRIPTOR, MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
+    MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR, MEXCEPTION_THROW_DESCRIPTOR,
+    MEXCEPTION_THROW_INPUT_ERROR, MEXCEPTION_THROW_OUTPUT_ERROR,
+};
 
 use crate::*;
 use runmat_types::{EffectKind, ExecutionStackRequirement};
 
-pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ERROR_CATALOG_ENTRY, &RETHROW_CATALOG_ENTRY];
+pub(crate) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &ERROR_CATALOG_ENTRY,
+    &RETHROW_CATALOG_ENTRY,
+    &add_cause::ADD_CAUSE_CATALOG_ENTRY,
+    &exception::CONSTRUCTOR_ENTRY,
+    &exception::THROW_ENTRY,
+];
 
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,

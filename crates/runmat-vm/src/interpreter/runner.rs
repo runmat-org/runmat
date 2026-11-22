@@ -1445,8 +1445,9 @@ async fn interpret_workspace_inner(
 /// Attach an error-frame token only from the selected executable's issued
 /// source table. A function body uses its exact retained definition owner;
 /// scripts and native resume without an active function use the explicitly
-/// bound invocation table. Display names and numeric SourceIds never select
-/// an owner.
+/// bound invocation table. The script stream can have a synthetic active
+/// function even though it does not execute a retained function body.
+/// Display names and numeric SourceIds never select an owner.
 fn selected_frame_source_basis(
     bytecode: &Bytecode,
     runtime: &runmat_runtime::context::RuntimeContext,
@@ -1457,7 +1458,10 @@ fn selected_frame_source_basis(
     let source = bytecode.source_id?;
     let issued = source.runtime()?;
     issued.resolve_in(runtime)?;
-    if let Some(function) = bytecode.active_function {
+    let active_body = bytecode
+        .active_function
+        .filter(|_| runtime.invocation_arity() != Some(RuntimeInvocationArity::Script));
+    if let Some(function) = active_body {
         let body = bytecode.function_registry.get(function)?;
         if body.source_id != Some(source) {
             return None;

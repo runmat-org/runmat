@@ -103,14 +103,19 @@ fn default_row_dimension(timetable: bool) -> &'static str {
     }
 }
 
-pub(in crate::builtins::table) fn table_public_properties(
+pub(in crate::builtins::table) fn stored_table_properties(
     object: &ObjectInstance,
-) -> BuiltinResult<StructValue> {
-    match object
+) -> Option<&Value> {
+    object
         .properties()
         .get(TABLE_PROPERTIES_FIELD)
         .or_else(|| object.properties().get(PROPERTIES_MEMBER))
-    {
+}
+
+pub(in crate::builtins::table) fn table_public_properties(
+    object: &ObjectInstance,
+) -> BuiltinResult<StructValue> {
+    match stored_table_properties(object) {
         Some(Value::Struct(st)) => Ok(st.clone()),
         Some(other) => Err(invalid_variable(format!(
             "table: invalid Properties storage {other:?}"

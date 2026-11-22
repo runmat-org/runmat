@@ -72,7 +72,48 @@ If a runtime error leaves the VM, the session populates call-stack text from VM 
 
 ## MATLAB Exceptions
 
-`MException` is represented as a runtime value with an `identifier`, `message`, and `stack`. The VM converts caught `RuntimeError` values into `MException` values when it redirects control to a catch block. Dot access and `getfield` return character vectors for `identifier` and `message`, so expressions such as `['Failed: ' e.message]` concatenate text. An empty identifier or message is a 0-by-0 character array. RunMat currently exposes `stack` as a cell array of frame descriptions, rather than MATLAB's stack structure array.
+In a catch block, read `e.identifier` and `e.message` to inspect the caught
+`MException`. Dot access and `getfield` return character vectors for these
+properties. Empty text is a 0-by-0 character array.
+
+`e.stack` returns an N-by-1 structure array for the source frames RunMat
+retained. Each row contains the retained source name (`file`), function name
+(`name`), and one-based source line (`line`). The throw site comes first.
+An unthrown exception has a 0-by-1 structure array with the same fields.
+Ordinary selected VM and native calls record each caller at its call site.
+A rethrow preserves the recorded chain and source span. A caught exception
+with no typed source frames, a text-only stack, or known incomplete frame
+coordinates raises `RunMat:MException:StackUnavailable` on stack access.
+These cases include traces truncated by the configured frame limit. RunMat
+does not reconstruct coordinates from printed error text.
+
+`e.cause` is a column cell of explicitly attached exception values. A new
+exception has an empty cell; a caught exception without authored causes has
+a 0-by-1 cell. Retained language causes and their order survive local
+`rethrow`. Host and provider errors remain in the diagnostic system's
+separate source chain. Ordinary exception value transport preserves the
+ordered cause tree and each child's selected source metadata. A child with
+an opaque provider error still cannot cross the value boundary. Durable
+preferences, finite transport, and the direct runtime-failure envelope
+refuse cause lists instead of discarding them.
+
+Create an exception with `e = MException('Project:BadIndex', 'Index %d is invalid', 7)`.
+The optional text and numeric scalar arguments fill format conversions in the
+message. The exception has an empty stack until it is raised. Constructed
+and caught exceptions can both be inputs to `base = addCause(base, cause)`
+or `base = base.addCause(cause)`. The returned value appends the cause after
+any existing causes without changing either input.
+
+Call `throw(e)` or `e.throw();` to raise the exception at the current call
+site. The raised exception keeps the identifier, message, and attached
+causes, and records a new stack. Use `rethrow(e)` to preserve the stack of a
+caught failure. Function-syntax statements `throw(e)` and `rethrow(e)` do
+not write `ans`, even without a semicolon. A selected `throw` method does
+not accept an assigned output. Normal name resolution still takes
+precedence: a user function named `throw` can return a value.
+Construction, cause append, and new stack capture require
+ordinary host allocation. A finite policy can still admit reads of the
+retained properties. `Correction` is not implemented.
 
 `try`/`catch` compiles to bytecode-level exception routing:
 

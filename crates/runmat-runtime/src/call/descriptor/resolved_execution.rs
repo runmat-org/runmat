@@ -403,15 +403,16 @@ pub(super) async fn invoke_descriptor_required(
         )
         .await;
     }
-    let request = crate::user_functions::CallableRequest::rooted_resolved_with_identity_owner(
-        identity.clone(),
-        fallback_policy,
+    match try_semantic_selection(
+        runtime,
+        &identity,
         args,
         requested_outputs,
+        metadata,
+        fallback_policy,
     )
-    .with_function_input_callsite(metadata.function_input_callsite.clone())
-    .with_selected_runtime(runtime);
-    match crate::user_functions::try_call_semantic_descriptor_owned(request).await {
+    .await
+    {
         std::ops::ControlFlow::Break(result) => return result,
         std::ops::ControlFlow::Continue(returned) => args = returned,
     }
@@ -424,6 +425,76 @@ pub(super) async fn invoke_descriptor_required(
         fallback_policy,
     )
     .await
+}
+
+fn try_semantic_selection(
+    runtime: Option<&RuntimeContext>,
+    identity: &CallableIdentityOwner,
+    args: crate::call::RootedFunctionArguments,
+    requested_outputs: usize,
+    metadata: &CallableMetadata,
+    fallback_policy: CallableFallbackPolicy,
+) -> impl std::future::Future<Output = crate::user_functions::CallableAttempt> + use<> {
+    let request = crate::user_functions::CallableRequest::rooted_resolved_with_identity_owner(
+        identity.clone(),
+        fallback_policy,
+        args,
+        requested_outputs,
+    )
+    .with_function_input_callsite(metadata.function_input_callsite.clone())
+    .with_selected_runtime(runtime);
+    crate::user_functions::try_call_semantic_descriptor_owned(request)
+}
+
+/// Select lexical, loaded and external callables in their ordinary order.
+/// Only the final unqualified instance-method route can report no value.
+pub(super) async fn invoke_unqualified_statement(
+    runtime: &RuntimeContext,
+    identity: CallableIdentityOwner,
+    args: crate::call::BuiltinArguments,
+    metadata: CallableMetadata,
+    fallback_policy: CallableFallbackPolicy,
+) -> Result<Option<crate::execution::RootedValue>, RuntimeError> {
+    let args = args.into_supplied_function_arguments(Some(runtime))?;
+    let args = match try_semantic_selection(
+        Some(runtime),
+        &identity,
+        args,
+        1,
+        &metadata,
+        fallback_policy,
+    )
+    .await
+    {
+        std::ops::ControlFlow::Break(result) => return result?.try_into_single().map(Some),
+        std::ops::ControlFlow::Continue(args) => args,
+    };
+    if let CallableIdentity::DynamicName(_) = identity.as_identity() {
+        if let Some(name) = fallback_policy.vm_fallback_name_for(identity.as_identity()) {
+            let retained = crate::call::BuiltinArguments::new(args.fork());
+            let invoked = crate::callsite::with_callsite(
+                metadata.function_input_callsite.clone(),
+                crate::dispatcher::try_call_retained_instance_method_for_statement_in_context(
+                    &name, &retained, runtime,
+                ),
+            )
+            .await??;
+            if let Some(result) = invoked {
+                return Ok(result);
+            }
+        }
+    }
+    forward_descriptor_fallback(
+        Some(runtime),
+        identity.as_identity(),
+        args,
+        1,
+        &metadata,
+        fallback_policy,
+    )
+    .await?
+    .try_into_single()
+    .map(Some)
 }
 
 /// Continue only after semantic selection declined the exact original owner.

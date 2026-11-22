@@ -676,6 +676,26 @@ fn frozen_stale_and_legacy_payloads_are_rejected() {
 
 #[test]
 fn revisions_are_rejected_before_the_body_is_deserialized() {
+    // The display-facts-only revision cannot impersonate a new automatic
+    // statement even if a caller manufactures instruction metadata directly.
+    let auto = Bytecode::with_instructions(
+        vec![
+            Instr::PublishAutomaticStatement { ans_slot: 0 },
+            Instr::Return,
+        ],
+        1,
+    );
+    let previous = crate::InstructionWireRevision::from_pair(28, 20).unwrap();
+    assert!(previous.validate_bytecode(&auto).is_err());
+    assert!(crate::InstructionWireRevision::from_pair(32, 20).is_none());
+    assert!(crate::InstructionWireRevision::from_pair(28, 24).is_none());
+    assert!(crate::InstructionWireRevision::from_pair(30, 22).is_none());
+    assert!(crate::InstructionWireRevision::from_pair(31, 23).is_none());
+    assert_eq!(
+        crate::InstructionWireRevision::from_pair(32, 24),
+        Some(crate::InstructionWireRevision::AutomaticStatement)
+    );
+
     let stale = b"runmat-interpreter-script-v2\nbytecode=6\n\nnot-json\n";
     assert!(matches!(
         decode_interpreter_script_v2(stale),

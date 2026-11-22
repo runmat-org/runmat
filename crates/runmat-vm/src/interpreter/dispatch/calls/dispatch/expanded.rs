@@ -19,6 +19,83 @@ pub(super) async fn dispatch(
         ..
     } = ctx;
     match instr {
+        Instr::CallAutomaticStatement {
+            identity,
+            fallback_policy,
+            workspace_name,
+            specs,
+        } => {
+            let invoke = |args| async move {
+                if let Some(workspace_name) = workspace_name {
+                    return calls::handle_workspace_first_prepared_call_with_output_use(
+                        calls::WorkspaceFirstCallContext {
+                            runtime: &context.runtime,
+                            process_driver: context.process_driver.clone(),
+                            workspace_name,
+                            identity: identity.clone(),
+                            fallback_policy: *fallback_policy,
+                            bare_identifier: false,
+                            out_count: 1,
+                            source_id,
+                            source_ref,
+                            call_arg_spans: call_arg_spans.as_ref().cloned(),
+                            current_function_name,
+                            imports: imports.as_slice(),
+                            function_registry,
+                        },
+                        args,
+                        true,
+                    )
+                    .await;
+                }
+                calls::handle_prepared_user_call_with_output_use(
+                    calls::UserCallContext {
+                        runtime: &context.runtime,
+                        process_driver: context.process_driver.clone(),
+                        identity: identity.clone(),
+                        bound: None,
+                        fallback_policy: *fallback_policy,
+                        out_count: 1,
+                        source_id,
+                        source_ref,
+                        call_arg_spans: call_arg_spans.as_ref().cloned(),
+                        current_function_name,
+                        imports: imports.as_slice(),
+                    },
+                    args,
+                    true,
+                )
+                .await
+            };
+            // The ordinary non-expanding call does not use the expansion
+            // owner's unbounded Vec conversion. Preserve that ingress for
+            // workspace/import shadows that already work in a finite Runtime.
+            let result = if specs
+                .iter()
+                .all(|spec| matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single))
+            {
+                let args = crate::call::builtins::collect_call_args(stack, specs.len())?;
+                invoke(args).await?
+            } else {
+                let args = build_user_function_expand_multi_args(
+                    stack,
+                    specs,
+                    sequence_register,
+                    &context.runtime,
+                )
+                .await?;
+                args.with_unbounded_values_async(invoke).await??
+            };
+            let result = if result.value().is_empty() {
+                None
+            } else {
+                Some(result.try_into_single()?)
+            };
+            sequence_register.stage_automatic_statement(result)?;
+            Ok(Some(DispatchHandled::Generic(
+                DispatchDecision::FallThrough,
+            )))
+        }
         Instr::CallBuiltinExpandMultiOutput(..)
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(..) => {
             // Resolve a dynamic output count before consuming captured inputs

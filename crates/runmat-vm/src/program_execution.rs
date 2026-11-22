@@ -987,7 +987,7 @@ fn unsupported_executable_revisions(
         && u32::from(revisions.catalog_schema) == runmat_builtins::BUILTIN_CATALOG_SCHEMA;
     (!supported).then(|| {
         format!(
-            "worker rejected stale executable component revisions: MIR actual {} expected {}; analysis actual {} expected {}; bytecode actual {} expected {}; VM layout actual {} expected {}; function registry actual {} expected {}; source map actual {} expected 2; contract actual {} expected {}; catalog actual {} expected {}. Supported bytecode/function-registry pairs are 27/19 and 28/20. Rebuild the program with this RunMat version",
+            "worker rejected stale executable component revisions: MIR actual {} expected {}; analysis actual {} expected {}; bytecode actual {} expected {}; VM layout actual {} expected {}; function registry actual {} expected {}; source map actual {} expected 2; contract actual {} expected {}; catalog actual {} expected {}. Supported bytecode/function-registry pairs are 27/19, 28/20, and 32/24. Rebuild the program with this RunMat version",
             revisions.mir_schema,
             runmat_mir::MIR_SCHEMA_VERSION,
             revisions.analysis_schema,

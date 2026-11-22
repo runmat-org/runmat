@@ -13274,7 +13274,15 @@ fn try_catch_uses_semantic_vm() {
 #[test]
 fn try_catch_binding_uses_semantic_vm() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "try\n  error('boom');\ncatch err\n  y = err.message;\nend";
+    let source = concat!(
+        "try\n",
+        "  error('boom');\n",
+        "catch err\n",
+        "  y = err.message;\n",
+        "  frame = err.stack; line = frame.line; file = frame.file;\n",
+        "  noCause = iscell(err.cause) && isempty(err.cause);\n",
+        "end",
+    );
     let prepared = session
         .compile_input(source)
         .expect("compile try/catch binding");
@@ -13293,7 +13301,9 @@ fn try_catch_binding_uses_semantic_vm() {
         "try/catch binding should lower the catch binding into exception bytecode"
     );
 
-    let outcome = execute_text_request(&mut session, source).expect("exec succeeds");
+    let outcome = execute_text_request_named_source(&mut session, "exception_stack.m", source)
+        .expect("exec succeeds");
+    assert!(!outcome.has_errors(), "{outcome:?}");
     assert!(
         outcome_has_named_upsert(
             &outcome,
@@ -13302,6 +13312,21 @@ fn try_catch_binding_uses_semantic_vm() {
         ),
         "try/catch binding should materialize the exact exception text"
     );
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "line",
+        &runmat_value::Value::Num(2.0),
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "file",
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("exception_stack.m")),
+    ));
+    assert!(outcome_has_named_upsert(
+        &outcome,
+        "noCause",
+        &runmat_value::Value::Bool(true),
+    ));
 
     let nested = execute_text_request(
         &mut session,
@@ -13318,6 +13343,154 @@ fn try_catch_binding_uses_semantic_vm() {
         "value",
         &runmat_value::Value::Num(7.0),
     ));
+
+    let traced = execute_text_request_named_source(
+        &mut session,
+        "exception_chain.m",
+        concat!(
+            "try\n",
+            "  stack_middle();\n",
+            "catch e\n",
+            "  firstStack = e.stack;\n",
+            "  try\n",
+            "    rethrow(e);\n",
+            "  catch reraised\n",
+            "    secondStack = reraised.stack;\n",
+            "  end\n",
+            "end\n",
+            "function stack_middle()\n",
+            "  stack_inner();\n",
+            "end\n",
+            "function stack_inner()\n",
+            "  error('RunMat:StackFixture', 'selected dispatch failure');\n",
+            "end\n",
+        ),
+    )
+    .expect("the selected exception unwinds through local callees");
+    assert!(!traced.has_errors(), "{traced:?}");
+    let first = traced
+        .workspace_delta
+        .upserts
+        .iter()
+        .find(|upsert| upsert.name.0 == "firstStack")
+        .expect("published exact caller chain");
+    let runmat_value::Value::StructArray(stack) = &first.value else {
+        panic!("expected a three-frame stack, got {:?}", first.value);
+    };
+    assert_eq!(stack.shape(), &[3, 1]);
+    assert_eq!(
+        stack.field_values("line").unwrap(),
+        [
+            runmat_value::Value::Num(15.0),
+            runmat_value::Value::Num(12.0),
+            runmat_value::Value::Num(2.0),
+        ]
+    );
+    let char_row = |text| runmat_value::Value::CharArray(runmat_value::CharArray::new_row(text));
+    let names = stack.field_values("name").unwrap();
+    assert_eq!(names[0], char_row("stack_inner"));
+    assert_eq!(names[1], char_row("stack_middle"));
+    assert!(outcome_has_named_upsert(&traced, "secondStack", &first.value));
+
+    let authored = execute_text_request_named_source(
+        &mut session,
+        "authored_causes.m",
+        concat!(
+            "try\n",
+            "  error('RunMat:CauseBase', 'base');\n",
+            "catch base\n",
+            "  try\n",
+            "    error('RunMat:CauseFirst', 'first');\n",
+            "  catch first\n",
+            "    try\n",
+            "      error('RunMat:CauseSecond', 'second');\n",
+            "    catch second\n",
+            "      nested = first.addCause(second);\n",
+            "      combined = addCause(base, nested);\n",
+            "      combined = combined.addCause(second);\n",
+            "      ans = 37;\n",
+            "      try\n",
+            "        rethrow(combined)\n",
+            "      catch actual\n",
+            "        causes = actual.cause;\n",
+            "        one = causes{1}; two = causes{2};\n",
+            "        inner = one.cause; nestedOne = inner{1};\n",
+            "        idsOK = strcmp(actual.identifier, 'RunMat:CauseBase') && ",
+            "strcmp(one.identifier, 'RunMat:CauseFirst') && ",
+            "strcmp(two.identifier, 'RunMat:CauseSecond') && ",
+            "strcmp(nestedOne.identifier, 'RunMat:CauseSecond');\n",
+            "        geometryOK = size(causes, 1) == 2 && size(causes, 2) == 1;\n",
+            "        originalsOK = isempty(base.cause) && isempty(first.cause);\n",
+            "        methodOK = ismethod(base, 'addCause');\n",
+            "        rethrowAnsOK = ans == 37;\n",
+            "      end\n",
+            "    end\n",
+            "  end\n",
+            "end\n",
+        ),
+    )
+    .expect("authored exception method dispatch");
+    assert!(!authored.has_errors(), "{authored:?}");
+    for name in ["idsOK", "geometryOK", "originalsOK", "methodOK", "rethrowAnsOK"] {
+        assert!(
+            outcome_has_named_upsert(&authored, name, &runmat_value::Value::Bool(true)),
+            "missing authored cause proof {name}: {authored:?}"
+        );
+    }
+
+    let thrown = execute_text_request_named_source(
+        &mut session,
+        "authored_throw.m",
+        concat!(
+            "custom = MException(\"Project:New\", 'slot %d: %s (100%%)', 7, \"bad\");\n",
+            "leaf = MException('Project:Leaf', 'underlying issue');\n",
+            "originalStack = custom.stack;\n",
+            "emptyStackOK = size(originalStack, 1) == 0 && size(originalStack, 2) == 1;\n",
+            "custom = addCause(custom, leaf); ans = 53;\n",
+            "try\n",
+            "  throw(custom)\n",
+            "catch raised\n",
+            "  priorStack = raised.stack; raisedChild = raised.cause{1};\n",
+            "  raisedOK = strcmp(raised.identifier, 'Project:New') && ",
+            "strcmp(raised.message, 'slot 7: bad (100%)') && ",
+            "strcmp(raisedChild.identifier, 'Project:Leaf');\n",
+            "  try\n",
+            "    raised.throw();\n",
+            "  catch fresh\n",
+            "    newStack = fresh.stack; newChild = fresh.cause{1};\n",
+            "    causesOK = strcmp(newChild.identifier, 'Project:Leaf') && isempty(newChild.stack);\n",
+            "    throwSitesOK = priorStack.line == 7 && newStack.line == 12 && ",
+            "strcmp(newStack.file, 'authored_throw.m');\n",
+            "    try\n",
+            "      rethrow(fresh);\n",
+            "    catch repeat\n",
+            "      repeatStack = repeat.stack;\n",
+            "      rethrowSiteOK = repeatStack.line == 12 && ans == 53;\n",
+            "    end\n",
+            "  end\n",
+            "end\n",
+            "try\n",
+            "  unexpected = throw(custom);\n",
+            "catch wrongDemand\n",
+            "  explicitDemandOK = strcmp(wrongDemand.identifier, 'RunMat:MException:ThrowOutputs');\n",
+            "end\n",
+        ),
+    )
+    .expect("authored construction and selected throw dispatch");
+    assert!(!thrown.has_errors(), "{thrown:?}");
+    for name in [
+        "emptyStackOK",
+        "raisedOK",
+        "causesOK",
+        "throwSitesOK",
+        "rethrowSiteOK",
+        "explicitDemandOK",
+    ] {
+        assert!(
+            outcome_has_named_upsert(&thrown, name, &runmat_value::Value::Bool(true)),
+            "missing authored throw proof {name}: {thrown:?}"
+        );
+    }
 }
 
 #[test]
@@ -13989,7 +14162,8 @@ fn expression_statement_shadowed_zero_output_function_name_indexes_variable() {
 #[test]
 fn expression_statement_one_output_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "function y = inc(x)\n  y = x + 1;\nend\ninc(2)";
+    // A lexical function shadows the catalogued no-output exception method.
+    let source = "function y = throw(x)\n  y = x + 1;\nend\nthrow(2)";
 
     let prepared = session
         .compile_input(source)
@@ -17875,9 +18049,48 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     let source = ExecutableSource::new(
         "core-native-test@1",
         "nativeTry.m",
-        "function [y, id] = nativeTry(x)\ntry\nvalues = [1, 2];\nz = values(3);\ny = 99;\nid = 0;\ncatch e\ny = x;\nid = e.identifier;\nend\nend\nfunction y = nativeTryOk(x)\ntry\ny = x + 1;\ncatch\ny = 0;\nend\nend\nfunction [y, id] = nativeNestedTry()\ntry\ntry\nvalues = [1, 2];\nz = values(3);\ncatch inner\nrethrow(inner);\nend\ncatch outer\ny = 7;\nid = outer.identifier;\nend\nend\nfunction [y, id] = nativeNestedControl(x)\nid = 0;\ntry\nif x < 0\nvalues = [1, 2];\nz = values(3);\nend\ny = x + 1;\ncatch e\ny = 0;\nid = e.identifier;\nend\nend\n",
+        concat!(
+            "function [y, id] = nativeTry(x)\ntry\nvalues = [1, 2];\nz = values(3);\ny = 99;\nid = 0;\ncatch e\ny = x;\nid = e.identifier;\nend\nend\n",
+            "function y = nativeTryOk(x)\ntry\ny = x + 1;\ncatch\ny = 0;\nend\nend\n",
+            "function [y, id, stack] = nativeNestedTry()\ntry\ntry\nz = nativeThrowAtIndex();\n",
+            "catch inner\nrethrow(inner);\nend\ncatch outer\ny = 7;\nid = outer.identifier;\nstack = outer.stack;\nend\nend\n",
+            "function z = nativeThrowAtIndex()\nvalues = [1, 2];\nz = values(3);\nend\n",
+            "function [y, id] = nativeNestedControl(x)\nid = 0;\ntry\nif x < 0\nvalues = [1, 2];\nz = values(3);\nend\ny = x + 1;\ncatch e\ny = 0;\nid = e.identifier;\nend\nend\n",
+            "function [id, kept] = nativeBareThrow()\n",
+            "id = 'unexpected'; ans = 62;\n",
+            "e = MException('Fixture:NativeThrow', 'message');\n",
+            "try\nthrow(e)\ncatch caught\nid = caught.identifier;\nend\n",
+            "kept = ans;\nend\n",
+        ),
     );
     let unit = block_on(session.compile_executable_unit(source, None)).expect("compile unit");
+    let bare_throw = ProcedureInvocation {
+        target: ProcedureTarget::Function("nativeBareThrow".into()),
+        arguments: crate::ProcedureArguments::Source(Vec::new()),
+        requested_outputs: 2,
+    };
+    let interpreted_bare_throw = block_on(session.invoke_executable(
+        &unit,
+        bare_throw.clone(),
+        &InvocationControl::default(),
+    ))
+    .expect("interpreted caught bare throw");
+    let native_bare_throw = block_on(session.invoke_executable(
+        &unit,
+        bare_throw,
+        &InvocationControl::default().force_generic_native(),
+    ))
+    .expect("native caught bare throw");
+    assert_eq!(native_bare_throw, interpreted_bare_throw);
+    assert_output_values(
+        &native_bare_throw,
+        &[
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+                "Fixture:NativeThrow",
+            )),
+            runmat_value::Value::Num(62.0),
+        ],
+    );
     let no_error = ProcedureInvocation {
         target: ProcedureTarget::Function("nativeTryOk".into()),
         arguments: crate::ProcedureArguments::Source(vec![runmat_value::Value::Num(4.0)]),
@@ -17926,7 +18139,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     let nested = ProcedureInvocation {
         target: ProcedureTarget::Function("nativeNestedTry".into()),
         arguments: crate::ProcedureArguments::Source(Vec::new()),
-        requested_outputs: 2,
+        requested_outputs: 3,
     };
     let established_nested =
         block_on(session.invoke_executable(&unit, nested.clone(), &InvocationControl::default()))
@@ -17938,14 +18151,28 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     ))
     .expect("native nested catch/rethrow path");
     assert_eq!(native_nested, established_nested);
-    assert_output_values(
-        &native_nested,
+    let values = native_nested.as_slice();
+    assert_eq!(
+        &values[..2],
         &[
             runmat_value::Value::Num(7.0),
             runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
                 "RunMat:IndexOutOfBounds",
             )),
         ],
+    );
+    let runmat_value::Value::StructArray(stack) = &values[2] else {
+        panic!("expected the retained native caller chain, got {:?}", values[2]);
+    };
+    assert_eq!(stack.shape(), &[2, 1]);
+    assert_eq!(
+        stack.field_values("line").unwrap(),
+        [runmat_value::Value::Num(34.0), runmat_value::Value::Num(22.0)]
+    );
+    let char_row = |text| runmat_value::Value::CharArray(runmat_value::CharArray::new_row(text));
+    assert_eq!(
+        stack.field_values("name").unwrap(),
+        [char_row("nativeThrowAtIndex"), char_row("nativeNestedTry")]
     );
 
     for (argument, expected) in [

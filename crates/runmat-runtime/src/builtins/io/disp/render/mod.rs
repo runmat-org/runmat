@@ -222,35 +222,45 @@ pub(crate) fn format_for_display(value: &Value) -> Vec<String> {
     if !rendered.is_empty() {
         return rendered;
     }
-    match value {
-        Value::Tensor(tensor) => vec![format_empty_numeric_tensor_for_display(tensor)],
-        Value::ComplexTensor(_) | Value::LogicalArray(_) => vec!["[]".to_string()],
-        Value::CharArray(array) => vec![format!("{}x{} empty char array", array.rows, array.cols)],
-        Value::StringArray(array) => vec![format!(
-            "{} empty string array",
-            dims_to_string(&canonical_dims(&array.shape))
-        )],
-        Value::Cell(cell) => vec![format!(
-            "{} empty cell array",
-            dims_to_string(&canonical_dims(&cell.shape))
-        )],
-        _ => rendered,
+    let mut line = String::new();
+    if write_empty_display(&mut line, value).expect("writing an empty display to a String") {
+        vec![line]
+    } else {
+        rendered
     }
 }
 
-fn format_empty_numeric_tensor_for_display(tensor: &Tensor) -> String {
-    let shape = canonical_dims(tensor.shape());
-    let dtype = tensor.numeric_dtype();
-    if dtype == runmat_value::NumericDType::F64 && shape == [0, 0] {
-        return "[]".to_string();
+/// Write the ordinary display description when the value's layout emits no
+/// rows. `disp` intentionally does not use this description.
+fn write_empty_display(
+    out: &mut dyn std::fmt::Write,
+    value: &Value,
+) -> Result<bool, std::fmt::Error> {
+    match value {
+        Value::Tensor(tensor) => {
+            let shape = tensor.shape();
+            let dtype = tensor.numeric_dtype();
+            if dtype == runmat_value::NumericDType::F64 && shape == [0, 0] {
+                out.write_str("[]")?;
+            } else {
+                write_dimensions_separated(out, shape, '×')?;
+                let noun = if shape.len() <= 2 { "matrix" } else { "array" };
+                write!(out, " empty {} {noun}", dtype.class_name())?;
+            }
+        }
+        Value::ComplexTensor(_) | Value::LogicalArray(_) => out.write_str("[]")?,
+        Value::CharArray(array) => write!(out, "{}x{} empty char array", array.rows, array.cols)?,
+        Value::StringArray(array) => {
+            write_dimensions(out, &array.shape)?;
+            out.write_str(" empty string array")?;
+        }
+        Value::Cell(cell) => {
+            write_dimensions(out, &cell.shape)?;
+            out.write_str(" empty cell array")?;
+        }
+        _ => return Ok(false),
     }
-    let dimensions = shape
-        .iter()
-        .map(usize::to_string)
-        .collect::<Vec<_>>()
-        .join("×");
-    let noun = if shape.len() <= 2 { "matrix" } else { "array" };
-    format!("{dimensions} empty {} {noun}", dtype.class_name())
+    Ok(true)
 }
 
 pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {

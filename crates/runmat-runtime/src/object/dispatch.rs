@@ -774,6 +774,27 @@ async fn call_method_or_member_index_with_fallback_in_scope(
     caller_function_name: Option<&str>,
     semantic_fallback: Option<CallableIdentityOwner>,
 ) -> Result<RootedValueSequence, RuntimeError> {
+    // Some native and older compiled routes enter here directly instead of
+    // the dotted-path resolver. Use the same actual exception declaration.
+    if matches!(&base, Value::MException(_)) {
+        let access = crate::object::protocol::ObjectAccessContext::from_legacy_function_name(
+            caller_function_name,
+        );
+        if let Some(method) = crate::object::protocol::resolve_declared_object_method(
+            &base,
+            &runmat_types::MethodName::from(name.as_str()),
+            &access,
+        )? {
+            let args = prepend_argument(runtime, args, base)?;
+            return crate::object::protocol::invoke_resolved_object_method_retained(
+                runtime,
+                &method,
+                args,
+                requested_outputs,
+            )
+            .await;
+        }
+    }
     match base {
         Value::Object(obj) => {
             let class_name = obj.class_name().clone();

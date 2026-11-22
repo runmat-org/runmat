@@ -1,7 +1,7 @@
 //! Original allocation authority, separate from source/binding provenance.
 use crate::context::host_allocation::{
-    HostAllocationCheckpoint, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
-    HostTypedWorkspace,
+    HostAllocationCheckpoint, HostAllocationError, HostAllocationPlan, HostAllocationPolicy,
+    HostAllocationReceipt, HostTypedWorkspace,
 };
 use crate::context::{RuntimeContext, RuntimeContextLocalId};
 use runmat_execution::cancellation::CancellationToken;
@@ -98,6 +98,17 @@ impl ValidationWorkspaceOwner {
             Ok(None) => Ok(()),
             Err(error) => Err(*error),
         }
+    }
+
+    pub(super) fn permits_unbounded_allocation(&self) -> Result<bool, HostAllocationError> {
+        self.check()?;
+        if self.context.is_none() {
+            // A context-free encoder cannot use an ordinary marker to
+            // bypass an installed finite invocation.
+            return crate::context::legacy::read_active(HostAllocationReceipt::policy)
+                .map(|policy| policy == HostAllocationPolicy::Unbounded);
+        }
+        Ok(matches!(&self.authority, Ok(None)))
     }
     pub(crate) fn with_f64_scratch<T>(
         &self,

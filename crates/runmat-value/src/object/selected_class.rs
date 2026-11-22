@@ -7,7 +7,7 @@ use runmat_types::{
 use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::BoundFunctionBinding;
+use crate::{BoundFunctionBinding, IntValue, StringElement, Value};
 
 /// Receiver-owned declaration facts. Ordinary methods pair these facts with
 /// separately issued call bindings. A constructor display record carries
@@ -52,6 +52,40 @@ pub struct SelectedReceiverPropertyDeclaration {
     pub is_dependent: bool,
     pub get_access: MemberAccess,
     pub set_access: MemberAccess,
+    pub constant: Option<SelectedReceiverConstant>,
+}
+
+/// A scalar initializer retained by the exact issuing class. Unlike an
+/// arbitrary default Value, these literals own no GC roots or call leases.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SelectedReceiverConstant {
+    DoubleBits(u64),
+    Integer(IntValue),
+    Logical(bool),
+    Text(Arc<str>),
+}
+
+impl SelectedReceiverConstant {
+    pub fn from_initializer(initializer: &Value) -> Option<Self> {
+        match initializer {
+            Value::Num(value) => Some(Self::DoubleBits(value.to_bits())),
+            Value::Int(value) => Some(Self::Integer(value.clone())),
+            Value::Bool(value) => Some(Self::Logical(*value)),
+            // Share the declaration's own immutable text, without importing
+            // any exact text allocation claim from a runtime value alias.
+            Value::String(StringElement::Text(text)) => Some(Self::Text(text.as_str().into())),
+            _ => None,
+        }
+    }
+
+    pub fn to_value(&self) -> Value {
+        match self {
+            Self::DoubleBits(bits) => Value::Num(f64::from_bits(*bits)),
+            Self::Integer(value) => Value::Int(value.clone()),
+            Self::Logical(value) => Value::Bool(*value),
+            Self::Text(text) => Value::string(text.as_ref()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,8 +100,8 @@ pub struct SelectedReceiverClassDeclaration {
 }
 
 /// The canonical selected receiver declaration projection. It owns no
-/// default Values, source tables, definition leases, registry, or service
-/// ports. The selected class product and every copied receiver share one Arc.
+/// arbitrary default Values, source tables, definition leases, registry, or
+/// service ports. Every copied receiver shares its selected class product's Arc.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverDeclarations {
     class: ClassIdentity,
@@ -100,15 +134,17 @@ impl SelectedReceiverDeclarations {
                 return None;
             }
             if declaration.properties.iter().any(|(name, property)| {
-                property.display.is_some_and(|display| {
-                    display.declaration_index >= declaration.properties.len()
-                        || declaration.properties.iter().any(|(other_name, other)| {
-                            other_name != name
-                                && other.display.is_some_and(|other| {
-                                    other.declaration_index == display.declaration_index
-                                })
-                        })
-                })
+                (property.constant.is_some()
+                    && !(property.is_static && property.is_constant && !property.is_dependent))
+                    || property.display.is_some_and(|display| {
+                        display.declaration_index >= declaration.properties.len()
+                            || declaration.properties.iter().any(|(other_name, other)| {
+                                other_name != name
+                                    && other.display.is_some_and(|other| {
+                                        other.declaration_index == display.declaration_index
+                                    })
+                            })
+                    })
             }) {
                 return None;
             }

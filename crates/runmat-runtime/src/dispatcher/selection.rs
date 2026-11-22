@@ -198,12 +198,13 @@ pub(super) fn select_instance_method(
     };
     crate::class_registry::validate_bootstrapped_value_receiver(None, receiver)?;
     let class_name = match receiver {
-        Value::Object(object) => object.class_name(),
-        Value::HandleObject(handle) => &*handle.class_name,
+        Value::MException(_) => None,
+        Value::Object(object) => Some(object.class_name()),
+        Value::HandleObject(handle) => Some(&*handle.class_name),
         _ => return Ok(None),
     };
     let method_identity = runmat_types::MethodName::from(method_name);
-    if crate::object::protocol::selected_receiver_has_authority(receiver)? {
+    if class_name.is_none() || crate::object::protocol::selected_receiver_has_authority(receiver)? {
         let access = crate::object::protocol::ObjectAccessContext {
             caller_class: current_class_access_context().as_deref().cloned(),
             ..Default::default()
@@ -221,6 +222,7 @@ pub(super) fn select_instance_method(
             })
         });
     }
+    let class_name = class_name.expect("registered ordinary methods have a class identity");
     let Some((method, owner)) = crate::class_registry::lookup_method(class_name, &method_identity)
     else {
         return Ok(None);

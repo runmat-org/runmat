@@ -20,6 +20,10 @@ pub type RuntimeErrorSource = dyn StdError + 'static;
 mod owner;
 pub use owner::RuntimeErrorOwner;
 
+#[path = "runtime_error/authored_causes.rs"]
+mod authored_causes;
+pub use authored_causes::{AuthoredExceptionCauseOwner, SharedAuthoredExceptionCauses};
+
 #[path = "runtime_error/diagnostic.rs"]
 mod diagnostic;
 pub use diagnostic::{
@@ -212,6 +216,12 @@ pub struct RuntimeError {
     pub failure_origin: RuntimeFailureOrigin,
     // VM-local observation, deliberately excluded from diagnostic codecs.
     debugger_stop_seen: bool,
+    // A language rethrow keeps the original exception's trace while it
+    // unwinds the current execution. It is not new transport metadata.
+    preserve_exception_stack: bool,
+    // Language-level causes belong to the exception value layer. Keep their
+    // shared owner apart from miette/std::error provider sources.
+    authored_exception_causes: Option<AuthoredExceptionCauseOwner>,
     /// An owning charge for original diagnostic allocations only. Its final
     /// drop follows message, source, identifier and context physical drops.
     /// Mutating public text/context fields requires a separate authority.
@@ -291,6 +301,8 @@ impl RuntimeError {
                 gpu_gather_retry: original.gpu_gather_retry,
                 failure_origin: original.failure_origin,
                 debugger_stop_seen: false,
+                preserve_exception_stack: original.preserve_exception_stack,
+                authored_exception_causes: original.authored_exception_causes.clone(),
                 // The source retains the original charge. These copied
                 // presentation fields require independent allocation authority.
                 retained_diagnostic_allocation: None,
@@ -308,6 +320,8 @@ impl RuntimeError {
             gpu_gather_retry: GpuGatherRetry::Legacy,
             failure_origin: RuntimeFailureOrigin::Unclassified,
             debugger_stop_seen: false,
+            preserve_exception_stack: false,
+            authored_exception_causes: None,
             retained_diagnostic_allocation: None,
         }
     }
@@ -335,6 +349,27 @@ impl RuntimeError {
 
     pub fn note_debugger_stop(&mut self) {
         self.debugger_stop_seen = true;
+    }
+
+    pub fn preserve_exception_stack(mut self) -> Self {
+        self.preserve_exception_stack = true;
+        self
+    }
+
+    pub fn exception_stack_is_preserved(&self) -> bool {
+        self.preserve_exception_stack
+    }
+
+    pub fn authored_exception_causes(&self) -> Option<&AuthoredExceptionCauseOwner> {
+        self.authored_exception_causes.as_ref()
+    }
+
+    pub fn with_authored_exception_causes(
+        mut self,
+        owner: Option<AuthoredExceptionCauseOwner>,
+    ) -> Self {
+        self.authored_exception_causes = owner;
+        self
     }
 
     pub fn contains(&self, needle: &str) -> bool {
@@ -491,6 +526,12 @@ impl RuntimeErrorBuilder {
     pub fn with_source(mut self, source: impl RuntimeErrorSourceBound) -> Self {
         self.error.source = Some(Box::new(source));
         self
+    }
+
+    /// Retain an exact prior diagnostic as a source without copying its
+    /// context into the new failure. The new failure owns its own stack.
+    pub fn with_original_diagnostic(self, original: RuntimeErrorOwner) -> Self {
+        self.with_source(SharedRuntimeErrorSource { original })
     }
 
     pub fn build(self) -> RuntimeError {

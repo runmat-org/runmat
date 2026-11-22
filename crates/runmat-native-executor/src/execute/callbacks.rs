@@ -104,7 +104,7 @@ unsafe extern "C" fn execute_site(
             }
             Err(NativeExecutorError::Runtime(error)) => {
                 let error = runmat_runtime::runtime_error::RuntimeErrorOwner::new(
-                    state.annotate_error(*error),
+                    state.record_site_error(*error, Some(request)),
                 );
                 state.last_error = Some(error.clone());
                 let exception = state

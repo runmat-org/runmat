@@ -213,6 +213,7 @@ fn selected_load_product(
                             is_dependent: false,
                             get_access: runmat_types::MemberAccess::Public,
                             set_access: runmat_types::MemberAccess::Public,
+                            constant: None,
                         },
                     )]),
                     events: HashMap::new(),

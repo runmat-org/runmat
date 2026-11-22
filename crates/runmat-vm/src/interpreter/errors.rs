@@ -84,7 +84,7 @@ impl<F: Future> Drop for VmPcFuture<F> {
 impl<F: Future> Unpin for VmPcFuture<F> {}
 
 pub fn attach_span_at(bytecode: &Bytecode, pc: usize, mut err: RuntimeError) -> RuntimeError {
-    if err.span.is_none() {
+    if err.span.is_none() && !err.exception_stack_is_preserved() {
         if let Some(span) = bytecode.instr_spans.get(pc) {
             let len = span.end.saturating_sub(span.start).max(1);
             err.span = Some(SourceSpan::new(SourceOffset::from(span.start), len));

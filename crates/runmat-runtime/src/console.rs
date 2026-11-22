@@ -186,10 +186,25 @@ pub(crate) fn record_measured_output(
     runtime: &crate::context::RuntimeContext,
     authority: &CapturedHostAllocation,
     stream: ConsoleStream,
+    render: impl FnMut(&mut dyn std::fmt::Write) -> std::fmt::Result,
+) -> crate::BuiltinResult<()> {
+    record_measured_output_guarded(runtime, authority, stream, || Ok(()), render)
+}
+
+/// As for measured output, with an additional selected receiver check at
+/// the console's existing commit boundaries. It must not retain domain locks.
+pub(crate) fn record_measured_output_guarded(
+    runtime: &crate::context::RuntimeContext,
+    authority: &CapturedHostAllocation,
+    stream: ConsoleStream,
+    check_receiver: impl Fn() -> Result<(), HostAllocationError>,
     mut render: impl FnMut(&mut dyn std::fmt::Write) -> std::fmt::Result,
 ) -> crate::BuiltinResult<()> {
     use runmat_execution::console::MAX_CONSOLE_TEXT_BYTES;
-    let check = || authority.check(runtime);
+    let check = || {
+        authority.check(runtime)?;
+        check_receiver()
+    };
     let admission = |error| console_admission(Some(runtime), error);
     check().map_err(admission)?;
     let limit = runtime

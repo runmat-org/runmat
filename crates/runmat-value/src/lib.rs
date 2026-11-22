@@ -71,7 +71,10 @@ pub use exact_ordered_map::{
     ExactOrderedMap, ExactOrderedMapBuilder, ExactOrderedMapQuote, MapInsertError,
     MapInsertErrorKind, OrderedMapEntry, OwnedOrderedMapEntries, UnboundedOrderedMapBuilder,
 };
-pub use exception::{ExceptionStack, MException, MExceptionParts};
+pub use exception::{
+    ExceptionCauseError, ExceptionCauses, ExceptionStack, MException, MExceptionParts,
+    UnboundedExceptionCausesBuilder,
+};
 pub use execution_metadata::{
     ExecutionMetadataQuoteError, SharedCompositeHandle, SharedDistributedHandle,
     SharedFutureHandle, SharedJobHandle, SharedTaskHandle,
@@ -104,7 +107,7 @@ pub use object::{
     ObjectArrayBuilder, ObjectArrayElementError, ObjectArrayQuote, ObjectClassPreparationError,
     ObjectEditInput, ObjectEditPreparationError, ObjectInstance, ObjectPersistencePayloadKind,
     PreparedObjectClassName, SelectedObjectClassFacts, SelectedObjectMethod,
-    SelectedReceiverClassDeclaration, SelectedReceiverConstructorDisplay,
+    SelectedReceiverClassDeclaration, SelectedReceiverConstant, SelectedReceiverConstructorDisplay,
     SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
     SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder, ValidatedObjectArrayParts,
 };

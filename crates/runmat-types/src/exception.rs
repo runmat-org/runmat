@@ -4,16 +4,26 @@
 pub enum ExceptionProperty {
     Identifier,
     Message,
+    Cause,
     Stack,
 }
 
 impl ExceptionProperty {
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "identifier" => Some(Self::Identifier),
-            "message" => Some(Self::Message),
-            "stack" => Some(Self::Stack),
-            _ => None,
+    pub const ALL: [Self; 4] = [Self::Identifier, Self::Message, Self::Cause, Self::Stack];
+    pub const STACK_FIELDS: [&str; 3] = ["file", "name", "line"];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Identifier => "identifier",
+            Self::Message => "message",
+            Self::Cause => "cause",
+            Self::Stack => "stack",
         }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|property| property.name() == name)
     }
 }

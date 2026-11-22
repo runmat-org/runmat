@@ -186,13 +186,21 @@ pub(super) fn write_double_quoted(out: &mut dyn Write, text: &str) -> fmt::Resul
 }
 
 pub(super) fn write_dimensions(out: &mut dyn Write, shape: &[usize]) -> fmt::Result {
+    write_dimensions_separated(out, shape, 'x')
+}
+
+pub(super) fn write_dimensions_separated(
+    out: &mut dyn Write,
+    shape: &[usize],
+    separator: char,
+) -> fmt::Result {
     match shape {
-        [] => out.write_str("1x1"),
-        [column] => write!(out, "1x{column}"),
+        [] => write!(out, "1{separator}1"),
+        [column] => write!(out, "1{separator}{column}"),
         _ => {
             for (axis, dimension) in shape.iter().enumerate() {
                 if axis != 0 {
-                    out.write_char('x')?;
+                    out.write_char(separator)?;
                 }
                 write!(out, "{dimension}")?;
             }

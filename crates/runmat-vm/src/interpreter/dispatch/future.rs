@@ -160,7 +160,13 @@ pub(super) fn dispatch_instruction<'a>(
             Ok(future) => InstructionDispatchFuture::stack_mutation(future),
             Err(error) => InstructionDispatchFuture::ready(Err(error)),
         },
-        InstructionDispatchFamily::Output => admitted_instruction(suspend_output(meta, state)),
+        InstructionDispatchFamily::Output => {
+            if let Instr::PublishAutomaticStatement { ans_slot } = meta.instr {
+                admitted_instruction(suspend_automatic_output(meta, state, hooks, *ans_slot))
+            } else {
+                admitted_instruction(suspend_output(meta, state))
+            }
+        }
         InstructionDispatchFamily::Logical => controlled_instruction(suspend_logical(meta, state)),
         InstructionDispatchFamily::Aggregate => {
             admitted_instruction(suspend_aggregate(meta, state))
@@ -332,6 +338,58 @@ fn suspend_output<'a>(
     let context = &*state.context;
     runmat_runtime::execution::admit_domain_continuation_with(&context.runtime, move || {
         dispatch_output(meta, state.stack, state.vars, context)
+    })
+}
+
+#[inline(never)]
+fn suspend_automatic_output<'a>(
+    meta: DispatchMeta<'a>,
+    state: DispatchState<'a>,
+    hooks: DispatchHooks<'a>,
+    ans_slot: usize,
+) -> Result<AdmittedDispatchFuture<'a>, RuntimeError> {
+    let runtime = state.context.runtime.clone();
+    runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
+        if meta.var_names.get(&ans_slot).map(String::as_str) != Some("ans") {
+            return Err(crate::interpreter::errors::mex(
+                "InvalidStatementOutput",
+                "automatic statement has no lexical ans destination",
+            ));
+        }
+        let result = state
+            .sequence_register
+            .automatic_statement
+            .take()
+            .ok_or_else(|| {
+                crate::interpreter::errors::mex(
+                    "InvalidStatementOutput",
+                    "automatic statement has no selected completion",
+                )
+            })?;
+        let Some(rooted) = result else {
+            return Ok(());
+        };
+        debug::trace_store_var(&state.context.runtime, *state.pc, ans_slot, rooted.value());
+        publish_var_value(
+            rooted.value().clone(),
+            ans_slot,
+            BindingPublicationFrame {
+                vars: state.vars,
+                context: state.context,
+                var_names: meta.var_names,
+                persistent_aliases: state.persistent_aliases,
+                missing_input_slots: state.missing_input_slots,
+                current_function_name: meta.current_function_name,
+            },
+            hooks.store_var_before_overwrite,
+            hooks.store_var_after_store,
+        )?;
+        runmat_runtime::console::emit_statement_value(
+            &state.context.runtime,
+            Some("ans"),
+            rooted.value(),
+        )
+        .await
     })
 }
 

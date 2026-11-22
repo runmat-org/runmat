@@ -11,7 +11,7 @@ use crate::builtins::common::spec::{
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::BuiltinErrorDescriptor;
 use runmat_macros::runtime_builtin;
-use runmat_value::{Listener, MException, Value};
+use runmat_value::{Listener, Value};
 
 #[runmat_macros::register_gpu_spec(builtin_path = "crate::builtins::introspection::ismethod")]
 pub const GPU_SPEC: BuiltinGpuSpec = BuiltinGpuSpec {
@@ -89,6 +89,14 @@ fn value_has_public_method(receiver: &Value, method_name: &str) -> bool {
     if method_name.is_empty() {
         return false;
     }
+    if matches!(receiver, Value::MException(_)) {
+        return crate::object::protocol::resolve_declared_object_method(
+            receiver,
+            &runmat_types::MethodName::from(method_name),
+            &Default::default(),
+        )
+        .is_ok_and(|method| method.is_some());
+    }
 
     let Some(class_name) = receiver_class_name(receiver) else {
         return false;
@@ -109,7 +117,6 @@ fn receiver_class_name(receiver: &Value) -> Option<runmat_types::ClassIdentity> 
         Value::GpuTensor(_) => None,
         Value::Listener(Listener { .. }) => Some(runmat_types::standard::EVENT_LISTENER.into()),
         Value::ClassRef(_) => None,
-        Value::MException(MException { .. }) => Some(runmat_types::standard::MEXCEPTION.into()),
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => None,
         _ => None,
     }

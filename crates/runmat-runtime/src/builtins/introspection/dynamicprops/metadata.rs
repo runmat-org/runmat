@@ -374,16 +374,25 @@ pub(super) fn metadata_target_and_name(
     Ok((target, name))
 }
 
+/// Read one definition and value from the same retained object generation.
+/// A missing value is distinct from the default produced by the ordinary
+/// read adapter for older metadata. This view neither invokes nor allocates.
+pub(crate) fn dynamic_property_slot<'a>(
+    object: &'a ObjectInstance,
+    name: &str,
+) -> Option<(&'a DynamicPropertyDef, Option<&'a Value>)> {
+    Some((object.dynamic_property(name)?, object.property(name)))
+}
+
 pub fn dynamic_property_get(
     obj: &ObjectInstance,
     name: &str,
 ) -> Option<(DynamicPropertyDef, Value)> {
-    let def = obj.dynamic_property(name)?.clone();
-    let value = obj
-        .property(name)
-        .cloned()
-        .unwrap_or_else(empty_default_value);
-    Some((def, value))
+    let (definition, value) = dynamic_property_slot(obj, name)?;
+    Some((
+        definition.clone(),
+        value.cloned().unwrap_or_else(empty_default_value),
+    ))
 }
 
 pub fn dynamic_property_exists(obj: &ObjectInstance, name: &str) -> bool {

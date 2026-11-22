@@ -289,6 +289,22 @@ pub(crate) fn invoke_resolved_object_method_retained<'a>(
     )
 }
 
+/// Read the output contract of the exact selected method. Source-authored
+/// methods with the same spelling retain their ordinary scalar request.
+pub(crate) fn automatic_method_output_count(
+    method: &ResolvedObjectMethod,
+) -> Result<usize, RuntimeError> {
+    if !super::resolved_method_is_current(method) {
+        return Err(stale_selected_method());
+    }
+    Ok(usize::from(!matches!(
+        &method.target,
+        ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+            if method.fallback == runmat_types::CallableFallbackPolicy::None
+                && runmat_builtins::builtin_declares_zero_outputs(&id.0)
+    )))
+}
+
 /// Admit the already selected declaration under the existing instance-method
 /// continuation and send it to the same bound body executor as ordinary calls.
 pub(crate) fn invoke_retained_instance_method<'a>(

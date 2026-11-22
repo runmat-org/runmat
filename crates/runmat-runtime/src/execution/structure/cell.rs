@@ -1,14 +1,14 @@
 //! Exact private Cell slots for structural transformations of rooted sources.
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
     },
     RuntimeContext,
 };
 use crate::execution::{RootedValue, RootedValues};
 use crate::RuntimeError;
-use runmat_value::{CellArray, SharedShape, Value};
+use runmat_value::{CellArray, OutputListStorage, SharedShape, Value};
 
 pub(crate) fn from_values(
     runtime: Option<&RuntimeContext>,
@@ -26,6 +26,17 @@ pub(crate) fn from_rooted_values(
     shape: &[usize],
     values: RootedValues,
 ) -> Result<RootedValue, RuntimeError> {
+    let captured = CapturedHostAllocation::capture(runtime)
+        .map_err(|source| cell_shape_allocation(runtime, source))?;
+    from_rooted_values_captured(runtime, &captured, shape, values)
+}
+
+pub(crate) fn from_rooted_values_captured(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    shape: &[usize],
+    values: RootedValues,
+) -> Result<RootedValue, RuntimeError> {
     let expected = shape
         .iter()
         .try_fold(1usize, |count, dimension| count.checked_mul(*dimension))
@@ -38,14 +49,7 @@ pub(crate) fn from_rooted_values(
             "Cell payload length does not match its shape",
         ));
     }
-    let error = |source| {
-        host_allocation_runtime_error(
-            Some(runtime),
-            "RunMat:CellConstruction",
-            "Cell shape admission failed",
-            source,
-        )
-    };
+    let error = |source| cell_shape_allocation(runtime, source);
     let raw = SharedShape::requested_bytes_for_rank(shape.len())
         .map_err(|source| error(source.into()))?;
     let retained = HostAllocationPlan::retained_exact_output_bytes(
@@ -53,11 +57,9 @@ pub(crate) fn from_rooted_values(
         1,
     )
     .map_err(error)?;
-    let receipt = HostAllocationReceipt::admit(
-        Some(runtime),
-        HostAllocationPlan::new(0, retained).map_err(error)?,
-    )
-    .map_err(error)?;
+    let receipt = captured
+        .admit(runtime, HostAllocationPlan::new(0, retained).map_err(error)?)
+        .map_err(error)?;
     let shape = match &receipt {
         Some(receipt) => {
             let permit = receipt.output_permit(runtime).map_err(error)?;
@@ -69,18 +71,38 @@ pub(crate) fn from_rooted_values(
         None => SharedShape::new_unmanaged(shape.to_vec()),
     };
     let result = values.with_owned_output_storage(|storage| {
-        let cell = if receipt.is_some() {
+        let cell = if let Some(receipt) = &receipt {
+            // A zero-length ordinary list has no physical backing to
+            // adopt. Publish its zero-byte exact form with the shape's
+            // original permit, without converting nonempty owned inputs.
+            let storage = if storage.is_empty() && !storage.is_exact() {
+                let permit = receipt.output_permit(runtime).map_err(error)?;
+                OutputListStorage::try_adopt_exact(Vec::new(), &permit)
+                    .map_err(|source| error((*source.source()).into()))?
+            } else {
+                storage
+            };
             CellArray::from_admitted(storage, shape)
         } else {
             CellArray::from_shared_storage(storage, shape)
         }
         .map_err(|source| crate::runtime_error::semantic_error("CellConstruction", source))?;
-        RootedValue::in_context(Value::Cell(cell), runtime)
+        RootedValue::in_captured_context(Value::Cell(cell), runtime, captured)
     })?;
     if let Some(receipt) = &receipt {
         receipt.checkpoint(runtime).map_err(error)?;
     }
+    captured.check(runtime).map_err(error)?;
     Ok(result)
+}
+
+fn cell_shape_allocation(runtime: &RuntimeContext, source: HostAllocationError) -> RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:CellConstruction",
+        "Cell shape admission failed",
+        source,
+    )
 }
 
 /// The caller supplies a stable repeatable view of its original rooted values.

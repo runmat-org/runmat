@@ -1,8 +1,71 @@
 use runmat_builtins::{
-    RETHROW_ACTIVE_CATCH_EXTENSION, RETHROW_ERROR_INVALID_ARITY, RETHROW_ERROR_NO_ACTIVE_CATCH,
-    RETHROW_TEXT_EXTENSION,
+    MEXCEPTION_ADD_CAUSE_DESCRIPTOR, MEXCEPTION_ADD_CAUSE_INPUT_ERROR,
+    MEXCEPTION_ADD_CAUSE_OUTPUT_ERROR, RETHROW_ACTIVE_CATCH_EXTENSION, RETHROW_ERROR_INVALID_ARITY,
+    RETHROW_ERROR_NO_ACTIVE_CATCH, RETHROW_TEXT_EXTENSION, MEXCEPTION_THROW_DESCRIPTOR,
+    MEXCEPTION_THROW_INPUT_ERROR, MEXCEPTION_THROW_OUTPUT_ERROR,
 };
 use runmat_value::Value;
+
+#[runmat_macros::runtime_builtin(
+    name = "MException.throw",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::rethrow"
+)]
+pub async fn throw_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &MEXCEPTION_THROW_DESCRIPTOR,
+        &MEXCEPTION_THROW_OUTPUT_ERROR,
+        "throw",
+        runtime.as_ref(),
+    )?;
+    let (1, Some(Value::MException(exception))) = (args.len(), args.into_iter().next()) else {
+        return Err(crate::build_runtime_error(MEXCEPTION_THROW_INPUT_ERROR.message)
+            .with_builtin("throw")
+            .with_identifier(MEXCEPTION_THROW_INPUT_ERROR.identifier.expect("identifier"))
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build());
+    };
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(),
+        "throw",
+        "there is no finite owner for the new error and its stack",
+    )?;
+    Err(crate::runtime_error::throw_exception(exception))
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "MException.addCause",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::diagnostics::rethrow"
+)]
+pub async fn add_cause_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &MEXCEPTION_ADD_CAUSE_DESCRIPTOR,
+        &MEXCEPTION_ADD_CAUSE_OUTPUT_ERROR,
+        "addCause",
+        runtime.as_ref(),
+    )?;
+    let (2, Some(Value::MException(base)), Some(Value::MException(cause))) =
+        (args.len(), args.get(0), args.get(1))
+    else {
+        return Err(
+            crate::build_runtime_error(MEXCEPTION_ADD_CAUSE_INPUT_ERROR.message)
+                .with_identifier(MEXCEPTION_ADD_CAUSE_INPUT_ERROR.identifier.expect("identifier"))
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build(),
+        );
+    };
+    crate::runtime_error::add_exception_cause_in_context(runtime.as_ref(), base, cause)
+        .map(Value::MException)
+}
 
 #[runmat_macros::runtime_builtin(
     name = "rethrow",
@@ -89,11 +152,46 @@ mod tests {
         runtime.set_runmat_extensions_enabled(true);
         block_on(runtime.scope(async {
             let original = MException::new("RunMat:original".into(), "original".into());
-            let guard = runtime.enter_active_catch(Some(original));
+            let first = MException::new("RunMat:childOne".into(), "first".into());
+            let second = MException::new("RunMat:childTwo".into(), "second".into());
+            let append = |base: &MException, cause: &MException| {
+                crate::runtime_error::add_exception_cause_in_context(Some(&runtime), base, cause)
+                    .expect("stage the selected value append")
+            };
+            let selected = crate::object::dispatch::call_method_or_member_index_with_outputs_in_context(
+                &runtime,
+                Value::MException(first.clone()),
+                runmat_types::CallableIdentity::Method(runmat_types::MethodId("addCause".into())),
+                vec![Value::MException(second.clone())],
+                1,
+                None,
+                runmat_types::CallableFallbackPolicy::None,
+            )
+            .await
+            .expect("select an actual exception method through direct dispatch");
+            let [Value::MException(nested)] = selected.as_slice() else {
+                panic!("expected one typed exception result");
+            };
+            let nested = nested.clone();
+            let with_causes = append(&append(&original, &nested), &second);
+            let guard = runtime.enter_active_catch(Some(with_causes));
             let error = rethrow_builtin_registered(Some(runtime.clone()), vec![])
                 .await
                 .unwrap_err();
             assert_eq!(error.identifier(), Some("RunMat:original"));
+            let recaught = crate::runtime_error::exception_from_error(error);
+            let cause = crate::object::resolve::exception_property_value(
+                Some(&runtime),
+                &recaught,
+                runmat_types::ExceptionProperty::Cause,
+            )
+            .expect("read the caught language causes");
+            let Value::Cell(cell) = cause.value() else {
+                panic!("expected a column cell of exception values");
+            };
+            assert_eq!((cell.rows, cell.cols), (2, 1));
+            assert_eq!(cell.data(), &[Value::MException(nested), Value::MException(second)]);
+            assert!(original.causes.as_slice().is_empty() && first.causes.as_slice().is_empty());
             drop(guard);
             let stale = rethrow_builtin_registered(Some(runtime.clone()), vec![])
                 .await

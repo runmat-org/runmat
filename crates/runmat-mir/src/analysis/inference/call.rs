@@ -113,6 +113,18 @@ pub(crate) fn infer_mir_call_with_arguments(
         // priority over a builtin of the same name. For a typed receiver, use
         // the corresponding contract before applying primitive restrictions.
         if !name.contains('.') {
+            if request
+                .arguments
+                .first()
+                .is_some_and(|fact| matches!(fact.kind, ValueKindFact::Exception(_)))
+            {
+                if let Some(entry) = runmat_builtins::builtin_catalog_entry_for_class_method(
+                    &runmat_types::standard::MEXCEPTION.owned(),
+                    &name.as_str().into(),
+                ) {
+                    return runmat_builtins::infer_catalog_call(entry, &request);
+                }
+            }
             if let Some(ValueFact {
                 kind: ValueKindFact::Object(receiver),
                 ..

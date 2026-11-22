@@ -57,6 +57,12 @@ pub(super) fn require_durable(payload: &ValuePayload, path: &str) -> Result<(), 
         ));
     };
     match value.as_ref() {
+        InlineValue::Exception(value) if !value.causes.is_empty() => {
+            Err(ValueCodecError::unsupported(
+                path,
+                "durable exception causes require managed reconstruction support",
+            ))
+        }
         InlineValue::Callable(_) => Err(ValueCodecError::unsupported(
             path,
             "callable identities and captures are bound to an execution context",
