@@ -149,6 +149,61 @@ fn standalone_program_contexts_keep_independent_policies() {
         .with_service_ports(runmat.service_ports().clone().without_workspace());
     assert_eq!(callback.language_mode(), RuntimeLanguageMode::RunMat);
     assert!(callback.runmat_extensions_enabled());
+
+    runmat_gc::gc_test_context(|| check_numerical_thread_policy(&runmat, &matlab, &callback));
+}
+
+fn check_numerical_thread_policy(
+    runmat: &runmat_runtime::context::RuntimeContext,
+    matlab: &runmat_runtime::context::RuntimeContext,
+    callback: &runmat_runtime::context::RuntimeContext,
+) {
+    use runmat_runtime::context::RuntimeContext;
+    use runmat_value::Value;
+    // Other workspace targets can unify native BLAS/LAPACK into Runtime.
+    // Compare against the admitted default on this build; the standalone
+    // portable archive has a known single-threaded default.
+    let baseline = RuntimeContext::new(std::rc::Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
+    baseline.initialize_computational_thread_policy();
+    let executor = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let call = |runtime: &RuntimeContext, arguments: &[Value]| {
+        executor
+            .block_on(runmat_runtime::call_builtin_async_in_context(
+                runtime,
+                "maxNumCompThreads",
+                arguments,
+            ))
+            .map(|result| result.value().clone())
+    };
+    let Some(initial) = baseline.computational_thread_maximum() else {
+        let error = call(runmat, &[]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:maxNumCompThreads:UnsupportedBackend")
+        );
+        assert!(call(runmat, &[Value::Num(2.0)]).is_err());
+        return;
+    };
+    let initial = Value::Num(f64::from(initial));
+    assert_eq!(call(runmat, &[]).unwrap(), initial);
+    assert_eq!(call(matlab, &[]).unwrap(), initial);
+    let changed = if initial == Value::Num(2.0) {
+        Value::Num(3.0)
+    } else {
+        Value::Num(2.0)
+    };
+    assert_eq!(
+        call(runmat, std::slice::from_ref(&changed)).unwrap(),
+        initial
+    );
+    assert_eq!(call(callback, &[]).unwrap(), changed);
+    assert_eq!(call(matlab, &[]).unwrap(), initial);
+    assert_eq!(call(runmat, &[Value::from("automatic")]).unwrap(), changed);
+    assert_eq!(call(callback, &[]).unwrap(), initial);
 }
 
 #[test]
