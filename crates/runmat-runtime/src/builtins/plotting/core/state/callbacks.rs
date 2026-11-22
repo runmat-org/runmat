@@ -48,6 +48,9 @@ impl Drop for GraphicsValueRoot {
 
 #[path = "callbacks/behavior.rs"]
 mod behavior;
+#[cfg(any(test, feature = "menu-qualification"))]
+#[path = "callbacks/lifecycle.rs"]
+pub(super) mod lifecycle;
 pub(super) use behavior::{retain_behavior, retain_behavior_in_context};
 #[path = "callbacks/root_store.rs"]
 mod root_store;

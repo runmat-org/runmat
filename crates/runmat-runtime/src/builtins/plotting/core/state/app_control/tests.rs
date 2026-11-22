@@ -4210,6 +4210,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
 
         assert_eq!(clear(false).unwrap(), *figure.value());
         assert!(original.ensure_current().is_err());
+        assert_eq!(
+            graphics_receiver::graphics_receiver_object(original.receiver().clone()).unwrap(),
+            Some(figure.value().clone()),
+        );
         assert!(graphics_receiver_valid(&app_receivers[0]));
         assert!(!graphics_receiver_valid(&app_receivers[1]));
         assert!(graphics_receiver_valid(&app_receivers[2]));
@@ -4246,6 +4250,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         }
 
         assert_eq!(clear(true).unwrap(), *figure.value());
+        assert_eq!(
+            graphics_receiver::graphics_receiver_object(original.receiver().clone()).unwrap(),
+            Some(figure.value().clone()),
+        );
         assert!(app_receivers
             .iter()
             .all(|receiver| !graphics_receiver_valid(receiver)));

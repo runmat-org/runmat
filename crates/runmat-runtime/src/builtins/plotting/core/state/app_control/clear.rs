@@ -135,9 +135,12 @@ fn prepare_clear(
         };
         #[cfg(not(any(test, feature = "menu-qualification")))]
         let menus = ();
+        let kept = kept_subtrees(runtime, state, mode, name)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        super::lifecycle::require_synchronous_clear_safe(state, kept, name)?;
         (
             state.figure.snapshot(),
-            kept_subtrees(runtime, state, mode, name)?,
+            kept,
             menus,
         )
     };
@@ -260,6 +263,10 @@ pub(crate) async fn clear_selected_figure(
         let before = receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state);
         let mut successor =
             FigureState::new_unowned(handle, state.take_figure_receiver(), candidate);
+        #[cfg(any(test, feature = "menu-qualification"))]
+        {
+            successor.figure_value = state.figure_value.take();
+        }
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
         {
             successor.observed_native_position = state.observed_native_position;

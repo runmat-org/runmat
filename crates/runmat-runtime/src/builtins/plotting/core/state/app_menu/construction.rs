@@ -218,6 +218,10 @@ fn construct_staged(
 }
 
 impl MenuTree {
+    pub(in super::super) fn is_closing(&self) -> bool {
+        self.closing
+    }
+
     fn uses_slot(&self, slot: u32) -> bool {
         self.entries.iter().any(|entry| entry.slot == slot)
     }
@@ -1519,15 +1523,25 @@ pub(crate) async fn close_owned_figure_menus(
     runtime: &RuntimeContext,
     receiver: &GraphicsReceiverRef,
 ) -> BuiltinResult<bool> {
-    const NAME: &str = "close";
+    close_owned_figure_with_callbacks(runtime, receiver, "close", false).await
+}
+
+pub(in super::super) async fn close_owned_figure_with_callbacks(
+    runtime: &RuntimeContext,
+    receiver: &GraphicsReceiverRef,
+    name: &'static str,
+    force: bool,
+) -> BuiltinResult<bool> {
     let needed = {
         let guard = registry();
         let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard)
-            .map_err(|cause| map_figure_error(NAME, cause))?;
+            .map_err(|cause| map_figure_error(name, cause))?;
         let state = selection
             .validate(&guard)
-            .map_err(|cause| map_figure_error(NAME, cause))?;
-        state.app_menus.closing
+            .map_err(|cause| map_figure_error(name, cause))?;
+        force
+            || state.app_menus.closing
+            || app_control::lifecycle::figure_needs_deletion(state)
             || state.app_menus.entries.iter().any(|entry| {
                 entry.deletion_reserved
                     || entry
@@ -1540,13 +1554,13 @@ pub(crate) async fn close_owned_figure_menus(
     if !needed {
         return Ok(false);
     }
-    let work = CoordinateWork::admit(Some(runtime), NAME)?;
-    let callbacks = {
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let (callbacks, controls) = {
         let mut guard = registry();
         work.check()?;
         let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard)
-            .map_err(|cause| map_figure_error(NAME, cause))?;
-        let state = owned_figure(&guard, runtime, &selection, NAME)?;
+            .map_err(|cause| map_figure_error(name, cause))?;
+        let state = owned_figure(&guard, runtime, &selection, name)?;
         if state.app_menus.closing {
             return Ok(true);
         }
@@ -1557,10 +1571,13 @@ pub(crate) async fn close_owned_figure_menus(
             .any(|entry| entry.deletion_reserved)
         {
             return Err(error(
-                NAME,
+                name,
                 "a menu deletion is already active in this Figure",
             ));
         }
+        let controls = app_control::lifecycle::FigureDeletion::capture(
+            runtime, &selection, state, name,
+        )?;
         let mut callbacks = Vec::new();
         for root in state
             .app_menus
@@ -1572,7 +1589,7 @@ pub(crate) async fn close_owned_figure_menus(
                 let entry = state
                     .app_menus
                     .entry(&child)
-                    .ok_or_else(|| error(NAME, "menu subtree changed"))?;
+                    .ok_or_else(|| error(name, "menu subtree changed"))?;
                 if let Some(action) = entry
                     .properties
                     .delete
@@ -1592,33 +1609,39 @@ pub(crate) async fn close_owned_figure_menus(
         for entry in &mut state.app_menus.entries {
             entry.deletion_reserved = true;
         }
-        callbacks
+        controls.reserve(state);
+        (callbacks, controls)
     };
     let mut close = ExactFigureClose {
         runtime,
         receiver: Some(receiver.clone()),
+        name,
     };
-    let first_error = run_deletion_callbacks(runtime, &work, callbacks, NAME).await?;
+    let first_error = run_deletion_callbacks(runtime, &work, callbacks, name).await?;
+    let control_error = controls.run(runtime, &work, name).await?;
     // The exact scene may have changed within the selected callbacks. Its
     // original Figure receiver, not a stale scene or numeric alias, owns close.
     let close_result = {
         let _scope = runtime.enter();
-        close_figure_receiver(NAME, receiver).map(|_| true)
+        close_figure_receiver(name, receiver).map(|_| true)
     };
-    close.receiver = None;
-    first_error.map_or(close_result, Err)
+    if close_result.is_ok() {
+        close.receiver = None;
+    }
+    first_error.or(control_error).map_or(close_result, Err)
 }
 
 struct ExactFigureClose<'a> {
     runtime: &'a RuntimeContext,
     receiver: Option<GraphicsReceiverRef>,
+    name: &'static str,
 }
 
 impl Drop for ExactFigureClose<'_> {
     fn drop(&mut self) {
         if let Some(receiver) = self.receiver.take() {
             let _scope = self.runtime.enter();
-            let _ = close_figure_receiver("close", &receiver);
+            let _ = close_figure_receiver(self.name, &receiver);
         }
     }
 }

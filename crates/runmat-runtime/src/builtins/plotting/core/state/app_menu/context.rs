@@ -244,6 +244,11 @@ async fn attach_selected_context(
         let guard = registry();
         let state = owned_figure(&guard, runtime, target, NAME)?;
         let owner = context_owner(&guard.plot_children, state, runtime.local_identity(), target.receiver())?;
+        if state.app_menus.is_closing()
+            || matches!(owner, ContextOwner::Control(slot) if !app_control::lifecycle::admits_live_control_mutation(state, slot))
+        {
+            return Err(error(NAME, "context attachment target is being deleted"));
+        }
         let current = attached_menu(&guard.plot_children, state, owner);
         let next = menu
             .as_ref()
@@ -866,6 +871,10 @@ pub(in super::super) fn opening_attachment_matches(
         return false;
     }
     if activating {
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if matches!(owner, ContextOwner::Control(slot) if !app_control::lifecycle::admits_live_control_mutation(state, slot)) {
+            return false;
+        }
         if !state.app_menus.entry(context).is_some_and(Entry::accepts_input) {
             return false;
         }

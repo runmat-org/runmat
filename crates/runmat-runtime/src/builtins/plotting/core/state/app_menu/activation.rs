@@ -17,7 +17,7 @@ const NAME: &str = "MenuSelectedFcn";
 #[cfg(any(test, feature = "menu-qualification"))]
 const OPENING_NAME: &str = "ContextMenuOpeningFcn";
 #[cfg(any(test, feature = "menu-qualification"))]
-const MAX_COMMAND_BYTES: usize = 4096;
+use callbacks::lifecycle::body_present;
 
 pub(super) struct MenuCallback {
     #[cfg(any(test, feature = "menu-qualification"))]
@@ -240,7 +240,8 @@ pub(super) fn prepare_callback(
                         &work,
                         menu,
                         &callable,
-                        Some((target, coordinates)),
+                        target,
+                        coordinates,
                         name,
                     )
                     .await?;
@@ -360,14 +361,14 @@ fn ordinary_context_source(payload: &GraphicsCallbackRolePayload) -> bool {
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-pub(super) async fn invoke_callable(
+async fn invoke_callable(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     menu: &GraphicsReceiverRef,
     callable: &callbacks::PlotCallableToken,
     name: &'static str,
 ) -> BuiltinResult<()> {
-    invoke_callable_with_event(runtime, work, menu, callable, None, name).await
+    callbacks::lifecycle::invoke_callable(runtime, work, menu, callable, name).await
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -376,44 +377,16 @@ async fn invoke_callable_with_event(
     work: &CoordinateWork<'_>,
     menu: &GraphicsReceiverRef,
     callable: &callbacks::PlotCallableToken,
-    label_hit: Option<(&GraphicsReceiverRef, ContextInteractionCoordinates)>,
+    target: &GraphicsReceiverRef,
+    coordinates: ContextInteractionCoordinates,
     name: &'static str,
 ) -> BuiltinResult<()> {
     let source = graphics_receiver::graphics_receiver_object(menu.clone())
         .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?
         .ok_or_else(|| error(name, "menu retired before callback"))?;
     let source = RootedValue::in_context(source, runtime)?;
-    let event = label_hit
-        .map(|(target, coordinates)| {
-            label_opening_event(runtime, source.value(), target, coordinates, name)
-        })
-        .transpose()?;
-    // Menu-bar selection and ordinary context callbacks have no typed UI event.
-    let event_value = if let Some(event) = &event {
-        event.value().clone()
-    } else {
-        Value::Tensor(
-            Tensor::new(Vec::new(), vec![0, 0])
-                .map_err(|cause| super::super::super::plotting_error(name, cause))?,
-        )
-    };
-    let mut args = vec![source.value().clone(), event_value];
-    let function = match callable.resolve_in_context(runtime)? {
-        Value::Cell(cell) => {
-            let (function, extras) = cell
-                .data()
-                .split_first()
-                .filter(|(function, _)| function.is_function_handle())
-                .ok_or_else(|| error(name, "callback cell no longer has a function handle"))?;
-            args.extend_from_slice(extras);
-            function.clone()
-        }
-        function if function.is_function_handle() => function,
-        _ => return Err(error(name, "menu callback is not a function handle")),
-    };
-    work.check()?;
-    crate::call_feval_sequence_async_with_outputs_in_context(runtime, function, &args, 0).await?;
-    Ok(())
+    let event = label_opening_event(runtime, source.value(), target, coordinates, name)?;
+    callbacks::lifecycle::invoke_bound(runtime, work, source.value(), event.value(), callable, name).await
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -468,50 +441,6 @@ fn replace_slot(
     std::mem::replace(&mut entry.callback, value)
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
-pub(super) fn body_present(value: &Value, name: &'static str) -> BuiltinResult<bool> {
-    let invalid = || {
-        error(
-            name,
-            "expected a function handle, callback cell or bounded command text",
-        )
-    };
-    match value {
-        Value::Tensor(value) if value.is_empty() => Ok(false),
-        Value::Cell(cell) if cell.validate_layout().is_ok() => {
-            if cell.data().is_empty() {
-                Ok(false)
-            } else if cell.data().len() <= 64 && cell.data()[0].is_function_handle() {
-                Ok(true)
-            } else {
-                Err(invalid())
-            }
-        }
-        Value::String(value) => value
-            .as_str()
-            .filter(|text| text.len() <= MAX_COMMAND_BYTES)
-            .map(|text| !text.trim().is_empty())
-            .ok_or_else(invalid),
-        Value::CharArray(value)
-            if matches!(value.shape(), [1, _] | [0, 0])
-                && value.data().len() <= MAX_COMMAND_BYTES
-                && value.validate_layout().is_ok() =>
-        {
-            if value.data().is_empty() {
-                return Ok(false);
-            }
-            value
-                .try_row_string()
-                .ok()
-                .flatten()
-                .filter(|text| text.len() <= MAX_COMMAND_BYTES)
-                .map(|text| !text.trim().is_empty())
-                .ok_or_else(invalid)
-        }
-        _ if value.is_function_handle() => Ok(true),
-        _ => Err(invalid()),
-    }
-}
 
 /// Source-only fixture: production ingress requires a real renderer gesture.
 #[cfg(test)]

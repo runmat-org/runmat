@@ -174,11 +174,18 @@ pub(crate) async fn create_selected_app_figure(
     )
     .map_err(|cause| super::plotting_error_with_source(NAME, cause.to_string(), cause))?;
     let rooted = RootedValue::new(value).map_err(|cause| cause.into_runtime_error())?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let mut retirement = super::callbacks::retire_revoked_values_on_exit(Some(runtime));
     let mut state = FigureState::new_unowned(handle, Some((receiver, owner)), initial);
     // The selected presenter proves the first frame; the Figure still needs
     // its language control owner from the Runtime that issued the receiver.
     state.control_owner = FigureState::control_owner_for(runtime);
     state.tag = tag;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    {
+        retirement.arm();
+        state.retain_app_figure_value(runtime, Some(rooted.value()), NAME)?;
+    }
     let scene = ProvisionalFigure::scene_for_state(&state);
     let reservation = prepare_app_surface(runtime, service, &scene, work, NAME).await?;
     let pending = ProvisionalFigure::stage(runtime, service, scene, state, NAME, || work.check())?;

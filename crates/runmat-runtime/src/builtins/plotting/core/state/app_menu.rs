@@ -164,7 +164,7 @@ impl MenuTree {
     }
 
     #[cfg(any(test, feature = "menu-qualification"))]
-    fn bump_edit_generation(&mut self) {
+    pub(super) fn bump_edit_generation(&mut self) {
         self.edit_generation = Some(Arc::new(()));
     }
 
@@ -684,6 +684,8 @@ mod projection;
 pub(crate) use construction::set;
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(super) use construction::ClearMenuPlan;
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) use construction::close_owned_figure_with_callbacks;
 #[cfg(test)]
 pub(super) use construction::{child_receivers_in_paint_order, construct};
 #[cfg(any(test, feature = "menu-qualification"))]

@@ -339,12 +339,29 @@ pub(crate) fn record_native_window_position(
 pub fn graphics_receiver_object(
     receiver: GraphicsReceiverRef,
 ) -> Result<Option<runmat_value::Value>, runmat_gc::GcError> {
+    graphics_receiver_object_in_context(receiver, crate::context::legacy::active().as_ref())
+}
+
+pub(super) fn graphics_receiver_object_in_context(
+    receiver: GraphicsReceiverRef,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> Result<Option<runmat_value::Value>, runmat_gc::GcError> {
     let (class, value) = {
         let registry = registry();
         let Some(class) = graphics_receiver_class_in_registry(&registry, &receiver) else {
             return Ok(None);
         };
         let value = match receiver.kind() {
+            #[cfg(any(test, feature = "menu-qualification"))]
+            GraphicsReceiverKind::Figure { figure } => registry
+                .figures.get(&FigureHandle::from(figure))
+                .and_then(|state| state.figure_value.clone()),
+            #[cfg(any(test, feature = "menu-qualification"))]
+            GraphicsReceiverKind::AppControl { figure, slot } => registry
+                .figures.get(&FigureHandle::from(figure))
+                .and_then(|state| state.app_controls.get(&slot))
+                .filter(|entry| entry.receiver.shares_lease(&receiver))
+                .map(|entry| entry.receiver_value.clone()),
             GraphicsReceiverKind::Axes { figure, index } => registry
                 .figures
                 .get(&FigureHandle::from(figure))
@@ -372,7 +389,7 @@ pub fn graphics_receiver_object(
         // This entry already has a language object. Its value (including its
         // GC identity) belongs to the issuing session and cannot be recreated
         // on a different owner lane.
-        return Ok(value.resolve_in_context(crate::context::legacy::active().as_ref()));
+        return Ok(value.resolve_in_context(runtime));
     }
     materialize_receiver_object(class, receiver).map(Some)
 }
@@ -1528,6 +1545,12 @@ mod tests {
             assert!(create_label(&label_args(app.value(), context.value())).is_err());
             assert!(select(app.value()).scene_lease().shares_lease(&before.scene_lease));
             let selected_label = create_label(&label_args(app.value(), app_open.value())).unwrap();
+            assert_eq!(
+                super::super::app_control::read(
+                    Some(&runtime), &select(selected_label.value()), Some("Parent"), "get",
+                ).unwrap(),
+                app.value().clone(),
+            );
             let Value::HandleObject(label_handle) = selected_label.value() else {
                 panic!("expected exact typed Label");
             };
@@ -2395,11 +2418,34 @@ mod tests {
             let closing_menu = select(closes_with_menu.value()).receiver().clone();
             let closing_figure = select(app.value()).receiver().clone();
             *opening_context.borrow_mut() = Some(closing_menu.clone());
+            let standalone = create_label(&[
+                app.value().clone(),
+                Value::from("Text"), Value::from("Direct lifecycle Label"),
+                Value::from("DeleteFcn"), Value::from("label_direct_delete"),
+            ]).unwrap();
+            let standalone_receiver = select(standalone.value()).receiver().clone();
+            let before_direct = commands.borrow().len();
+            assert!(futures::executor::block_on(super::super::app_control::try_delete(
+                Some(&runtime), standalone.value(),
+            )).unwrap());
+            assert_eq!(&commands.borrow()[before_direct..], ["label_direct_delete"]);
+            assert!(!graphics_receiver_valid(&standalone_receiver));
+            assert!(graphics_receiver_valid(&closing_figure));
+            let before_label = commands.borrow().len();
+            let closing_label = create_label(&[
+                app.value().clone(),
+                Value::from("Text"), Value::from("Retained lifecycle Label"),
+                Value::from("CreateFcn"), Value::from("label_create"),
+                Value::from("DeleteFcn"), Value::from("label_delete"),
+            ]).unwrap();
+            let closing_label = select(closing_label.value()).receiver().clone();
+            assert_eq!(&commands.borrow()[before_label..], ["label_create"]);
             let before_close = commands.borrow().len();
             assert!(futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
                 &runtime, "close", std::slice::from_ref(app.value()), 0,
             )).unwrap().value().is_empty());
-            assert_eq!(&commands.borrow()[before_close..], ["lifecycle_delete"]);
+            assert_eq!(&commands.borrow()[before_close..], ["lifecycle_delete", "label_delete"]);
+            assert!(!graphics_receiver_valid(&closing_label));
             assert!(!graphics_receiver_valid(&closing_menu));
             assert!(!graphics_receiver_valid(&closing_figure));
             let teardown_figure = new_figure_handle();
@@ -2546,6 +2592,48 @@ mod tests {
                 request: SessionSourceEvaluation,
             ) -> RuntimeServiceFuture<BuiltinResult<crate::execution::RootedValueSequence>>
             {
+                if matches!(request.source(), "label_create" | "label_delete" | "label_direct_delete") {
+                    let direct = request.source() == "label_direct_delete";
+                    let deleting = request.source() != "label_create";
+                    let expected_text = if direct { "Direct lifecycle Label" } else { "Retained lifecycle Label" };
+                    assert_eq!(
+                        request.source_label(),
+                        if deleting { "<label DeleteFcn>" } else { "<label CreateFcn>" },
+                    );
+                    self.commands.borrow_mut().push(request.source().to_owned());
+                    return Box::pin(async move {
+                        let receivers = {
+                            let guard = registry();
+                            guard.figures.values()
+                                .filter(|state| state.control_owner == Some(runtime.local_identity()))
+                                .flat_map(|state| state.app_controls.values())
+                                .filter(|entry| entry.class == runmat_types::standard::UI_LABEL)
+                                .map(|entry| entry.receiver.clone())
+                                .collect::<Vec<_>>()
+                        };
+                        let current = receivers.into_iter().find_map(|receiver| {
+                            let selected = GraphicsPropertySelection::capture(receiver).ok()?;
+                            let text = super::super::app_control::read(
+                                Some(&runtime), &selected, Some("Text"), "get",
+                            ).ok()?;
+                            (text == Value::from(expected_text)).then_some(selected)
+                        }).expect("the original Label is live throughout its callback");
+                        assert_eq!(
+                            super::super::app_control::read(
+                                Some(&runtime), &current, Some("BeingDeleted"), "get",
+                            )?,
+                            Value::Bool(deleting),
+                        );
+                        if deleting {
+                            let target = if direct { current.receiver() } else { current.figure_receiver() };
+                            let target = graphics_receiver_object(target.clone())
+                                .unwrap().unwrap();
+                            assert!(super::super::app_control::try_delete(Some(&runtime), &target).await?);
+                            assert!(graphics_receiver_valid(current.receiver()));
+                        }
+                        Ok(crate::execution::RootedValueSequence::empty())
+                    });
+                }
                 if request.source() == "lifecycle_create" {
                     assert_eq!(request.source_label(), "<menu CreateFcn>");
                     self.commands.borrow_mut().push(request.source().to_owned());

@@ -105,6 +105,9 @@ pub(crate) use clear::{clear_selected_figure, AppClearMode};
 #[cfg(test)]
 use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
+#[cfg(any(test, feature = "menu-qualification"))]
+#[path = "app_control/lifecycle.rs"]
+pub(super) mod lifecycle;
 
 pub(super) struct Entry {
     // Drop the lease before the entry wakes waiters or releases callbacks.
@@ -121,13 +124,15 @@ pub(super) struct Entry {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     pub(super) context_menu: Option<GraphicsReceiverRef>,
-    receiver_value: callbacks::GraphicsValueToken,
+    pub(super) receiver_value: callbacks::GraphicsValueToken,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
     editor_draft: Option<activation::RegisteredAction>,
     // Language properties belong to the control. Scene frames contain only
     // the projections needed to paint it.
     properties: ControlProperties,
+    #[cfg(any(test, feature = "menu-qualification"))]
+    deletion: lifecycle::Deletion,
     #[cfg(any(
         test,
         all(feature = "gui", not(target_arch = "wasm32")),
@@ -157,10 +162,16 @@ struct ControlProperties {
     user_data: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
+    #[cfg(any(test, feature = "menu-qualification"))]
+    lifecycle: lifecycle::Properties,
 }
 
 impl ControlProperties {
     fn has_replacement(&self) -> bool {
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if self.lifecycle.has_replacement() {
+            return true;
+        }
         self.tag.is_some()
             || self.handle_visibility.is_some()
             || self.text.is_some()
@@ -189,6 +200,8 @@ impl ControlProperties {
             edit_field: self
                 .edit_field
                 .and_then(|state| current.edit_field.replace(state)),
+            #[cfg(any(test, feature = "menu-qualification"))]
+            lifecycle: self.lifecycle.replace_present(&mut current.lifecycle),
         }
     }
 
@@ -448,6 +461,10 @@ fn select_control_parent_for_class(
         SelectedAppFigure::capture_child_parent_for_class(selection, runtime, kind, class, name)
     };
     if let Some(parent) = super::super::properties::select_graphics_property(parent, name)? {
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if matches!(parent.receiver().kind(), GraphicsReceiverKind::AppControl { .. }) {
+            lifecycle::require_live(runtime, &parent, name)?;
+        }
         return capture(parent);
     }
     if kind.supports_ordinary_figure()
@@ -530,6 +547,8 @@ fn prepare_control_entry(
             action: None,
             editor_draft: None,
             properties,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            deletion: lifecycle::Deletion::default(),
             #[cfg(any(
                 test,
                 all(feature = "gui", not(target_arch = "wasm32")),
@@ -753,6 +772,13 @@ pub(crate) fn read(
     if name.is_some_and(|name| name.eq_ignore_ascii_case("children")) {
         return discovery::read_children(runtime, &work, selection, builtin);
     }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(name) = name {
+        if let Some(value) = lifecycle::read(runtime, selection, name, builtin)? {
+            work.check()?;
+            return Ok(value);
+        }
+    }
     let (class, frame, action, label_value, parent, measured_geometry, classic_range) = {
         let guard = registry();
         let state = selection
@@ -923,7 +949,9 @@ pub(crate) fn read(
                 .resolve_in_context(Some(runtime))
                 .ok_or_else(|| failure(builtin, "app parent retired"))?,
             None => {
-                graphics_receiver::graphics_receiver_object(selection.figure_receiver().clone())
+                graphics_receiver::graphics_receiver_object_in_context(
+                    selection.figure_receiver().clone(), Some(runtime),
+                )
                     .map_err(|source| {
                         plotting_error_with_source(builtin, source.to_string(), source)
                     })?
@@ -1209,6 +1237,10 @@ fn commit_control_update<T>(
         .validate(&guard)
         .map_err(|error| map_figure_error(name, error))?;
     let slot = owned_slot(runtime, selection, state, name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if !lifecycle::admits_live_control_mutation(state, slot) {
+        return Err(failure(name, "control is being deleted"));
+    }
     if !FigureOwner::ptr_eq(&state.figure.snapshot(), source) {
         return Err(failure(name, "app figure changed during control update"));
     }
@@ -1274,6 +1306,10 @@ pub(crate) async fn try_delete(
     .flatten();
     match kind {
         Some(GraphicsReceiverKind::AppControl { .. }) => {}
+        #[cfg(any(test, feature = "menu-qualification"))]
+        Some(GraphicsReceiverKind::Figure { .. }) => {
+            return lifecycle::try_delete_retained_figure(runtime, value, NAME).await;
+        }
         Some(GraphicsReceiverKind::GridLayoutOptions { .. }) => {
             return Err(failure(NAME, "layout options retire with their grid child"));
         }
@@ -1288,13 +1324,39 @@ pub(crate) async fn try_delete(
         let state = selection
             .validate(&registry)
             .map_err(|error| map_figure_error(NAME, error))?;
-        (
-            state.figure.snapshot(),
-            owned_slot(runtime, &selection, state, NAME)?,
-        )
+        let slot = owned_slot(runtime, &selection, state, NAME)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if state.app_controls[&slot].deletion != lifecycle::Deletion::Live {
+            return Ok(true);
+        }
+        (state.figure.snapshot(), slot)
     };
     let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let (selection, source, slots, service, candidate, mut cleanup, callback_error) = {
+        let Some(actions) = lifecycle::reserve(runtime, &selection, &source, &slots, NAME)? else {
+            return Ok(true);
+        };
+        let mut cleanup = UnreturnedControl {
+            runtime,
+            receiver: None,
+            parent: selection.figure_receiver().clone(),
+        };
+        if actions.is_empty() {
+            (selection, source, slots, service, candidate, cleanup, None)
+        } else {
+            cleanup.receiver = Some(selection.receiver().clone());
+            let callback_error =
+                lifecycle::run_deletion_callbacks(runtime, &work, actions, NAME).await?;
+            let selection = GraphicsPropertySelection::capture(selection.receiver().clone())
+                .map_err(|cause| map_figure_error(NAME, cause))?;
+            let (source, slot) = selected_control_source(runtime, &selection, NAME)?;
+            let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
+            let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
+            (selection, source, slots, service, candidate, cleanup, callback_error)
+        }
+    };
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
         stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
@@ -1325,6 +1387,8 @@ pub(crate) async fn try_delete(
             ),
         )
     };
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let _ = cleanup.receiver.take();
     release_entries(runtime, retired);
     let mut correction = RepaintOnDrop {
         runtime,
@@ -1336,6 +1400,10 @@ pub(crate) async fn try_delete(
     work.check()?;
     let _ = correction.parent.take();
     notify_current(&scene);
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(cause) = callback_error {
+        return Err(cause);
+    }
     Ok(true)
 }
 

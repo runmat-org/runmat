@@ -75,6 +75,14 @@ impl SelectedAppFigure {
         let state = selection
             .validate(&guard)
             .map_err(|source| super::map_figure_error(builtin, source))?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        require_open_parent(state, builtin)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if let Some((owner, _, _)) = child {
+            if state.figure_value.as_ref().is_some_and(|value| !value.belongs_to_owner(owner)) {
+                return Err(invalid_parent(builtin));
+            }
+        }
         let invalid = || {
             super::super::plotting_error(
                 builtin,
@@ -149,6 +157,12 @@ impl SelectedAppFigure {
                 FigureError::StalePlotSnapshot => parent_changed(builtin),
                 source => super::map_figure_error(builtin, source),
             })?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        require_open_parent(state, builtin)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if self.parent_slot.is_some_and(|slot| !super::app_control::lifecycle::admits_live_control_mutation(state, slot)) {
+            return Err(parent_changed(builtin));
+        }
         if state.revision != self.revision
             || !FigureOwner::ptr_eq(&state.figure.snapshot(), &self.figure)
         {
@@ -156,6 +170,17 @@ impl SelectedAppFigure {
         }
         Ok(self.selection)
     }
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn require_open_parent(state: &super::FigureState, builtin: &'static str) -> BuiltinResult<()> {
+    if state.app_menus.is_closing() {
+        return Err(super::super::plotting_error(
+            builtin,
+            format!("{builtin}: cannot attach children to a deleting Figure"),
+        ));
+    }
+    Ok(())
 }
 
 fn invalid_parent(builtin: &'static str) -> RuntimeError {

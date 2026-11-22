@@ -258,8 +258,28 @@ The selected native `menu-qualification` profile can attach an existing
 ContextMenu during `uilabel` construction. Pass an explicit parent in the same
 Figure as the menu. The constructor validates the source Runtime and menu before
 preparing the scene and under the commit lock. A bad attachment leaves the
-Figure unchanged. No catalog or stock binding is added. The selected Label
-property and lifecycle work must still join this Menu path before release.
+Figure unchanged. No catalog or stock binding is added.
+
+The app Figure retains its original language handle. Reading a Label's
+`Parent`, receiving it as a context callback's `ContextObject`, or reading a
+surviving Figure after clear returns the original handle to its owning Runtime.
+An ordinary numeric Figure still uses its existing alias.
+
+Label `CreateFcn` runs after its initial properties publish. A fresh visible
+Figure also acknowledges its first frame before the callback. Direct and
+containing-control deletion keep the original Label readable with
+`BeingDeleted` set. Figure `delete`, `close` and the selected native title-bar
+close share the same whole-Figure reservation for Menu and Label callbacks.
+They retire that Figure once, even if a callback requests deletion again.
+Raw shutdown does not run authored callbacks.
+
+The joined profile has no Label callback plan for `clf`. Clear refuses an
+affected Label with a live `DeleteFcn` before removing any children. Other
+remaining form and evidence gaps include Label `Interpreter` markup and
+Label `Interruptible`/`BusyAction` properties, legacy ContextMenu
+`Position`/posting via `Visible='on'`, the reference class of nested
+`InteractionInformation`, Browser/non-1× typed opening coordinates, and
+typed context item selection.
 
 In that profile, a visible `uifigure` in the native GUI session uses the
 installed presenter and its exact callback queue. The host admits window
@@ -286,7 +306,9 @@ For the dispatch fixture, run `cargo test -p runmat-runtime --features
 gui,menu-qualification --lib receiver_object_has_canonical_class_and_retires_with_figure`.
 The existing fixture covers the selected native constructor call and original
 owner, output-count rejection, attachment admission, callback-cell payload,
-and retirement. It does not create an OS window.
+direct Label deletion, and shared Figure retirement. Also run
+`selected_app_clear_preserves_protected_subtree_until_reset` for Figure identity
+and typed Axes properties after clear. The fixtures do not create OS windows.
 
 For native acceptance, use the ordinary GUI CLI built with
 `runmat-runtime/menu-qualification` on a primary display at 1× scaling:

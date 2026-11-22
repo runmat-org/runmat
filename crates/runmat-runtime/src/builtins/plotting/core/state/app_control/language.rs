@@ -71,7 +71,11 @@ pub(in super::super) async fn create_label(
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
     runtime
-        .scope(construct(runtime, args, AppControlKind::Label, "uilabel"))
+        .scope(async {
+            let label = construct(runtime, args, AppControlKind::Label, "uilabel").await?;
+            lifecycle::created(runtime, label.value()).await?;
+            Ok(label)
+        })
         .await
 }
 
@@ -371,6 +375,8 @@ pub(crate) async fn set(
 ) -> BuiltinResult<()> {
     let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    lifecycle::require_live(runtime, selection, name)?;
     let (classic_range, modern_editor) = {
         let guard = registry();
         let state = selection
@@ -529,6 +535,10 @@ struct EditedControl<'a> {
     label_user_data: Option<&'a Value>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
+    #[cfg(any(test, feature = "menu-qualification"))]
+    label_create: Option<&'a Value>,
+    #[cfg(any(test, feature = "menu-qualification"))]
+    label_delete: Option<&'a Value>,
     #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
     context_menu: Option<&'a Value>,
 }
@@ -539,21 +549,36 @@ impl EditedControl<'_> {
         runtime: &RuntimeContext,
         name: &'static str,
     ) -> BuiltinResult<ControlProperties> {
+        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+        retirement.arm();
+        #[cfg(any(test, feature = "menu-qualification"))]
+        let lifecycle = {
+            use callbacks::lifecycle::LifecycleAction;
+            lifecycle::Properties {
+                create: self.label_create.map(|body| {
+                    LifecycleAction::prepare(runtime, body, "CreateFcn", "<label CreateFcn>")
+                }).transpose()?,
+                delete: self.label_delete.map(|body| {
+                    LifecycleAction::prepare(runtime, body, "DeleteFcn", "<label DeleteFcn>")
+                }).transpose()?,
+            }
+        };
         if self.label_text.is_none()
             && self.label_tooltip.is_none()
             && self.label_user_data.is_none()
         {
+            retirement.disarm();
             return Ok(ControlProperties {
                 tag: self.tag,
                 handle_visibility: self.handle_visibility,
                 classic_range: self.classic_range,
                 edit_field: self.edit_field,
+                #[cfg(any(test, feature = "menu-qualification"))]
+                lifecycle,
                 ..ControlProperties::default()
             });
         }
         // Retire a partial proposal if a later independent root fails.
-        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
-        retirement.arm();
         let values = ControlProperties {
             tag: self.tag,
             handle_visibility: self.handle_visibility,
@@ -562,6 +587,8 @@ impl EditedControl<'_> {
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
             classic_range: self.classic_range,
             edit_field: self.edit_field,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            lifecycle,
         };
         retirement.disarm();
         Ok(values)
@@ -660,6 +687,10 @@ fn edit<'a>(
             "userdata" if frame.kind.has_styled_text() => {
                 edited.label_user_data = Some(value);
             }
+            #[cfg(any(test, feature = "menu-qualification"))]
+            "createfcn" if frame.kind == AppControlKind::Label => edited.label_create = Some(value),
+            #[cfg(any(test, feature = "menu-qualification"))]
+            "deletefcn" if frame.kind == AppControlKind::Label => edited.label_delete = Some(value),
             #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
             "contextmenu" if frame.kind == AppControlKind::Label && construction_parent.is_some() => {
                 if edited.context_menu.replace(value).is_some() {
