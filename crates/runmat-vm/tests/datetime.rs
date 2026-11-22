@@ -196,7 +196,22 @@ fn calendar_duration_helpers_execute_in_scripts() {
          shifted.Format = 'yyyy-MM-dd'; \
          txt = char(shifted); \
          m = calmonths(c); \
-         p = iscalendarduration(c);",
+         p = iscalendarduration(c); \
+         anchor = datetime(2024, 6, 12); \
+         cd = calendarDuration(0, [1 -2], [3 -4]); \
+         cneg = cd.uminus(); cpos = cd.uplus(); \
+         assert(isequal(size(cneg), [1 2]) && iscalendarduration(cneg)); \
+         assert(all(anchor + cneg == anchor - cd)); \
+         assert(all(anchor + uminus(cd) == anchor + (-cd))); \
+         assert(all(anchor + uplus(cd) == anchor + (+cd))); \
+         assert(all(anchor + cpos == anchor + cd)); \
+         elapsed = days([1 -2]); elapsed.Format = 'hh:mm'; \
+         dn = elapsed.uminus(); dp = elapsed.uplus(); \
+         assert(isduration(dn) && isequal(size(dn), [1 2])); \
+         assert(isequal(dn.Format, elapsed.Format) && isequal(dp.Format, elapsed.Format)); \
+         assert(isequal(days(dn), [-1 2]) && isequal(days(dp), [1 -2])); \
+         assert(isequal(days(uminus(elapsed)), days(-elapsed))); \
+         assert(isequal(days(uplus(elapsed)), days(+elapsed)));",
     )
     .unwrap();
 

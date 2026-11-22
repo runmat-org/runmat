@@ -19,10 +19,10 @@ mod cooperation;
 fn unary_calendar_duration_negates_both_components_without_changing_geometry() {
     use crate::unary_arithmetic::{evaluate, UnaryArithmeticOperation};
     use futures::executor::block_on;
-    for shape in [vec![2, 1], vec![0, 2]] {
+    for shape in [vec![2, 1], vec![2], vec![0, 2]] {
         let empty = shape[0] == 0;
         let months = if empty { vec![] } else { vec![1.0, -2.0] };
-        let days = if empty { vec![] } else { vec![3.0, -4.0] };
+        let days = if empty { vec![] } else { vec![3.25, -4.5] };
         let input = calendar_duration_object_from_tensors(
             None,
             Tensor::new(months.clone(), shape.clone()).unwrap(),

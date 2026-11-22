@@ -33,7 +33,7 @@ fn integer_tensor(storage: runmat_value::IntegerStorage, shape: Vec<usize>) -> V
 fn unary_duration_preserves_shape_format_and_temporal_special_values() {
     use crate::unary_arithmetic::{evaluate, UnaryArithmeticOperation};
     use futures::executor::block_on;
-    for shape in [vec![2, 1, 2], vec![0, 3]] {
+    for shape in [vec![2, 1, 2], vec![4], vec![0, 3]] {
         let data = if shape[0] == 0 {
             vec![]
         } else {
@@ -56,7 +56,7 @@ fn unary_duration_preserves_shape_format_and_temporal_special_values() {
                 if source.is_nan() {
                     assert!(actual.is_nan());
                 } else {
-                    assert_eq!(actual, sign * source);
+                    assert_eq!(actual.to_bits(), (sign * source).to_bits());
                 }
             }
         }

@@ -49,6 +49,30 @@ fn primitive_operators_use_their_canonical_call_contract() {
     );
     assert_eq!(inferred.fact.kind, number().kind);
 
+    let geometry = ShapeFact::from(vec![Some(2), Some(1), Some(3)]);
+    for class in [standard::DURATION, standard::CALENDAR_DURATION] {
+        let mut elapsed = object(class.owned(), BTreeMap::new());
+        elapsed.shape = geometry.clone();
+        for operator in [OperatorKind::UnaryPlus, OperatorKind::UnaryMinus] {
+            let public = runmat_builtins::builtin_catalog_entry_by_name(
+                operator.overload_name().unwrap().display_name(),
+            )
+            .unwrap();
+            let callable = infer_entry_operator(
+                public,
+                vec![elapsed.clone()],
+                vec![LiteralValue::Unknown],
+            );
+            let infix = infer_unary_operator(operator, elapsed.clone(), LiteralValue::Unknown);
+            for result in [callable, infix] {
+                assert!(result.diagnostics.is_empty());
+                assert_eq!(output_class(&result), Some(&class.owned()));
+                assert_eq!(result.fact.shape, geometry);
+                assert_eq!(result.fact.alias, runmat_types::AliasFact::Unknown);
+            }
+        }
+    }
+
     let owner = runmat_types::ProgramFunctionId(11);
     let distributed = runmat_types::DistributedFact {
         id: runmat_types::DistributedValueId {
