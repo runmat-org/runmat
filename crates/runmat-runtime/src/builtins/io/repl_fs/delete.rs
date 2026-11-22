@@ -10,12 +10,14 @@ use runmat_builtins::DELETE_DESCRIPTOR;
 use runmat_builtins::{
     DeleteOption, DELETE_ERROR_EMPTY_FILENAME, DELETE_ERROR_FILE_NOT_FOUND,
     DELETE_ERROR_INVALID_HANDLE, DELETE_ERROR_INVALID_INPUT, DELETE_ERROR_INVALID_PATTERN,
-    DELETE_ERROR_IS_DIRECTORY, DELETE_ERROR_OS_ERROR, DELETE_ERROR_RUNTIME_CONTEXT,
+    DELETE_ERROR_IS_DIRECTORY, DELETE_ERROR_OS_ERROR, DELETE_ERROR_OUTPUT_COUNT,
+    DELETE_ERROR_RUNTIME_CONTEXT,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{CellArray, CharArray, StringArray, Value};
 
 use crate::builtins::common::fs::{contains_wildcards, expand_user_path, path_to_string};
+use crate::execution::RootedValueSequence;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 #[path = "delete/error.rs"]
@@ -26,9 +28,32 @@ use error::*;
     name = "delete",
     binding_variant = "default",
     context = true,
+    requested_outputs = true,
+    output_sequence = true,
     builtin_path = "crate::builtins::io::repl_fs::delete"
 )]
 async fn delete_builtin(
+    context: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValueSequence> {
+    if requested_outputs.is_some_and(|count| count != 0) {
+        return Err(delete_error_with(
+            &DELETE_ERROR_OUTPUT_COUNT,
+            DELETE_ERROR_OUTPUT_COUNT.message,
+        ));
+    }
+    let result = delete_impl(context, args).await?;
+    if requested_outputs == Some(0) {
+        return Ok(RootedValueSequence::empty());
+    }
+    // Existing embedding calls without a requested-output contract retain
+    // their invalidated handle (or legacy file result).
+    use crate::builtin::CanonicalBuiltinOutput;
+    result.into_rooted_sequence()
+}
+
+async fn delete_impl(
     context: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {

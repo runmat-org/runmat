@@ -132,7 +132,13 @@ pub const DELETE_ERROR_RUNTIME_CONTEXT: BuiltinErrorDescriptor = BuiltinErrorDes
     when: "Pool deletion is requested without an active runtime context.",
     message: "delete: no active runtime context",
 };
-pub const DELETE_ERRORS: [BuiltinErrorDescriptor; 8] = [
+pub const DELETE_ERROR_OUTPUT_COUNT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DELETE.OUTPUT_COUNT",
+    identifier: Some("RunMat:delete:TooManyOutputs"),
+    when: "The caller requests an output.",
+    message: "delete returns no outputs",
+};
+pub const DELETE_ERRORS: [BuiltinErrorDescriptor; 9] = [
     DELETE_ERROR_INVALID_INPUT,
     DELETE_ERROR_INVALID_HANDLE,
     DELETE_ERROR_EMPTY_FILENAME,
@@ -141,6 +147,7 @@ pub const DELETE_ERRORS: [BuiltinErrorDescriptor; 8] = [
     DELETE_ERROR_IS_DIRECTORY,
     DELETE_ERROR_OS_ERROR,
     DELETE_ERROR_RUNTIME_CONTEXT,
+    DELETE_ERROR_OUTPUT_COUNT,
 ];
 pub const DELETE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &DELETE_SIGNATURES,

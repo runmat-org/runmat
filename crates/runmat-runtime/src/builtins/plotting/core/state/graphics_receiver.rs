@@ -1415,6 +1415,16 @@ mod tests {
             assert_eq!(host.presented_scene_count(), presentations + 1);
             assert_eq!(get(&edited, "MenuSelectedFcn").unwrap(), mixed_action);
             assert_eq!(get(&edited, "Text").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("Edited Action")));
+            let before_rejected_delete = snapshot();
+            let invalid_output = futures::executor::block_on(
+                crate::call_builtin_sequence_async_with_outputs_in_context(
+                    &runtime, "delete", &[with_action.value().clone()], 1,
+                ),
+            );
+            assert!(matches!(invalid_output, Err(error)
+                if error.identifier() == Some("RunMat:delete:TooManyOutputs")));
+            assert!(graphics_receiver_valid(edited.receiver()));
+            assert!(snapshot().scene_lease.shares_lease(&before_rejected_delete.scene_lease));
             delete(&select(with_action.value())).unwrap();
             let command = Value::from("menu_first");
             let replacement_command = Value::from("menu_replacement");

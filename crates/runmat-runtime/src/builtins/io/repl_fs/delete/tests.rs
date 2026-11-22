@@ -8,7 +8,7 @@ use tempfile::tempdir;
 fn delete_builtin(args: Vec<Value>) -> BuiltinResult<Value> {
     let args =
         crate::execution::RootedValues::new(args).map_err(|error| error.into_runtime_error())?;
-    futures::executor::block_on(super::delete_builtin(None, args.into()))
+    futures::executor::block_on(super::delete_impl(None, args.into()))
 }
 
 fn ident(error: &'static BuiltinErrorDescriptor) -> Option<&'static str> {
@@ -479,7 +479,7 @@ fn cancelled_invocation_rejects_before_filesystem_mutation_with_typed_cause() {
     ))
     .with_cancellation_token(cancellation.token());
     let error = runmat_filesystem::with_provider_override(memory.clone(), || {
-        futures::executor::block_on(super::delete_builtin(
+        futures::executor::block_on(super::delete_impl(
             Some(runtime),
             crate::execution::RootedValues::new(vec![Value::String("keep.txt".into())])
                 .expect("source argument owner")
