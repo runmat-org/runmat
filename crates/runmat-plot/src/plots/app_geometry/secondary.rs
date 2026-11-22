@@ -969,11 +969,19 @@ fn has_visible_items(rows: &[MenuBarItem]) -> bool {
 pub(crate) struct SecondaryMap {
     viewport: Option<Rect>,
     // Paint back to front. None is a blocker, not an absent target.
-    regions: Vec<(Rect, Option<SecondaryRegion>)>,
+    regions: Vec<PaintedRegion>,
     overflowed: bool,
     focused: Option<(Point, SecondaryTarget)>,
     ambiguous_focus: bool,
     pub(crate) line_camera: Option<LineContactCamera>,
+}
+
+#[cfg(any(feature = "egui-overlay", test))]
+#[derive(Debug)]
+struct PaintedRegion {
+    rect: Rect,
+    context: Option<SecondaryRegion>,
+    grid_axes: Option<(usize, Option<Rect>)>,
 }
 
 /// Direct rendering uses these exact device-pixel and orthographic facts.
@@ -1179,15 +1187,59 @@ impl SecondaryMap {
     }
 
     fn push_region(&mut self, rect: Rect, target: Option<SecondaryRegion>) {
-        if !valid_rect(rect) {
-            return;
+        self.push_painted_region(PaintedRegion { rect, context: target, grid_axes: None });
+    }
+
+    fn push_painted_region(&mut self, region: PaintedRegion) -> Option<usize> {
+        if !valid_rect(region.rect) {
+            return None;
         }
         if self.regions.len() == MAX_REGIONS {
             // An unrecorded foreground item could hide any underlying target.
             self.overflowed = true;
-            return;
+            return None;
         }
-        self.regions.push((rect, target));
+        let slot = self.regions.len();
+        self.regions.push(region);
+        Some(slot)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn reserve_grid_axes(&mut self, rect: Rect, index: usize) -> Option<usize> {
+        self.push_painted_region(PaintedRegion { rect, context: None, grid_axes: Some((index, None)) })
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn measure_grid_axes(
+        &mut self,
+        slot: usize,
+        index: usize,
+        plot: Rect,
+        context: Option<SecondaryTarget>,
+    ) {
+        let Some(region) = self.regions.get_mut(slot).filter(|region| {
+            region.grid_axes == Some((index, None))
+        }) else { return; };
+        let [left, top, right, bottom] = region.rect;
+        let visible = [plot[0].max(left), plot[1].max(top), plot[2].min(right), plot[3].min(bottom)];
+        if valid_rect(visible) {
+            region.grid_axes = Some((index, Some(visible)));
+            // Ruler/title space initially remains a blocker. A context
+            // target needs the existing exact empty-axes evidence.
+            if let Some(target) = context {
+                region.context = Some(SecondaryRegion { target, parent: Some(region.rect), table: None });
+            }
+        }
+    }
+
+    pub(crate) fn grid_axes_at(&self, point: Point) -> Option<usize> {
+        let viewport = self.viewport?;
+        if self.overflowed || !contains(viewport, point) {
+            return None;
+        }
+        let region = self.regions.iter().rev().find(|region| contains(region.rect, point))?;
+        let (index, plot) = region.grid_axes?;
+        contains(plot?, point).then_some(index)
     }
 
     pub(crate) fn paint_above(&mut self, above: Self) {
@@ -1196,8 +1248,8 @@ impl SecondaryMap {
         if let Some((point, target)) = above.focused {
             self.record_focus(point, target);
         }
-        for (rect, target) in above.regions {
-            self.push_region(rect, target);
+        for region in above.regions {
+            self.push_painted_region(region);
         }
     }
 
@@ -1238,14 +1290,19 @@ impl SecondaryMap {
         self.regions
             .iter()
             .rev()
-            .find(|(rect, _)| contains(*rect, point))
+            .find(|region| contains(region.rect, point))
             .map_or(
                 Some(SecondaryRegion {
                     target: SecondaryTarget::Figure,
                     parent: None,
                     table: None,
                 }),
-                |(_, target)| target.clone(),
+                |region| {
+                    if let Some((_, plot)) = region.grid_axes {
+                        if !plot.is_some_and(|plot| contains(plot, point)) { return None; }
+                    }
+                    region.context.clone()
+                },
             )
     }
 }

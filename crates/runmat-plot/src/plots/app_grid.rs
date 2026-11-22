@@ -289,13 +289,6 @@ pub struct AppGridPlacement {
 }
 
 impl GridCell {
-    pub fn intersects(self, other: Self) -> bool {
-        self.row[0] <= other.row[1]
-            && other.row[0] <= self.row[1]
-            && self.column[0] <= other.column[1]
-            && other.column[0] <= self.column[1]
-    }
-
     fn single(row: usize, column: usize) -> Self {
         Self {
             row: [row as u8; 2],

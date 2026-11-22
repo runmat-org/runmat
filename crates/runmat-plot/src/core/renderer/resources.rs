@@ -82,8 +82,20 @@ impl WgpuRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) -> Arc<wgpu::TextureView> {
-        let width = self.surface_config.width.max(1);
-        let height = self.surface_config.height.max(1);
+        self.ensure_depth_view_at(
+            emission,
+            (
+                self.surface_config.width.max(1),
+                self.surface_config.height.max(1),
+            ),
+        )
+    }
+
+    pub(crate) fn ensure_depth_view_at(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        (width, height): (u32, u32),
+    ) -> Arc<wgpu::TextureView> {
         let samples = self.msaa_sample_count.max(1);
         if self.depth_view.is_none() || self.depth_extent != (width, height, samples) {
             let texture = emission.device().create_texture(&wgpu::TextureDescriptor {
@@ -117,8 +129,20 @@ impl WgpuRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) -> Arc<wgpu::TextureView> {
-        let width = self.surface_config.width.max(1);
-        let height = self.surface_config.height.max(1);
+        self.ensure_msaa_color_view_at(
+            emission,
+            (
+                self.surface_config.width.max(1),
+                self.surface_config.height.max(1),
+            ),
+        )
+    }
+
+    pub(crate) fn ensure_msaa_color_view_at(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        (width, height): (u32, u32),
+    ) -> Arc<wgpu::TextureView> {
         let samples = self.msaa_sample_count.max(1);
         if self.msaa_color_view.is_none() || self.msaa_color_extent != (width, height, samples) {
             let texture = emission.device().create_texture(&wgpu::TextureDescriptor {

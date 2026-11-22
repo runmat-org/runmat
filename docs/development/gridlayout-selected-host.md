@@ -88,23 +88,32 @@ cell sets `Position` and `OuterPosition`; the rendered plot box sets
 The Figure scene codec requires version 24 to replay this relationship and
 still accepts older scenes under their original versions.
 
-The selected path accepts disjoint cells under a single transparent root
-Grid and transparent nested Grid ancestors. The native and Browser GPU
-passes draw their plot data below the app overlay, so overlapping cells
-and opaque Grid ancestors are refused rather than reporting a misleading
-stack order. An axes that is hidden or whose cell is clipped has no
-presented geometry or input target. Fit uses the standard RunMat UIAxes
-size. The path does not yet support arbitrary cross-layer stacking,
-independent plot viewport/scissor for partial clipping, changing the child
-parent or units after placement, or preserving chart data through ordinary
-clear of a grid protected by handle visibility.
+The native, Browser, and raster hosts render the axes into a texture the
+size of its full plot viewport. The app overlay draws that texture and
+the original axes decorations at the child's position in the paint
+order. An opaque grid or panel can sit below the axes, and a sibling in
+front of it can cover it. If an ancestor clips the cell, the overlay
+shows only the visible texels. It does not resize the chart projection.
+Pointer hits use the same visible stacking order. Fit uses the standard
+RunMat UIAxes size.
+
+The selected figure cannot yet mix direct Figure axes with grid axes.
+Changing the child's parent or units after placement and preserving chart
+data through ordinary clear of a protected grid remain open. The existing
+context-menu path still requires separate exact chart-object hit evidence.
+GPU tile dimensions and frame texture storage are bounded. A frame that
+exceeds either limit fails without acknowledging a presented scene.
 
 Deleting the axes or its containing Grid retires the original axes,
 Layout, and registered chart children. The focused Runtime and Plot
 selectors above cover this state and shared measurement. Also run
 `uiaxes_creates_an_exact_parent_and_shares_plot_dispatch` to confirm its
-existing direct-Figure behavior. Native and Browser product evidence must
-measure and pick the rendered chart before a release enables this path.
+existing direct-Figure behavior. Run the existing ignored GPU selector
+`native_snapshot_pixel_parity` explicitly on a native adapter: it checks
+the chart against an opaque Panel and Grid, changes the stacking order,
+and compares pixels across a partial clip and BGRA/RGBA targets. Native
+and Browser product evidence must measure and pick the rendered chart
+before a release enables this path.
 
 Run `selected_control_read_delete_and_slot_reuse_are_exact` with the
 Native `gui,menu-qualification` features so it exercises the selected

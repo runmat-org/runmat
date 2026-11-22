@@ -10,6 +10,7 @@ impl PlotRenderer {
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
         encoder: &mut wgpu::CommandEncoder,
         target: RenderTarget<'_>,
+        target_extent: Option<(u32, u32)>,
         viewport_scissor: (u32, u32, u32, u32),
         config: &PlotRenderConfig,
         camera: &Camera,
@@ -26,7 +27,11 @@ impl PlotRenderer {
         // Ensure a depth attachment exists for camera-based 3D rendering.
         // This is a no-op for pure 2D direct-mapped pipelines, but is required for correct
         // occlusion in 3D plots (surf/mesh/scatter3).
-        let depth_view = self.wgpu_renderer.ensure_depth_view(emission);
+        let (target_w, target_h) = target_extent.unwrap_or_else(|| (
+            self.wgpu_renderer.surface_config.width.max(1),
+            self.wgpu_renderer.surface_config.height.max(1),
+        ));
+        let depth_view = self.wgpu_renderer.ensure_depth_view_at(emission, (target_w, target_h));
 
         // Update standard uniforms from the provided camera
         let aspect_ratio = (config.width.max(1)) as f32 / (config.height.max(1)) as f32;
@@ -74,8 +79,6 @@ impl PlotRenderer {
         );
 
         let (mut sx, mut sy, mut sw, mut sh) = viewport_scissor;
-        let target_w = self.wgpu_renderer.surface_config.width.max(1);
-        let target_h = self.wgpu_renderer.surface_config.height.max(1);
         if sx >= target_w || sy >= target_h {
             return Ok(RenderResult {
                 success: true,

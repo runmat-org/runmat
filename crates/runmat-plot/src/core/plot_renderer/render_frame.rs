@@ -638,6 +638,7 @@ impl PlotRenderer {
             emission,
             encoder,
             render_target,
+            None,
             viewport_scissor,
             config,
             camera,

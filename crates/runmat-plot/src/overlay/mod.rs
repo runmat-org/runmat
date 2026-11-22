@@ -7,6 +7,7 @@
 pub mod plot_overlay;
 #[path = "../gui/app_control.rs"]
 pub mod app_control;
+pub(crate) mod ordered_axes;
 
 #[path = "../gui/legend_placement.rs"]
 pub(crate) mod legend_placement;

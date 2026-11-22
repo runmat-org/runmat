@@ -215,6 +215,8 @@ pub(in crate::gui) enum WindowRenderError {
     Access(#[from] runmat_accelerate_api::WgpuAccessError),
     #[error("surface rendering failed: {0}")]
     Surface(#[from] wgpu::SurfaceError),
+    #[error("ordered axes composition failed: {0}")]
+    AxisComposition(String),
 }
 #[cfg(feature = "gui")]
 impl<'window> PlotWindow<'window> {
@@ -223,6 +225,13 @@ impl<'window> PlotWindow<'window> {
             return self.plot_overlay.axes_plot_rects().to_vec();
         }
         self.plot_overlay.compute_subplot_plot_rects(plot_rect, &self.plot_renderer, 1.0)
+    }
+
+    fn grid_axes_at_mouse(&self) -> Option<usize> {
+        let ppp = self.pixels_per_point.max(0.5);
+        self.app_geometry.as_ref()?.grid_axes_at([
+            self.mouse_position.x / ppp, self.mouse_position.y / ppp,
+        ])
     }
 
     fn update_subplot_camera_aspects_for_rect(&mut self, plot_rect: egui::Rect) {
@@ -578,6 +587,10 @@ impl<'window> PlotWindow<'window> {
         self.context_line = None;
         self.native_context_release = None;
         self.native_menu_key = None;
+        if self.plot_renderer.figure_has_app_grid_axes() {
+            self.active_drag_axes = None;
+            self.is_mouse_over_plot = false;
+        }
         if let Some(surface) = &self.app_geometry {
             surface.invalidate();
         }
@@ -1302,6 +1315,7 @@ impl<'window> PlotWindow<'window> {
         // Track the plot area for WGPU rendering
         let mut plot_area: Option<egui::Rect> = None;
         let mut app_geometry = AppFrameGeometry::default();
+        let mut ordered_axes = Vec::new();
         let mut app_activation = None;
         let mut menu_activation = None;
         let mut sampled_line = None;
@@ -1367,6 +1381,7 @@ impl<'window> PlotWindow<'window> {
             );
             plot_area = frame_info.plot_area;
             app_geometry = frame_info.app_geometry;
+            ordered_axes = frame_info.ordered_axes;
             app_activation = frame_info.app_activation;
             menu_activation = frame_info.menu_activation;
         });
@@ -1474,9 +1489,19 @@ impl<'window> PlotWindow<'window> {
         self.egui_state
             .handle_platform_output(&self.window, full_output.platform_output);
 
-        let tris = self
-            .egui_ctx
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
+        let composed_axes = self.plot_renderer.figure_has_app_grid_axes();
+        let grid_config = crate::core::plot_renderer::PlotRenderConfig {
+            theme: self.plot_renderer.theme.clone(),
+            background_color: self.plot_renderer.theme.build_theme().get_background_color(),
+            msaa_samples: 4,
+            ..Default::default()
+        };
+        let shapes = crate::overlay::ordered_axes::prepare(
+            emission, &mut encoder, &mut self.plot_renderer, &mut self.egui_renderer,
+            &grid_config, full_output.pixels_per_point, [self.config.width, self.config.height],
+            full_output.shapes, ordered_axes,
+        ).map_err(|error| WindowRenderError::AxisComposition(error.to_string()))?;
+        let tris = self.egui_ctx.tessellate(shapes, full_output.pixels_per_point);
         for (id, image_delta) in &full_output.textures_delta.set {
             self.egui_renderer.update_texture(
                 emission.device(),
@@ -1525,8 +1550,10 @@ impl<'window> PlotWindow<'window> {
                     )
                 })
                 .collect();
-            self.plot_renderer
-                .ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+            if !composed_axes {
+                self.plot_renderer
+                    .ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+            }
             let primary_rect = axes_plot_rects.first().copied().unwrap_or(plot_rect);
             let vx = (primary_rect.min.x * ppp).round();
             let vy = (primary_rect.min.y * ppp).round();
@@ -1579,7 +1606,9 @@ impl<'window> PlotWindow<'window> {
             }
 
             // If this figure has multiple displayed axes, render each through its viewport.
-            if axes_plot_rects.len() > 1 || self.plot_renderer.figure_has_app_grid_axes() {
+            if composed_axes {
+                // Mounted axes are already encoded as ordered egui tiles.
+            } else if axes_plot_rects.len() > 1 {
                 let mut viewports: Vec<(u32, u32, u32, u32)> = Vec::new();
                 let mut hovered_axes: Option<usize> = None;
                 // Detect hovered subplot for camera interaction
@@ -1833,8 +1862,11 @@ impl<'window> PlotWindow<'window> {
                     let my = self.mouse_position.y;
                     if self.plot_renderer.figure_requires_axes_layout() {
                         let rects = self.axes_interaction_rects(plot_rect);
+                        let ordered = self.plot_renderer.figure_has_app_grid_axes();
+                        let exact_hit = self.grid_axes_at_mouse();
                         for (i, r) in rects.into_iter().enumerate() {
-                            if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive() {
+                            if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive()
+                                || (ordered && exact_hit != Some(i)) {
                                 continue;
                             }
                             let rx = r.min.x * self.pixels_per_point;
@@ -1960,8 +1992,11 @@ impl<'window> PlotWindow<'window> {
         if let Some(plot_rect) = self.plot_overlay.plot_area() {
             if self.plot_renderer.figure_requires_axes_layout() {
                 let rects = self.axes_interaction_rects(plot_rect);
+                let ordered = self.plot_renderer.figure_has_app_grid_axes();
+                let exact_hit = self.grid_axes_at_mouse();
                 for (i, r) in rects.iter().enumerate() {
-                    if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive() {
+                    if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive()
+                        || (ordered && exact_hit != Some(i)) {
                         continue;
                     }
                     let rx = r.min.x * self.pixels_per_point;

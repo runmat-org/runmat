@@ -75,6 +75,7 @@ pub(crate) struct GridAxesCell {
     pub(crate) outer: egui::Rect,
     pub(crate) clip: egui::Rect,
     pub(crate) parent: egui::Rect,
+    pub(crate) input: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -1171,6 +1172,12 @@ impl AppGeometrySurface {
             return None;
         }
         frame.presented.as_ref()?.axes_geometry(index)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn grid_axes_at(&self, point: [f32; 2]) -> Option<usize> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        guard.as_ref()?.presented.as_ref()?.secondary.grid_axes_at(point)
     }
 
     pub fn menu_bar_presentation(

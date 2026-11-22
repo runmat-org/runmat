@@ -864,8 +864,9 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(member(axes.value(), "Parent").unwrap().value(), grid.value());
         assert_eq!(member(axes_layout.value(), "Row").unwrap().value(), &Value::Num(2.0));
         assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(1.0));
-        assert!(assign(axes_layout.value(), "Column", &Value::Num(2.0)).is_err(), "overlap has no supported compositing order");
-        assert!(assign(grid.value(), "BackgroundColor", &Value::from("red")).is_err());
+        assign(axes_layout.value(), "Column", &Value::Num(2.0)).unwrap();
+        assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(2.0));
+        assign(grid.value(), "BackgroundColor", &Value::from("red")).unwrap();
         assert!(member(axes.value(), "OuterPosition").is_err(), "fixture has no measured viewport");
         let axes_layout_receiver = select(axes_layout.value()).receiver().clone();
         host.expected_tables.set(0);

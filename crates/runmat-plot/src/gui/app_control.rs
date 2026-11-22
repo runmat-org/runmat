@@ -272,12 +272,33 @@ pub(crate) fn paint_tree_with_editors(
                                 );
                             }
                             GridChild::Axes(index) => {
+                                let clip = clipped.intersect(ui.clip_rect());
+                                let visible = child_bounds.intersect(clip);
+                                if !visible.is_positive() {
+                                    continue;
+                                }
+                                ui.painter().with_clip_rect(visible).add(
+                                    crate::overlay::ordered_axes::anchor(index, visible),
+                                );
+                                if self.interactive {
+                                    let _ = ui.interact(
+                                        visible, self.layer.with(("grid-axes", index)), Sense::click(),
+                                    );
+                                }
+                                let hit = [visible.left(), visible.top(), visible.right(), visible.bottom()];
+                                let input = if self.secondary_enabled(frame) {
+                                    self.geometry.secondary.reserve_grid_axes(hit, index)
+                                } else {
+                                    self.geometry.secondary.push(hit, None);
+                                    None
+                                };
                                 self.geometry.axes_grid_cells.push(
                                     crate::plots::app_geometry::GridAxesCell {
                                         index,
                                         outer: child_bounds,
-                                        clip: clipped.intersect(ui.clip_rect()),
+                                        clip,
                                         parent: bounds,
+                                        input,
                                     }
                                 );
                             }
@@ -1163,6 +1184,42 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert_eq!(narrow_axes[0].outer.left(), wide_axes[0].outer.left());
     assert!(narrow_axes[0].outer.width() < wide_axes[0].outer.width());
     assert!(measured_axes(500.0, false).is_empty());
+
+    let ordered_hit = |axes_on_top| {
+        use runmat_value::GraphicsGridChild;
+        let context = egui::Context::default();
+        let display = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 180.0));
+        let mut grid = frames[0].clone();
+        grid.background_color = Some([0.0, 0.0, 0.0]);
+        grid.grid_child_order = vec![GraphicsGridChild::AppControl(1), GraphicsGridChild::UiAxes(7)];
+        if !axes_on_top {
+            grid.grid_child_order.reverse();
+        }
+        let controls = [grid, frames[1].clone()];
+        let axes = [(7, AppGridPlacement {
+            parent_slot: 0,
+            cell: GridCell { row: [1, 1], column: [1, 1] },
+        })];
+        let mut hit = None;
+        let _ = context.run(egui::RawInput { screen_rect: Some(display), ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let id = ui.id();
+                let mut geometry = paint_tree_with_editors(
+                    ui, display, id, &controls, &[], &axes, true,
+                    |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
+                );
+                geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
+                let measured = geometry.axes_grid_cells[0];
+                let inner = measured.outer.shrink(4.0);
+                geometry.secondary.measure_grid_axes(measured.input.unwrap(), 7,
+                    [inner.left(), inner.top(), inner.right(), inner.bottom()], None);
+                hit = geometry.secondary.grid_axes_at([50.0, 80.0]);
+            });
+        });
+        hit
+    };
+    assert_eq!(ordered_hit(true), Some(7));
+    assert_eq!(ordered_hit(false), None);
 
     // Two equal-length overlapping spans used to distribute their deficits
     // in paint order. Reassigning Children then moved the measured cells.

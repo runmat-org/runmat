@@ -168,6 +168,7 @@ pub struct WebRenderer {
     pixels_per_point: f32,
     last_axes_viewports_px: Vec<(u32, u32, u32, u32)>,
     last_pointer_position: glam::Vec2,
+    grid_drag_axes: Option<usize>,
     background_policy: BackgroundPolicy,
     has_active_figure: bool,
     selected_figure_frame: Option<SelectedFigureFrame>,
@@ -442,6 +443,7 @@ impl WebRenderer {
             pixels_per_point: 1.0,
             last_axes_viewports_px: vec![(0, 0, width.max(1), height.max(1))],
             last_pointer_position: glam::Vec2::ZERO,
+            grid_drag_axes: None,
             background_policy: BackgroundPolicy::ThemeDriven,
             has_active_figure: false,
             app_geometry: Default::default(),
@@ -475,6 +477,14 @@ impl WebRenderer {
     }
 
     fn pick_axes_index(&self, position: glam::Vec2) -> Option<usize> {
+        if self.plot_renderer.figure_has_app_grid_axes() {
+            #[cfg(feature = "egui-overlay")]
+            if self.has_current_app_viewport() {
+                let ppp = self.pixels_per_point.max(0.5);
+                return self.app_geometry.grid_axes_at([position.x / ppp, position.y / ppp]);
+            }
+            return None;
+        }
         for (i, (x, y, w, h)) in self.last_axes_viewports_px.iter().enumerate() {
             if !self.plot_renderer.figure_axes_is_live(i) || *w == 0 || *h == 0 {
                 continue;
@@ -487,13 +497,28 @@ impl WebRenderer {
                 return Some(i);
             }
         }
+        Some((0..self.plot_renderer.figure_axes_count())
+            .find(|index| self.plot_renderer.figure_axes_is_live(*index))
+            .unwrap_or(0))
+    }
+
+    fn axes_camera_viewport(&self, index: usize) -> (f32, f32, u32, u32) {
+        #[cfg(feature = "egui-overlay")]
         if self.plot_renderer.figure_has_app_grid_axes() {
-            None
-        } else {
-            Some((0..self.plot_renderer.figure_axes_count())
-                .find(|index| self.plot_renderer.figure_axes_is_live(*index))
-                .unwrap_or(0))
+            if let Some(rect) = self.overlay.as_ref()
+                .and_then(|overlay| overlay.plot_overlay.axes_plot_rects().get(index))
+                .filter(|rect| rect.is_positive())
+            {
+                let ppp = self.pixels_per_point.max(0.5);
+                return ((rect.left() * ppp).round(), (rect.top() * ppp).round(),
+                    (rect.width() * ppp).round().max(1.0) as u32,
+                    (rect.height() * ppp).round().max(1.0) as u32);
+            }
         }
+        let (x, y, width, height) = self.last_axes_viewports_px.get(index).copied().unwrap_or((
+            0, 0, self.render_config.width.max(1), self.render_config.height.max(1),
+        ));
+        (x as f32, y as f32, width, height)
     }
 
     /// Apply a user interaction event (mouse/keyboard) to the renderer state.
@@ -591,6 +616,13 @@ impl WebRenderer {
                     position.y,
                     button
                 );
+                if self.plot_renderer.figure_has_app_grid_axes() {
+                    self.grid_drag_axes = self.pick_axes_index(position);
+                    if self.grid_drag_axes.is_none() {
+                        self.last_pointer_position = position;
+                        return false;
+                    }
+                }
                 self.camera_controller
                     .mouse_press(position, map_mouse_button(button), modifiers);
                 self.last_pointer_position = position;
@@ -605,6 +637,9 @@ impl WebRenderer {
                 log::debug!(target: "runmat_plot", "web.handle_event MouseRelease button={:?}", button);
                 self.camera_controller
                     .mouse_release(position, map_mouse_button(button), modifiers);
+                if self.camera_controller.active_button.is_none() {
+                    self.grid_drag_axes = None;
+                }
                 true
             }
             PlotEvent::MouseMove {
@@ -623,24 +658,20 @@ impl WebRenderer {
                     delta.y
                 );
                 if buttons != 0 && delta.length_squared() > f32::EPSILON {
-                    let Some(axes_index) = self.pick_axes_index(position) else {
+                    let axes = if self.plot_renderer.figure_has_app_grid_axes() {
+                        self.grid_drag_axes.filter(|index| self.plot_renderer.figure_axes_is_live(*index))
+                    } else {
+                        self.pick_axes_index(position)
+                    };
+                    let Some(axes_index) = axes else {
                         self.last_pointer_position = position;
                         return false;
                     };
-                    let (vx, vy, vw, vh) = self
-                        .last_axes_viewports_px
-                        .get(axes_index)
-                        .copied()
-                        .unwrap_or((
-                            0,
-                            0,
-                            self.render_config.width.max(1),
-                            self.render_config.height.max(1),
-                        ));
+                    let (vx, vy, vw, vh) = self.axes_camera_viewport(axes_index);
                     let viewport = (vw.max(1), vh.max(1));
                     if let Some(cam) = self.plot_renderer.axes_camera_mut(axes_index) {
                         self.camera_controller.mouse_move(
-                            glam::Vec2::new(position.x - (vx as f32), position.y - (vy as f32)),
+                            glam::Vec2::new(position.x - vx, position.y - vy),
                             delta,
                             viewport,
                             modifiers,
@@ -688,18 +719,9 @@ impl WebRenderer {
                     self.last_pointer_position = position;
                     return false;
                 };
+                let (vx, vy, vw, vh) = self.axes_camera_viewport(axes_index);
                 if let Some(cam) = self.plot_renderer.axes_camera_mut(axes_index) {
-                    let (vx, vy, vw, vh) = self
-                        .last_axes_viewports_px
-                        .get(axes_index)
-                        .copied()
-                        .unwrap_or((
-                            0,
-                            0,
-                            self.render_config.width.max(1),
-                            self.render_config.height.max(1),
-                        ));
-                    let local = glam::Vec2::new(position.x - (vx as f32), position.y - (vy as f32));
+                    let local = glam::Vec2::new(position.x - vx, position.y - vy);
                     self.camera_controller.mouse_wheel(
                         delta,
                         local,
@@ -725,12 +747,14 @@ impl WebRenderer {
     pub fn resize_surface(&mut self, width: u32, height: u32) -> Result<(), WebRendererError> {
         if width == 0 || height == 0 {
             self.app_geometry.invalidate();
+            self.grid_drag_axes = None;
             return Err(WebRendererError::CanvasZeroArea);
         }
         if self.surface_config.width == width && self.surface_config.height == height {
             return Ok(());
         }
         self.app_geometry.invalidate();
+        self.grid_drag_axes = None;
         self.surface_config.width = width;
         self.surface_config.height = height;
         self.render_config.width = width;
@@ -751,6 +775,7 @@ impl WebRenderer {
             && pixels_per_point != self.pixels_per_point
         {
             self.app_geometry.invalidate();
+            self.grid_drag_axes = None;
             self.pixels_per_point = pixels_per_point;
             self.plot_renderer.wgpu_renderer.pixels_per_point = pixels_per_point;
             return true;
@@ -765,6 +790,7 @@ impl WebRenderer {
 
     fn reset_selected_app_geometry(&mut self, retain_viewport: bool, continue_editor: bool) {
         self.app_geometry_scene = None;
+        self.grid_drag_axes = None;
         self.selected_figure_frame = None;
         if continue_editor {
             // Leave the prepared editor successor in the shared surface.
@@ -1905,6 +1931,9 @@ impl WebRenderer {
         #[cfg(not(feature = "egui-overlay"))]
         let app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         if !use_overlay {
+            if self.plot_renderer.figure_has_app_grid_axes() {
+                return Err(WebRendererError::Render("grid axes needs the browser overlay compositor".into()));
+            }
             // Existing fast path: full-surface render (clears).
             self.plot_renderer.fit_pending_figure_cameras_for_surface(
                 self.render_config.width.max(1),
@@ -2022,6 +2051,7 @@ impl WebRenderer {
                 // Build overlay UI and capture plot area.
                 let scene_stats = self.plot_renderer.scene.statistics();
                 let mut plot_area_points: Option<egui::Rect> = None;
+                let mut ordered_axes = Vec::new();
                 let full_output = overlay.egui_ctx.run(raw_input, |ctx| {
                     overlay
                         .plot_overlay
@@ -2093,6 +2123,7 @@ impl WebRenderer {
                     );
                     plot_area_points = frame_info.plot_area;
                     app_geometry = frame_info.app_geometry;
+                    ordered_axes = frame_info.ordered_axes;
                     app_activation = frame_info.app_activation;
                     menu_activation = frame_info.menu_activation;
                 });
@@ -2117,9 +2148,16 @@ impl WebRenderer {
                     })
                     .collect();
 
-                let paint_jobs = overlay
-                    .egui_ctx
-                    .tessellate(full_output.shapes, full_output.pixels_per_point);
+                let composed_axes = self.plot_renderer.figure_has_app_grid_axes();
+                let mut grid_config = self.render_config.clone();
+                grid_config.msaa_samples = requested_samples;
+                let shapes = crate::overlay::ordered_axes::prepare(
+                    emission, &mut encoder, &mut self.plot_renderer, &mut overlay.egui_renderer,
+                    &grid_config, full_output.pixels_per_point,
+                    [self.surface_config.width, self.surface_config.height],
+                    full_output.shapes, ordered_axes,
+                ).map_err(|error| WebRendererError::Render(error.to_string()))?;
+                let paint_jobs = overlay.egui_ctx.tessellate(shapes, full_output.pixels_per_point);
 
                 for (id, image_delta) in &full_output.textures_delta.set {
                     overlay.egui_renderer.update_texture(
@@ -2164,7 +2202,7 @@ impl WebRenderer {
                 };
 
                 // Align plot camera to the plot area aspect ratio (matching native behavior).
-                if vw > 0 && vh > 0 {
+                if !composed_axes && vw > 0 && vh > 0 {
                     self.plot_renderer
                         .camera_mut()
                         .update_aspect_ratio((vw as f32) / (vh as f32));
@@ -2204,12 +2242,16 @@ impl WebRenderer {
                         )
                     })
                     .collect();
-                self.plot_renderer
-                    .ensure_scene_viewport_dependent_geometry_for_axes(
-                        emission,
-                        &axes_plot_sizes_px,
-                    );
-                if axes_plot_rects.len() > 1 || self.plot_renderer.figure_has_app_grid_axes() {
+                if !composed_axes {
+                    self.plot_renderer.ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+                }
+                if composed_axes {
+                    self.last_axes_viewports_px = overlay.plot_overlay.axes_visible_plot_rects().iter().map(|rect| {
+                        crate::overlay::ordered_axes::visible_viewport(*rect, ppp, [
+                            self.surface_config.width, self.surface_config.height,
+                        ])
+                    }).collect();
+                } else if axes_plot_rects.len() > 1 {
                     let sw = self.surface_config.width as f32;
                     let sh = self.surface_config.height as f32;
                     let mut viewports: Vec<(u32, u32, u32, u32)> =

@@ -1105,66 +1105,36 @@ impl Figure {
         self.validates_grid_axes_scene(&self.app_control_frames, &self.ui_tables)
     }
 
-    /// The shared surface draws chart GPU primitives underneath its app UI
-    /// layer. Until those layers can interleave, only genuinely disjoint
-    /// cells under transparent grid ancestors can represent this scene.
+    /// Validate exact placement and the bounded child set. Paint order,
+    /// clipping, and backgrounds belong to the existing overlay compositor.
     fn validates_grid_axes_scene(
         &self,
         frames: &[super::app_control::AppControlFrame],
         tables: &[UiTablePresentation],
     ) -> bool {
         use super::app_control::MAX_APP_GRID_CHILDREN;
-        use super::app_grid::AppGridPlacement;
         if !self.axes_metadata.iter().any(|axis| axis.app_grid_placement.is_some()) {
             return true;
         }
         if self.kind != FigureKind::Ui || self.geometry_source.is_some()
             || self.axes_metadata.len() > MAX_APP_GRID_CHILDREN
             || self.axes_metadata.iter().any(|axis| !axis.retired && axis.app_grid_placement.is_none())
-            || frames.iter().filter(|frame| frame.parent_slot.is_none()).count() != 1
-            || tables.iter().any(|table| table.grid_placement().is_none())
         {
             return false;
         }
-        self.axes_metadata.iter().enumerate().all(|(index, meta)| {
-            let Some(mut placement) = meta.app_grid_placement else { return true; };
-            if meta.retired || meta.presentation != AxesPresentation::Ui || meta.overlay_parent.is_some() {
+        self.axes_metadata.iter().all(|meta| {
+            let Some(placement) = meta.app_grid_placement else { return true; };
+            if meta.retired || meta.presentation != AxesPresentation::Ui || meta.overlay_parent.is_some()
+                || !frames.iter().any(|frame| frame.slot == placement.parent_slot
+                    && frame.grid.as_ref().is_some_and(|grid| grid.contains(placement.cell)))
+            {
                 return false;
             }
-            let mut axis_branch = None;
-            for _ in 0..super::app_control::MAX_APP_CONTROLS_PER_FIGURE {
-                let Some(parent) = frames.iter().find(|frame| frame.slot == placement.parent_slot) else {
-                    return false;
-                };
-                if parent.background_color.is_some()
-                    || !parent.grid.as_ref().is_some_and(|grid| grid.contains(placement.cell))
-                {
-                    return false;
-                }
-                let controls = frames.iter().filter(|frame| frame.parent_slot == Some(parent.slot));
-                let tables = tables.iter().filter_map(UiTablePresentation::grid_placement)
-                    .filter(|other| other.parent_slot == parent.slot);
-                let axes = self.app_grid_axes().filter(|(_, other)| other.parent_slot == parent.slot);
-                if controls.clone().count() + tables.clone().count() + axes.clone().count()
-                    > MAX_APP_GRID_CHILDREN
-                    || controls.filter(|frame| Some(frame.slot) != axis_branch)
-                        .any(|frame| frame.grid_cell.is_some_and(|cell| placement.cell.intersects(cell)))
-                    || tables.into_iter().any(|other| placement.cell.intersects(other.cell))
-                    || axes.filter(|(other, _)| *other != index)
-                        .any(|(_, other)| placement.cell.intersects(other.cell))
-                {
-                    return false;
-                }
-                match (parent.parent_slot, parent.grid_cell) {
-                    (None, None) => return true,
-                    (Some(parent_slot), Some(cell)) => {
-                        axis_branch = Some(parent.slot);
-                        placement = AppGridPlacement { parent_slot, cell };
-                    }
-                    _ => return false,
-                }
-            }
-            false
+            let controls = frames.iter().filter(|frame| frame.parent_slot == Some(placement.parent_slot)).count();
+            let tables = tables.iter().filter_map(UiTablePresentation::grid_placement)
+                .filter(|child| child.parent_slot == placement.parent_slot).count();
+            let axes = self.app_grid_axes().filter(|(_, child)| child.parent_slot == placement.parent_slot).count();
+            controls + tables + axes <= MAX_APP_GRID_CHILDREN
         })
     }
 
@@ -1187,7 +1157,7 @@ impl Figure {
         let before = meta.app_grid_placement.replace(placement);
         if !self.validates_app_grid_axes() {
             self.axes_metadata[index].app_grid_placement = before;
-            return Err("selected app grid axes need disjoint cells and transparent grid ancestors");
+            return Err("selected grid axes require an admitted live cell and bounded scene");
         }
         self.dirty = true;
         Ok(())
