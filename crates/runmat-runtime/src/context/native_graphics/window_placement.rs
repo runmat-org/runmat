@@ -78,8 +78,7 @@ impl RuntimeContext {
         self.dispatch_explicit_native_figure(target, location).await
     }
 
-    /// Staged native placement call forms.
-    /// This method does not register the language builtin.
+    /// Native placement call forms for Rust embedding callers.
     pub async fn place_native_figure_call(
         &self,
         arguments: &[Value],
@@ -94,15 +93,37 @@ impl RuntimeContext {
         &self,
         arguments: &[Value],
     ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
-        let (target, location) = match arguments {
-            [] => (None, None),
-            [figure]
+        self.dispatch_native_figure_operands(arguments.len(), arguments.first(), arguments.get(1))
+            .await
+    }
+
+    /// Keep the original rooted language arguments during host presentation.
+    pub(crate) async fn place_native_figure_arguments(
+        &self,
+        arguments: crate::call::FunctionArgumentView<'_>,
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        if !WindowOpenPort::supports_placement() {
+            return Err(native_placement_unavailable());
+        }
+        self.dispatch_native_figure_operands(arguments.len(), arguments.get(0), arguments.get(1))
+            .await
+    }
+
+    async fn dispatch_native_figure_operands(
+        &self,
+        count: usize,
+        first: Option<&Value>,
+        second: Option<&Value>,
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        let (target, location) = match (count, first, second) {
+            (0, None, None) => (None, None),
+            (1, Some(figure), None)
                 if matches!(figure, Value::HandleObject(_)) || figure_number(figure).is_some() =>
             {
                 (Some(figure), None)
             }
-            [location] => (None, Some(location)),
-            [figure, location] => (Some(figure), Some(location)),
+            (1, Some(location), None) => (None, Some(location)),
+            (2, Some(figure), Some(location)) => (Some(figure), Some(location)),
             _ => return Err(invalid_call("movegui accepts at most two inputs")),
         };
         self.dispatch_native_figure_placement(target, location)
@@ -599,13 +620,27 @@ mod tests {
                 .is_err()
             );
             assert!(service.preparations.borrow().is_empty());
+            let language = |values: &[Value], outputs| {
+                block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                    &runtime, "movegui", values, outputs,
+                ))
+            };
+            let explicit = std::slice::from_ref(figure.value());
             assert_eq!(
-                block_on(runtime.dispatch_native_figure_call(std::slice::from_ref(figure.value())))
-                    .unwrap_err()
-                    .identifier
-                    .as_deref(),
-                Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
+                language(explicit, 1).unwrap_err().identifier.as_deref(),
+                Some("RunMat:movegui:TooManyOutputs"),
             );
+            assert!(service.preparations.borrow().is_empty());
+            let assert_selected = |values: &[Value]| {
+                assert_eq!(
+                    language(values, 0).unwrap_err().identifier.as_deref(),
+                    Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
+                );
+                if !WindowOpenPort::supports_placement() {
+                    assert!(block_on(runtime.dispatch_native_figure_call(values)).is_err());
+                }
+            };
+            assert_selected(explicit);
             assert_eq!(service.preparations.borrow().len(), 1);
             let current = state::figure_graphics_receiver(other).unwrap().unwrap();
             let callback_scene = state::GraphicsPropertySelection::capture(current.clone())
@@ -636,13 +671,7 @@ mod tests {
             let location = WindowPlacement::named("west").unwrap();
             *service.expected.borrow_mut() = (current.clone(), location);
             let scalar = Value::Tensor(Tensor::new(vec![number], vec![1, 1]).unwrap());
-            assert_eq!(
-                block_on(runtime.dispatch_native_figure_call(&[scalar, Value::from("west")]))
-                    .unwrap_err()
-                    .identifier
-                    .as_deref(),
-                Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
-            );
+            assert_selected(&[scalar, Value::from("west")]);
             for invalid in [
                 Value::Num(number + 0.25),
                 Value::Num(f64::NAN),
@@ -658,21 +687,17 @@ mod tests {
             }
             assert_eq!(service.preparations.borrow().len(), 3);
             state::select_current_figure_if_exists(other).unwrap();
-            *service.expected.borrow_mut() = (current, location);
-            assert_eq!(
-                block_on(runtime.dispatch_native_figure_call(&[Value::from("west")]))
-                    .unwrap_err()
-                    .identifier
-                    .as_deref(),
-                Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
-            );
-            assert_eq!(service.preparations.borrow().len(), 4);
+            *service.expected.borrow_mut() = (current.clone(), location);
+            assert_selected(&[Value::from("west")]);
+            *service.expected.borrow_mut() = (current, WindowPlacement::Onscreen);
+            assert_selected(&[]);
+            assert_eq!(service.preparations.borrow().len(), 5);
             state::close_figure(Some(coordinate)).unwrap();
             state::select_figure(coordinate);
             assert!(
                 block_on(runtime.dispatch_explicit_native_figure(figure.value(), None)).is_err()
             );
-            assert_eq!(service.preparations.borrow().len(), 4);
+            assert_eq!(service.preparations.borrow().len(), 5);
             state::close_figure(Some(other)).unwrap();
             state::select_figure(other);
             assert!(

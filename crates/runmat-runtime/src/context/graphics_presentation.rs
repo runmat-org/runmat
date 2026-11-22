@@ -709,8 +709,8 @@ impl super::RuntimeContext {
     }
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(super) fn native_placement_unavailable() -> RuntimeError {
+#[cfg(feature = "plot-core")]
+pub(crate) fn native_placement_unavailable() -> RuntimeError {
     crate::build_runtime_error(
         "the selected graphics host does not support native Figure placement",
     )
