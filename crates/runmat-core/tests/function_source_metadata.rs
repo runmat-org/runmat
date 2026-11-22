@@ -1372,7 +1372,18 @@ end
     assert_eq!(skipped.name, "check");
     assert!(matches!(&skipped.outcome, BuildTaskRunOutcome::UserSkipped));
     assert!(skipped.duration.is_zero());
-    assert!(observed_failure.project_in(&result_runtime).is_err());
+    let projected = observed_failure.project_in(&result_runtime).unwrap();
+    let (build, tasks) = result_fields(projected.value());
+    assert_eq!(build.property("Failed"), Some(&Value::Bool(true)));
+    assert_eq!(tasks.shape(), &[1, 4]);
+    let stopped = result_task(&tasks.data()[2]);
+    assert_eq!(stopped.property("Name"), Some(&Value::string("generate")));
+    assert_eq!(stopped.property("Failed"), Some(&Value::Bool(false)));
+    assert_eq!(stopped.property("Skipped"), Some(&Value::Bool(true)));
+    assert_eq!(stopped.property("UpToDate"), Some(&Value::Bool(false)));
+    assert_skip_reason(stopped, "DependencyFailed");
+    assert_duration(stopped.property("Duration").unwrap(), std::time::Duration::ZERO);
+    assert_skip_reason(result_task(&tasks.data()[3]), "UserRequested");
 
     let observed_dependent = session
         .observe_selected_build_plan(&graph_file, &graph, &["cascade"], &[], &control)

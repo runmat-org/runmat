@@ -12,8 +12,8 @@ use runmat_types::{MemberAccess, MemberName, StaticClassIdentity};
 use runmat_value::{Tensor, Value};
 use std::time::Duration;
 
-/// The actual state observed by the supported serial executor. A stop
-/// after an unrelated failure has no established MATLAB SkipReason.
+/// The actual state observed by the serial executor. Keep a halted build
+/// distinct from a failed graph dependency in the execution receipt.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildTaskResultState {
@@ -54,11 +54,6 @@ impl RuntimeContext {
         )?;
         for task in tasks.clone() {
             super::check_cancellation(self)?;
-            if task.state == BuildTaskResultState::NotRunAfterFailure {
-                return Err(unavailable(
-                    "the serial runner stopped before an unrelated task; no verified SkipReason is available",
-                ));
-            }
             if task.name.is_empty()
                 || task.duration > duration
                 || (skip_member(task.state).is_some() && !task.duration.is_zero())
@@ -139,7 +134,11 @@ fn scalar_duration(runtime: &RuntimeContext, value: Duration) -> BuiltinResult<V
 fn skip_member(state: BuildTaskResultState) -> Option<&'static str> {
     match state {
         BuildTaskResultState::UserRequested => Some("UserRequested"),
-        BuildTaskResultState::DependencyFailed => Some("DependencyFailed"),
+        // The public enum classifies skips caused by failure. The serial
+        // receipt retains whether the failed task was a graph prerequisite.
+        BuildTaskResultState::DependencyFailed | BuildTaskResultState::NotRunAfterFailure => {
+            Some("DependencyFailed")
+        }
         _ => None,
     }
 }

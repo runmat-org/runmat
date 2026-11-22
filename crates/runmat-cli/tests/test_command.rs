@@ -235,8 +235,10 @@ end
     let missing_current = run_language("plan = matlab.buildtool.Plan.load;\n");
     assert!(!missing_current.status.success(), "{missing_current:#?}");
     let missing_diagnostic = String::from_utf8_lossy(&missing_current.stderr);
-    assert!(missing_diagnostic.contains("cannot open") && missing_diagnostic.contains("buildfile.m"),
-        "{missing_current:#?}");
+    assert!(
+        missing_diagnostic.contains("cannot open") && missing_diagnostic.contains("buildfile.m"),
+        "{missing_current:#?}"
+    );
     let current_buildfile = nested.join("buildfile.m");
     std::fs::write(&current_buildfile, buildfile_source).unwrap();
     let current = run_language(
@@ -246,7 +248,8 @@ end
     assert!(current.status.success(), "{current:#?}");
     assert!(!marker.exists() && !consumed.exists());
 
-    let methods = run_language(r#"
+    let methods = run_language(
+        r#"
 original = matlab.buildtool.Plan.load('../buildfile.m');
 fromFolder = matlab.buildtool.Plan.load("..");
 assert(strcmp(original.RootFolder,fromFolder.RootFolder));
@@ -306,19 +309,26 @@ assert(~overridden.Failed && numel(overridden.TaskResults)==3);
 assert(isequal(overridden.TaskResults(1).SkipReason,skipped.TaskResults(1).SkipReason));
 assert(isequal(overridden.TaskResults(2).SkipReason,skipped.TaskResults(1).SkipReason));
 assert(~overridden.TaskResults(3).Skipped);
-try
-    ignored = run(edited, ["consume","prepare"], ContinueOnFailure=0);
-    error('the unresolved unrelated fail-fast skip was fabricated');
-catch e
-    assert(strcmp(e.identifier,'RunMat:BuildTool:ResultUnavailable'));
-end
+halted = run(edited, ["consume","prepare"], ContinueOnFailure=0);
+assert(halted.Failed && isequal(size(halted.TaskResults),[1,4]));
+assert(strcmp(halted.TaskResults(1).Name,'fail') && halted.TaskResults(1).Failed);
+assert(strcmp(halted.TaskResults(2).Name,'guard') && halted.TaskResults(2).Skipped);
+assert(strcmp(halted.TaskResults(3).Name,'consume') && halted.TaskResults(3).Skipped);
+last = halted.TaskResults(4);
+assert(strcmp(last.Name,'prepare') && last.Skipped && ~last.Failed && ~last.UpToDate);
+assert(isa(last.Duration,'duration') && seconds(last.Duration)==0);
+assert(isequal(last.SkipReason,continued.TaskResults(2).SkipReason));
 assert(strcmp(fileread('../marker.txt'),'prepare prepare '));
-"#);
+"#,
+    );
     std::fs::write(&buildfile, buildfile_source).unwrap();
     assert!(methods.status.success(), "{methods:#?}");
     assert!(String::from_utf8_lossy(&methods.stdout).contains("Running task 'consume'."));
     assert!(String::from_utf8_lossy(&methods.stderr).contains("fixture task failure"));
-    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare prepare ");
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap(),
+        "prepare prepare "
+    );
     assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
     std::fs::remove_file(&marker).unwrap();
     std::fs::remove_file(&consumed).unwrap();
