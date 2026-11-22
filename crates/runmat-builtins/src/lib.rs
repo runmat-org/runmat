@@ -15,7 +15,7 @@ pub use class_declarations::{
     DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
 };
 #[doc(hidden)]
-pub use class_declarations::PortfolioProperty;
+pub use class_declarations::{PortfolioCall, PortfolioProperty};
 pub use class_declarations::{
     BILSTM_LAYER_CLASS, CLASSIFICATION_OUTPUT_LAYER_CLASS, CONVOLUTION_1D_LAYER_CLASS,
     DROPOUT_LAYER_CLASS, ELU_LAYER_CLASS, FEATURE_INPUT_LAYER_CLASS, FULLY_CONNECTED_LAYER_CLASS,

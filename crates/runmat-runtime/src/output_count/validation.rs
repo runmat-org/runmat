@@ -44,7 +44,7 @@ pub(crate) fn validate_bounded_outputs_in(
     )
 }
 
-fn validate_bounded_count(
+pub(crate) fn validate_bounded_count(
     descriptor: &'static BuiltinDescriptor,
     error: &'static BuiltinErrorDescriptor,
     builtin: &str,

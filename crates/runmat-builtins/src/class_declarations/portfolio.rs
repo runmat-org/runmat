@@ -4,6 +4,9 @@
 
 use runmat_types::{ExternalPropertyDeclaration, PropertyAttributes};
 
+mod call_contract;
+pub use call_contract::PortfolioCall;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortfolioProperty {
     Name,

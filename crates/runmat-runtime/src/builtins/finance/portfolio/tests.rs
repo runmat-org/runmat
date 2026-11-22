@@ -149,6 +149,138 @@ fn receiver_args(model: &RootedValue) -> FunctionArgumentView<'_> {
 }
 
 #[test]
+fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() {
+    use crate::context::RuntimeBuiltinService;
+    use crate::dispatcher::{
+        call_builtin_sequence_async_in_context, call_builtin_sequence_async_with_outputs_in_context,
+    };
+    use runmat_builtins::PortfolioCall;
+
+    struct ScopedPortfolio;
+    impl RuntimeBuiltinService for ScopedPortfolio {
+        fn bindings_by_name(&self, name: &str) -> Vec<crate::builtin::RuntimeBuiltinBinding> {
+            [
+                PortfolioCall::Constructor,
+                PortfolioCall::GetBudget,
+                PortfolioCall::GetAssetMoments,
+            ]
+            .into_iter()
+            .filter(|call| call.identity().name == name)
+            .map(invocation::staged_binding)
+            .collect()
+        }
+    }
+
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let unselected = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger))));
+    let ports = unselected
+        .service_ports()
+        .clone()
+        .with_builtin(Rc::new(ScopedPortfolio));
+    let runtime = unselected.clone().with_service_ports(ports);
+    let constructor = PortfolioCall::Constructor.identity().name;
+    let original = block_on(call_builtin_sequence_async_in_context(
+        &runtime,
+        constructor,
+        &[
+            Value::string("MEAN"),
+            tensor([1, 2], &[0.25, 0.5]),
+            Value::string("CoVaR"),
+            Value::Num(1.0),
+            Value::string("budget"),
+            Value::Num(1.0),
+        ],
+    ))
+    .unwrap()
+    .try_into_single()
+    .unwrap();
+    let copy = block_on(call_builtin_sequence_async_in_context(
+        &runtime,
+        constructor,
+        &[
+            original.value().clone(),
+            Value::string("LowerBudget"),
+            Value::Num(0.5),
+        ],
+    ))
+    .unwrap()
+    .try_into_single()
+    .unwrap();
+    let read = |call: PortfolioCall, receiver: &RootedValue, count| {
+        block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &runtime,
+            call.identity().name,
+            std::slice::from_ref(receiver.value()),
+            count,
+        ))
+    };
+    for count in 0..=2 {
+        let budget = read(PortfolioCall::GetBudget, &copy, count).unwrap();
+        assert_eq!(
+            budget.value().as_slice(),
+            &[Value::Num(0.5), Value::Num(1.0)][..count]
+        );
+    }
+    let budget = read(PortfolioCall::GetBudget, &original, 2).unwrap();
+    assert_eq!(
+        budget.value().as_slice(),
+        &[Value::Num(1.0), Value::Num(1.0)]
+    );
+    let moments = read(PortfolioCall::GetAssetMoments, &copy, 2).unwrap();
+    assert!(moments.value().has_retained_output_claim());
+    assert_eq!(
+        moments.value().as_slice(),
+        &[
+            object(&original).property("AssetMean").unwrap().clone(),
+            object(&original).property("AssetCovar").unwrap().clone(),
+        ],
+    );
+    assert_eq!(
+        read(PortfolioCall::GetBudget, &copy, 3)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:Portfolio:TooManyOutputs"),
+    );
+
+    let empty = block_on(call_builtin_sequence_async_in_context(
+        &runtime,
+        constructor,
+        &[],
+    ))
+    .unwrap()
+    .try_into_single()
+    .unwrap();
+    expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
+    let fake =
+        Value::Object(runmat_value::UnboundedObjectBuilder::new(standard::PORTFOLIO).finish());
+    assert!(
+        block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &runtime,
+            PortfolioCall::GetBudget.identity().name,
+            &[fake],
+            1,
+        ))
+        .is_err()
+    );
+
+    assert!(runmat_builtins::standard_class_declaration(&standard::PORTFOLIO.owned()).is_none());
+    for call in [
+        PortfolioCall::Constructor,
+        PortfolioCall::GetBudget,
+        PortfolioCall::GetAssetMoments,
+    ] {
+        let name = call.identity().name;
+        assert!(!runmat_builtins::builtin_name_is_known(name));
+        assert!(
+            crate::dispatcher::observe_builtin_dispatch_target(&unselected, name, &[])
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[test]
 fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
     let empty = run(&runtime, &[]).unwrap();

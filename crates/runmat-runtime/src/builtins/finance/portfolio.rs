@@ -36,6 +36,8 @@ mod costs;
 mod groups;
 #[path = "portfolio/turnover.rs"]
 mod turnover;
+#[path = "portfolio/invocation.rs"]
+mod invocation;
 
 use runmat_builtins::PortfolioProperty as Property;
 

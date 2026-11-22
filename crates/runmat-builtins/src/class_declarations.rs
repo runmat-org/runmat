@@ -19,7 +19,7 @@ pub use arrays::{
     DLARRAY_DATA_PROPERTY, DURATION_DAYS_PROPERTY,
 };
 pub use layers::*;
-pub use portfolio::PortfolioProperty;
+pub use portfolio::{PortfolioCall, PortfolioProperty};
 
 /// Borrow the immutable shape protocol without rebuilding class/member
 /// declarations on each runtime structural query.
