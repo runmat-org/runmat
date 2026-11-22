@@ -259,7 +259,6 @@ fn admit_clear_scene(
     selection: &GraphicsPropertySelection,
     source: &FigureOwner,
     bytes: usize,
-    name: &'static str,
 ) -> BuiltinResult<()> {
     let proposal = RuntimeGraphicsSceneProposal::from_property(selection, source, bytes)?;
     let _scope = runtime.enter();
@@ -298,7 +297,7 @@ fn staged_clear(
         let bytes = original
             .grid_clear_retention_upper_bound(active, remove.len())
             .ok_or_else(|| failure(name, "clear scene retention overflowed"))?;
-        admit_clear_scene(runtime, service, selection, original, bytes, name)?;
+        admit_clear_scene(runtime, service, selection, original, bytes)?;
         work.check()?;
         let mut figure = original.as_ref().clone();
         if figure.active_axes_index != active {
@@ -344,7 +343,7 @@ fn staged_clear(
             ));
         }
     } else {
-        admit_clear_scene(runtime, service, selection, original, bytes, name)?;
+        admit_clear_scene(runtime, service, selection, original, bytes)?;
     }
     stage_successor_for_flush(runtime, work, service, selection, name)?;
     Ok(ClearCandidate {
