@@ -80,6 +80,11 @@ fn value_is_a(value: &Value, requested: &Option<IsaTypeDesignator>) -> bool {
     }
 }
 
+/// Share `isa(value, "integer")` with metadata-only variable selectors.
+pub(in crate::builtins) fn matches_integer_category(value: &Value) -> bool {
+    value_is_a(value, &Some(IsaTypeDesignator::Integer))
+}
+
 fn is_numeric(value: &Value) -> bool {
     match value {
         Value::Num(_)

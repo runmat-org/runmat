@@ -548,6 +548,7 @@ pub(in crate::builtins::table) fn vartype_matches(value: &Value, kind: &str) -> 
             crate::builtins::introspection::class_identity::class_name_view(value),
             "double" | "single"
         ),
+        "integer" => crate::builtins::introspection::isa::matches_integer_category(value),
         "logical" => matches!(value, Value::LogicalArray(_) | Value::Bool(_)),
         "string" | "text" => matches!(
             value,

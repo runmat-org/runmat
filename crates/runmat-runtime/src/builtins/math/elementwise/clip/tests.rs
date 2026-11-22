@@ -795,6 +795,147 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
 }
 
 #[test]
+fn integer_vartype_clips_only_integer_columns_in_table_and_timetable() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use runmat_value::{LogicalArray, StringArray};
+    use std::rc::Rc;
+
+    let ordinary = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let managed = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let names = ["Signed", "Count", "Measure", "Flag"];
+    let times = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        Tensor::new(vec![0., 1.], vec![2, 1]).unwrap(),
+        "hh:mm:ss",
+    )
+    .unwrap();
+    let bound = |signed, count| {
+        crate::builtins::table::table_from_columns(
+            vec!["Signed".into(), "Count".into()],
+            vec![
+                Value::Int(IntValue::I16(signed)),
+                Value::Int(IntValue::U64(count)),
+            ],
+        )
+        .unwrap()
+    };
+    for runtime in [&ordinary, &managed] {
+        let selector = block_on(crate::builtins::table::builtins::vartype_builtin(
+            Some(runtime.clone()),
+            Value::from("integer"),
+        ))
+        .unwrap();
+        for timetable in [false, true] {
+            // Give each policy independent storage; managed execution may
+            // adopt backing still owned by the source and its metadata.
+            let columns = vec![
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::I16(vec![-9, 9]), vec![2, 1]).unwrap(),
+                ),
+                Value::Tensor(
+                    Tensor::new_integer(
+                        IntegerStorage::U64(vec![u64::MAX - 3, u64::MAX]),
+                        vec![2, 1],
+                    )
+                    .unwrap(),
+                ),
+                Value::Tensor(Tensor::from_f32(vec![-9., 9.], vec![2, 1]).unwrap()),
+                Value::LogicalArray(LogicalArray::new(vec![0, 1], vec![2, 1]).unwrap()),
+            ];
+            let input = if timetable {
+                let args = std::iter::once(times.clone())
+                    .chain(columns)
+                    .chain([
+                        Value::from("VariableNames"),
+                        Value::StringArray(
+                            StringArray::new(
+                                names.into_iter().map(Into::into).collect(),
+                                vec![1, names.len()],
+                            )
+                            .unwrap(),
+                        ),
+                    ])
+                    .collect();
+                block_on(crate::builtins::table::builtins::timetable_builtin(
+                    None,
+                    crate::builtins::common::test_support::builtin_arguments(args),
+                ))
+                .unwrap()
+            } else {
+                crate::builtins::table::table_from_columns(
+                    names.into_iter().map(str::to_owned).collect(),
+                    columns,
+                )
+                .unwrap()
+            };
+            let Value::Object(source) = &input else {
+                panic!("tabular source");
+            };
+            let source_columns = crate::builtins::table::table_variables_ref(source)
+                .unwrap()
+                .unwrap();
+            for replace in [true, false] {
+                let args = [
+                    input.clone(),
+                    bound(-3, u64::MAX - 2),
+                    bound(4, u64::MAX - 1),
+                    Value::from("DataVariables"),
+                    selector.clone(),
+                    Value::from("ReplaceValues"),
+                    Value::Bool(replace),
+                ];
+                let result = block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                    runtime, "clip", &args, 1,
+                ))
+                .unwrap();
+                let [Value::Object(output)] = result.as_slice() else {
+                    panic!("one tabular clip result");
+                };
+                assert_eq!(output.class_name(), source.class_name());
+                let columns = crate::builtins::table::table_variables_ref(output)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(columns.fields.len(), if replace { 4 } else { 6 });
+                for name in names {
+                    if !replace || matches!(name, "Measure" | "Flag") {
+                        assert_eq!(columns.fields[name], source_columns.fields[name], "{name}");
+                    }
+                }
+                for (name, expected) in [
+                    (
+                        if replace { "Signed" } else { "Signed_clipped" },
+                        IntegerStorage::I16(vec![-3, 4]),
+                    ),
+                    (
+                        if replace { "Count" } else { "Count_clipped" },
+                        IntegerStorage::U64(vec![u64::MAX - 2, u64::MAX - 1]),
+                    ),
+                ] {
+                    let Some(Value::Tensor(column)) = columns.fields.get(name) else {
+                        panic!("missing selected column {name}");
+                    };
+                    assert_eq!(column.integer_storage(), Some(&expected), "{name}");
+                }
+                if timetable {
+                    let Some(Value::Struct(properties)) = output.property("Properties") else {
+                        panic!("timetable properties");
+                    };
+                    assert_eq!(properties.fields.get("RowTimes"), Some(&times));
+                }
+            }
+        }
+    }
+    drop(times);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn finite_clip_uses_the_documented_composed_decimal_selector() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,

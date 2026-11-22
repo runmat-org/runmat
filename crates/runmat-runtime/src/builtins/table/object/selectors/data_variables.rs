@@ -204,6 +204,7 @@ fn type_matches(selector: &Value, value: &Value) -> BuiltinResult<bool> {
         "numeric",
         "float",
         "floating",
+        "integer",
         "logical",
         "string",
         "text",
