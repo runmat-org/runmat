@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { createInMemoryFsProvider } from "../fs/memory.js";
 import type { RunMatWorkspaceTransfer } from "../fs/provider-types.js";
 import type { WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceManifestOutcome } from "../generated/fea-workspace-contracts.js";
-import { BrowserPackageMountFilesystem } from "./mount.js";
+import { BrowserPackageMountFilesystem, mapBrowserPackageWorkspaceScope } from "./mount.js";
 
 const capture: WorkspaceCaptureRequest = { root: "/", excluded_subtrees: [], max_files: 100, max_bytes: 10000 };
 const encoder = new TextEncoder();
@@ -99,6 +99,17 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
   const bytes = Array(32).fill(1);
   const id = Array(16).fill(2);
   const logical = { root: "/", excluded_subtrees: [] };
+  expect(mapBrowserPackageWorkspaceScope(logical))
+    .toEqual({ root: "/", excluded_subtrees: ["__runmat/packages"] });
+  const parent = { root: "/__runmat", excluded_subtrees: ["metadata"] };
+  expect(mapBrowserPackageWorkspaceScope(parent))
+    .toEqual({ root: "/__runmat", excluded_subtrees: ["metadata", "packages"] });
+  for (const unchanged of [
+    { root: "/", excluded_subtrees: ["__runmat"] },
+    { root: "/__runmat/packages-backup", excluded_subtrees: [] },
+  ]) expect(mapBrowserPackageWorkspaceScope(unchanged)).toEqual(unchanged);
+  expect(() => mapBrowserPackageWorkspaceScope({ root: "/__runmat/packages/lib", excluded_subtrees: [] }))
+    .toThrow(/read-only/);
   const key = {
     authority: bytes, logical,
     start: { id, selection: request.selection, expected_revision: bytes },

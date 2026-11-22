@@ -5,7 +5,7 @@ export type {
   PackageCacheFaultInjector
 } from "./indexeddb.js";
 export { ImmutableBrowserPackageMount } from "./mount.js";
-export { BrowserPackageMountFilesystem } from "./mount.js";
+export { BrowserPackageMountFilesystem, mapBrowserPackageWorkspaceScope, PACKAGE_MOUNT_ROOT } from "./mount.js";
 export { BrowserProjectResolver } from "./browser-resolver.js";
 export type {
   BrowserProjectResolveOptions,
