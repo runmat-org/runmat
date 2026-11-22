@@ -10,15 +10,24 @@ fn empty() -> Value {
     tensor(Vec::new(), vec![0, 0])
 }
 fn volume() -> Value {
+    affine_volume(2, 3, 2)
+}
+fn affine_volume(ny: usize, nx: usize, nz: usize) -> Value {
     let mut values = Vec::new();
-    for z in 1..=2 {
-        for x in 1..=3 {
-            for y in 1..=2 {
+    for z in 1..=nz {
+        for x in 1..=nx {
+            for y in 1..=ny {
                 values.push((x + 10 * y + 100 * z) as f64);
             }
         }
     }
-    tensor(values, vec![2, 3, 2])
+    tensor(values, vec![ny, nx, nz])
+}
+fn cubic_impulse_volume() -> Value {
+    // Same [Y,X,Z] dimensions and impulse as slice-r2026a-oracle.m.
+    let mut values = vec![0.0_f32; 5 * 4 * 6];
+    values[1 + 5 + 2 * 5 * 4] = 1.0;
+    Value::Tensor(Tensor::from_f32(values, vec![5, 4, 6]).unwrap())
 }
 fn invoke(values: Vec<Value>) -> BuiltinResult<RootedValue> {
     block_on(slice_builtin(
@@ -91,6 +100,37 @@ fn scalar_planes_interpolate_all_three_meshgrid_axes_and_return_native_surface()
             surface.color_source().unwrap().materialize_f64(),
             vec![111., 121., 211., 221.]
         );
+
+        // The z/y sample knots isolate the x-axis stencil. The quarter
+        // cells distinguish Keys's boundary rule from clamping and spline.
+        for (x, expected) in [
+            (1.25, 7. / 16.),
+            (2.25, 111. / 128.),
+            (3.75, -3. / 32.),
+            (2., 1.),
+        ] {
+            let handle = hidden();
+            let result = invoke(vec![
+                cubic_impulse_volume(),
+                Value::Num(x),
+                empty(),
+                empty(),
+                Value::from("cubic"),
+            ])
+            .unwrap();
+            assert!(matches!(result.value(), Value::HandleObject(_)));
+            let figure = state::clone_figure(handle).unwrap();
+            let Some(PlotElement::Surface(surface)) = figure.plots().next() else {
+                panic!("cubic surface plot");
+            };
+            let color = surface.color_source().unwrap();
+            assert!(matches!(
+                color.storage(),
+                runmat_value::NumericStorage::F32(_)
+            ));
+            assert_eq!(color.shape(), &[5, 6]);
+            assert_eq!(color.materialize_f64()[1 + 2 * 5], expected);
+        }
     });
 }
 
@@ -99,11 +139,15 @@ fn vector_selected_planes_stage_native_array_and_replace_scene_in_one_commit() {
     runmat_gc::gc_test_context(|| {
         let _guard = crate::builtins::plotting::tests::lock_plot_registry();
         state::reset_plot_state();
-        for method in ["linear", "nearest"] {
+        for method in ["linear", "nearest", "cubic"] {
             let handle = hidden();
             let before = state::current_figure_revision(handle).unwrap();
             let staged = display(vec![
-                volume(),
+                if method == "cubic" {
+                    affine_volume(5, 4, 6)
+                } else {
+                    volume()
+                },
                 tensor(vec![2.75, 1.25], vec![1, 2]),
                 Value::Num(1.25),
                 tensor(vec![1.75, 1.25], vec![2, 1]),
@@ -284,6 +328,40 @@ fn general_surface_uses_explicit_axes_and_preserves_single_color_data() {
                 expected.materialize_f64()
             );
         }
+        // Run all three cubic stencils at once, using the oracle's four
+        // general-surface points and different uniform step sizes per axis.
+        let result = invoke(vec![
+            axes.value().clone(),
+            tensor(vec![10., 12., 14., 16.], vec![1, 4]),
+            tensor(vec![0., 0.25, 0.5, 0.75, 1.], vec![1, 5]),
+            tensor(vec![-5., -4.5, -4., -3.5, -3., -2.5], vec![1, 6]),
+            cubic_impulse_volume(),
+            tensor(vec![10.5, 15.5, 12.5, 12.5], vec![2, 2]),
+            tensor(vec![0.3125, 0.3125, 0.3125, 0.5625], vec![2, 2]),
+            tensor(vec![-3.875; 4], vec![2, 2]),
+            Value::from("cubic"),
+        ])
+        .unwrap();
+        assert!(matches!(result.value(), Value::HandleObject(_)));
+        let figure = state::clone_figure(handle).unwrap();
+        let Some(PlotElement::Surface(surface)) = figure.plots().next() else {
+            panic!("cubic surface plot");
+        };
+        let color = surface.color_source().unwrap();
+        assert!(matches!(
+            color.storage(),
+            runmat_value::NumericStorage::F32(_)
+        ));
+        let inner = 111. / 128.;
+        let neighbor = -9. / 128.;
+        let expected: [f32; 4] = [
+            (7. / 16.) * inner * inner,
+            (-3. / 32.) * inner * inner,
+            inner * inner * inner,
+            inner * neighbor * inner,
+        ];
+        assert_eq!(color.materialize_f64(), expected.map(f64::from));
+
         invoke(vec![
             tensor(vec![10., 10., 20., 20., 10., 10., 20., 20.], vec![2, 2, 2]),
             tensor(vec![2., 4., 2., 4., 2., 4., 2., 4.], vec![2, 2, 2]),
@@ -363,6 +441,16 @@ fn unsupported_slice_geometry_refuses_before_creating_or_clearing_a_scene() {
         vec![
             volume(),
             Value::Num(1.5),
+            empty(),
+            empty(),
+            Value::from("cubic"),
+        ],
+        vec![
+            tensor(vec![1., 2., 4., 7.], vec![1, 4]),
+            tensor(vec![1., 2., 3., 4., 5.], vec![1, 5]),
+            tensor(vec![1., 2., 3., 4., 5., 6.], vec![1, 6]),
+            cubic_impulse_volume(),
+            Value::Num(2.25),
             empty(),
             empty(),
             Value::from("cubic"),

@@ -230,6 +230,25 @@ fn one_dimensional_linear_interpolation_and_none_extrapolation() {
     }
 }
 
+#[test]
+fn keys_cubic_stencil_interpolates_samples_and_reproduces_quadratics() {
+    // Keys (1981), equations 6 and 15, at a quarter of the cell.
+    let weights = keys_cubic_cell_weights(0.25);
+    assert_eq!(weights, [-9.0, 111.0, 29.0, -3.0].map(|n| n / 128.0));
+    assert_eq!(
+        keys_cubic_cell_weights(0.75),
+        [weights[3], weights[2], weights[1], weights[0]]
+    );
+    assert_eq!(keys_cubic_cell_weights(0.0), [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(keys_cubic_cell_weights(1.0), [0.0, 0.0, 1.0, 0.0]);
+    let quadratic: f64 = weights
+        .into_iter()
+        .zip([1.0, 0.0, 1.0, 4.0])
+        .map(|(weight, value)| weight * value)
+        .sum();
+    assert_eq!(quadratic, 0.0625);
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn one_dimensional_queries_preserve_rank_zero_and_rank_one_projection() {
@@ -479,16 +498,89 @@ fn extrapolation_method_is_independent_from_interpolation_method() {
 }
 
 #[test]
-fn unsupported_cubic_method_is_explicit() {
-    let err = call(vec![
-        row(&[10.0, 20.0, 40.0]),
-        Value::String("cubic".to_string().into()),
-    ])
-    .expect_err("cubic is not implemented yet");
+fn cubic_reproduces_nodes_and_quadratics_in_the_first_and_last_cells() {
+    let cubic = || {
+        call(vec![
+            col(&[0.0, 1.0, 2.0, 3.0]),
+            col(&[0.0, 1.0, 4.0, 9.0]),
+            Value::from("cubic"),
+        ])
+        .unwrap()
+    };
+    let query = [0.0, 0.25, 1.25, 2.75, 3.0];
+    let out = subsref(cubic(), vec![row(&query)]).unwrap();
+    let Value::Tensor(out) = out.value() else {
+        panic!("expected one row of cubic values");
+    };
+    assert_eq!(out.materialize_f64(), query.map(|x| x * x));
+    let Value::Object(object) = cubic() else {
+        panic!("expected a cubic interpolant");
+    };
+    assert_eq!(
+        object.properties().get(EXTRAPOLATION_METHOD),
+        Some(&Value::from("cubic"))
+    );
+    let err = subsref(Value::Object(object), vec![Value::Num(3.25)])
+        .expect_err("cubic extrapolation is not implemented");
     assert_eq!(
         err.identifier(),
         Some("RunMat:griddedInterpolant:UnsupportedMethod")
     );
+
+    let single = call(vec![
+        Value::Tensor(Tensor::from_f32(vec![0.0, 0.1, 0.2, 0.3], vec![1, 4]).unwrap()),
+        Value::Tensor(Tensor::from_f32(vec![0.0, 1.0, 4.0, 9.0], vec![4, 1]).unwrap()),
+        Value::from("cubic"),
+        Value::from("none"),
+    ])
+    .expect("a uniformly spaced axis rounded to single precision");
+    let out = subsref(single, vec![row(&[-0.1, f64::from(0.2_f32)])]).unwrap();
+    let Value::Tensor(out) = out.value() else {
+        panic!("expected single-precision cubic values");
+    };
+    assert_eq!(out.numeric_dtype(), NumericDType::F32);
+    assert!(out.materialize_f64()[0].is_nan());
+    assert_eq!(out.materialize_f64()[1], 4.0);
+
+    for (grid, phrase) in [
+        (&[0.0, 1.0, 2.0][..], "at least four grid points"),
+        (&[0.0, 1.0, 2.0, 4.0][..], "requires uniform spacing"),
+    ] {
+        let err = call(vec![
+            col(grid),
+            col(grid),
+            Value::from("cubic"),
+            Value::from("none"),
+        ])
+        .expect_err("cubic requires a uniform four-point grid");
+        assert_eq!(
+            err.identifier(),
+            Some("RunMat:griddedInterpolant:InvalidInput")
+        );
+        assert!(err.message().contains(phrase), "{err}");
+    }
+
+    let ledger = crate::context::host_effect::ManagedHostEffectLedger::new(64 * 1024);
+    let runtime = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ))
+    .with_service_ports(
+        crate::context::RuntimeServicePorts::default()
+            .with_parallel(Rc::new(ManagedSplineService(ledger.clone()))),
+    );
+    let error = block_on(gridded_interpolant_builtin(
+        Some(runtime),
+        vec![
+            col(&[0.0, 1.0, 4.0, 9.0]),
+            Value::CharArray(runmat_value::CharArray::new_row("CUBIC")),
+        ],
+    ))
+    .expect_err("cubic cannot acquire an unaccounted finite workspace");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
 }
 
 #[test]

@@ -16,6 +16,10 @@ pub(super) async fn evaluate_interpolant(
     if spec.grid_vectors.is_empty() {
         return Err(invalid("cannot evaluate an empty griddedInterpolant"));
     }
+    let cubic = spec.method == InterpMethod::Cubic;
+    if cubic {
+        require_cubic_workspace(runtime)?;
+    }
     validate_grid_value_shape(
         &spec.grid_vectors,
         &spec.values,
@@ -93,16 +97,43 @@ pub(super) async fn evaluate_interpolant(
     let mut out = Vec::new();
     out.try_reserve_exact(output_count)
         .map_err(|_| invalid("interpolant output exceeds available memory"))?;
+    let mut query_scratch = match &plan.coords {
+        QueryCoords::Explicit(_) => Vec::new(),
+        QueryCoords::FullGrid { .. } => vec![0.0; grid_rank],
+    };
+    let mut work = if cubic {
+        runtime.map(crate::context::RuntimeContext::cpu_cooperation)
+    } else {
+        None
+    };
+    let mut pending = 0;
     for series in 0..extra_count {
         let series_offset = series * grid_size;
-        plan.for_each_point(|point| {
+        for query in 0..plan.len() {
+            let point = plan.point_at(query, &mut query_scratch);
             out.push(interpolate_point(
                 spec,
                 values.as_ref(),
                 point,
                 series_offset,
-            ))
-        })?;
+            )?);
+            if let Some(work) = &mut work {
+                pending += 1;
+                if pending == 256 {
+                    work.checkpoint(pending)
+                        .await
+                        .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+                    require_cubic_workspace(runtime)?;
+                    pending = 0;
+                }
+            }
+        }
+    }
+    if let Some(work) = &mut work {
+        work.checkpoint(pending)
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+        require_cubic_workspace(runtime)?;
     }
     finish_interpolant_output(out, out_shape, spec.values.numeric_dtype())
 }

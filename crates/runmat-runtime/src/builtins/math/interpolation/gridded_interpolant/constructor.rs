@@ -297,6 +297,27 @@ pub(super) fn validate_method_support(
     extrapolation: ExtrapolationMethod,
 ) -> BuiltinResult<()> {
     let rank = grid_vectors.len();
+    if extrapolation == ExtrapolationMethod::Cubic && method != InterpMethod::Cubic {
+        return Err(unsupported(
+            "RunMat currently requires cubic interpolation to select cubic extrapolation",
+        ));
+    }
+    if method == InterpMethod::Cubic {
+        for (dim, grid) in grid_vectors.iter().enumerate() {
+            if grid.len() < 4 {
+                return Err(invalid(format!(
+                    "cubic interpolation requires at least four grid points in dimension {}",
+                    dim + 1
+                )));
+            }
+            if !cubic_axis_is_uniform(grid) {
+                return Err(invalid(format!(
+                    "cubic interpolation requires uniform spacing in dimension {}",
+                    dim + 1
+                )));
+            }
+        }
+    }
     if is_step_method(method) && rank != 1 {
         return Err(unsupported(
             "next and previous griddedInterpolant methods are currently supported for 1-D grids",
@@ -351,4 +372,24 @@ pub(super) fn validate_method_support(
         return Err(invalid("pchip requires at least four grid points"));
     }
     Ok(())
+}
+
+fn cubic_axis_is_uniform(grid: &[f64]) -> bool {
+    // Construction retains coordinates as doubles. First allow double
+    // roundoff and then admit a grid that matches an equidistant axis rounded
+    // to single precision. Do not approximate visibly nonuniform spacing.
+    let first = grid[0];
+    let step = (grid[grid.len() - 1] - first) / (grid.len() - 1) as f64;
+    if !step.is_finite() || step <= 0.0 {
+        return false;
+    }
+    let ideal = |index: usize| step.mul_add(index as f64, first);
+    grid.iter().enumerate().all(|(index, &actual)| {
+        let expected = ideal(index);
+        let rounding = 4.0 * f64::EPSILON * actual.abs().max(expected.abs()).max(step);
+        (actual - expected).abs() <= rounding.min(step / 16.0)
+    }) || grid.iter().enumerate().all(|(index, &actual)| {
+        let expected = ideal(index);
+        (actual - expected).abs() <= step / 16.0 && actual == f64::from(expected as f32)
+    })
 }

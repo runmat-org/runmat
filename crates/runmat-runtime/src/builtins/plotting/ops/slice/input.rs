@@ -65,9 +65,7 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
             } else if text.eq_ignore_ascii_case("nearest") {
                 "nearest"
             } else if text.eq_ignore_ascii_case("cubic") {
-                return Err(invalid(
-                    "slice: cubic volume interpolation is not implemented",
-                ));
+                "cubic"
             } else {
                 return Err(invalid(
                     "slice: interpolation method must be linear, nearest, or cubic",

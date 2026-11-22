@@ -63,6 +63,7 @@ static GRIDDED_INTERPOLANT_CLASS_REGISTERED: crate::class_registry::ClassRegistr
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InterpMethod {
     Linear,
+    Cubic,
     Nearest,
     Next,
     Previous,
@@ -74,6 +75,7 @@ enum InterpMethod {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExtrapolationMethod {
     Linear,
+    Cubic,
     Nearest,
     Next,
     Previous,
@@ -276,8 +278,16 @@ async fn gridded_interpolant_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    let raw = args.view();
+    let cubic = (raw.len().saturating_sub(2)..raw.len()).any(|index| is_cubic_keyword(&raw[index]));
+    if cubic {
+        require_cubic_workspace(runtime.as_ref())?;
+    }
     ensure_constructor_integer_extensions(args.view())?;
     let args = gather_values(&args, runtime.as_ref()).await?;
+    if cubic {
+        require_cubic_workspace(runtime.as_ref())?;
+    }
     ensure_gridded_interpolant_class_registered();
     let spec = parse_constructor(args)?;
     spec_to_object(runtime.as_ref(), spec)
@@ -322,6 +332,15 @@ async fn gridded_interpolant_read_step(
     let value = match step.kind() {
         crate::object::indexing::ObjectIndexKind::Member => gridded_member(obj, payload),
         crate::object::indexing::ObjectIndexKind::Paren => {
+            if let Value::Object(object) = &obj {
+                if object.is_class(CLASS_IDENTITY)
+                    && [METHOD, EXTRAPOLATION_METHOD]
+                        .into_iter()
+                        .any(|field| object.properties().get(field).is_some_and(is_cubic_keyword))
+                {
+                    require_cubic_workspace(runtime)?;
+                }
+            }
             let query_args = payload_to_args(payload, runtime)?;
             let allocation = admit_spline2_from_object(&obj, query_args.view(), runtime)?;
             let spec = object_to_spec(&obj)?;

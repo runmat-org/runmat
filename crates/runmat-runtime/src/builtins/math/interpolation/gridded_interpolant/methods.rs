@@ -1,5 +1,19 @@
 use super::*;
 
+pub(super) fn is_cubic_keyword(value: &Value) -> bool {
+    match value {
+        Value::String(text) => text
+            .as_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case("cubic")),
+        Value::CharArray(chars) if chars.rows == 1 && chars.data().len() == 5 => {
+            chars.data().iter().zip(b"cubic").all(|(unit, letter)| {
+                u8::try_from(unit.raw()).is_ok_and(|byte| byte.eq_ignore_ascii_case(letter))
+            })
+        }
+        _ => false,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MethodKeyword {
     Linear,
@@ -55,6 +69,7 @@ pub(super) fn parse_trailing_methods(
     } else {
         match method {
             InterpMethod::Linear => ExtrapolationMethod::Linear,
+            InterpMethod::Cubic => ExtrapolationMethod::Cubic,
             InterpMethod::Nearest => ExtrapolationMethod::Nearest,
             InterpMethod::Next => ExtrapolationMethod::Next,
             InterpMethod::Previous => ExtrapolationMethod::Previous,
@@ -73,9 +88,7 @@ pub(super) fn parse_interp_method(keyword: MethodKeyword) -> BuiltinResult<Inter
         MethodKeyword::Next => Ok(InterpMethod::Next),
         MethodKeyword::Previous => Ok(InterpMethod::Previous),
         MethodKeyword::Pchip => Ok(InterpMethod::Pchip),
-        MethodKeyword::Cubic => Err(unsupported(
-            "method 'cubic' is not yet implemented for griddedInterpolant",
-        )),
+        MethodKeyword::Cubic => Ok(InterpMethod::Cubic),
         MethodKeyword::Spline => Ok(InterpMethod::Spline),
         MethodKeyword::Makima => Ok(InterpMethod::Makima),
         MethodKeyword::None => Err(invalid("'none' is only valid as an extrapolation method")),
@@ -89,9 +102,7 @@ pub(super) fn parse_extrap_method(keyword: MethodKeyword) -> BuiltinResult<Extra
         MethodKeyword::Next => Ok(ExtrapolationMethod::Next),
         MethodKeyword::Previous => Ok(ExtrapolationMethod::Previous),
         MethodKeyword::Pchip => Ok(ExtrapolationMethod::Pchip),
-        MethodKeyword::Cubic => Err(unsupported(
-            "extrapolation method 'cubic' is not yet implemented for griddedInterpolant",
-        )),
+        MethodKeyword::Cubic => Ok(ExtrapolationMethod::Cubic),
         MethodKeyword::Spline => Ok(ExtrapolationMethod::Spline),
         MethodKeyword::None => Ok(ExtrapolationMethod::None),
         MethodKeyword::Makima => Ok(ExtrapolationMethod::Makima),

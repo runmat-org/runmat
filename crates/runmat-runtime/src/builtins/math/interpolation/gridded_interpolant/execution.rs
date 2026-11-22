@@ -5,22 +5,23 @@ pub(super) fn interpolate_point(
     values: &[f64],
     point: &[f64],
     series_offset: usize,
-) -> f64 {
+) -> BuiltinResult<f64> {
     if point.iter().any(|value| value.is_nan()) {
-        return f64::NAN;
+        return Ok(f64::NAN);
     }
     if point_outside_grid(spec, point) {
         return extrapolate_point(spec, values, point, series_offset);
     }
-    match spec.method {
+    Ok(match spec.method {
         InterpMethod::Linear => interpolate_linear(spec, values, point, series_offset),
+        InterpMethod::Cubic => interpolate_cubic(spec, values, point, series_offset),
         InterpMethod::Nearest => interpolate_nearest(spec, values, point, series_offset),
         InterpMethod::Next => interpolate_step(spec, values, point[0], series_offset, true),
         InterpMethod::Previous => interpolate_step(spec, values, point[0], series_offset, false),
         InterpMethod::Pchip | InterpMethod::Spline | InterpMethod::Makima => {
             unreachable!("higher-order methods use evaluate_piecewise_interpolant")
         }
-    }
+    })
 }
 
 pub(super) fn point_outside_grid(spec: &InterpolantSpec, point: &[f64]) -> bool {
@@ -35,9 +36,14 @@ pub(super) fn extrapolate_point(
     values: &[f64],
     point: &[f64],
     series_offset: usize,
-) -> f64 {
-    match spec.extrapolation {
+) -> BuiltinResult<f64> {
+    Ok(match spec.extrapolation {
         ExtrapolationMethod::None => f64::NAN,
+        ExtrapolationMethod::Cubic => {
+            return Err(unsupported(
+                "cubic extrapolation outside the sample grid is not supported; choose 'none', 'nearest', or 'linear'",
+            ));
+        }
         ExtrapolationMethod::Linear => interpolate_linear(spec, values, point, series_offset),
         ExtrapolationMethod::Nearest => interpolate_nearest(spec, values, point, series_offset),
         ExtrapolationMethod::Next => interpolate_step(spec, values, point[0], series_offset, true),
@@ -47,7 +53,7 @@ pub(super) fn extrapolate_point(
         ExtrapolationMethod::Pchip | ExtrapolationMethod::Spline | ExtrapolationMethod::Makima => {
             unreachable!("piecewise extrapolation uses evaluate_piecewise_interpolant")
         }
-    }
+    })
 }
 
 pub(super) fn is_piecewise_method(method: InterpMethod) -> bool {
@@ -68,6 +74,93 @@ pub(super) fn is_step_extrapolation(method: ExtrapolationMethod) -> bool {
     )
 }
 
+/// Keys cubic-convolution weights for the four samples around a uniform cell.
+/// `t` is the position from the left sample to the right sample of the cell.
+pub(super) fn keys_cubic_cell_weights(t: f64) -> [f64; 4] {
+    debug_assert!((0.0..=1.0).contains(&t));
+    let u = 1.0 - t;
+    [
+        -0.5 * t * u * u,
+        u * (1.0 + t - 1.5 * t * t),
+        t * (1.0 + u - 1.5 * u * u),
+        -0.5 * u * t * t,
+    ]
+}
+
+#[derive(Clone, Copy, Default)]
+struct CubicAxis {
+    first: usize,
+    stride: usize,
+    weights: [f64; 4],
+}
+
+impl CubicAxis {
+    fn at(grid: &[f64], coord: f64, stride: usize) -> Self {
+        let (first, weights) =
+            match grid.binary_search_by(|sample| sample.partial_cmp(&coord).unwrap()) {
+                Ok(index) => (index, [1.0, 0.0, 0.0, 0.0]),
+                Err(hi) => {
+                    let lo = hi - 1;
+                    let t = (coord - grid[lo]) / (grid[hi] - grid[lo]);
+                    let [a, b, c, d] = keys_cubic_cell_weights(t);
+                    // Fold Keys (1981), equations 19 and 25, into the
+                    // weights. Each ghost sample is 3*edge - 3*next + third.
+                    if lo == 0 {
+                        (0, [b + 3.0 * a, c - 3.0 * a, d + a, 0.0])
+                    } else if hi == grid.len() - 1 {
+                        (lo - 1, [a + d, b - 3.0 * d, c + 3.0 * d, 0.0])
+                    } else {
+                        (lo - 1, [a, b, c, d])
+                    }
+                }
+            };
+        Self {
+            first,
+            stride,
+            weights,
+        }
+    }
+}
+
+fn interpolate_cubic(
+    spec: &InterpolantSpec,
+    values: &[f64],
+    point: &[f64],
+    series_offset: usize,
+) -> f64 {
+    // At four or more samples per axis, a grid whose size fits usize cannot
+    // have more axes than this. Keep per-point stencil storage on the stack.
+    const MAX_RANK: usize = (usize::BITS as usize - 1) / 2;
+    let mut axes = [CubicAxis::default(); MAX_RANK];
+    let mut stride = 1;
+    for ((axis, grid), &coordinate) in axes.iter_mut().zip(&spec.grid_vectors).zip(point) {
+        *axis = CubicAxis::at(grid, coordinate, stride);
+        stride *= grid.len();
+    }
+    let axes = &axes[..point.len()];
+    sample_cubic_axes(axes, values, series_offset)
+}
+
+fn sample_cubic_axes(axes: &[CubicAxis], values: &[f64], offset: usize) -> f64 {
+    let Some((axis, remaining)) = axes.split_last() else {
+        return values[offset];
+    };
+    axis.weights
+        .iter()
+        .enumerate()
+        .filter(|(_, weight)| **weight != 0.0)
+        .map(|(index, weight)| {
+            let sample = sample_cubic_axes(
+                remaining,
+                values,
+                offset + (axis.first + index) * axis.stride,
+            );
+            sample * weight
+        })
+        .reduce(|left, right| left + right)
+        .expect("a cubic stencil contains a nonzero weight")
+}
+
 pub(super) fn evaluate_piecewise_scalar(
     spec: &InterpolantSpec,
     values: &[f64],
@@ -83,6 +176,9 @@ pub(super) fn evaluate_piecewise_scalar(
     if !in_range {
         match spec.extrapolation {
             ExtrapolationMethod::None => return f64::NAN,
+            ExtrapolationMethod::Cubic => {
+                unreachable!("cubic extrapolation requires cubic interpolation")
+            }
             ExtrapolationMethod::Nearest => {
                 let idx = if coord < grid[0] { 0 } else { grid.len() - 1 };
                 return values[series_offset + idx];
@@ -270,6 +366,7 @@ pub(super) fn unravel_column_major(mut linear: usize, shape: &[usize]) -> Vec<us
 pub(super) fn interp_method_name(method: InterpMethod) -> &'static str {
     match method {
         InterpMethod::Linear => "linear",
+        InterpMethod::Cubic => "cubic",
         InterpMethod::Nearest => "nearest",
         InterpMethod::Next => "next",
         InterpMethod::Previous => "previous",
@@ -282,6 +379,7 @@ pub(super) fn interp_method_name(method: InterpMethod) -> &'static str {
 pub(super) fn extrap_method_name(method: ExtrapolationMethod) -> &'static str {
     match method {
         ExtrapolationMethod::Linear => "linear",
+        ExtrapolationMethod::Cubic => "cubic",
         ExtrapolationMethod::Nearest => "nearest",
         ExtrapolationMethod::Next => "next",
         ExtrapolationMethod::Previous => "previous",

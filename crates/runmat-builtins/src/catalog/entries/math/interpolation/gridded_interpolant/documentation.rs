@@ -11,7 +11,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     slug: Some("griddedInterpolant"),
     summary: "Create an object that interpolates real dense data on a rectilinear grid.",
     description: "`griddedInterpolant` constructs an interpolant object with GridVectors, Values, Method, and ExtrapolationMethod properties. Calling the object with parentheses evaluates it at query points.",
-    keywords: &["griddedInterpolant", "interpolation", "grid", "linear", "nearest", "pchip", "spline", "makima"],
+    keywords: &["griddedInterpolant", "interpolation", "grid", "linear", "nearest", "pchip", "cubic", "spline", "makima"],
     related: &["interp1", "interp2", "pchip", "spline"],
     sections: &[
         BuiltinDocumentationSection {
@@ -19,7 +19,9 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "`griddedInterpolant(V)` uses default grid vectors `1:size(V,dim)`. `griddedInterpolant(x,v)` and `griddedInterpolant({x1,...,xn},V)` use explicit compact grid vectors. Full-grid `griddedInterpolant(X1,...,Xn,V)` extracts vectors from rectilinear monotone grids.",
                 "Grid vectors are finite, strictly increasing real vectors with at least two points. Values are real dense arrays whose leading dimensions match the grid. Single-precision Values remain single in the object and in tensor evaluation; scalar double results use numeric scalars.",
-                "Method may be linear, nearest, next, previous, pchip, spline, or makima. Pchip and makima are 1-D; spline uses shared not-a-knot coefficients for 1-D and a tensor product for 2-D. ExtrapolationMethod also accepts none. Cubic convolution, multidimensional makima, and spline above 2-D return explicit errors rather than a substitute interpolation. Makima extrapolation currently requires makima interpolation.",
+                "Method may be linear, nearest, next, previous, pchip, cubic, spline, or makima. RunMat supports pchip and makima in 1-D, and not-a-knot spline in 1-D and 2-D. Makima extrapolation requires makima interpolation.",
+                "Cubic interpolation applies Keys cubic convolution along each axis. Give each axis at least four points at uniform spacing; the step can differ between axes. Queries at grid points return the samples. Cubic interpolation requires an unrestricted host workspace.",
+                "For a cubic interpolant, set ExtrapolationMethod to none, nearest, or linear when queries may leave the grid. The omitted extrapolation setting follows Method. Out-of-grid queries with cubic extrapolation selected return an error. Set none to return NaN outside the grid.",
             ],
         },
         BuiltinDocumentationSection {
@@ -72,7 +74,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationLink { label: "interp2", target: BuiltinDocumentationLinkTarget::Builtin("interp2") },
         BuiltinDocumentationLink { label: "pchip", target: BuiltinDocumentationLinkTarget::Builtin("pchip") },
         BuiltinDocumentationLink { label: "spline", target: BuiltinDocumentationLinkTarget::Builtin("spline") },
-        BuiltinDocumentationLink { label: "MATLAB griddedInterpolant reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/griddedinterpolant.html") },
+        BuiltinDocumentationLink { label: "MATLAB R2026a griddedInterpolant reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/griddedinterpolant.html") },
+        BuiltinDocumentationLink { label: "Keys cubic convolution and boundary conditions", target: BuiltinDocumentationLinkTarget::External("https://doi.org/10.1109/TASSP.1981.1163711") },
         BuiltinDocumentationLink { label: "Open an issue", target: BuiltinDocumentationLinkTarget::External("https://github.com/runmat-org/runmat/issues/new/choose") },
     ],
     media: &[],
