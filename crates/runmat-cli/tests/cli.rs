@@ -740,6 +740,13 @@ fn selected_native_grid_scroll_uses_presented_viewport() {
             "selectedGridBrowser = false;\n",
             include_str!("fixtures/selected_grid_viewport.m"),
             "\nclose(fig);\n",
+            "implicitGrid = uigridlayout;\n",
+            "implicitFigure = get(implicitGrid, 'Parent');\n",
+            "assert(isvalid(implicitFigure));\n",
+            "assert(isequal(get(implicitGrid, 'RowHeight'), {'1x', '1x'}));\n",
+            "assert(isequal(get(implicitGrid, 'ColumnWidth'), {'1x', '1x'}));\n",
+            "close(implicitFigure);\n",
+            "disp('selected-grid-bare-constructor-ok');\n",
         ),
     )
     .unwrap();
@@ -779,6 +786,7 @@ fn selected_native_grid_scroll_uses_presented_viewport() {
             "selected-grid-before-scroll",
             "selected-grid-after-scroll",
             "selected-grid-viewport-ok",
+            "selected-grid-bare-constructor-ok",
         ],
         "{stdout}\n{stderr}"
     );
