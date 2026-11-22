@@ -20,6 +20,7 @@ struct Host {
     presentations: Cell<u32>,
     staged: Cell<u32>,
     expected_tables: Cell<usize>,
+    axes_geometry: Cell<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>>,
 }
 
 impl RuntimeGraphicsPresentationService for Host {
@@ -60,6 +61,17 @@ impl RuntimeGraphicsPresentationService for Host {
         assert!(graphics_receiver_valid(&receiver));
         self.staged.set(self.staged.get() + 1);
         Ok(crate::context::GraphicsSceneStaging::DeferredToFlush)
+    }
+
+    fn presented_grid_axes_geometry(
+        &self,
+        _: &RuntimeContext,
+        figure: &GraphicsReceiverRef,
+        _: &runmat_value::GraphicsSceneLease,
+        _: usize,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>> {
+        assert!(graphics_receiver_valid(figure));
+        Ok(self.axes_geometry.get())
     }
 }
 
@@ -853,7 +865,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let layout_receiver = select(layout.value()).receiver().clone();
         let table_receiver = select(nested.value()).receiver().clone();
 
-        let axes_args = [grid.value().clone(), Value::from("YLim"),
+        let axes_args = [grid.value().clone(), Value::from("Units"), Value::from("normalized"), Value::from("YLim"),
             Value::Tensor(Tensor::new(vec![-2.0, 3.0], vec![1, 2]).unwrap())];
         let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
             Some(runtime.clone()),
@@ -868,15 +880,65 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(2.0));
         assign(grid.value(), "BackgroundColor", &Value::from("red")).unwrap();
         assert!(member(axes.value(), "OuterPosition").is_err(), "fixture has no measured viewport");
+        host.axes_geometry.set(Some(runmat_plot::plots::app_geometry::GridAxesGeometry {
+            position: [20.0, 40.0, 100.0, 80.0],
+            inner_position: [40.0, 60.0, 50.0, 40.0],
+            parent_size: [200.0, 400.0],
+        }));
+        let rect = |values: [f64; 4]| Value::Tensor(Tensor::new(values.to_vec(), vec![1, 4]).unwrap());
+        assert_eq!(member(axes.value(), "Units").unwrap().value(), &Value::from("normalized"));
+        assert_eq!(member(axes.value(), "Position").unwrap().value(), &rect([0.1, 0.1, 0.5, 0.2]));
+        assert_eq!(member(axes.value(), "InnerPosition").unwrap().value(), &rect([0.2, 0.15, 0.25, 0.1]));
+        assign(axes.value(), "Units", &Value::from("pixels")).unwrap();
+        assert_eq!(member(axes.value(), "OuterPosition").unwrap().value(), &rect([20.0, 40.0, 100.0, 80.0]));
+        assert!(assign(axes.value(), "Units", &Value::from("characters")).is_err());
+        assert!(assign(axes.value(), "Position", &rect([1.0, 2.0, 3.0, 4.0])).is_err());
+        assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(2.0));
+        host.axes_geometry.set(None);
         let axes_layout_receiver = select(axes_layout.value()).receiver().clone();
+        let plot_args = [
+            axes.value().clone(), Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
+        ];
+        let plot = futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin_registered(
+            Some(runtime.clone()), BuiltinArguments::from_borrowed(&plot_args, Some(&runtime)).unwrap(),
+        )).unwrap();
+        let plot_receiver = plot_child_graphics_receiver(plot as u64).unwrap().unwrap();
+        let other_grid = futures::executor::block_on(super::super::app_control::create_grid_layout(
+            &runtime, FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+        )).unwrap();
+        host.reject_before_commit.set(true);
+        assert!(assign(axes.value(), "Parent", other_grid.value()).is_err());
+        assert_eq!(member(axes.value(), "Parent").unwrap().value(), grid.value());
+        assert!(graphics_receiver_valid(&axes_layout_receiver));
+        assert!(graphics_receiver_valid(&plot_receiver));
+        host.reject_before_commit.set(false);
+        assign(axes.value(), "Parent", other_grid.value()).unwrap();
+        assert_eq!(member(axes.value(), "Parent").unwrap().value(), other_grid.value());
+        assert_eq!(member(other_grid.value(), "Children").unwrap().value(), axes.value());
+        assert_eq!(member(grid.value(), "Children").unwrap().value(), reordered.value());
+        assert!(graphics_receiver_valid(&axes_receiver));
+        assert!(graphics_receiver_valid(&plot_receiver));
+        assert!(!graphics_receiver_valid(&axes_layout_receiver));
+        let moved_layout = member(axes.value(), "Layout").unwrap();
+        let moved_layout_receiver = select(moved_layout.value()).receiver().clone();
+        assert_eq!(member(moved_layout.value(), "Row").unwrap().value(), &Value::Num(1.0));
+        assert_eq!(member(moved_layout.value(), "Column").unwrap().value(), &Value::Num(1.0));
+        assign(axes.value(), "Parent", other_grid.value()).unwrap();
+        assert!(graphics_receiver_valid(&moved_layout_receiver));
         host.expected_tables.set(0);
         assert!(futures::executor::block_on(super::super::app_control::try_delete(
             Some(&runtime), grid.value(),
         )).unwrap());
         assert!(!graphics_receiver_valid(&layout_receiver));
         assert!(!graphics_receiver_valid(&table_receiver));
+        assert!(graphics_receiver_valid(&axes_receiver));
+        assert!(graphics_receiver_valid(&plot_receiver));
+        assert!(futures::executor::block_on(super::super::app_control::try_delete(
+            Some(&runtime), other_grid.value(),
+        )).unwrap());
         assert!(!graphics_receiver_valid(&axes_receiver));
-        assert!(!graphics_receiver_valid(&axes_layout_receiver));
+        assert!(!graphics_receiver_valid(&moved_layout_receiver));
+        assert!(!graphics_receiver_valid(&plot_receiver));
         assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
         close_figure(Some(owner)).unwrap();
     });

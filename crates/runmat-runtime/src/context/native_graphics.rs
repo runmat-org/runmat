@@ -852,7 +852,7 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
         index: usize,
-    ) -> Result<Option<AppControlGeometry>, RuntimeError> {
+    ) -> Result<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>, RuntimeError> {
         self.read_presented_window(runtime, receiver, scene, |port| {
             port.presented_grid_axes_geometry(receiver, scene, index)
         })

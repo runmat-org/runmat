@@ -105,11 +105,7 @@ pub(crate) fn create_grid_app_axes(
     let parent_slot = parent
         .parent_slot()
         .ok_or_else(|| failure("requires an exact live grid parent"))?;
-    if edits.has_authored_layout() {
-        return Err(failure(
-            "a grid, rather than authored Position or Units, lays out these axes",
-        ));
-    }
+    let layout = edits.resolve_grid_layout()?;
     work.check()?;
     let handle = parent.selection().figure_handle();
     let source = parent.figure();
@@ -149,7 +145,6 @@ pub(crate) fn create_grid_app_axes(
         .map_err(failure)?;
     let placed = candidate.add_ui_axes();
     debug_assert_eq!(placed, index);
-    let layout = edits.resolve_layout(source.position)?;
     edits.apply(&mut candidate, index, layout);
     candidate
         .place_ui_axes_in_app_grid(index, AppGridPlacement { parent_slot, cell })
@@ -296,7 +291,7 @@ pub(crate) fn read_grid_property(
     let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
         return Err(fail("requires exact grid axes"));
     };
-    let value = {
+    let (value, units) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -311,7 +306,7 @@ pub(crate) fn read_grid_property(
             .as_ref()
             .filter(|entry| layout_cell_in_state(state, index, &entry.receiver).is_some())
             .ok_or_else(|| fail("grid axes layout retired"))?;
-        match property {
+        let value = match property {
             "layout" => Some(layout.value.clone()),
             "parent" => Some(
                 state.app_controls[&placement.parent_slot]
@@ -319,7 +314,11 @@ pub(crate) fn read_grid_property(
                     .clone(),
             ),
             _ => None,
-        }
+        };
+        let units = runmat_plot::plots::figure::AxesPositionUnits::parse(
+            &state.figure.axes_metadata(index).expect("selected grid axes").units,
+        );
+        (value, units)
     };
     let value = if let Some(token) = value {
         token
@@ -339,12 +338,14 @@ pub(crate) fn read_grid_property(
             )?
             .ok_or_else(|| fail("grid axes geometry needs a measured selected viewport"))?;
         let bounds = if property == "innerposition" {
-            geometry
-                .inner_position
-                .ok_or_else(|| fail("grid axes has no measured plot area"))?
+            geometry.inner_position
         } else {
             geometry.position
         };
+        let units = units.ok_or_else(|| fail("character units require host control-font metrics"))?;
+        let bounds = runmat_plot::plots::figure::AxesPositionUnits::Pixels
+            .convert(bounds, units, geometry.parent_size)
+            .ok_or_else(|| fail("grid axes geometry cannot be represented in the requested Units"))?;
         Tensor::new(bounds.to_vec(), vec![1, 4])
             .map(Value::Tensor)
             .map_err(|_| fail("grid axes position could not be materialized"))?
@@ -401,8 +402,40 @@ pub(super) async fn assign_grid_axes(
     column: Option<[u8; 2]>,
     name: &'static str,
 ) -> BuiltinResult<()> {
+    update_grid_placement(runtime, work, selection, index, None, row, column, name).await
+}
+
+pub(crate) async fn reparent_grid_axes(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    index: usize,
+    parent: &Value,
+    name: &'static str,
+) -> BuiltinResult<()> {
     let fail = |detail| grid_axes_error(name, detail);
-    let (source, mut placement) = {
+    let runtime = runtime.ok_or_else(|| fail("requires the original grid axes Runtime"))?;
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let parent = super::super::properties::select_graphics_property(parent, name)?
+        .ok_or_else(|| fail("Parent requires a live GridLayout in this Figure"))?;
+    let parent = SelectedAppFigure::capture_grid_child(parent, runtime, name)?;
+    if !selection.figure_receiver().shares_lease(parent.selection().figure_receiver()) {
+        return Err(fail("Parent cannot move grid axes to another Figure"));
+    }
+    update_grid_placement(runtime, &work, selection, index, Some(parent), None, None, name).await
+}
+
+async fn update_grid_placement(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    index: usize,
+    parent: Option<SelectedAppFigure>,
+    row: Option<[u8; 2]>,
+    column: Option<[u8; 2]>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let fail = |detail| grid_axes_error(name, detail);
+    let (source, before) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -416,7 +449,44 @@ pub(super) async fn assign_grid_axes(
                 .expect("live grid axes"),
         )
     };
-    let before = placement;
+    let mut placement = before;
+    work.check()?;
+    let mut frames = None;
+    if let Some(parent) = &parent {
+        if !FigureOwner::ptr_eq(&source, parent.figure()) {
+            return Err(fail("selected grid axes scene changed"));
+        }
+        let slot = parent
+            .parent_slot()
+            .ok_or_else(|| fail("Parent requires a live GridLayout in this Figure"))?;
+        if slot != before.parent_slot {
+            use runmat_value::GraphicsGridChild::UiAxes;
+            let mut proposed = source.app_control_frames().to_vec();
+            for frame in &mut proposed {
+                if frame.slot == before.parent_slot {
+                    frame.grid_child_order.retain(|child| *child != UiAxes(index));
+                } else if frame.slot == slot {
+                    let grid = frame
+                        .grid
+                        .as_mut()
+                        .ok_or_else(|| fail("selected grid lost its layout"))?;
+                    placement.cell = grid
+                        .auto_place(app_control::grid::occupied_cells(&source, slot))
+                        .ok_or_else(|| fail("grid has no remaining track capacity"))?;
+                    frame.grid_child_order =
+                        runmat_plot::plots::app_control::grid_children_in_paint_order(
+                            source.app_control_frames(),
+                            source.ui_tables(),
+                            source.app_grid_axes(),
+                            slot,
+                        );
+                    frame.grid_child_order.push(UiAxes(index));
+                }
+            }
+            placement.parent_slot = slot;
+            frames = Some(proposed);
+        }
+    }
     if let Some(row) = row {
         placement.cell.row = row;
     }
@@ -425,18 +495,23 @@ pub(super) async fn assign_grid_axes(
     }
     work.check()?;
     if before == placement {
-        return selection
-            .ensure_current()
-            .map_err(|cause| map_figure_error(name, cause));
+        let guard = registry();
+        if let Some(parent) = parent {
+            parent.into_current(&guard, name)?;
+        }
+        selection.validate(&guard).map_err(|cause| map_figure_error(name, cause))?;
+        return work.check_invocation();
     }
     let service = runtime
         .service_ports()
         .require_graphics_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
         .clone();
-    let budget = source
-        .retained_snapshot_bytes()
-        .ok_or_else(|| fail("scene retention overflowed"))?;
+    let budget = match &frames {
+        Some(frames) => source.app_control_proposal_bytes(frames, frames.capacity()),
+        None => source.retained_snapshot_bytes(),
+    }
+    .ok_or_else(|| fail("scene retention overflowed"))?;
     let proposal = RuntimeGraphicsSceneProposal::from_property(selection, &source, budget)?;
     {
         let _entered = runtime.enter();
@@ -444,16 +519,37 @@ pub(super) async fn assign_grid_axes(
     }
     work.check()?;
     let mut candidate = source.as_ref().clone();
+    if let Some(frames) = frames {
+        candidate.replace_app_control_frames(frames).map_err(fail)?;
+    }
     candidate
         .place_ui_axes_in_app_grid(index, placement)
         .map_err(fail)?;
+    if candidate.retained_snapshot_bytes().is_none_or(|actual| actual > budget) {
+        return Err(fail("materialized grid axes scene exceeds the admitted bound"));
+    }
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    let layout = if placement.parent_slot != before.parent_slot {
+        retirement.arm();
+        Some(app_control::new_layout_entry(
+            runtime,
+            selection.figure_handle(),
+            runmat_value::GraphicsGridChild::UiAxes(index),
+            name,
+        )?)
+    } else {
+        None
+    };
     let defer = runtime.graphics_callback_mutation().is_some();
     if defer {
         app_control::stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
     }
     work.check()?;
-    let scene = {
+    let (scene, retired_layout) = {
         let mut guard = registry();
+        if let Some(parent) = parent {
+            parent.into_current(&guard, name)?;
+        }
         let state = selection
             .validate(&guard)
             .map_err(|cause| map_figure_error(name, cause))?;
@@ -462,22 +558,31 @@ pub(super) async fn assign_grid_axes(
             return Err(fail("selected grid axes scene changed"));
         }
         #[cfg(any(test, feature = "menu-qualification"))]
-        if !app_control::lifecycle::admits_live_control_mutation(state, placement.parent_slot) {
+        if !app_control::lifecycle::admits_live_control_mutation(state, placement.parent_slot)
+            || !app_control::lifecycle::admits_live_control_mutation(state, before.parent_slot)
+        {
             return Err(fail("grid axes parent is reserved for deletion"));
         }
         let predecessor = state.scene_lease.clone();
         let mutation = app_control::admitted_mutation(runtime, selection, state, name)?;
         let handle = selection.figure_handle();
         work.check_invocation()?;
-        app_control::publish_with_successor(
-            get_state_mut(&mut guard, handle),
+        let state = get_state_mut(&mut guard, handle);
+        let retired_layout = layout.and_then(|layout| {
+            state.axes_receivers.get_mut(&index)
+                .expect("validated retained grid axes").layout.replace(layout)
+        });
+        let scene = app_control::publish_with_successor(
+            state,
             candidate,
             handle,
             selection.figure_receiver(),
             mutation,
             &predecessor,
-        )
+        );
+        (scene, retired_layout)
     };
+    drop(retired_layout);
     app_control::complete_update(runtime, work, Some((service, scene)), defer).await
 }
 

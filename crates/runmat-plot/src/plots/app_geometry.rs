@@ -46,12 +46,21 @@ pub struct AppControlGeometry {
     pub inner_position: Option<[f64; 4]>,
 }
 
+/// The axes and the exact parent used by the same layout pass, in logical
+/// pixels. The parent sizes, rather than the Figure size, normalize readback.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GridAxesGeometry {
+    pub position: [f64; 4],
+    pub inner_position: [f64; 4],
+    pub parent_size: [f64; 2],
+}
+
 /// A renderer's bounded observation, without presentation authority.
 #[derive(Debug, Default)]
 pub struct AppFrameGeometry {
     measured: Vec<(u32, AppControlGeometry)>,
     table_positions: Vec<(u32, [f64; 4])>,
-    axes_positions: Vec<(usize, AppControlGeometry)>,
+    axes_positions: Vec<(usize, GridAxesGeometry)>,
     #[cfg(feature = "egui-overlay")]
     pub(crate) axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
@@ -111,12 +120,12 @@ pub(crate) struct MenuBranches {
 }
 
 impl AppFrameGeometry {
-    #[cfg(feature = "egui-overlay")]
-    pub(crate) fn record_axes_geometry(&mut self, index: usize, geometry: AppControlGeometry) {
+    #[cfg(any(feature = "egui-overlay", test))]
+    pub(crate) fn record_axes_geometry(&mut self, index: usize, geometry: GridAxesGeometry) {
         self.axes_positions.push((index, geometry));
     }
 
-    pub fn axes_geometry(&self, index: usize) -> Option<AppControlGeometry> {
+    pub fn axes_geometry(&self, index: usize) -> Option<GridAxesGeometry> {
         self.axes_positions.iter().find(|(slot, _)| *slot == index).map(|(_, geometry)| *geometry)
     }
     #[cfg(feature = "egui-overlay")]
@@ -1165,7 +1174,7 @@ impl AppGeometrySurface {
         figure: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
         index: usize,
-    ) -> Option<AppControlGeometry> {
+    ) -> Option<GridAxesGeometry> {
         let guard = self.0 .0.lock().expect("app geometry surface poisoned");
         let frame = guard.as_ref()?;
         if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
@@ -1361,15 +1370,22 @@ mod tests {
             position: [15.0, 20.0, 100.0, 50.0],
             inner_position: None,
         };
+        let axes = GridAxesGeometry {
+            position: [10.0, 20.0, 50.0, 30.0],
+            inner_position: [15.0, 25.0, 40.0, 20.0],
+            parent_size: [200.0, 100.0],
+        };
         let sample = || {
             let mut sample = AppFrameGeometry::default();
             sample.record(3, geometry);
+            sample.record_axes_geometry(0, axes);
             sample.record_input(3, [0.0, 0.0, 100.0, 50.0]);
             sample.record_menu_bar(&menu, 1 << 5, MenuBranches::default());
             sample
         };
         let before_resize = surface.begin(&figure, &scene).unwrap();
         assert!(surface.read(&figure, &scene, 3).is_none());
+        assert!(surface.read_axes_geometry(&figure, &scene, 0).is_none());
         assert!(surface
             .menu_bar_presentation(&figure, &scene, &menu)
             .is_none());
@@ -1382,6 +1398,8 @@ mod tests {
             .presented_with_gesture(after_resize, sample(), Some(3), Some(5))
             .is_none());
         assert_eq!(surface.read(&figure, &scene, 3), Some(geometry));
+        assert_eq!(surface.read_axes_geometry(&figure, &scene, 0), Some(axes));
+        assert!(surface.read_axes_geometry(&figure, &GraphicsSceneLease::candidate(4), 0).is_none());
         let menu_receipt = surface
             .menu_bar_presentation(&figure, &scene, &menu)
             .unwrap();

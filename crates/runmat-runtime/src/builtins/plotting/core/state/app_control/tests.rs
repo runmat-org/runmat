@@ -1729,28 +1729,34 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             "test",
         ))
         .unwrap();
-        assert!(matches!(
-            read_figure_children(&runtime, &selected(parent.value()), "test").unwrap().unwrap().value(),
-            Value::ObjectArray(array) if array.is_empty()
-        ));
+        // The callback-only control drops out of discovery, while the Figure's
+        // independently owned ContextMenu keeps its default handle visibility.
+        assert_eq!(
+            read_figure_children(&runtime, &selected(parent.value()), "test")
+                .unwrap()
+                .unwrap()
+                .value(),
+            context.value(),
+        );
         let received = Rc::new(std::cell::Cell::new(0_u32));
         let ingress = attach_button_response(&runtime, control.value(), {
             let received = received.clone();
             let parent = parent.value().clone();
             let control = control.value().clone();
+            let context = context.value().clone();
             Rc::new(move |callback, event, payload| {
                 assert_eq!(event.kind, GraphicsCallbackKind::AppButtonValueChanged);
                 assert!(matches!(
                     payload,
                     GraphicsCallbackRolePayload::AppButton { .. }
                 ));
-                assert_eq!(
-                    read_figure_children(&callback, &selected(&parent), "test")
-                        .unwrap()
-                        .unwrap()
-                        .value(),
-                    &control,
-                );
+                let children = read_figure_children(&callback, &selected(&parent), "test")
+                    .unwrap()
+                    .unwrap();
+                let Value::ObjectArray(children) = children.value() else {
+                    panic!("the callback sees both the menu and its control sibling");
+                };
+                assert_eq!(children.data(), &[context.clone(), control.clone()]);
                 received.set(received.get() + 1);
                 Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
             })

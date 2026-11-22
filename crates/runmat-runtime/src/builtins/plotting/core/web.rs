@@ -410,7 +410,7 @@ pub(crate) mod wasm {
         receiver: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
         index: usize,
-    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGeometry>> {
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>> {
         read_presented_surface(port, runtime, receiver, scene, |entry| {
             entry.renderer.presented_grid_axes_geometry(receiver, scene, index)
         })

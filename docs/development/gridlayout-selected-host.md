@@ -85,6 +85,12 @@ the selected UI Figure. Plot into that handle and use its retained
 `Layout.Row` and `Layout.Column` to arrange or span the axes. The measured
 cell sets `Position` and `OuterPosition`; the rendered plot box sets
 `InnerPosition`. Query these after the host presents the current scene.
+Set `Units` at construction or afterward to read those rectangles in
+pixels, normalized units, inches, centimeters, or points. Normalized
+coordinates use the measured size of the axes' direct GridLayout. Units
+do not move the cell. Character units require host control-font metrics.
+Use the cell properties to change placement; this selected path does not
+accept authored rectangles.
 The Figure scene codec requires version 24 to replay this relationship and
 still accepts older scenes under their original versions.
 
@@ -97,9 +103,14 @@ shows only the visible texels. It does not resize the chart projection.
 Pointer hits use the same visible stacking order. Fit uses the standard
 RunMat UIAxes size.
 
+Set `ax.Parent` to another GridLayout in the same selected Figure to move an
+existing axes. The destination allocates the next free cell. The axes and
+its chart children keep their handles; read `ax.Layout` again because the
+new parent issues a new layout-options handle.
+
 The selected figure cannot yet mix direct Figure axes with grid axes.
-Changing the child's parent or units after placement and preserving chart
-data through ordinary clear of a protected grid remain open. The existing
+Transitions to other parent classes or Figures and preserving chart data
+through ordinary clear of a protected grid remain open. The existing
 context-menu path still requires separate exact chart-object hit evidence.
 GPU tile dimensions and frame texture storage are bounded. A frame that
 exceeds either limit fails without acknowledging a presented scene.
@@ -123,5 +134,6 @@ reparenting. Run the existing Plot
 intrinsic and presented geometry. A Runtime presenter fixture is not a
 Native or Browser product receipt.
 
-Compare the [R2026a constructor](https://www.mathworks.com/help/releases/R2026a/matlab/ref/uigridlayout.html)
-and [GridLayout property reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.gridlayout.html).
+Compare the [R2026a GridLayout constructor](https://www.mathworks.com/help/releases/R2026a/matlab/ref/uigridlayout.html),
+[GridLayout properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.gridlayout.html)
+and [UIAxes properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.control.uiaxes-properties.html).

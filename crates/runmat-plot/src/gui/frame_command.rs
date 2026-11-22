@@ -391,7 +391,7 @@ impl FramePort {
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
         index: usize,
-    ) -> Option<AppControlGeometry> {
+    ) -> Option<crate::plots::app_geometry::GridAxesGeometry> {
         if self.close_signal.load(Ordering::Acquire) {
             return None;
         }

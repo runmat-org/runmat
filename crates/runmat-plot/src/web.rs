@@ -850,7 +850,7 @@ impl WebRenderer {
         receiver: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
         index: usize,
-    ) -> Option<crate::plots::app_geometry::AppControlGeometry> {
+    ) -> Option<crate::plots::app_geometry::GridAxesGeometry> {
         if !self.has_current_app_viewport() {
             return None;
         }

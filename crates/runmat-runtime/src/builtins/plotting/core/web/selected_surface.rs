@@ -197,7 +197,7 @@ impl WebSurfacePresentationPort {
         figure: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
         index: usize,
-    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+    ) -> Result<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>, RuntimeError> {
         super::wasm::presented_grid_axes_geometry(self, runtime, figure, scene, index)
     }
 

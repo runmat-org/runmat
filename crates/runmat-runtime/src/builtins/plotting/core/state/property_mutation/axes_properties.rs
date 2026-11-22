@@ -175,16 +175,20 @@ pub(crate) fn set_axes_units_for_axes_for_property(
             .axes_metadata(axes_index)
             .ok_or(FigureError::InvalidAxesHandle)?;
         let position = if metadata.presentation == AxesPresentation::Ui {
-            let source = AxesPositionUnits::parse(&metadata.units)
-                .ok_or(FigureError::AxesCharacterUnitsUnavailable)?;
             let target = AxesPositionUnits::parse(&units)
                 .ok_or(FigureError::AxesCharacterUnitsUnavailable)?;
-            let [_, _, width, height] = current.figure.position;
-            Some(
-                source
+            if metadata.app_grid_placement.is_some() {
+                // The rendered cell determines the rectangle. Changing units
+                // changes readback, never the cell or its measured geometry.
+                None
+            } else {
+                let source = AxesPositionUnits::parse(&metadata.units)
+                    .ok_or(FigureError::AxesCharacterUnitsUnavailable)?;
+                let [_, _, width, height] = current.figure.position;
+                Some(source
                     .convert(metadata.position, target, [width, height])
-                    .ok_or(FigureError::UnconvertibleAxesPosition)?,
-            )
+                    .ok_or(FigureError::UnconvertibleAxesPosition)?)
+            }
         } else {
             None
         };

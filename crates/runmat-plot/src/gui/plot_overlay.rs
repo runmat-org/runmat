@@ -1677,9 +1677,10 @@ impl PlotOverlay {
                 }
                 if let Some((parent, _, input)) = grid {
                     let relative = crate::overlay::app_control::parent_relative;
-                    app_geometry.record_axes_geometry(i, crate::plots::app_geometry::AppControlGeometry {
+                    app_geometry.record_axes_geometry(i, crate::plots::app_geometry::GridAxesGeometry {
                         position: relative(parent, cell_rect),
-                        inner_position: Some(relative(parent, r)),
+                        inner_position: relative(parent, r),
+                        parent_size: [f64::from(parent.width()), f64::from(parent.height())],
                     });
                     if let Some(input) = input {
                         let context = plot_renderer.last_figure.as_ref().filter(|figure| {

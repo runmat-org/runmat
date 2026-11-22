@@ -191,7 +191,13 @@ async fn set_selected_properties_with_runtime(
                             super::super::state::app_axes::reaccept_layout(runtime, &selection, &pair[1], builtin)?;
                             return Ok(PropertySetOutcome::Complete);
                         }
-                        "position" | "outerposition" | "innerposition" | "parent" | "units" | "layout" =>
+                        "parent" if args.len() == 2 => {
+                            super::super::state::app_axes::reparent_grid_axes(
+                                runtime, &selection, index, &pair[1], builtin,
+                            ).await?;
+                            return Ok(PropertySetOutcome::Complete);
+                        }
+                        "position" | "outerposition" | "innerposition" | "parent" | "layout" =>
                             return Err(plotting_error(builtin, "selected grid owns the axes layout")),
                         _ => {}
                     }

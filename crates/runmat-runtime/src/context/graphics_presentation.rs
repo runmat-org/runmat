@@ -354,7 +354,7 @@ pub trait RuntimeGraphicsPresentationService {
         _figure: &runmat_value::GraphicsReceiverRef,
         _scene: &runmat_value::GraphicsSceneLease,
         _index: usize,
-    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+    ) -> Result<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>, RuntimeError> {
         Ok(None)
     }
 

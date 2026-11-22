@@ -29,8 +29,17 @@ enum LayoutEdit {
 }
 
 impl AppAxesEdits {
-    pub(crate) fn has_authored_layout(&self) -> bool {
-        !self.layout.is_empty()
+    pub(crate) fn resolve_grid_layout(&self) -> BuiltinResult<([f64; 4], AxesPositionUnits)> {
+        let mut units = AxesPositionUnits::Pixels;
+        for edit in &self.layout {
+            match *edit {
+                LayoutEdit::Position(_) => {
+                    return Err(plotting_error("uiaxes", "uiaxes: the grid lays out these axes"));
+                }
+                LayoutEdit::Units(target) => units = target,
+            }
+        }
+        Ok((UI_AXES_DEFAULT_POSITION, units))
     }
     pub(crate) fn resolve_layout(
         &self,
