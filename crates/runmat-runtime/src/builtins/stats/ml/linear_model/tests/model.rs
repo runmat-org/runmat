@@ -456,13 +456,56 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
         block_on(result.select_query_regression_predictors(&runtime, query.clone(), None, 0,))
             .is_err()
     );
-    assert!(
-        block_on(result.select_query_regression_predictors(&cancelled, query, None, 3,)).is_err()
-    );
+    assert!(block_on(result.select_query_regression_predictors(
+        &cancelled,
+        query.clone(),
+        None,
+        3,
+    ))
+    .is_err());
     assert_eq!(
         calls.get(),
         11,
         "feature selection never replays the black box"
+    );
+
+    let fit = |context: &crate::context::RuntimeContext, penalty| {
+        block_on(result.fit_query_regression_least_squares_ridge(
+            context,
+            query.clone(),
+            None,
+            3,
+            penalty,
+        ))
+    };
+    assert!(fit(&foreign, 0.5).is_err());
+    assert!(fit(&cancelled, 0.5).is_err());
+    assert!(fit(&runtime, 0.0).is_err());
+    assert_eq!(calls.get(), 11);
+    let result = fit(&runtime, 0.5).unwrap();
+    assert_eq!(result.query_point(), &query);
+    assert_eq!(
+        result.selection().ranked_predictors().collect::<Vec<_>>(),
+        [(0, Some("x1"))],
+    );
+    let model = result.simple_model();
+    assert_eq!(model.lambda(), 0.5);
+    // Three original features set the Gaussian width; the joint fit uses
+    // only x1. The penalty acts on the unstandardized coefficient.
+    let w = (-8.0_f64 / 9.0).exp();
+    let variance = 2.0 * w / (1.0 + 2.0 * w);
+    let coefficient = (2.0 * variance) / (variance + 0.5);
+    assert_eq!(model.beta().len(), 1);
+    assert!((model.beta()[0] - coefficient).abs() < 1.0e-10);
+    assert!((model.bias() - (11.0 - 5.0 * coefficient)).abs() < 1.0e-10);
+    assert!((model.predict_row(&[6.0]).unwrap() - (11.0 + coefficient)).abs() < 1.0e-10);
+    assert!(model.predict_row(&[6.0, 3.0, 6.0]).is_err());
+    assert!((result.simple_model_fitted() - 11.0).abs() < 1.0e-10);
+    assert!((tensor(result.blackbox_fitted()).materialize_f64()[0] - 11.0).abs() < 1.0e-10);
+    assert_eq!(
+        calls.get(),
+        12,
+        "only the exact retained query is evaluated"
     );
 }
 

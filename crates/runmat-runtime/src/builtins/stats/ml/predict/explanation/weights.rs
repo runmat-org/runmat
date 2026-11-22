@@ -76,7 +76,7 @@ fn normalized_delta(sample: f64, query: f64, width: f64, root_predictors: f64) -
 
 pub(super) struct Column<'a> {
     pub(super) samples: FloatingColumn<'a>,
-    query: f64,
+    pub(super) query: f64,
 }
 
 pub(super) enum FloatingColumn<'a> {

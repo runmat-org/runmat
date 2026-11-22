@@ -22,6 +22,7 @@ mod group_omp;
 mod predictors;
 #[path = "explanation/weights.rs"]
 mod weights;
+use super::super::regression_linear::{self, RegressionLinear};
 use predictors::{Predictors, Schema};
 
 /// Immutable inputs and observed predictions for the selected regression seed.
@@ -52,6 +53,47 @@ impl SelectedLimePredictorSelection<'_> {
             .iter()
             .map(|&index| (index, self.schema.name(index)))
     }
+}
+
+/// One fitted continuous local explanation. The model is retained separately
+/// from the black-box predictions and exposes its actual coefficients and
+/// prediction operation. The query and its observed prediction stay rooted.
+#[doc(hidden)]
+pub struct SelectedLimeRegressionFit<'a> {
+    selection: SelectedLimePredictorSelection<'a>,
+    query: RootedValue,
+    blackbox_fitted: RootedValue,
+    simple_model: RegressionLinear,
+    simple_model_fitted: f64,
+}
+
+impl<'a> SelectedLimeRegressionFit<'a> {
+    pub fn selection(&self) -> &SelectedLimePredictorSelection<'a> {
+        &self.selection
+    }
+
+    pub fn query_point(&self) -> &Value {
+        self.query.value()
+    }
+
+    pub fn blackbox_fitted(&self) -> &Value {
+        self.blackbox_fitted.value()
+    }
+
+    pub fn simple_model(&self) -> &RegressionLinear {
+        &self.simple_model
+    }
+
+    pub fn simple_model_fitted(&self) -> f64 {
+        self.simple_model_fitted
+    }
+}
+
+struct SelectedQueryDesign<'a> {
+    columns: Vec<weights::Column<'a>>,
+    weights: Tensor,
+    response: weights::FloatingColumn<'a>,
+    ranked: Vec<usize>,
 }
 
 impl SelectedLimeRegressionSamples {
@@ -128,46 +170,133 @@ impl SelectedLimeRegressionSamples {
         self.require_session(runtime)?;
         let width = selected_kernel_width(kernel_width)?;
         let allocation = capture(runtime)?;
-        let rows = self.predictors.rows;
         let schema = &self.predictors.schema;
-        group_omp::admit_work(rows, schema.len(), max_predictors)?;
+        group_omp::admit_work(self.predictors.rows, schema.len(), max_predictors)?;
         let scope = runtime.prepare_poll_scope()?;
         let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
         let ranked = scope
             .construct_result_unboxed(move |runtime| async move {
-                check_callable(&runtime, &allocation, &self.callable)?;
-                Predictors::inspect(&runtime, &allocation, query.value(), Some(schema)).await?;
-                let columns = weights::continuous_columns(
-                    &runtime,
-                    &allocation,
-                    schema,
-                    self.synthetic_data.value(),
-                    query.value(),
-                )
-                .await?;
-                let weights =
-                    weights::euclidean_for_columns(&runtime, &allocation, &columns, rows, width)
-                        .await?;
-                let weights = weights.as_f64_slice().ok_or_else(|| {
-                    invalid("group OMP weights have no exact host-double storage")
-                })?;
-                let response = weights::FloatingColumn::from_value(self.fitted.value(), 0)?;
-                let groups = vec![1; columns.len()];
-                let ranked = group_omp::select(
-                    &runtime,
-                    &allocation,
-                    &groups,
-                    weights,
-                    max_predictors,
-                    |row, column| columns[column].samples.at(row),
-                    |row| response.at(row),
-                )
-                .await?;
-                check_callable(&runtime, &allocation, &self.callable)?;
-                Ok(ranked)
+                Ok(self
+                    .prepare_query_design(
+                        &runtime,
+                        &allocation,
+                        query.value(),
+                        width,
+                        max_predictors,
+                    )
+                    .await?
+                    .ranked)
             })
             .await?;
         Ok(SelectedLimePredictorSelection { ranked, schema })
+    }
+
+    /// Fit a continuous surrogate under the explicitly selected squared-loss
+    /// ridge objective. The MATLAB LIME default learner and solver controls
+    /// are not inferred from the standalone fitrlinear defaults.
+    #[doc(hidden)]
+    pub async fn fit_query_regression_least_squares_ridge(
+        &self,
+        runtime: &RuntimeContext,
+        query: Value,
+        kernel_width: Option<f64>,
+        max_predictors: usize,
+        lambda: f64,
+    ) -> Result<SelectedLimeRegressionFit<'_>, RuntimeError> {
+        self.require_session(runtime)?;
+        let width = selected_kernel_width(kernel_width)?;
+        let allocation = capture(runtime)?;
+        regression_linear::admit_lambda(lambda)?;
+        let schema = &self.predictors.schema;
+        group_omp::admit_work(self.predictors.rows, schema.len(), max_predictors)?;
+        let scope = runtime.prepare_poll_scope()?;
+        let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
+        scope
+            .construct_result_unboxed(move |runtime| async move {
+                let (ranked, simple_model, simple_model_fitted) = {
+                    let design = self
+                        .prepare_query_design(
+                            &runtime,
+                            &allocation,
+                            query.value(),
+                            width,
+                            max_predictors,
+                        )
+                        .await?;
+                    let model = regression_linear::fit_weighted_ridge(
+                        &runtime,
+                        &allocation,
+                        exact_weights(&design.weights)?,
+                        design.ranked.len(),
+                        lambda,
+                        |row, feature| design.columns[design.ranked[feature]].samples.at(row),
+                        |row| design.response.at(row),
+                    )
+                    .await?;
+                    let features = design
+                        .ranked
+                        .iter()
+                        .map(|&index| design.columns[index].query)
+                        .collect::<Vec<_>>();
+                    let prediction = model.predict_row(&features)?;
+                    (design.ranked, model, prediction)
+                };
+                // Do not start the callback on an invalid or unsolved request.
+                // This is the one exact query; the original sample batch stays retained.
+                let blackbox_fitted =
+                    evaluate(&runtime, &allocation, &self.callable, query.value(), 1).await?;
+                Ok(SelectedLimeRegressionFit {
+                    selection: SelectedLimePredictorSelection { ranked, schema },
+                    query,
+                    blackbox_fitted,
+                    simple_model,
+                    simple_model_fitted,
+                })
+            })
+            .await
+    }
+
+    async fn prepare_query_design<'a>(
+        &'a self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        query: &'a Value,
+        width: f64,
+        max_predictors: usize,
+    ) -> Result<SelectedQueryDesign<'a>, RuntimeError> {
+        let rows = self.predictors.rows;
+        let schema = &self.predictors.schema;
+        check_callable(runtime, allocation, &self.callable)?;
+        Predictors::inspect(runtime, allocation, query, Some(schema)).await?;
+        let columns = weights::continuous_columns(
+            runtime,
+            allocation,
+            schema,
+            self.synthetic_data.value(),
+            query,
+        )
+        .await?;
+        let weights =
+            weights::euclidean_for_columns(runtime, allocation, &columns, rows, width).await?;
+        let response = weights::FloatingColumn::from_value(self.fitted.value(), 0)?;
+        let groups = vec![1; columns.len()];
+        let ranked = group_omp::select(
+            runtime,
+            allocation,
+            &groups,
+            exact_weights(&weights)?,
+            max_predictors,
+            |row, column| columns[column].samples.at(row),
+            |row| response.at(row),
+        )
+        .await?;
+        check_callable(runtime, allocation, &self.callable)?;
+        Ok(SelectedQueryDesign {
+            columns,
+            weights,
+            response,
+            ranked,
+        })
     }
 
     /// Evaluate one finite matching query row without rebuilding or
@@ -204,6 +333,12 @@ impl SelectedLimeRegressionSamples {
             ))
         }
     }
+}
+
+fn exact_weights(weights: &Tensor) -> Result<&[f64], RuntimeError> {
+    weights
+        .as_f64_slice()
+        .ok_or_else(|| invalid("query weights have no exact host-double storage"))
 }
 
 fn selected_kernel_width(kernel_width: Option<f64>) -> Result<f64, RuntimeError> {

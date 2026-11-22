@@ -24,6 +24,7 @@ mod partition_shared;
 pub mod perfcurve;
 pub mod predict;
 pub mod regress;
+mod regression_linear;
 mod regularized;
 pub mod ridge;
 pub mod tsne;

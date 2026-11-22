@@ -13,7 +13,11 @@ use super::linear_model::{predict_invalid, predict_linear_model_dispatch};
 #[path = "predict/explanation.rs"]
 mod explanation;
 #[doc(hidden)]
-pub use explanation::{SelectedLimePredictorSelection, SelectedLimeRegressionSamples};
+pub use super::regression_linear::RegressionLinear;
+#[doc(hidden)]
+pub use explanation::{
+    SelectedLimePredictorSelection, SelectedLimeRegressionFit, SelectedLimeRegressionSamples,
+};
 
 #[runtime_builtin(
     name = "predict",
