@@ -172,25 +172,25 @@ pub(crate) fn lower_stmt_with_replacements(
                     if value.may_have_automatic_statement_result() {
                         output_source = MirStatementOutputSource::AutomaticCall { ans };
                     } else {
-                    // Evaluate once, then publish through the ordinary binding
-                    // assignment used by every executor. The temporary is also
-                    // the exact source of statement output, never a console read.
-                    let result = ctx.fresh_temp(stmt.span);
-                    stmts.push(MirStmt {
-                        kind: MirStmtKind::Assign {
-                            place: MirPlace::Local(result),
-                            value,
-                        },
-                        span: stmt.span,
-                    });
-                    stmts.push(MirStmt {
-                        kind: MirStmtKind::Assign {
-                            place: MirPlace::Local(ans),
-                            value: MirRvalue::Use(crate::MirOperand::Local(result)),
-                        },
-                        span: stmt.span,
-                    });
-                    value = MirRvalue::Use(crate::MirOperand::Local(result));
+                        // Evaluate once, then publish through the ordinary binding
+                        // assignment used by every executor. The temporary is also
+                        // the exact source of statement output, never a console read.
+                        let result = ctx.fresh_temp(stmt.span);
+                        stmts.push(MirStmt {
+                            kind: MirStmtKind::Assign {
+                                place: MirPlace::Local(result),
+                                value,
+                            },
+                            span: stmt.span,
+                        });
+                        stmts.push(MirStmt {
+                            kind: MirStmtKind::Assign {
+                                place: MirPlace::Local(ans),
+                                value: MirRvalue::Use(crate::MirOperand::Local(result)),
+                            },
+                            span: stmt.span,
+                        });
+                        value = MirRvalue::Use(crate::MirOperand::Local(result));
                     }
                 }
             }
