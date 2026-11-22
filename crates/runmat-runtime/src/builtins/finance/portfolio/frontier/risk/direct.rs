@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::builtins::math::optim::common::conic::{
-    self, linear, quadratic_cap::QuadraticCap, solve, terminal,
+    self, convexity, linear, quadratic_cap::QuadraticCap, solve, terminal,
 };
 use crate::execution::await_fenced_operation;
 use clarabel::{
@@ -20,11 +20,29 @@ pub(super) async fn sample(
     products: usize,
     work: &mut Work<'_>,
 ) -> BuiltinResult<(Vec<f64>, bool)> {
-    let endpoints = endpoints(model, work).await?;
     let assets = model.feasible.count;
+    let (endpoints, envelope) = match endpoints(model, work).await {
+        Ok(endpoints) => (endpoints, None),
+        Err(error)
+            if matches!(
+                error.identifier(),
+                Some("RunMat:Portfolio:UnboundedSet" | "RunMat:Portfolio:UnsupportedCompactness")
+            ) =>
+        {
+            let Some((envelope, maximum)) = cap_envelope(model, targets, work).await? else {
+                return Err(error);
+            };
+            let endpoints =
+                endpoints_with_envelope(model, Some((&envelope, maximum)), work).await?;
+            (endpoints, Some(envelope))
+        }
+        Err(error) => return Err(error),
+    };
     let (mut problem, cash, compact) =
         maximum_problem(&model.feasible, model.mean, model.risk_free, work).await?;
-    model.feasible.require_compact(compact, work).await?;
+    if envelope.is_none() {
+        model.feasible.require_compact(compact, work).await?;
+    }
     let trade = net::Trade::select(model.trade_costs.as_ref(), model.feasible.turnover);
     let basis = Coordinates {
         assets,
@@ -35,13 +53,29 @@ pub(super) async fn sample(
         products,
     };
     add_implied_bounds(&mut problem, model, &basis, work).await?;
-    certify_missing_coordinate_bounds(&mut problem, model, &basis, work).await?;
+    if let Some(envelope) = &envelope {
+        envelope.restrict(&mut problem, assets, cash, work).await?;
+    } else {
+        certify_missing_coordinate_bounds(&mut problem, model, &basis, work).await?;
+    }
     if let Some(trade) = trade {
         let (_, mut lowered) = net::lower(problem, trade, None, work).await?;
         // Cancelling simultaneous buys and sells preserves the original
         // holding and cap and cannot increase cost after convex-rate admission.
         add_trade_bounds(&mut lowered, &basis, work).await?;
         problem = lowered;
+    }
+    if envelope.is_some()
+        && problem
+            .lb
+            .iter()
+            .chain(&problem.ub)
+            .any(|value| !value.is_finite())
+    {
+        return Err(failure(
+            "UnsupportedCompactness",
+            "risk-implied trade bounds are not representable",
+        ));
     }
     let upper = covariance_upper(assets, model.covariance, cash, work).await?;
     let upper = net::extend_zeros(upper, problem.f.len(), problem.f.len(), work).await?;
@@ -54,8 +88,11 @@ pub(super) async fn sample(
     let original = owned.view();
     let minimum =
         certify_endpoint(&original, &basis, &endpoints.min, model, &endpoints, work).await?;
-    let maximum =
-        certify_endpoint(&original, &basis, &endpoints.max, model, &endpoints, work).await?;
+    let maximum = if let Some(max) = &endpoints.max {
+        certify_endpoint(&original, &basis, max, model, &endpoints, work).await?
+    } else {
+        None
+    };
     let count = assets
         .checked_mul(targets.len())
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
@@ -140,6 +177,133 @@ pub(super) async fn sample(
     }
     work.check()?;
     Ok((output, marked))
+}
+
+/// Establish a finite envelope for every requested cap and the global
+/// minimum, not for the uncapped linear model. Only a certified original
+/// recession ray permits the missing upper endpoint.
+async fn cap_envelope(
+    model: &Model<'_>,
+    targets: &[f64],
+    work: &mut Work<'_>,
+) -> BuiltinResult<Option<(RiskHoldingEnvelope, Option<Vec<f64>>)>> {
+    let assets = model.feasible.count;
+    let risky_upper = covariance_upper(assets, model.covariance, false, work).await?;
+    let identity = runmat_builtins::BuiltinCatalogIdentity { name: BY_RISK };
+    // A unit squared cap gives the exact per-coordinate squared multiplier
+    // for any cap on the same authored positive-definite covariance.
+    let Some(coefficient) = convexity::cap_coordinate_square_bound(
+        &risky_upper,
+        &rational(1.),
+        identity,
+        &mut work.cooperation,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let (mut problem, cash, _) =
+        maximum_problem(&model.feasible, model.mean, model.risk_free, work).await?;
+    let trade = net::Trade::select(model.trade_costs.as_ref(), model.feasible.turnover);
+    let basis = Coordinates {
+        assets,
+        cash,
+        holding_budget: model.feasible.fixed_budget(),
+        initial: trade.map(|trade| trade.initial),
+        display_initial: model.initial,
+        products: 1,
+    };
+    if let Some(trade) = trade {
+        (_, problem) = net::lower(problem, trade, None, work).await?;
+    }
+    let width = problem.f.len();
+    let upper = net::extend_zeros(risky_upper, width, width, work).await?;
+    let owned = lp::LinearRows::new(problem, identity, &mut work.cooperation).await?;
+    let original = owned.view();
+    let ray_anchor;
+    let attained;
+    let (anchor, maximum): (&[BigRational], _) = match candidate(&original, work).await? {
+        solve::Candidate::CertifiedUnbounded { feasible, .. } => {
+            ray_anchor = feasible;
+            (ray_anchor.values(), None)
+        }
+        solve::Candidate::CertifiedInfeasible => return Err(infeasible()),
+        solve::Candidate::Converged { x, z }
+            if x.len() == width && x.iter().chain(&z).all(|value| value.is_finite()) =>
+        {
+            let Some((holdings, point)) =
+                exact_binary64(&original, &basis, &x, Some(&x), work).await?
+            else {
+                return Err(publication_failure());
+            };
+            let certificates = linear::LinearCertificates::borrow(&original, &mut work.cooperation)
+                .await?
+                .ok_or_else(publication_failure)?;
+            let bound = certificates.lower_bound(&z, &mut work.cooperation).await?;
+            let objective = linear::objective(&original, &point, &mut work.cooperation).await?;
+            if !bound
+                .zip(objective)
+                .is_some_and(|(bound, objective)| bound.value() == &objective)
+            {
+                return Err(failure(
+                    "Unverified",
+                    "the uncapped maximum return or a recession ray could not be certified",
+                ));
+            }
+            attained = point;
+            (attained.as_slice(), Some(holdings))
+        }
+        _ => {
+            return Err(failure(
+                "Unverified",
+                "the uncapped linear model has no certified return or recession result",
+            ))
+        }
+    };
+    let cap = QuadraticCap::borrow(&original, &upper, 0., &mut work.cooperation)
+        .await?
+        .ok_or_else(publication_failure)?;
+    let anchor_variance = cap
+        .feasible_variance(anchor, &mut work.cooperation)
+        .await?
+        .ok_or_else(publication_failure)?;
+    let mut largest_target = 0.0_f64;
+    for chunk in targets.chunks(Work::CHUNK) {
+        for &target in chunk {
+            largest_target = largest_target.max(target);
+        }
+        work.completed(chunk.len()).await?;
+    }
+    let radius = convexity::outward_radius(
+        &anchor_variance,
+        largest_target,
+        &coefficient,
+        identity,
+        &mut work.cooperation,
+    )
+    .await?
+    .ok_or_else(|| {
+        failure(
+            "UnsupportedCompactness",
+            "risk-implied holding bounds are not representable",
+        )
+    })?;
+    let one = rational(1.);
+    let (lower, upper) = if let Some(budget) = model.feasible.fixed_budget() {
+        let cash = &one - rational(budget);
+        (cash.clone(), cash)
+    } else {
+        let spread = rational(radius) * BigRational::from_integer(assets.into());
+        (&one - &spread, one + spread)
+    };
+    work.check()?;
+    Ok(Some((
+        RiskHoldingEnvelope {
+            radius,
+            cash: outward(&lower, false).zip(outward(&upper, true)),
+        },
+        maximum,
+    )))
 }
 
 struct Coordinates<'a> {

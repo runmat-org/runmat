@@ -84,6 +84,12 @@ pub(super) async fn sample(
         risk_tolerance,
         return_tolerance,
     } = endpoints(model, work).await?;
+    let (Some(max), Some(upper_return)) = (max, upper_return) else {
+        return Err(failure(
+            "Unverified",
+            "iterative search needs a certified upper endpoint",
+        ));
+    };
     let search = Search {
         min: &min,
         upper_return,
@@ -115,8 +121,8 @@ pub(super) async fn sample(
 
 struct Endpoints {
     min: Measured,
-    max: Measured,
-    upper_return: f64,
+    max: Option<Measured>,
+    upper_return: Option<f64>,
     fixed_return: bool,
     kind: CovarianceKind,
     risk_tolerance: f64,
@@ -124,18 +130,41 @@ struct Endpoints {
 }
 
 async fn endpoints(model: &mut Model<'_>, work: &mut Work<'_>) -> BuiltinResult<Endpoints> {
+    endpoints_with_envelope(model, None, work).await
+}
+
+async fn endpoints_with_envelope(
+    model: &mut Model<'_>,
+    capped: Option<(&RiskHoldingEnvelope, Option<Vec<f64>>)>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Endpoints> {
+    let envelope = capped.as_ref().map(|(envelope, _)| *envelope);
     let count = model.feasible.count;
     let (risk_tolerance, return_tolerance) = qp::readback_tolerances(&mut work.cooperation).await?;
     work.check()?;
     // This QP certifies the original covariance as well as the minimum.
-    let min_weights = model.minimum(None, work).await?;
+    let min_weights = model.minimum_in_enclosure(None, envelope, work).await?;
     let kind = if moments::diagonal_covariance(model.covariance, count, work).await? {
         CovarianceKind::Diagonal
     } else {
         CovarianceKind::Correlated
     };
     let min = Measured::new(min_weights, model, kind, work).await?;
-    let max_weights = model.maximum(work).await?;
+    let max_weights = match capped {
+        Some((_, max)) => max,
+        None => Some(model.maximum(work).await?),
+    };
+    let Some(max_weights) = max_weights else {
+        return Ok(Endpoints {
+            min,
+            max: None,
+            upper_return: None,
+            fixed_return: false,
+            kind,
+            risk_tolerance,
+            return_tolerance,
+        });
+    };
     let max = Measured::new(max_weights, model, kind, work).await?;
     if min.risk > max.risk || min.net > max.net {
         return Err(failure(
@@ -150,7 +179,7 @@ async fn endpoints(model: &mut Model<'_>, work: &mut Work<'_>) -> BuiltinResult<
         // The efficient end of that face is the minimum-risk QP at that
         // return. Keep the original LP upper bound for subsequent searches.
         let weights = model
-            .minimum(Some((upper_return, &min.weights)), work)
+            .minimum_in_enclosure(Some((upper_return, &min.weights)), envelope, work)
             .await?;
         let efficient = Measured::new(weights, model, kind, work).await?;
         if (efficient.net - upper_return).abs() > return_tolerance
@@ -169,8 +198,8 @@ async fn endpoints(model: &mut Model<'_>, work: &mut Work<'_>) -> BuiltinResult<
 
     Ok(Endpoints {
         min,
-        max,
-        upper_return,
+        max: Some(max),
+        upper_return: Some(upper_return),
         fixed_return,
         kind,
         risk_tolerance,

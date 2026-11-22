@@ -122,13 +122,13 @@ impl PivotObserver for IgnorePivots {
     }
 }
 
-/// Exact coefficient intake for the future direct-risk compactness proof.
+/// Exact coefficient intake for direct-risk compactness.
 /// The bound is only for the borrowed, original risky-coordinate block and
 /// the given cap. Cash and trade coordinates need separate affine bounds.
-#[cfg(test)]
-pub(in crate::builtins::math::optim::common::conic) async fn cap_coordinate_square_bound(
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(crate) async fn cap_coordinate_square_bound(
     original: &Matrix,
-    radius: f64,
+    squared_limit: &BigRational,
     owner: runmat_builtins::BuiltinCatalogIdentity,
     work: &mut ScalarCooperation,
 ) -> BuiltinResult<Option<BigRational>> {
@@ -138,15 +138,18 @@ pub(in crate::builtins::math::optim::common::conic) async fn cap_coordinate_squa
         "the exact covariance bound requires an unbounded rational workspace",
     )?;
     work.pin_allocation_epoch()?;
-    let Some(radius) = Rational::from_float(radius).filter(|radius| !radius.is_negative()) else {
-        return Ok(None);
-    };
     if original.m == 0 || original.m != original.n {
         return Ok(None);
     }
     let policy = Policy {
         identity: owner,
         invalid: &INVALID,
+    };
+    let Some(limit) = Rational::import(squared_limit, policy, work)
+        .await?
+        .filter(|limit| !limit.is_negative())
+    else {
+        return Ok(None);
     };
     super::super::matrix::validate_csc(original, work, |message| policy.invalid(message)).await?;
     let original = original_from_upper(original, policy, work).await?;
@@ -163,8 +166,11 @@ pub(in crate::builtins::math::optim::common::conic) async fn cap_coordinate_squa
     };
     // Per coordinate, |w_i| <= ||U^-1||_inf * ||U*w||_inf and
     // minimum_pivot * ||U*w||_inf^2 <= w' * H * w.
-    let numerator = radius.mul(&bound.inverse_max_norm, policy, work).await?;
-    let squared = numerator.mul(&numerator, policy, work).await?;
+    let inverse_squared = bound
+        .inverse_max_norm
+        .mul(&bound.inverse_max_norm, policy, work)
+        .await?;
+    let squared = limit.mul(&inverse_squared, policy, work).await?;
     let result = squared
         .div(&minimum_pivot, policy, work)
         .await?
@@ -174,14 +180,87 @@ pub(in crate::builtins::math::optim::common::conic) async fn cap_coordinate_squa
     Ok(Some(result))
 }
 
-#[cfg(test)]
+/// Find the smallest representable nonnegative radius whose exact square
+/// encloses the rational square bound. This also handles a square that
+/// cannot itself be represented as binary64 although its root can.
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(crate) async fn outward_radius(
+    anchor_variance: &BigRational,
+    largest_target: f64,
+    squared_multiplier: &BigRational,
+    owner: runmat_builtins::BuiltinCatalogIdentity,
+    work: &mut ScalarCooperation,
+) -> BuiltinResult<Option<f64>> {
+    let policy = Policy {
+        identity: owner,
+        invalid: &INVALID,
+    };
+    let Some(anchor_variance) = Rational::import(anchor_variance, policy, work)
+        .await?
+        .filter(|value| !value.is_negative())
+    else {
+        return Ok(None);
+    };
+    let Some(target) = Rational::from_float(largest_target).filter(|value| !value.is_negative())
+    else {
+        return Ok(None);
+    };
+    let Some(multiplier) = Rational::import(squared_multiplier, policy, work)
+        .await?
+        .filter(Rational::is_positive)
+    else {
+        return Ok(None);
+    };
+    let target_variance = target.mul(&target, policy, work).await?;
+    let widest = if target_variance
+        .compare(&anchor_variance, policy, work)
+        .await?
+        .is_gt()
+    {
+        target_variance
+    } else {
+        anchor_variance
+    };
+    let squared = widest.mul(&multiplier, policy, work).await?;
+    let square = async |bits, work: &mut ScalarCooperation| {
+        let trial = Rational::from_float(f64::from_bits(bits)).expect("finite ordered trial");
+        trial.mul(&trial, policy, work).await
+    };
+    let mut last = f64::MAX.to_bits();
+    if square(last, work)
+        .await?
+        .compare(&squared, policy, work)
+        .await?
+        .is_lt()
+    {
+        return Ok(None);
+    }
+    let mut first = 0;
+    while first < last {
+        let mid = first + (last - first) / 2;
+        if square(mid, work)
+            .await?
+            .compare(&squared, policy, work)
+            .await?
+            .is_lt()
+        {
+            first = mid + 1;
+        } else {
+            last = mid;
+        }
+    }
+    work.check_allocation_epoch()?;
+    Ok(Some(f64::from_bits(first)))
+}
+
+#[cfg(any(test, feature = "portfolio-qualification"))]
 struct CoordinateBound {
     positive: bool,
     minimum_pivot: Option<Rational>,
     inverse_max_norm: Rational,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 impl PivotObserver for CoordinateBound {
     async fn observe(
         &mut self,

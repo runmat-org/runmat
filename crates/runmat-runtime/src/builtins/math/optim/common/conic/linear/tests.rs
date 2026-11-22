@@ -115,7 +115,10 @@ fn original_row_enclosure_is_exact_and_uses_both_equality_orientations() {
 
 #[test]
 fn positive_definite_cap_bounds_an_unbounded_shortable_affine_set() {
-    use super::super::{convexity::cap_coordinate_square_bound, quadratic_cap::QuadraticCap};
+    use super::super::{
+        convexity::{cap_coordinate_square_bound, outward_radius},
+        quadratic_cap::QuadraticCap,
+    };
 
     block_on(async {
         // w1 + w2 = 1 and neither weight has a sign/bound restriction.
@@ -150,12 +153,19 @@ fn positive_definite_cap_bounds_an_unbounded_shortable_affine_set() {
             )
         };
         let upper = covariance(5.);
-        let bound = cap_coordinate_square_bound(&upper, 1., original.identity, &mut work)
+        let limit = BigRational::from_integer(1.into());
+        let bound = cap_coordinate_square_bound(&upper, &limit, original.identity, &mut work)
             .await
             .unwrap()
             .unwrap();
         // The exact Schur pivots are both one and U^-1 has row sum three.
         assert_eq!(bound, BigRational::from_integer(9.into()));
+        assert_eq!(
+            outward_radius(&limit, 1., &bound, original.identity, &mut work)
+                .await
+                .unwrap(),
+            Some(3.),
+        );
         let cap = QuadraticCap::borrow(&original, &upper, 1., &mut work)
             .await
             .unwrap()
@@ -174,7 +184,7 @@ fn positive_definite_cap_bounds_an_unbounded_shortable_affine_set() {
         for last_diagonal in [4., 3.] {
             assert!(cap_coordinate_square_bound(
                 &covariance(last_diagonal),
-                1.,
+                &limit,
                 original.identity,
                 &mut work,
             )

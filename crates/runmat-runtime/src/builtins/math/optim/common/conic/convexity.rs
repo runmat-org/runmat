@@ -8,8 +8,8 @@ use num_traits::{Signed, Zero};
 use std::collections::BTreeMap;
 type Matrix = CscMatrix<f64>;
 mod exact;
-#[cfg(test)]
-pub(super) use exact::cap_coordinate_square_bound;
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(crate) use exact::{cap_coordinate_square_bound, outward_radius};
 pub(in crate::builtins::math::optim) use exact::{
     certify_original, certify_restricted, OriginalHessian,
 };

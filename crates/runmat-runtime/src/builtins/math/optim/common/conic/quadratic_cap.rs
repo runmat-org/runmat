@@ -101,6 +101,25 @@ impl VarianceTangent<'_, '_, '_> {
 }
 
 impl<'model, 'data> QuadraticCap<'model, 'data> {
+    /// Measure the original covariance of an exact feasible linear anchor.
+    /// This intentionally does not require the anchor to satisfy this cap.
+    pub(crate) async fn feasible_variance(
+        &self,
+        point: &[BigRational],
+        work: &mut ScalarCooperation,
+    ) -> BuiltinResult<Option<BigRational>> {
+        self.check(work)?;
+        if !terminal::feasible_rational_point(self.model, point, work).await? {
+            return Ok(None);
+        }
+        let Some((_, variance)) = self.activity(point, work).await? else {
+            return Ok(None);
+        };
+        let output = variance.export(self.policy, work).await?;
+        self.check(work)?;
+        Ok(Some(output))
+    }
+
     /// `upper` uses the exact columns of the original linear model. Cash and
     /// trade columns with no variance are zero, even if the kernel uses a
     /// thin factor that does not have rows for those dimensions.

@@ -93,28 +93,27 @@ admits no portfolio, the direct method returns the certified minimum only
 after proving infeasibility and reports the clamp. The reference does not
 specify how MATLAB handles this rounding boundary.
 
-Direct risk currently requires the uncapped linear feasible set to be
-bounded. It does not yet solve an otherwise unbounded shortable set whose
-positive-definite covariance and requested risk cap give finite holdings.
-That case needs a bound proved from the original quadratic cap and must
-not assume a finite maximum-return endpoint for the uncapped set.
+Direct risk can use positive-definite covariance to bound a shortable
+set when the uncapped linear rows do not provide a finite enclosure.
+The existing conic solver must certify a feasible point on the original
+linear rows and either a recession ray or an attained uncapped maximum
+with an exact linear bound. The point's exact variance supplies a cap that
+contains the global minimum. Use the larger of that variance and the
+requested caps to derive outward holding bounds from the exact Schur
+proof, then derive cash and directional trade bounds from the original
+relations. These bounds are consequences of the cap, not authored
+constraints. The original model and exact requested quadratic cap still
+govern publication. Without a certified uncapped maximum, do not clamp
+or warn at the upper end.
 
-The exact Schur certificate now has a test-only proof for the risky
-covariance block. It rejects nonpositive pivots and uses rational
-arithmetic to bound the inverse triangular factor. Together with the
-smallest pivot and requested cap this gives a bound on each squared
-holding. The analytic fixture uses the unbounded budget equation
-`w1 + w2 = 1` and covariance `[1 2; 2 5]`. A unit cap bounds both
-holdings and admits the exact optimum `[2; -1]` for mean `[1; 0]`.
-
-To wire this proof into direct risk, obtain a feasible anchor on the
-original linear rows. Its certified risk supplies a cap that contains
-the minimum. Use that cap and the requested targets to derive outward
-coordinate bounds, then derive cash and trades from the original
-relations. Carry the bound into the numerical proposal and exact
-certificate as a consequence of the cap. The retained minimum can
-still anchor recovery and prove a below-range request. Without a
-certified uncapped maximum, do not clamp or warn at the upper end.
+The analytic fixture uses the unbounded budget equation `w1 + w2 = 1`
+and covariance `[1 2; 2 5]`. With mean `[1; 0]`, the targeted risk
+caps 1 and 5 give optima `[2; -1]` and `[5; -4]`. The selected
+compiled fixture also asks for a cap below the true minimum and checks
+the resulting minimum holdings. A missing positive-definite proof,
+uncertified linear outcome, or nonrepresentable bound remains an error.
+The iterative route still needs a certified finite uncapped maximum and
+does not use this direct-cap proof.
 
 The archived R2026a URLs were unavailable. These forms agree between the
 [R2025b Financial Toolbox guide](https://www.mathworks.com/help/pdf_doc/finance/fintbx.pdf)

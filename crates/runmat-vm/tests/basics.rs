@@ -82,6 +82,8 @@ onePoint = frontierModel.estimateFrontier(1);
 byReturn = estimateFrontierByReturn(frontierModel, [0.4375, 0.375]);
 byRisk = frontierModel.estimateFrontierByRisk(sqrt(0.625));
 iterativeRisk = estimateFrontierByRisk(frontierModel, sqrt(0.625), Method="iterative");
+shortable = Portfolio(Mean=[1, 0], Covar=[1, 2; 2, 5], budget=1);
+[shortWeights, shortPurchases, shortSales] = shortable.estimateFrontierByRisk([1, 5, 0.5]);
 "#,
     );
     let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
@@ -183,6 +185,12 @@ iterativeRisk = estimateFrontierByRisk(frontierModel, sqrt(0.625), Method="itera
     expect_frontier("byReturn", [2, 2], &[0.25, 0.75, 0.5, 0.5]);
     expect_frontier("byRisk", [2, 1], &[0.25, 0.75]);
     expect_frontier("iterativeRisk", [2, 1], &[0.25, 0.75]);
+    // Under w1+w2=1, variance is (1+w2)^2+w2^2. The two caps
+    // expose different exact shortable optima, not an uncapped maximum.
+    // Below the true minimum risk the third column is the original minimum.
+    expect_frontier("shortWeights", [2, 3], &[2., -1., 5., -4., 1.5, -0.5]);
+    expect_frontier("shortPurchases", [2, 3], &[2., 0., 5., 0., 1.5, 0.]);
+    expect_frontier("shortSales", [2, 3], &[0., 1., 0., 4., 0., 0.5]);
 
     assert!(interpret_in_context(&bytecode, unselected).is_err());
     let cancellation = CancellationSource::new();

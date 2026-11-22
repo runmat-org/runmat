@@ -379,6 +379,15 @@ impl<'a> Model<'a> {
         target: Option<(f64, &[f64])>,
         work: &mut Work<'_>,
     ) -> BuiltinResult<Vec<f64>> {
+        self.minimum_in_enclosure(target, None, work).await
+    }
+
+    async fn minimum_in_enclosure(
+        &mut self,
+        target: Option<(f64, &[f64])>,
+        envelope: Option<&RiskHoldingEnvelope>,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Vec<f64>> {
         let target = target.map(|(rhs, lower)| {
             (
                 ReturnTarget {
@@ -401,6 +410,7 @@ impl<'a> Model<'a> {
             p,
             target,
             self.trade_costs.as_ref(),
+            envelope,
             work,
         )
         .await
@@ -884,6 +894,7 @@ async fn minimum(
     p: CscMatrix<f64>,
     target: Option<(ReturnTarget<'_>, &[f64])>,
     costs: Option<&costs::Proportional<'_>>,
+    envelope: Option<&RiskHoldingEnvelope>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
     let cash = target.is_some_and(|(target, _)| target.uses_cash());
@@ -893,7 +904,12 @@ async fn minimum(
     } else {
         None
     };
-    let (problem, compact) = feasible.lower(f, cash, gross_target, work).await?;
+    let (mut problem, compact) = feasible.lower(f, cash, gross_target, work).await?;
+    if let Some(envelope) = envelope {
+        envelope
+            .restrict(&mut problem, feasible.count, cash, work)
+            .await?;
+    }
     work.check()?;
     let trade = net::Trade::select(costs.filter(|_| target.is_some()), feasible.turnover);
     let outcome = match (target, costs, trade) {
@@ -921,7 +937,7 @@ async fn minimum(
     work.check()?;
     match outcome {
         qp::Termination::Optimal(point) => {
-            checked_point(point, feasible, cash, compact, work).await
+            checked_point(point, feasible, cash, compact, envelope, work).await
         }
         qp::Termination::Infeasible if target.is_none() => Err(infeasible()),
         qp::Termination::Infeasible => Err(failure(
@@ -949,7 +965,7 @@ async fn maximum(
     work.check()?;
     match outcome {
         lp::Termination::Optimal(point) => {
-            checked_point(point, feasible, cash, compact, work).await
+            checked_point(point, feasible, cash, compact, None, work).await
         }
         lp::Termination::Infeasible => Err(infeasible()),
         lp::Termination::Unbounded if !compact && !feasible.compact_verified => Err(unbounded()),
@@ -991,6 +1007,7 @@ async fn checked_point(
     feasible: &mut FeasibleSet<'_>,
     cash: bool,
     compact: bool,
+    envelope: Option<&RiskHoldingEnvelope>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
     if point.len().checked_sub(usize::from(cash)) != Some(feasible.count) {
@@ -999,7 +1016,9 @@ async fn checked_point(
             "solver result does not match NumAssets",
         ));
     }
-    feasible.require_compact(compact, work).await?;
+    if envelope.is_none() {
+        feasible.require_compact(compact, work).await?;
+    }
     if cash {
         point.pop();
     }
@@ -1012,6 +1031,52 @@ async fn checked_point(
         }
     }
     Ok(point)
+}
+
+/// Bounds implied by the original covariance and a selected cap wide
+/// enough to retain all requested solutions and the true minimum (and,
+/// when known, the minimum-variance point at maximum return). This never
+/// marks the uncapped linear set as compact.
+struct RiskHoldingEnvelope {
+    radius: f64,
+    cash: Option<(f64, f64)>,
+}
+
+impl RiskHoldingEnvelope {
+    async fn restrict(
+        &self,
+        problem: &mut lp::Problem,
+        assets: usize,
+        uses_cash: bool,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<()> {
+        if problem.lb.len() != assets.saturating_add(usize::from(uses_cash))
+            || problem.lb.len() != problem.ub.len()
+        {
+            return Err(invalid(
+                "risk bound differs from the original holding geometry",
+            ));
+        }
+        for start in (0..assets).step_by(Work::CHUNK) {
+            let end = assets.min(start.saturating_add(Work::CHUNK));
+            for index in start..end {
+                problem.lb[index] = problem.lb[index].max(-self.radius);
+                problem.ub[index] = problem.ub[index].min(self.radius);
+            }
+            work.completed(end - start).await?;
+        }
+        if uses_cash {
+            let (lower, upper) = self.cash.ok_or_else(|| {
+                failure(
+                    "UnsupportedCompactness",
+                    "risk-implied cash bounds are not representable",
+                )
+            })?;
+            problem.lb[assets] = problem.lb[assets].max(lower);
+            problem.ub[assets] = problem.ub[assets].min(upper);
+        }
+        Ok(())
+    }
 }
 
 // A missing component bound is finite if a finite sum bound and all the
