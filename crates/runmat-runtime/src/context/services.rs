@@ -2008,6 +2008,8 @@ impl RuntimeServicePorts {
                 deny_ambient_local: false,
                 call: None,
                 builtin: None,
+                #[cfg(feature = "portfolio-qualification")]
+                portfolio_qualification: None,
                 base_workspace: None,
                 object: None,
                 host: None,
@@ -2306,6 +2308,22 @@ impl RuntimeServicePorts {
             .as_ref()
             .map(|selected| &selected.service)
             .or(self.shared.builtin.as_ref())
+    }
+
+    #[cfg(feature = "portfolio-qualification")]
+    pub(crate) fn with_portfolio_qualification(
+        mut self,
+        qualification: Rc<crate::builtin::PortfolioQualification>,
+    ) -> Self {
+        Rc::make_mut(&mut self.shared).portfolio_qualification = Some(qualification);
+        self
+    }
+
+    #[cfg(feature = "portfolio-qualification")]
+    pub(crate) fn portfolio_qualification(
+        &self,
+    ) -> Option<&Rc<crate::builtin::PortfolioQualification>> {
+        self.shared.portfolio_qualification.as_ref()
     }
 
     pub fn require_builtin(

@@ -1066,6 +1066,11 @@ impl Host {
         self.menu_owner.set(Some(runtime.local_identity()));
     }
 
+    #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+    pub(in super::super) fn set_mount_explicit_figures(&self, mount: bool) {
+        self.mount_explicit.set(mount);
+    }
+
     pub(in super::super) fn refuse_scene_updates(&self, refuse: bool) {
         self.refuse.set(refuse);
     }
@@ -3441,8 +3446,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
 
         #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
         let make_grid = {
-            assert!(crate::builtin::runtime_builtin_bindings_by_name("uigridlayout").is_empty());
-            assert!(runtime.selected_graphics_language_binding("uigridlayout").is_none());
+            for name in ["uigridlayout", "uipanel", "uibuttongroup", "uitabgroup", "uitab"] {
+                assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
+                assert!(runtime.selected_graphics_language_binding(name).is_none());
+            }
             host.select_menu_owner(&runtime);
             assert!(runtime.selected_graphics_language_binding("uigridlayout").is_some());
             let before = host.presented_scene_count();
@@ -3466,6 +3473,43 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Value::Num(22.0),
         ])
         .unwrap();
+        let grid_background = || {
+            read(Some(&runtime), &selected(grid.value()), Some("BackgroundColor"), "test")
+                .unwrap()
+        };
+        let set_theme = |mode: &str| {
+            futures::executor::block_on(
+                super::super::super::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    parent.value(),
+                    FunctionArgumentView::from_slice(&[Value::from("Theme"), Value::from(mode)]),
+                    "set",
+                ),
+            )
+            .unwrap();
+        };
+        for (name, mode) in [
+            ("light", runmat_plot::styling::FigureThemeMode::Light),
+            ("dark", runmat_plot::styling::FigureThemeMode::Dark),
+        ] {
+            set_theme(name);
+            let expected = current_plot_theme_config()
+                .for_figure(mode)
+                .container_background_srgb()
+                .map(|channel| f64::from(channel) / 255.0);
+            assert_eq!(grid_background(), color(Some(expected), "test").unwrap());
+        }
+        let explicit = Value::Tensor(Tensor::new(vec![0.25, 0.5, 0.75], vec![1, 3]).unwrap());
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(grid.value()),
+            FunctionArgumentView::from_slice(&[Value::from("BackgroundColor"), explicit.clone()]),
+            "test",
+        ))
+        .unwrap();
+        set_theme("light");
+        assert_eq!(grid_background(), explicit);
+
         let next_label = || {
             futures::executor::block_on(create_label(
                 &runtime,
@@ -3725,6 +3769,28 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert!(futures::executor::block_on(store_member_traced_in_context(
                 &runtime, grouped.value().clone(), "Scrollable".into(), Value::Bool(true), None,
             )).is_err());
+            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+            {
+                let scroll = |location: &[Value]| {
+                    let args = [std::slice::from_ref(grouped.value()), location].concat();
+                    futures::executor::block_on(grid_scroll::dispatch(
+                        &runtime, FunctionArgumentView::from_slice(&args),
+                    )).unwrap_err().to_string()
+                };
+                for location in [
+                    vec![Value::from("left")],
+                    vec![Value::from("right"), Value::from("bottom")],
+                    vec![Value::from("bottom"), Value::from("right")],
+                    vec![Value::Num(100.0), Value::Num(-30.0)],
+                    vec![Value::Tensor(Tensor::new(vec![100.0, -30.0], vec![1, 2]).unwrap())],
+                ] {
+                    assert!(scroll(&location).contains("Scrollable on"));
+                }
+                assert!(scroll(&[Value::from("top"), Value::from("bottom")]).contains("one horizontal"));
+                assert!(scroll(&[Value::Num(-5.0), Value::Num(2.0)]).contains("nonnegative x"));
+                assert!(scroll(&[Value::Tensor(Tensor::new(vec![100.0, -30.0], vec![2, 1]).unwrap())])
+                    .contains("vector shape"));
+            }
             let move_parent = |control: &Value, to: &Value| {
                 futures::executor::block_on(store_member_traced_in_context(
                     &runtime,
@@ -4209,6 +4275,38 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .borrow()
             .as_ref()
             .is_some_and(|retired| retired.shares_lease(&figure_receiver)));
+
+        #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+        {
+            let figure = futures::executor::block_on(explicit(&[])).unwrap();
+            let call = |name: &str, args: &[Value]| {
+                futures::executor::block_on(
+                    crate::call_builtin_async_with_outputs_in_context(&runtime, name, args, 1),
+                )
+            };
+            let panel = call("uipanel", &[Value::from("Parent"), figure.value().clone()]).unwrap();
+            let group = call("uibuttongroup", std::slice::from_ref(figure.value())).unwrap();
+            let tab_group = call("uitabgroup", std::slice::from_ref(figure.value())).unwrap();
+            let tab = call("uitab", std::slice::from_ref(tab_group.value())).unwrap();
+            let outer = call("uigridlayout", std::slice::from_ref(figure.value())).unwrap();
+            let owner = selected(figure.value());
+            for parent in [panel.value(), group.value(), tab.value(), outer.value()] {
+                let grid = call("uigridlayout", std::slice::from_ref(parent)).unwrap();
+                let selection = selected(grid.value());
+                assert!(selection.figure_receiver().shares_lease(owner.figure_receiver()));
+                let exact_parent = read(Some(&runtime), &selection, Some("Parent"), "test").unwrap();
+                assert!(selected(&exact_parent).receiver().shares_lease(selected(parent).receiver()));
+            }
+            let before = host.presented_scene_count();
+            assert!(call("uigridlayout", std::slice::from_ref(tab_group.value())).is_err());
+            assert!(call("uipanel", &[
+                figure.value().clone(), Value::from("Parent"), figure.value().clone(),
+            ]).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+            close_figure_receiver("test", owner.figure_receiver()).unwrap();
+            assert!(call("uigridlayout", std::slice::from_ref(panel.value())).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+        }
     });
 }
 
@@ -4684,6 +4782,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         for retired in [&first_receiver, &second_receiver, &title_receiver, &first_layout_receiver] {
             assert!(!graphics_receiver_valid(retired));
         }
+        let retired = crate::builtins::plotting::title::title_builtin(
+            args(&[first.value().clone(), Value::from("Must not retarget")]),
+        ).unwrap_err();
+        assert_eq!(retired.identifier(), Some("RunMat:graphics:ReceiverRetired"));
         assert!(registry().link_axes_groups.is_empty());
     });
 }

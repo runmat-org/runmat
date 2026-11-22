@@ -103,6 +103,7 @@ struct LoweringCtx {
     external_function_output_arities: HashMap<FunctionId, FunctionOutputArity>,
     captures: HashMap<FunctionId, Vec<CapturedBinding>>,
     external_class_declarations: Vec<runmat_types::ExternalClassDeclaration>,
+    selected_bare_calls: Vec<runmat_builtins::BuiltinCatalogIdentity>,
 }
 
 struct LowerFunctionSpec<'a> {
@@ -323,6 +324,7 @@ impl LoweringCtx {
             external_function_output_arities: context.function_output_arities.clone(),
             captures: HashMap::new(),
             external_class_declarations: context.external_class_declarations.to_vec(),
+            selected_bare_calls: context.selected_bare_calls.to_vec(),
         };
 
         let mut modules_by_source = BTreeMap::new();
@@ -2948,6 +2950,7 @@ impl LoweringCtx {
                 } else if is_builtin(name)
                     || self.resolve_scoped_function_name(name).is_some()
                     || self.external_function_names.contains_key(name)
+                    || self.selected_bare_calls.iter().any(|call| call.name == name)
                 {
                     let mut call = self.call_for_name(
                         name,

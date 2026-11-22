@@ -1365,6 +1365,8 @@ impl PlotOverlay {
                         figure.app_control_frames(),
                         figure.ui_tables(),
                         &grid_axes,
+                        &self.theme,
+                        app_input.map(|(attempt, _)| attempt),
                         canvas_epoch.is_some(),
                         |activation| {
                             app_activation.get_or_insert(activation.slot);
@@ -1542,6 +1544,11 @@ impl PlotOverlay {
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
     pub(crate) fn has_context_popup(&self) -> bool {
         self.context_popup.is_some()
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn app_grid_wheel_is_priority_blocked(&self) -> bool {
+        self.has_context_popup() || self.menu_bar_state.is_open() || self.cad_overlay.pointer_captured()
     }
 
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
@@ -4795,7 +4802,7 @@ mod positioned_axes_tests {
         );
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         assert!(deferred.poll(&surface, &mut cx).is_pending());
-        surface.replace_selected_scene();
+        surface.invalidate_grid_reflow(&figure, &scene, false);
         assert!(!opening.is_live());
         let mut latest = AppFrameGeometry::default();
         latest.secondary.set_viewport([0.0, 0.0, 80.0, 60.0]);

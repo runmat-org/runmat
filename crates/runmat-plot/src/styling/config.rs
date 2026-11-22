@@ -267,6 +267,13 @@ impl Default for InteractionConfig {
 }
 
 impl PlotThemeConfig {
+    /// Opaque default container fill of this effective Figure palette.
+    pub fn container_background_srgb(&self) -> [u8; 3] {
+        let background = self.build_theme().get_background_color();
+        [background.x, background.y, background.z]
+            .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
+    }
+
     /// Text color of the effective host/Figure palette in display sRGB.
     pub fn text_srgb(&self) -> [u8; 3] {
         let color = self.build_theme().get_text_color();

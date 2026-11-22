@@ -201,6 +201,15 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_grid_axes_geometry(self, runtime, figure, scene, index)
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "menu-qualification"))]
+    pub(crate) fn presented_grid_components_in_view(
+        &self,
+        runtime: &RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+        super::wasm::presented_grid_components_in_view(self, runtime, request)
+    }
+
     #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
     pub fn presented_table_position(
         &self,
@@ -282,6 +291,16 @@ impl WebSurfacePresentationPort {
     ) -> Result<runmat_plot::plots::app_geometry::ProgrammaticPopupReceipt, RuntimeError> {
         self.check_live(runtime)?;
         super::wasm::present_explicit_context_popup(self, runtime, request)
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "menu-qualification"))]
+    pub(crate) fn present_grid_scroll(
+        &self,
+        runtime: &RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, RuntimeError> {
+        self.check_live(runtime)?;
+        super::wasm::present_grid_scroll(self, runtime, request)
     }
 
     #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]

@@ -15,6 +15,8 @@ mod output;
 mod parse;
 mod psd;
 mod solve;
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(in crate::builtins) mod supplied;
 #[cfg(test)]
 mod tests;
 mod validation;
@@ -22,6 +24,19 @@ mod validation;
 const NAME: &str = "quadprog";
 const ALGORITHM: &str = "interior-point-convex";
 type Matrix = CscMatrix<f64>;
+
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(in crate::builtins) async fn certify_covariance(
+    upper: &Matrix,
+    cooperation: &mut ScalarCooperation,
+) -> BuiltinResult<bool> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        cooperation.runtime(),
+        NAME,
+        "the exact covariance certificate has no finite workspace bound",
+    )?;
+    psd::certify(upper, cooperation).await
+}
 use crate::builtins::common::spec::{
     BroadcastSemantics, BuiltinFusionSpec, BuiltinGpuSpec, ConstantStrategy, GpuOpKind,
     ReductionNaN, ResidencyPolicy, ShapeRequirements,

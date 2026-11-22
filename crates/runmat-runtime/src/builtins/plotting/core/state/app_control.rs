@@ -65,7 +65,7 @@ pub(crate) use language::selected_language_binding;
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;
-// Other constructors remain local fixtures until their hosts are qualified.
+// Direct fixture helpers for builds without the selected product bindings.
 #[cfg(test)]
 use language::{
     create_button, create_button_group, create_check_box, create_classic_control,
@@ -83,6 +83,14 @@ use language::{
     )
 ))]
 pub(super) use language::{create_grid_layout, create_label};
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
+pub(super) use language::create_grid_parent_container;
 #[path = "app_control/activation.rs"]
 mod activation;
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -97,6 +105,52 @@ pub(crate) use activation::submit_presented_activation;
 mod tabs;
 #[path = "app_control/grid.rs"]
 pub(super) mod grid;
+
+/// Bind scroll state to live Runtime receivers, not reusable paint slots.
+/// The binding travels with this exact host frame, never into Figure replay.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) fn project_grid_viewports(
+    scene: &RuntimeGraphicsScene,
+) -> Option<runmat_plot::plots::app_geometry::GridViewportScene> {
+    use runmat_plot::plots::app_geometry::{GridViewportBinding, GridViewportScene};
+    let grids = scene.figure().app_control_frames().iter().filter_map(|frame| {
+        Some((frame, frame.grid.as_ref()?.scrollable))
+    });
+    if grids.clone().next().is_none() {
+        return None;
+    }
+    let guard = registry();
+    let state = guard.figures.get(&FigureHandle::from(scene.scene().figure()))?;
+    let owner = state.control_owner?;
+    if !state.scene_lease.shares_lease(scene.scene())
+        || !state.figure_receiver.as_ref()?.shares_lease(scene.receiver())
+    {
+        return None;
+    }
+    let exact_control = |slot| {
+        state.app_controls.get(&slot).filter(|entry| {
+            entry.owner == owner && entry.is_live_receiver(&entry.receiver)
+        }).map(|entry| entry.receiver.clone())
+    };
+    let bindings = grids.filter_map(|(frame, scrollable)| {
+        let grid = exact_control(frame.slot)?;
+        let parent = match frame.parent_slot {
+            Some(parent) => exact_control(parent)?,
+            None => scene.receiver().clone(),
+        };
+        Some(GridViewportBinding::new(grid, parent, scrollable))
+    }).collect();
+    GridViewportScene::new(scene.receiver().clone(), scene.scene().clone(), bindings)
+}
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+)))]
+#[path = "app_control/grid_scroll.rs"]
+pub(super) mod grid_scroll;
 #[path = "app_control/reparent.rs"]
 mod reparent;
 #[path = "app_control/discovery.rs"]
@@ -833,7 +887,7 @@ pub(crate) fn read(
             return Ok(value);
         }
     }
-    let (class, frame, action, label_value, parent, measured_geometry, classic_range) = {
+    let (class, frame, action, label_value, parent, measured_geometry, classic_range, figure_theme) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -911,6 +965,7 @@ pub(crate) fn read(
             parent,
             measured_geometry,
             entry.properties.classic_range.unwrap_or_default(),
+            state.figure.theme_mode,
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
@@ -1037,6 +1092,14 @@ pub(crate) fn read(
         }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
         "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
+        "backgroundcolor" if frame.grid_background_from_theme => {
+            let rgb = frame.grid_background(|| {
+                current_plot_theme_config().for_figure(figure_theme).container_background_srgb()
+            });
+            work.check()?;
+            selection.ensure_current().map_err(|error| map_figure_error(builtin, error))?;
+            return color(rgb, builtin);
+        }
         "backgroundcolor"
             if frame.kind == AppControlKind::Label && frame.background_color.is_none() =>
         {

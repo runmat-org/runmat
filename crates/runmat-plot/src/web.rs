@@ -177,6 +177,9 @@ pub struct WebRenderer {
         runmat_value::GraphicsReceiverRef,
         runmat_value::GraphicsSceneLease,
     )>,
+    app_geometry_attachment: Weak<()>,
+    #[cfg(feature = "egui-overlay")]
+    app_grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
     #[cfg(feature = "egui-overlay")]
     app_input: bool,
     #[cfg(feature = "egui-overlay")]
@@ -449,6 +452,9 @@ impl WebRenderer {
             app_geometry: Default::default(),
             selected_figure_frame: None,
             app_geometry_scene: None,
+            app_geometry_attachment: Weak::new(),
+            #[cfg(feature = "egui-overlay")]
+            app_grid_viewports: None,
             #[cfg(feature = "egui-overlay")]
             app_input: false,
             #[cfg(feature = "egui-overlay")]
@@ -578,6 +584,33 @@ impl WebRenderer {
     }
 
     pub fn handle_event(&mut self, event: PlotEvent) -> bool {
+        #[cfg(feature = "egui-overlay")]
+        if let PlotEvent::MouseWheel { position, delta, modifiers } = &event {
+            if !modifiers.ctrl
+                && !modifiers.meta
+                && self.camera_controller.active_button.is_none()
+                && self.context_opening.is_none()
+                && self.overlay.as_ref().is_some_and(|overlay| {
+                    !overlay.plot_overlay.app_grid_wheel_is_priority_blocked()
+                })
+                && self.has_current_app_viewport()
+                && self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
+                    let ppp = self.pixels_per_point.max(0.5);
+                    let unit = f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
+                    self.app_geometry.queue_grid_wheel(
+                        figure,
+                        scene,
+                        [position.x / ppp, position.y / ppp],
+                        [-f64::from(delta.x) * unit, -f64::from(delta.y) * unit],
+                    )
+                })
+            {
+                self.context_line = None;
+                self.context_line_issued = None;
+                self.last_pointer_position = *position;
+                return true;
+            }
+        }
         #[cfg(feature = "egui-overlay")]
         let overlay_pointer_captured = self
             .overlay
@@ -746,14 +779,14 @@ impl WebRenderer {
     /// requested size.
     pub fn resize_surface(&mut self, width: u32, height: u32) -> Result<(), WebRendererError> {
         if width == 0 || height == 0 {
-            self.app_geometry.invalidate();
+            self.invalidate_app_viewport();
             self.grid_drag_axes = None;
             return Err(WebRendererError::CanvasZeroArea);
         }
         if self.surface_config.width == width && self.surface_config.height == height {
             return Ok(());
         }
-        self.app_geometry.invalidate();
+        self.invalidate_app_viewport();
         self.grid_drag_axes = None;
         self.surface_config.width = width;
         self.surface_config.height = height;
@@ -774,7 +807,7 @@ impl WebRenderer {
             && pixels_per_point > 0.0
             && pixels_per_point != self.pixels_per_point
         {
-            self.app_geometry.invalidate();
+            self.invalidate_app_viewport();
             self.grid_drag_axes = None;
             self.pixels_per_point = pixels_per_point;
             self.plot_renderer.wgpu_renderer.pixels_per_point = pixels_per_point;
@@ -785,23 +818,27 @@ impl WebRenderer {
 
     /// Drop ownership when the host changes its exact surface attachment.
     pub fn clear_selected_app_geometry(&mut self) {
-        self.reset_selected_app_geometry(false, false);
+        self.reset_selected_app_geometry(false, false, false);
     }
 
-    fn reset_selected_app_geometry(&mut self, retain_viewport: bool, continue_editor: bool) {
-        self.app_geometry_scene = None;
+    fn reset_selected_app_geometry(
+        &mut self,
+        continue_figure: bool,
+        retain_viewport: bool,
+        continue_editor: bool,
+    ) {
         self.grid_drag_axes = None;
         self.selected_figure_frame = None;
         if continue_editor {
             // Leave the prepared editor successor in the shared surface.
-        } else if retain_viewport {
-            #[cfg(feature = "egui-overlay")]
-            self.app_geometry.replace_selected_scene();
         } else {
-            self.app_geometry.invalidate();
+            self.retire_app_viewport(continue_figure, !retain_viewport);
         }
+        self.app_geometry_scene = None;
+        self.app_geometry_attachment = Weak::new();
         #[cfg(feature = "egui-overlay")]
         {
+            self.app_grid_viewports = None;
             if !retain_viewport {
                 self.context_opening = None;
             }
@@ -817,6 +854,21 @@ impl WebRenderer {
                     .dismiss_context_popup(&overlay.egui_ctx);
             }
         }
+    }
+
+    fn invalidate_app_viewport(&self) {
+        self.retire_app_viewport(true, true);
+    }
+
+    fn retire_app_viewport(&self, continue_figure: bool, retire_viewport: bool) {
+        #[cfg(feature = "egui-overlay")]
+        if let Some((figure, scene)) = self.app_geometry_scene.as_ref().filter(|_| continue_figure) {
+            self.app_geometry.invalidate_grid_reflow(figure, scene, retire_viewport);
+            return;
+        }
+        #[cfg(not(feature = "egui-overlay"))]
+        let _ = (continue_figure, retire_viewport);
+        self.app_geometry.invalidate();
     }
 
     pub fn prepare_selected_editor_successor(
@@ -855,6 +907,18 @@ impl WebRenderer {
             return None;
         }
         self.app_geometry.read_axes_geometry(receiver, scene, index)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn presented_grid_components_in_view(
+        &self,
+        request: crate::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Option<Vec<u8>> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry.read_grid_components_in_view(request)
     }
 
     pub fn presented_table_position(
@@ -913,7 +977,7 @@ impl WebRenderer {
         if !current {
             // Size changed outside the renderer. Invalidating here also
             // prevents an observed A→B→A resize from reusing A's receipt.
-            self.app_geometry.invalidate();
+            self.invalidate_app_viewport();
         }
         current
     }
@@ -945,7 +1009,7 @@ impl WebRenderer {
         if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
             != Some((self.surface_config.width, self.surface_config.height))
         {
-            self.app_geometry.invalidate();
+            self.invalidate_app_viewport();
             return None;
         }
         let (figure, scene) = self.app_geometry_scene.as_ref()?;
@@ -964,7 +1028,7 @@ impl WebRenderer {
         if desired_canvas_size(&self.canvas, self.options.width, self.options.height).ok()
             != Some((self.surface_config.width, self.surface_config.height))
         {
-            self.app_geometry.invalidate();
+            self.invalidate_app_viewport();
             return false;
         }
         self.app_geometry.owns_editor_focus(focus)
@@ -1084,7 +1148,11 @@ impl WebRenderer {
         if matches!(&event, SelectedAppInput::Pointer(PlotEvent::MouseLeave)) {
             // Cancel the original gesture, rather than treating DOM pointer
             // cancellation as a synthetic button release on the app scene.
-            self.app_geometry.invalidate();
+            if let Some((figure, scene)) = &self.app_geometry_scene {
+                self.app_geometry.invalidate_grid_pointer_frame(figure, scene);
+            } else {
+                self.app_geometry.invalidate();
+            }
             self.app_interaction_presented = false;
             if let Some(overlay) = &mut self.overlay {
                 overlay.pointer_active = false;
@@ -1489,6 +1557,34 @@ impl WebRenderer {
         Ok(crate::plots::app_geometry::ProgrammaticPopupReceipt::Unavailable)
     }
 
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn present_grid_scroll(
+        &mut self,
+        request: crate::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, WebRendererError> {
+        if self.overlay.is_none() || !self.has_current_app_viewport()
+            || !self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
+                figure.shares_lease(request.figure()) && scene.shares_lease(request.scene())
+            })
+            || !self.app_geometry.queue_programmatic_grid_scroll(&request)
+        {
+            return Ok(false);
+        }
+        let access = self.access.clone();
+        let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
+            Ok(self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
+                && self.has_current_app_viewport()
+                && self.app_geometry.did_present_programmatic_grid_scroll(&request))
+        };
+        if access.session_allows_device_access() {
+            access.with_shared(redraw)
+        } else {
+            access.with_selected_web_surface_render(redraw)
+        }
+        .map_err(WebRendererError::from)?
+    }
+
     #[cfg(not(feature = "egui-overlay"))]
     pub fn render_selected_app_input(
         &mut self,
@@ -1528,7 +1624,7 @@ impl WebRenderer {
     ) -> Result<WebRenderReceipt, WebRendererError> {
         let access = self.access.clone();
         access.with_shared(|emission| {
-            self.prepare_figure(emission, figure, false, false);
+            self.prepare_figure(emission, figure, false, false, false);
             self.render_current_scene_with_emission(emission)
         })?
     }
@@ -1537,10 +1633,11 @@ impl WebRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
         figure: Figure,
+        continue_figure: bool,
         retain_viewport: bool,
         continue_editor: bool,
     ) {
-        self.reset_selected_app_geometry(retain_viewport, continue_editor);
+        self.reset_selected_app_geometry(continue_figure, retain_viewport, continue_editor);
         let bg = figure.background_color;
         self.background_policy = if is_default_figure_bg(bg) {
             BackgroundPolicy::ThemeDriven
@@ -1591,10 +1688,27 @@ impl WebRenderer {
         editors: Vec<runmat_value::GraphicsReceiverRef>,
         started: impl FnOnce(),
     ) -> Result<WebRenderReceipt, WebRendererError> {
+        self.render_selected_scene_with_app_controls(
+            figure, attachment, receiver, scene, context_input, editors, None, started,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn render_selected_scene_with_app_controls(
+        &mut self,
+        figure: Option<&Figure>,
+        attachment: &Rc<()>,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        context_input: bool,
+        editors: Vec<runmat_value::GraphicsReceiverRef>,
+        grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
+        started: impl FnOnce(),
+    ) -> Result<WebRenderReceipt, WebRendererError> {
         #[cfg(not(feature = "egui-overlay"))]
-        if !editors.is_empty() {
+        if !editors.is_empty() || grid_viewports.is_some() {
             return Err(WebRendererError::Render(
-                "app editors require the selected canvas overlay".into(),
+                "app editors and scrollable grids require the selected canvas overlay".into(),
             ));
         }
         use crate::plots::figure::PlotElement;
@@ -1622,19 +1736,23 @@ impl WebRenderer {
                     || !figure.app_control_frames().is_empty()
                     || figure.app_menu_bar().is_some()
                     || context_input;
-                let retain_viewport = has_app_scene
-                    && self.has_pending_context_opening()
+                let continues_figure = has_app_scene
+                    && self.app_geometry_attachment.ptr_eq(&Rc::downgrade(attachment))
                     && self
                         .app_geometry_scene
                         .as_ref()
                         .is_some_and(|(old, _)| old.shares_lease(receiver));
-                let continue_editor = has_app_controls && self.app_geometry.preserves_editor_on(receiver, scene);
+                let retain_viewport = continues_figure && self.has_pending_context_opening();
+                let continue_editor = continues_figure && has_app_controls
+                    && self.app_geometry.preserves_editor_on(receiver, scene);
                 let passive = !has_app_controls && figure.kind() == crate::plots::figure::FigureKind::Ui;
-                self.prepare_figure(emission, figure, retain_viewport, continue_editor);
+                self.prepare_figure(emission, figure, continues_figure, retain_viewport, continue_editor);
                 if has_app_scene {
                     self.app_geometry_scene = Some((receiver.clone(), scene.clone()));
+                    self.app_geometry_attachment = Rc::downgrade(attachment);
                     #[cfg(feature = "egui-overlay")]
                     {
+                        self.app_grid_viewports = grid_viewports.filter(|viewports| viewports.admits(receiver, scene));
                         self.app_editor_receivers = editors;
                     }
                 }
@@ -1857,13 +1975,13 @@ impl WebRenderer {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost) | Err(wgpu::SurfaceError::Outdated) => {
                 debug!("runmat_plot/web: surface lost or outdated; reconfiguring");
-                self.app_geometry.invalidate();
+                self.invalidate_app_viewport();
                 self.reconfigure_surface(emission)?;
                 self.surface.get_current_texture()?
             }
             Err(wgpu::SurfaceError::Timeout) => {
                 warn!("runmat_plot/web: surface acquisition timed out");
-                self.app_geometry.invalidate();
+                self.invalidate_app_viewport();
                 return Ok(WebRenderReceipt::DeferredBySurfaceTimeout);
             }
             Err(err) => return Err(WebRendererError::SurfaceFrame(err)),
@@ -1871,7 +1989,14 @@ impl WebRenderer {
         let app_attempt = self
             .app_geometry_scene
             .as_ref()
-            .and_then(|(receiver, scene)| self.app_geometry.begin(receiver, scene));
+            .and_then(|(receiver, scene)| {
+                #[cfg(feature = "egui-overlay")]
+                return self.app_geometry.begin_with_grid_viewports(
+                    receiver, scene, self.app_grid_viewports.as_ref(),
+                );
+                #[cfg(not(feature = "egui-overlay"))]
+                self.app_geometry.begin(receiver, scene)
+            });
 
         let frame_view = frame
             .texture
@@ -2375,6 +2500,12 @@ impl WebRenderer {
             }
         }
 
+        #[cfg(feature = "egui-overlay")]
+        if app_attempt.as_ref().is_some_and(|attempt| {
+            !attempt.grid_request_admits_paint(|| self.has_current_app_viewport())
+        }) {
+            return Err(WebRendererError::Render("the selected Grid scroll was cancelled or its scene was replaced".into()));
+        }
         emission.queue().submit(
             preparation
                 .into_iter()
@@ -2424,7 +2555,7 @@ impl WebRenderer {
             return Ok(());
         }
 
-        self.app_geometry.invalidate();
+        self.invalidate_app_viewport();
         #[cfg(feature = "egui-overlay")]
         {
             self.app_interaction_presented = false;

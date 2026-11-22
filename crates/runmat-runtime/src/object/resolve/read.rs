@@ -210,14 +210,7 @@ async fn load_scalar_member_with_context(
             let selected = crate::class_registry::checked_receiver_projection(&obj)?;
             let lookup_property = |name: &runmat_types::MemberName| match &selected {
                 Some(projection) => projection.receiver_property(obj.class_name(), name),
-                None => crate::class_registry::lookup_property(obj.class_name(), name).map(
-                    |(property, owner)| {
-                        (
-                            crate::class_registry::receiver_property_declaration(property),
-                            owner,
-                        )
-                    },
-                ),
+                None => crate::class_registry::lookup_value_receiver_property(&obj, name),
             };
             let property_accessible = |owner: &ClassIdentity, access| match &selected {
                 Some(projection) => projection.receiver_member_accessible(
@@ -351,6 +344,7 @@ async fn load_scalar_member_with_context(
                 )
                 .into())
             } else if selected.is_some()
+                || obj.is_authored_portfolio()
                 || crate::class_registry::get_class(obj.class_name()).is_some()
             {
                 Err(format!(

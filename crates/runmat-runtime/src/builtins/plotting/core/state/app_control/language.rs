@@ -202,6 +202,28 @@ pub(super) async fn create_tab(
         .await
 }
 
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
+pub(in super::super) async fn create_grid_parent_container(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let kind = match name {
+        "uipanel" => AppControlKind::Panel,
+        "uibuttongroup" => AppControlKind::ButtonGroup,
+        "uitabgroup" => tabs::default_group_kind(),
+        "uitab" => AppControlKind::Tab,
+        _ => return Err(failure(name, "not a selected app container constructor")),
+    };
+    runtime.scope(construct(runtime, args, kind, name)).await
+}
+
 #[cfg(any(
     test,
     all(
@@ -248,12 +270,6 @@ async fn construct(
     } else {
         None
     };
-    if kind == AppControlKind::Panel && parent.is_none() {
-        return Err(failure(
-            name,
-            "requires an explicit live app Figure or panel",
-        ));
-    }
     let mut modern_editor = None;
     if classic {
         kind = classic::style(args, name)?;
@@ -287,6 +303,8 @@ async fn construct(
         args = properties;
     }
     let mut frame = AppControlFrame::defaults(0, kind);
+    // Only a live language constructor opts into the themed default.
+    frame.grid_background_from_theme = kind == AppControlKind::GridLayout;
     if classic {
         frame.position = [20.0, 20.0, 60.0, 20.0];
         frame.text.clear();
@@ -306,7 +324,11 @@ async fn construct(
         classic.then(classic::ControlRange::default),
         modern_editor,
     )?;
+    if matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup) && parent.is_none() {
+        return Err(failure(name, "requires an explicit live parent"));
+    }
     require_editor_input(runtime, frame.editor_input, name)?;
+    require_grid_scroll(runtime, &frame, name)?;
     let class = if classic {
         runmat_types::standard::UI_CONTROL
     } else {
@@ -404,13 +426,6 @@ async fn construct(
         }
         return fresh_passive::create(runtime, &work, prepared, name).await;
     }
-    if kind == AppControlKind::ButtonGroup {
-        return Err(failure(
-            name,
-            "ButtonGroup requires an explicit live parent",
-        ));
-    }
-
     fresh_passive::create(runtime, &work, prepared, name).await
 }
 
@@ -534,6 +549,7 @@ pub(crate) async fn set(
         |frame| {
             let edited = edit(frame, args, None, name, classic_range, modern_editor)?;
             require_editor_input(runtime, frame.editor_input, name)?;
+            require_grid_scroll(runtime, frame, name)?;
             if edited.callback.is_some() || edited.editor_draft_callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
@@ -559,6 +575,27 @@ fn require_editor_input(
             name,
             "the selected graphics host cannot present multiline editor input",
         ));
+    }
+    Ok(())
+}
+
+fn require_grid_scroll(
+    runtime: &RuntimeContext,
+    frame: &AppControlFrame,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    if frame.grid.as_ref().is_some_and(|grid| grid.scrollable) {
+        #[cfg(feature = "menu-qualification")]
+        if runtime
+            .service_ports()
+            .graphics_presentation()
+            .is_some_and(|host| host.supports_app_grid_scroll(runtime))
+        {
+            return Ok(());
+        }
+        #[cfg(not(feature = "menu-qualification"))]
+        let _ = runtime;
+        return Err(failure(name, "the selected graphics host cannot present GridLayout scrolling"));
     }
     Ok(())
 }
@@ -799,6 +836,7 @@ fn edit<'a>(
                     || matches!(
                         frame.kind,
                         AppControlKind::GridLayout
+                            | AppControlKind::Panel
                             | AppControlKind::ButtonGroup
                             | AppControlKind::Tab
                     ) =>
@@ -844,6 +882,7 @@ fn edit<'a>(
                 } else {
                     Some(parse_color(value, name)?)
                 };
+                frame.grid_background_from_theme = false;
             }
             "horizontalalignment"
                 if !frame.kind.accepts_children()

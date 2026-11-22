@@ -291,6 +291,7 @@ pub mod standard {
     pub const SERIES_NETWORK: StaticClassIdentity = StaticClassIdentity::new("SeriesNetwork");
     pub const DAG_NETWORK: StaticClassIdentity = StaticClassIdentity::new("DAGNetwork");
     pub const LINEAR_MODEL: StaticClassIdentity = StaticClassIdentity::new("LinearModel");
+    pub const PORTFOLIO: StaticClassIdentity = StaticClassIdentity::new("Portfolio");
     pub const OPTIMIZABLE_VARIABLE: StaticClassIdentity =
         StaticClassIdentity::new("optimizableVariable");
     pub const OPTIMIZATION_EXPRESSION: StaticClassIdentity =

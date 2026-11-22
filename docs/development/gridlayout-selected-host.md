@@ -17,6 +17,11 @@ Figure and geometry owners as the other controls.
   `Parent` constructor property is an alternative to the positional
   parent. A regular Figure stays in plotting mode when its existing
   graphics owner admits the grid.
+- The opted-in Native and Browser language fixtures can create these
+  parents with `uipanel(f)` or `uipanel("Parent",f)`,
+  `uibuttongroup(f)`, and `uitab(uitabgroup(f))`. A TabGroup is not
+  itself a grid parent; use one of its Tabs. These fixture bindings do
+  not register the container constructors in stock.
 - `RowHeight` and `ColumnWidth` accept fixed sizes, weights such as
   `"2x"`, and `"fit"`. Set `Padding`, `RowSpacing` and
   `ColumnSpacing` to adjust the content area. Changing track count
@@ -31,12 +36,50 @@ Figure and geometry owners as the other controls.
   retired destination, failed host admission or transfer to another
   Figure is rejected before publishing the prepared scene.
 
-The grid also supports authored `BackgroundColor`, `Visible`, `Tag`,
-`HandleVisibility`, and retained `UserData`. Read `Position`,
+An authored grid starts with an opaque `BackgroundColor` from the
+Figure's current palette and follows theme changes. To use a custom
+parent color, set the grid's color explicitly. An explicit RGB, named
+color, or hexadecimal color stays fixed through theme changes. See
+[MATLAB R2026a GridLayout properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.gridlayout.html).
+
+The grid also supports `Visible`, `Tag`, `HandleVisibility`, and
+retained `UserData`. Read `Position`,
 `OuterPosition` or `InnerPosition` only after the selected host measures
 the current scene. `CreateFcn`, `DeleteFcn`, and `BeingDeleted` use
-the same retained lifecycle owner as labels. `Scrollable` is off;
-requesting on fails because these presenters do not yet own grid offsets.
+the same retained lifecycle owner as labels. `Scrollable` defaults to off.
+The selected Native and Browser hosts can turn it on; other hosts
+reject the change before publishing a scene.
+
+Wheel input over a painted scrollable grid moves its visible content
+within the measured track bounds. The nearest grid gets first refusal,
+then its containing scrollable grids can take the event. If no grid
+can move, the existing input path handles it. A grid that consumes an
+event does not also pan or zoom an underlying chart. Ctrl/Cmd wheel
+continues to use the host's existing gesture behavior.
+
+For a selected, already presented grid, use `scroll(g,"top")` or
+`scroll(g,"right")` to move one axis and `scroll(g,"bottom","right")`
+to move both. Pass two numeric scalars or a two-element row vector to
+place the viewport at pixel coordinates: `scroll(g,100,-30)` moves the
+view 100 pixels right and 30 pixels down unless the measured overflow
+ends sooner. `scroll(g,child)` brings an exact direct app control, table,
+or UI axes into view. A hidden component without a painted placement
+cannot produce a successful reveal. See [MATLAB R2026a scroll](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.tree.scroll.html).
+
+These commands return no outputs. They require `Scrollable="on"` and a
+current viewport on the owning Figure. A retired receiver, unpresented
+scene, or cancelled request cannot acknowledge completion.
+
+Use `isInScrollView(g,component)` to read which descendants intersect
+the grid's currently presented view. The selected path accepts an
+app control, mounted table, or UI axes anywhere in that grid's subtree.
+For a row or column vector, the logical result keeps its shape and
+order. A component with only part of its bounds in view counts as
+visible. A hidden or fully clipped component does not. Sibling stacking
+does not change this geometry result. A missing or retired viewport
+raises an error. This query does not scroll and reads the current view
+even if `Scrollable` is off. See the
+[MathWorks method reference](https://www.mathworks.com/help/matlab/ref/matlab.ui.figure.isinscrollview.html).
 
 Set `ContextMenu` at construction or afterward to attach a menu from the
 same Figure. Right-click a blank part of the grid to open it. Children
@@ -49,11 +92,35 @@ data for grids containing axes or in a browser without screen coordinates.
 ## Keep the release boundary visible
 
 Before registering in stock, qualify the compiled script and actual
-presented geometry on the native and Browser hosts. Some of the supported parent types still
-need their own stock constructors. This path also lacks scroll input and the
-`scroll` operation, cross-Figure transfer, complete Grid context-menu
-hit and callback qualification, and the documented callback queue policies. The
-ordinary finite managed-coordinate refusal still applies.
+presented geometry on the native and Browser hosts. The parent constructors
+above still need stock admission through their owning APIs. Other
+container classes do not yet provide these scroll operations. Cross-Figure
+transfer, Grid context-menu hit and callback behavior, and the documented
+callback queue policies still need qualification. The ordinary finite
+managed-coordinate refusal still applies.
+
+GridLayout itself does not provide `SizeChangedFcn` or
+`AutoResizeChildren`. Those are properties of other containers such as
+Panel. The grid's weighted tracks reflow from the parent viewport measured
+by the presenter.
+
+The shared Native and Browser painter can project a selected Grid scroll
+attempt without changing track sizes. It clamps pixel and edge requests to
+measured overflow, or reveals an exact direct child through the existing
+paint and clipping path. A frame that never presents cannot change the
+acknowledged offset. The qualification fixture drives this presenter API
+directly. The selected `Scrollable` property, wheel wiring, programmatic
+forms, and visibility readback still need real Native and Browser evidence. A resize
+or selected scene change retires the old hits and pending requests.
+The next frame preserves the last painted offset only for the same
+live grid and its exact parent on the same Figure and host attachment.
+New measurements clamp that offset to the available scroll range.
+Moving the grid to a different parent or reusing its slot starts at the
+default position.
+Figure replay uses schema 25 when a grid has `Scrollable` on. Earlier
+scenes default to off and retain their original schema. A theme-resolved
+grid background requires schema 26. Earlier scenes keep explicit colors
+and replay grids without a saved background as transparent.
 
 ## Place a live table
 

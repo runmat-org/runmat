@@ -20,6 +20,10 @@ use crate::{ExactHostAllocationClaim, ExactHostAllocationPermit, ExactHostNumeri
 use crate::{ForeignRef, HalfArray, RowFilter, StringElement, Value};
 #[path = "native/warm_start.rs"]
 mod warm_start;
+mod portfolio;
+pub(super) use portfolio::AuthoredPortfolioState;
+pub use portfolio::PortfolioCovarianceCertificate;
+pub(super) const PORTFOLIO_COVARIANCE: &str = "AssetCovar";
 
 #[derive(Debug)]
 struct SharedNativePayload<T> {
@@ -132,6 +136,7 @@ pub(super) enum NativeObjectPayload {
     UiStyle(UiStyleIssuer),
     WebViewerReceiver,
     MatlabProjectInspection(MatlabProjectInspection),
+    AuthoredPortfolio(AuthoredPortfolioState),
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     FeaMeshLocations(std::sync::Arc<[super::FeaMeshLocation]>),
@@ -297,6 +302,7 @@ impl NativeObjectPayload {
             Self::UiStyle(value) => Self::UiStyle(value.clone()),
             Self::WebViewerReceiver => Self::WebViewerReceiver,
             Self::MatlabProjectInspection(value) => Self::MatlabProjectInspection(value.clone()),
+            Self::AuthoredPortfolio(value) => Self::AuthoredPortfolio(value.clone()),
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::FeaMeshLocations(value) => Self::FeaMeshLocations(value.clone()),
@@ -329,6 +335,7 @@ pub enum ObjectPersistencePayloadKind {
     UiStyle,
     WebViewerReceiver,
     MatlabProjectInspection,
+    AuthoredPortfolio,
     NumericFactor,
     AnalyzerReport,
     FeaMeshLocations,
@@ -355,7 +362,8 @@ impl Trace for NativeObjectPayload {
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
             | Self::MatlabProjectInspection(_)
-            | Self::WebViewerReceiver => {}
+            | Self::WebViewerReceiver
+            | Self::AuthoredPortfolio(_) => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
             Self::DeferredTall(value) => value.get().source().trace(tracer),
@@ -439,6 +447,10 @@ impl ObjectInstance {
             ) => false,
             Some(NativeObjectPayload::ParquetDatastore(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::Half(storage)) => storage.has_retained_claim(),
+            Some(NativeObjectPayload::AuthoredPortfolio(state)) => state
+                .0
+                .as_ref()
+                .is_none_or(|certificate| certificate.unclaimed_quote().1 == 0),
             _ => true,
         }
     }
@@ -450,6 +462,10 @@ impl ObjectInstance {
             return Ok((0, 0));
         };
         match native {
+            NativeObjectPayload::AuthoredPortfolio(state) => Ok(state
+                .0
+                .as_ref()
+                .map_or((0, 0), PortfolioCovarianceCertificate::unclaimed_quote)),
             NativeObjectPayload::DeferredTall(_)
             | NativeObjectPayload::RowFilter(_)
             | NativeObjectPayload::FileSet(_) => {
@@ -535,6 +551,9 @@ impl ObjectInstance {
             Some(NativeObjectPayload::MemmapReceiver(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
+            Some(NativeObjectPayload::AuthoredPortfolio(AuthoredPortfolioState(Some(proof)))) => {
+                proof.try_admit(permit)
+            }
             _ => Ok(()),
         }
     }
@@ -585,6 +604,9 @@ impl ObjectInstance {
             }
             Some(NativeObjectPayload::MatlabProjectInspection(_)) => {
                 ObjectPersistencePayloadKind::MatlabProjectInspection
+            }
+            Some(NativeObjectPayload::AuthoredPortfolio(_)) => {
+                ObjectPersistencePayloadKind::AuthoredPortfolio
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
@@ -864,6 +886,44 @@ impl ObjectInstance {
                 inspection.loaded,
                 inspection.read_only,
             ))
+    }
+
+    /// Retain builtin receiver provenance without additional payload or a
+    /// class-name registry entry. Generic decoding must not issue this mark.
+    pub fn with_authored_portfolio(self) -> Self {
+        self.with_portfolio_covariance_certificate(None)
+    }
+
+    pub fn with_portfolio_covariance_certificate(
+        self,
+        certificate: Option<&PortfolioCovarianceCertificate>,
+    ) -> Self {
+        assert!(
+            self.is_class(runmat_types::standard::PORTFOLIO)
+                && self.selected_class().is_none()
+                && !self.has_native_payload(),
+            "Portfolio origin requires a canonical, unowned receiver",
+        );
+        let certificate = certificate
+            .filter(|proof| proof.binds_property(self.property(PORTFOLIO_COVARIANCE)))
+            .cloned();
+        self.with_native(NativeObjectPayload::AuthoredPortfolio(
+            AuthoredPortfolioState(certificate),
+        ))
+    }
+
+    pub fn is_authored_portfolio(&self) -> bool {
+        matches!(
+            self.generation().native_payload.as_ref(),
+            Some(NativeObjectPayload::AuthoredPortfolio(_))
+        )
+    }
+
+    pub fn portfolio_covariance_certificate(&self) -> Option<&PortfolioCovarianceCertificate> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::AuthoredPortfolio(state) => state.0.as_ref(),
+            _ => None,
+        }
     }
 
     pub fn with_memmap_receiver(self, receiver: MemmapReceiverState) -> Self {

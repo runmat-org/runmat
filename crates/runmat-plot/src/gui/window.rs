@@ -56,6 +56,7 @@ pub struct PlotWindow<'window> {
     pub(super) presentation_count: PresentationCount,
     pub(super) app_geometry: Option<crate::plots::app_geometry::AppGeometrySurface>,
     pub(super) app_geometry_scene: Option<super::frame_command::SelectedFrameScene>,
+    pub(super) app_wheel_pointer: Option<[f32; 2]>,
     pub(super) on_app_gesture: Option<super::frame_command::NativeAppGestureSink>,
     pub(super) context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
     pub(super) context_opening: Option<crate::plots::app_geometry::ContextPopupOpening>,

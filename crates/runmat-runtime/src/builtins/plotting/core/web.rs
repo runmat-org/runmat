@@ -416,6 +416,17 @@ pub(crate) mod wasm {
         })
     }
 
+    #[cfg(feature = "menu-qualification")]
+    pub(super) fn presented_grid_components_in_view(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> BuiltinResult<Option<Vec<u8>>> {
+        read_presented_surface(port, runtime, request.figure, request.scene, |entry| {
+            entry.renderer.presented_grid_components_in_view(request)
+        })
+    }
+
     pub(super) fn presented_table_position(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
@@ -594,6 +605,27 @@ pub(crate) mod wasm {
         })
     }
 
+    #[cfg(feature = "menu-qualification")]
+    pub(super) fn present_grid_scroll(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> BuiltinResult<bool> {
+        let figure = request.figure().clone();
+        let scene = request.scene().clone();
+        SURFACES.with(|slot| {
+            let mut surfaces = slot.try_borrow_mut().map_err(|_| web_error("selected app surface is busy"))?;
+            let entry = surfaces.get_mut(&port.surface_id()).ok_or_else(|| web_error("selected app surface was destroyed"))?;
+            validate_selected_surface(entry, port, runtime, &figure, &scene)?;
+            let device = entry.renderer.web_surface_device_identity();
+            let painted = crate::context::with_selected_web_render(runtime, device, || {
+                entry.renderer.present_grid_scroll(request)
+            })?.map_err(|cause| web_error(format!("could not present the selected Grid scroll: {cause}")))?;
+            validate_selected_surface(entry, port, runtime, &figure, &scene)?;
+            Ok(painted)
+        })
+    }
+
     pub(super) fn focus_selected_app_editor(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
@@ -718,19 +750,21 @@ pub(crate) mod wasm {
                         .map(|projection| projection.receiver)
                 })
                 .collect();
+            let grid_viewports = crate::builtins::plotting::state::app_control::project_grid_viewports(scene);
             let device = entry.renderer.web_surface_device_identity();
             let last_revision = &mut entry.last_revision;
             // The lease, binding and exact Figure were validated above, while
             // the surface entry was mutably borrowed. Select only its device,
             // only for this synchronous render attempt.
             let result = crate::context::with_selected_web_render(runtime, device, || {
-                entry.renderer.render_selected_scene_with_editors(
+                entry.renderer.render_selected_scene_with_app_controls(
                     visible.then_some(scene.figure()),
                     port.frame_owner(),
                     receiver,
                     scene.scene(),
                     context_input,
                     editors,
+                    grid_viewports,
                     || {
                         *last_revision = None;
                         *disposition = GraphicsFlushDisposition::Indeterminate;

@@ -6,26 +6,49 @@ use runmat_value::Value;
 use crate::builtins::plotting::properties::{parse_text_style_pairs, split_legend_style_pairs};
 use crate::builtins::plotting::state::{
     axes_handle_exists, current_axes_state, decode_axes_handle, is_axes_handle_alias_number,
-    FigureError, FigureHandle, LegendEdit,
+    set_text_properties_for_axes_for_property, FigureError, FigureHandle, LegendEdit, PlotObjectKind,
 };
 use crate::builtins::plotting::style::value_as_string;
 use crate::builtins::plotting::{plotting_error, plotting_error_with_source};
 use crate::BuiltinResult;
 
 use super::handles::numeric_handle_scalar;
+use super::{prepare_graphics_target, PreparedAxesTarget};
 
-#[derive(Clone, Debug)]
 pub struct TextCommand {
-    target: Option<(FigureHandle, usize)>,
-    pub text: String,
-    pub style: TextStyle,
+    target: AnnotationAxes,
+    text: String,
+    style: TextStyle,
+}
+
+enum AnnotationAxes {
+    Legacy(Option<(FigureHandle, usize)>),
+    Selected(PreparedAxesTarget),
 }
 
 impl TextCommand {
-    /// The implicit current axes is selected only after text and style
-    /// validation has completed without an error.
-    pub fn resolve_target(&self) -> (FigureHandle, usize) {
-        self.target.unwrap_or_else(current_axes_target)
+    /// Resolve the active axes only after checking text and style. Exact
+    /// handle forms carry their selected lease through the state mutation.
+    pub(crate) fn apply(
+        self,
+        builtin: &'static str,
+        kind: PlotObjectKind,
+        apply_legacy: impl FnOnce(FigureHandle, usize, &str, TextStyle) -> Result<f64, FigureError>,
+    ) -> BuiltinResult<f64> {
+        match self.target {
+            AnnotationAxes::Legacy(target) => {
+                let (figure, axes) = target.unwrap_or_else(current_axes_target);
+                apply_legacy(figure, axes, &self.text, self.style)
+            }
+            AnnotationAxes::Selected(target) => {
+                let target = target.resolve(builtin)?;
+                let (figure, axes) = target.coordinates();
+                set_text_properties_for_axes_for_property(
+                    target.authority(), figure, axes, kind, Some(self.text), Some(self.style),
+                )
+            }
+        }
+        .map_err(|error| map_figure_error(builtin, error))
     }
 }
 
@@ -110,7 +133,7 @@ pub fn parse_text_command(
             format!("{builtin}: expected text input"),
         ));
     }
-    let DeferredAxesArguments { target, rest } = split_axes_target_deferred(builtin, args)?;
+    let (target, rest) = split_annotation_axes(builtin, args)?;
     if rest.is_empty() {
         return Err(plotting_error(
             builtin,
@@ -148,13 +171,12 @@ pub fn parse_numeric_text_command(
         && args
             .first()
             .is_some_and(|value| format_numeric_text(value).is_some());
-    let DeferredAxesArguments { target, rest } = if args.len() == 1 || numeric_text_form {
-        DeferredAxesArguments {
-            target: None,
-            rest: args,
-        }
+    let (target, rest) = if numeric_text_form
+        || (args.len() == 1 && !matches!(args.first(), Some(Value::HandleObject(_))))
+    {
+        (AnnotationAxes::Legacy(None), args)
     } else {
-        split_axes_target_deferred(builtin, args)?
+        split_annotation_axes(builtin, args)?
     };
     if rest.is_empty() {
         return Err(plotting_error(
@@ -178,6 +200,20 @@ pub fn parse_numeric_text_command(
         text,
         style,
     })
+}
+
+fn split_annotation_axes<'a>(
+    builtin: &'static str,
+    args: crate::call::FunctionArgumentView<'a>,
+) -> BuiltinResult<(AnnotationAxes, crate::call::FunctionArgumentView<'a>)> {
+    if let Some(first @ Value::HandleObject(_)) = args.first() {
+        let runtime = crate::context::legacy::active();
+        if let Some(target) = prepare_graphics_target(runtime.as_ref(), builtin, first)? {
+            return Ok((AnnotationAxes::Selected(target.into_axes(builtin)?), args.range(1..)?));
+        }
+    }
+    let DeferredAxesArguments { target, rest } = split_axes_target_deferred(builtin, args)?;
+    Ok((AnnotationAxes::Legacy(target), rest))
 }
 
 /// Format a numeric annotation scalar without routing native integers through binary64.

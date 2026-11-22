@@ -2,9 +2,13 @@
 
 #[cfg(any(feature = "egui-overlay", test))]
 use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
+#[cfg(feature = "egui-overlay")]
+use super::app_grid::{GridScrollCommand, GridScrollProjection};
 use runmat_value::{
     ContextInteractionCoordinates, GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease,
 };
+#[cfg(feature = "egui-overlay")]
+use runmat_value::GraphicsGridChild;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, Weak,
@@ -61,6 +65,8 @@ pub struct AppFrameGeometry {
     measured: Vec<(u32, AppControlGeometry)>,
     table_positions: Vec<(u32, [f64; 4])>,
     axes_positions: Vec<(usize, GridAxesGeometry)>,
+    #[cfg(feature = "egui-overlay")]
+    grid_scroll: Vec<GridScrollObservation>,
     #[cfg(feature = "egui-overlay")]
     pub(crate) axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
@@ -120,6 +126,23 @@ pub(crate) struct MenuBranches {
 }
 
 impl AppFrameGeometry {
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn record_grid_scroll(
+        &mut self,
+        slot: u32,
+        projection: GridScrollProjection,
+        parent: Option<u32>,
+    ) {
+        if self.grid_scroll.len() < MAX_APP_CONTROLS_PER_FIGURE {
+            self.grid_scroll.push(GridScrollObservation { slot, projection, parent });
+        }
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    fn grid_scroll(&self, slot: u32) -> Option<&GridScrollObservation> {
+        self.grid_scroll.iter().find(|painted| painted.slot == slot)
+    }
+
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) fn record_axes_geometry(&mut self, index: usize, geometry: GridAxesGeometry) {
         self.axes_positions.push((index, geometry));
@@ -268,6 +291,16 @@ struct Frame {
     figure: GraphicsReceiverRef,
     scene: GraphicsSceneLease,
     presented: Option<AppFrameGeometry>,
+    #[cfg(feature = "egui-overlay")]
+    grid_scroll_offsets: GridScrollOffsets,
+    #[cfg(feature = "egui-overlay")]
+    grid_viewports: Option<GridViewportScene>,
+    #[cfg(feature = "egui-overlay")]
+    queued_grid_wheel: GridWheelOffsets,
+    #[cfg(feature = "egui-overlay")]
+    programmatic_grid_scroll: Option<std::sync::Weak<GridScrollRequestIdentity>>,
+    #[cfg(feature = "egui-overlay")]
+    presented_grid_scroll: Option<std::sync::Weak<GridScrollRequestIdentity>>,
     input: Arc<InputIdentity>,
     visible_context_popup: Option<Arc<PopupVisibility>>,
     #[cfg(any(feature = "egui-overlay", test))]
@@ -361,6 +394,16 @@ pub struct AppGeometryAttempt {
     input_epoch: Option<u64>,
     previous_menu: Option<MenuBarObservation>,
     previous_context_popup: Option<ContextPopupObservation>,
+    #[cfg(feature = "egui-overlay")]
+    prior_grid_scroll: GridScrollOffsets,
+    #[cfg(feature = "egui-overlay")]
+    grid_viewports: Option<GridViewportScene>,
+    #[cfg(feature = "egui-overlay")]
+    queued_grid_wheel: GridWheelOffsets,
+    #[cfg(feature = "egui-overlay")]
+    requested_grid_scroll: Option<RequestedGridScroll>,
+    #[cfg(feature = "egui-overlay")]
+    programmatic_grid_scroll: Option<GridScrollRequest>,
     #[cfg(any(feature = "egui-overlay", test))]
     previous_secondary: Option<SecondaryMap>,
     #[cfg(any(feature = "egui-overlay", test))]
@@ -369,7 +412,210 @@ pub struct AppGeometryAttempt {
     editor_epoch: Option<u64>,
 }
 
+#[cfg(feature = "egui-overlay")]
+#[derive(Clone, Copy)]
+struct RequestedGridScroll {
+    slot: u32,
+    command: GridScrollCommand,
+}
+
+/// A selected host's live Grid and immediate parent. Neither lease is
+/// inferred from a replayed Figure or from a reusable numeric slot.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct GridViewportBinding {
+    grid: GraphicsReceiverRef,
+    parent: GraphicsReceiverRef,
+    scrollable: bool,
+}
+
+impl GridViewportBinding {
+    pub fn new(grid: GraphicsReceiverRef, parent: GraphicsReceiverRef, scrollable: bool) -> Self {
+        Self { grid, parent, scrollable }
+    }
+
+    pub fn allows_scrolling(&self) -> bool {
+        self.scrollable
+    }
+}
+
+/// An exact Runtime has checked the component leases and their descent
+/// from this Grid. Keys only route the measurement inside that same scene.
+#[cfg(feature = "egui-overlay")]
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct GridViewportRead<'a> {
+    pub figure: &'a GraphicsReceiverRef,
+    pub scene: &'a GraphicsSceneLease,
+    pub grid: &'a GraphicsReceiverRef,
+    pub components: &'a [GraphicsGridChild],
+}
+
+/// Bounded, nonserializable Grid viewport bindings for one selected scene.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct GridViewportScene {
+    figure: GraphicsReceiverRef,
+    scene: GraphicsSceneLease,
+    bindings: Arc<[GridViewportBinding]>,
+}
+
+impl GridViewportScene {
+    pub fn new(
+        figure: GraphicsReceiverRef,
+        scene: GraphicsSceneLease,
+        bindings: Vec<GridViewportBinding>,
+    ) -> Option<Self> {
+        let owner = scene.figure();
+        if figure.kind() != (GraphicsReceiverKind::Figure { figure: owner })
+            || bindings.len() > super::app_control::MAX_APP_CONTROLS_PER_FIGURE
+        {
+            return None;
+        }
+        let mut slots = [false; super::app_control::MAX_APP_CONTROLS_PER_FIGURE];
+        for binding in &bindings {
+            let GraphicsReceiverKind::AppControl { figure: grid_figure, slot } = binding.grid.kind() else {
+                return None;
+            };
+            let fresh = slots.get_mut(slot as usize)?;
+            if grid_figure != owner || std::mem::replace(fresh, true) {
+                return None;
+            }
+            match binding.parent.kind() {
+                GraphicsReceiverKind::Figure { .. } if binding.parent.shares_lease(&figure) => {}
+                GraphicsReceiverKind::AppControl { figure, slot: parent }
+                    if figure == owner && parent != slot => {}
+                _ => return None,
+            }
+        }
+        Some(Self { figure, scene, bindings: bindings.into() })
+    }
+
+    pub fn admits(&self, figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease) -> bool {
+        !self.bindings.is_empty() && self.figure.shares_lease(figure) && self.scene.shares_lease(scene)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    fn binding(&self, slot: u32) -> Option<&GridViewportBinding> {
+        self.bindings.iter().find(|binding| {
+            matches!(binding.grid.kind(), GraphicsReceiverKind::AppControl { slot: painted, .. } if painted == slot)
+        })
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    fn shares_binding(&self, old: &Self, slot: u32) -> bool {
+        self.binding(slot).zip(old.binding(slot)).is_some_and(|(new, old)| {
+            new.allows_scrolling() && old.allows_scrolling()
+                && new.grid.shares_lease(&old.grid) && new.parent.shares_lease(&old.parent)
+        })
+    }
+}
+
+/// Authority for one draw on the existing measured Grid viewport.
+#[cfg(feature = "egui-overlay")]
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct GridScrollRequest(Arc<GridScrollRequestIdentity>);
+
+#[cfg(feature = "egui-overlay")]
+struct GridScrollRequestIdentity {
+    figure: GraphicsReceiverRef,
+    scene: GraphicsSceneLease,
+    grid: GraphicsReceiverRef,
+    selected: RequestedGridScroll,
+    queued: AtomicBool,
+    still_owned: Box<dyn Fn() -> bool + Send + Sync>,
+}
+
+#[cfg(feature = "egui-overlay")]
+impl std::fmt::Debug for GridScrollRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("GridScrollRequest")
+            .field("grid", &self.0.grid)
+            .field("scene", &self.0.scene)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "egui-overlay")]
+impl GridScrollRequest {
+    pub fn new(
+        figure: GraphicsReceiverRef,
+        scene: GraphicsSceneLease,
+        grid: GraphicsReceiverRef,
+        command: GridScrollCommand,
+        still_owned: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Option<Self> {
+        let GraphicsReceiverKind::AppControl { figure: owner, slot } = grid.kind() else {
+            return None;
+        };
+        if figure.kind() != (GraphicsReceiverKind::Figure { figure: owner })
+            || scene.figure() != owner
+            || !command.is_valid()
+        {
+            return None;
+        }
+        Some(Self(Arc::new(GridScrollRequestIdentity {
+            figure, scene, grid, selected: RequestedGridScroll { slot, command },
+            queued: AtomicBool::new(false),
+            still_owned: Box::new(still_owned),
+        })))
+    }
+
+    pub fn figure(&self) -> &GraphicsReceiverRef { &self.0.figure }
+    pub fn scene(&self) -> &GraphicsSceneLease { &self.0.scene }
+    pub fn is_current(&self) -> bool { (self.0.still_owned)() }
+}
+
+#[cfg(feature = "egui-overlay")]
+type GridScrollOffsets = [[f64; 2]; MAX_APP_CONTROLS_PER_FIGURE];
+
+#[cfg(feature = "egui-overlay")]
+type GridWheelOffsets = [Option<[f64; 2]>; MAX_APP_CONTROLS_PER_FIGURE];
+
+#[cfg(feature = "egui-overlay")]
+#[derive(Clone, Debug)]
+struct GridScrollObservation {
+    slot: u32,
+    projection: GridScrollProjection,
+    parent: Option<u32>,
+}
+
+#[cfg(not(feature = "egui-overlay"))]
+type RequestedGridScroll = std::convert::Infallible;
+
 impl AppGeometryAttempt {
+    #[cfg(all(feature = "egui-overlay", any(test, feature = "gui", all(target_arch = "wasm32", feature = "web"))))]
+    pub(crate) fn grid_request_admits_paint(&self, viewport_current: impl FnOnce() -> bool) -> bool {
+        self.programmatic_grid_scroll.as_ref()
+            .is_none_or(|request| viewport_current() && request.is_current())
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn grid_scroll(
+        &self,
+        slot: u32,
+        parent: Option<u32>,
+    ) -> Option<([f64; 2], Option<GridScrollCommand>)> {
+        let binding = self.grid_viewports.as_ref()?.binding(slot)?;
+        if !binding.allows_scrolling() {
+            return None;
+        }
+        let matches_parent = match binding.parent.kind() {
+            GraphicsReceiverKind::Figure { .. } => parent.is_none(),
+            GraphicsReceiverKind::AppControl { slot, .. } => parent == Some(slot),
+            _ => false,
+        };
+        if !matches_parent {
+            return None;
+        }
+        let offset = self.queued_grid_wheel.get(slot as usize).copied().flatten()
+            .or_else(|| self.prior_grid_scroll.get(slot as usize).copied())
+            .unwrap_or([0.0; 2]);
+        let request = self.requested_grid_scroll.filter(|request| request.slot == slot);
+        Some((offset, request.map(|request| request.command)))
+    }
+
     /// Preview the same contact settlement used by the eventual paint
     /// acknowledgement. This only selects a candidate pixel to observe.
     #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
@@ -741,22 +987,74 @@ impl AppGeometrySurface {
         })
     }
     pub fn invalidate(&self) {
-        self.clear_frame(true);
+        self.clear_frame(true, None);
     }
 
-    /// A new scene of the same selected Figure may retain its physical
-    /// viewport, but its old gestures and measured geometry retire.
-    #[cfg(feature = "egui-overlay")]
-    pub(crate) fn replace_selected_scene(&self) {
-        self.clear_frame(false);
+    /// Cancel contact authority on pointer leave. The same Figure/scene can
+    /// repaint its last accepted scroll position, but not reuse the frame's
+    /// hits, a pending wheel request, or an in-flight paint acknowledgement.
+    #[cfg(all(feature = "egui-overlay", any(test, all(target_arch = "wasm32", feature = "web"))))]
+    pub(crate) fn invalidate_grid_pointer_frame(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) {
+        self.clear_frame(true, Some((figure, scene)));
     }
 
-    fn clear_frame(&self, retire_viewport: bool) {
+    /// Retire physical hits, keeping only that selected scene's last
+    /// acknowledged offsets as candidates for exact binding continuation.
+    #[cfg(all(feature = "egui-overlay", any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )))]
+    pub(crate) fn invalidate_grid_reflow(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        retire_viewport: bool,
+    ) {
+        self.clear_frame(retire_viewport, Some((figure, scene)));
+    }
+
+    fn clear_frame(
+        &self,
+        retire_viewport: bool,
+        carry_from: Option<(&GraphicsReceiverRef, &GraphicsSceneLease)>,
+    ) {
         let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
         if retire_viewport {
             self.0 .1.fetch_add(1, Ordering::AcqRel);
         }
-        let wake = current.take().and_then(|frame| frame.retire());
+        let previous = current.take();
+        let wake = previous.as_ref().and_then(Frame::retire);
+        #[cfg(feature = "egui-overlay")]
+        if let Some(frame) = previous.filter(|frame| {
+            carry_from.is_some_and(|(figure, scene)| {
+                frame.figure.shares_lease(figure)
+                    && frame.scene.shares_lease(scene)
+                    && frame.grid_scroll_offsets.iter().any(|offset| *offset != [0.0; 2])
+            })
+        }) {
+            let frame = Frame {
+                attempt: Arc::new(()),
+                presented: None,
+                queued_grid_wheel: [None; MAX_APP_CONTROLS_PER_FIGURE],
+                programmatic_grid_scroll: None,
+                presented_grid_scroll: None,
+                secondary_press: None,
+                secondary_click: None,
+                focused_context: None,
+                visible_context_popup: None,
+                editor: None,
+                editor_successor: None,
+                ..frame
+            };
+            *current = Some(frame);
+        }
+        #[cfg(not(feature = "egui-overlay"))]
+        let _ = carry_from;
         drop(current);
         if let Some(waker) = wake {
             waker.wake();
@@ -813,6 +1111,141 @@ impl AppGeometrySurface {
         figure: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
     ) -> Option<AppGeometryAttempt> {
+        self.begin_frame(figure, scene, None, None)
+    }
+
+    #[cfg(all(feature = "egui-overlay", any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )))]
+    pub(crate) fn begin_with_grid_viewports(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        viewports: Option<&GridViewportScene>,
+    ) -> Option<AppGeometryAttempt> {
+        self.begin_frame(figure, scene, None, viewports)
+    }
+
+    /// A selected presenter can request a same-scene Grid scroll only after
+    /// it has painted that Grid. The caller checks that the exact Grid and
+    /// any direct child target are live and scrollable in its Runtime.
+    #[cfg(feature = "egui-overlay")]
+    pub fn begin_grid_scroll(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        grid: &GraphicsReceiverRef,
+        command: GridScrollCommand,
+    ) -> Option<AppGeometryAttempt> {
+        let GraphicsReceiverKind::AppControl { figure: owner, slot } = grid.kind() else {
+            return None;
+        };
+        if owner != scene.figure() || !command.is_valid() {
+            return None;
+        }
+        let viewports = self.0 .0.lock().expect("app geometry surface poisoned").as_ref()?
+            .grid_viewports.clone()?;
+        if !viewports.admits(figure, scene) || !viewports.binding(slot)?.grid.shares_lease(grid) {
+            return None;
+        }
+        self.begin_frame(figure, scene, Some(RequestedGridScroll { slot, command }), Some(&viewports))
+    }
+
+    /// Reserve one synchronous draw without changing the last painted offset.
+    /// If surface acquisition fails before the draw begins, the weak request
+    /// cannot run subsequently once the initiating host releases its guard.
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn queue_programmatic_grid_scroll(&self, request: &GridScrollRequest) -> bool {
+        if !request.is_current() {
+            return false;
+        }
+        let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
+        let Some(frame) = current.as_mut().filter(|frame| {
+            frame.figure.shares_lease(request.figure()) && frame.scene.shares_lease(request.scene())
+        }) else { return false };
+        let Some(painted) = &frame.presented else { return false };
+        if !frame.grid_viewports.as_ref()
+            .and_then(|viewports| viewports.binding(request.0.selected.slot))
+            .is_some_and(|binding| binding.grid.shares_lease(&request.0.grid))
+            || painted.grid_scroll(request.0.selected.slot).is_none()
+            || frame.programmatic_grid_scroll.as_ref().and_then(std::sync::Weak::upgrade).is_some()
+            || request.0.queued.swap(true, Ordering::AcqRel)
+        {
+            return false;
+        }
+        frame.programmatic_grid_scroll = Some(Arc::downgrade(&request.0));
+        true
+    }
+
+    /// Prove this request reached an acknowledged frame and its measured
+    /// command resolved. Another viewport, repaint or proposal cannot supply
+    /// an acknowledgement for the same numeric Grid slot.
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn did_present_programmatic_grid_scroll(&self, request: &GridScrollRequest) -> bool {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        guard.as_ref().is_some_and(|frame| {
+            frame.figure.shares_lease(request.figure())
+                && frame.scene.shares_lease(request.scene())
+                && frame.presented_grid_scroll.as_ref()
+                    .and_then(std::sync::Weak::upgrade).is_some_and(|painted| Arc::ptr_eq(&painted, &request.0))
+                && frame.presented.as_ref()
+                    .and_then(|geometry| geometry.grid_scroll(request.0.selected.slot))
+                    .is_some_and(|painted| painted.projection.request_applied)
+        })
+    }
+
+    /// Give the nearest Grid painted at this point first refusal. The next
+    /// frame applies the accepted offset; readback stays on the current paint.
+    #[cfg(feature = "egui-overlay")]
+    pub fn queue_grid_wheel(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        point: [f32; 2],
+        delta: [f64; 2],
+    ) -> bool {
+        if !delta.into_iter().all(f64::is_finite) || delta == [0.0; 2] {
+            return false;
+        }
+        let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
+        let Some(frame) = current.as_mut().filter(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+        }) else {
+            return false;
+        };
+        let Some(painted) = &frame.presented else { return false };
+        let mut owner = painted.secondary.grid_scroll_at(point);
+        for _ in 0..MAX_APP_CONTROLS_PER_FIGURE {
+            let Some(observed) = owner.and_then(|slot| painted.grid_scroll(slot)) else {
+                return false;
+            };
+            let Some(queued) = frame.queued_grid_wheel.get_mut(observed.slot as usize) else {
+                return false;
+            };
+            let base = queued.unwrap_or(observed.projection.offset);
+            let next = std::array::from_fn(|axis| {
+                (base[axis] + delta[axis]).clamp(0.0, observed.projection.limits[axis])
+            });
+            if next != base {
+                *queued = Some(next);
+                return true;
+            }
+            owner = observed.parent;
+        }
+        false
+    }
+
+    fn begin_frame(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        requested_grid_scroll: Option<RequestedGridScroll>,
+        grid_viewports: Option<&GridViewportScene>,
+    ) -> Option<AppGeometryAttempt> {
         if figure.kind()
             != (GraphicsReceiverKind::Figure {
                 figure: scene.figure(),
@@ -821,11 +1254,50 @@ impl AppGeometrySurface {
             return None;
         }
         let attempt = Arc::new(());
+        let grid_viewports = grid_viewports.filter(|viewports| viewports.admits(figure, scene));
+        #[cfg(not(feature = "egui-overlay"))]
+        let _ = grid_viewports;
         let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
+        #[cfg(feature = "egui-overlay")]
+        if let Some(request) = requested_grid_scroll {
+            let frame = current.as_ref().filter(|frame| {
+                frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+            })?;
+            frame.presented.as_ref()?.grid_scroll(request.slot)?;
+        }
+        #[cfg(feature = "egui-overlay")]
+        let programmatic_grid_scroll = current.as_mut().filter(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+        }).and_then(|frame| {
+            let request = frame.programmatic_grid_scroll.take()?.upgrade()?;
+            let incoming = grid_viewports?;
+            let old = frame.grid_viewports.as_ref()?;
+            incoming.shares_binding(old, request.selected.slot).then_some(GridScrollRequest(request))
+        });
+        #[cfg(feature = "egui-overlay")]
+        let requested_grid_scroll = programmatic_grid_scroll.as_ref()
+            .map(|request| request.0.selected)
+            .or(requested_grid_scroll);
+        #[cfg(feature = "egui-overlay")]
+        let queued_grid_wheel = current.as_ref().filter(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+        }).and_then(|frame| Some((frame, frame.grid_viewports.as_ref()?, grid_viewports?)))
+            .map_or([None; MAX_APP_CONTROLS_PER_FIGURE], |(frame, old, incoming)| {
+                if Arc::ptr_eq(&old.bindings, &incoming.bindings) {
+                    frame.queued_grid_wheel
+                } else {
+                    std::array::from_fn(|slot| frame.queued_grid_wheel[slot].filter(|_| {
+                        incoming.shares_binding(old, slot as u32)
+                    }))
+                }
+            });
+        let scrolls = requested_grid_scroll.is_some();
+        #[cfg(feature = "egui-overlay")]
+        let scrolls = scrolls || queued_grid_wheel.iter().any(Option::is_some);
         let previous = current.take();
         #[cfg(any(feature = "egui-overlay", test))]
         let mut previous = previous;
-        let same_frame = previous.as_ref().is_some_and(|frame| {
+        let same_frame = !scrolls && previous.as_ref().is_some_and(|frame| {
             frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene) && frame.presented.is_some()
         });
         let previous_menu = previous.as_ref().filter(|_| same_frame).and_then(|frame| {
@@ -835,6 +1307,19 @@ impl AppGeometrySurface {
         let previous_context_popup = previous
             .as_ref().filter(|_| same_frame)
             .and_then(|frame| frame.presented.as_ref()?.painted_context_popup.clone());
+        #[cfg(feature = "egui-overlay")]
+        let prior_grid_scroll = match previous.as_ref().filter(|frame| frame.figure.shares_lease(figure))
+            .and_then(|frame| Some((frame, frame.grid_viewports.as_ref()?, grid_viewports?)))
+        {
+            Some((frame, old, incoming)) if Arc::ptr_eq(&old.bindings, &incoming.bindings) => {
+                frame.grid_scroll_offsets
+            }
+            Some((frame, old, incoming)) => std::array::from_fn(|slot| {
+                let same = incoming.shares_binding(old, slot as u32);
+                if same { frame.grid_scroll_offsets[slot] } else { [0.0; 2] }
+            }),
+            None => [[0.0; 2]; MAX_APP_CONTROLS_PER_FIGURE],
+        };
         #[cfg(any(feature = "egui-overlay", test))]
         let previous_secondary = previous.as_mut().filter(|_| same_frame).and_then(|frame| {
             frame
@@ -851,10 +1336,7 @@ impl AppGeometrySurface {
         let mut visible_context_popup = None;
         let mut wake_popup = None;
         let (input, editor, editor_successor) = match previous {
-            Some(previous)
-                if previous.figure.shares_lease(figure)
-                    && previous.scene.shares_lease(scene)
-                    && previous.presented.is_some() =>
+            Some(previous) if same_frame =>
             {
                 input_epoch = Some(previous.input.epoch);
                 preserved_editor_epoch = Some(previous.editor_epoch);
@@ -862,7 +1344,7 @@ impl AppGeometrySurface {
                 (previous.input, previous.editor, previous.editor_successor)
             }
             Some(previous)
-                if previous.presented.is_some() && previous.continues_editor_to(figure, scene) =>
+                if !scrolls && previous.presented.is_some() && previous.continues_editor_to(figure, scene) =>
             {
                 // Retire every old event before a new exact scene can render.
                 // The editor handle itself cannot issue events until ack.
@@ -888,6 +1370,16 @@ impl AppGeometrySurface {
             figure: figure.clone(),
             scene: scene.clone(),
             presented: None,
+            #[cfg(feature = "egui-overlay")]
+            grid_scroll_offsets: prior_grid_scroll,
+            #[cfg(feature = "egui-overlay")]
+            grid_viewports: grid_viewports.cloned(),
+            #[cfg(feature = "egui-overlay")]
+            queued_grid_wheel: [None; MAX_APP_CONTROLS_PER_FIGURE],
+            #[cfg(feature = "egui-overlay")]
+            programmatic_grid_scroll: None,
+            #[cfg(feature = "egui-overlay")]
+            presented_grid_scroll: None,
             input,
             visible_context_popup,
             editor,
@@ -909,6 +1401,16 @@ impl AppGeometrySurface {
             input_epoch,
             previous_menu,
             previous_context_popup,
+            #[cfg(feature = "egui-overlay")]
+            prior_grid_scroll,
+            #[cfg(feature = "egui-overlay")]
+            grid_viewports: grid_viewports.cloned(),
+            #[cfg(feature = "egui-overlay")]
+            queued_grid_wheel,
+            #[cfg(feature = "egui-overlay")]
+            requested_grid_scroll,
+            #[cfg(feature = "egui-overlay")]
+            programmatic_grid_scroll,
             #[cfg(any(feature = "egui-overlay", test))]
             previous_secondary,
             #[cfg(any(feature = "egui-overlay", test))]
@@ -1124,6 +1626,17 @@ impl AppGeometrySurface {
             !current.visible_context_popup.as_ref().is_some_and(|next| Arc::ptr_eq(next, prior))
         }).and_then(|prior| prior.close(ContextPopupClosure::Hidden));
 
+        #[cfg(feature = "egui-overlay")]
+        {
+            current.presented_grid_scroll = attempt.programmatic_grid_scroll
+                .as_ref().map(|request| Arc::downgrade(&request.0));
+        }
+        #[cfg(feature = "egui-overlay")]
+        for painted in &geometry.grid_scroll {
+            if let Some(offset) = current.grid_scroll_offsets.get_mut(painted.slot as usize) {
+                *offset = painted.projection.offset;
+            }
+        }
         current.presented = Some(geometry);
         let gesture = selected.map(|(slot, origin)| AppSurfaceGesture {
             figure: current.figure.clone(),
@@ -1167,6 +1680,52 @@ impl AppGeometrySurface {
             return None;
         }
         frame.presented.as_ref()?.table_position(id)
+    }
+
+    /// Read the exact view that actually presented, not an enqueued request.
+    #[cfg(feature = "egui-overlay")]
+    pub fn read_grid_scroll(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        slot: u32,
+    ) -> Option<GridScrollProjection> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref().filter(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+        })?;
+        Some(frame.presented.as_ref()?.grid_scroll(slot)?.projection)
+    }
+
+    /// Report all components from one acknowledged paint. Membership in the
+    /// measured geometry means the component had a positive intersection
+    /// with the clip through its ancestors. It does not depend on pickability
+    /// or whether a different sibling happens to cover its painted region.
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn read_grid_components_in_view(&self, request: GridViewportRead<'_>) -> Option<Vec<u8>> {
+        let GraphicsReceiverKind::AppControl { figure: owner, slot } = request.grid.kind() else {
+            return None;
+        };
+        if owner != request.scene.figure()
+            || request.components.len() > super::app_control::MAX_APP_GRID_CHILDREN
+        {
+            return None;
+        }
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref().filter(|frame| {
+            frame.figure.shares_lease(request.figure) && frame.scene.shares_lease(request.scene)
+        })?;
+        let binding = frame.grid_viewports.as_ref()?.binding(slot)?;
+        if !binding.grid.shares_lease(request.grid) {
+            return None;
+        }
+        let painted = frame.presented.as_ref()?;
+        Some(request.components.iter().map(|component| u8::from(match *component {
+            GraphicsGridChild::AppControl(slot) => painted.get(slot).is_some(),
+            GraphicsGridChild::UiTable(id) => painted.table_position(id).is_some(),
+            GraphicsGridChild::UiAxes(index) => painted.axes_grid_cells.iter().any(|cell| cell.index == index),
+        })).collect())
     }
 
     pub fn read_axes_geometry(

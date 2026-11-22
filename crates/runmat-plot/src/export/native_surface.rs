@@ -1611,6 +1611,7 @@ mod parity_tests {
                 padding: [4.0; 4],
                 row_spacing: 0.0,
                 column_spacing: 0.0,
+                scrollable: false,
             });
             let mut cover = AppControlFrame::defaults(2, AppControlKind::Label);
             cover.parent_slot = Some(1);

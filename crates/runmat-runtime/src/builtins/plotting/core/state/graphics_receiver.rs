@@ -1168,6 +1168,11 @@ mod tests {
                 .unwrap()
                 .revision()
                 .shares_lease(new_menu_bar.revision()));
+            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            let before_app_mount = {
+                host.set_mount_explicit_figures(true);
+                host.presented_scene_count()
+            };
             let app = futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
                 Some(runtime.clone()),
                 BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
@@ -1175,6 +1180,8 @@ mod tests {
             .unwrap();
             #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
             {
+                host.set_mount_explicit_figures(false);
+                assert_eq!(host.presented_scene_count(), before_app_mount + 1);
                 use crate::context::{GraphicsCallbackRolePayload, GraphicsSelectedBoundCallbackResponder};
                 let figure = super::super::super::properties::select_graphics_property(app.value(), "test")
                     .unwrap().unwrap();

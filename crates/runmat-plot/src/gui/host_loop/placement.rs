@@ -175,10 +175,7 @@ impl WindowOpenPort {
             self.sender.clone(),
             Arc::clone(&self.shutdown),
             window.window_target(),
-            SelectedFrameScene {
-                figure: figure.clone(),
-                scene: scene.clone(),
-            },
+            SelectedFrameScene::new(figure.clone(), scene.clone()),
             placement,
             cancellation,
             Box::new(authorize),
@@ -430,14 +427,8 @@ mod tests {
     #[test]
     fn placement_ticket_retires_queued_effect_and_preserves_dispatched_uncertainty() {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 5 }, 1);
-        let selection = SelectedFrameScene {
-            figure: figure.clone(),
-            scene: GraphicsSceneLease::candidate(5),
-        };
-        let stale_scene = SelectedFrameScene {
-            figure,
-            scene: GraphicsSceneLease::candidate(5),
-        };
+        let selection = SelectedFrameScene::new(figure.clone(), GraphicsSceneLease::candidate(5));
+        let stale_scene = SelectedFrameScene::new(figure, GraphicsSceneLease::candidate(5));
         for (dispatch, cancel, admit) in [
             (false, false, true),
             (false, true, true),

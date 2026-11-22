@@ -5,6 +5,9 @@
 
 use glam::Vec2;
 
+#[cfg(feature = "egui-overlay")]
+pub(crate) const OVERLAY_WHEEL_POINTS_PER_LINE: f32 = 80.0;
+
 /// Keyboard modifier keys captured alongside pointer events.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -144,7 +147,10 @@ pub fn egui_raw_input_from_plot_events(
                 egui_events.push(egui::Event::PointerMoved(egui_pos(position, ppp)));
                 egui_events.push(egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(delta.x * 80.0, delta.y * 80.0),
+                    delta: egui::vec2(
+                        delta.x * OVERLAY_WHEEL_POINTS_PER_LINE,
+                        delta.y * OVERLAY_WHEEL_POINTS_PER_LINE,
+                    ),
                     modifiers: egui_wheel_modifiers(modifiers),
                 });
                 if modifiers.ctrl || modifiers.meta {

@@ -970,6 +970,8 @@ pub(crate) struct SecondaryMap {
     viewport: Option<Rect>,
     // Paint back to front. None is a blocker, not an absent target.
     regions: Vec<PaintedRegion>,
+    #[cfg(feature = "egui-overlay")]
+    grid_scroll_owner: Option<u32>,
     overflowed: bool,
     focused: Option<(Point, SecondaryTarget)>,
     ambiguous_focus: bool,
@@ -982,6 +984,8 @@ struct PaintedRegion {
     rect: Rect,
     context: Option<SecondaryRegion>,
     grid_axes: Option<(usize, Option<Rect>)>,
+    #[cfg(feature = "egui-overlay")]
+    grid_scroll_owner: Option<u32>,
 }
 
 /// Direct rendering uses these exact device-pixel and orthographic facts.
@@ -1187,7 +1191,13 @@ impl SecondaryMap {
     }
 
     fn push_region(&mut self, rect: Rect, target: Option<SecondaryRegion>) {
-        self.push_painted_region(PaintedRegion { rect, context: target, grid_axes: None });
+        self.push_painted_region(PaintedRegion {
+            rect,
+            context: target,
+            grid_axes: None,
+            #[cfg(feature = "egui-overlay")]
+            grid_scroll_owner: self.grid_scroll_owner,
+        });
     }
 
     fn push_painted_region(&mut self, region: PaintedRegion) -> Option<usize> {
@@ -1206,7 +1216,9 @@ impl SecondaryMap {
 
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn reserve_grid_axes(&mut self, rect: Rect, index: usize) -> Option<usize> {
-        self.push_painted_region(PaintedRegion { rect, context: None, grid_axes: Some((index, None)) })
+        self.push_painted_region(PaintedRegion {
+            rect, context: None, grid_axes: Some((index, None)), grid_scroll_owner: self.grid_scroll_owner,
+        })
     }
 
     #[cfg(feature = "egui-overlay")]
@@ -1240,6 +1252,20 @@ impl SecondaryMap {
         let region = self.regions.iter().rev().find(|region| contains(region.rect, point))?;
         let (index, plot) = region.grid_axes?;
         contains(plot?, point).then_some(index)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn replace_grid_scroll_owner(&mut self, next: Option<u32>) -> Option<u32> {
+        std::mem::replace(&mut self.grid_scroll_owner, next)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn grid_scroll_at(&self, point: Point) -> Option<u32> {
+        let viewport = self.viewport?;
+        if self.overflowed || !contains(viewport, point) {
+            return None;
+        }
+        self.regions.iter().rev().find(|region| contains(region.rect, point))?.grid_scroll_owner
     }
 
     pub(crate) fn paint_above(&mut self, above: Self) {
