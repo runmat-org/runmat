@@ -125,7 +125,7 @@ fn check_part(case: &Case) {
 fn check_layout(case: &Case) {
     let path = "/p/io.circuit.layout";
     let text = LAYOUT.replacen(
-        "clearance = 0.15",
+        "clearance = 0.15 mm",
         &format!("clearance = {}", case.value),
         1,
     );
