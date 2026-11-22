@@ -287,7 +287,7 @@ impl RuntimeContext {
         self.worker_attachment_inventory().filter(|receipt| receipt.root.is_some())
     }
 
-    fn worker_attachment_inventory(&self) -> Option<Rc<CapturedWorkerAttachments>> {
+    pub(super) fn worker_attachment_inventory(&self) -> Option<Rc<CapturedWorkerAttachments>> {
         self.state()
             .worker_attachments
             .borrow()

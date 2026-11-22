@@ -179,11 +179,19 @@ process peers and ordered directory identities. Received descriptors
 are close-on-exec. A lost release acknowledgement stays uncertain until
 the existing attempt lease and completion records resolve it.
 
-`AdditionalPaths` remains disabled in stock execution. The worker still
-needs managed allocation admission and must use the received directories
-for both relative source lookup and data opens. Until then, a worker
-that verifies a transfer stops before running the task. A directory
-name in task input does not grant access.
+The selected hook loader can capture `taskStartup.m` or `taskFinish.m`
+directly from an approved directory after a certified `AttachedFiles`
+miss. It charges the opened handle and the exact UTF-8 source buffer
+when a managed Runtime is installed. With the existing unrestricted
+compiler policy, the worker hook compiler uses those captured bytes and
+does not look up the file again. A finite source-capture budget does not
+authorize the compiler's workspace.
+
+`AdditionalPaths` remains disabled in stock execution. The worker
+bootstrap still stops after verifying the transferred directories.
+The worker needs to install the scoped resolver for general relative
+`.m` calls and data, along with per-session accounting for retained
+`fopen` handles. A directory name in task input does not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

@@ -234,7 +234,7 @@ impl CapturedFileInput {
     }
 }
 
-fn read_exact_extent(
+pub(super) fn read_exact_extent(
     mut source: impl Read,
     output: &mut [u8],
     format: &'static str,

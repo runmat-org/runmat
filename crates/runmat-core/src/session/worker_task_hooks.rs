@@ -9,7 +9,8 @@ use std::{
 
 use runmat_execution::{ExecutableEntrypointKind, FunctionBindingOrigin};
 use runmat_runtime::context::{
-    RuntimeContext, RuntimeLanguagePolicy, SelectedAttachedTaskHook, WorkerTaskHook,
+    RuntimeContext, RuntimeLanguagePolicy, SelectedAttachedTaskHook, SelectedSharedWorkerTaskHook,
+    WorkerTaskHook,
 };
 use runmat_types::{FunctionId, OperationParameterArity};
 
@@ -17,8 +18,8 @@ use crate::{ExecutableSource, ExecutableUnit, RunError, RunMatSession};
 
 /// Single-use callback ticket with its exact source product and original
 /// worker context. No file or function name is selected during invocation.
-pub struct PreparedWorkerTaskHook {
-    owner: SelectedAttachedTaskHook,
+pub struct PreparedWorkerTaskHook<Owner = SelectedAttachedTaskHook> {
+    owner: Owner,
     runtime: RuntimeContext,
     unit: ExecutableUnit,
     function: FunctionId,
@@ -32,8 +33,11 @@ impl RunMatSession {
         runtime: &RuntimeContext,
         kind: WorkerTaskHook,
     ) -> Result<PreparedWorkerTaskHook, RunError> {
-        let owner = runtime.select_attached_task_hook(kind).map_err(hook_error)?;
-        self.prepare_selected_attached_worker_task_hook(runtime, owner).await
+        let owner = runtime
+            .select_attached_task_hook(kind)
+            .map_err(hook_error)?;
+        self.prepare_selected_attached_worker_task_hook(runtime, owner)
+            .await
     }
 
     /// Compile the receipt already selected by the worker's precedence
@@ -44,6 +48,65 @@ impl RunMatSession {
         runtime: &RuntimeContext,
         owner: SelectedAttachedTaskHook,
     ) -> Result<PreparedWorkerTaskHook, RunError> {
+        let kind = owner.kind();
+        self.prepare_exact_worker_task_hook(
+            runtime,
+            owner,
+            kind,
+            validate_attached,
+            |owner, runtime| {
+                let source = owner.source(runtime).map_err(hook_error)?;
+                if source.logical_name != kind.file_name() {
+                    return Err(hook_error(
+                        "retained hook is not an exact explicit attachment",
+                    ));
+                }
+                Ok(ExecutableSource::new(
+                    "worker-task-hook",
+                    &source.logical_name,
+                    source.text.as_ref(),
+                ))
+            },
+        )
+        .await
+    }
+
+    /// Compile already captured shared-root text through the same selected
+    /// worker compiler. No discovery or pathname access occurs here. Finite
+    /// source admission does not authorize finite compiler work.
+    #[doc(hidden)]
+    pub async fn prepare_selected_shared_worker_task_hook<'a>(
+        &mut self,
+        runtime: &RuntimeContext,
+        owner: SelectedSharedWorkerTaskHook<'a>,
+    ) -> Result<PreparedWorkerTaskHook<SelectedSharedWorkerTaskHook<'a>>, RunError> {
+        let kind = owner.kind();
+        self.prepare_exact_worker_task_hook(
+            runtime,
+            owner,
+            kind,
+            validate_shared,
+            |owner, runtime| {
+                Ok(ExecutableSource::new(
+                    format!("worker-shared-task-hook-{}", owner.grant_identity()),
+                    kind.file_name(),
+                    owner
+                        .source(runtime)
+                        .map_err(|error| hook_error(error.to_string()))?,
+                ))
+            },
+        )
+        .await
+    }
+
+    async fn prepare_exact_worker_task_hook<Owner>(
+        &mut self,
+        runtime: &RuntimeContext,
+        owner: Owner,
+        kind: WorkerTaskHook,
+        validate: impl Fn(&Owner, &RuntimeContext) -> Result<(), RunError>,
+        source: impl FnOnce(&Owner, &RuntimeContext) -> Result<ExecutableSource, RunError>,
+    ) -> Result<PreparedWorkerTaskHook<Owner>, RunError> {
         if runtime.local_identity() != self.runtime_context.local_identity()
             || runtime.language_mode() != super::runtime_language_mode(self.compat_mode)
             || runtime.runmat_extensions_enabled() != self.compat_mode.allows_runmat_extensions()
@@ -53,21 +116,10 @@ impl RunMatSession {
                 "retained hook compiler does not match the selected worker session",
             ));
         }
-        check_invocation(&owner, runtime, runtime)?;
-        let source = owner.source(runtime).map_err(hook_error)?;
-        let kind = source.kind;
-        if source.logical_name != kind.file_name() {
-            return Err(hook_error(
-                "retained hook is not an exact explicit attachment",
-            ));
-        }
-        let source = ExecutableSource::new(
-            "worker-task-hook",
-            &source.logical_name,
-            source.text.as_ref(),
-        );
+        check_invocation(runtime, runtime, |context| validate(&owner, context))?;
+        let source = source(&owner, runtime)?;
         let result = self.compile_retained_worker_primary(source).await;
-        check_invocation(&owner, runtime, runtime)?;
+        check_invocation(runtime, runtime, |context| validate(&owner, context))?;
         let unit = result?;
         let name = kind.file_name().trim_end_matches(".m");
         let interface = unit.primary_function_interface(name).map_err(hook_error)?;
@@ -106,13 +158,29 @@ impl PreparedWorkerTaskHook {
     /// Invoke this exact compiler body once, on the original worker owner,
     /// passing the same typed task projection as getCurrentTask().
     pub async fn invoke(self, selected: &RuntimeContext) -> Result<(), RunError> {
+        self.invoke_checked(selected, validate_attached).await
+    }
+}
+
+impl PreparedWorkerTaskHook<SelectedSharedWorkerTaskHook<'_>> {
+    pub async fn invoke(self, selected: &RuntimeContext) -> Result<(), RunError> {
+        self.invoke_checked(selected, validate_shared).await
+    }
+}
+
+impl<Owner> PreparedWorkerTaskHook<Owner> {
+    async fn invoke_checked(
+        self,
+        selected: &RuntimeContext,
+        validate: impl Fn(&Owner, &RuntimeContext) -> Result<(), RunError>,
+    ) -> Result<(), RunError> {
         let Self {
             owner,
             runtime,
             unit,
             function,
         } = self;
-        let check = || check_invocation(&owner, &runtime, selected);
+        let check = || check_invocation(&runtime, selected, |context| validate(&owner, context));
         check()?;
         let task = runmat_runtime::parallel::current::task(&runtime);
         let ports = runtime
@@ -178,18 +246,34 @@ impl PreparedWorkerTaskHook {
     }
 }
 
-fn check_invocation(
+fn validate_attached(
     owner: &SelectedAttachedTaskHook,
+    runtime: &RuntimeContext,
+) -> Result<(), RunError> {
+    owner.source(runtime).map(|_| ()).map_err(hook_error)
+}
+
+fn validate_shared(
+    owner: &SelectedSharedWorkerTaskHook<'_>,
+    runtime: &RuntimeContext,
+) -> Result<(), RunError> {
+    owner
+        .validate(runtime)
+        .map_err(|error| hook_error(error.to_string()))
+}
+
+fn check_invocation(
     original: &RuntimeContext,
     selected: &RuntimeContext,
+    validate: impl Fn(&RuntimeContext) -> Result<(), RunError>,
 ) -> Result<(), RunError> {
     if original.is_cancelled() || selected.is_cancelled() {
         return Err(runmat_runtime::execution::ExecutionServiceError::Cancelled
             .into_runtime_error_in_context(Some(original))
             .into());
     }
-    owner.source(original).map_err(hook_error)?;
-    owner.source(selected).map_err(hook_error)?;
+    validate(original)?;
+    validate(selected)?;
     if !Rc::ptr_eq(original.execution(), selected.execution())
         || original.program_revision() != selected.program_revision()
     {

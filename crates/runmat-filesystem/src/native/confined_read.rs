@@ -1,11 +1,17 @@
 //! Confined direct reads from an already selected Linux directory handle.
 
 use crate::{
-    is_portable_relative, FsBoundedInput, FsFilePayloadContract, FsResourceContract,
-    FsResourceLease, FsResourceRevision,
+    is_portable_relative, FsBoundedInput, FsFilePayloadContract, FsManagedOpenedInputCost,
+    FsResourceContract, FsResourceLease, FsResourceRevision,
 };
 use rustix::fs::{fstatvfs, openat2, Mode, OFlags, ResolveFlags, StatVfsMountFlags};
-use std::{fs::File, io, os::unix::fs::MetadataExt, sync::Arc};
+use std::{
+    ffi::CStr,
+    fs::File,
+    io,
+    os::unix::fs::MetadataExt,
+    sync::{Arc, Weak},
+};
 
 const RESOLVE: ResolveFlags = ResolveFlags::BENEATH
     .union(ResolveFlags::NO_SYMLINKS)
@@ -19,8 +25,22 @@ pub struct ConfinedNativeReadRoot(Arc<Root>);
 
 struct Root {
     directory: File,
-    live: Box<dyn Fn() -> bool + Send + Sync>,
+    live: RootLiveness,
     contract: FsResourceContract,
+}
+
+enum RootLiveness {
+    Host(Box<dyn Fn() -> bool + Send + Sync>),
+    Managed(Weak<()>),
+}
+
+impl RootLiveness {
+    fn is_live(&self) -> bool {
+        match self {
+            Self::Host(live) => live(),
+            Self::Managed(live) => live.strong_count() != 0,
+        }
+    }
 }
 
 impl ConfinedNativeReadRoot {
@@ -44,13 +64,24 @@ impl ConfinedNativeReadRoot {
         directory: File,
         live: impl Fn() -> bool + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        Self::capture(directory, RootLiveness::Host(Box::new(live)))
+    }
+
+    /// Preopen for an exact scope whose liveness check cannot allocate or
+    /// invoke a host callback. The caller retains and retires this lease and
+    /// checks its original invocation cancellation around each operation.
+    pub fn from_preopened_managed(directory: File, live: Weak<()>) -> io::Result<Self> {
+        Self::capture(directory, RootLiveness::Managed(live))
+    }
+
+    fn capture(directory: File, live: RootLiveness) -> io::Result<Self> {
         let mut root = Root {
             directory,
-            live: Box::new(live),
+            live,
             contract: FsResourceContract {
                 revision: FsResourceRevision::for_provider(
                     "runmat.filesystem.native-shared-root",
-                    b"linux-confined-nodev-openat2-v1",
+                    b"linux-confined-nodev-openat2-v2",
                 ),
                 opened_input_handle: Some(FsFilePayloadContract::CallerOwnedBuffer),
                 opened_output_handle: None,
@@ -97,15 +128,21 @@ impl ConfinedNativeReadRoot {
     /// and ambiguous path-resolution races stop the search.
     pub fn open_relative(&self, relative: &str) -> io::Result<Option<FsBoundedInput>> {
         if !is_portable_relative(relative) {
-            return Err(io::Error::new(
+            return Err(self.0.error(
                 io::ErrorKind::InvalidInput,
                 "confined reads require a normalized relative path",
             ));
         }
         self.0.check_mount()?;
+        // Do not rely on rustix's string-to-C convenience path, which may
+        // allocate for long names. The normalized path has a fixed bound.
+        let mut name = [0_u8; crate::provider_path::MAX_PORTABLE_RELATIVE_BYTES + 1];
+        name[..relative.len()].copy_from_slice(relative.as_bytes());
+        let name = CStr::from_bytes_with_nul(&name[..=relative.len()])
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         let opened = openat2(
             &self.0.directory,
-            relative,
+            name,
             OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
             Mode::empty(),
             RESOLVE,
@@ -118,24 +155,37 @@ impl ConfinedNativeReadRoot {
         };
         let metadata = file.metadata()?;
         if !metadata.is_file() {
-            return Err(io::Error::new(
+            return Err(self.0.error(
                 io::ErrorKind::PermissionDenied,
                 "confined directory grants expose regular files only",
             ));
         }
-        FsBoundedInput::new(Box::new(file), metadata.into(), self.resource_lease()).map(Some)
+        if self.0.managed_opened_input_cost().is_some() {
+            FsBoundedInput::new_managed_native_file(file, metadata.into(), self.resource_lease())
+                .map(Some)
+        } else {
+            FsBoundedInput::new(Box::new(file), metadata.into(), self.resource_lease()).map(Some)
+        }
     }
 }
 
 impl Root {
+    fn error(&self, kind: io::ErrorKind, detail: &'static str) -> io::Error {
+        if matches!(self.live, RootLiveness::Managed(_)) {
+            io::Error::from(kind)
+        } else {
+            io::Error::new(kind, detail)
+        }
+    }
+
     fn check_live_directory(&self) -> io::Result<()> {
-        if (self.live)() {
+        if self.live.is_live() {
             let metadata = self.directory.metadata()?;
             if metadata.is_dir() && metadata.nlink() != 0 {
                 return Ok(());
             }
         }
-        Err(io::Error::new(
+        Err(self.error(
             io::ErrorKind::PermissionDenied,
             "the selected directory grant is no longer live",
         ))
@@ -151,7 +201,7 @@ impl Root {
             .f_flag
             .contains(StatVfsMountFlags::NODEV)
         {
-            return Err(io::Error::new(
+            return Err(self.error(
                 io::ErrorKind::Unsupported,
                 "confined directory grants require a nodev mount",
             ));
@@ -167,6 +217,12 @@ impl FsResourceLease for Root {
 
     fn is_valid(&self) -> bool {
         self.check_live_directory().is_ok()
+    }
+
+    fn managed_opened_input_cost(&self) -> Option<FsManagedOpenedInputCost> {
+        matches!(self.live, RootLiveness::Managed(_)).then_some(FsManagedOpenedInputCost {
+            requested_heap_bytes: std::mem::size_of::<File>() as u64,
+        })
     }
 }
 

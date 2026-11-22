@@ -91,10 +91,12 @@ pub(crate) fn provider_identity(provider: &Arc<dyn FsProvider>) -> Weak<dyn Send
     identity
 }
 
+pub(crate) const MAX_PORTABLE_RELATIVE_BYTES: usize = 4096;
+
 /// Validate the portable spelling used by selected relative file grants.
 /// Each component is nonempty; paths cannot contain a prefix or traversal.
 pub fn is_portable_relative(name: &str) -> bool {
-    name.len() <= 4096
+    name.len() <= MAX_PORTABLE_RELATIVE_BYTES
         && !name.contains(['\\', '\0', ':'])
         && name
             .split('/')

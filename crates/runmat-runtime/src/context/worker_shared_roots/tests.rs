@@ -217,3 +217,131 @@ fn open_uses_ordered_exact_shared_root_and_fences_scope_lifetime() {
     cancellation.cancel(CancellationReason::User);
     assert!(source.read_exact(&mut code).is_err());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Linux openat2 and a nodev /dev/shm filesystem"]
+fn managed_shared_hook_reserves_before_open_and_keeps_only_exact_source_bytes() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, CapturedWorkerAttachments, ParallelCapability,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts, WorkerTaskHook,
+    };
+    use runmat_filesystem::ConfinedNativeReadRoot;
+
+    struct Parallel(ManagedHostEffectLedger);
+    impl RuntimeParallelService for Parallel {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+    struct KernelRoot {
+        root: ConfinedNativeReadRoot,
+        opens: Cell<usize>,
+    }
+    impl WorkerSharedReadRoot for KernelRoot {
+        fn resource_lease(&self) -> Arc<dyn FsResourceLease> {
+            self.root.resource_lease()
+        }
+        fn open_relative(&self, relative: &str) -> io::Result<Option<FsBoundedInput>> {
+            self.opens.set(self.opens.get() + 1);
+            self.root.open_relative(relative)
+        }
+    }
+
+    let directory = tempfile::tempdir_in("/dev/shm").unwrap();
+    let name = WorkerTaskHook::Startup.file_name();
+    let path = directory.path().join(name);
+    let bytes = b"function taskStartup(task); disp(task.ID); end";
+    fs::write(&path, bytes).unwrap();
+    let directory_lifetime = Arc::new(());
+    let root = Rc::new(KernelRoot {
+        root: ConfinedNativeReadRoot::from_preopened_managed(
+            fs::File::open(directory.path()).unwrap(),
+            Arc::downgrade(&directory_lifetime),
+        )
+        .unwrap(),
+        opens: Cell::new(0),
+    });
+    let grant_id = Digest::sha256(b"preopened managed root");
+    let assignment = ProgramExecutionAssignment {
+        scope_id: ExecutionScopeId::derive(&[b"scope"]),
+        pool_id: PoolId::derive(&[b"pool"]),
+        task_id: TaskId::derive(&[b"task"]),
+        attempt_id: AttemptId::derive(&[b"attempt"]),
+        worker_id: WorkerId::derive(&[b"worker"]),
+        backend: PoolBackend::LocalProcesses,
+        resources: Default::default(),
+    };
+    let job = JobId::derive(&[b"job"]);
+    for capacity in [0, 4096] {
+        let ledger = ManagedHostEffectLedger::new(capacity);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
+                );
+        let _assignment = runtime.enter_execution_assignment(Some(assignment.clone()));
+        let job_guard = runtime.enter_execution_job(Some(job));
+        let roots = SelectedWorkerSharedRoots::bind(
+            &runtime,
+            &job_guard,
+            assignment.clone(),
+            job,
+            &[grant_id],
+            vec![WorkerSharedReadGrant::from_configured_host(grant_id, root.clone()).unwrap()],
+        )
+        .unwrap();
+        assert!(roots.capture_task_hook(WorkerTaskHook::Startup).is_err());
+        let inventory = CapturedWorkerAttachments::from_certified_empty_graph_hook_inventory(
+            assignment.clone(),
+            job,
+        )
+        .unwrap();
+        let _inventory = runtime.enter_worker_attachments(Some(Rc::new(inventory)));
+        let before = ledger.snapshot().live_reserved_bytes;
+        if capacity == 0 {
+            assert!(roots.capture_task_hook(WorkerTaskHook::Startup).is_err());
+            assert_eq!(root.opens.get(), 0);
+        } else {
+            let capture = roots
+                .capture_task_hook(WorkerTaskHook::Startup)
+                .unwrap()
+                .unwrap();
+            assert_eq!(root.opens.get(), 1);
+            assert_eq!(capture.grant_identity(), grant_id);
+            assert_eq!(capture.source_digest(), Digest::sha256(bytes));
+            assert!(ledger.snapshot().live_reserved_bytes > before);
+            fs::rename(&path, directory.path().join("original.m")).unwrap();
+            fs::write(&path, b"replacement").unwrap();
+            assert_eq!(capture.source(&runtime).unwrap().as_bytes(), bytes);
+            let retained = ledger.snapshot().live_reserved_bytes;
+            fs::write(&path, [0xff]).unwrap();
+            assert!(roots.capture_task_hook(WorkerTaskHook::Startup).is_err());
+            assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+            assert!(roots
+                .capture_task_hook(WorkerTaskHook::Finish)
+                .unwrap()
+                .is_none());
+            let replacement = CapturedWorkerAttachments::from_certified_empty_graph_hook_inventory(
+                assignment.clone(),
+                job,
+            )
+            .unwrap();
+            let _different = runtime.enter_worker_attachments(Some(Rc::new(replacement)));
+            assert!(capture.source(&runtime).is_err());
+            drop(capture);
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, before);
+    }
+}

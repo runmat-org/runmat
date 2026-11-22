@@ -2,15 +2,17 @@
 //! grants. A provider, working directory or path string is not a grant.
 
 use super::{
-    host_allocation::{HostAllocationPolicy, HostAllocationReceipt},
-    ProgramExecutionJobGuard, RuntimeContext, WorkerAttachmentInvocation,
+    host_allocation::HostControlAllocationOwner, ProgramExecutionJobGuard, RuntimeContext,
+    WorkerAttachmentInvocation,
 };
 use runmat_execution::{
     cancellation::CancellationToken, Digest, JobId, PoolBackend, ProgramExecutionAssignment,
 };
 use runmat_filesystem::{
-    is_portable_relative, FsBoundedInput, FsFilePayloadContract, FsResourceContract, FsResourceLease,
+    is_portable_relative, FsBoundedInput, FsFilePayloadContract, FsResourceContract,
+    FsResourceLease,
 };
+use runmat_value::ExactHostAllocationClaim;
 use std::{
     io::{self, Read, Seek, SeekFrom},
     rc::Rc,
@@ -18,6 +20,9 @@ use std::{
 };
 
 pub const MAX_WORKER_SHARED_ROOTS: usize = 64;
+
+mod source;
+pub use source::SelectedSharedWorkerTaskHook;
 
 /// Trusted native profile port. An implementation must confine each open to
 /// its already-approved, retained directory (including under concurrent
@@ -174,19 +179,25 @@ impl<'a> SelectedWorkerSharedRoots<'a> {
             ));
         }
         self.check_selection()?;
-        // The confined host must supply an exact precharged open route before
-        // a managed Runtime can use it. A direct byte handle isn't that claim.
-        if !matches!(
-            HostAllocationReceipt::policy(Some(self.runtime)),
-            Ok(HostAllocationPolicy::Unbounded)
-        ) {
-            return Err(denied(
-                "shared-root open has no managed allocation admission",
-            ));
-        }
+        let owner = HostControlAllocationOwner::capture(self.runtime).map_err(io::Error::other)?;
         for (index, grant) in self.grants.iter().enumerate() {
+            // Ordinary borrowed cursors keep their path. Finite cursors
+            // reserve the selected lease's exact handle block before open.
+            let claim = if let Some(owner) = &owner {
+                owner.checkpoint(self.runtime).map_err(io::Error::other)?;
+                let cost = grant.lease.managed_opened_input_cost().ok_or_else(|| {
+                    denied("shared-root open has no managed handle allocation contract")
+                })?;
+                let bytes = usize::try_from(cost.requested_heap_bytes).map_err(io::Error::other)?;
+                Some(owner.claim(bytes).map_err(io::Error::other)?)
+            } else {
+                None
+            };
             let outcome = grant.root.open_relative(relative);
             self.check_selection()?;
+            if let Some(owner) = &owner {
+                owner.checkpoint(self.runtime).map_err(io::Error::other)?;
+            }
             let Some(input) = outcome.map_err(|error| {
                 if error.kind() == io::ErrorKind::NotFound {
                     denied("shared root did not certify absence")
@@ -202,6 +213,8 @@ impl<'a> SelectedWorkerSharedRoots<'a> {
             }
             return Ok(Some(SelectedWorkerSharedInput {
                 input,
+                _open_claim: claim,
+                owner,
                 roots: self,
                 index,
             }));
@@ -214,6 +227,8 @@ impl<'a> SelectedWorkerSharedRoots<'a> {
 /// caller can stream bytes into an admitted buffer under either reader.
 pub struct SelectedWorkerSharedInput<'s, 'a> {
     input: FsBoundedInput,
+    _open_claim: Option<ExactHostAllocationClaim>,
+    owner: Option<HostControlAllocationOwner>,
     roots: &'s SelectedWorkerSharedRoots<'a>,
     index: usize,
 }
@@ -230,6 +245,11 @@ impl SelectedWorkerSharedInput<'_, '_> {
 
     fn check(&self) -> io::Result<()> {
         self.roots.check_invocation()?;
+        if let Some(owner) = &self.owner {
+            owner
+                .checkpoint(self.roots.runtime)
+                .map_err(io::Error::other)?;
+        }
         self.roots.grants[self.index].check()
     }
 }

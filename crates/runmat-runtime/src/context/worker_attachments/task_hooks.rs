@@ -162,6 +162,10 @@ pub struct SelectedAttachedTaskHook {
 }
 
 impl SelectedAttachedTaskHook {
+    pub fn kind(&self) -> WorkerTaskHook {
+        self.kind
+    }
+
     pub fn source<'a>(
         &'a self,
         runtime: &RuntimeContext,
