@@ -103,7 +103,12 @@ fn checked_bodies<'a>(display: &'a PartDisplay, picks: &[String]) -> Vec<&'a Bod
         .bodies
         .iter()
         .filter(|b| !b.flat_pattern)
-        .filter(|b| picks.is_empty() || b.reference.as_ref().is_some_and(|r| picks.contains(r)))
+        .filter(|b| {
+            picks.is_empty()
+                || b.reference.as_ref().is_some_and(|r| picks.contains(r))
+                // The Outline's and canvas's body pick: `body:<index>`.
+                || picks.contains(&format!("body:{}", b.index))
+        })
         .collect()
 }
 

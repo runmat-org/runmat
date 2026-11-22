@@ -443,10 +443,19 @@ fn fillet(values: &Values, picks: &Picks) -> Result<Value, EditFailure> {
         kind => {
             let (vertices, edges): (Vec<String>, Vec<String>) =
                 all.into_iter().partition(|p| p.starts_with("vertex_of("));
+            // A variable fillet's form shows only its radii; the first is the base radius.
+            let radius = match (kind, values.get("radius"), values.get("radii")) {
+                ("variable", None, Some(Value::Array(rs))) if !rs.is_empty() => {
+                    let mut m = Map::new();
+                    m.insert("r".into(), rs[0].clone());
+                    value(&m, "r", "mm")?
+                }
+                _ => value(values, "radius", "mm")?,
+            };
             let mut out = json!({
                 "feature": "fillet",
                 "edges": picks.references(&edges)?,
-                "radius": value(values, "radius", "mm")?,
+                "radius": radius,
                 "profile": profile,
                 "propagate": flag_or(values, "tangent_propagation", true),
             });

@@ -435,7 +435,7 @@ pub(super) fn annotate() -> Vec<CommandDescriptor> {
             "note",
             "Add a note in the model, with a leader to a face, edge or vertex.",
             vec![
-                text("text", "Text", None),
+                text("text", "Text", Some("Break sharp edges")),
                 pick("anchor", "Attached to", &[K::Face, K::Edge, K::Vertex]).optional(),
             ],
         ),

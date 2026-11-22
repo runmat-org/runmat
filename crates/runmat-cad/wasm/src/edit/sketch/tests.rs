@@ -236,6 +236,30 @@ fn relations_and_dimensions_take_canvas_picks() {
     assert_eq!(bad["ok"], false);
 }
 
+/// A dimension placed without a value keeps the size the sketch has now, as the editor shows
+/// it before a value is typed.
+#[test]
+fn a_dimension_without_a_value_keeps_the_current_size() {
+    let dimension = |entities: Value| {
+        added(
+            PLATE,
+            &applied(
+                PLATE,
+                "sketch.dimension",
+                json!({ "sketch": "s1", "entities": entities }),
+            ),
+        )
+    };
+    assert_eq!(
+        dimension(json!(["sketch.s1.l2"])),
+        vec!["        constrain length(l2) = 20 mm"]
+    );
+    assert_eq!(
+        dimension(json!(["sketch.s1.l1", "sketch.s1.l3"])),
+        vec!["        constrain distance(l1, l3) = 20 mm"]
+    );
+}
+
 /// A plate with a line across it (l5, x = 20) and a circle on the right edge (c1).
 const CROSSED: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        l5 = line(start = [20 mm, -10 mm], end = [20 mm, 30 mm])\n        c1 = circle(center = [40 mm, 10 mm], radius = 5 mm)\n    }\n}\n";
 

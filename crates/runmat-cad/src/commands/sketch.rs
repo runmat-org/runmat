@@ -139,7 +139,7 @@ pub(super) fn add(catalog: &mut Catalog) {
         ]),
         entity("sketch.point", "Point", "sketch-point", "point", "Place a sketch point.", vec![pt("at", "At")]),
         entity("sketch.text", "Text", "text", "text", "Place text that features can extrude or emboss.", vec![
-            text("text", "Text", None),
+            text("text", "Text", Some("A1")),
             pt("at", "At"),
             length("height", "Height", 5.0),
             angle("angle", "Angle", 0.0),
@@ -209,7 +209,11 @@ pub(super) fn add(catalog: &mut Catalog) {
         ]),
         entity("sketch.use-edges", "Use edges", "use-edges", "reference", "Bring model edges into the sketch by projection, intersection, silhouette or offset.", vec![
             radio("type", "Type", &[("project", "Project"), ("intersection", "Intersection"), ("silhouette", "Silhouette"), ("offset_on_surface", "Offset on surface")]),
-            picks("items", "Edges, faces or loops", &[K::Edge, K::Face, K::Body]),
+            // Project and Offset on surface take edges; Intersection and Silhouette read faces.
+            picks("items", "Edges, faces or loops", &[K::Edge, K::Face, K::Body])
+                .shown("type", &["project", "offset_on_surface"]),
+            picks("faces", "Faces or bodies", &[K::Face, K::Body])
+                .shown("type", &["intersection", "silhouette"]),
             length("distance", "Offset", 1.0).shown("type", &["offset_on_surface"]),
         ]),
         cmd("sketch.dimension", "Dimension", "dimension", S)
