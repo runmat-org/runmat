@@ -58,6 +58,16 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
             action: BuildToolAction::Run(Vec::new()),
         }),
     );
+    assert_eq!(
+        command("buildtool -skip compile release -skip smoke"),
+        Ok(BuildToolCommand {
+            build_file: None,
+            action: BuildToolAction::RunWithSkip {
+                task_names: vec!["release".into()],
+                skip: vec!["compile".into(), "smoke".into()],
+            },
+        }),
+    );
 
     for (source, expected_word) in [
         ("buildtool -tasks all", "all"),
@@ -71,6 +81,10 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
             "-buildFile",
         ),
         ("buildtool -parallel", "-parallel"),
+        ("buildtool -skip", "-skip"),
+        ("buildtool -skip -tasks", "-tasks"),
+        ("buildtool -tasks -skip compile", "-skip"),
+        ("buildtool -skip compile -tasks", "-tasks"),
     ] {
         let error = command(source).unwrap_err();
         assert_eq!(&source[error.span.start..error.span.end], expected_word);

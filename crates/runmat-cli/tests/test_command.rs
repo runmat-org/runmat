@@ -61,6 +61,7 @@ plan = buildplan(localfunctions);
 % AUTHOR_PROJECT
 plan.DefaultTasks = "make";
 plan("make").Dependencies = "prepare";
+plan("consume").Dependencies = ["prepare" "guard"];
 end
 function prepareTask(context)
 assert(strcmp(context.Task.Name,'prepare'));
@@ -82,6 +83,16 @@ end
 function failTask(context)
 assert(strcmp(context.Task.Name,'fail'));
 error('RunMat:BuildToolFixture:Failure','fixture task failure');
+end
+function guardTask(context)
+error('this fixture task should only be reached when not skipped');
+end
+function consumeTask(context)
+assert(strcmp(context.Task.Name,'consume'));
+fid = fopen('consumed.txt','w');
+assert(fid >= 0);
+fprintf(fid,'consumer ran');
+fclose(fid);
 end
 "#;
     std::fs::write(&buildfile, buildfile_source).unwrap();
@@ -137,6 +148,35 @@ end
         !marker.exists(),
         "all task names must be validated before execution"
     );
+
+    let consumed = project.join("consumed.txt");
+    let unknown_skip = run(&["--skip", "absent", "consume"]);
+    assert_eq!(unknown_skip.status.code(), Some(1), "{unknown_skip:#?}");
+    assert!(
+        String::from_utf8_lossy(&unknown_skip.stderr).contains("cannot skip unknown task"),
+        "{unknown_skip:#?}"
+    );
+    assert!(
+        !marker.exists() && !consumed.exists(),
+        "check skip names before running actions"
+    );
+    let list_with_skip = run(&["--tasks", "--skip", "guard"]);
+    assert!(!list_with_skip.status.success(), "{list_with_skip:#?}");
+
+    let skipped = run(&[
+        "--skip", "prepare", "consume", "--skip", "guard", "--skip", "prepare",
+    ]);
+    assert!(skipped.status.success(), "{skipped:#?}");
+    assert!(
+        !marker.exists(),
+        "the skipped prerequisite must not perform its action"
+    );
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+
+    let skipped_default = run(&["--skip", "make"]);
+    assert!(skipped_default.status.success(), "{skipped_default:#?}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare ");
+    std::fs::remove_file(&marker).unwrap();
 
     let standalone_path = nested.join("standalone_plan.m");
     std::fs::write(

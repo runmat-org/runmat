@@ -13,8 +13,7 @@ use crate::commands::{package::install_project_for_source, session::create_sessi
 pub(crate) async fn execute(
     path: Option<&Path>,
     matlab_project_file: Option<&Path>,
-    list: bool,
-    task_names: Vec<String>,
+    action: BuildToolAction,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
 ) -> Result<()> {
@@ -46,11 +45,6 @@ pub(crate) async fn execute(
                 None => None,
             };
             let _project = install_project_for_source(&mut session, selected.path(), cli).await?;
-            let action = if list {
-                BuildToolAction::List
-            } else {
-                BuildToolAction::Run(task_names)
-            };
             if let BuildToolOutcome::Listed(tasks) = session
                 .execute_captured_build_tool_with_project_inspection(
                     selected, action, inspection, &control,

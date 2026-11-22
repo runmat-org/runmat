@@ -169,6 +169,28 @@ also specifies opening before authoring. In contrast, [`Plan.run`](https://www.m
 closes a project that it opened for the build. The explicit RunMat CLI
 inspection does not implement these behaviors.
 
+### Stock project-opening admission
+
+Keep the closed inspection separate from permission to execute startup
+files. A normal `runmat buildtool` invocation selects the BuildFile and
+its task actions. An ancestor `.prj` may name additional executable
+inputs outside the BuildFile folder. Reading that descriptor or
+installing the BuildFile's RunMat package graph does not authorize those
+inputs. The `--matlab-project-file` flag continues to request a closed,
+read-only inspection.
+
+To enable automatic opening, the native host must explicitly approve the
+captured project root and its ordered startup inputs for execution. Bind
+approval to the current session, selected provider, canonical marker,
+descriptor and startup digests. Pass the approved capture to the existing
+Core opening owner before it authors the BuildFile. A denied, unsupported
+or changed capture must fail a requested opening without running any of
+its hooks. A BuildFile with verified absence still runs without a Project.
+The same approval rule applies to a future `Plan.load` or `Plan.run`
+entry; the lifecycle owner decides whether to retain or retire the open
+Project. Until a stock host supplies this approval, automatic opening
+remains a selected Core operation.
+
 ## Retain fixed-path startup inputs without opening the project
 
 An R2026a [example collection pointer](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/root/KAXfQgCar2Yb8zOxgvf9hdmLP1Ep.xml)

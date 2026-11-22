@@ -34,7 +34,7 @@ impl RunMatSession {
                 "the opening requires the original BuildFile session",
             ));
         }
-        if matches!(&action, BuildToolAction::Run(_)) {
+        if action.is_run() {
             let root = selected
                 .path()
                 .parent()

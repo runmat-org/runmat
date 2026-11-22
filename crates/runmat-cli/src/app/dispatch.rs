@@ -411,14 +411,20 @@ async fn execute_command(
             list,
             build_file,
             matlab_project_file,
+            skip,
             task_names,
         } => {
+            use runmat_core::build_tool::BuildToolAction;
+            let action = if list {
+                BuildToolAction::List
+            } else {
+                BuildToolAction::run(task_names, skip)
+            };
             boxed_command(|| {
                 buildtool::execute(
                     build_file.as_deref(),
                     matlab_project_file.as_deref(),
-                    list,
-                    task_names,
+                    action,
                     cli,
                     config,
                 )

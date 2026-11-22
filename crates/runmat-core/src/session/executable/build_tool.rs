@@ -175,7 +175,7 @@ impl RunMatSession {
                 ));
             }
         }
-        if matches!(&action, BuildToolAction::Run(_)) {
+        if action.is_run() {
             // The authoring function is executable user code. Refuse a
             // missing task root or unavailable isolation before invoking it;
             // the runner still derives a fresh directory for every task.
@@ -234,6 +234,12 @@ impl RunMatSession {
             BuildToolAction::Run(task_names) => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
                 self.run_selected_build_plan(file, &plan, &requested, control)
+                    .await?;
+                Ok(BuildToolOutcome::Ran)
+            }
+            BuildToolAction::RunWithSkip { task_names, skip } => {
+                let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
+                self.run_selected_build_plan_skipping(file, &plan, &requested, &skip, control)
                     .await?;
                 Ok(BuildToolOutcome::Ran)
             }
@@ -528,6 +534,18 @@ impl RunMatSession {
         requested: &[&str],
         control: &InvocationControl,
     ) -> Result<(), RunError> {
+        self.run_selected_build_plan_skipping(file, plan, requested, &[], control)
+            .await
+    }
+
+    async fn run_selected_build_plan_skipping(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        requested: &[&str],
+        skip: &[String],
+        control: &InvocationControl,
+    ) -> Result<(), RunError> {
         ensure_invocation_allowed(control, &self.runtime_context)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -552,9 +570,23 @@ impl RunMatSession {
                 let ordered = plan
                     .ordered_tasks(requested)
                     .map_err(|error| build_file_error(error.to_string()))?;
+                let mut skipped = std::collections::HashSet::new();
+                for name in skip {
+                    ensure_invocation_allowed(control, &runtime)?;
+                    check_task_admission(&runtime)?;
+                    if plan.task(name).is_none() {
+                        return Err(build_file_error(format!(
+                            "cannot skip unknown task {name:?}"
+                        )));
+                    }
+                    skipped.insert(name.as_str());
+                }
                 for task in ordered {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;
+                    if skipped.contains(task) {
+                        continue;
+                    }
                     let filesystem = runtime
                         .cpu_cooperation()
                         .await_cancellable(original.isolated_execution_at(root))

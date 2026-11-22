@@ -645,6 +645,9 @@ pub enum Commands {
         /// Require the BuildFile's exact absolute canonical .prj marker for read-only inspection
         #[arg(long = "matlab-project-file", value_name = "ABSOLUTE_PRJ")]
         matlab_project_file: Option<PathBuf>,
+        /// Skip this task's actions without skipping its dependents; repeat as needed
+        #[arg(long, value_name = "TASK", conflicts_with = "list")]
+        skip: Vec<String>,
         /// Task names in request order; omit them to run Plan.DefaultTasks
         #[arg(value_name = "TASK")]
         task_names: Vec<String>,

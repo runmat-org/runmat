@@ -19,6 +19,25 @@ pub enum BuildToolAction {
     List,
     /// Run the named tasks, or the authored defaults if empty.
     Run(Vec<String>),
+    /// Select tasks normally, but do not execute explicitly skipped actions.
+    RunWithSkip {
+        task_names: Vec<String>,
+        skip: Vec<String>,
+    },
+}
+
+impl BuildToolAction {
+    pub fn run(task_names: Vec<String>, skip: Vec<String>) -> Self {
+        if skip.is_empty() {
+            Self::Run(task_names)
+        } else {
+            Self::RunWithSkip { task_names, skip }
+        }
+    }
+
+    pub fn is_run(&self) -> bool {
+        !matches!(self, Self::List)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -44,6 +63,7 @@ pub fn parse_build_tool_arguments(
     let mut build_file = None;
     let mut listing = false;
     let mut requested = Vec::new();
+    let mut skip = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let word = command_word(arg)?;
@@ -64,11 +84,22 @@ pub fn parse_build_tool_arguments(
                 }
                 build_file = Some(path);
             }
-            "-tasks" if !listing && requested.is_empty() => listing = true,
+            "-skip" if !listing => {
+                let task = args
+                    .next()
+                    .ok_or_else(|| argument_error(arg, "-skip needs a task name"))?;
+                let name = command_word(task)?;
+                if name.starts_with('-') {
+                    return Err(argument_error(task, "-skip needs a task name"));
+                }
+                skip.push(name);
+            }
+            "-skip" => return Err(argument_error(arg, "-tasks cannot be combined with -skip")),
+            "-tasks" if !listing && requested.is_empty() && skip.is_empty() => listing = true,
             "-tasks" => {
                 return Err(argument_error(
                     arg,
-                    "specify -tasks once and without named tasks",
+                    "specify -tasks once and without named or skipped tasks",
                 ));
             }
             option if option.starts_with('-') => {
@@ -94,7 +125,7 @@ pub fn parse_build_tool_arguments(
         action: if listing {
             BuildToolAction::List
         } else {
-            BuildToolAction::Run(requested)
+            BuildToolAction::run(requested, skip)
         },
     })
 }

@@ -410,6 +410,7 @@ Run an existing BuildFile from a native terminal:
 runmat buildtool
 runmat buildtool compile package
 runmat buildtool --tasks
+runmat buildtool package --skip check
 runmat buildtool --build-file tools package
 runmat buildtool --help
 ```
@@ -420,7 +421,9 @@ To inspect a MATLAB project while running its BuildFile, pass the absolute canon
 
 With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run first, and each task runs at most once per invocation. Each task starts at the BuildFile directory. A failed task stops execution and returns a nonzero exit status; it does not undo completed actions or writes. Use Ctrl+C to cancel the run.
 
-This command runs tasks serially in the local CLI session. It does not implement the MATLAB-language `buildtool` command, task arguments, or BuildTool initialization, parallel execution, and GUI modes.
+Pass `--skip TASK` to omit that task's actions from this run. Repeat the option to skip more than one task. The Plan and its dependency order stay the same: prerequisites and dependents still run unless explicitly skipped. RunMat rejects unknown task names before it starts any task action. Use `--skip` with a run, not with `--tasks`.
+
+This command runs local tasks serially. It does not support the MATLAB-language `buildtool` command, task arguments or groups, incremental builds, continuing after a failure, configurable verbosity, starter BuildFile generation, parallel execution, or Test Browser output.
 
 ## Color and Terminal Output
 
