@@ -2477,7 +2477,7 @@ mod tests {
             ).unwrap();
             attach(mixed_axes.value(), Some(visible_context.value())).unwrap();
             attach(clear_figure.value(), Some(retained_context.value())).unwrap();
-            let mixed_children = get(&select(clear_figure.value()), "Children").unwrap();
+            let mixed_children = read_graphics(&runtime, clear_figure.value(), "Children").unwrap();
             let Value::ObjectArray(mixed_children) = mixed_children else {
                 panic!("three direct children of distinct exact graphics classes");
             };
