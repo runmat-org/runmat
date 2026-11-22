@@ -847,7 +847,13 @@ fn callback_indeterminate(envelope: &Envelope) -> RuntimeError {
     .build()
 }
 
+/// Local identity of an admitted invocation on this queue's active stack.
+/// Host events, registrations and receiver slots have separate lifetimes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CallbackFrameId(u64);
+
 struct ActiveCallback {
+    id: CallbackFrameId,
     envelope: Arc<Envelope>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
@@ -887,6 +893,7 @@ struct Inner {
     active_host_input: RefCell<Option<GraphicsCallbackExecutionIngress>>,
     draining: Cell<bool>,
     in_flight: RefCell<Option<InFlight>>,
+    next_frame_id: Cell<u64>,
     active: RefCell<Vec<ActiveCallback>>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
@@ -1065,6 +1072,7 @@ impl RuntimeGraphicsCallbackQueue {
             active_host_input: RefCell::new(None),
             draining: Cell::new(false),
             in_flight: RefCell::new(None),
+            next_frame_id: Cell::new(1),
             active: RefCell::new(Vec::new()),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
@@ -1457,6 +1465,7 @@ impl Drop for CallbackDrain<'_> {
 /// FIFO head. Dropping it after effects may have begun cannot replay it.
 struct ActiveCallbackGuard<'a> {
     owner: &'a Inner,
+    id: CallbackFrameId,
     envelope: Arc<Envelope>,
     settled: bool,
 }
@@ -1468,7 +1477,8 @@ impl Drop for ActiveCallbackGuard<'_> {
             // Close already retired the original claims and host tickets.
             return;
         }
-        debug_assert!(active.is_some_and(|frame| Arc::ptr_eq(&frame.envelope, &self.envelope)));
+        debug_assert!(active.is_some_and(|frame| frame.id == self.id
+            && Arc::ptr_eq(&frame.envelope, &self.envelope)));
         if !self.settled {
             let mut head = self.owner.in_flight.borrow_mut();
             if matches!(head.as_ref(), Some(InFlight::Indeterminate(_))) {
@@ -1516,9 +1526,20 @@ impl CallbackDrain<'_> {
 }
 
 impl RuntimeGraphicsCallbackQueue {
+    fn issue_callback_frame_id(&self) -> Result<CallbackFrameId, RuntimeError> {
+        let id = self.0.next_frame_id.get();
+        let next = id.checked_add(1).ok_or_else(|| {
+            build_runtime_error("the graphics callback frame identity space is exhausted")
+                .with_identifier("RunMat:graphics:CallbackFrameCapacity")
+                .build()
+        })?;
+        self.0.next_frame_id.set(next);
+        Ok(CallbackFrameId(id))
+    }
+
     async fn dispatch_next(
         &self,
-        parent: Option<&Arc<Envelope>>,
+        parent: Option<CallbackFrameId>,
         wait_override: bool,
         mut workspace: Option<&mut GraphicsCallbackWorkspaceHandoff<'_>>,
     ) -> Result<DispatchStep, GraphicsCallbackDriveError> {
@@ -1538,7 +1559,7 @@ impl RuntimeGraphicsCallbackQueue {
                     all(feature = "plot-web", target_arch = "wasm32")
                 ))]
                 (Some(frame), Some(parent))
-                    if Arc::ptr_eq(&frame.envelope, parent)
+                    if frame.id == parent
                         && frame
                             .mutation
                             .as_ref()
@@ -1569,7 +1590,7 @@ impl RuntimeGraphicsCallbackQueue {
         };
         #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
         if envelope.event.kind == GraphicsCallbackKind::NativeFigureClose {
-            if let Some(parent) = parent.filter(|parent| queue.native_close_conflicts(parent, &envelope)) {
+            if let Some(parent) = parent.filter(|parent| queue.native_close_conflicts(*parent, &envelope)) {
                 if wait_override {
                     // An ordinary child may borrow that live scene in a nested
                     // wait. Physical retirement cannot hand it back.
@@ -1632,7 +1653,7 @@ impl RuntimeGraphicsCallbackQueue {
         let selected = if let Some(parent) = parent {
             let frames = queue.0.active.borrow();
             let frame = frames.last().expect("validated parent frame");
-            debug_assert!(Arc::ptr_eq(&frame.envelope, parent));
+            debug_assert_eq!(frame.id, parent);
             if !queue.belongs_to(selected.local_identity()) || selected.is_cancelled() {
                 return Err(
                     build_runtime_error("nested graphics callback authority has retired")
@@ -1702,6 +1723,7 @@ impl RuntimeGraphicsCallbackQueue {
                 .with_identifier("RunMat:graphics:CallbackFrameCapacity")
                 .build()
         })?;
+        let frame_id = queue.issue_callback_frame_id()?;
         if let Some(workspace) = &mut workspace {
             // The exact pending event passed selection and cooperation.
             // Publish the caller's admitted prefix before the first child.
@@ -1791,6 +1813,7 @@ impl RuntimeGraphicsCallbackQueue {
             .clone()
             .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
         queue.0.active.borrow_mut().push(ActiveCallback {
+            id: frame_id,
             envelope: Arc::clone(&envelope),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
@@ -1810,6 +1833,7 @@ impl RuntimeGraphicsCallbackQueue {
         });
         let mut active = ActiveCallbackGuard {
             owner: &queue.0,
+            id: frame_id,
             envelope: Arc::clone(&envelope),
             settled: false,
         };

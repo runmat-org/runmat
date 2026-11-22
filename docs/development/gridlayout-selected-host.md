@@ -102,6 +102,16 @@ transfer, Grid context-menu hit and callback behavior, and the documented
 callback queue policies still need qualification. The ordinary finite
 managed-coordinate refusal still applies.
 
+The foreground constructor and deletion paths invoke Grid lifecycle
+callbacks directly under the original receiver and workspace. The
+callback queue now tracks an active invocation separately from its
+host event. Before exposing `Interruptible` or `BusyAction` on a
+GridLayout, bind that foreground lifecycle invocation to the same queue
+stack. At a callback-processing command the queue must validate the
+original invocation and Figure before yielding, and adopt allowed child
+effects before returning. The lifecycle callback must not start a
+second queue or claim a host input receipt.
+
 GridLayout itself does not provide `SizeChangedFcn` or
 `AutoResizeChildren`. Those are properties of other containers such as
 Panel. The grid's weighted tracks reflow from the parent viewport measured

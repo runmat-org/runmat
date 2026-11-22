@@ -6,14 +6,15 @@ use std::future::{poll_fn, Future};
 use std::task::Poll;
 
 struct CallbackSuspension {
-    envelope: Arc<Envelope>,
+    frame: CallbackFrameId,
+    claim: Arc<CallbackClaim>,
     receiver: GraphicsReceiverRef,
     cancellation: runmat_execution::cancellation::CancellationToken,
     _mutation: MutationSuspension,
 }
 
 pub(super) struct DeferredCallback {
-    blocker: std::sync::Weak<Envelope>,
+    blocker: CallbackFrameId,
     pub(super) envelope: Arc<Envelope>,
 }
 
@@ -116,7 +117,8 @@ impl RuntimeGraphicsCallbackQueue {
             .ok_or_else(|| boundary.selection_lost())?;
         let mutation = parked.suspend().ok_or_else(|| boundary.selection_lost())?;
         Ok(Some(CallbackSuspension {
-            envelope: Arc::clone(&frame.envelope),
+            frame: frame.id,
+            claim: Arc::clone(&frame.envelope.claim),
             receiver,
             cancellation: frame.cancellation.clone(),
             _mutation: mutation,
@@ -144,7 +146,7 @@ impl RuntimeGraphicsCallbackQueue {
             true
         };
         if !interruptible {
-            return self.defer_or_cancel(runtime, &suspension.envelope);
+            return self.defer_or_cancel(runtime, &suspension);
         }
         if self.0.active.borrow().len() >= runtime.callstack_limit() {
             return Err(boundary.depth_limit().into());
@@ -154,7 +156,7 @@ impl RuntimeGraphicsCallbackQueue {
             .drain_selected_drawnow(runtime, &suspension, &mut workspace)
             .await;
         if self.is_closed()
-            || !suspension.envelope.claim.is_live()
+            || !suspension.claim.is_live()
             || suspension.cancellation.is_cancelled()
         {
             return outcome;
@@ -180,7 +182,7 @@ impl RuntimeGraphicsCallbackQueue {
         let mut cancelled = std::pin::pin!(suspension.cancellation.cancelled());
         loop {
             let mut child = std::pin::pin!(self.dispatch_next(
-                Some(&suspension.envelope),
+                Some(suspension.frame),
                 false,
                 Some(&mut *workspace),
             ));
@@ -191,7 +193,7 @@ impl RuntimeGraphicsCallbackQueue {
                         .into_runtime_error_in_context(Some(runtime))
                         .into()));
                 }
-                if self.is_closed() || !suspension.envelope.claim.is_live() {
+                if self.is_closed() || !suspension.claim.is_live() {
                     return Poll::Ready(Err(boundary.selection_lost().into()));
                 }
                 match child.as_mut().poll(cx) {
@@ -201,7 +203,7 @@ impl RuntimeGraphicsCallbackQueue {
                             .into()))
                     }
                     Poll::Ready(Ok(_))
-                        if self.is_closed() || !suspension.envelope.claim.is_live() =>
+                        if self.is_closed() || !suspension.claim.is_live() =>
                     {
                         Poll::Ready(Err(boundary.selection_lost().into()))
                     }
@@ -225,7 +227,7 @@ impl RuntimeGraphicsCallbackQueue {
     fn defer_or_cancel(
         &self,
         runtime: &RuntimeContext,
-        blocker: &Arc<Envelope>,
+        suspension: &CallbackSuspension,
     ) -> Result<(), GraphicsCallbackDriveError> {
         // A producer can reuse a cancelled event's slot concurrently. Limit
         // this pass to one capacity worth of work before returning to the
@@ -236,7 +238,7 @@ impl RuntimeGraphicsCallbackQueue {
                     .into_runtime_error_in_context(Some(runtime))
                     .into());
             }
-            if self.is_closed() || !blocker.claim.is_live() {
+            if self.is_closed() || !suspension.claim.is_live() {
                 return Err(Boundary::Drawnow.selection_lost().into());
             }
             let current = self.0.in_flight.borrow().clone();
@@ -270,7 +272,7 @@ impl RuntimeGraphicsCallbackQueue {
                 }
             } else {
                 self.0.deferred.borrow_mut().push_back(DeferredCallback {
-                    blocker: Arc::downgrade(blocker),
+                    blocker: suspension.frame,
                     envelope,
                 });
             }
@@ -335,21 +337,23 @@ impl RuntimeGraphicsCallbackQueue {
             return deferred.pop_front().map(|entry| entry.envelope);
         }
         let active = self.0.active.borrow();
-        let first = deferred.iter().position(|entry| {
-            !active
-                .iter()
-                .any(|frame| entry.blocker.as_ptr() == Arc::as_ptr(&frame.envelope))
-        })?;
+        let first = deferred
+            .iter()
+            .position(|entry| !active.iter().any(|frame| frame.id == entry.blocker))?;
         deferred.remove(first).map(|entry| entry.envelope)
     }
 
     /// Native retirement of a different Figure leaves the parent's scene
     /// intact. The same Figure cannot return a live scene to that parent.
     #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
-    pub(super) fn native_close_conflicts(&self, parent: &Envelope, child: &Envelope) -> bool {
-        parent.payload.as_ref().zip(child.payload.as_ref()).is_none_or(|(parent, child)| {
-            parent.figure_and_scene().0.shares_lease(child.figure_and_scene().0)
-        })
+    pub(super) fn native_close_conflicts(&self, parent: CallbackFrameId, child: &Envelope) -> bool {
+        let active = self.0.active.borrow();
+        active
+            .last()
+            .filter(|frame| frame.id == parent)
+            .and_then(|frame| frame.mutation.as_ref())
+            .zip(child.payload.as_ref())
+            .is_none_or(|(parent, child)| parent.selects(child.figure_and_scene().0))
     }
 
     /// Hold a same-Figure close behind the ordinary suspended parent, with
@@ -357,7 +361,7 @@ impl RuntimeGraphicsCallbackQueue {
     #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
     pub(super) fn defer_native_figure_close(
         &self,
-        parent: &Arc<Envelope>,
+        parent: CallbackFrameId,
         envelope: &Arc<Envelope>,
     ) -> Result<(), RuntimeError> {
         let mut deferred = self.0.deferred.borrow_mut();
@@ -367,7 +371,7 @@ impl RuntimeGraphicsCallbackQueue {
                 .build()
         })?;
         deferred.push_back(DeferredCallback {
-            blocker: Arc::downgrade(parent),
+            blocker: parent,
             envelope: Arc::clone(envelope),
         });
         *self.0.in_flight.borrow_mut() = None;
@@ -394,16 +398,15 @@ impl RuntimeGraphicsCallbackQueue {
         };
         let mut result = None;
         loop {
-            let prefix = &suspension.envelope;
             let live = || {
                 !self.is_closed()
-                    && prefix.claim.is_live()
+                    && suspension.claim.is_live()
                     && !suspension.cancellation.is_cancelled()
             };
             // If a retirement wakes us mid-child, stop and let the active
             // guard quarantine any unsettled effects before unwinding the parent.
             let step = {
-                let mut child = std::pin::pin!(self.dispatch_next(Some(prefix), true, None));
+                let mut child = std::pin::pin!(self.dispatch_next(Some(suspension.frame), true, None));
                 let mut started_poll = false;
                 let mut wake = std::pin::pin!(self.0.wait_wake.notified());
                 poll_fn(|cx| {
@@ -475,7 +478,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     pub(super) fn nested_scene_admitted(
         &self,
-        parent: Option<&Arc<Envelope>>,
+        parent: Option<CallbackFrameId>,
         child: &Envelope,
     ) -> bool {
         let (Some(parent), Some(payload)) = (parent, child.payload.as_ref()) else {
@@ -485,7 +488,7 @@ impl RuntimeGraphicsCallbackQueue {
         let frames = self.0.active.borrow();
         let Some(frame) = frames
             .last()
-            .filter(|frame| Arc::ptr_eq(&frame.envelope, parent))
+            .filter(|frame| frame.id == parent)
         else {
             return false;
         };
@@ -497,7 +500,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     pub(super) fn adopt_nested_scene(
         &self,
-        parent: Option<&Arc<Envelope>>,
+        parent: Option<CallbackFrameId>,
         child: &Envelope,
         mutation: Option<&GraphicsCallbackMutationScope>,
     ) -> bool {
@@ -510,7 +513,7 @@ impl RuntimeGraphicsCallbackQueue {
             .iter()
             .rev()
             .nth(1)
-            .filter(|frame| Arc::ptr_eq(&frame.envelope, parent))
+            .filter(|frame| frame.id == parent)
         else {
             return false;
         };
