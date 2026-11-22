@@ -8,6 +8,53 @@ const BUY: Property = Property::BuyCost;
 const SELL: Property = Property::SellCost;
 const INITIAL: Property = Property::InitPort;
 
+/// Replace the start holdings used for trades and transaction costs, while
+/// preserving the receiver's asset coordinates and unrelated properties.
+pub(super) async fn set_init_port(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    let mut work = Work::capture_for(runtime, "setInitPort")?;
+    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    work.check()?;
+    let Some((Value::Object(receiver), supplied)) = args.split_first() else {
+        return Err(invalid("setInitPort requires an authored Portfolio receiver"));
+    };
+    if !(1..=2).contains(&supplied.len()) {
+        return Err(invalid("setInitPort expects InitPort and optional NumAssets"));
+    }
+    let mut fields = authored_fields(receiver)?;
+    let mut assets = fixed_asset_count(&fields, supplied.get(1))?;
+    let input = supplied.first().expect("validated setInitPort arity");
+    let mut initial = optional_real(Some(input), INITIAL)?;
+    let has_costs = [BUY, SELL]
+        .into_iter()
+        .any(|property| fields[property as usize].is_some_and(|value| !is_empty(value)));
+    // Clearing does not silently replace holdings with all-zero purchases
+    // when the receiver already has transaction costs that require holdings.
+    let clear = initial.is_none();
+    default_initial(has_costs, &mut initial, clear)?;
+    let output = match initial {
+        None => input.clone(),
+        Some(view) => {
+            let extent = view.asset_extent(INITIAL)?;
+            let count = assets.unwrap_or(extent);
+            if extent != 1 && extent != count {
+                return Err(invalid("InitPort does not match NumAssets"));
+            }
+            view.validate(INITIAL, &mut work).await?;
+            assets = Some(count);
+            view.project(INITIAL, count, &mut work).await?
+        }
+    };
+    let count = assets.map(|count| Value::Num(count as f64));
+    if let Some(count) = &count {
+        fields[Property::NumAssets as usize] = Some(count);
+    }
+    fields[INITIAL as usize] = Some(&output);
+    publish_authored_fields(&work, receiver, fields)
+}
+
 pub(super) fn default_initial(
     has_costs: bool,
     initial: &mut Option<Real<'_>>,

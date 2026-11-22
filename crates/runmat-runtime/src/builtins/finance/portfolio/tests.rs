@@ -47,6 +47,13 @@ fn set_costs(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedVa
     block_on(costs::set(runtime, FunctionArgumentView::from_slice(args)))
 }
 
+fn set_init_port(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(costs::set_init_port(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+    ))
+}
+
 fn measure(
     runtime: &RuntimeContext,
     model: &RootedValue,
@@ -119,6 +126,41 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetCovar", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetList", [0, 0], &[]);
+    let held = set_init_port(
+        &runtime,
+        &[empty.value().clone(), tensor([1, 2], &[0.75, -0.25])],
+    )
+    .unwrap();
+    assert_eq!(object(&held).property("NumAssets"), Some(&Value::Num(2.)));
+    expect_tensor(object(&held), "InitPort", [2, 1], &[0.75, -0.25]);
+    let one = set_init_port(&runtime, &[empty.value().clone(), Value::Num(0.5)]).unwrap();
+    expect_tensor(object(&one), "InitPort", [1, 1], &[0.5]);
+    let expanded_holdings = set_init_port(
+        &runtime,
+        &[empty.value().clone(), Value::Num(0.25), Value::Num(4.)],
+    )
+    .unwrap();
+    expect_tensor(object(&expanded_holdings), "InitPort", [4, 1], &[0.25; 4]);
+    let cleared_holdings =
+        set_init_port(&runtime, &[held.value().clone(), tensor([0, 0], &[])]).unwrap();
+    assert_eq!(
+        object(&cleared_holdings).property("NumAssets"),
+        Some(&Value::Num(2.))
+    );
+    expect_tensor(object(&cleared_holdings), "InitPort", [0, 0], &[]);
+    expect_tensor(object(&held), "InitPort", [2, 1], &[0.75, -0.25]);
+    for invalid in [
+        tensor([2, 2], &[0.; 4]),
+        tensor([1, 3], &[0.; 3]),
+        Value::Num(f64::NAN),
+    ] {
+        assert!(set_init_port(&runtime, &[held.value().clone(), invalid]).is_err());
+    }
+    assert!(set_init_port(
+        &runtime,
+        &[held.value().clone(), Value::Num(0.5), Value::Num(3.)],
+    )
+    .is_err());
     let expanded = set_moments(
         &runtime,
         &[
@@ -774,6 +816,15 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(default_constraints);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let held = set_init_port(&runtime, &[result.value().clone(), Value::Num(0.25)]).unwrap();
+    expect_tensor(object(&held), "InitPort", [2, 1], &[0.25; 2]);
+    let Some(Value::Tensor(holdings)) = object(&held).property("InitPort") else {
+        panic!("managed holdings tensor");
+    };
+    assert!(holdings.shared_shape().is_admitted());
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(held);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let moments = set_moments(
         &runtime,
         &[
@@ -1274,6 +1325,28 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         &[0.5_f64.sqrt(), 0.625_f64.sqrt(), 1.0625_f64.sqrt()],
     );
     check(ret, [3, 1], &[0.140625, 0.11328125, 0.17578125]);
+    assert!(set_init_port(&runtime, &[net.value().clone(), tensor([0, 0], &[])]).is_err());
+    let revised_holdings = set_init_port(
+        &runtime,
+        &[net.value().clone(), tensor([1, 2], &[0.75, 0.125])],
+    )
+    .unwrap();
+    assert_eq!(field(&revised_holdings), field(&net));
+    expect_tensor(object(&net), "InitPort", [2, 1], &[0.5, 0.25]);
+    let [risk, ret] = measure(
+        &runtime,
+        &revised_holdings,
+        &rebalanced,
+        evaluation::Measure::Moments,
+        2,
+    )
+    .unwrap();
+    check(
+        risk,
+        [3, 1],
+        &[0.5_f64.sqrt(), 0.625_f64.sqrt(), 1.0625_f64.sqrt()],
+    );
+    check(ret, [3, 1], &[0.140625, 0.1328125, 0.17578125]);
     // Gross return would choose the second asset alone. These signed
     // rates instead favor the smallest allowed holding in that asset;
     // the first asset's buy credit must not fund a round trip.
