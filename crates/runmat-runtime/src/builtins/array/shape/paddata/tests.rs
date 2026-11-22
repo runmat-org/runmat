@@ -882,10 +882,13 @@ fn managed_named_row_extension_refunds_rejected_prefixes() {
                 &error
             ));
         }
-        // Text admission promotes the original shared bytes. Their claim
-        // remains live while this source alias exists, even on cancellation.
-        drop(source);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        let Value::StringArray(source) = source else {
+            panic!("original row-name axis");
+        };
+        assert_eq!(source.data(), &["Thomas", "Gordon", "Percy"]);
+        assert!(source.data().iter().all(|name| !name.has_retained_claim()));
     }
 }
 #[test]

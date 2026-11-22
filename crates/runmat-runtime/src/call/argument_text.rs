@@ -35,6 +35,28 @@ pub(crate) fn convert_captured(
     )
 }
 
+/// Own text for an output that may still be discarded. Share text that is
+/// already admitted. Copy unclaimed input so a failed output cannot attach
+/// a lasting charge to an unchanged caller value.
+pub(crate) fn convert_staged_captured(
+    value: &Value,
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> Result<Utf8Text, RuntimeError> {
+    convert_with(
+        value,
+        |text| {
+            if captured.is_managed() && !text.has_retained_claim() {
+                copy_parts_captured(&[text.as_str()], runtime, captured)
+            } else {
+                retain_captured(text, runtime, captured)
+            }
+        },
+        |units| copy_chars_captured(units, runtime, captured),
+        |text| copy_parts_captured(&[text], runtime, captured),
+    )
+}
+
 fn convert_with(
     value: &Value,
     retain_text: impl FnOnce(&Utf8Text) -> Result<Utf8Text, RuntimeError>,

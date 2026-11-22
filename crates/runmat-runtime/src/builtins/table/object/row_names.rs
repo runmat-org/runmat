@@ -135,6 +135,13 @@ pub(crate) async fn append_trailing_default_row_names(
     if labels(source.value())? != rows || rows == 0 || target <= rows {
         return Err(invalid_variable("paddata: trailing named-row extension requires a complete nonempty source axis and a larger target"));
     }
+    let captured = runtime.zip(owner);
+    let stage_text = |value: &Value| match captured {
+        Some((runtime, owner)) => {
+            crate::call::argument_text::convert_staged_captured(value, runtime, owner)
+        }
+        None => crate::call::argument_text::convert(value, None),
+    };
     let raw = ExactArrayStorage::<StringElement>::requested_bytes(target)
         .map_err(|cause| allocation(cause.into()))?
         .checked_add(
@@ -179,7 +186,7 @@ pub(crate) async fn append_trailing_default_row_names(
                     "paddata: row names must contain scalar text",
                 ));
             }
-            let text = crate::call::argument_text::convert(&value, runtime)?;
+            let text = stage_text(&value)?;
             if text.is_empty() {
                 return Err(invalid_variable("paddata: row names must not be empty"));
             }
@@ -202,11 +209,14 @@ pub(crate) async fn append_trailing_default_row_names(
                     .ok_or_else(|| allocation(HostAllocationError::Overflow))?,
             )
             .map_err(|_| allocation(HostAllocationError::Overflow))?;
-            let digits = crate::call::argument_text::convert(
-                &Value::Int(runmat_value::IntValue::U64(number)),
-                runtime,
-            )?;
-            crate::call::argument_text::copy_parts(&["Row", digits.as_str()], runtime)?
+            let digits = stage_text(&Value::Int(runmat_value::IntValue::U64(number)))?;
+            let parts = ["Row", digits.as_str()];
+            match captured {
+                Some((runtime, owner)) => {
+                    crate::call::argument_text::copy_parts_captured(&parts, runtime, owner)?
+                }
+                None => crate::call::argument_text::copy_parts(&parts, None)?,
+            }
         };
         let work = u64::try_from(text.len())
             .unwrap_or(u64::MAX)
