@@ -55,6 +55,24 @@ impl VarianceTangent<'_, '_, '_> {
         &self.objective
     }
 
+    /// The supporting halfspace of the original cap is
+    /// `objective()' * x <= variance_at_anchor + squared_limit`.
+    pub(crate) async fn cap_rhs(&self, work: &mut ScalarCooperation) -> BuiltinResult<BigRational> {
+        self.cap.check(work)?;
+        work.pin_allocation_epoch()?;
+        work.completed(0).await?;
+        let policy = self.cap.policy;
+        let rhs = self.cap_threshold(work).await?.export(policy, work).await?;
+        self.cap.check(work)?;
+        Ok(rhs)
+    }
+
+    async fn cap_threshold(&self, work: &mut ScalarCooperation) -> BuiltinResult<Rational> {
+        self.variance
+            .add(&self.cap.squared_limit, self.cap.policy, work)
+            .await
+    }
+
     pub(crate) async fn excludes_cap(
         &self,
         dual: &[f64],
@@ -75,10 +93,7 @@ impl VarianceTangent<'_, '_, '_> {
         let Some(bound) = Rational::import(bound.value(), policy, work).await? else {
             return Ok(false);
         };
-        let threshold = self
-            .variance
-            .add(&self.cap.squared_limit, policy, work)
-            .await?;
+        let threshold = self.cap_threshold(work).await?;
         let excludes = bound.compare(&threshold, policy, work).await?.is_gt();
         self.cap.check(work)?;
         Ok(excludes)

@@ -8,7 +8,7 @@ use crate::builtins::math::optim::common::conic::{
 use crate::execution::await_fenced_operation;
 use clarabel::{
     algebra::BlockConcatenate,
-    solver::{DefaultInfo, SecondOrderConeT, SupportedConeT, ZeroConeT},
+    solver::{DefaultInfo, NonnegativeConeT, SecondOrderConeT, SupportedConeT, ZeroConeT},
 };
 use nalgebra::{DMatrix, SymmetricEigen};
 use num_rational::BigRational;
@@ -569,6 +569,106 @@ impl Augmented {
     }
 }
 
+enum FacePrices {
+    Untried,
+    Unavailable,
+    Proposed {
+        linear: Vec<f64>,
+        quadratic: BigRational,
+    },
+}
+
+struct CandidatePrices<'a> {
+    linear: &'a [f64],
+    quadratic: BigRational,
+    recovery: FacePrices,
+}
+
+/// Reprice the active halfspace in the original linear geometry. The
+/// numerical row and its dual are only proposals; no LP solution or rounded
+/// covariance coefficient is accepted as an original certificate.
+async fn propose_face_prices(
+    original: &conic::Model<'_>,
+    proof: &QuadraticCap<'_, '_>,
+    point: &[BigRational],
+    work: &mut Work<'_>,
+) -> BuiltinResult<FacePrices> {
+    let Some(tangent) = proof
+        .minimum_variance_tangent(point, &mut work.cooperation)
+        .await?
+    else {
+        return Ok(FacePrices::Unavailable);
+    };
+    let Some(rhs) = tangent
+        .cap_rhs(&mut work.cooperation)
+        .await?
+        .to_f64()
+        .filter(|rhs| rhs.is_finite())
+    else {
+        return Ok(FacePrices::Unavailable);
+    };
+    let objective = tangent.objective();
+    let columns = objective.len();
+    let pointer_count = columns
+        .checked_add(1)
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+    let mut pointers = backing(pointer_count, work.runtime)?;
+    let mut rows = backing(columns, work.runtime)?;
+    let mut coefficients = backing(columns, work.runtime)?;
+    let mut largest = 0.0_f64;
+    pointers.push(0);
+    for chunk in objective.chunks(Work::CHUNK) {
+        for exact in chunk {
+            let Some(value) = exact.to_f64().filter(|value| value.is_finite()) else {
+                return Ok(FacePrices::Unavailable);
+            };
+            if value != 0. {
+                largest = largest.max(value.abs());
+                rows.push(0);
+                coefficients.push(value);
+            }
+            pointers.push(coefficients.len());
+        }
+        work.completed(chunk.len()).await?;
+    }
+    if largest == 0. {
+        return Ok(FacePrices::Unavailable);
+    }
+    let scale = largest.max(rhs.abs());
+    for chunk in coefficients.chunks_mut(Work::CHUNK) {
+        for value in chunk.iter_mut() {
+            *value /= scale;
+        }
+        work.completed(chunk.len()).await?;
+    }
+    let supporting_row = CscMatrix::new(1, columns, pointers, rows, coefficients);
+    let augmented = Augmented::new(
+        original,
+        &supporting_row,
+        rhs / scale,
+        NonnegativeConeT(1),
+        work,
+    )
+    .await?;
+    let solve::Candidate::Converged { z: mut dual, .. } =
+        candidate(&augmented.view(original), work).await?
+    else {
+        return Ok(FacePrices::Unavailable);
+    };
+    let Some(price) = dual.pop().filter(|price| price.is_finite()) else {
+        return Ok(FacePrices::Unavailable);
+    };
+    if dual.len() != original.b.len() {
+        return Ok(FacePrices::Unavailable);
+    }
+    // Pricing a row divided by scale yields scale times its original
+    // multiplier. Restore the multiplier in exact arithmetic.
+    Ok(FacePrices::Proposed {
+        linear: dual,
+        quadratic: rational(price.max(0.)) / rational(scale),
+    })
+}
+
 async fn solve_positive(
     original: &conic::Model<'_>,
     proof: &QuadraticCap<'_, '_>,
@@ -585,8 +685,11 @@ async fn solve_positive(
     let (proposed, dual) =
         coordinates_from_proposal(&proposed_model, candidate(&proposed_model, work).await?)?;
     let head = dual[original.b.len()].max(0.);
-    let multiplier = rational(head) / (rational(2.) * rational(target));
-    let dual = &dual[..original.b.len()];
+    let mut prices = CandidatePrices {
+        linear: &dual[..original.b.len()],
+        quadratic: rational(head) / (rational(2.) * rational(target)),
+        recovery: FacePrices::Untried,
+    };
     let tolerance = rational(endpoints.return_tolerance);
     let mut holdings = backing(basis.assets, work.runtime)?;
     // Feasible binary64 proposals can lie a few ulps inside an active cap.
@@ -612,9 +715,9 @@ async fn solve_positive(
             .await?
         {
             if accepted_positive(
+                original,
                 proof,
-                dual,
-                &multiplier,
+                &mut prices,
                 &tolerance,
                 target,
                 model,
@@ -639,9 +742,9 @@ async fn solve_positive(
             {
                 if recovered != holdings
                     && accepted_positive(
+                        original,
                         proof,
-                        dual,
-                        &multiplier,
+                        &mut prices,
                         &tolerance,
                         target,
                         model,
@@ -662,9 +765,9 @@ async fn solve_positive(
 }
 
 async fn accepted_positive(
+    original: &conic::Model<'_>,
     proof: &QuadraticCap<'_, '_>,
-    dual: &[f64],
-    multiplier: &BigRational,
+    prices: &mut CandidatePrices<'_>,
     tolerance: &BigRational,
     target: f64,
     model: &Model<'_>,
@@ -674,24 +777,49 @@ async fn accepted_positive(
     point: &[BigRational],
     work: &mut Work<'_>,
 ) -> BuiltinResult<bool> {
-    let Some(gap) = proof
-        .verify(point, dual, multiplier, &mut work.cooperation)
+    let Some(mut gap) = proof
+        .verify(
+            point,
+            prices.linear,
+            &prices.quadratic,
+            &mut work.cooperation,
+        )
         .await?
     else {
         return Ok(false);
     };
-    Ok(&(&gap.objective - gap.lower_bound) <= tolerance
-        && evaluation::measure_risk(holdings, model.covariance, endpoints.kind, work).await?
-            <= target
-        && verified_public_return(
-            model,
-            basis,
-            holdings,
-            &gap.objective,
-            endpoints.return_tolerance,
-            work,
-        )
-        .await?)
+    if &(&gap.objective - &gap.lower_bound) > tolerance {
+        // Price the exact original face once per target, after original
+        // primal verification. Keep the same finite solve/iteration owner.
+        if matches!(&prices.recovery, FacePrices::Untried) {
+            prices.recovery = propose_face_prices(original, proof, point, work).await?;
+        }
+        let FacePrices::Proposed { linear, quadratic } = &prices.recovery else {
+            return Ok(false);
+        };
+        let Some(repriced) = proof
+            .verify(point, linear, quadratic, &mut work.cooperation)
+            .await?
+        else {
+            return Ok(false);
+        };
+        if &(&repriced.objective - &repriced.lower_bound) > tolerance {
+            return Ok(false);
+        }
+        gap = repriced;
+    }
+    Ok(
+        evaluation::measure_risk(holdings, model.covariance, endpoints.kind, work).await? <= target
+            && verified_public_return(
+                model,
+                basis,
+                holdings,
+                &gap.objective,
+                endpoints.return_tolerance,
+                work,
+            )
+            .await?,
+    )
 }
 
 async fn solve_zero(
