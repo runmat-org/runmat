@@ -19,9 +19,20 @@ axis. Pass a positive single or double integer to count along another axis.
 Counts follow dictionary order, and levels with no observations receive zero.
 The counter skips undefined codes and reports invalid nonmissing codes.
 
-The authored table/indexing catalog includes these read methods and
-`nominal.subsref` with `MethodOnly` completion policy and required default
-bindings. The constructor calls the existing table class registration owner;
+`islevel(levels,A)` tests dictionary membership, including unused levels.
+String and cell arrays keep their shape; a character matrix supplies one label
+per row. The method reads borrowed text and admits the logical output under
+finite host memory. The second argument is the nominal receiver.
+
+`droplevels(A)` removes unused levels. `droplevels(A,oldlevels)` removes the
+named levels and marks their observations undefined. Both forms preserve the
+original observation shape and the order of the remaining levels. RunMat
+publishes the new dictionary and codes together; the original value stays
+unchanged. Dictionary remapping requires unrestricted host workspace.
+
+The table/indexing catalog gives the receiver-first methods and
+`nominal.subsref` method-only bindings. The separate `islevel` binding
+checks the receiver in the second argument. The constructor calls the existing table class registration owner;
 its nominal registration obtains methods from the immutable class declaration.
 The ordinary Runtime dispatcher selects `getlabels(A)` from the first object's
 registered instance methods even when there is no global builtin named
@@ -79,6 +90,11 @@ counts = levelcounts(A);
 columnCounts = levelcounts(reshape(A,[],1));
 emptyCounts = levelcounts(Z);
 beyondRank = levelcounts(A,3);
+textMatrix = islevel(['low ';'none'],A);
+characterColumn = islevel(['l';'h'],A);
+emptyNames = islevel('',A);
+dropped = droplevels(A,{'high'});
+unknownRemoval = droplevels(A,{'absent'});
 ```
 
 ## Remaining methods
@@ -89,7 +105,10 @@ begin as singleton axes; for a scalar the default axis is the first. Compare
 these choices, vector count orientation, and empty shapes with R2026a before
 claiming parity for those cases.
 
-The remaining legacy methods include `islevel`, `addlevels`, `droplevels`,
+Compare empty and padded character membership, the exact missing-label
+diagnostic, and repeated labels in explicit removal lists with R2026a.
+
+The remaining legacy methods include `addlevels`,
 `mergelevels`, `reorderlevels` and `setlabels`. Assignment, concatenation,
 conversions, summary and grouping still need their legacy dispatch contracts.
 RunMat's current ordinal constructor produces an ordinal categorical value.

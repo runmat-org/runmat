@@ -45,7 +45,7 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
         Value::Tensor(Tensor::new(vec![1., 3., 5.], vec![1, 3]).unwrap()),
     ]))
     .unwrap();
-    for method in ["subsref", "getlabels", "getlevels", "isundefined", "levelcounts"] {
+    for method in ["subsref", "droplevels", "getlabels", "getlevels", "isundefined", "levelcounts"] {
         let bound =
             crate::class_registry::lookup_bound_method(&NOMINAL_CLASS.owned(), &method.into())
                 .expect("nominal method has an exact runtime binding");
@@ -131,6 +131,25 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
     ])).unwrap();
     assert!(block_on(nominal_getlevels(None, ordinal.clone())).is_err());
     assert!(block_on(nominal_counts(None, ordinal, None)).is_err());
+    let membership = block_on(islevel_builtin(None,
+        Value::StringArray(StringArray::new(vec!["unused".into(), "absent".into()], vec![1, 2]).unwrap()),
+        source.clone())).unwrap();
+    assert!(matches!(membership.value(), Value::LogicalArray(bits)
+        if bits.shape.as_slice() == [1, 2] && bits.data.as_slice() == [1, 0]));
+    let dropped = block_on(nominal_droplevels(None, source.clone(),
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::string("high")])
+    )).unwrap();
+    let Value::Object(dropped) = dropped.value() else { panic!("nominal output") };
+    assert!(dropped.is_class(NOMINAL_CLASS));
+    assert!(matches!(dropped.property("Codes"), Some(Value::Tensor(codes))
+        if codes.shape() == [2, 2] && codes.materialize_f64()[0].is_nan()
+        && codes.materialize_f64()[1] == 1. && codes.materialize_f64()[3].is_nan()));
+    assert!(matches!(dropped.property("Categories"), Some(Value::StringArray(dictionary))
+        if dictionary.data()[0].as_str() == Some("low") && dictionary.data()[1].as_str() == Some("unused")));
+    assert!(matches!(original.property("Categories"), Some(Value::StringArray(dictionary)) if dictionary.data().len() == 3));
+    assert!(block_on(nominal_droplevels(None, source.clone(),
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::string("absent")])
+    )).is_err());
     assert!(block_on(nominal_counts(None, source.clone(), Some(Value::Num(0.)))).is_err());
     assert!(block_on(nominal_counts(None, source.clone(), Some(Value::Int(runmat_value::IntValue::I8(1))))).is_err());
     let scalar = block_on(nominal_subsref(None, source.clone(), key(Value::Num(2.)))).unwrap();
@@ -330,11 +349,20 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
         let prior = ledger.snapshot().live_claimed_bytes;
         let counts = block_on(nominal_counts(Some(runtime.clone()), source.clone(), None));
         let levels = block_on(nominal_getlevels(Some(runtime.clone()), source.clone()));
+        let member = block_on(islevel_builtin(
+            Some(runtime.clone()), Value::CharArray(CharArray::new_row("😀")), source.clone(),
+        ));
+        let deferred_mutation = block_on(nominal_droplevels(Some(runtime.clone()), source.clone(),
+            crate::builtins::common::test_support::builtin_arguments(vec![])));
+        assert!(deferred_mutation.is_err(), "dictionary remapping is gated under finite workspace");
         if budget == 1 {
-            assert!(counts.is_err() && levels.is_err());
+            assert!(counts.is_err() && levels.is_err() && member.is_err());
         } else {
             let counts = counts.unwrap();
             let levels = levels.unwrap();
+            let member = member.unwrap();
+            assert!(matches!(member.value(), Value::LogicalArray(bits)
+                if bits.shape.as_slice() == [1, 1] && bits.data.as_slice() == [1]));
             assert!(matches!(counts.value(), Value::Tensor(tensor)
                 if tensor.shape() == [2, 1] && tensor.as_f64_slice() == Some(&[1., 1.][..])));
             assert!(matches!(levels.value(), Value::Object(object)
@@ -342,7 +370,7 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
                 && matches!(object.property("Codes"), Some(Value::Tensor(codes))
                     if codes.shape() == [1, 2] && codes.as_f64_slice() == Some(&[1., 2.][..]))));
             assert!(ledger.snapshot().live_claimed_bytes > prior);
-            drop((levels, counts));
+            drop((levels, counts, member));
         }
         assert_eq!(ledger.snapshot().live_claimed_bytes, prior);
         assert_eq!(ledger.snapshot().live_reserved_bytes, prior);

@@ -1,7 +1,40 @@
 use super::*;
-use crate::builtins::table::containers::{nominal_level_counts, nominal_levels};
+use crate::builtins::table::containers::{
+    nominal_drop_levels, nominal_is_level, nominal_level_counts, nominal_levels,
+};
 use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
+
+#[runtime_builtin(
+    name = "islevel",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn islevel_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    levels: Value,
+    nominal: Value,
+) -> BuiltinResult<RootedValue> {
+    nominal_is_level(runtime.as_ref(), nominal, levels).await
+}
+
+#[runtime_builtin(
+    name = "nominal.droplevels",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_droplevels(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    if rest.len() > 1 {
+        return Err(invalid_argument("droplevels accepts only one list of labels"));
+    }
+    nominal_drop_levels(runtime.as_ref(), value, rest.first()).await
+}
 
 #[runtime_builtin(
     name = "nominal.getlevels",

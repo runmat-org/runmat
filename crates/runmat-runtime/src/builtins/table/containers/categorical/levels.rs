@@ -1,5 +1,6 @@
 //! Read nominal dictionaries and aggregate their physical observation codes.
 
+use super::level_queries::{LevelQueries, LevelQuery};
 use super::*;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
@@ -30,23 +31,7 @@ pub(in crate::builtins::table) async fn nominal_levels(
             },
         )
         .await?;
-    let codes = work.root(Value::Tensor(codes))?;
-    let mut output = object.clone();
-    let update = std::iter::once(("Codes", codes.value()));
-    let allocation = |_, error| work.allocation(error);
-    if let Some((runtime, captured)) = work.runtime.zip(work.captured.as_ref()) {
-        replacement::replace_properties_captured(
-            runtime,
-            captured,
-            &mut output,
-            update,
-            allocation,
-            invalid_variable,
-        )?;
-    } else {
-        replacement::replace_properties(None, &mut output, update, allocation, invalid_variable)?;
-    }
-    work.root(Value::Object(output))
+    work.publish(object, codes, None)
 }
 
 pub(in crate::builtins::table) async fn nominal_level_counts(
@@ -120,6 +105,144 @@ pub(in crate::builtins::table) async fn nominal_level_counts(
         })
         .await?;
     work.root(Value::Tensor(output))
+}
+
+pub(in crate::builtins::table) async fn nominal_is_level(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    queries: Value,
+) -> BuiltinResult<RootedValue> {
+    let mut work = LevelRead::capture(runtime)?;
+    let source = work.root(value)?;
+    let queries = work.root(queries)?;
+    let (object, _) = work.view(&source, "islevel").await?;
+    let queries = LevelQueries::from_value(queries.value())?;
+    let shape = queries.shape();
+    let dictionary = dictionary(object)?;
+    let retained = HostAllocationPlan::retained_logical_tensor_bytes(shape)
+        .map_err(|error| work.allocation(error))?;
+    let plan = HostAllocationPlan::new(0, retained).map_err(|error| work.allocation(error))?;
+    let receipt = runtime
+        .zip(work.captured.as_ref())
+        .map(|(runtime, owner)| owner.admit(runtime, plan))
+        .transpose()
+        .map_err(|error| work.allocation(error))?
+        .flatten();
+    let exact = receipt
+        .as_ref()
+        .zip(runtime)
+        .map(|(receipt, runtime)| -> Result<_, HostAllocationError> {
+            let permit = receipt.output_permit(runtime)?;
+            runmat_value::ExactHostLogicalTensorAllocation::new(shape, &permit).map_err(Into::into)
+        })
+        .transpose()
+        .map_err(|error| work.allocation(error))?;
+    let mask = if let Some(mut exact) = exact {
+        for (index, cell) in exact.as_mut_slice().iter_mut().enumerate() {
+            *cell = u8::from(
+                work.locate(dictionary, &queries.at(index)?)
+                    .await?
+                    .is_some(),
+            );
+        }
+        exact
+            .into_array()
+            .map_err(|cause| work.allocation(cause.into()))?
+    } else {
+        let mut cells = runmat_value::exact_capacity_vec(queries.len())
+            .map_err(|cause| work.allocation(cause.into()))?;
+        for index in 0..queries.len() {
+            cells.push(u8::from(
+                work.locate(dictionary, &queries.at(index)?)
+                    .await?
+                    .is_some(),
+            ));
+        }
+        LogicalArray::new(cells, shape.to_vec()).map_err(invalid_variable)?
+    };
+    work.root(Value::LogicalArray(mask))
+}
+
+pub(in crate::builtins::table) async fn nominal_drop_levels(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    old_levels: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
+    // The mutable remapping plan and new dictionary need a complete
+    // simultaneous peak quote before this can run with finite workspace.
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "droplevels",
+        "nominal dictionary updates require unrestricted host workspace",
+    )?;
+    let mut work = LevelRead::capture(runtime)?;
+    let source = work.root(value)?;
+    let (object, labels) = work.view(&source, "droplevels").await?;
+    let dictionary = dictionary(object)?;
+    let mut mapping = runmat_value::exact_capacity_vec(dictionary.len())
+        .map_err(|cause| work.allocation(cause.into()))?;
+    mapping.resize(dictionary.len(), usize::from(old_levels.is_some()));
+    if let Some(old_levels) = old_levels {
+        let queries = LevelQueries::from_value(old_levels)?;
+        for index in 0..queries.len() {
+            let level = work
+                .locate(dictionary, &queries.at(index)?)
+                .await?
+                .ok_or_else(|| {
+                    invalid_argument("droplevels: oldlevels must name declared levels")
+                })?;
+            mapping[level] = 0;
+        }
+    } else {
+        for index in 0..labels.len() {
+            if let Some(level) = labels.observation_index_at(index)? {
+                mapping[level] = 1;
+            }
+            work.completed().await?;
+        }
+    }
+    let count = mapping.iter().filter(|&&entry| entry != 0).count();
+    if count == dictionary.len() {
+        work.check()?;
+        return Ok(source);
+    }
+    let mut elements =
+        runmat_value::exact_capacity_vec(count).map_err(|cause| work.allocation(cause.into()))?;
+    for (index, target) in mapping.iter_mut().enumerate() {
+        if *target != 0 {
+            elements.push(dictionary[index].clone());
+            *target = elements.len();
+        }
+        work.completed().await?;
+    }
+    let dictionary =
+        StringArray::from_elements_unbounded(elements, vec![1, count]).map_err(invalid_variable)?;
+    let shape = labels.shape();
+    let codes = work
+        .tensor(
+            shape.len(),
+            labels.len(),
+            |axis| shape[axis],
+            async |data, work| {
+                for (index, code) in data.iter_mut().enumerate() {
+                    let target = labels
+                        .observation_index_at(index)?
+                        .map_or(0, |level| mapping[level]);
+                    *code = if target == 0 { f64::NAN } else { target as f64 };
+                    work.completed().await?;
+                }
+                Ok(())
+            },
+        )
+        .await?;
+    work.publish(object, codes, Some(dictionary))
+}
+
+fn dictionary(object: &ObjectInstance) -> BuiltinResult<&[StringElement]> {
+    match object.property("Categories") {
+        Some(Value::StringArray(dictionary)) => Ok(dictionary.data()),
+        _ => Err(invalid_variable("nominal: missing level dictionary")),
+    }
 }
 
 struct LevelRead<'a> {
@@ -200,6 +323,60 @@ impl<'a> LevelRead<'a> {
             Some((runtime, captured)) => RootedValue::in_captured_context(value, runtime, captured),
             None => RootedValue::in_optional_context(value, None),
         }
+    }
+
+    async fn locate(
+        &mut self,
+        dictionary: &[StringElement],
+        query: &LevelQuery<'_>,
+    ) -> BuiltinResult<Option<usize>> {
+        for (index, label) in dictionary.iter().enumerate() {
+            let matches = label.as_str().is_some_and(|label| query.matches(label));
+            self.completed().await?;
+            if matches {
+                return Ok(Some(index));
+            }
+        }
+        self.completed().await?;
+        Ok(None)
+    }
+
+    fn publish(
+        &self,
+        object: &ObjectInstance,
+        codes: Tensor,
+        dictionary: Option<StringArray>,
+    ) -> BuiltinResult<RootedValue> {
+        let codes = self.root(Value::Tensor(codes))?;
+        let dictionary = dictionary
+            .map(|value| self.root(Value::StringArray(value)))
+            .transpose()?;
+        let update = std::iter::once(("Codes", codes.value())).chain(
+            dictionary
+                .as_ref()
+                .map(|dictionary| ("Categories", dictionary.value())),
+        );
+        let mut output = object.clone();
+        let allocation = |_, error| self.allocation(error);
+        if let Some((runtime, captured)) = self.runtime.zip(self.captured.as_ref()) {
+            replacement::replace_properties_captured(
+                runtime,
+                captured,
+                &mut output,
+                update,
+                allocation,
+                invalid_variable,
+            )?;
+        } else {
+            replacement::replace_properties(
+                None,
+                &mut output,
+                update,
+                allocation,
+                invalid_variable,
+            )?;
+        }
+        self.root(Value::Object(output))
     }
 
     async fn tensor(

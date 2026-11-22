@@ -8,6 +8,27 @@ const A: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "A legacy nominal array.",
 };
+const QUERY: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "levels",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Character, string or cell array of character-vector level labels.",
+};
+const MEMBERSHIP: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "tf",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "True for each label in the dictionary, including unused levels.",
+};
+const UPDATED: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "B",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Nominal array with the original shape and the remaining levels.",
+};
 const S: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "S",
     ty: BuiltinParamType::Any,
@@ -68,6 +89,23 @@ const GETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         inputs: &[A],
         outputs: &[LABELS],
     }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const ISLEVEL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = islevel(levels, A)", inputs: &[QUERY, A], outputs: &[MEMBERSHIP],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: ERRORS,
+};
+const DROPLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor { label: "B = nominal.droplevels(A)", inputs: &[A], outputs: &[UPDATED] },
+        BuiltinSignatureDescriptor { label: "B = nominal.droplevels(A, oldlevels)", inputs: &[A, BuiltinParamDescriptor { name: "oldlevels", ..QUERY }], outputs: &[UPDATED] },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: ERRORS,
@@ -173,6 +211,54 @@ const GETLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
+const ISLEVEL_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("islevel"), slug: Some("islevel"),
+    summary: "Check whether labels name levels of a nominal array.",
+    description: "`islevel(levels,A)` returns true for every label present in the nominal dictionary, even if no observation uses that level.",
+    keywords: &["nominal", "islevel", "membership"],
+    related: &["nominal", "nominal.getlevels", "nominal.droplevels"],
+    sections: &[BuiltinDocumentationSection { heading: "Supply labels", paragraphs: &[
+        "A string or cell array keeps its input shape. A character vector supplies one label; a character matrix supplies one label per row. RunMat removes trailing character padding before comparing labels.",
+        "The array in the second argument must have class nominal. The logical result supports finite managed host allocation.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "check-level-membership", title: "Check unused and absent levels",
+        program: "A = nominal([3 1], {'low','high','unused'}, [1 3 5]); tf = islevel({'unused','absent'},A);",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(tf,logical([1 0])));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks islevel reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.islevel.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+const DROPLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.droplevels"), slug: Some("nominal.droplevels"),
+    summary: "Remove unused or named levels from a nominal array.",
+    description: "`droplevels(A)` removes levels with no observations. Pass labels as the second argument to remove named levels and mark their observations undefined.",
+    keywords: &["nominal", "droplevels", "dictionary", "undefined"],
+    related: &["nominal", "nominal.getlabels", "islevel"],
+    sections: &[BuiltinDocumentationSection { heading: "Remove levels", paragraphs: &[
+        "The result keeps the same array shape and the original order of the remaining levels. The input array is unchanged.",
+        "This operation requires unrestricted host workspace for dictionary and code remapping. RunMat rejects unknown labels in an explicit removal list.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "remove-nominal-levels", title: "Remove an observed level",
+        program: "A = nominal([3 1], {'low','high','unused'}, [1 3 5]); B = droplevels(A,{'high'});",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(getlabels(B),{'low','unused'})); assert(isequal(isundefined(B),logical([1 0])));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks droplevels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.droplevels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
 const LEVELCOUNTS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("nominal.levelcounts"), slug: Some("nominal.levelcounts"),
@@ -259,6 +345,14 @@ pub(super) const GETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
 pub(super) const GETLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.getlevels",
     GETLEVELS_DOCUMENTATION, &GETLEVELS_DESCRIPTOR, super::inference::nominal_getlevels, false, &[],
+);
+pub(super) const ISLEVEL_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()), "islevel",
+    ISLEVEL_DOCUMENTATION, &ISLEVEL_DESCRIPTOR, super::inference::nominal_islevel, false, &[],
+);
+pub(super) const DROPLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.droplevels",
+    DROPLEVELS_DOCUMENTATION, &DROPLEVELS_DESCRIPTOR, super::inference::nominal_droplevels, false, &[],
 );
 pub(super) const LEVELCOUNTS_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.levelcounts",
