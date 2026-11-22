@@ -91,6 +91,7 @@ compression-codecs = { version = "0.4.38", default-features = false, features = 
 blas = { version = "0.22", optional = true }
 lapack = { version = "0.19", optional = true }
 regex = "1.11.1"
+regex-syntax = { version = "0.8", default-features = false, features = ["std"] }
 glob = "0.3"
 url = "2.5"
 base64 = "0.22"

@@ -965,9 +965,34 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
     let alternatives = block_on(crate::call_builtin_async_in_context(
         &runtime,
         "regexpPattern",
-        &[Value::string("Var1|Var٢|Var12")],
+        &[Value::string(r"Var1|Var٢|Var12|Mean\|SD|Rate\.1")],
     ))
     .expect("managed regex-backed Pattern value");
+    let authored_alternation = block_on(
+        crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
+            &runtime,
+            Value::from("RateX1"),
+            alternatives.value().clone(),
+            "or",
+        ),
+    )
+    .expect("managed Pattern alternation with typed regexpPattern");
+    let wildcard = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "regexpPattern",
+        &[Value::string("Var.??suffix")],
+    ))
+    .unwrap();
+    let no_newline = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "regexpPattern",
+        &[
+            Value::string("Var.??suffix"),
+            Value::from("DotExceptNewline"),
+            Value::Bool(true),
+        ],
+    ))
+    .unwrap();
 
     let names = [
         "Var1",
@@ -977,27 +1002,52 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
         "Var12",
         "XVar3",
         "Var1suffix",
+        "Var\nsuffix",
+        "Varsuffix",
+        "Mean|SD",
+        "Rate.1",
+        "RateX1",
+        "var7",
+        "prefix\nvar7\nsuffix",
     ];
-    let input_table = crate::builtins::table::table_from_columns(
-        names.iter().map(|name| (*name).to_owned()).collect(),
-        names
-            .iter()
-            .map(|_| Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()))
-            .collect(),
-    )
-    .unwrap();
+    let make_input = || {
+        crate::builtins::table::table_from_columns(
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            names
+                .iter()
+                .map(|_| Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()))
+                .collect(),
+        )
+        .unwrap()
+    };
+    let input_table = make_input();
     let input_metadata = unclaimed_object_metadata_bytes(&input_table);
     for (pattern, selected) in [
-        (pattern.value(), ["Var1", "Var٢", "Var𝟞"]),
-        (alternatives.value(), ["Var1", "Var٢", "Var12"]),
+        (pattern.value(), &["Var1", "Var٢", "Var𝟞"][..]),
+        (
+            alternatives.value(),
+            &["Var1", "Var٢", "Var12", "Mean|SD", "Rate.1"][..],
+        ),
+        (
+            authored_alternation.value(),
+            &["Var1", "Var٢", "Var12", "Mean|SD", "Rate.1", "RateX1"][..],
+        ),
+        (
+            wildcard.value(),
+            &["Var1suffix", "Var\nsuffix", "Varsuffix"][..],
+        ),
+        (no_newline.value(), &["Var1suffix", "Varsuffix"][..]),
     ] {
-        let options = [Value::from("DataVariables"), pattern.clone()];
-        let result = block_on(crate::builtins::table::clip_tabular(
-            Some(&runtime),
-            &input_table,
-            &Value::Num(0.),
-            &Value::Num(5.),
-            crate::call::FunctionArgumentView::from_slice(&options),
+        let result = block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "clip",
+            &[
+                input_table.clone(),
+                Value::Num(0.),
+                Value::Num(5.),
+                Value::from("DataVariables"),
+                pattern.clone(),
+            ],
         ))
         .expect("managed clip using a finite whole-name Pattern");
         let Value::Object(table) = result.value() else {
@@ -1021,12 +1071,105 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
             );
         }
     }
-    let general = block_on(crate::call_builtin_async_in_context(
-        &runtime,
-        "regexpPattern",
-        &[Value::string("Var[0-9]+")],
-    ))
-    .unwrap();
+    let make_general = |runtime: &RuntimeContext| {
+        block_on(crate::call_builtin_async_in_context(
+            runtime,
+            "regexpPattern",
+            &[Value::string("Var[0-9]+")],
+        ))
+        .unwrap()
+    };
+    {
+        // The general form uses the ordinary regex owner. Test through the
+        // registered builtin and ensure it matches an entire variable name.
+        let ordinary =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let general = make_general(&ordinary);
+        let result = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "clip",
+            &[
+                make_input(),
+                Value::Num(0.),
+                Value::Num(5.),
+                Value::from("ReplaceValues"),
+                Value::Num(0.),
+                Value::from("DataVariables"),
+                general.value().clone(),
+            ],
+        ))
+        .unwrap();
+        let Value::Object(table) = result.value() else {
+            panic!("ordinary clip table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        assert_eq!(columns.fields.len(), names.len() + 2);
+        for suffix_name in ["Var1_clipped", "Var12_clipped"] {
+            let Some(Value::Tensor(column)) = columns.fields.get(suffix_name) else {
+                panic!("missing clipped column {suffix_name}")
+            };
+            assert_eq!(column.materialize_f64(), [0., 5.]);
+        }
+
+        let options = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "regexpPattern",
+            &[
+                Value::from("^ var [0-9] + $ # trailing free-spacing comment"),
+                Value::from("IgnoreCase"),
+                Value::Bool(true),
+                Value::from("FreeSpacing"),
+                Value::Bool(true),
+                Value::from("Anchors"),
+                Value::from("line"),
+            ],
+        ))
+        .unwrap();
+        let options = block_on(
+            crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
+                &ordinary,
+                Value::from("Mean|SD"),
+                options.value().clone(),
+                "or",
+            ),
+        )
+        .expect("ordinary Pattern alternation keeps authored regex options scoped");
+        let result = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "clip",
+            &[
+                make_input(),
+                Value::Num(0.),
+                Value::Num(5.),
+                Value::from("ReplaceValues"),
+                Value::Bool(false),
+                Value::from("DataVariables"),
+                options.value().clone(),
+            ],
+        ))
+        .unwrap();
+        let Value::Object(table) = result.value() else {
+            panic!("ordinary clip table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        assert_eq!(columns.fields.len(), names.len() + 4);
+        for name in [
+            "Var1_clipped",
+            "Var12_clipped",
+            "Mean|SD_clipped",
+            "var7_clipped",
+        ] {
+            let Some(Value::Tensor(value)) = columns.fields.get(name) else {
+                panic!("missing whole-name match {name}")
+            };
+            assert_eq!(value.materialize_f64(), [0., 5.]);
+        }
+    }
+    let general = make_general(&runtime);
     let options = [Value::from("DataVariables"), general.value().clone()];
     let error = block_on(crate::builtins::table::clip_tabular(
         Some(&runtime),
@@ -1043,6 +1186,9 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
     );
     drop(options);
     drop(general);
+    drop(no_newline);
+    drop(wildcard);
+    drop(authored_alternation);
     drop(alternatives);
     drop(pattern);
     drop(digits);

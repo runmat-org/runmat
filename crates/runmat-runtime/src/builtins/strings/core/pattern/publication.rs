@@ -1,12 +1,16 @@
 //! Pattern text, object storage, and roots share the original output authority.
 
 use super::decimal::{MAXIMUM, MINIMUM, PREFIX, SUFFIX};
+use super::regexp::{RegexpOptions, EXPRESSION, OPTIONS};
 use crate::call::argument_text;
 use crate::context::{
-    host_allocation::{host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError},
+    host_allocation::{
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan,
+    },
     RuntimeContext,
 };
-use crate::execution::RootedValue;
+use crate::execution::{CpuCooperationBudget, RootedValue};
 use crate::BuiltinResult;
 use runmat_types::standard::PATTERN;
 use runmat_value::{IntValue, Utf16CodeUnit, Utf8Text, Value};
@@ -34,6 +38,23 @@ impl<'a> PatternPublication<'a> {
         Ok(())
     }
 
+    pub(super) fn root(&self, value: &Value) -> BuiltinResult<RootedValue> {
+        match self.runtime.zip(self.captured.as_ref()) {
+            Some((runtime, captured)) => {
+                RootedValue::in_captured_context(value.clone(), runtime, captured)
+            }
+            None => RootedValue::in_optional_context(value.clone(), None),
+        }
+    }
+
+    pub(super) fn cooperation(&self) -> Option<CpuCooperationBudget> {
+        let (runtime, captured) = self.runtime.zip(self.captured.as_ref())?;
+        Some(CpuCooperationBudget::new(
+            runtime.execution().clone(),
+            captured.cancellation_token(),
+        ))
+    }
+
     pub(super) fn parts(&self, parts: &[&str]) -> BuiltinResult<Utf8Text> {
         if let (Some(runtime), Some(captured)) = (self.runtime, &self.captured) {
             argument_text::copy_parts_captured(parts, runtime, captured)
@@ -50,9 +71,65 @@ impl<'a> PatternPublication<'a> {
         }
     }
 
+    pub(super) fn generated_text(
+        &self,
+        length: usize,
+        write: impl FnOnce(&mut Vec<u8>) -> BuiltinResult<()>,
+    ) -> BuiltinResult<Utf8Text> {
+        let fail = |cause| allocation(self.runtime, cause);
+        self.check()?;
+        let receipt = if let (Some(runtime), Some(captured)) = (self.runtime, &self.captured) {
+            let physical = Utf8Text::requested_bytes_for_capacity(length)
+                .map_err(|cause| fail(cause.into()))?;
+            let physical =
+                u64::try_from(physical).map_err(|_| fail(HostAllocationError::Overflow))?;
+            let retained =
+                HostAllocationPlan::retained_exact_output_bytes(physical, usize::from(length != 0))
+                    .map_err(fail)?;
+            captured
+                .admit(runtime, HostAllocationPlan::new(0, retained).map_err(fail)?)
+                .map_err(fail)?
+        } else {
+            None
+        };
+        let mut bytes =
+            runmat_value::exact_capacity_vec(length).map_err(|cause| fail(cause.into()))?;
+        write(&mut bytes)?;
+        if bytes.len() != length {
+            return Err(fail(HostAllocationError::Overflow));
+        }
+        let text =
+            String::from_utf8(bytes).map_err(|_| super::invalid_composition("pattern.or"))?;
+        let text = Utf8Text::new(text);
+        let result = if let (Some(runtime), Some(receipt)) = (self.runtime, receipt) {
+            let permit = receipt.output_permit(runtime).map_err(fail)?;
+            let result = text
+                .try_admit_exact(&permit)
+                .map_err(|cause| fail(cause.source().into()))?;
+            receipt.checkpoint(runtime).map_err(fail)?;
+            result
+        } else {
+            text
+        };
+        self.check()?;
+        Ok(result)
+    }
+
     pub(super) fn single(&self, name: &'static str, text: Utf8Text) -> BuiltinResult<RootedValue> {
         let value = Value::String(text.into());
         self.object(std::iter::once((name, &value)))
+    }
+
+    pub(super) fn regexp(
+        &self,
+        expression: Utf8Text,
+        options: RegexpOptions,
+    ) -> BuiltinResult<RootedValue> {
+        let fields = [
+            (EXPRESSION, Value::String(expression.into())),
+            (OPTIONS, options.to_value()),
+        ];
+        self.object(fields.iter().map(|(name, value)| (*name, value)))
     }
 
     pub(super) fn decimal(

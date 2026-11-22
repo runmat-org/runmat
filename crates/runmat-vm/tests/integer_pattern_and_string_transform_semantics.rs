@@ -33,6 +33,25 @@ fn compiled_pattern_concatenation_selects_clip_variables() {
             'VariableNames', {'Var1','Var٢','Var12','XVar3','Var1suffix','Other'});
         C = clip(T,0,5,DataVariables="Var"+digitsPattern(1));
         assert(isequal(table2array(C), [5 5 10 11 12 13; 0 0 -3 -4 -5 -6]));
+
+        alternatives = pattern("Var1") | "Other" | pattern("A|B");
+        assert(matches("Other", alternatives) && matches("A|B", alternatives));
+        assert(~matches("A", alternatives) && ~matches("Var12", alternatives));
+        right = 'Var12' | pattern("XVar3");
+        assert(matches("Var12", right) && matches("XVar3", right));
+        direct = or(pattern("Var1"), 'Other');
+        assert(matches("Var1", direct) && matches("Other", direct));
+        directRight = or('Var12', pattern("Other"));
+        assert(matches("Var12", directRight) && matches("Other", directRight));
+        scoped = regexpPattern("a|bc") | digitsPattern(2);
+        assert(matches("bc", scoped) && matches("12", scoped) && ~matches("x", scoped));
+        spaced = regexpPattern("^ part [0-9]+ $ # trailing comment", FreeSpacing=true);
+        assert(isequal(count(["PART12","xPART19"], spaced, IgnoreCase=true), [1 0]));
+        token = extract("a P12 b", regexpPattern("p[0-9]+", IgnoreCase=true));
+        assert(numel(token) == 1 && token(1) == "P12");
+        assert(2 | 0);
+        C = clip(T,0,5,DataVariables=alternatives);
+        assert(isequal(table2array(C), [5 9 10 11 12 5; 0 -2 -3 -4 -5 0]));
         "#,
     )
     .expect("compiled Unicode pattern composition drives clip without changing other variables");

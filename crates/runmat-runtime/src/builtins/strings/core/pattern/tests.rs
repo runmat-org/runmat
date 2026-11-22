@@ -5,6 +5,9 @@ use crate::context::{
     ParallelCapability, RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
 };
 use crate::execution::RuntimeExecutionService;
+use futures::executor::block_on;
+use source::whole::WholePatternWork;
+use std::cell::Cell;
 use std::rc::Rc;
 
 struct ManagedHost(ManagedHostEffectLedger);
@@ -40,6 +43,11 @@ fn pattern_concatenation_refuses_finite_workspace_and_preserves_cancellation() {
     assert_eq!(
         failure.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence"),
+    );
+    let failure = block_on(alternation::alternate(Some(&runtime), &left, &right)).unwrap_err();
+    assert_eq!(
+        failure.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
     );
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
@@ -90,25 +98,23 @@ fn managed_composition_preserves_literal_and_contiguous_decimal_forms() {
         ("X١2347", false),
     ] {
         assert_eq!(
-            pattern
-                .try_matches_whole(value, || Ok::<_, ()>(()))
-                .unwrap(),
+            pattern.try_matches_whole(value, || Ok(())).unwrap(),
             Some(expected),
             "{value}"
         );
     }
-    let mut checkpoints = 0;
-    assert_eq!(
-        pattern.try_matches_whole("X٢7", || {
-            checkpoints += 1;
-            if checkpoints == 2 {
-                Err("cancelled")
+    let checkpoints = Cell::new(0);
+    let error = pattern
+        .try_matches_whole("X٢7", || {
+            checkpoints.set(checkpoints.get() + 1);
+            if checkpoints.get() == 2 {
+                Err(crate::build_runtime_error("cancelled").build())
             } else {
                 Ok(())
             }
-        }),
-        Err("cancelled")
-    );
+        })
+        .unwrap_err();
+    assert_eq!(error.message(), "cancelled");
     assert!(ledger.snapshot().live_claimed_bytes > 0);
     drop(joined);
     drop(left);
@@ -117,18 +123,31 @@ fn managed_composition_preserves_literal_and_contiguous_decimal_forms() {
 }
 
 #[test]
-fn finite_literal_alternatives_agree_with_whole_name_regex_and_check_control() {
+fn finite_whole_patterns_agree_with_the_regex_owner_and_check_control() {
+    use crate::execution::{CpuCooperationBudget, CpuCooperationPolicy};
+    use runmat_execution::cancellation::CancellationSource;
+    use std::num::NonZeroU64;
+
+    let mut unbounded = WholePatternWork::new(None, None, || Ok(()));
     for source in [
         "Column",
         "Var1|Var12|Var٢",
         "coût|測定|Var🌐",
         "A B|A_B|A-B|A#B|A&B|A~B",
+        r"A\|B|C\.D|N\\V|測定",
+        r"Var\|1|Var\.2|Var\\3|Var\#4",
+        ".",
+        "Var.*",
+        "Var.+?",
+        "Var.??suffix",
+        ".{2,3}?",
+        ".{1,}",
+        ".{0}",
     ] {
         let compiled = regex::Regex::new(&format!("^(?:{source})$")).unwrap();
-        let finite = PatternSource::Regex(source)
-            .finite_whole(|| Ok::<_, ()>(()))
+        let finite = block_on(PatternSource::Regex(source).finite_whole(&mut unbounded))
             .unwrap()
-            .expect("literal-only regex");
+            .expect("supported whole-name expression");
         for text in [
             "",
             "Column",
@@ -148,51 +167,132 @@ fn finite_literal_alternatives_agree_with_whole_name_regex_and_check_control() {
             "A#B",
             "A&B",
             "A~B",
+            "A|B",
+            "C.D",
+            "CAD",
+            r"N\V",
+            "Var|1",
+            "Var.2",
+            "Var\\3",
+            "Var#4",
+            "Var\n",
+            "Varsuffix",
+            "a",
+            "測定🌐",
+            "\r",
+            "\n",
         ] {
             assert_eq!(
-                finite.matches(text, || Ok::<_, ()>(())).unwrap(),
+                block_on(finite.matches(text, &mut unbounded)).unwrap(),
                 compiled.is_match(text),
                 "{source} on {text:?}"
             );
         }
     }
-    for source in ["", "A|", "A||B", "A.*", r"A\|B", "(A|B)", "(?i)Var"] {
-        assert!(PatternSource::Regex(source)
-            .finite_whole(|| Ok::<_, ()>(()))
-            .unwrap()
-            .is_none());
+    for source in [
+        "", "A|", "A||B", "A.*B.*", r"A\d", r"A\dB", "(A|B)", "(?i)Var", ".{8,3}",
+    ] {
+        assert!(
+            block_on(PatternSource::Regex(source).finite_whole(&mut unbounded))
+                .unwrap()
+                .is_none()
+        );
     }
 
-    let source = format!("{}|B", "A".repeat(10_000));
-    let mut checks = 0;
-    let mut checkpoint = || {
-        checks += 1;
-        if checks == 2 {
-            Err("cancelled")
-        } else {
-            Ok(())
-        }
+    let ledger = ManagedHostEffectLedger::new(1 << 20);
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new())).with_service_ports(
+        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedHost(ledger.clone()))),
+    );
+    let left = literal_pattern_in_context(Some(&runtime), TextInput::Borrowed("A|B")).unwrap();
+    let pair = block_on(alternation::alternate(
+        Some(&runtime),
+        &left,
+        &Value::from("C.D"),
+    ))
+    .unwrap();
+    let joined = block_on(alternation::alternate(
+        Some(&runtime),
+        &Value::from("測定"),
+        &pair,
+    ))
+    .unwrap();
+    drop(pair);
+    let Value::Object(joined) = joined else {
+        panic!("pattern object");
     };
-    assert!(matches!(
-        PatternSource::Regex(&source).finite_whole(&mut checkpoint),
-        Err("cancelled")
-    ));
-    let finite = PatternSource::Regex(&source)
-        .finite_whole(|| Ok::<_, ()>(()))
+    let source = pattern_source(&joined).unwrap();
+    assert_eq!(
+        source.try_matches_whole("A|B", || Ok(())).unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        source.try_matches_whole("C.D", || Ok(())).unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        source.try_matches_whole("測定", || Ok(())).unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        source.try_matches_whole("CAD", || Ok(())).unwrap(),
+        Some(false)
+    );
+    assert!(ledger.snapshot().live_claimed_bytes > 0);
+    drop(joined);
+    drop(left);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let source = format!("{}|B", "A".repeat(10_000));
+    let original = CancellationSource::new();
+    let turns = Rc::new(Cell::new(0));
+    let make_budget = || {
+        let observed = turns.clone();
+        CpuCooperationBudget::with_test_turn(
+            CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(128).unwrap()),
+            original.token(),
+            move || {
+                observed.set(observed.get() + 1);
+                Box::pin(async { Ok(()) })
+            },
+        )
+    };
+    {
+        let mut admission = make_budget();
+        let mut work = WholePatternWork::new(None, Some(&mut admission), || Ok(()));
+        let finite = block_on(PatternSource::Regex(&source).finite_whole(&mut work))
+            .unwrap()
+            .unwrap();
+        assert_eq!(turns.get(), source.len() / 128);
+        assert!(block_on(finite.matches("B", &mut work)).unwrap());
+        assert_eq!(turns.get(), 2 * source.len() / 128);
+    }
+
+    // Revoke the original authority on the first turn of preparation or of
+    // the first name match. Neither phase may publish a result on resumption.
+    let finite = block_on(PatternSource::Regex(&source).finite_whole(&mut unbounded))
         .unwrap()
         .unwrap();
-    let mut checks = 0;
-    assert_eq!(
-        finite.matches("B", || {
-            checks += 1;
-            if checks == 2 {
-                Err("cancelled")
-            } else {
+    for preparing in [true, false] {
+        turns.set(0);
+        let mut admission = make_budget();
+        let mut work = WholePatternWork::new(None, Some(&mut admission), || {
+            if turns.get() == 0 {
                 Ok(())
+            } else {
+                Err(crate::build_runtime_error("original pattern authority retired").build())
             }
-        }),
-        Err("cancelled")
-    );
+        });
+        let failure = if preparing {
+            block_on(PatternSource::Regex(&source).finite_whole(&mut work)).err()
+        } else {
+            block_on(finite.matches("B", &mut work)).err()
+        };
+        assert_eq!(
+            failure.unwrap().message(),
+            "original pattern authority retired"
+        );
+        assert_eq!(turns.get(), 1);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -221,16 +321,27 @@ fn decimal_pattern_mat_round_trip_restores_typed_utf8_and_exact_counts() {
             )
             .await
             .unwrap();
-            let member =
-                standard_substruct_fixture_from_parts(".", Value::from("pattern")).unwrap();
-            matfile_subsasgn(
-                Some(writer.clone()),
-                handle.value().clone(),
-                member,
-                pattern,
+            let regexp = regexp_pattern_in_context(
+                Some(&writer),
+                &Value::from("A . B # tail comment"),
+                RegexpOptions {
+                    free_spacing: true,
+                    ignore_case: true,
+                    ..RegexpOptions::default()
+                },
             )
-            .await
             .unwrap();
+            let composed = concatenate(Some(&writer), &regexp, &Value::from("Z")).unwrap();
+            for (name, value) in [
+                ("pattern", pattern),
+                ("typed", regexp),
+                ("composed", composed),
+            ] {
+                let member = standard_substruct_fixture_from_parts(".", Value::from(name)).unwrap();
+                matfile_subsasgn(Some(writer.clone()), handle.value().clone(), member, value)
+                    .await
+                    .unwrap();
+            }
         }));
     }
     let reader = runtime();
@@ -248,21 +359,33 @@ fn decimal_pattern_mat_round_trip_restores_typed_utf8_and_exact_counts() {
     };
     let source = pattern_source(pattern).expect("typed source after fresh MAT load");
     assert_eq!(
-        source
-            .try_matches_whole("Var🌐٢", || Ok::<_, ()>(()))
-            .unwrap(),
+        source.try_matches_whole("Var🌐٢", || Ok(())).unwrap(),
         Some(true)
     );
     assert_eq!(
-        source
-            .try_matches_whole("Var🌐12", || Ok::<_, ()>(()))
-            .unwrap(),
+        source.try_matches_whole("Var🌐12", || Ok(())).unwrap(),
         Some(false)
     );
     assert!(matches!(
         pattern.property(decimal::MINIMUM),
         Some(Value::Int(IntValue::U64(1)))
     ));
+    let typed = workspace.fields.get("typed").unwrap();
+    let Value::Object(typed_object) = typed else {
+        panic!("restored typed pattern");
+    };
+    assert!(
+        matches!(pattern_source(typed_object), Some(PatternSource::Regexp { options, .. })
+        if options.ignore_case && options.free_spacing && !options.dot_except_newline)
+    );
+    for (name, yes, no) in [("typed", "a\nb", "a\nc"), ("composed", "a\nbZ", "a\nbz")] {
+        let value = workspace.fields.get(name).unwrap();
+        let fragment =
+            crate::builtins::strings::core::compat::pattern_regex(value, "matches").unwrap();
+        let regex = regex::Regex::new(&format!("^(?:{fragment})$")).unwrap();
+        assert!(regex.is_match(yes));
+        assert!(!regex.is_match(no));
+    }
 
     let inconsistent = StructValue::from_fields_unbounded([
         (
@@ -282,4 +405,109 @@ fn decimal_pattern_mat_round_trip_restores_typed_utf8_and_exact_counts() {
             .identifier(),
         Some("RunMat:load:InvalidPatternSource")
     );
+}
+
+#[test]
+fn regexp_pattern_options_preserve_scoped_composition_and_dot_default() {
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let invoke =
+        |name, args: &[Value]| block_on(crate::call_builtin_async_in_context(&runtime, name, args));
+    let make = |args: &[Value]| invoke("regexpPattern", args).unwrap().value().clone();
+    let default = make(&[Value::from("a.b")]);
+    let no_newline = make(&[
+        Value::from("a.b"),
+        Value::from("DotExceptNewline"),
+        Value::Num(1.),
+    ]);
+    let spaced = make(&[
+        Value::from("a . b # comment"),
+        Value::from("FreeSpacing"),
+        Value::Bool(true),
+        Value::from("IgnoreCase"),
+        Value::Bool(true),
+    ]);
+    let composed = concatenate(Some(&runtime), &spaced, &Value::from("Z")).unwrap();
+    for (pattern, text, expected) in [
+        (&default, "a\nb", true),
+        (&no_newline, "a\nb", false),
+        (&spaced, "A\nB", true),
+        (&composed, "A\nBZ", true),
+        (&composed, "A\nBz", false),
+    ] {
+        assert_eq!(
+            invoke("matches", &[Value::from(text), pattern.clone()])
+                .unwrap()
+                .value(),
+            &Value::Bool(expected)
+        );
+    }
+    for (pattern, expected) in [(&default, true), (&no_newline, false)] {
+        let Value::Object(object) = pattern else {
+            panic!("pattern object");
+        };
+        assert_eq!(
+            pattern_source(object)
+                .unwrap()
+                .try_matches_whole("a\nb", || Ok(()))
+                .unwrap(),
+            Some(expected)
+        );
+    }
+    let line = make(&[
+        Value::from("^inner$"),
+        Value::from("Anchors"),
+        Value::from("line"),
+    ]);
+    let text = make(&[
+        Value::from("^inner$"),
+        Value::from("Anchors"),
+        Value::from("text"),
+    ]);
+    for (pattern, expected) in [(&line, true), (&text, false)] {
+        assert_eq!(
+            invoke(
+                "contains",
+                &[Value::from("top\ninner\nbottom"), pattern.clone()]
+            )
+            .unwrap()
+            .value(),
+            &Value::Bool(expected)
+        );
+    }
+    assert_eq!(
+        invoke(
+            "contains",
+            &[
+                Value::from("A-B"),
+                default,
+                Value::from("IgnoreCase"),
+                Value::Bool(true)
+            ]
+        )
+        .unwrap()
+        .value(),
+        &Value::Bool(true)
+    );
+    for options in [
+        vec![Value::from("Anchors"), Value::from("row")],
+        vec![Value::from("DotExceptNewline"), Value::Num(2.)],
+        vec![
+            Value::from("IgnoreCase"),
+            Value::Bool(false),
+            Value::from("IgnoreCase"),
+            Value::Bool(true),
+        ],
+    ] {
+        let args = [vec![Value::from("a.b")], options].concat();
+        assert!(invoke("regexpPattern", &args).is_err());
+    }
+    // Rust's parser accepts some possessive spelling as ordinary nested
+    // repetition. A Pattern consumer must not silently change its meaning.
+    for expression in ["a*+a", "a(?=b)b", "(?>a*)a"] {
+        assert!(invoke(
+            "matches",
+            &[Value::from("a"), make(&[Value::from(expression)])]
+        )
+        .is_err());
+    }
 }

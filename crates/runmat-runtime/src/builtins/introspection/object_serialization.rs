@@ -788,13 +788,11 @@ pub(crate) async fn restore_mat_object_element(
             product,
             crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
         )
-        && crate::builtins::strings::core::pattern::persistence::is_decimal_pattern_payload(
-            payload.value(),
-        )
+        && crate::builtins::strings::core::pattern::persistence::is_pattern_payload(payload.value())
     {
         return payload.with_owned(|payload| {
             let Value::Struct(fields) = payload else {
-                unreachable!("decimal Pattern payload has validated struct envelope")
+                unreachable!("Pattern payload has validated struct envelope")
             };
             if handle {
                 return Err(serialization_error(
@@ -803,7 +801,7 @@ pub(crate) async fn restore_mat_object_element(
                     "pattern is a value class",
                 ));
             }
-            crate::builtins::strings::core::pattern::persistence::restore_decimal_pattern_mat(
+            crate::builtins::strings::core::pattern::persistence::restore_pattern_mat(
                 runtime, &fields,
             )
         });

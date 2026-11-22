@@ -182,6 +182,7 @@ pub(super) enum InstanceMethodRoute {
 }
 
 pub(super) struct SelectedInstanceMethod {
+    pub(super) receiver_index: usize,
     pub(super) owner: ClassIdentity,
     pub(super) method: runmat_types::MethodName,
     pub(super) routes: Vec<InstanceMethodRoute>,
@@ -204,8 +205,19 @@ pub(super) fn select_instance_method(
     method_name: &str,
     args: crate::call::FunctionArgumentView<'_>,
 ) -> Result<Option<SelectedInstanceMethod>, RuntimeError> {
-    let Some(receiver) = args.first() else {
+    let Some(first) = args.first() else {
         return Ok(None);
+    };
+    // Pattern alternation may be written with text on the left. Bind the
+    // Pattern receiver without changing operand order or other OR dispatch.
+    let (receiver_index, receiver) = match (method_name, first, args.len(), args.get(1)) {
+        (
+            "or",
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_),
+            2,
+            Some(right @ Value::Object(pattern)),
+        ) if pattern.is_class(runmat_types::standard::PATTERN) => (1, right),
+        _ => (0, first),
     };
     crate::class_registry::validate_bootstrapped_value_receiver(None, receiver)?;
     let class_name = match receiver {
@@ -239,6 +251,7 @@ pub(super) fn select_instance_method(
         )
         .map(|method| {
             method.map(|method| SelectedInstanceMethod {
+                receiver_index,
                 owner: method.declaring_class.clone(),
                 method: method_identity,
                 routes: vec![InstanceMethodRoute::Selected(method)],
@@ -273,6 +286,7 @@ pub(super) fn select_instance_method(
         .and_then(|method| method.bound_function)
     {
         return Ok(Some(SelectedInstanceMethod {
+            receiver_index,
             owner,
             method: method_identity,
             routes: vec![InstanceMethodRoute::Bound(binding)],
@@ -291,6 +305,7 @@ pub(super) fn select_instance_method(
         append_routes(&owner_qualified);
     }
     Ok(Some(SelectedInstanceMethod {
+        receiver_index,
         owner,
         method: method_identity,
         routes,

@@ -13,7 +13,7 @@ pub const REGEXP_PATTERN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntr
     documentation: documentation::DOCUMENTATION,
     descriptor: &REGEXP_PATTERN_DESCRIPTOR,
     contract: BuiltinContractDeclaration {
-        maturity: BuiltinContractMaturity::Complete,
+        maturity: BuiltinContractMaturity::Incomplete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(
             inference::infer,
         )),

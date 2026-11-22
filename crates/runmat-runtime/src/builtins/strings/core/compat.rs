@@ -463,24 +463,35 @@ pub(crate) fn scalar_text(value: &Value, fn_name: &str) -> BuiltinResult<String>
     }
 }
 
-pub(crate) use super::pattern::source::{pattern_source, PatternSource};
+pub(crate) use super::pattern::source::{pattern_source, whole::WholePatternWork, PatternSource};
 
 pub(crate) fn pattern_regex(value: &Value, fn_name: &str) -> BuiltinResult<String> {
+    pattern_regex_with_case(value, fn_name, false)
+}
+
+pub(crate) fn pattern_regex_with_case(
+    value: &Value,
+    fn_name: &str,
+    ignore_case: bool,
+) -> BuiltinResult<String> {
     match value {
         Value::Object(object) if object.is_class(runmat_types::standard::PATTERN) => {
             let source = pattern_source(object).ok_or_else(|| {
                 compat_error(fn_name, format!("{fn_name}: invalid pattern object"))
             })?;
-            if matches!(source, PatternSource::Decimal(_)) {
+            if matches!(
+                source,
+                PatternSource::Decimal(_) | PatternSource::Regexp { .. }
+            ) {
                 let runtime = crate::context::legacy::active();
                 crate::context::host_allocation::require_unbounded_workspace(
                     runtime.as_ref(),
                     "pattern",
-                    "this consumer requires an unbounded regex workspace for decimal patterns",
+                    "this consumer requires an unbounded regex workspace for typed patterns",
                 )?;
             }
             let mut regex = String::new();
-            source.append_regex(&mut regex);
+            source.append_regex(&mut regex, fn_name, ignore_case)?;
             Ok(regex)
         }
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
@@ -2385,7 +2396,10 @@ mod tests {
                 PATTERN_ERROR_TOO_MANY_OUTPUTS.identifier,
             ),
             (
-                block(regexp_pattern_builtin(None, Value::Num(7.0))),
+                block(regexp_pattern_builtin(
+                    None,
+                    crate::builtins::common::test_support::builtin_arguments(vec![Value::Num(7.0)]),
+                )),
                 REGEXP_PATTERN_ERROR_TOO_MANY_OUTPUTS.identifier,
             ),
             (

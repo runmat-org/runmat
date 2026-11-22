@@ -1,7 +1,9 @@
 //! Borrowed text inputs and a shared non-overlapping match stream.
 
 use crate::builtins::common::shape::effective_rank;
-use crate::builtins::strings::core::compat::{pattern_regex, pattern_source, PatternSource};
+use crate::builtins::strings::core::compat::{
+    pattern_regex_with_case, pattern_source, PatternSource,
+};
 use crate::context::host_allocation::{
     host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
@@ -191,11 +193,11 @@ impl<'a> Matcher<'a> {
             }
         } else if let Value::ObjectArray(array) = pattern {
             for value in array.data() {
-                append(&pattern_regex(value, name)?);
+                append(&pattern_regex_with_case(value, name, ignore_case)?);
                 work.checkpoint(1).await?;
             }
         } else {
-            append(&pattern_regex(pattern, name)?);
+            append(&pattern_regex_with_case(pattern, name, ignore_case)?);
         }
         if !any {
             work.check()?;

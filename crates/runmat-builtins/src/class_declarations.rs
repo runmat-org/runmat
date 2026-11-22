@@ -64,27 +64,49 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             array_shape: None,
         });
     }
-    if identity.is(standard::AUTOMATION_DIAGNOSTIC) || identity.is(standard::UNIT_TEST_FIGURE_DIAGNOSTIC) {
+    if identity.is(standard::AUTOMATION_DIAGNOSTIC)
+        || identity.is(standard::UNIT_TEST_FIGURE_DIAGNOSTIC)
+    {
         let base = identity.is(standard::AUTOMATION_DIAGNOSTIC);
-        let parent = if base { standard::HANDLE } else { standard::AUTOMATION_DIAGNOSTIC };
-        let names: &[&str] = if base { &["DiagnosticText", "Artifacts"] } else { &["Figure", "Formats", "Prefix"] };
+        let parent = if base {
+            standard::HANDLE
+        } else {
+            standard::AUTOMATION_DIAGNOSTIC
+        };
+        let names: &[&str] = if base {
+            &["DiagnosticText", "Artifacts"]
+        } else {
+            &["Figure", "Formats", "Prefix"]
+        };
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
             parent: Some(parent.owned().qualified_name()),
             kind: ClassKind::Handle,
             is_sealed: false,
             is_abstract: base,
-            properties: names.iter().map(|name| ExternalPropertyDeclaration {
-                name: (*name).into(),
-                attributes: PropertyAttributes { set_access: MemberAccess::Private, ..Default::default() },
-            }).collect(),
-            methods: if base { Vec::new() } else { vec![ExternalMethodDeclaration {
-                name: "diagnose".into(),
-                attributes: MethodAttributes::default(),
-                is_static: false,
-                callable: CallableIdentity::Builtin(BuiltinId("matlab.unittest.diagnostics.FigureDiagnostic.diagnose".into())),
-                implicit_class_argument: None,
-            }] },
+            properties: names
+                .iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: (*name).into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: if base {
+                Vec::new()
+            } else {
+                vec![ExternalMethodDeclaration {
+                    name: "diagnose".into(),
+                    attributes: MethodAttributes::default(),
+                    is_static: false,
+                    callable: CallableIdentity::Builtin(BuiltinId(
+                        "matlab.unittest.diagnostics.FigureDiagnostic.diagnose".into(),
+                    )),
+                    implicit_class_argument: None,
+                }]
+            },
             array_shape: None,
         });
     }
@@ -105,18 +127,24 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     },
                 })
                 .collect(),
-            methods: ["selectFailed", "selectIncomplete", "selectLogged", "selectPassed"]
-                .into_iter()
-                .map(|name| ExternalMethodDeclaration {
-                    name: name.into(),
-                    attributes: MethodAttributes::default(),
-                    is_static: false,
-                    callable: CallableIdentity::Builtin(BuiltinId(format!(
-                        "{}.{name}", standard::UNIT_TEST_DIAGNOSTIC_RECORD.display_name(),
-                    ))),
-                    implicit_class_argument: None,
-                })
-                .collect(),
+            methods: [
+                "selectFailed",
+                "selectIncomplete",
+                "selectLogged",
+                "selectPassed",
+            ]
+            .into_iter()
+            .map(|name| ExternalMethodDeclaration {
+                name: name.into(),
+                attributes: MethodAttributes::default(),
+                is_static: false,
+                callable: CallableIdentity::Builtin(BuiltinId(format!(
+                    "{}.{name}",
+                    standard::UNIT_TEST_DIAGNOSTIC_RECORD.display_name(),
+                ))),
+                implicit_class_argument: None,
+            })
+            .collect(),
             array_shape: None,
         });
     }
@@ -180,9 +208,14 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                 .collect(),
             methods: vec![ExternalMethodDeclaration {
                 name: "run".into(),
-                attributes: MethodAttributes { is_sealed: true, ..Default::default() },
+                attributes: MethodAttributes {
+                    is_sealed: true,
+                    ..Default::default()
+                },
                 is_static: false,
-                callable: CallableIdentity::Builtin(BuiltinId("matlab.unittest.TestSuite.run".into())),
+                callable: CallableIdentity::Builtin(BuiltinId(
+                    "matlab.unittest.TestSuite.run".into(),
+                )),
                 implicit_class_argument: None,
             }],
             array_shape: None,
@@ -219,18 +252,18 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                 ("addPlugin", false),
                 ("run", false),
             ]
-                .into_iter()
-                .map(|(name, is_static)| ExternalMethodDeclaration {
-                    name: name.into(),
-                    attributes: MethodAttributes::default(),
-                    is_static,
-                    callable: CallableIdentity::Builtin(BuiltinId(format!(
-                        "{}.{name}",
-                        standard::UNIT_TEST_RUNNER.display_name()
-                    ))),
-                    implicit_class_argument: None,
-                })
-                .collect(),
+            .into_iter()
+            .map(|(name, is_static)| ExternalMethodDeclaration {
+                name: name.into(),
+                attributes: MethodAttributes::default(),
+                is_static,
+                callable: CallableIdentity::Builtin(BuiltinId(format!(
+                    "{}.{name}",
+                    standard::UNIT_TEST_RUNNER.display_name()
+                ))),
+                implicit_class_argument: None,
+            })
+            .collect(),
             array_shape: None,
         });
     }
@@ -342,10 +375,9 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),
-            methods: vec![public_instance_method(
-                standard::PATTERN,
-                StaticMethodName::new("plus"),
-            )],
+            methods: ["plus", "or"]
+                .map(|name| public_instance_method(standard::PATTERN, StaticMethodName::new(name)))
+                .into(),
             array_shape: None,
         });
     }

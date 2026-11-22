@@ -108,7 +108,9 @@ async fn invoke(
     output_use: OutputUse,
     context: Option<&RuntimeContext>,
 ) -> Result<MethodCompletion, RuntimeError> {
-    let receiver = args.first().expect("instance method has a receiver");
+    let receiver = args
+        .get(selected.receiver_index)
+        .expect("instance method has a receiver");
     let output_count = output_use.ordinary_count();
     for route in selected.routes {
         match route {
