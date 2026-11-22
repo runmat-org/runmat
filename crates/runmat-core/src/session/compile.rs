@@ -2451,14 +2451,15 @@ mod source_discovery_tests {
         let temp = tempfile::TempDir::new().unwrap();
         fs::write(
             temp.path().join("helper.m"),
-            "function y = helper(x)\ny = inner(x);\nfunction z = inner(v)\nz = v + 1;\nend\nend\n",
+            "function y = helper(x)\ny = inner(x);\nfunction z = inner(v)\nz = v + 1;\nend\nend\nfunction y = companionPrivate(x)\ny = x + 100;\nend\n",
         )
         .unwrap();
         let mut session = RunMatSession::with_options(false, false).unwrap();
         for name in ["alpha", "beta"] {
             let path = temp.path().join(format!("{name}.m"));
-            let text =
-                format!("function y = {name}(x)\narguments\nx double\nend\ny = helper(x);\nend\n");
+            let text = format!(
+                "function y = {name}(x)\narguments\nx double\nend\ny = helper(x);\nend\nfunction y = primaryPrivate(x)\ny = x + 20;\nend\n"
+            );
             fs::write(&path, &text).unwrap();
             let unit = futures::executor::block_on(session.compile_executable_unit(
                 crate::ExecutableSource::frozen(
@@ -2495,6 +2496,40 @@ mod source_discovery_tests {
                 .find(|entry| entry.source_id == helper.source)
                 .unwrap();
             assert!(helper_source.relative_path.ends_with("helper.m"));
+            assert!(unit.functions().resolve_name("primaryPrivate").is_none());
+            let invoke = |name| crate::ProcedureInvocation {
+                requested_outputs: 1,
+                ..crate::ProcedureInvocation::function(name, vec![runmat_value::Value::Num(3.0)])
+            };
+            let control = crate::InvocationControl::default();
+            let output = futures::executor::block_on(session.invoke_executable(
+                &unit,
+                invoke("primaryPrivate"),
+                &control,
+            ))
+            .expect("explicit invocation admits an ordinary primary declaration");
+            assert_eq!(output.as_slice(), &[runmat_value::Value::Num(23.0)]);
+
+            let helper_alias = unit.functions().resolve_name("helper").unwrap();
+            assert_eq!(unit.named_procedure("helper").unwrap(), Some(helper_alias));
+            for (hidden, role) in [
+                ("inner", runmat_types::FunctionSourceRole::Nested),
+                ("companionPrivate", runmat_types::FunctionSourceRole::Local),
+            ] {
+                assert!(unit.mir().functions.values().any(|metadata| {
+                    metadata.name.0 == hidden
+                        && metadata.source == helper.source
+                        && metadata.source_role == role
+                }));
+                let error = futures::executor::block_on(session.invoke_executable(
+                    &unit,
+                    invoke(hidden),
+                    &control,
+                ))
+                .expect_err("explicit invocation must not admit a foreign or nested helper");
+                assert!(matches!(error, RunError::Runtime(ref error)
+                    if error.identifier() == Some("RunMat:UndefinedExecutableProcedure")));
+            }
             assert!(unit
                 .mir()
                 .functions
