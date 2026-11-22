@@ -910,8 +910,13 @@ impl ActiveCallback {
     ))]
     fn accepts_nested_dispatch(&self) -> bool {
         match &self.source {
-            CallbackFrameSource::Host(_) => self.mutation.as_ref()
-                .is_some_and(GraphicsCallbackMutationScope::is_suspended),
+            CallbackFrameSource::Host(envelope) => {
+                envelope.claim.is_live()
+                    && self
+                        .mutation
+                        .as_ref()
+                        .is_some_and(GraphicsCallbackMutationScope::is_suspended)
+            }
             #[cfg(feature = "menu-qualification")]
             CallbackFrameSource::Foreground(lifecycle) => lifecycle.is_suspended(),
         }
@@ -1583,6 +1588,19 @@ impl RuntimeGraphicsCallbackQueue {
         Ok(CallbackFrameId(id))
     }
 
+    fn dispatch_parent_selected(&self, parent: Option<CallbackFrameId>) -> bool {
+        let frames = self.0.active.borrow();
+        match (frames.last(), parent) {
+            (None, None) => true,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            (Some(frame), Some(parent)) => frame.id == parent && frame.accepts_nested_dispatch(),
+            _ => false,
+        }
+    }
+
     async fn dispatch_next(
         &self,
         parent: Option<CallbackFrameId>,
@@ -1596,25 +1614,11 @@ impl RuntimeGraphicsCallbackQueue {
                 .build()
                 .into());
         }
-        {
-            let frames = queue.0.active.borrow();
-            match (frames.last(), parent) {
-                (None, None) => {}
-                #[cfg(any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32")
-                ))]
-                (Some(frame), Some(parent))
-                    if frame.id == parent && frame.accepts_nested_dispatch() => {}
-                _ => {
-                    return Err(
-                        build_runtime_error("graphics callback frame is not selected")
-                            .with_identifier("RunMat:graphics:CallbackFrameMismatch")
-                            .build()
-                            .into(),
-                    );
-                }
-            }
+        if !queue.dispatch_parent_selected(parent) {
+            return Err(build_runtime_error("graphics callback frame is not selected")
+                .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+                .build()
+                .into());
         }
         let current = queue.0.in_flight.borrow().clone();
         let envelope = match current {
@@ -1775,7 +1779,7 @@ impl RuntimeGraphicsCallbackQueue {
                     .into_runtime_error_in_context(Some(&selected))
                     .into());
             }
-            if queue.is_closed() || parent.is_some_and(|parent| !parent.claim.is_live()) {
+            if queue.is_closed() || !queue.dispatch_parent_selected(parent) {
                 return Err(build_runtime_error("nested graphics callback authority has retired")
                     .with_identifier("RunMat:graphics:CallbackFrameMismatch")
                     .build()
