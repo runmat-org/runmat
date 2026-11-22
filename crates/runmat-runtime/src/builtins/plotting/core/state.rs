@@ -229,6 +229,7 @@ pub use clear_axes::clear_current_axes;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
 #[cfg(any(
+    test,
     all(feature = "gui", not(target_arch = "wasm32")),
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
