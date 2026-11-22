@@ -429,10 +429,11 @@ mod tests {
         let WorkerLaunchRequest::ReservedFea(launch) = decoded else {
             panic!("wrong wire variant")
         };
-        let (request, console, grant) = launch.into_parts();
+        let (request, console, grant, pool_attachments) = launch.into_parts();
         assert_eq!(request.resources(), &resources);
         assert_eq!(grant.resources, resources);
         assert!(console.is_none());
+        assert!(pool_attachments.is_none());
         assert!(std::mem::size_of::<WorkerLaunchRequest>() <= 128);
         assert_eq!(
             std::mem::size_of::<ReservedFeaLaunch>(),
