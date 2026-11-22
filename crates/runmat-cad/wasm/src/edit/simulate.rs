@@ -79,8 +79,14 @@ pub fn region(
         let reference: Reference = serde_json::from_value(picks.reference(id)?)
             .map_err(|e| model(format!("`{id}`: {e}")))?;
         if let Some(found) = reference.kind().filter(|k| *k != kind) {
+            let found = found.to_string();
             return Err(model(format!(
-                "`{id}` is a {found}; this region holds {kind}s"
+                "`{id}` is {} {found}; this region holds {kind}s",
+                if matches!(found.chars().next(), Some('a' | 'e' | 'i' | 'o' | 'u')) {
+                    "an"
+                } else {
+                    "a"
+                }
             )));
         }
         if !select.contains(&reference) {

@@ -777,6 +777,33 @@ pub fn sketch_edit(
         Ok(values) => values,
         Err(e) => return Some(Err(e)),
     };
+    // A dimension placed without a value keeps the size the sketch has now.
+    let measured;
+    let values = if command == "sketch.dimension" && values.get("value").and_then(num).is_none() {
+        let written = picks_of.document.features.iter().find_map(|f| match &f.kind {
+            FeatureKind::Sketch(s) if f.id.0 == id => Some(s),
+            _ => None,
+        });
+        let current = measure::current_value(
+            written,
+            || picks_of.sketch_display(&id),
+            &id,
+            &picks(values, "entities"),
+            values.get("type").and_then(Value::as_str) == Some("angle"),
+            values.get("axis").and_then(Value::as_str) == Some("minor"),
+        );
+        match current {
+            Some(v) => {
+                let mut with = values.clone();
+                with.insert("value".into(), Value::from(v));
+                measured = with;
+                &measured
+            }
+            None => values,
+        }
+    } else {
+        values
+    };
     if command == "sketch.offset" {
         if let Some(result) = offset_edges::in_part(path, text, &id, values) {
             return Some(result);
@@ -1071,6 +1098,7 @@ fn new_sketch(
 mod corners;
 mod ellipse;
 mod infer;
+mod measure;
 mod modify;
 pub(crate) mod offset_edges;
 pub(crate) mod placed;

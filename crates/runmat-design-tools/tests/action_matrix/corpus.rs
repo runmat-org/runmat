@@ -127,6 +127,11 @@ pub struct Plan {
     pub unnamed: u32,
     /// Error diagnostics of the design as checked in.
     pub base_errors: Vec<String>,
+    /// The design's facets, as the Desktop computes them for enablement (`sheet_metal`,
+    /// `weldments`, `mates`, ...). A command whose enablement needs a facet the design lacks
+    /// is greyed out, so its cells are not offered.
+    #[serde(default)]
+    pub facets: Vec<String>,
 }
 
 /// Compiles `file` on the installed kernel and lists its entities.
@@ -156,6 +161,7 @@ pub fn plan(project: &Project, files: &Files, file: &str) -> Plan {
                         sketch: None,
                     });
                 }
+                plan.facets = assembly_facets(&index, &plan.base_errors);
                 for row in index["mates"].as_array().into_iter().flatten() {
                     let (Some(assembly), Some(name)) =
                         (row["assembly"].as_str(), row["name"].as_str())
@@ -179,10 +185,65 @@ pub fn plan(project: &Project, files: &Files, file: &str) -> Plan {
             plan.base_errors = errors(&serde_json::to_value(&part.diagnostics).unwrap_or_default());
             let display = serde_json::to_value(&part.display).unwrap_or_default();
             entities_of(&display, &mut plan);
+            let document = serde_json::to_value(&part.document).unwrap_or_default();
+            plan.facets = part_facets(&document, &display, &plan.base_errors);
         }
         Err(d) => plan.base_errors = errors(&serde_json::to_value(&d).unwrap_or_default()),
     }
     plan
+}
+
+/// A part's facets, as the Desktop's `partFacets` computes them.
+fn part_facets(document: &Value, display: &Value, errors: &[String]) -> Vec<String> {
+    let kinds: Vec<&str> = document["features"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["kind"]["feature"].as_str())
+        .collect();
+    let mut facets = vec!["runtime"];
+    if display["bodies"].as_array().is_some_and(|b| !b.is_empty()) {
+        facets.push("bodies");
+    }
+    if kinds.contains(&"sketch") {
+        facets.push("sketches");
+    }
+    if document["configurations"]
+        .as_array()
+        .is_some_and(|c| !c.is_empty())
+    {
+        facets.push("configurations");
+    }
+    if kinds.contains(&"sheet_metal") {
+        facets.push("sheet_metal");
+    }
+    if kinds.contains(&"weldment") {
+        facets.push("weldments");
+    }
+    if errors.is_empty() {
+        facets.push("compiled");
+    }
+    facets.into_iter().map(str::to_owned).collect()
+}
+
+/// An assembly's facets, as the Desktop's `assemblyFacets` computes them. The index doesn't
+/// list an assembly's sketches, so `sketches` counts as present.
+fn assembly_facets(index: &Value, errors: &[String]) -> Vec<String> {
+    let count = |key: &str| index[key].as_array().map_or(0, Vec::len);
+    let mut facets = vec!["runtime", "sketches"];
+    if count("occurrences") > 1 {
+        facets.push("occurrences");
+    }
+    if count("mates") > 0 {
+        facets.push("mates");
+    }
+    if count("exploded") > 0 {
+        facets.push("exploded_views");
+    }
+    if errors.is_empty() {
+        facets.push("compiled");
+    }
+    facets.into_iter().map(str::to_owned).collect()
 }
 
 fn entities_of(display: &Value, plan: &mut Plan) {

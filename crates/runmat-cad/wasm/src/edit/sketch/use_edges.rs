@@ -84,6 +84,14 @@ fn find<'d>(display: &'d PartDisplay, text: &str) -> Option<Picked<'d>> {
 }
 
 fn find_written<'d>(display: &'d PartDisplay, text: &str) -> Option<Picked<'d>> {
+    // The Outline's and canvas's body pick: `body:<index>`.
+    if let Some(i) = text.strip_prefix("body:").and_then(|i| i.parse::<u32>().ok()) {
+        return display
+            .bodies
+            .iter()
+            .find(|b| b.index == i)
+            .map(Picked::Body);
+    }
     for body in &display.bodies {
         if body.reference.as_deref() == Some(text) {
             return Some(Picked::Body(body));
@@ -358,7 +366,14 @@ pub(super) fn use_edges(
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or("project");
-    let items = super::picks(values, "items");
+    // Intersection and Silhouette take their faces in `faces`; `items` still works for them.
+    let mut items = Vec::new();
+    if kind == "intersection" || kind == "silhouette" {
+        items = super::picks(values, "faces");
+    }
+    if items.is_empty() {
+        items = super::picks(values, "items");
+    }
     if items.is_empty() {
         return Err(model(match kind {
             "intersection" => "pick the faces or bodies to cut with the sketch plane",

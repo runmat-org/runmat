@@ -4,9 +4,14 @@
 //! A command runs on an entity kind when one of its selection fields accepts the kind, when
 //! its enablement asks for a selection of the kind, or when the kind's right-click menu offers
 //! it. The entity fills every visible selection field that accepts it (as a preselection fills
-//! the form when the tool opens), a required single-body field takes the entity's own body,
-//! and every other field takes its default (a choice without one takes its first option).
-//! A choice field named `type` adds one variant cell per other option.
+//! the form when the tool opens) and the first row of a list of picks that takes it, a required
+//! single-body field takes the entity's own body, a required text field with no default takes
+//! its placeholder (the example a person would type), a list starts with its minimum number of
+//! rows at the item's default, and every other field takes its default (a choice without one
+//! takes its first option). A choice field named `type` adds one variant cell per other option.
+//!
+//! A command the editor greys out on the design (its enablement needs a facet the design
+//! lacks, such as sheet metal or structural members) is not offered on any of its entities.
 //!
 //! Commands the Desktop shell runs on its canvas (views, modes, the agent) have no file
 //! change or answer to check and are left out. Evaluate, report and export commands that take
@@ -39,8 +44,9 @@ pub struct Cell {
     /// the cell isn't run and counts as a missing handler with this reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<String>,
-    /// No field of this form (in this variant) takes the entity, so the editor never offers
-    /// the pick: the cell isn't run and counts as refused up front, with this reason.
+    /// No field of this form (in this variant) takes the entity, or the editor greys the
+    /// command out on this design, so the editor never offers the pick: the cell isn't run and
+    /// counts as refused up front, with this reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_offered: Option<String>,
 }
@@ -70,6 +76,38 @@ fn predicate_kinds(p: &Value, out: &mut Vec<String>) {
         for q in p[list].as_array().into_iter().flatten() {
             predicate_kinds(q, out);
         }
+    }
+}
+
+/// The reason the editor greys the command out on a design with `facets`: the first facet
+/// its enablement needs that the design lacks. Selection and mode leaves count as met (the
+/// cell supplies the selection; sketch tools run in an open sketch).
+fn unmet_facet(p: &Value, facets: &[String]) -> Option<String> {
+    match p["when"].as_str() {
+        Some("has") => {
+            let facet = p["facet"].as_str().unwrap_or_default();
+            (!facets.iter().any(|f| f == facet))
+                .then(|| p["reason"].as_str().unwrap_or(facet).to_owned())
+        }
+        Some("all") => p["all"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find_map(|q| unmet_facet(q, facets)),
+        Some("any") => {
+            let reasons: Vec<Option<String>> = p["any"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|q| unmet_facet(q, facets))
+                .collect();
+            if reasons.is_empty() || reasons.iter().any(Option::is_none) {
+                None
+            } else {
+                reasons.into_iter().flatten().next()
+            }
+        }
+        _ => None,
     }
 }
 
@@ -226,8 +264,34 @@ fn form_values(
                 }
             }
             Some("text") => {
-                if let Some(d) = field["default"].as_str() {
+                // A required text with no default takes its placeholder: the example the
+                // field shows, as a person would type it.
+                let typed = field["default"].as_str().or_else(|| {
+                    (field["required"] == true)
+                        .then(|| field["placeholder"].as_str())
+                        .flatten()
+                });
+                if let Some(d) = typed {
                     values.insert(id.to_owned(), json!(d));
+                }
+            }
+            Some("list") => {
+                // The list starts with its minimum number of rows: the entity in a row that
+                // takes it, else the item's default.
+                let item = &field["item"];
+                let rows = field["min"].as_u64().unwrap_or(0).max(1) as usize;
+                let takes = item["kind"] == "selection"
+                    && item["accepts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .any(|k| entity.is_some_and(|e| kind_name(k) == Some(e.kind.as_str())));
+                if let (true, Some(e)) = (takes, entity) {
+                    taken = true;
+                    values.insert(id.to_owned(), json!([e.pick]));
+                } else if field["min"].as_u64().unwrap_or(0) > 0 && !item["default"].is_null() {
+                    values.insert(id.to_owned(), json!(vec![item["default"].clone(); rows]));
                 }
             }
             Some("selection") => {
@@ -259,8 +323,9 @@ fn form_values(
             _ => {}
         }
     }
-    // Sketch tools run in an open sketch: the one the entity lies in, else the design's first
-    // (a model face, edge or vertex picked while sketching).
+    // Sketch tools run in an open sketch: the one the entity lies in, else the design's last
+    // (a model face, edge or vertex picked while sketching; the last sketch comes after the
+    // most features, so the fewest model picks are forward references).
     if let Some(sketch) = entity.and_then(|e| e.sketch.as_deref()).or(open_sketch) {
         values
             .entry("sketch".to_owned())
@@ -304,15 +369,15 @@ pub fn cells(plans: &[Plan]) -> Vec<Cell> {
         } else {
             &parts
         };
-        let first_sketch = plan
+        let last_sketch = plan
             .entities
             .iter()
-            .find(|e| e.kind == "sketch")
+            .rfind(|e| e.kind == "sketch")
             .and_then(|e| e.sketch.clone());
         for c in commands {
             let open_sketch =
                 c.id.starts_with("sketch.")
-                    .then_some(first_sketch.as_deref())
+                    .then_some(last_sketch.as_deref())
                     .flatten();
             let mut forms: Vec<(String, Option<(String, String)>)> = vec![(String::new(), None)];
             forms.extend(
@@ -320,6 +385,7 @@ pub fn cells(plans: &[Plan]) -> Vec<Cell> {
                     .into_iter()
                     .map(|(f, o)| (format!("{f}={o}"), Some((f, o)))),
             );
+            let greyed = unmet_facet(&c.descriptor["enabled"], &plan.facets);
             for (variant, set) in &forms {
                 let set = set.as_ref().map(|(f, o)| (f.as_str(), o.as_str()));
                 let name = if variant.is_empty() {
@@ -346,8 +412,10 @@ pub fn cells(plans: &[Plan]) -> Vec<Cell> {
                         values,
                         selection: entity.map(|e| vec![e.pick.clone()]).unwrap_or_default(),
                         missing: c.missing.clone(),
-                        not_offered: (!offered).then(|| {
-                            format!("no field of this form takes a {}", kind.replace('_', " "))
+                        not_offered: greyed.clone().or_else(|| {
+                            (!offered).then(|| {
+                                format!("no field of this form takes a {}", kind.replace('_', " "))
+                            })
                         }),
                     });
                 };

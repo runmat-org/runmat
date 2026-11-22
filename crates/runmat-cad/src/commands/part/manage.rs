@@ -279,7 +279,7 @@ pub(super) fn tree_actions() -> Vec<CommandDescriptor> {
             .edit(edit(EditOp::Rollback, Section::Features).item("end")),
         cmd("part.rename", "Rename", "rename", P)
             .desc("Rename the item; references follow.")
-            .inputs(vec![text("name", "Name", None)])
+            .inputs(vec![text("name", "Name", Some("bracket"))])
             .when(selected_one(&[
                 K::Feature,
                 K::Sketch,

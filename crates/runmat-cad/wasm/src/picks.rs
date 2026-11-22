@@ -112,6 +112,14 @@ impl<'a> Picks<'a> {
             .unwrap_or_default()
     }
 
+    /// Sketch `id` as the regenerated part draws it, solved (points in metres).
+    pub(crate) fn sketch_display(&self, id: &str) -> Option<&Value> {
+        self.display()["sketches"]
+            .as_array()?
+            .iter()
+            .find(|s| s["id"].as_str() == Some(id))
+    }
+
     /// Sketch `id`'s plane as the regenerated part draws it.
     pub(crate) fn sketch_frame(
         &self,

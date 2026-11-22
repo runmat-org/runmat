@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod references;
 pub mod regions;
+mod unique;
 pub mod wire;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -400,17 +401,21 @@ fn union(a: Option<Bounds>, lo: [f64; 3], hi: [f64; 3]) -> Bounds {
 fn body_display(
     index: u32,
     mesh: &BodyMesh,
-    body_names: &BTreeSet<EntityName>,
-    face_names: &[BTreeSet<EntityName>],
+    names: &crate::refs::naming::BodyNames,
     topology: &crate::refs::history::Topology,
     regions: &BTreeMap<&EntityName, Vec<String>>,
     table: &NameTable,
+    unique: &BTreeMap<(u32, u32), String>,
 ) -> BodyDisplay {
+    let (body_names, face_names) = (&names.body, names.faces.as_slice());
+    // A face whose name other faces share draws with the piece reference that picks it alone.
     let face_ref: Vec<Option<String>> = (0..mesh.faces.len())
         .map(|i| {
-            face_names
-                .get(i)
-                .and_then(|names| names.iter().find_map(|n| reference_text(TopoKind::Face, n)))
+            unique.get(&(index, i as u32)).cloned().or_else(|| {
+                face_names
+                    .get(i)
+                    .and_then(|names| names.iter().find_map(|n| reference_text(TopoKind::Face, n)))
+            })
         })
         .collect();
     let faces = mesh
@@ -612,6 +617,7 @@ pub fn part_display(
                 .push(region.as_str().to_string());
         }
     }
+    let unique = unique::unique_face_references(result);
     // The flat pattern's bounds count only when nothing folded draws.
     let mut flat_bounds = None;
     for (i, body) in result.state.bodies.iter().enumerate() {
@@ -629,11 +635,11 @@ pub fn part_display(
                 let mut display = body_display(
                     i as u32,
                     &mesh,
-                    &body.names.body,
-                    &body.names.faces,
+                    &body.names,
                     &body.topology,
                     &regions,
                     &result.state.names,
+                    &unique,
                 );
                 display.flat_pattern = flat_pattern;
                 display.bend_lines = flat_pattern_bend_lines(result, i);

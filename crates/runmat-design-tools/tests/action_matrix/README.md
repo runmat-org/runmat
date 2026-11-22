@@ -22,10 +22,15 @@ A cell is one command on one entity of one design:
   selection field, its enablement rule or the kind's right-click menu. Commands that run only on
   the Desktop canvas (views, modes, agent prompts) are left out. Evaluate, report and export
   commands that take no selection run once per design, as `file` cells.
-- **Values:** the entity fills each selection field that accepts it. A required body field
-  takes the entity's own body. Every other field takes its default; a choice without a default
-  takes its first option. Each other option of a `type` choice adds a variant cell, such as
-  `part.fillet[type=face]`.
+- **Values:** the entity fills each selection field that accepts it, and the first row of a
+  list of picks that takes it. A required body field takes the entity's own body. A required
+  text field with no default takes its placeholder, the example a person would type. A list
+  starts with its minimum number of rows at the item's default. Every other field takes its
+  default; a choice without a default takes its first option. Each other option of a `type`
+  choice adds a variant cell, such as `part.fillet[type=face]`.
+- **Open sketch:** a sketch tool on a sketch entity runs in that entity's sketch. On a model
+  face, edge or vertex it runs in the design's last sketch, which comes after the most
+  features.
 
 After a successful edit, the matrix rebuilds the edited design and compares it with the design
 as checked in.
@@ -33,7 +38,7 @@ as checked in.
 | Cause | Meaning |
 |---|---|
 | `pass` | The command answered, and the edited design rebuilt with no new errors and passed the volume check. |
-| `not_offered` | No field of the form takes the entity in this variant (an edge for an axis of type Cylindrical face, a vertex for a distance chamfer), so the editor never offers the pick. This is a correct refusal, decided from the catalog; the cell isn't run. |
+| `not_offered` | No field of the form takes the entity in this variant (an edge for an axis of type Cylindrical face, a vertex for a distance chamfer), or the editor greys the command out on this design because its enablement needs a facet the design lacks (a sheet metal command on a part with no sheet metal). The editor never offers the pick, so this is a correct refusal, decided from the catalog and the design; the cell isn't run. |
 | `refused` | The command refused the input. The reason gives its message, for example a missing pick or a value out of range. |
 | `kernel_error` | OCCT failed to build the new feature, or a kernel analysis failed. The reason gives OCCT's message. |
 | `feature_error` | The edit was written, then a feature failed to resolve or build for a non-kernel reason, such as a reference that no longer resolves. |
@@ -71,6 +76,7 @@ per cell holding its id, cause, reason and time. Each worker's stderr is in the 
 | `RUNMAT_ACTION_MATRIX_SHARD=i/n` | Runs shard `i` of `n`. Shards are stable across machines. |
 | `RUNMAT_ACTION_MATRIX_JOBS=n` | Sets the number of worker processes. The default is the CPU count, up to 16. |
 | `RUNMAT_ACTION_MATRIX_TIMEOUT=s` | Sets the per-cell time limit in seconds. The default is 120. |
+| `RUNMAT_ACTION_MATRIX_ONLY=a;b` | Runs only the cells whose id contains `a` or `b` (any number of `;`-separated substrings). No ratchet. |
 | `RUNMAT_ACTION_MATRIX_BLESS=1` | Writes `baseline.json` and `SUMMARY.md` from this run. |
 
 ## The ratchet and blessing

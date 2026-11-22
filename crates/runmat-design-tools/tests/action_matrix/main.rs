@@ -13,7 +13,8 @@
 //! - `RUNMAT_ACTION_MATRIX_JOBS` worker processes (default: the CPU count, at most 16).
 //! - `RUNMAT_ACTION_MATRIX_TIMEOUT` seconds per cell (default 120).
 //! - `RUNMAT_ACTION_MATRIX_BLESS=1` writes the baseline and summary from this run.
-//! - `RUNMAT_ACTION_MATRIX_ONLY=<substring>` runs only cells whose id contains it (no ratchet;
+//! - `RUNMAT_ACTION_MATRIX_ONLY=<substring>[;<substring>…]` runs only cells whose id contains
+//!   one of them (no ratchet;
 //!   with BLESS, it records those cells' flips).
 
 mod cells;
@@ -214,7 +215,8 @@ fn action_matrix() {
         }
     };
     if let Some(only) = &only {
-        chosen.retain(|c| c.id.contains(only.as_str()));
+        // Several substrings separated by `;` keep the cells that contain any of them.
+        chosen.retain(|c| only.split(';').any(|o| !o.is_empty() && c.id.contains(o)));
     }
     if let Some((i, n)) = env("RUNMAT_ACTION_MATRIX_SHARD").and_then(|s| {
         let (i, n) = s.split_once('/')?;
