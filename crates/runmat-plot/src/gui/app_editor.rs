@@ -469,10 +469,7 @@ mod tests {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
         let receiver =
             GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 7, slot: 3 }, 2);
-        let scene = std::cell::RefCell::new(SelectedFrameScene {
-            figure,
-            scene: GraphicsSceneLease::candidate(7),
-        });
+        let scene = std::cell::RefCell::new(SelectedFrameScene::new(figure, GraphicsSceneLease::candidate(7)));
         let surface = AppGeometrySurface::default();
         let ctx = Context::default();
         let sent = Arc::new(Mutex::new(Vec::new()));

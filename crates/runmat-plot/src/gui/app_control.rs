@@ -227,9 +227,10 @@ pub(crate) fn paint_tree_with_editors(
                 ) else {
                     return;
                 };
-                let (offset, request) = self.scroll.map_or(([0.0; 2], None), |attempt| {
-                    attempt.grid_scroll(frame.slot)
-                });
+                let scroll = grid.scrollable
+                    .then(|| self.scroll.and_then(|attempt| attempt.grid_scroll(frame.slot, frame.parent_slot)))
+                    .flatten();
+                let (offset, request) = scroll.unwrap_or(([0.0; 2], None));
                 let reveal_cell = match request {
                     Some(GridScrollCommand::Reveal(key)) => children.clone().find_map(|(cell, child)| {
                         (child.key() == key && child.is_visible()).then_some(cell)
@@ -239,7 +240,7 @@ pub(crate) fn paint_tree_with_editors(
                 let viewport = layout.project_scroll(
                     offset, request, parent_relative(bounds, clipped), reveal_cell,
                 );
-                let scroll_parent = (grid.scrollable && self.scroll.is_some()).then(|| {
+                let scroll_parent = scroll.is_some().then(|| {
                     let parent = self.geometry.secondary.replace_grid_scroll_owner(Some(frame.slot));
                     self.geometry.record_grid_scroll(frame.slot, viewport, parent);
                     parent
@@ -1305,7 +1306,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     }
 
     {
-        use crate::plots::app_geometry::AppGeometrySurface;
+        use crate::plots::app_geometry::{AppGeometrySurface, GridViewportBinding, GridViewportScene};
         use crate::plots::app_grid::GridScrollEdge;
         use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
         let context = egui::Context::default();
@@ -1314,6 +1315,14 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 43 }, 1);
         let grid_receiver = GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 43, slot: 0 }, 2);
         let scene = GraphicsSceneLease::candidate(43);
+        let bindings = |figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease,
+                        grid: &GraphicsReceiverRef, parent: &GraphicsReceiverRef| {
+            GridViewportScene::new(figure.clone(), scene.clone(), vec![
+                GridViewportBinding::new(grid.clone(), parent.clone()),
+            ]).unwrap()
+        };
+        let viewports = bindings(&figure, &scene, &grid_receiver, &figure);
+        let begin = || surface.begin_with_grid_viewports(&figure, &scene, Some(&viewports)).unwrap();
         let mut grid = frames[0].clone();
         let spec = grid.grid.as_mut().unwrap();
         spec.rows = vec![GridTrack::Fixed(140.0); 2];
@@ -1326,7 +1335,8 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             parent_slot: 0,
             cell: GridCell { row: [2, 2], column: [2, 2] },
         })];
-        let paint_controls = |attempt: &AppGeometryAttempt, controls: &[AppControlFrame], axes: &[(usize, AppGridPlacement)]| {
+        let paint_controls = |attempt: &AppGeometryAttempt, controls: &[AppControlFrame],
+                              axes: &[(usize, AppGridPlacement)], viewport: Rect| {
             let mut observation = None;
             let _ = context.run(egui::RawInput { screen_rect: Some(viewport), ..Default::default() }, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
@@ -1338,7 +1348,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                 });
             });
             let mut geometry = observation.unwrap();
-            geometry.secondary.set_viewport([0.0, 0.0, 280.0, 170.0]);
+            geometry.secondary.set_viewport([viewport.left(), viewport.top(), viewport.right(), viewport.bottom()]);
             for cell in &geometry.axes_grid_cells {
                 if let Some(hit) = cell.input {
                     let inner = cell.outer.shrink(4.0);
@@ -1349,14 +1359,14 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             }
             geometry
         };
-        let paint = |attempt| paint_controls(attempt, &controls, &axes);
+        let paint = |attempt| paint_controls(attempt, &controls, &axes, viewport);
         let submit = |attempt| {
             let geometry = paint(&attempt);
             assert!(surface.presented(attempt, geometry));
             surface.read_grid_scroll(&figure, &scene, 0).unwrap()
         };
         let request = |command| surface.begin_grid_scroll(&figure, &scene, &grid_receiver, command).unwrap();
-        let initial = submit(surface.begin(&figure, &scene).unwrap());
+        let initial = submit(begin());
         assert_eq!(initial.offset, [0.0, 0.0]);
         assert_eq!(initial.limits, [200.0, 110.0]);
         assert!(surface.read(&figure, &scene, 2).is_none());
@@ -1381,7 +1391,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let top = GridScrollCommand::Edges { horizontal: None, vertical: Some(GridScrollEdge::Leading) };
         let abandoned = request(top);
         let abandoned_geometry = paint(&abandoned);
-        let repaint = submit(surface.begin(&figure, &scene).unwrap());
+        let repaint = submit(begin());
         assert_eq!(repaint.offset, reveal.offset);
         assert!(!surface.presented(abandoned, abandoned_geometry));
         assert_eq!(submit(request(top)).offset, [200.0, 0.0]);
@@ -1396,12 +1406,12 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         // Physical wheel uses the acknowledged frontmost hit, including an
         // axes cell. Queue deltas without claiming an unpainted position.
         let point = [20.0, 150.0];
-        let attempt = surface.begin(&figure, &scene).unwrap();
+        let attempt = begin();
         let mut foreground = paint(&attempt);
         foreground.secondary.push([0.0, 140.0, 40.0, 169.0], None);
         assert!(surface.presented(attempt, foreground));
         assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0, 40.0]));
-        submit(surface.begin(&figure, &scene).unwrap());
+        submit(begin());
         assert_eq!(surface.grid_axes_at(point), Some(7));
         assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0; 2]));
         assert!(!surface.queue_grid_wheel(&figure, &scene, [300.0, 150.0], [0.0, 40.0]));
@@ -1412,14 +1422,14 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, 1000.0]));
         assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0, 10.0]));
         assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap().offset, missing.offset);
-        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
+        assert_eq!(submit(begin()).offset, [200.0, 110.0]);
         assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, -40.0]));
-        let superseded = surface.begin(&figure, &scene).unwrap();
+        let superseded = begin();
         let superseded_geometry = paint(&superseded);
         surface.invalidate_grid_pointer_frame(&figure, &scene);
         assert!(!surface.presented(superseded, superseded_geometry));
         assert!(surface.read_grid_scroll(&figure, &scene, 0).is_none());
-        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
+        assert_eq!(submit(begin()).offset, [200.0, 110.0]);
 
         use crate::plots::app_geometry::GridScrollRequest;
         use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
@@ -1434,27 +1444,97 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         });
         assert!(surface.queue_programmatic_grid_scroll(&corner));
         assert!(!surface.did_present_programmatic_grid_scroll(&corner));
-        let attempt = surface.begin(&figure, &scene).unwrap();
+        let attempt = begin();
         assert!(attempt.grid_request_admits_paint(|| true));
         assert_eq!(submit(attempt).offset, [0.0; 2]);
         assert!(surface.did_present_programmatic_grid_scroll(&corner));
         assert!(!surface.queue_programmatic_grid_scroll(&corner));
-        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [0.0; 2]);
+        assert_eq!(submit(begin()).offset, [0.0; 2]);
         assert!(!surface.did_present_programmatic_grid_scroll(&corner));
 
         let cancelled = request(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(2)));
         assert!(surface.queue_programmatic_grid_scroll(&cancelled));
-        let attempt = surface.begin(&figure, &scene).unwrap();
+        let attempt = begin();
         assert!(!attempt.grid_request_admits_paint(|| false));
         allowed.store(false, Ordering::Release);
         assert!(!attempt.grid_request_admits_paint(|| true));
         drop(attempt);
-        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [0.0; 2]);
+        assert_eq!(submit(begin()).offset, [0.0; 2]);
         assert!(!surface.did_present_programmatic_grid_scroll(&cancelled));
 
+        // Reflow carries only accepted offsets, never hits or queued wheel
+        // motion. The next paint measures and clamps against its real size.
+        let trailing = GridScrollCommand::Edges {
+            horizontal: Some(GridScrollEdge::Trailing), vertical: Some(GridScrollEdge::Trailing),
+        };
+        assert_eq!(submit(surface.begin_grid_scroll(&figure, &scene, &grid_receiver, trailing).unwrap()).offset,
+            [200.0, 110.0]);
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [-200.0, -110.0]));
+        surface.invalidate_grid_reflow(&figure, &scene, true);
+        assert!(surface.read_grid_scroll(&figure, &scene, 0).is_none());
+        assert!(surface.grid_axes_at(point).is_none());
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [-1.0, -1.0]));
+        let wider = Rect::from_min_size(viewport.min, vec2(400.0, 230.0));
+        let attempt = begin();
+        let geometry = paint_controls(&attempt, &controls, &axes, wider);
+        assert!(surface.presented(attempt, geometry));
+        let clamped = surface.read_grid_scroll(&figure, &scene, 0).unwrap();
+        assert_eq!(clamped.limits, [80.0, 50.0]);
+        assert_eq!(clamped.offset, clamped.limits);
+
+        let present_scene = |scene: &GraphicsSceneLease, grids: &GridViewportScene, controls: &[AppControlFrame]| {
+            let attempt = surface.begin_with_grid_viewports(&figure, scene, Some(grids)).unwrap();
+            let geometry = paint_controls(&attempt, controls, &axes, viewport);
+            assert!(surface.presented(attempt, geometry));
+            surface.read_grid_scroll(&figure, scene, 0).unwrap()
+        };
+        let successor = GraphicsSceneLease::candidate(43);
+        let next_viewports = bindings(&figure, &successor, &grid_receiver, &figure);
+        surface.invalidate_grid_reflow(&figure, &scene, true);
+        assert_eq!(present_scene(&successor, &next_viewports, &controls).offset, clamped.offset);
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [30.0, 30.0]));
+
+        let parent = GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 43, slot: 3 }, 3);
+        let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
+        panel.position = [0.0, 0.0, 280.0, 170.0];
+        let mut moved = controls.to_vec();
+        moved[0].parent_slot = Some(3);
+        moved.push(panel);
+        let reparented = GraphicsSceneLease::candidate(43);
+        let new_parent_viewports = bindings(&figure, &reparented, &grid_receiver, &parent);
+        surface.invalidate_grid_reflow(&figure, &successor, true);
+        assert_eq!(present_scene(&reparented, &new_parent_viewports, &moved).offset, [0.0; 2]);
+        let attempt = surface.begin_grid_scroll(&figure, &reparented, &grid_receiver, trailing).unwrap();
+        let geometry = paint_controls(&attempt, &moved, &axes, viewport);
+        assert!(surface.presented(attempt, geometry));
+        assert_ne!(surface.read_grid_scroll(&figure, &reparented, 0).unwrap().offset, [0.0; 2]);
+
+        let reused = GraphicsReceiverRef::issued(grid_receiver.kind(), grid_receiver.generation());
+        let forged = GridScrollRequest::new(
+            figure.clone(), reparented.clone(), reused.clone(), trailing, || true,
+        ).unwrap();
+        assert!(!surface.queue_programmatic_grid_scroll(&forged));
+        let replacement = GraphicsSceneLease::candidate(43);
+        let replaced_viewports = bindings(&figure, &replacement, &reused, &parent);
+        surface.invalidate_grid_reflow(&figure, &reparented, true);
+        assert_eq!(present_scene(&replacement, &replaced_viewports, &moved).offset, [0.0; 2]);
+
+        let attempt = surface.begin_grid_scroll(&figure, &replacement, &reused, trailing).unwrap();
+        let geometry = paint_controls(&attempt, &moved, &axes, viewport);
+        assert!(surface.presented(attempt, geometry));
+        assert_ne!(surface.read_grid_scroll(&figure, &replacement, 0).unwrap().offset, [0.0; 2]);
+        let another_figure = GraphicsReceiverRef::issued(figure.kind(), figure.generation());
+        let another_scene = GraphicsSceneLease::candidate(43);
+        let another_viewports = bindings(&another_figure, &another_scene, &reused, &parent);
+        let attempt = surface.begin_with_grid_viewports(&another_figure, &another_scene, Some(&another_viewports)).unwrap();
+        let geometry = paint_controls(&attempt, &moved, &axes, viewport);
+        assert!(surface.presented(attempt, geometry));
+        assert_eq!(surface.read_grid_scroll(&another_figure, &another_scene, 0).unwrap().offset, [0.0; 2]);
+
         let empty = GraphicsSceneLease::candidate(43);
-        let attempt = surface.begin(&figure, &empty).unwrap();
-        let geometry = paint_controls(&attempt, &controls[..1], &[]);
+        let empty_viewports = bindings(&figure, &empty, &grid_receiver, &figure);
+        let attempt = surface.begin_with_grid_viewports(&figure, &empty, Some(&empty_viewports)).unwrap();
+        let geometry = paint_controls(&attempt, &controls[..1], &[], viewport);
         assert!(surface.presented(attempt, geometry));
         assert_eq!(surface.read_grid_scroll(&figure, &empty, 0).unwrap().limits, [0.0; 2]);
         assert!(!surface.queue_grid_wheel(&figure, &empty, point, [0.0, 40.0]));

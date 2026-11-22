@@ -185,10 +185,7 @@ impl FramePort {
                     id: self.window_id,
                     lifetime: Arc::clone(&self.close_signal),
                 },
-                selection: SelectedFrameScene {
-                    figure: figure.clone(),
-                    scene: scene.clone(),
-                },
+                selection: SelectedFrameScene::new(figure.clone(), scene.clone()),
                 result: Some(result),
                 state: Arc::clone(&state),
             }),
@@ -285,10 +282,7 @@ mod tests {
         };
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 2);
         let scene = GraphicsSceneLease::candidate(7);
-        let current = SelectedFrameScene {
-            figure: figure.clone(),
-            scene: scene.clone(),
-        };
+        let current = SelectedFrameScene::new(figure.clone(), scene.clone());
         let begin = || {
             let mut ticket = Box::pin(port.query_window_geometry(&figure, &scene));
             assert!(
@@ -307,10 +301,7 @@ mod tests {
         });
 
         let ticket = begin();
-        let successor = SelectedFrameScene {
-            figure: figure.clone(),
-            scene: GraphicsSceneLease::candidate(7),
-        };
+        let successor = SelectedFrameScene::new(figure.clone(), GraphicsSceneLease::candidate(7));
         queue.take().read(&port.close_signal, Some(&successor), || {
             panic!("matching numeric coordinates cannot replace the selected scene")
         });

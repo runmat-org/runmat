@@ -739,19 +739,21 @@ pub(crate) mod wasm {
                         .map(|projection| projection.receiver)
                 })
                 .collect();
+            let grid_viewports = crate::builtins::plotting::state::app_control::project_grid_viewports(scene);
             let device = entry.renderer.web_surface_device_identity();
             let last_revision = &mut entry.last_revision;
             // The lease, binding and exact Figure were validated above, while
             // the surface entry was mutably borrowed. Select only its device,
             // only for this synchronous render attempt.
             let result = crate::context::with_selected_web_render(runtime, device, || {
-                entry.renderer.render_selected_scene_with_editors(
+                entry.renderer.render_selected_scene_with_app_controls(
                     visible.then_some(scene.figure()),
                     port.frame_owner(),
                     receiver,
                     scene.scene(),
                     context_input,
                     editors,
+                    grid_viewports,
                     || {
                         *last_revision = None;
                         *disposition = GraphicsFlushDisposition::Indeterminate;

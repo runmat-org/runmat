@@ -82,9 +82,13 @@ measured overflow, or reveals an exact direct child through the existing
 paint and clipping path. A frame that never presents cannot change the
 acknowledged offset. The qualification fixture drives this presenter API
 directly. The selected `Scrollable` property, wheel wiring, and
-programmatic forms still need real Native and Browser evidence. A new scene or resize
-retires the previous scroll observation; preserving offsets across an
-authorized scene or viewport replacement requires its own admission.
+programmatic forms still need real Native and Browser evidence. A resize
+or selected scene change retires the old hits and pending requests.
+The next frame preserves the last painted offset only for the same
+live grid and its exact parent on the same Figure and host attachment.
+New measurements clamp that offset to the available scroll range.
+Moving the grid to a different parent or reusing its slot starts at the
+default position.
 Figure replay uses schema 25 when a grid has `Scrollable` on. Earlier
 scenes default to off and retain their original schema.
 

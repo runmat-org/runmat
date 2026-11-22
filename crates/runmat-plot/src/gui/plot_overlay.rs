@@ -4801,7 +4801,7 @@ mod positioned_axes_tests {
         );
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         assert!(deferred.poll(&surface, &mut cx).is_pending());
-        surface.replace_selected_scene();
+        surface.invalidate_grid_reflow(&figure, &scene, false);
         assert!(!opening.is_live());
         let mut latest = AppFrameGeometry::default();
         latest.secondary.set_viewport([0.0, 0.0, 80.0, 60.0]);
