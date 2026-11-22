@@ -1,4 +1,4 @@
-//! Publish HTML from an explicitly supplied profiler report.
+//! Publish a complete profiler report through the selected filesystem.
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::call::BuiltinArguments;
@@ -70,16 +70,7 @@ impl RuntimeContext {
         if let Some(report) = arguments.get(0) {
             return selected.export(self, report).await;
         }
-        // Reuse the same stopped report as profile('info'). A refusal must
-        // leave the filesystem untouched, rather than save a reduced report.
-        let info = [Value::from("info")];
-        let info_args = BuiltinArguments::from_borrowed(&info, Some(self))?;
-        let report = self
-            .dispatch_selected_profile_arguments(info_args, 1)
-            .await?
-            .into_language_value()?
-            .ok_or_else(|| invalid("the selected profiler did not return a report"))?;
-        selected.export(self, report.value()).await
+        selected.export_current(self).await
     }
 
     fn capture_profiler_export_workspace(&self) -> BuiltinResult<CapturedHostAllocation> {
@@ -135,6 +126,24 @@ impl SelectedExport {
         self.check(runtime)?;
         let rendered = prepare(runtime, self, report).await?;
         self.publish(runtime, rendered).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn export_current(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<AtomicReplaceOutcome> {
+        self.check(runtime)?;
+        // The same stopped snapshot as profile('info') is required. Leave
+        // the selected filesystem untouched if the full projection refuses.
+        let projection = runtime
+            .dispatch_current_profiler_report_captured(&self.captured)
+            .await;
+        self.check(runtime)?;
+        let report = projection?
+            .into_language_value()?
+            .ok_or_else(|| invalid("the selected profiler did not return a report"))?;
+        self.export(runtime, report.value()).await
     }
 
     fn check_publication(&self) -> BuiltinResult<()> {
@@ -715,6 +724,43 @@ mod tests {
             );
             assert!(directory.join(function_file).exists());
             assert_eq!(std::fs::read_dir(directory).unwrap().count(), 2);
+
+            // This is the same selected exporter used by bare profsave. The
+            // supplied forms above do not stop or install a profiler.
+            assert!(runtime.profiler_control_budget().is_none());
+            let budget = crate::context::ProfilerControlBudget {
+                invocations: 8,
+                lines: 0,
+                maximum_history: 8,
+            };
+            runtime.install_profiler_control_budget(budget).unwrap();
+            let start = crate::context::ProfilerControlRequest::parse(&[
+                "on",
+                "-history",
+                "-historysize",
+                "8",
+            ])
+            .unwrap();
+            runtime.control_profiler(start, budget).await.unwrap();
+            runtime
+                .begin_profiler_invocation(None)
+                .unwrap()
+                .finish(&runtime)
+                .unwrap();
+            assert!(runtime.profiler_collector_status().unwrap().running);
+            let current_directory = root.path().join("profile_results");
+            let selected = SelectedExport::capture(
+                &runtime,
+                runtime.capture_profiler_export_workspace().unwrap(),
+                &current_directory,
+            )
+            .unwrap();
+            let error = selected.export_current(&runtime).await.unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:Profiler:IncompleteReport"));
+            let status = runtime.profiler_collector_status().unwrap();
+            assert!(!status.running);
+            assert_eq!(status.completed, 1);
+            assert!(!current_directory.exists());
         });
     }
 }

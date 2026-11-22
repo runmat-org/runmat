@@ -777,10 +777,28 @@ mod tests {
         let Value::Struct(report) = known_report.fields().value() else {
             panic!("known report structure")
         };
+        let mut expected_report_fields = vec!["FunctionTable", "FunctionHistory"];
+        if let Some(precision) = info.snapshot().clock_precision() {
+            expected_report_fields.push("ClockPrecision");
+            assert_eq!(
+                report.fields["ClockPrecision"],
+                Value::Num(precision.as_secs_f64())
+            );
+        }
+        if let Some(speed_hz) = info.snapshot().clock_speed_hz() {
+            expected_report_fields.push("ClockSpeed");
+            assert!(speed_hz.is_finite() && speed_hz > 0.);
+            assert_eq!(report.fields["ClockSpeed"], Value::Num(speed_hz));
+        }
+        expected_report_fields.push("Name");
         assert_eq!(
             report.fields.keys().collect::<Vec<_>>(),
-            ["FunctionTable", "FunctionHistory"]
+            expected_report_fields
         );
+        let Value::CharArray(name) = &report.fields["Name"] else {
+            panic!("profiler name is a character row")
+        };
+        assert_eq!(name.try_row_string().unwrap().as_deref(), Some("RunMat"));
         let Value::StructArray(table) = &report.fields["FunctionTable"] else {
             panic!("FunctionTable structure column")
         };

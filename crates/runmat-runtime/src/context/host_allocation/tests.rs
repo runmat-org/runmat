@@ -2601,6 +2601,9 @@ fn profiler_backing_is_admitted_and_clear_retires_it_before_stale_guard_drop() {
     let Value::Struct(report) = paired.fields().value() else {
         panic!("funded paired report")
     };
+    assert_eq!(snapshot.clock_speed_hz(), None);
+    assert!(paired.prerequisites.clock_speed_unavailable);
+    assert!(!report.fields.contains_key("ClockSpeed"));
     let Value::Tensor(history) = &report.fields["FunctionHistory"] else {
         panic!("funded double history")
     };
