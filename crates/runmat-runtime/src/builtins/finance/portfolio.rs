@@ -21,7 +21,8 @@ use std::ops::AsyncFnMut;
 mod frontier;
 #[path = "portfolio/asset_names.rs"]
 mod asset_names;
-#[cfg(test)]
+#[path = "portfolio/bound_type.rs"]
+mod bound_type;
 #[path = "portfolio/bounds.rs"]
 mod bounds;
 #[path = "portfolio/box_budget.rs"]
@@ -79,11 +80,11 @@ fn has_asset_contents(fields: &Fields<'_>) -> bool {
             Property::AInequality,
             Property::AssetList,
             Property::GroupMatrix,
+            Property::BoundType,
         ])
         .any(|property| fields[property as usize].is_some_and(|value| !is_empty(value)))
 }
 
-#[cfg(test)]
 fn fixed_asset_count(
     fields: &Fields<'_>,
     requested: Option<&Value>,
@@ -122,7 +123,6 @@ fn publish_fields<'a>(
     )
 }
 
-#[cfg(test)]
 fn publish_authored_fields(
     work: &Work<'_>,
     receiver: &ObjectInstance,
@@ -132,7 +132,6 @@ fn publish_authored_fields(
     publish_fields_with_certificate(work, fields, proof)
 }
 
-#[cfg(test)]
 fn publish_fields_with_certificate(
     work: &Work<'_>,
     fields: Fields<'_>,
@@ -258,6 +257,7 @@ async fn construct(
         }
     }
     let names_updated = updates[Property::AssetList as usize].is_some();
+    let bound_type_updated = updates[Property::BoundType as usize].is_some();
     let clear_initial = updates[Property::InitPort as usize].is_some_and(is_empty);
     for (field, update) in authored.iter_mut().zip(updates) {
         if update.is_some() {
@@ -383,6 +383,25 @@ async fn construct(
             }
         }
     }
+    let bound_types = match authored[Property::BoundType as usize] {
+        Some(value) if bound_type_updated => bound_type::BoundTypes::input(value)?,
+        Some(value) if !is_empty(value) => Some(bound_type::BoundTypes::Retained(value)),
+        _ => None,
+    };
+    let bound_types = if let Some(bound_types) = bound_types {
+        let count = extent.ok_or_else(|| invalid("BoundType requires NumAssets"))?;
+        bound_types
+            .validate(
+                count,
+                numeric[Property::LowerBound as usize],
+                numeric[Property::UpperBound as usize],
+                &mut work,
+            )
+            .await?;
+        Some(bound_types.project(count, &mut work).await?)
+    } else {
+        None
+    };
 
     let empty = work
         .tensor([0, 0], |_| unreachable!("empty tensor"))
@@ -393,6 +412,9 @@ async fn construct(
     }
     if let Some(count) = extent {
         projected[Property::NumAssets as usize] = Value::Num(count as f64);
+    }
+    if let Some(value) = &bound_types {
+        projected[Property::BoundType as usize] = value.value().clone();
     }
     for property in Property::SCALARS {
         if let Some(value) = scalars[property as usize] {

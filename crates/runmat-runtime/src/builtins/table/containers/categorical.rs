@@ -9,6 +9,8 @@ mod clip;
 mod dictionary;
 mod mat;
 mod row_append;
+#[cfg(any(test, feature = "portfolio-qualification"))]
+mod static_levels;
 pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
 pub(in crate::builtins::table) use levels::{
     nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
@@ -20,6 +22,8 @@ pub(crate) use dictionary::{
 };
 pub(crate) use mat::restore_categorical_mat;
 pub(in crate::builtins::table) use row_append::CategoricalRowAppend;
+#[cfg(any(test, feature = "portfolio-qualification"))]
+pub(crate) use static_levels::categorical_from_static_levels_in_captured_context;
 
 pub(crate) fn categorical_from_args(
     args: crate::call::FunctionArgumentView<'_>,

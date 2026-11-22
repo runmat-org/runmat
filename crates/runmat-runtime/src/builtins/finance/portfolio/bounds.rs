@@ -1,3 +1,4 @@
+use super::bound_type::{BoundTypes, Kind};
 use super::{
     authored_fields, fixed_asset_count, invalid, is_empty, is_text, optional_real,
     publish_authored_fields, BuiltinResult, FunctionArgumentView, Property, Real, RootedValue,
@@ -5,8 +6,7 @@ use super::{
 };
 use std::cmp::Ordering;
 
-/// Replace the exact continuous bounds already consumed by the selected
-/// frontier solvers. Conditional bounds require a different feasible set.
+/// Replace the authored bounds and retain their exact per-asset kinds.
 pub(super) async fn set_bounds(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -49,12 +49,6 @@ pub(super) async fn set_bounds(
         }
     }
     let assets = count.or((lower.is_some() || upper.is_some()).then_some(1));
-    // Simple (including its default/reset forms) has the exact feasible set
-    // understood by the continuous solver. Nothing here stores a Conditional
-    // bound as an ordinary lower or upper inequality.
-    if let Some(bound_type) = bound_type {
-        admit_simple(bound_type, assets, &mut work).await?;
-    }
     if let (Some(lo), Some(hi)) = (lower, upper) {
         match ordering(lo, hi, &mut work).await? {
             Ordering::Greater => std::mem::swap(&mut lower, &mut upper),
@@ -66,6 +60,30 @@ pub(super) async fn set_bounds(
             view.validate(property, &mut work).await?;
         }
     }
+    let types = match bound_type {
+        Some(value) => BoundTypes::input(value)?,
+        None if lower.is_some() || upper.is_some() => Some(BoundTypes::Repeat(Kind::Simple)),
+        None => None,
+    };
+    let categorical = if let Some(types) = types {
+        let assets = assets.ok_or_else(|| invalid("BoundType requires NumAssets"))?;
+        types.validate(assets, lower, upper, &mut work).await?;
+        Some(types.project(assets, &mut work).await?)
+    } else {
+        None
+    };
+    let cleared_types;
+    fields[Property::BoundType as usize] = Some(if let Some(types) = &categorical {
+        types.value()
+    } else if let Some(empty) = bound_type {
+        // Nonempty input returns a categorical projection above.
+        empty
+    } else {
+        cleared_types = work
+            .tensor([0, 0], |_| unreachable!("empty BoundType"))
+            .await?;
+        &cleared_types
+    });
     // With no numeric bounds to expand, clearing an unsized model does not
     // create an asset. An existing or explicitly supplied count stays fixed.
     let count = assets.map(|count| Value::Num(count as f64));
@@ -110,82 +128,6 @@ async fn options_in_scope<'a>(
         }
     }
     Ok((requested, bound_type))
-}
-
-async fn admit_simple(
-    value: &Value,
-    assets: Option<usize>,
-    work: &mut Work<'_>,
-) -> BuiltinResult<()> {
-    fn admit_token(text: Option<&str>) -> BuiltinResult<()> {
-        match text {
-            Some(text) if text.eq_ignore_ascii_case("Simple") => Ok(()),
-            Some(text) if text.eq_ignore_ascii_case("Conditional") => Err(invalid(
-                "Conditional BoundType requires a semicontinuous frontier solver",
-            )),
-            _ => Err(invalid("BoundType must be Simple or Conditional")),
-        }
-    }
-    fn admit_chars(value: &Value, work: &Work<'_>) -> BuiltinResult<()> {
-        let Value::CharArray(chars) = value else {
-            return Err(invalid("BoundType cells must contain character vectors"));
-        };
-        if !is_text(value) {
-            return Err(invalid("BoundType must be a character row"));
-        }
-        // The only accepted tokens are ASCII and fixed-width. Keep the
-        // conversion bounded even when a cell contains arbitrary char data.
-        if !["Simple".len(), "Conditional".len()].contains(&chars.cols) {
-            return admit_token(None);
-        }
-        let text =
-            crate::call::argument_text::convert_captured(value, work.runtime, &work.captured)?;
-        admit_token(Some(text.as_str()))
-    }
-    fn validate_shape(shape: &[usize], len: usize, assets: Option<usize>) -> BuiltinResult<()> {
-        if !matches!(shape, [1, _] | [_, 1]) || len == 0 {
-            return Err(invalid("BoundType must be a nonempty text vector or []"));
-        }
-        if len != 1 && assets != Some(len) {
-            return Err(invalid("BoundType does not match NumAssets"));
-        }
-        Ok(())
-    }
-
-    if is_empty(value) {
-        return Ok(());
-    }
-    match value {
-        Value::String(text) => admit_token(text.as_str()),
-        Value::CharArray(_) => admit_chars(value, work),
-        Value::StringArray(values) => {
-            values
-                .validate_layout()
-                .map_err(|_| invalid("invalid BoundType string layout"))?;
-            validate_shape(values.shape(), values.data().len(), assets)?;
-            for chunk in values.data().chunks(Work::CHUNK) {
-                for element in chunk {
-                    admit_token(element.as_str())?;
-                }
-                work.completed(chunk.len()).await?;
-            }
-            Ok(())
-        }
-        Value::Cell(values) => {
-            values
-                .validate_layout()
-                .map_err(|_| invalid("invalid BoundType cell layout"))?;
-            validate_shape(&values.shape, values.data().len(), assets)?;
-            for chunk in values.data().chunks(Work::CHUNK) {
-                for element in chunk {
-                    admit_chars(element, work)?;
-                }
-                work.completed(chunk.len()).await?;
-            }
-            Ok(())
-        }
-        _ => Err(invalid("BoundType must be text, a text vector, or []")),
-    }
 }
 
 async fn ordering(

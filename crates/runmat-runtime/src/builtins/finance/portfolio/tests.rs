@@ -144,6 +144,19 @@ fn tensor(shape: [usize; 2], data: &[f64]) -> Value {
     Value::Tensor(Tensor::new(data.to_vec(), shape.to_vec()).unwrap())
 }
 
+fn expect_bound_types<'a>(model: &'a RootedValue, labels: &[&str]) -> &'a ObjectInstance {
+    let Some(Value::Object(types)) = object(model).property("BoundType") else {
+        panic!("expected a categorical BoundType column");
+    };
+    assert!(types.is_class(runmat_types::standard::CATEGORICAL));
+    let view = crate::builtins::table::categorical_label_view(types).unwrap();
+    assert_eq!(view.shape(), [labels.len(), 1]);
+    for (index, label) in labels.iter().enumerate() {
+        assert_eq!(view.observation_label_at(index).unwrap(), Some(*label));
+    }
+    types
+}
+
 fn receiver_args(model: &RootedValue) -> FunctionArgumentView<'_> {
     FunctionArgumentView::from_slice(std::slice::from_ref(model.value()))
 }
@@ -160,11 +173,7 @@ fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() 
     #[cfg(not(feature = "portfolio-qualification"))]
     impl crate::context::RuntimeBuiltinService for ScopedPortfolio {
         fn bindings_by_name(&self, name: &str) -> Vec<crate::builtin::RuntimeBuiltinBinding> {
-            [
-                PortfolioCall::Constructor,
-                PortfolioCall::GetBudget,
-                PortfolioCall::GetAssetMoments,
-            ]
+            PortfolioCall::STAGED
             .into_iter()
             .filter(|call| call.identity().name == name)
             .map(invocation::staged_binding)
@@ -270,11 +279,7 @@ fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() 
     );
 
     assert!(runmat_builtins::standard_class_declaration(&standard::PORTFOLIO.owned()).is_none());
-    for call in [
-        PortfolioCall::Constructor,
-        PortfolioCall::GetBudget,
-        PortfolioCall::GetAssetMoments,
-    ] {
+    for call in PortfolioCall::STAGED {
         let name = call.identity().name;
         assert!(!runmat_builtins::builtin_name_is_known(name));
         assert!(
@@ -481,9 +486,11 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         &[0.25, 0., 0., 0.25],
     );
     expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
+    expect_tensor(object(&empty), "BoundType", [0, 0], &[]);
     let single = set_defaults(&runtime, &[empty.value().clone()]).unwrap();
     assert_eq!(object(&single).property("NumAssets"), Some(&Value::Num(1.)));
     expect_tensor(object(&single), "LowerBound", [1, 1], &[0.]);
+    expect_bound_types(&single, &["simple"]);
     let scalar = set_bounds(&runtime, &[empty.value().clone(), Value::Num(0.25)]).unwrap();
     assert_eq!(object(&scalar).property("NumAssets"), Some(&Value::Num(1.)));
     expect_tensor(object(&scalar), "LowerBound", [1, 1], &[0.25]);
@@ -502,6 +509,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     .unwrap();
     expect_tensor(object(&lower_only), "LowerBound", [2, 1], &[-0.25; 2]);
     expect_tensor(object(&lower_only), "UpperBound", [0, 0], &[]);
+    expect_bound_types(&lower_only, &["simple", "simple"]);
     let reversed = set_bounds(
         &runtime,
         &[
@@ -542,6 +550,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     .unwrap();
     expect_tensor(object(&cleared_upper), "LowerBound", [2, 1], &[0.1; 2]);
     expect_tensor(object(&cleared_upper), "UpperBound", [0, 0], &[]);
+    expect_tensor(object(&cleared_upper), "BoundType", [0, 0], &[]);
 
     let bound_types = |other: &str| {
         Value::StringArray(
@@ -573,7 +582,59 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         .unwrap();
         expect_tensor(object(&upper_only), "LowerBound", [0, 0], &[]);
         expect_tensor(object(&upper_only), "UpperBound", [2, 1], &[0.75, 0.5]);
+        expect_bound_types(&upper_only, &["simple", "simple"]);
     }
+    let conditional = set_bounds(
+        &runtime,
+        &[
+            expanded.value().clone(),
+            Value::Num(0.25),
+            Value::Num(0.5),
+            Value::string("BoundType"),
+            Value::string("Conditional"),
+        ],
+    )
+    .unwrap();
+    expect_bound_types(&conditional, &["conditional", "conditional"]);
+    let error = block_on(frontier::estimate(&runtime, conditional.value(), None, 1))
+        .expect_err("continuous frontier must not solve a conditional model");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Portfolio:UnsupportedConditionalBounds"),
+    );
+    let copied = run(
+        &runtime,
+        &[
+            expanded.value().clone(),
+            Value::string("LowerBound"),
+            tensor([1, 2], &[-0.25, 0.25]),
+            Value::string("UpperBound"),
+            Value::Num(0.5),
+            Value::string("BoundType"),
+            bound_types("Conditional"),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&expanded), "BoundType", [0, 0], &[]);
+    expect_bound_types(&copied, &["simple", "conditional"]);
+    let renamed = run(
+        &runtime,
+        &[
+            copied.value().clone(),
+            Value::string("Name"),
+            Value::string("mixed test"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        expect_bound_types(&renamed, &["simple", "conditional"]),
+        expect_bound_types(&copied, &["simple", "conditional"]),
+    );
+    let reset = set_defaults(&runtime, &[renamed.value().clone()]).unwrap();
+    expect_bound_types(&reset, &["simple", "simple"]);
+    expect_tensor(object(&reset), "UpperBound", [0, 0], &[]);
+    assert_eq!(object(&reset).property("Name"), object(&renamed).property("Name"));
+    expect_bound_types(&renamed, &["simple", "conditional"]);
     let cleared = set_bounds(
         &runtime,
         &[
@@ -613,12 +674,12 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         (
             vec![
                 reversed.value().clone(),
-                Value::Num(0.25),
+                Value::Num(-0.25),
                 Value::Num(0.5),
                 Value::string("BoundType"),
                 Value::string("Conditional"),
             ],
-            "semicontinuous",
+            "nonnegative",
         ),
         (
             vec![
@@ -634,11 +695,11 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         (
             vec![
                 reversed.value().clone(),
-                Value::Num(0.25),
+                Value::Num(-0.25),
                 Value::string("BoundType"),
                 bound_types("Conditional"),
             ],
-            "semicontinuous",
+            "nonnegative",
         ),
     ] {
         let error = set_bounds(&runtime, &args)
@@ -652,6 +713,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         Some(&Value::Num(3.))
     );
     expect_tensor(object(&requested), "LowerBound", [3, 1], &[0.; 3]);
+    expect_bound_types(&requested, &["simple", "simple", "simple"]);
     let [lower, upper] = box_budget::get_bounds(&runtime, receiver_args(&requested), 2).unwrap();
     let lower = lower.unwrap();
     let (Value::Tensor(returned), Some(Value::Tensor(retained))) =
@@ -1127,6 +1189,16 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         panic!("managed lower bound");
     };
     assert_eq!(lower.as_f64_slice().unwrap(), &[0., 0.]);
+    let categorical = expect_bound_types(&default_constraints, &["simple", "simple"]);
+    let Some(Value::Tensor(codes)) = categorical.property("Codes") else {
+        panic!("managed categorical codes");
+    };
+    let Some(Value::StringArray(dictionary)) = categorical.property("Categories") else {
+        panic!("managed categorical dictionary");
+    };
+    assert!(codes.shared_shape().is_admitted());
+    assert!(dictionary.data_owner().is_exact());
+    assert!(dictionary.data().iter().all(|label| label.has_retained_claim()));
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(default_constraints);
     assert_eq!(ledger.snapshot().free_bytes(), retained);

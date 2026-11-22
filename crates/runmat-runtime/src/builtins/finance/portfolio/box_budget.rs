@@ -1,15 +1,15 @@
-#[cfg(test)]
 use super::{
-    authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
-    validate_budget_order, RootedValueLease, Value, Work,
+    authored_fields, fixed_asset_count, invalid, publish_authored_fields, RootedValueLease, Value,
+    Work,
 };
+#[cfg(test)]
+use super::{is_empty, optional_real, validate_budget_order};
 use super::{
     read_authored_pair, BuiltinResult, FunctionArgumentView, Property, RootedValue, RuntimeContext,
 };
 
 /// Set the continuous long-only fully invested defaults on the exact
 /// selected value object. Publication does not reproject any other field.
-#[cfg(test)]
 pub(super) async fn set_default_constraints(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -32,12 +32,16 @@ pub(super) async fn set_default_constraints(
     let upper = work
         .tensor([0, 0], |_| unreachable!("empty upper bound"))
         .await?;
+    let types = super::bound_type::BoundTypes::Repeat(super::bound_type::Kind::Simple)
+        .project(assets, &mut work)
+        .await?;
     let full = Value::Num(1.0);
     fields[Property::NumAssets as usize] = Some(&count);
     fields[Property::LowerBound as usize] = Some(&lower);
     fields[Property::UpperBound as usize] = Some(&upper);
     fields[Property::LowerBudget as usize] = Some(&full);
     fields[Property::UpperBudget as usize] = Some(&full);
+    fields[Property::BoundType as usize] = Some(types.value());
     publish_authored_fields(&work, receiver, fields)
 }
 
@@ -90,7 +94,6 @@ pub(super) fn set_budget(
     publish_authored_fields(&work, receiver, fields)
 }
 
-#[cfg(test)]
 pub(super) fn get_bounds(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,

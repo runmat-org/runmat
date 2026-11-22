@@ -287,6 +287,7 @@ impl<'a> Model<'a> {
         let raw = |property: Property| fields[property as usize].expect("admitted authored fields");
         let count = asset_count(raw(Property::NumAssets))?
             .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
+        bound_type::require_continuous(raw(Property::BoundType), count, work).await?;
         let trade_costs = match costs::Proportional::admit(&fields, count, work).await? {
             Some(candidate) if candidate.has_nonzero(work).await? => {
                 // The pure variance minimum does not depend on buy/sell

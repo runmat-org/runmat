@@ -53,6 +53,11 @@ copy = Portfolio(original, "LowerBudget", 0.5);
 [copyLower, copyUpper] = copy.getBudget();
 [meanOut, covarianceOut] = copy.getAssetMoments();
 budgetProperty = copy.LowerBudget;
+bounded = setBounds(original, 0.25, 0.75, BoundType="Conditional");
+defaulted = bounded.setDefaultConstraints();
+boundCategories = bounded.BoundType;
+defaultCategories = defaulted.BoundType;
+[defaultLower, defaultUpper] = getBounds(defaulted);
 "#,
     );
     let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
@@ -75,6 +80,20 @@ budgetProperty = copy.LowerBudget;
     };
     assert_eq!(read("meanOut"), copy.property("AssetMean").unwrap());
     assert_eq!(read("covarianceOut"), copy.property("AssetCovar").unwrap());
+    for (name, code) in [("boundCategories", 1.0), ("defaultCategories", 2.0)] {
+        let Value::Object(categories) = read(name) else {
+            panic!("expected categorical BoundType");
+        };
+        assert!(categories.is_class(runmat_types::standard::CATEGORICAL));
+        let Some(Value::Tensor(codes)) = categories.property("Codes") else {
+            panic!("expected categorical codes");
+        };
+        assert_eq!(codes.shape(), [2, 1]);
+        assert_eq!(codes.as_f64_slice().unwrap(), &[code; 2]);
+    }
+    assert!(matches!(read("defaultLower"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.0, 0.0][..])));
+    assert!(matches!(read("defaultUpper"), Value::Tensor(value) if value.shape() == [0, 0]));
 
     assert!(interpret_in_context(&bytecode, unselected).is_err());
     let cancellation = CancellationSource::new();

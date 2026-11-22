@@ -32,10 +32,11 @@ pub enum PortfolioProperty {
     LowerGroup,
     UpperGroup,
     Turnover,
+    BoundType,
 }
 
 impl PortfolioProperty {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Name,
         Self::NumAssets,
         Self::AssetMean,
@@ -59,6 +60,7 @@ impl PortfolioProperty {
         Self::LowerGroup,
         Self::UpperGroup,
         Self::Turnover,
+        Self::BoundType,
     ];
     pub const VECTORS: [Self; 6] = [
         Self::AssetMean,
@@ -104,6 +106,7 @@ impl PortfolioProperty {
             Self::LowerGroup => "LowerGroup",
             Self::UpperGroup => "UpperGroup",
             Self::Turnover => "Turnover",
+            Self::BoundType => "BoundType",
         }
     }
 

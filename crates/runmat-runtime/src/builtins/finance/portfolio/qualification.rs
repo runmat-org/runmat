@@ -39,15 +39,11 @@ impl PortfolioQualification {
 
 impl RuntimeBuiltinService for PortfolioQualification {
     fn bindings_by_name(&self, name: &str) -> Vec<RuntimeBuiltinBinding> {
-        [
-            PortfolioCall::Constructor,
-            PortfolioCall::GetBudget,
-            PortfolioCall::GetAssetMoments,
-        ]
-        .into_iter()
-        .filter(|call| call.identity().name == name)
-        .map(invocation::staged_binding)
-        .collect()
+        PortfolioCall::STAGED
+            .into_iter()
+            .filter(|call| call.identity().name == name)
+            .map(invocation::staged_binding)
+            .collect()
     }
 
     fn portfolio_qualification(&self) -> Option<&Self> {
@@ -120,10 +116,11 @@ impl SelectedPortfolioMethod {
         use crate::object::protocol::{
             ObjectProtocolCallingConvention, ResolvedObjectMethod, ResolvedObjectMethodTarget,
         };
-        let call = match member.display_name() {
-            "getBudget" => PortfolioCall::GetBudget,
-            "getAssetMoments" => PortfolioCall::GetAssetMoments,
-            _ => return Ok(None),
+        let Some(call) = PortfolioCall::STAGED
+            .into_iter()
+            .find(|call| call.method_name() == Some(member.display_name()))
+        else {
+            return Ok(None);
         };
         let Some(runtime) = crate::context::legacy::active() else {
             return Ok(None);

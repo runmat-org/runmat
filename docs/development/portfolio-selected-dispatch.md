@@ -1,6 +1,6 @@
 # Qualify Portfolio through the normal call owner
 
-The staged `Portfolio` constructor and two read methods use the existing
+The staged `Portfolio` constructor and selected methods use the existing
 selected Runtime builtin dispatcher. Enable the developer-only
 `portfolio-qualification` feature to exercise them through normal compiled
 expressions. It installs no default class declaration or builtin entry.
@@ -36,6 +36,33 @@ uses `getBudget(p)`, `p.getBudget()` and `p.getAssetMoments()`. The documented
 no-parenthesis dotted form still needs a class-method read path that
 preserves ordinary stored-property resolution.
 
+## Bound constraints
+
+The constructor accepts the [documented BoundType text inputs](https://www.mathworks.com/help/finance/portfolio.html):
+character vectors, strings, and vectors of strings or cells of character
+vectors. An omitted constructor property remains `[]`, including when the
+constructor sets numeric bounds. Omitting it when copying keeps the source's
+authored value. A supplied scalar expands to the resolved asset count; a
+nonscalar input must provide one kind per asset.
+
+[`setBounds`](https://www.mathworks.com/help/finance/portfolio.setbounds.html)
+uses the same parser and categorical owner. Explicit `[]` clears the type
+property and leaves bounds with their effective Simple meaning. The
+categorical output is a column labeled `simple` or `conditional` by asset.
+Conditional bounds cannot be negative at the corresponding asset coordinate.
+[`setDefaultConstraints`](https://www.mathworks.com/help/finance/portfolio.setdefaultconstraints.html)
+sets the lower bounds to zero, clears the upper bounds, assigns the Simple
+column, and sets both budgets to one. It retains unrelated fields.
+[`getBounds`](https://www.mathworks.com/help/finance/portfolio.getbounds.html)
+returns the two authored numeric bounds.
+
+The continuous frontier refuses retained conditional kinds before solving.
+Reading properties and measuring supplied weights do not solve a feasibility
+problem and can still use the model. The pinned reference still needs to
+settle dictionary levels for unobserved categories and type-only calls
+without a known asset count. Direct property writes and partially reversed
+bound vectors are outside this packet.
+
 ## Remaining before activation
 
 - The existing continuous kernels cover asset names and initial holdings,
@@ -44,12 +71,10 @@ preserves ordinary stored-property resolution.
   frontier entrypoints. The Build Mac validated selected Rust fixtures for
   the constructor, finite admission and original frontier certificates at
   `915463cea3`. That is independent of the new dispatcher fixture.
-- Initializing `BoundType` is observable, even for
-  [`setDefaultConstraints`](https://www.mathworks.com/help/finance/portfolio.setdefaultconstraints.html):
-  configured simple bounds have categorical `BoundType`. The staged
-  default setter does not implement that property. Missing constructor
-  families also include ratio groups, one-way turnover, tracking error and
-  tracking portfolio, cardinality, and conditional bounds and budgets.
+- Missing constraint families include ratio groups, one-way turnover,
+  tracking error and tracking portfolio, cardinality, and conditional
+  budgets. Conditional kinds are stored but the solver does not optimize
+  their semicontinuous feasible set.
 - `estimateAssetMoments`, `checkFeasibility`, `estimateBounds`,
   `plotFrontier`, `estimateMaxSharpeRatio`, custom objectives, and solver
   selection are outside this packet. The moments setter does not yet resolve
@@ -80,4 +105,5 @@ cargo test --locked -p runmat-vm --features portfolio-qualification --test basic
 
 This selector uses both constructor syntaxes, verifies the original and
 copied budget values, and checks a variable shadow, too many outputs, and
-refusal without the original runtime selection.
+refusal without the original runtime selection. It also reads methods and
+typed bound properties through the same selected Runtime dispatch.

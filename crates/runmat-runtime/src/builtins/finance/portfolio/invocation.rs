@@ -2,7 +2,8 @@
 //! does not install these bindings or declare this class.
 
 use super::{
-    allocation, box_budget, construct, moments, BuiltinResult, RootedValue, RuntimeContext, Work,
+    allocation, bounds, box_budget, construct, moments, BuiltinResult, RootedValue, RuntimeContext,
+    Work,
 };
 use crate::builtin::{
     admitted_builtin_future_with, continuation_layout_for, rejected_builtin_future,
@@ -19,6 +20,11 @@ pub(super) fn staged_binding(call: PortfolioCall) -> RuntimeBuiltinBinding {
         PortfolioCall::Constructor => |input| invoke(input, PortfolioCall::Constructor),
         PortfolioCall::GetBudget => |input| invoke(input, PortfolioCall::GetBudget),
         PortfolioCall::GetAssetMoments => |input| invoke(input, PortfolioCall::GetAssetMoments),
+        PortfolioCall::GetBounds => |input| invoke(input, PortfolioCall::GetBounds),
+        PortfolioCall::SetBounds => |input| invoke(input, PortfolioCall::SetBounds),
+        PortfolioCall::SetDefaultConstraints => {
+            |input| invoke(input, PortfolioCall::SetDefaultConstraints)
+        }
     };
     RuntimeBuiltinBinding::new(
         BuiltinBindingIdentity {
@@ -72,22 +78,26 @@ async fn execute(
     }
     let requested = input.requested_outputs.unwrap_or(1);
     let args = input.args.view();
-    match call {
-        PortfolioCall::Constructor => {
-            let value = construct(runtime, args).await?;
-            if requested == 0 {
-                return Ok(RootedValueSequence::empty());
-            }
-            value.try_into_sequence()
+    let value = match call {
+        PortfolioCall::Constructor => construct(runtime, args).await?,
+        PortfolioCall::SetBounds => bounds::set_bounds(runtime, args).await?,
+        PortfolioCall::SetDefaultConstraints => {
+            box_budget::set_default_constraints(runtime, args).await?
         }
-        PortfolioCall::GetBudget | PortfolioCall::GetAssetMoments => {
-            let outputs = if matches!(call, PortfolioCall::GetBudget) {
-                box_budget::get_budget(runtime, args, requested.max(1))?
-            } else {
-                moments::get(runtime, args, requested.max(1))?
-            };
-            publish_pair(runtime, call, outputs, requested)
+        PortfolioCall::GetBudget | PortfolioCall::GetAssetMoments | PortfolioCall::GetBounds => {
+            let outputs = match call {
+                PortfolioCall::GetBudget => box_budget::get_budget(runtime, args, requested.max(1)),
+                PortfolioCall::GetAssetMoments => moments::get(runtime, args, requested.max(1)),
+                PortfolioCall::GetBounds => box_budget::get_bounds(runtime, args, requested.max(1)),
+                _ => unreachable!("selected bound/moment getter"),
+            }?;
+            return publish_pair(runtime, call, outputs, requested);
         }
+    };
+    if requested == 0 {
+        Ok(RootedValueSequence::empty())
+    } else {
+        value.try_into_sequence()
     }
 }
 
