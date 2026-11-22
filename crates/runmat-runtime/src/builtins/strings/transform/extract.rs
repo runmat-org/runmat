@@ -30,17 +30,48 @@ pub(super) async fn extract_builtin(
     if crate::output_count::current_output_count_in(runtime).is_some_and(|n| n > 1) {
         return Err(invalid("expected at most one output"));
     }
-    let text = TextArray::new(NAME, &subject)?;
+    if let Value::Object(object) = &subject {
+        if object.is_class(runmat_types::standard::TALL) {
+            validate_tall_selector(&selector)?;
+            return crate::builtins::table::builtins::extract_tall(runtime, object, selector);
+        }
+    }
+    extract_materialized(runtime, &subject, &selector).await
+}
+
+fn validate_tall_selector(selector: &Value) -> BuiltinResult<()> {
+    use runmat_types::standard::PATTERN;
+    match selector {
+        Value::Num(_) | Value::Int(_) | Value::Tensor(_) => Ok(()),
+        Value::Object(object) if object.is_class(PATTERN) => Ok(()),
+        Value::ObjectArray(array) if array.class_name().is(PATTERN) => {
+            if array.shape().first().copied() != Some(1) {
+                return Err(invalid(
+                    "pattern arrays for tall extraction must have first dimension 1",
+                ));
+            }
+            Ok(())
+        }
+        _ => TextArray::new(NAME, selector).map(|_| ()),
+    }
+}
+
+async fn extract_materialized(
+    runtime: Option<&RuntimeContext>,
+    subject: &Value,
+    selector: &Value,
+) -> BuiltinResult<Value> {
+    let text = TextArray::new(NAME, subject)?;
     let owner = HostAllocationReceipt::capture_owner(runtime)
         .map_err(|error| text_match::allocation(NAME, runtime, error))?;
-    let result = match &selector {
+    let result = match selector {
         Value::Num(_) | Value::Int(_) | Value::Tensor(_) => {
-            by_position(&subject, &text, &selector, runtime).await
+            by_position(subject, &text, selector, runtime).await
         }
         _ => {
-            let cell_output = matches!(&subject, Value::CharArray(_) | Value::Cell(_));
+            let cell_output = matches!(subject, Value::CharArray(_) | Value::Cell(_));
             let mut work = Work::new(NAME, runtime)?;
-            let mut matcher = Matcher::new(&selector, false, &mut work).await?;
+            let mut matcher = Matcher::new(selector, false, &mut work).await?;
             if matches!(&matcher, Matcher::Literal(_)) {
                 literal::extract(&text, &mut matcher, cell_output, runtime, &mut work).await
             } else if matches!(&matcher, Matcher::Alternatives(_)) {
@@ -71,6 +102,9 @@ pub(super) async fn extract_builtin(
     }
     Ok(result)
 }
+
+mod tall_rows;
+pub(crate) use tall_rows::extract_retained_rows;
 
 async fn by_position(
     subject: &Value,
@@ -304,4 +338,27 @@ fn finish(
 
 fn invalid(message: &str) -> RuntimeError {
     text_match::invalid(NAME, message)
+}
+
+#[cfg(test)]
+#[test]
+fn tall_extract_restricts_typed_pattern_arrays_to_one_row() {
+    use crate::builtins::strings::core::pattern::pattern_builtin;
+    use runmat_types::standard::PATTERN;
+    use runmat_value::{ObjectArray, OutputListStorage, SharedShape};
+
+    let pattern = futures::executor::block_on(pattern_builtin(None, Value::string("a"))).unwrap();
+    let selectors = |shape| {
+        Value::ObjectArray(
+            ObjectArray::from_shared_storage_unbounded(
+                PATTERN,
+                OutputListStorage::shared_unbounded(vec![pattern.clone(), pattern.clone()]),
+                SharedShape::new_unmanaged(shape),
+            )
+            .unwrap(),
+        )
+    };
+    assert!(validate_tall_selector(&selectors(vec![1, 2])).is_ok());
+    let error = validate_tall_selector(&selectors(vec![2, 1])).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:extract:InvalidArgument"));
 }

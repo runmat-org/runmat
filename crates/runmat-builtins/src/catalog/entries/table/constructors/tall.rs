@@ -22,7 +22,7 @@ pub const TALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', a fileDatastore over selected immutable locations, or a parquetDatastore over selected immutable files.",
+            description: "Dense host numeric, logical, string, character, or cell array; table or timetable; a row-wise arrayDatastore with OutputType='same'; a fileDatastore over selected immutable locations; or a parquetDatastore over selected immutable files.",
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "T",
@@ -49,13 +49,14 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Defer work on a host array or selected datastore until you gather it.",
         description: "`T = tall(A)` retains a host value in the current session. Use `gather(T)` to recover its class, shape, and values.",
         keywords: &["tall", "deferred", "gather", "table"],
-        related: &["gather", "arrayDatastore", "fileDatastore", "parquetDatastore", "table", "timetable", "tail", "uplus", "uminus"],
+        related: &["gather", "arrayDatastore", "fileDatastore", "parquetDatastore", "table", "timetable", "tail", "extract", "uplus", "uminus"],
         sections: &[BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
             paragraphs: &[
-                "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
+                "Pass a dense host numeric, logical, string, character, or cell array, a table, or a timetable. The tall value shares the source data until you gather it.",
                 "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gathering `T` returns the source in row order without changing its class.",
                 "Use `+T`, `-T`, or `tail(T,k)` to record operations without computing them. For example, `gather(tail(-T,4))` negates the values and returns the last four rows. Each operation uses the same class rules as it does on an ordinary array.",
+                "Use `extract(T,selector)` to defer extraction from a string array, character vector, or cell array of character vectors. For a row-wise arrayDatastore, gather evaluates the transform in row batches using ReadSize.",
                 "In an unrestricted session with an existing pinned input selection, use `fileDatastore` with file or folder paths and an exact selected reader. RunMat resolves the source files from the original immutable inventory and calls the reader under that selection with filesystem writes disabled. Folder discovery honors `FileExtensions` and `IncludeSubfolders`. RunMat visits the locations in input order and each folder's entries in pinned inventory order.",
                 "A path can include a `*` wildcard in its final name, such as `measurements/*.csv`. Matching folders are treated like explicit folder paths. Wildcards in parent directory names, recursive `**` patterns, URLs, and FileSet/DsFileSet locations are unavailable on this route.",
                 "With default nonuniform output in file mode, each file contributes one cell. `tall(ds)` does not enumerate folders, read files or invoke the reader. `gather(tail(T,k))` reads every selected file and keeps only the trailing `k` cells.",

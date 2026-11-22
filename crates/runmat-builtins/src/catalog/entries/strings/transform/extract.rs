@@ -11,14 +11,14 @@ const TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "String array, character vector, or cell array of character vectors.",
+    description: "String array, character vector, cell array of character vectors, or a supported tall text value.",
 };
 const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "newStr",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors.",
+    description: "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors. A tall input returns a deferred tall result.",
 }];
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -72,8 +72,12 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &["Pass a substring, a pattern object, or an array of alternatives. For a column of strings that each contain two matches, the result has two columns: one for the first match and one for the second. A character vector or cell array of character vectors returns its matches as a cell array."],
         },
         BuiltinDocumentationSection {
+            heading: "Extract text from tall values",
+            paragraphs: &["In an unrestricted session, pass retained host text or a row-wise arrayDatastore with OutputType='same' to tall, then call extract. Use gather to evaluate the result. The datastore's ReadSize sets the row batches; the extracted result keeps the same shape and order regardless of batch size. A Pattern array must have first dimension 1. Pass positions and patterns as ordinary arrays."],
+        },
+        BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element. A memory-limited host workspace supports numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions require an unrestricted host workspace. Distributed and tall inputs are not supported."],
+            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element, including across tall batches. A memory-limited host workspace supports ordinary numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions and tall extraction require an unrestricted host workspace. Distributed inputs, file-backed tall extraction, and tall selectors are unavailable."],
         },
     ],
     examples: &[BuiltinExample {
@@ -114,6 +118,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             kind: BuiltinEvidenceKind::UnitTest,
             label: "Finite literal and numeric results, shape and exact claim retirement",
             location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs::extract_literal_patterns_keep_exact_shared_text_shape_and_retirement",
+        }, BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::IntegrationTest,
+            label: "Deferred numeric and pattern extraction across retained row partitions",
+            location: "crates/runmat-vm/tests/tables_timetables.rs::tall_extract_preserves_positions_and_global_match_lanes_across_row_chunks",
         }],
         notes: &[],
     },
@@ -168,6 +176,15 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             }),
             ShapeFact::Unknown,
         ),
+        Some(ValueKindFact::Object(object))
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(runmat_types::standard::TALL)) =>
+        {
+            ValueFact::proven(
+                ValueKindFact::Object(object.clone()),
+                ShapeFact::Unknown,
+                runmat_types::StorageFact::Opaque,
+            )
+        }
         _ => ValueFact::unknown(DynamicReason::RuntimeValue),
     };
     finish_fixed(entry, request, output, diagnostics)
