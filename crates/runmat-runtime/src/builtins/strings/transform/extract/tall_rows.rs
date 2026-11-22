@@ -36,7 +36,7 @@ pub(crate) async fn extract_retained_rows(
         _ => (false, false),
     };
     let mut work = Work::new(NAME, Some(runtime))?;
-    let mut width = None;
+    let mut layout = None;
     let mut strings = Vec::new();
     let mut cells = Vec::new();
     for start in (0..rows).step_by(partition_rows) {
@@ -81,14 +81,25 @@ pub(crate) async fn extract_retained_rows(
                 "retained extraction produced unexpected result dimensions",
             ));
         }
-        match width {
-            Some(width) if width != chunk_width => {
+        match &layout {
+            Some((width, _)) if *width != chunk_width => {
                 return Err(invalid(
                     "pattern extraction requires the same number of matches in each element",
                 ));
             }
             Some(_) => {}
             None => {
+                let shape = if numeric {
+                    text.shape.to_vec()
+                } else {
+                    literal::ResultShape::new(&text, chunk_width, cell_output).to_vec()
+                };
+                // Match the ordinary Cell constructor's minimum rank before
+                // mapping logical indices into final row-major page storage.
+                let shape = match (cell_output, shape.as_slice()) {
+                    (true, [length]) => vec![1, *length],
+                    _ => shape,
+                };
                 let size = text
                     .len
                     .checked_mul(chunk_width)
@@ -98,12 +109,14 @@ pub(crate) async fn extract_retained_rows(
                 } else {
                     strings = result_slots(&mut work, size, StringElement::missing()).await?;
                 }
-                width = Some(chunk_width);
+                layout = Some((chunk_width, shape));
             }
         }
         // Ordinary extraction lays out each match lane contiguously in
         // subject order. Reassemble each lane over the original rows; a
         // singleton chunk's special result orientation cannot change that.
+        let (_, shape) = layout.as_ref().expect("the first row chunk sets the layout");
+        let logical = |index| (index / chunk_rows) * rows + start + index % chunk_rows;
         match output {
             ChunkOutput::String(values) => {
                 write_chunk(
@@ -111,9 +124,7 @@ pub(crate) async fn extract_retained_rows(
                     &mut strings,
                     values.iter(),
                     count,
-                    rows,
-                    start,
-                    chunk_rows,
+                    |index| Some(logical(index)),
                 )
                 .await?;
             }
@@ -123,22 +134,16 @@ pub(crate) async fn extract_retained_rows(
                     &mut cells,
                     values.iter_column_major(),
                     count,
-                    rows,
-                    start,
-                    chunk_rows,
+                    |index| CharArray::row_major_position(shape[0], shape[1], logical(index)),
                 )
                 .await?;
             }
         }
     }
-    let shape = if numeric {
-        text.shape.to_vec()
-    } else {
-        literal::ResultShape::new(&text, width.unwrap_or(0), cell_output).to_vec()
-    };
+    let (_, shape) = layout.expect("nonempty retained input has at least one row chunk");
     work.check()?;
     if cell_output {
-        CellArray::from_column_major(cells, shape)
+        CellArray::new_with_shape(cells, shape)
             .map(Value::Cell)
             .map_err(|cause| invalid(&cause))
     } else {
@@ -181,15 +186,16 @@ async fn write_chunk<'a, T: Clone + 'a>(
     destination: &mut [T],
     values: impl Iterator<Item = &'a T>,
     count: usize,
-    rows: usize,
-    start: usize,
-    chunk_rows: usize,
+    position: impl Fn(usize) -> Option<usize>,
 ) -> BuiltinResult<()> {
     for (index, value) in values.enumerate() {
         if index.is_multiple_of(256) {
             work.checkpoint((count - index).min(256) as u64).await?;
         }
-        destination[(index / chunk_rows) * rows + start + index % chunk_rows] = value.clone();
+        let slot = position(index)
+            .and_then(|offset| destination.get_mut(offset))
+            .ok_or_else(|| invalid("retained extraction produced invalid output geometry"))?;
+        *slot = value.clone();
     }
     Ok(())
 }

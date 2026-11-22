@@ -267,6 +267,16 @@ C = {'A12b3','F01g2';'C4d56','H3i45';'E7f89','J6k78'};
 CM = tall(arrayDatastore(C, 'ReadSize', 2, 'OutputType', 'same'));
 assert(isequal(gather(extract(CM, P)), extract(C, P)));
 assert(isequal(gather(extract(CM, 2)), extract(C, 2)));
+C3 = reshape({'A12b3','C4d56','E7f89','F01g2','H3i45','J6k78', ...
+              'K1l20','L3m45','M6n78','N9o01','P2q34','Q5r67'}, [3 2 2]);
+I3 = reshape(uint16([1 3 4 2 3 4 5 4 3 2 4 5]), [3 2 2]);
+CM3 = tall(arrayDatastore(C3, 'ReadSize', 2, 'OutputType', 'same'));
+matches3 = gather(extract(CM3, P));
+assert(isequal(size(matches3), [3 2 2 2]));
+assert(isequal(matches3, extract(C3, P)) && strcmp(matches3{3,2,2,2}, '67'));
+assert(isequal(gather(extract(CM3, I3)), extract(C3, I3)));
+assert(isequal(gather(tail(extract(CM3, P), 2)), tail(matches3, 2)));
+assert(isequal(gather(extract(tail(CM3, 2), P)), extract(tail(C3, 2), P)));
 S = ["12"; "3x45"];
 bad = extract(tall(arrayDatastore(S, 'ReadSize', 1, 'OutputType', 'same')), P);
 assert(strcmp(class(bad), 'tall'));
