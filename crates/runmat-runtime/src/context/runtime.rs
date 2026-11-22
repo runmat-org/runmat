@@ -61,6 +61,58 @@ impl RuntimeContextLocalId {
     }
 }
 
+/// Read-only handle discovery from a synchronous graphics lifecycle body.
+/// A retained invocation context has only a weak reference to this permit.
+#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+pub(crate) struct GraphicsLifecycleDiscovery {
+    owner: RuntimeContextLocalId,
+    cancellation: CancellationToken,
+    figure: runmat_value::GraphicsReceiverRef,
+    source: runmat_value::GraphicsReceiverRef,
+    polling: Cell<bool>,
+}
+
+#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+impl GraphicsLifecycleDiscovery {
+    pub(crate) fn new(
+        runtime: &RuntimeContext,
+        figure: runmat_value::GraphicsReceiverRef,
+        source: runmat_value::GraphicsReceiverRef,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            owner: runtime.local_identity(),
+            cancellation: runtime.cancellation(),
+            figure,
+            source,
+            polling: Cell::new(false),
+        })
+    }
+
+    pub(crate) fn during_poll<T>(&self, poll: impl FnOnce() -> T) -> T {
+        struct RestorePolling<'a>(&'a Cell<bool>, bool);
+        impl Drop for RestorePolling<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.1);
+            }
+        }
+        let _restore = RestorePolling(&self.polling, self.polling.replace(true));
+        poll()
+    }
+
+    fn source_for(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+    ) -> Option<runmat_value::GraphicsReceiverRef> {
+        (self.polling.get()
+            && self.owner == runtime.local_identity()
+            && !self.cancellation.is_cancelled()
+            && self.cancellation.same_generation(&runtime.cancellation())
+            && self.figure.shares_lease(figure))
+        .then(|| self.source.clone())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeLanguageMode {
     Matlab,
@@ -147,6 +199,8 @@ pub struct RuntimeContext {
     acceleration_policy: Option<super::RuntimeAccelerationPolicy>,
     dense_evd_thread_limit: Option<super::NumericalThreadLimit>,
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    graphics_lifecycle_discovery: Option<std::rc::Weak<GraphicsLifecycleDiscovery>>,
     #[cfg(all(feature = "menu-qualification", any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32"),
@@ -290,6 +344,26 @@ impl RuntimeContext {
         self.graphics_callback_mutation.clone()
     }
 
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn with_graphics_lifecycle_discovery(
+        mut self,
+        discovery: &Rc<GraphicsLifecycleDiscovery>,
+    ) -> Self {
+        self.graphics_lifecycle_discovery = Some(Rc::downgrade(discovery));
+        self
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn graphics_lifecycle_discovery_source(
+        &self,
+        figure: &runmat_value::GraphicsReceiverRef,
+    ) -> Option<runmat_value::GraphicsReceiverRef> {
+        self.graphics_lifecycle_discovery
+            .as_ref()?
+            .upgrade()?
+            .source_for(self, figure)
+    }
+
     #[cfg(all(feature = "menu-qualification", any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32"),
@@ -388,6 +462,8 @@ impl RuntimeContext {
             profiler_parent: None,
             cleanup_completion: None,
             graphics_callback_mutation: None,
+            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            graphics_lifecycle_discovery: None,
             #[cfg(all(feature = "menu-qualification", any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),

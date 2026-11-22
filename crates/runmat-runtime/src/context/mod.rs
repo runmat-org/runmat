@@ -201,6 +201,8 @@ pub use portable_host::{
     PortableForwardingConsoleHost,
 };
 mod runtime;
+#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+pub(crate) use runtime::GraphicsLifecycleDiscovery;
 pub(crate) mod scheduler_messages;
 #[cfg(feature = "plot-core")]
 pub(crate) use runtime::BackgroundCallbackAuthority;

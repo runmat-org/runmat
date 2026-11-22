@@ -26,6 +26,10 @@ impl RuntimeContext {
             .with_language_policy(captured.policy)
             .with_service_ports(captured.services);
         runtime.script_secret_vault = None;
+        #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+        {
+            runtime.graphics_lifecycle_discovery = None;
+        }
         #[cfg(all(feature = "menu-qualification", any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -114,6 +118,8 @@ impl RuntimeContext {
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
             graphics_callback_mutation: None,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            graphics_lifecycle_discovery: None,
             #[cfg(all(feature = "menu-qualification", any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -199,6 +205,8 @@ impl RuntimeContext {
             acceleration_policy,
             dense_evd_thread_limit,
             graphics_callback_mutation: _,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            graphics_lifecycle_discovery: _,
             #[cfg(all(feature = "menu-qualification", any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -298,6 +306,8 @@ impl RuntimeContext {
                     acceleration_policy,
                     dense_evd_thread_limit,
                     graphics_callback_mutation: None,
+                    #[cfg(any(test, feature = "menu-qualification"))]
+                    graphics_lifecycle_discovery: None,
                     #[cfg(all(feature = "menu-qualification", any(
                         all(feature = "gui", not(target_arch = "wasm32")),
                         all(feature = "plot-web", target_arch = "wasm32"),
