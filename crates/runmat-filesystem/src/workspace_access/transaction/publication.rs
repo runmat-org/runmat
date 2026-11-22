@@ -88,6 +88,19 @@ impl SealedWorkspaceCommitKey {
         Ok(())
     }
 
+    async fn reopen_selected<'a>(
+        &self,
+        provider: &'a Arc<dyn FsProvider>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspaceTransferAccess<'a>> {
+        checkpoint()?;
+        let access = reopen(provider, &self.logical, &self.start.selection)?;
+        let authority = access.transfer.prepare_workspace_seal(checkpoint).await?;
+        self.verify_authority(authority.identity)?;
+        checkpoint()?;
+        reopen(provider, &self.logical, &self.start.selection)
+    }
+
     /// Re-attest a fresh selected provider and confirm only this known seal.
     /// Retain both original scopes: an overlay may exclude reserved roots
     /// from the wire selection, but must still reopen exactly the same map.
@@ -107,12 +120,7 @@ impl SealedWorkspaceCommitKey {
             checkpoint()?;
             check_resource(resource.as_ref())
         };
-        check()?;
-        let access = reopen(provider, &self.logical, &self.start.selection)?;
-        let authority = access.transfer.prepare_workspace_seal(&mut check).await?;
-        self.verify_authority(authority.identity)?;
-        check()?;
-        let access = reopen(provider, &self.logical, &self.start.selection)?;
+        let access = self.reopen_selected(provider, &mut check).await?;
         let matched = access
             .transfer
             .confirm_workspace_seal(self, &mut check)
@@ -120,6 +128,30 @@ impl SealedWorkspaceCommitKey {
         check()?;
         reopen(provider, &self.logical, &self.start.selection)?;
         Ok(matched)
+    }
+
+    /// After reconnecting, query the original Finish on a freshly attested
+    /// provider. The saved key is not an authorization grant. If the receipt
+    /// is missing, leave the record unresolved and do not restage edits.
+    pub async fn lookup_with_selected_provider(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        expected: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.validate_finish(expected)?;
+        if provider.path_namespace() != FsPathNamespace::VirtualRooted {
+            return Err(missing_streaming());
+        }
+        let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        let access = self.reopen_selected(provider, &mut check).await?;
+        let outcome = lookup_exact(access.transfer, &self.finish, &mut check).await?;
+        reopen(provider, &self.logical, &self.start.selection)?;
+        Ok(outcome)
     }
 
     /// Query only the original receipt. The host must supply an identity

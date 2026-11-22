@@ -1053,7 +1053,7 @@ mod tests {
                     if (!this.outcome || JSON.stringify(request) !== JSON.stringify(this.key.finish))
                         throw new Error('lookup must use the exact original finish');
                     this.events.push('lookup');
-                    return this.outcome;
+                    return this.hideReceipt ? null : this.outcome;
                 },
                 workspaceSeals: {
                     retired: retired.signal,
@@ -1183,5 +1183,46 @@ mod tests {
         );
         let events: Vec<String> = decode(Reflect::get(&host, &"events".into()).unwrap()).unwrap();
         assert_eq!(&events[10..], ["attest", "confirm", "attest"]);
+
+        // Reconnect with a new provider and abort controller. Only the
+        // retained wire key carries over; the old host is retired.
+        let fresh = Function::new_with_args(
+            "previous",
+            r#"
+                const events = [];
+                const retired = new AbortController();
+                return {
+                    ...previous,
+                    events, reservedWorkspaceRoots: ['/__runmat/packages'],
+                    workspaceSeals: {
+                        retired: retired.signal,
+                        resolveAuthority() {
+                            events.push('attest');
+                            return { project_id: 'proj_' + 'a'.repeat(32), identity: Array(32).fill(3) };
+                        },
+                        retain() { throw new Error('reconnect must not restage'); },
+                        confirm() { throw new Error('seal retention is not a finish receipt'); }
+                    }
+                };
+            "#,
+        )
+        .call1(&JsValue::UNDEFINED, &host)
+        .unwrap();
+        let reconnected: Arc<dyn FsProvider> = Arc::new(provider(&fresh));
+        assert!(matches!(
+            retained
+                .lookup_with_selected_provider(&reconnected, expected, &mut || Ok(()))
+                .await
+                .unwrap(),
+            Some(WorkspacePublicationOutcome::Published { .. })
+        ));
+        Reflect::set(&fresh, &"hideReceipt".into(), &JsValue::TRUE).unwrap();
+        assert!(retained
+            .lookup_with_selected_provider(&reconnected, expected, &mut || Ok(()))
+            .await
+            .unwrap()
+            .is_none());
+        let events: Vec<String> = decode(Reflect::get(&fresh, &"events".into()).unwrap()).unwrap();
+        assert_eq!(events, ["attest", "lookup", "attest", "lookup"]);
     }
 }
