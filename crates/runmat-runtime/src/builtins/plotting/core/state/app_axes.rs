@@ -5,6 +5,7 @@ use crate::builtins::plotting::coordinate_admission::CoordinateWork;
 use crate::builtins::plotting::properties::AppAxesEdits;
 use crate::context::{RuntimeContext, RuntimeGraphicsSceneProposal};
 use crate::execution::RootedValue;
+use runmat_value::Value;
 
 pub(super) fn issue_axes(
     handle: FigureHandle,

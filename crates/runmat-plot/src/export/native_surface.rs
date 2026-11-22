@@ -1595,7 +1595,7 @@ mod parity_tests {
         use runmat_value::GraphicsGridChild;
 
         let cell = GridCell { row: [1, 1], column: [1, 1] };
-        let scene = |panel_width, axes_on_top| {
+        let scene = |panel_width, axes_on_top: bool| {
             let mut figure = Figure::new_with_kind(FigureKind::Ui);
             let axes = figure.add_ui_axes();
             let mut panel = AppControlFrame::defaults(0, AppControlKind::Panel);

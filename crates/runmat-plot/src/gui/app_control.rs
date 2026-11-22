@@ -1185,7 +1185,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert!(narrow_axes[0].outer.width() < wide_axes[0].outer.width());
     assert!(measured_axes(500.0, false).is_empty());
 
-    let ordered_hit = |axes_on_top| {
+    let ordered_hit = |axes_on_top: bool| {
         use runmat_value::GraphicsGridChild;
         let context = egui::Context::default();
         let display = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 180.0));
