@@ -98,7 +98,7 @@ impl RunMatSession {
                     Err(RunError::Runtime(error)) => Some(error),
                     Err(error) => return Err(error),
                 };
-                let diagnostics = self.command_diagnostics(&runtime, error);
+                let diagnostics = self.command_diagnostics(&runtime, error, false)?;
                 runmat_runtime::execution::RootedResult::new(ExecutionOutcome {
                     streams: runmat_runtime::console::take_thread_buffer(),
                     diagnostics,

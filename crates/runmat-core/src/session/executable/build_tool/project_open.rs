@@ -242,10 +242,7 @@ impl RunMatSession {
                 for request in requests {
                     ensure_invocation_allowed(control, runtime)?;
                     check_task_admission(runtime)?;
-                    let outcome = self.execute_request(request).await.result?;
-                    if let Some(error) = outcome.language_error() {
-                        return Err(RunError::Runtime(error));
-                    }
+                    let outcome = self.execute_captured_project_startup(request).await.result?;
                     if outcome.suspension.is_some() {
                         return Err(project_error("project startup did not finish"));
                     }

@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct Prepared<'a> {
     session: &'a mut RunMatSession,
     input: &'a str,
+    return_original_error: bool,
     #[cfg(not(target_arch = "wasm32"))]
     vault: Option<ApprovedForegroundScriptVault>,
     previous_workspace_bindings: HashMap<String, crate::abi::WorkspaceBindingKey>,
@@ -13,6 +14,7 @@ pub(super) struct Prepared<'a> {
 pub(super) async fn prepare<'a>(
     session: &'a mut RunMatSession,
     input: &'a str,
+    return_original_error: bool,
     #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     #[cfg(not(target_arch = "wasm32"))] vault_preflight: bool,
 ) -> Result<Prepared<'a>, RunError> {
@@ -57,6 +59,7 @@ pub(super) async fn prepare<'a>(
     Ok(Prepared {
         session,
         input,
+        return_original_error,
         #[cfg(not(target_arch = "wasm32"))]
         vault,
         previous_workspace_bindings,
@@ -74,7 +77,7 @@ pub(super) async fn prepare_vault_product(
         input,
         services: _services,
         ..
-    } = prepare(session, input, None, true).await?;
+    } = prepare(session, input, false, None, true).await?;
     session.prepare_interactive_vault_digest(input)
 }
 
@@ -86,6 +89,7 @@ pub(super) async fn execute(
     let Prepared {
         session,
         input,
+        return_original_error,
         #[cfg(not(target_arch = "wasm32"))]
         vault,
         previous_workspace_bindings,
@@ -99,6 +103,7 @@ pub(super) async fn execute(
         session.execute_internal(
             input,
             true,
+            return_original_error,
             #[cfg(not(target_arch = "wasm32"))]
             vault,
         )

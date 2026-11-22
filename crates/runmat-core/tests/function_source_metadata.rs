@@ -545,7 +545,8 @@ end
             panic!("expected the original startup runtime error");
         };
         assert_eq!(error.identifier(), Some("Fixture:StartupFailed"));
-        assert!(error.to_string().contains("fixture replacement startup failure"));
+        assert_eq!(error.message(), "fixture replacement startup failure");
+        assert_eq!(error.context.builtin.as_deref(), Some("error"));
         assert!(!receipt.exists());
         assert!(session.selected_native_build_project().is_none());
 
