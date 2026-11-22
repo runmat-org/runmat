@@ -15207,8 +15207,9 @@ fn session_semantic_registry_retires_replaced_source_group() {
         "seed = 0;\nfunction z = inc(x)\n  z = x + 1;\nend\nfunction z = dec(x)\n  z = x - 1;\nend",
     )
     .expect("define source function group");
-    assert!(session.function_registry.resolve_name("inc").is_some());
-    assert!(session.function_registry.resolve_name("dec").is_some());
+    let published = session.published_function_registry_for_testing();
+    assert!(published.resolve_name("inc").is_some());
+    assert!(published.resolve_name("dec").is_some());
     execute_text_request(
         &mut session,
         "seed = 0;\nfunction z = inc(x)\n  z = x + 10;\nend",
