@@ -57,6 +57,19 @@ impl<T> MeteredIo<T> {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl MeteredIo<super::private_control::ControlWriter> {
+    /// Account for the marker byte emitted by the ancillary send syscall.
+    pub async fn send_linux_descriptors(
+        &mut self,
+        child_pid: u32,
+        descriptors: &[rustix::fd::BorrowedFd<'_>],
+    ) -> io::Result<()> {
+        self.inner.send_linux_descriptors(child_pid, descriptors).await?;
+        self.counter.add(1)
+    }
+}
+
 impl<T: AsyncRead + Unpin> AsyncRead for MeteredIo<T> {
     fn poll_read(
         self: Pin<&mut Self>,

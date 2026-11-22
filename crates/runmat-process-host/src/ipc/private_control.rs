@@ -18,6 +18,10 @@ pub use writer::{ControlFrameWriter, ControlWriteError};
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg(target_os = "linux")]
+mod linux_descriptors;
+#[cfg(target_os = "linux")]
+pub use linux_descriptors::MAX_CONTROL_DESCRIPTORS;
 #[cfg(unix)]
 use unix as platform;
 #[cfg(windows)]
