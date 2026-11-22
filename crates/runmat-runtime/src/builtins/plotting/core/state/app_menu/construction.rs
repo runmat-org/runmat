@@ -1218,11 +1218,13 @@ pub(super) fn visible_children<'a>(
     state: &'a FigureState,
     runtime: &'a RuntimeContext,
     parent: &GraphicsPropertySelection,
+    for_read: bool,
 ) -> impl DoubleEndedIterator<Item = (usize, &'a Entry)> + 'a {
     let show_hidden = guard.root_show_hidden_handles;
     let in_callback = runtime
         .graphics_callback_mutation()
-        .is_some_and(|scope| scope.is_live());
+        .is_some_and(|scope| scope.is_live())
+        || (for_read && callbacks::lifecycle::can_discover(guard, state, runtime));
     let parent = parent.receiver().clone();
     state
         .app_menus
@@ -1281,7 +1283,7 @@ async fn set_children(
             .app_menus
             .entry(selection.receiver())
             .ok_or_else(|| error(name, "Children requires an exact Menu or ContextMenu"))?;
-        let siblings: Vec<_> = visible_children(&guard, state, runtime, selection).collect();
+        let siblings: Vec<_> = visible_children(&guard, state, runtime, selection, false).collect();
         if children.len() != siblings.len() {
             return Err(error(
                 name,
