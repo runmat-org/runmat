@@ -192,6 +192,14 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
 
         (Value::HandleObject(a), Value::HandleObject(b)) => same_live_builtin_handle(a, b),
 
+        (Value::Object(a), Value::Object(b))
+            if a.is_class(runmat_types::standard::BUILD_TASK_SKIP_REASON) =>
+        {
+            task_skip_reason_member(a)
+                .zip(task_skip_reason_member(b))
+                .is_some_and(|(a, b)| a == b)
+        }
+
         (a @ Value::Object(_), b @ Value::Object(_))
             if crate::builtins::datetime::is_datetime_object(a)
                 && crate::builtins::datetime::is_datetime_object(b) =>
@@ -213,6 +221,24 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
         // Different types are not equal
         _ => false,
     }
+}
+
+/// Build results carry an immutable builtin enumeration member as an ordinary
+/// object value. Compare the declared member rather than the object payload's
+/// storage identity. Selected source classes and other objects have their own
+/// comparison contracts.
+fn task_skip_reason_member(object: &runmat_value::ObjectInstance) -> Option<&str> {
+    use runmat_types::standard::{BUILD_TASK_SKIP_REASON, BUILD_TASK_SKIP_REASON_MEMBERS};
+    if !object.is_class(BUILD_TASK_SKIP_REASON)
+        || object.selected_class().is_some()
+        || object.has_native_payload()
+        || object.dynamic_property_count() != 0
+        || object.property_count() != 1
+    {
+        return None;
+    }
+    crate::object::resolve::enumeration_member_name(object)
+        .filter(|member| BUILD_TASK_SKIP_REASON_MEMBERS.contains(member))
 }
 
 /// Copies of a live ordinary built-in handle refer to the same object.

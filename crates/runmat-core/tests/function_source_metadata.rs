@@ -1392,6 +1392,25 @@ end
         assert_skip_reason(task, "DependencyFailed");
         assert_duration(task.property("Duration").unwrap(), std::time::Duration::ZERO);
     }
+    let dependency_reason = result_task(&tasks.data()[1])
+        .property("SkipReason")
+        .unwrap()
+        .clone();
+    let transitive_reason = result_task(&tasks.data()[2])
+        .property("SkipReason")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        runmat_runtime::call_builtin_async_in_context(
+            &result_runtime,
+            "isequal",
+            &[dependency_reason.clone(), transitive_reason],
+        )
+        .await
+        .unwrap()
+        .value(),
+        &Value::Bool(true)
+    );
 
     let observed_skipped = session
         .observe_selected_build_plan(&graph_file, &edited_plan, &["fence"], &["generate".into()], &control)
@@ -1404,6 +1423,17 @@ end
     let skipped = result_task(&tasks.data()[0]);
     assert_eq!(skipped.property("Skipped"), Some(&Value::Bool(true)));
     assert_skip_reason(skipped, "UserRequested");
+    assert_eq!(
+        runmat_runtime::call_builtin_async_in_context(
+            &result_runtime,
+            "isequal",
+            &[dependency_reason, skipped.property("SkipReason").unwrap().clone()],
+        )
+        .await
+        .unwrap()
+        .value(),
+        &Value::Bool(false)
+    );
     assert_duration(skipped.property("Duration").unwrap(), std::time::Duration::ZERO);
     assert_empty_skip_reason(result_task(&tasks.data()[1]));
 
