@@ -5,6 +5,27 @@ const REGISTER_NAME: &str = "comma-separated sequence register";
 pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
     let mut live_producer = None;
     for (pc, instruction) in instructions.iter().enumerate() {
+        if let Instr::CallAutomaticStatement {
+            identity,
+            fallback_policy,
+            workspace_name,
+            ..
+        } = instruction
+        {
+            let exact_name = matches!(
+                identity, runmat_types::CallableIdentity::DynamicName(name) if name.0 == "addPlugin"
+            );
+            if !exact_name
+                || *fallback_policy != runmat_types::CallableFallbackPolicy::RuntimeNameResolution
+                || workspace_name
+                    .as_deref()
+                    .is_some_and(|name| name != "addPlugin")
+            {
+                return Err(format!(
+                    "automatic statement has an invalid callable identity at instruction {pc}"
+                ));
+            }
+        }
         if is_producer(instruction) {
             if let Some(producer) = live_producer {
                 return Err(format!(
@@ -35,6 +56,13 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
                     "{REGISTER_NAME} produced at instruction {producer} must be consumed immediately, before instruction {pc}"
                 ));
             }
+            if is_automatic_producer(&instructions[producer])
+                != matches!(instruction, Instr::PublishAutomaticStatement { .. })
+            {
+                return Err(format!(
+                    "{REGISTER_NAME} automatic result producer and consumer disagree at instruction {pc}"
+                ));
+            }
             continue;
         }
         if let Some(producer) = live_producer {
@@ -47,6 +75,17 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
         return Err(format!(
             "{REGISTER_NAME} produced at instruction {producer} remains live at the function boundary"
         ));
+    }
+    for (pc, instruction) in instructions.iter().enumerate() {
+        for successor in super::control_flow::normal_successors(instructions, pc)? {
+            if matches!(
+                instructions.get(successor),
+                Some(Instr::PublishAutomaticStatement { .. })
+            ) && (successor != pc + 1 || !is_automatic_producer(instruction))
+            {
+                return Err(format!("automatic statement at instruction {successor} can be entered without its producer"));
+            }
+        }
     }
     Ok(())
 }
@@ -63,6 +102,7 @@ fn is_producer(instruction: &Instr) -> bool {
             }
             | Instr::CaptureCallOutputSequence
             | Instr::CaptureScalarSequence
+            | Instr::CallAutomaticStatement { .. }
     )
 }
 
@@ -73,7 +113,12 @@ fn is_consumer(instruction: &Instr) -> bool {
             | Instr::StoreMemberDynamicSequence
             | Instr::CommitPreparedOutputTargets { .. }
             | Instr::CommitFixedAssignment { .. }
+            | Instr::PublishAutomaticStatement { .. }
     )
+}
+
+fn is_automatic_producer(instruction: &Instr) -> bool {
+    matches!(instruction, Instr::CallAutomaticStatement { .. })
 }
 
 fn is_output_slot_call(instruction: &Instr) -> bool {

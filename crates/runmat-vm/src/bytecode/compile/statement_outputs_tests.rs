@@ -147,6 +147,41 @@ fn resolved_builtin_statement_use_is_not_output_arity_or_a_spelling_match() {
 }
 
 #[test]
+fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
+    let statement = compile_source("e = MException('Fixture:Raised', 'message'); throw(e)");
+    assert!(statement.instructions.windows(2).any(|pair| matches!(
+        pair,
+        [
+            Instr::CallAutomaticStatement { identity: runmat_types::CallableIdentity::DynamicName(name), .. },
+            Instr::PublishAutomaticStatement { .. }
+        ] if name.0 == "throw"
+    )));
+    let encoded = crate::encode_interpreter_script_v2(&statement).expect("encode statement pair");
+    let decoded = crate::decode_interpreter_script_v2(&encoded).expect("decode statement pair");
+    assert_eq!(decoded.instructions, statement.instructions);
+
+    let rethrow = compile_source("e = MException('Fixture:Raised', 'message'); rethrow(e)");
+    assert!(rethrow.instructions.iter().any(|instruction| matches!(
+        instruction,
+        Instr::CallBuiltinMulti(name, 1, 0) if name == "rethrow"
+    )));
+
+    for source in [
+        "e = MException('Fixture:Raised', 'message'); out = throw(e);",
+        "throw(41)\nfunction out = throw(x)\nout = x + 1;\nend",
+    ] {
+        let bytecode = compile_source(source);
+        assert!(
+            !bytecode.instructions.iter().any(|instruction| matches!(
+                instruction,
+                Instr::CallAutomaticStatement { .. } | Instr::PublishAutomaticStatement { .. }
+            )),
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn local_vault_call_carries_source_intent_without_a_value_echo() {
     use runmat_hir::{BuiltinId, HirCallableRef, HirExprKind, HirStmtKind};
     use runmat_mir::LocalScriptSecretUse;

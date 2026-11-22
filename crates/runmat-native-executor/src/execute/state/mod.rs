@@ -188,6 +188,10 @@ pub(super) struct HostState {
     vectorized_regions: u64,
     workspace: Option<super::workspace::NativeWorkspaceState>,
     last_expression: Option<NativeValueRef>,
+    pub(super) automatic_statement: Option<(
+        runmat_types::ProgramPointId,
+        Option<runmat_runtime::execution::RootedValue>,
+    )>,
     // Fields drop in declaration order. Pending work/service destructors may
     // trace or collect values, so retain the arena's GC roots until every
     // execution-owned future, capture, receiver and workspace has been dropped.

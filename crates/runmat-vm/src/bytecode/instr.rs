@@ -829,6 +829,17 @@ pub enum Instr {
     SubmitBatch {
         arg_count: usize,
     },
+    /// An unqualified source call whose optional scalar completion goes to
+    /// the statement sequence register, never directly to an ordinary Value.
+    CallAutomaticStatement {
+        identity: runmat_types::CallableIdentity,
+        fallback_policy: runmat_types::CallableFallbackPolicy,
+        workspace_name: Option<String>,
+        specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
+    },
+    PublishAutomaticStatement {
+        ans_slot: usize,
+    },
 }
 
 #[cfg(feature = "native-accel")]
@@ -899,7 +910,12 @@ impl Instr {
             Instr::MemberSequenceCardinality => effect(1, 1),
             Instr::LoadMemberSequenceUsingOutputSlot { .. } => effect(1, 0),
             Instr::LoadMemberDynamicSequenceUsingOutputSlot { .. } => effect(2, 0),
-            Instr::CaptureCallOutputSequence | Instr::MoveCapturedSequence { .. } => effect(0, 0),
+            Instr::CaptureCallOutputSequence
+            | Instr::MoveCapturedSequence { .. }
+            | Instr::PublishAutomaticStatement { .. } => effect(0, 0),
+            Instr::CallAutomaticStatement { specs, .. } => {
+                effect(specs.iter().map(|spec| spec.stack_operand_count()).sum(), 0)
+            }
             Instr::CaptureScalarSequence => effect(1, 0),
             Instr::ReadSubscriptPath {
                 steps,

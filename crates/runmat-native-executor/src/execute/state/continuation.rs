@@ -132,6 +132,7 @@ impl HostState {
             }
         }
         self.sequence_assignment_register = None;
+        self.automatic_statement = None;
         if let Some(mut prepared) = self.prepared_multi_assignment.take() {
             if let Err(error) = prepared.release_fixed_original(&mut self.arena) {
                 if reference_error.is_none() {

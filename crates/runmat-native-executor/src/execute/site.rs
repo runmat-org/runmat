@@ -272,15 +272,20 @@ fn execute_inner(
             .frame_state
             .as_ref()
             .unwrap_or(&block.terminator.frame_state);
-        if super::deoptimization::checkpoint(
-            state,
-            call,
-            &instruction.site,
-            frame_state,
-            &block.region_boundaries,
-            instruction.safepoint,
-            exit,
-        )? {
+        // A completed automatic call owns one pending result through its
+        // adjacent statement output. The interpreter has no copy of that
+        // completion; keep the pair on this native frame until it is consumed.
+        if state.automatic_statement.is_none()
+            && super::deoptimization::checkpoint(
+                state,
+                call,
+                &instruction.site,
+                frame_state,
+                &block.region_boundaries,
+                instruction.safepoint,
+                exit,
+            )?
+        {
             return Ok(NativeSiteOutcome::exit());
         }
         if request.phase == NativeSitePhase::TERMINATOR_RVALUE && instruction.site.ordinal == 0 {
@@ -409,6 +414,34 @@ fn execute_instruction(
     match &instruction.operation {
         NativeOperation::Rvalue {
             value,
+            result: runmat_native_codegen::NativeRvalueResult::AutomaticStatement,
+        } => {
+            let result = match value {
+                runmat_mir::MirRvalue::Call(call) => {
+                    super::call::evaluate_automatic_statement(state, call)?
+                }
+                _ => {
+                    return Err(NativeExecutorError::Host(
+                        "native automatic statement requires a selected call".into(),
+                    ))
+                }
+            };
+            let mut result = result.into_iter();
+            let selected = result
+                .next()
+                .map(|value| {
+                    runmat_runtime::execution::RootedValue::in_context(value, &state.runtime)
+                })
+                .transpose()?;
+            if result.next().is_some() || state.automatic_statement.is_some() {
+                return Err(NativeExecutorError::Host(
+                    "native automatic statement exceeded its selected result slot".into(),
+                ));
+            }
+            state.automatic_statement = Some((instruction.site.point, selected));
+        }
+        NativeOperation::Rvalue {
+            value,
             result: runmat_native_codegen::NativeRvalueResult::MultiAssignment(targets),
         } if targets
             .targets
@@ -504,7 +537,11 @@ fn execute_statement(
     match statement {
         MirStmtKind::StatementOutput(output) => {
             if !super::call_suspension::take_completed_statement_output(state)? {
-                super::call_suspension::begin_statement_output(state, output)?;
+                super::call_suspension::begin_statement_output(
+                    state,
+                    output,
+                    instruction.site.point,
+                )?;
             }
         }
         MirStmtKind::Expr(_) => {

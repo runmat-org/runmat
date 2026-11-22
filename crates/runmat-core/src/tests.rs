@@ -13446,9 +13446,9 @@ fn try_catch_binding_uses_semantic_vm() {
             "leaf = MException('Project:Leaf', 'underlying issue');\n",
             "originalStack = custom.stack;\n",
             "emptyStackOK = size(originalStack, 1) == 0 && size(originalStack, 2) == 1;\n",
-            "custom = addCause(custom, leaf);\n",
+            "custom = addCause(custom, leaf); ans = 53;\n",
             "try\n",
-            "  throw(custom);\n",
+            "  throw(custom)\n",
             "catch raised\n",
             "  priorStack = raised.stack; raisedChild = raised.cause{1};\n",
             "  raisedOK = strcmp(raised.identifier, 'Project:New') && ",
@@ -13465,15 +13465,27 @@ fn try_catch_binding_uses_semantic_vm() {
             "      rethrow(fresh);\n",
             "    catch repeat\n",
             "      repeatStack = repeat.stack;\n",
-            "      rethrowSiteOK = repeatStack.line == 12;\n",
+            "      rethrowSiteOK = repeatStack.line == 12 && ans == 53;\n",
             "    end\n",
             "  end\n",
+            "end\n",
+            "try\n",
+            "  unexpected = throw(custom);\n",
+            "catch wrongDemand\n",
+            "  explicitDemandOK = strcmp(wrongDemand.identifier, 'RunMat:MException:ThrowOutputs');\n",
             "end\n",
         ),
     )
     .expect("authored construction and selected throw dispatch");
     assert!(!thrown.has_errors(), "{thrown:?}");
-    for name in ["emptyStackOK", "raisedOK", "causesOK", "throwSitesOK", "rethrowSiteOK"] {
+    for name in [
+        "emptyStackOK",
+        "raisedOK",
+        "causesOK",
+        "throwSitesOK",
+        "rethrowSiteOK",
+        "explicitDemandOK",
+    ] {
         assert!(
             outcome_has_named_upsert(&thrown, name, &runmat_value::Value::Bool(true)),
             "missing authored throw proof {name}: {thrown:?}"
@@ -14150,7 +14162,8 @@ fn expression_statement_shadowed_zero_output_function_name_indexes_variable() {
 #[test]
 fn expression_statement_one_output_function_keeps_ans_display() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let source = "function y = inc(x)\n  y = x + 1;\nend\ninc(2)";
+    // A lexical function shadows the catalogued no-output exception method.
+    let source = "function y = throw(x)\n  y = x + 1;\nend\nthrow(2)";
 
     let prepared = session
         .compile_input(source)
@@ -18043,9 +18056,41 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
             "catch inner\nrethrow(inner);\nend\ncatch outer\ny = 7;\nid = outer.identifier;\nstack = outer.stack;\nend\nend\n",
             "function z = nativeThrowAtIndex()\nvalues = [1, 2];\nz = values(3);\nend\n",
             "function [y, id] = nativeNestedControl(x)\nid = 0;\ntry\nif x < 0\nvalues = [1, 2];\nz = values(3);\nend\ny = x + 1;\ncatch e\ny = 0;\nid = e.identifier;\nend\nend\n",
+            "function [id, kept] = nativeBareThrow()\n",
+            "id = 'unexpected'; ans = 62;\n",
+            "e = MException('Fixture:NativeThrow', 'message');\n",
+            "try\nthrow(e)\ncatch caught\nid = caught.identifier;\nend\n",
+            "kept = ans;\nend\n",
         ),
     );
     let unit = block_on(session.compile_executable_unit(source, None)).expect("compile unit");
+    let bare_throw = ProcedureInvocation {
+        target: ProcedureTarget::Function("nativeBareThrow".into()),
+        arguments: crate::ProcedureArguments::Source(Vec::new()),
+        requested_outputs: 2,
+    };
+    let interpreted_bare_throw = block_on(session.invoke_executable(
+        &unit,
+        bare_throw.clone(),
+        &InvocationControl::default(),
+    ))
+    .expect("interpreted caught bare throw");
+    let native_bare_throw = block_on(session.invoke_executable(
+        &unit,
+        bare_throw,
+        &InvocationControl::default().force_generic_native(),
+    ))
+    .expect("native caught bare throw");
+    assert_eq!(native_bare_throw, interpreted_bare_throw);
+    assert_output_values(
+        &native_bare_throw,
+        &[
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+                "Fixture:NativeThrow",
+            )),
+            runmat_value::Value::Num(62.0),
+        ],
+    );
     let no_error = ProcedureInvocation {
         target: ProcedureTarget::Function("nativeTryOk".into()),
         arguments: crate::ProcedureArguments::Source(vec![runmat_value::Value::Num(4.0)]),

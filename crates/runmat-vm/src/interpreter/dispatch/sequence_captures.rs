@@ -169,6 +169,7 @@ impl SequenceState {
     fn with_capture_gate(gate: FrameCollectionGate, context: Option<RuntimeContext>) -> Self {
         Self {
             assignment: None,
+            automatic_statement: None,
             call_outputs: None,
             captures: crate::runtime::workspace::FrameMap::with_hasher_in(
                 RandomState::new(),

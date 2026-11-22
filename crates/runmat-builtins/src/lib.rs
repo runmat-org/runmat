@@ -936,14 +936,34 @@ pub fn suppresses_auto_output(name: &str) -> bool {
 /// may suppress implicit `ans` display while still returning a value when one
 /// is explicitly requested.
 pub fn builtin_declares_zero_outputs(name: &str) -> bool {
-    builtin_descriptor_by_name(name).is_some_and(|descriptor| {
-        descriptor.output_mode == BuiltinOutputMode::Fixed
-            && !descriptor.signatures.is_empty()
-            && descriptor
-                .signatures
+    builtin_descriptor_by_name(name).is_some_and(descriptor_has_fixed_zero_outputs)
+}
+
+fn descriptor_has_fixed_zero_outputs(descriptor: &BuiltinDescriptor) -> bool {
+    descriptor.output_mode == BuiltinOutputMode::Fixed
+        && !descriptor.signatures.is_empty()
+        && descriptor
+            .signatures
+            .iter()
+            .all(|signature| signature.outputs.is_empty())
+}
+
+/// Does a dynamic function-syntax call have a catalogued method spelling that
+/// can complete without a result? This only selects the compiler's optional
+/// statement route; the runtime still resolves the actual receiver/callable.
+pub fn builtin_method_may_have_no_statement_output(member: &str) -> bool {
+    static VOID_METHOD_NAMES: std::sync::LazyLock<std::collections::HashSet<&'static str>> =
+        std::sync::LazyLock::new(|| {
+            builtin_catalog_entries()
                 .iter()
-                .all(|signature| signature.outputs.is_empty())
-    })
+                .filter(|entry| {
+                    entry.descriptor.completion_policy == BuiltinCompletionPolicy::MethodOnly
+                        && descriptor_has_fixed_zero_outputs(entry.descriptor)
+                })
+                .filter_map(|entry| entry.identity.name.rsplit_once('.').map(|(_, name)| name))
+                .collect()
+        });
+    VOID_METHOD_NAMES.contains(member)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

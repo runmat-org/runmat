@@ -522,6 +522,7 @@ impl HostState {
             vectorized_regions: 0,
             workspace: Some(workspace),
             last_expression: None,
+            automatic_statement: None,
             lexical_environment,
             _lexical_roots: lexical_roots,
         };

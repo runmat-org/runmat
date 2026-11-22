@@ -300,6 +300,9 @@ pub enum MirStatementOutputSource {
     Expression,
     /// The complete binding after assignment, including indexed/member writes.
     Local(MirLocalId),
+    /// The immediately preceding selected call can complete without a
+    /// value. Only a scalar completion assigns and displays this ans slot.
+    AutomaticCall { ans: MirLocalId },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

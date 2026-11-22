@@ -487,14 +487,16 @@ the component. No new facts are emitted with the legacy pair.
 ### Preserve paired portable revisions
 
 The instruction wire owner admits exactly bytecode/function-registry pairs
-27/19 and 28/20. A legacy pair requires all class/method display records and
+27/19, 28/20, and 32/24. The 27/19 pair requires all class/method display records and
 property Hidden/Abstract fields to be omitted. Even an explicit Unknown display
-record is a new field and is rejected under the legacy pair. The new pair
-accepts optional evidence, with omission still meaning Unknown. Mixed pairs and
-earlier revisions remain unsupported. Interpreter V2 scripts use bytecode 27
-or 28; programs require the corresponding exact registry pair.
+record is a new field and is rejected under 27/19. The later pairs accept
+optional evidence, with omission still meaning Unknown. Only 32/24 carries
+automatic function-statement results. The experimental 30/22 and 31/23
+formats also describe capabilities outside this intake and are not admitted.
+Interpreter V2 scripts use bytecode 27, 28, or 32; programs require the
+corresponding exact registry pair.
 
-Fresh compilation emits 28/20. The admitted revision is retained as nonserialized
+Fresh compilation emits 32/24. The admitted revision is retained as nonserialized
 transport provenance in Bytecode/FunctionRegistry and Core's existing imported
 contract. It supplies no definition or receiver authority and is excluded from
 semantic body fingerprints. Re-encoding preserves an admitted legacy pair or an
@@ -503,6 +505,9 @@ bound bodies, nested registry bodies and Core's full compiler inventory before
 foreign projections are removed. Core imports each original dependency product
 under its own pair and preserves that pair through registry reconstruction and
 exact envelope re-emission. The outer executable protocol is unchanged.
+Executable worker requests also check the MIR revision; the function-statement
+form uses MIR 22 and Native IR 26. Reading an older interpreter artifact does
+not grant admission to an older executable-unit or Native IR envelope.
 
 Recompiling an original declaration can supply facts missing from a legacy
 artifact; re-encoding cannot recover them. Changing a legacy in-memory product

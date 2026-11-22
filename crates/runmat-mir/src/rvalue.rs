@@ -81,6 +81,24 @@ pub enum MirRvalue {
 }
 
 impl MirRvalue {
+    /// Select function syntax that may reach a catalogued no-output method.
+    /// Resolve the actual receiver and callable at runtime. A user function
+    /// with the same name can still return an ordinary statement result.
+    pub fn may_have_automatic_statement_result(&self) -> bool {
+        use runmat_types::{CallSyntax, CallableIdentity};
+        match self {
+            Self::Call(call) => {
+                call.syntax == CallSyntax::Plain
+                    && !call.bare_identifier
+                    && call.requested_outputs.known_count() == Some(1)
+                    && matches!(&call.callee,
+                        crate::MirCallee::Static(CallableIdentity::DynamicName(name))
+                            if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0))
+            }
+            _ => false,
+        }
+    }
+
     /// Whether an expression statement carries a statement-output result.
     /// This is a source role, not a retained sequence's runtime cardinality.
     pub fn has_statement_result(&self) -> bool {

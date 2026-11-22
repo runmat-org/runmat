@@ -1101,6 +1101,11 @@ impl Compiler {
             }
             MirStmtKind::Expr(value) => {
                 self.pending_place_mutation = None;
+                if matches!(next, Some(MirStmtKind::StatementOutput(output))
+                    if matches!(output.source, runmat_mir::MirStatementOutputSource::AutomaticCall { .. }))
+                {
+                    return self.compile_automatic_statement_call(value);
+                }
                 self.compile_mir_rvalue(value)?;
                 if value.has_statement_result()
                     && !matches!(next, Some(MirStmtKind::StatementOutput(output))
@@ -1125,6 +1130,11 @@ impl Compiler {
                             label: self.statement_output_label(&output.label)?,
                         });
                         self.emit(Instr::Pop);
+                        Ok(())
+                    }
+                    runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => {
+                        let ans_slot = self.mir_local_slot(ans)?;
+                        self.emit(Instr::PublishAutomaticStatement { ans_slot });
                         Ok(())
                     }
                 }
@@ -1156,6 +1166,37 @@ impl Compiler {
                 self.pending_place_mutation = None;
                 self.compile_mir_sequence_capture(destination.0, source)
             }
+        }
+    }
+
+    fn compile_automatic_statement_call(&mut self, value: &MirRvalue) -> Result<(), CompileError> {
+        if !value.may_have_automatic_statement_result() {
+            return Err(self.compile_error("invalid automatic statement call"));
+        }
+        match value {
+            MirRvalue::Call(call) => {
+                let MirCallee::Static(identity) = &call.callee else {
+                    return Err(self.compile_error("automatic named statement lacks a static name"));
+                };
+                let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+                for arg in &call.args {
+                    self.compile_mir_call_arg(arg)?;
+                }
+                self.emit_call(
+                    Instr::CallAutomaticStatement {
+                        identity: identity.clone(),
+                        fallback_policy: call.fallback_policy,
+                        workspace_name: call
+                            .workspace_first_name
+                            .as_ref()
+                            .map(|name| name.0.clone()),
+                        specs,
+                    },
+                    call,
+                );
+                Ok(())
+            }
+            _ => Err(self.compile_error("invalid automatic statement call")),
         }
     }
 

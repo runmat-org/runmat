@@ -104,10 +104,14 @@ and caught exceptions can both be inputs to `base = addCause(base, cause)`
 or `base = base.addCause(cause)`. The returned value appends the cause after
 any existing causes without changing either input.
 
-Call `throw(e)` or `e.throw()` to raise the exception at the current call
+Call `throw(e)` or `e.throw();` to raise the exception at the current call
 site. The raised exception keeps the identifier, message, and attached
 causes, and records a new stack. Use `rethrow(e)` to preserve the stack of a
-caught failure. Construction, cause append, and new stack capture require
+caught failure. Function-syntax statements `throw(e)` and `rethrow(e)` do
+not write `ans`, even without a semicolon. A selected `throw` method does
+not accept an assigned output. Normal name resolution still takes
+precedence: a user function named `throw` can return a value.
+Construction, cause append, and new stack capture require
 ordinary host allocation. A finite policy can still admit reads of the
 retained properties. `Correction` is not implemented.
 

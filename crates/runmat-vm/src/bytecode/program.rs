@@ -1614,6 +1614,7 @@ impl FunctionRegistry {
                 builtin_execution_stack(name)
             }
             Instr::CallFunctionMulti { identity, .. }
+            | Instr::CallAutomaticStatement { identity, .. }
             | Instr::CallFunctionMultiUsingOutputSlot { identity, .. }
             | Instr::CallWorkspaceFirstMulti { identity, .. }
             | Instr::CallWorkspaceFirstMultiUsingOutputSlot { identity, .. }
