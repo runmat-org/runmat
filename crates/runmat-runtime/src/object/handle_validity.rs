@@ -292,12 +292,17 @@ impl RuntimeContext {
                 generation: cancellation,
             };
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-            if self.graphics_callback_mutation().is_some() {
-                let host = self
-                    .service_ports()
-                    .require_graphics_presentation(WAITFOR)
-                    .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-                return host.prepare_native_nested_handle_wait(self, request)?.await;
+            {
+                let selected_callback = self.graphics_callback_mutation().is_some();
+                #[cfg(feature = "menu-qualification")]
+                let selected_callback = selected_callback || self.foreground_graphics_lifecycle().is_some();
+                if selected_callback {
+                    let host = self
+                        .service_ports()
+                        .require_graphics_presentation(WAITFOR)
+                        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+                    return host.prepare_native_nested_handle_wait(self, request)?.await;
+                }
             }
             if self
                 .service_ports()

@@ -7,10 +7,39 @@ use std::task::Poll;
 
 struct CallbackSuspension {
     frame: CallbackFrameId,
-    claim: Arc<CallbackClaim>,
     receiver: GraphicsReceiverRef,
     cancellation: runmat_execution::cancellation::CancellationToken,
-    _mutation: MutationSuspension,
+    source: SuspensionSource,
+}
+
+enum SuspensionSource {
+    Host { claim: Arc<CallbackClaim>, _mutation: MutationSuspension },
+    #[cfg(feature = "menu-qualification")]
+    Foreground {
+        lifecycle: Rc<ForegroundLifecycle>,
+        interruptible: bool,
+        _guard: super::foreground::ForegroundSuspension,
+    },
+}
+
+impl CallbackSuspension {
+    fn invocation_is_live(&self, runtime: &RuntimeContext) -> bool {
+        !self.cancellation.is_cancelled()
+            && self.cancellation.same_generation(&runtime.cancellation())
+            && match &self.source {
+                SuspensionSource::Host { claim, .. } => claim.is_live(),
+                #[cfg(feature = "menu-qualification")]
+                SuspensionSource::Foreground { lifecycle, .. } => lifecycle.state(runtime).is_some(),
+            }
+    }
+
+    fn can_resume(&self, runtime: &RuntimeContext) -> bool {
+        self.invocation_is_live(runtime) && match &self.source {
+            SuspensionSource::Host { .. } => true,
+            #[cfg(feature = "menu-qualification")]
+            SuspensionSource::Foreground { lifecycle, .. } => lifecycle.still_selected(runtime),
+        }
+    }
 }
 
 pub(super) struct DeferredCallback {
@@ -79,6 +108,10 @@ impl RuntimeGraphicsCallbackQueue {
             if runtime.graphics_callback_mutation().is_some() {
                 return Err(boundary.selection_lost());
             }
+            #[cfg(feature = "menu-qualification")]
+            if runtime.foreground_graphics_lifecycle().is_some() {
+                return Err(boundary.selection_lost());
+            }
             // A foreground wait relies on the existing session driver; an
             // installed queue without that driver would leave it pending.
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -94,17 +127,8 @@ impl RuntimeGraphicsCallbackQueue {
             }
             return Ok(None);
         };
-        let selected = runtime
-            .graphics_callback_mutation()
-            .ok_or_else(|| boundary.selection_lost())?;
-        let parked = frame
-            .mutation
-            .as_ref()
-            .filter(|mutation| mutation.same_scope(&selected))
-            .ok_or_else(|| boundary.selection_lost())?;
         if !frame.cancellation.same_generation(&runtime.cancellation())
             || frame.cancellation.is_cancelled()
-            || !frame.envelope.claim.is_live()
         {
             return Err(boundary.selection_lost());
         }
@@ -115,13 +139,32 @@ impl RuntimeGraphicsCallbackQueue {
             .receiver
             .clone()
             .ok_or_else(|| boundary.selection_lost())?;
-        let mutation = parked.suspend().ok_or_else(|| boundary.selection_lost())?;
+        let source = match &frame.source {
+            CallbackFrameSource::Host(envelope) => {
+                let selected = runtime.graphics_callback_mutation().ok_or_else(|| boundary.selection_lost())?;
+                let parked = frame.mutation.as_ref().filter(|mutation| mutation.same_scope(&selected))
+                    .filter(|_| envelope.claim.is_live()).ok_or_else(|| boundary.selection_lost())?;
+                let mutation = parked.suspend().ok_or_else(|| boundary.selection_lost())?;
+                SuspensionSource::Host { claim: Arc::clone(&envelope.claim), _mutation: mutation }
+            }
+            #[cfg(feature = "menu-qualification")]
+            CallbackFrameSource::Foreground(lifecycle) => {
+                if !runtime.foreground_graphics_lifecycle().and_then(Weak::upgrade)
+                    .is_some_and(|permit| Rc::ptr_eq(&permit, lifecycle))
+                {
+                    return Err(boundary.selection_lost());
+                }
+                let (scene, interruptible) = lifecycle.state(runtime)
+                    .ok_or_else(|| boundary.selection_lost())?;
+                let guard = lifecycle.suspend(scene).ok_or_else(|| boundary.selection_lost())?;
+                SuspensionSource::Foreground { lifecycle: lifecycle.clone(), interruptible, _guard: guard }
+            }
+        };
         Ok(Some(CallbackSuspension {
             frame: frame.id,
-            claim: Arc::clone(&frame.envelope.claim),
             receiver,
             cancellation: frame.cancellation.clone(),
-            _mutation: mutation,
+            source,
         }))
     }
 
@@ -133,20 +176,19 @@ impl RuntimeGraphicsCallbackQueue {
         let Some(suspension) = self.suspend_current_callback(runtime, boundary)? else {
             return self.process_classified().await;
         };
-        let interruptible = if suspension.receiver.kind() == GraphicsReceiverKind::Menu {
-            crate::builtins::plotting::state::app_menu::callback_execution_policy(
-                runtime,
-                &suspension.receiver,
-            )
-            .ok_or_else(|| boundary.selection_lost())?
-            .interruptible
-        } else {
-            // Other live bound graphics roles do not yet expose a selectable
-            // policy. Their existing ordinary default is interruptible.
-            true
+        let interruptible = match &suspension.source {
+            #[cfg(feature = "menu-qualification")]
+            SuspensionSource::Foreground { interruptible, .. } => *interruptible,
+            SuspensionSource::Host { .. } if suspension.receiver.kind() == GraphicsReceiverKind::Menu => {
+                crate::builtins::plotting::state::app_menu::callback_execution_policy(runtime, &suspension.receiver)
+                    .ok_or_else(|| boundary.selection_lost())?.interruptible
+            }
+            SuspensionSource::Host { .. } => true,
         };
         if !interruptible {
-            return self.defer_or_cancel(runtime, &suspension);
+            self.defer_or_cancel(runtime, &suspension)?;
+            return suspension.can_resume(runtime).then_some(())
+                .ok_or_else(|| boundary.selection_lost().into());
         }
         if self.0.active.borrow().len() >= runtime.callstack_limit() {
             return Err(boundary.depth_limit().into());
@@ -155,11 +197,15 @@ impl RuntimeGraphicsCallbackQueue {
         let outcome = self
             .drain_selected_drawnow(runtime, &suspension, &mut workspace)
             .await;
-        if self.is_closed()
-            || !suspension.claim.is_live()
-            || suspension.cancellation.is_cancelled()
-        {
+        if self.is_closed() || !suspension.invocation_is_live(runtime) {
+            #[cfg(feature = "menu-qualification")]
+            if matches!(&suspension.source, SuspensionSource::Foreground { .. }) && outcome.is_ok() {
+                return Err(boundary.selection_lost().into());
+            }
             return outcome;
+        }
+        if !suspension.can_resume(runtime) {
+            return outcome.and(Err(boundary.selection_lost().into()));
         }
         let resumed = workspace.resume();
         match (outcome, resumed) {
@@ -193,7 +239,7 @@ impl RuntimeGraphicsCallbackQueue {
                         .into_runtime_error_in_context(Some(runtime))
                         .into()));
                 }
-                if self.is_closed() || !suspension.claim.is_live() {
+                if self.is_closed() || !suspension.invocation_is_live(runtime) {
                     return Poll::Ready(Err(boundary.selection_lost().into()));
                 }
                 match child.as_mut().poll(cx) {
@@ -203,7 +249,7 @@ impl RuntimeGraphicsCallbackQueue {
                             .into()))
                     }
                     Poll::Ready(Ok(_))
-                        if self.is_closed() || !suspension.claim.is_live() =>
+                        if self.is_closed() || !suspension.invocation_is_live(runtime) =>
                     {
                         Poll::Ready(Err(boundary.selection_lost().into()))
                     }
@@ -238,7 +284,7 @@ impl RuntimeGraphicsCallbackQueue {
                     .into_runtime_error_in_context(Some(runtime))
                     .into());
             }
-            if self.is_closed() || !suspension.claim.is_live() {
+            if self.is_closed() || !suspension.invocation_is_live(runtime) {
                 return Err(Boundary::Drawnow.selection_lost().into());
             }
             let current = self.0.in_flight.borrow().clone();
@@ -351,9 +397,16 @@ impl RuntimeGraphicsCallbackQueue {
         active
             .last()
             .filter(|frame| frame.id == parent)
-            .and_then(|frame| frame.mutation.as_ref())
             .zip(child.payload.as_ref())
-            .is_none_or(|(parent, child)| parent.selects(child.figure_and_scene().0))
+            .is_none_or(|(parent, child)| {
+                let figure = child.figure_and_scene().0;
+                match &parent.source {
+                    CallbackFrameSource::Host(_) => parent.mutation.as_ref()
+                        .is_none_or(|scope| scope.selects(figure)),
+                    #[cfg(feature = "menu-qualification")]
+                    CallbackFrameSource::Foreground(lifecycle) => lifecycle.selects_figure(figure),
+                }
+            })
     }
 
     /// Hold a same-Figure close behind the ordinary suspended parent, with
@@ -400,7 +453,7 @@ impl RuntimeGraphicsCallbackQueue {
         loop {
             let live = || {
                 !self.is_closed()
-                    && suspension.claim.is_live()
+                    && suspension.invocation_is_live(runtime)
                     && !suspension.cancellation.is_cancelled()
             };
             // If a retirement wakes us mid-child, stop and let the active
@@ -452,7 +505,8 @@ impl RuntimeGraphicsCallbackQueue {
                 .await?
             };
             if let Some(value) = result.take() {
-                return Ok(value);
+                return suspension.can_resume(runtime).then_some(value)
+                    .ok_or_else(|| boundary.selection_lost());
             }
             if step == Some(DispatchStep::Empty) {
                 let mut wake = std::pin::pin!(self.0.wait_wake.notified());
@@ -470,7 +524,8 @@ impl RuntimeGraphicsCallbackQueue {
                 })
                 .await?;
                 if let Some(value) = ready {
-                    return Ok(value);
+                    return suspension.can_resume(runtime).then_some(value)
+                        .ok_or_else(|| boundary.selection_lost());
                 }
             }
         }
@@ -492,10 +547,12 @@ impl RuntimeGraphicsCallbackQueue {
         else {
             return false;
         };
-        frame
-            .mutation
-            .as_ref()
-            .is_some_and(|scope| !scope.selects(figure) || scope.can_delegate(figure, scene))
+        match &frame.source {
+            CallbackFrameSource::Host(_) => frame.mutation.as_ref()
+                .is_some_and(|scope| !scope.selects(figure) || scope.can_delegate(figure, scene)),
+            #[cfg(feature = "menu-qualification")]
+            CallbackFrameSource::Foreground(lifecycle) => lifecycle.admits_child(figure, scene),
+        }
     }
 
     pub(super) fn adopt_nested_scene(
@@ -517,9 +574,13 @@ impl RuntimeGraphicsCallbackQueue {
         else {
             return false;
         };
-        frame.mutation.as_ref().is_some_and(|scope| {
-            !scope.selects(figure)
-                || mutation.is_some_and(|child| scope.adopt_child(child, figure, original))
-        })
+        match &frame.source {
+            CallbackFrameSource::Host(_) => frame.mutation.as_ref().is_some_and(|scope| {
+                !scope.selects(figure)
+                    || mutation.is_some_and(|child| scope.adopt_child(child, figure, original))
+            }),
+            #[cfg(feature = "menu-qualification")]
+            CallbackFrameSource::Foreground(lifecycle) => lifecycle.adopt_child(figure, original, mutation),
+        }
     }
 }

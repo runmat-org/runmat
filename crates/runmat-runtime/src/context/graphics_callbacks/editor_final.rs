@@ -50,7 +50,7 @@ impl RuntimeGraphicsCallbackQueue {
             return None;
         }
         let active = self.0.active.borrow();
-        let active = &active.last()?.envelope;
+        let active = active.last()?.host_envelope()?;
         if active.event.kind != GraphicsCallbackKind::AppEditorDraft
             || !self.callback_scope_live(runtime, &active.claim, Some(control))
         {
@@ -86,7 +86,8 @@ impl RuntimeGraphicsCallbackQueue {
             .active
             .borrow()
             .last()
-            .map(|active| Arc::clone(&active.envelope))
+            .and_then(ActiveCallback::host_envelope)
+            .cloned()
             .ok_or_else(retired)?;
         let Some(GraphicsCallbackRolePayload::AppEditor {
             figure,
@@ -154,7 +155,8 @@ impl RuntimeGraphicsCallbackQueue {
                     .active
                     .borrow()
                     .last()
-                    .is_some_and(|current| Arc::ptr_eq(&current.envelope, &active))
+                    .and_then(ActiveCallback::host_envelope)
+                    .is_some_and(|current| Arc::ptr_eq(current, &active))
         };
         if !still_active() {
             invocation.abort_before_invocation();

@@ -56,6 +56,17 @@ pub use workspace_handoff::GraphicsCallbackWorkspaceHandoff;
 ))]
 #[path = "graphics_callbacks/suspension.rs"]
 mod suspension;
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32"),
+)))]
+#[path = "graphics_callbacks/foreground.rs"]
+mod foreground;
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32"),
+)))]
+pub(crate) use foreground::ForegroundLifecycle;
 pub use runmat_value::{GraphicsCallbackDisposition, GraphicsCallbackHostFailure};
 
 /// Host metadata only. The session-side adapter constructs callable arguments
@@ -854,7 +865,7 @@ struct CallbackFrameId(u64);
 
 struct ActiveCallback {
     id: CallbackFrameId,
-    envelope: Arc<Envelope>,
+    source: CallbackFrameSource,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -870,6 +881,41 @@ struct ActiveCallback {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     cancellation: runmat_execution::cancellation::CancellationToken,
+}
+
+enum CallbackFrameSource {
+    Host(Arc<Envelope>),
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    Foreground(Rc<ForegroundLifecycle>),
+}
+
+impl ActiveCallback {
+    fn host_envelope(&self) -> Option<&Arc<Envelope>> {
+        match &self.source {
+            CallbackFrameSource::Host(envelope) => Some(envelope),
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            CallbackFrameSource::Foreground(_) => None,
+        }
+    }
+
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    ))]
+    fn accepts_nested_dispatch(&self) -> bool {
+        match &self.source {
+            CallbackFrameSource::Host(_) => self.mutation.as_ref()
+                .is_some_and(GraphicsCallbackMutationScope::is_suspended),
+            #[cfg(feature = "menu-qualification")]
+            CallbackFrameSource::Foreground(lifecycle) => lifecycle.is_suspended(),
+        }
+    }
 }
 
 struct Inner {
@@ -1478,7 +1524,7 @@ impl Drop for ActiveCallbackGuard<'_> {
             return;
         }
         debug_assert!(active.is_some_and(|frame| frame.id == self.id
-            && Arc::ptr_eq(&frame.envelope, &self.envelope)));
+            && frame.host_envelope().is_some_and(|envelope| Arc::ptr_eq(envelope, &self.envelope))));
         if !self.settled {
             let mut head = self.owner.in_flight.borrow_mut();
             if matches!(head.as_ref(), Some(InFlight::Indeterminate(_))) {
@@ -1559,11 +1605,7 @@ impl RuntimeGraphicsCallbackQueue {
                     all(feature = "plot-web", target_arch = "wasm32")
                 ))]
                 (Some(frame), Some(parent))
-                    if frame.id == parent
-                        && frame
-                            .mutation
-                            .as_ref()
-                            .is_some_and(GraphicsCallbackMutationScope::is_suspended) => {}
+                    if frame.id == parent && frame.accepts_nested_dispatch() => {}
                 _ => {
                     return Err(
                         build_runtime_error("graphics callback frame is not selected")
@@ -1814,7 +1856,7 @@ impl RuntimeGraphicsCallbackQueue {
             .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
         queue.0.active.borrow_mut().push(ActiveCallback {
             id: frame_id,
-            envelope: Arc::clone(&envelope),
+            source: CallbackFrameSource::Host(Arc::clone(&envelope)),
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")

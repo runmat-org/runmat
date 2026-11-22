@@ -102,15 +102,22 @@ transfer, Grid context-menu hit and callback behavior, and the documented
 callback queue policies still need qualification. The ordinary finite
 managed-coordinate refusal still applies.
 
-The foreground constructor and deletion paths invoke Grid lifecycle
-callbacks directly under the original receiver and workspace. The
-callback queue now tracks an active invocation separately from its
-host event. Before exposing `Interruptible` or `BusyAction` on a
-GridLayout, bind that foreground lifecycle invocation to the same queue
-stack. At a callback-processing command the queue must validate the
-original invocation and Figure before yielding, and adopt allowed child
-effects before returning. The lifecycle callback must not start a
-second queue or claim a host input receipt.
+A top-level foreground Grid lifecycle callback runs on the same selected
+callback stack as host events. A plain cooperative yield keeps queued
+input pending. At `drawnow`, `Interruptible` controls whether the
+callback yields to admitted host input. The initial setting is on. If
+off, an incoming menu applies its own `BusyAction`; queued work waits for
+the active Grid lifecycle to exit. A same-Figure child must use the
+suspended scene; the callback resumes only on that scene or its admitted
+successor. No host input receipt is created for the Grid lifecycle.
+
+GridLayout itself does not accept `BusyAction` yet: its foreground
+creation and deletion do not enter as pending host events. Native and
+Browser product evidence and processing commands other than `drawnow`
+still need qualification. A noninterruptible Grid lifecycle refuses to
+run inside a different active callback. A Native
+`waitfor` uses the same verified foreground frame before yielding; that
+route still needs host qualification.
 
 GridLayout itself does not provide `SizeChangedFcn` or
 `AutoResizeChildren`. Those are properties of other containers such as

@@ -62,6 +62,11 @@ mod edit_field;
 ))]
 pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
 pub(crate) use language::selected_language_binding;
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32"),
+)))]
+pub(crate) use lifecycle::grid_lifecycle_policy;
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;

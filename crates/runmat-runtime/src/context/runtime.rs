@@ -147,6 +147,11 @@ pub struct RuntimeContext {
     acceleration_policy: Option<super::RuntimeAccelerationPolicy>,
     dense_evd_thread_limit: Option<super::NumericalThreadLimit>,
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    foreground_graphics_lifecycle: Option<std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>>,
     execution: Rc<dyn RuntimeExecutionServices>,
     /// Call-local selected V3 graph authority. This carrier retains no
     /// execution port and snapshots Values only when a task is spawned.
@@ -284,6 +289,28 @@ impl RuntimeContext {
     ) -> Option<super::GraphicsCallbackMutationScope> {
         self.graphics_callback_mutation.clone()
     }
+
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(crate) fn with_foreground_graphics_lifecycle(
+        mut self,
+        permit: std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>,
+    ) -> Self {
+        self.foreground_graphics_lifecycle = Some(permit);
+        self
+    }
+
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(crate) fn foreground_graphics_lifecycle(
+        &self,
+    ) -> Option<&std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>> {
+        self.foreground_graphics_lifecycle.as_ref()
+    }
     pub fn new(execution: Rc<dyn RuntimeExecutionServices>) -> Self {
         Self::with_cancellation(execution, CancellationSource::new().token())
     }
@@ -361,6 +388,11 @@ impl RuntimeContext {
             profiler_parent: None,
             cleanup_completion: None,
             graphics_callback_mutation: None,
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            foreground_graphics_lifecycle: None,
             execution,
             environment: Rc::new(std::cell::RefCell::new(environment)),
             selected_graph_program: None,

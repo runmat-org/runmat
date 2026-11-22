@@ -628,6 +628,11 @@ struct EditedControl<'a> {
     create_action: Option<(&'a Value, &'static str)>,
     #[cfg(any(test, feature = "menu-qualification"))]
     delete_action: Option<(&'a Value, &'static str)>,
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    grid_interruptible: Option<bool>,
     #[cfg(any(
         test,
         all(
@@ -647,6 +652,19 @@ impl EditedControl<'_> {
         runtime: &RuntimeContext,
         name: &'static str,
     ) -> BuiltinResult<ControlProperties> {
+        #[cfg(all(feature = "menu-qualification", any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )))]
+        if self.grid_interruptible.is_some()
+            && (!runtime.service_ports().graphics_callback_queue()
+                .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
+                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+                || !runtime.service_ports().require_fresh_app_figure_presentation(name)
+                    .is_ok_and(|host| host.admits_staged_menu_qualification(runtime)))
+        {
+            return Err(failure(name, "GridLayout Interruptible requires its selected callback owner"));
+        }
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
         #[cfg(any(test, feature = "menu-qualification"))]
@@ -659,6 +677,11 @@ impl EditedControl<'_> {
                 delete: self.delete_action.map(|(body, label)| {
                     LifecycleAction::prepare(runtime, body, "DeleteFcn", label)
                 }).transpose()?,
+                #[cfg(all(feature = "menu-qualification", any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )))]
+                interruptible: self.grid_interruptible,
             }
         };
         if self.label_text.is_none()
@@ -784,6 +807,13 @@ fn edit<'a>(
             }
             "userdata" if frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout => {
                 edited.label_user_data = Some(value);
+            }
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            "interruptible" if frame.kind == AppControlKind::GridLayout => {
+                edited.grid_interruptible = Some(on_off(value, name)?);
             }
             #[cfg(any(test, feature = "menu-qualification"))]
             "createfcn" if lifecycle::supports(frame.kind) => {

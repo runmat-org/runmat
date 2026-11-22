@@ -26,6 +26,13 @@ impl RuntimeContext {
             .with_language_policy(captured.policy)
             .with_service_ports(captured.services);
         runtime.script_secret_vault = None;
+        #[cfg(all(feature = "menu-qualification", any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )))]
+        {
+            runtime.foreground_graphics_lifecycle = None;
+        }
         Ok(runtime)
     }
 
@@ -107,6 +114,11 @@ impl RuntimeContext {
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
             graphics_callback_mutation: None,
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            foreground_graphics_lifecycle: None,
             execution: self.execution.clone(),
             // Callbacks run in the session's own environment.
             environment: self.environment.clone(),
@@ -187,6 +199,11 @@ impl RuntimeContext {
             acceleration_policy,
             dense_evd_thread_limit,
             graphics_callback_mutation: _,
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            foreground_graphics_lifecycle: _,
             execution,
             environment,
             selected_graph_program,
@@ -281,6 +298,11 @@ impl RuntimeContext {
                     acceleration_policy,
                     dense_evd_thread_limit,
                     graphics_callback_mutation: None,
+                    #[cfg(all(feature = "menu-qualification", any(
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32"),
+                    )))]
+                    foreground_graphics_lifecycle: None,
                     execution,
                     environment: environment.clone(),
                     selected_graph_program: selected_graph_program.clone(),

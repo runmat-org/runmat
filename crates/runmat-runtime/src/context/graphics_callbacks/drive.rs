@@ -274,10 +274,10 @@ impl RuntimeGraphicsCallbackQueue {
             // drain owner until it yields with draining=false. The wake is
             // retained by this loop, so work admitted just after drawnow's
             // terminal empty check still gets a later idle drain.
-            while self.drain_in_progress() {
+            while self.foreground_or_drain_in_progress() {
                 let completed = poll_fn(|context| match execution.as_mut().poll(context) {
                     Poll::Ready(result) => Poll::Ready(Some(result)),
-                    Poll::Pending if !self.drain_in_progress() => Poll::Ready(None),
+                    Poll::Pending if !self.foreground_or_drain_in_progress() => Poll::Ready(None),
                     Poll::Pending => Poll::Pending,
                 })
                 .await;
@@ -287,6 +287,17 @@ impl RuntimeGraphicsCallbackQueue {
             }
             self.process_classified().await?;
         }
+    }
+
+    fn foreground_or_drain_in_progress(&self) -> bool {
+        #[cfg(all(feature = "menu-qualification", any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )))]
+        if self.foreground_lifecycle_active() {
+            return true;
+        }
+        self.drain_in_progress()
     }
 }
 

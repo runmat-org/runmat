@@ -9,10 +9,22 @@ use callbacks::lifecycle::LifecycleAction;
 pub(super) struct Properties {
     pub(super) create: Option<LifecycleAction>,
     pub(super) delete: Option<LifecycleAction>,
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(super) interruptible: Option<bool>,
 }
 
 impl Properties {
     pub(super) fn has_replacement(&self) -> bool {
+        #[cfg(all(feature = "menu-qualification", any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )))]
+        if self.interruptible.is_some() {
+            return true;
+        }
         self.create.is_some() || self.delete.is_some()
     }
 
@@ -24,6 +36,11 @@ impl Properties {
             delete: self
                 .delete
                 .and_then(|action| current.delete.replace(action)),
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            interruptible: self.interruptible.and_then(|value| current.interruptible.replace(value)),
         }
     }
 }
@@ -51,6 +68,34 @@ fn owned_control(
 
 pub(super) fn supports(kind: AppControlKind) -> bool {
     matches!(kind, AppControlKind::Label | AppControlKind::GridLayout)
+}
+
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32"),
+)))]
+pub(crate) fn grid_lifecycle_policy(
+    runtime: &RuntimeContext,
+    receiver: &GraphicsReceiverRef,
+    deleting: bool,
+) -> Option<(GraphicsReceiverRef, GraphicsSceneLease, bool)> {
+    let _scope = runtime.enter();
+    let guard = registry();
+    let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard).ok()?;
+    let state = selection.validate(&guard).ok()?;
+    let slot = owned_slot(runtime, &selection, state, "GridLayout lifecycle").ok()?;
+    let entry = state.app_controls.get(&slot)?;
+    if entry.class != runmat_types::standard::UI_GRID_LAYOUT
+        || entry.deletion != if deleting { Deletion::Callback } else { Deletion::Live }
+        || !entry.is_live_receiver(receiver)
+    {
+        return None;
+    }
+    Some((
+        selection.figure_receiver().clone(),
+        selection.scene_lease().clone(),
+        entry.properties.lifecycle.interruptible.unwrap_or(true),
+    ))
 }
 
 pub(super) async fn created(
@@ -91,6 +136,18 @@ pub(super) fn read(
     let create = key.eq_ignore_ascii_case("CreateFcn");
     let delete = key.eq_ignore_ascii_case("DeleteFcn");
     let being_deleted = key.eq_ignore_ascii_case("BeingDeleted");
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    if key.eq_ignore_ascii_case("Interruptible") {
+        let guard = registry();
+        let state = selection.validate(&guard).map_err(|cause| map_figure_error(name, cause))?;
+        let slot = owned_slot(runtime, selection, state, name)?;
+        let entry = &state.app_controls[&slot];
+        return Ok((entry.class == runmat_types::standard::UI_GRID_LAYOUT)
+            .then(|| Value::Bool(entry.properties.lifecycle.interruptible.unwrap_or(true))));
+    }
     if !(create || delete || being_deleted) {
         return Ok(None);
     }

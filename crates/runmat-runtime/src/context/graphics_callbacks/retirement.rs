@@ -17,9 +17,9 @@ impl RuntimeGraphicsCallbackQueue {
 
         let in_flight = self.0.in_flight.borrow_mut().take();
         let active = std::mem::take(&mut *self.0.active.borrow_mut());
-        for frame in &active {
-            frame.envelope.claim.retire();
-            if let Some(reply) = &frame.envelope.reply {
+        for envelope in active.iter().filter_map(ActiveCallback::host_envelope) {
+            envelope.claim.retire();
+            if let Some(reply) = &envelope.reply {
                 reply.close_started();
             }
         }

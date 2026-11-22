@@ -196,9 +196,14 @@ impl NativeGraphicsAttachment {
         runtime: &super::RuntimeContext,
         request: super::OrdinaryHandleWaitRequest,
     ) -> Result<(), RuntimeError> {
-        let (receiver, scene) = runtime
+        let selection = runtime
             .graphics_callback_mutation()
-            .and_then(|scope| scope.live_selection())
+            .and_then(|scope| scope.live_selection());
+        #[cfg(feature = "menu-qualification")]
+        let selection = selection.or_else(|| {
+            runtime.foreground_graphics_lifecycle()?.upgrade()?.live_native_selection(runtime)
+        });
+        let (receiver, scene) = selection
             .ok_or_else(|| error("the ordinary handle's native callback selection retired"))?;
         let generation = request.generation().clone();
         self.drive_selected_wait(

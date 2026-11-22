@@ -2629,6 +2629,39 @@ mod tests {
                     Ok(GraphicsCallbackResult::Completed), Ok(GraphicsCallbackResult::Completed),
                 ]);
                 assert_eq!(&commands.borrow()[before..], ["drawnow_start", "drawnow_end", "busy_action_incoming"]);
+
+                #[cfg(feature = "menu-qualification")]
+                for interruptible in [false, true] {
+                    let before = commands.borrow().len();
+                    // Creating the Grid publishes a new scene. Keep these
+                    // already-admitted menu events on their own Figure.
+                    let grid_figure = new_figure_handle();
+                    let pending = [submit(queued.value()), submit(cancelled.value())];
+                    let args = [
+                        Value::Num(f64::from(grid_figure.as_u32())),
+                        Value::from("CreateFcn"), Value::from("grid_selected_drawnow"),
+                        Value::from("Interruptible"), Value::Bool(interruptible),
+                    ];
+                    let grid = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
+                        crate::call_builtin_async_with_outputs_in_context(
+                            &runtime, "uigridlayout", &args, 1,
+                        ),
+                    )).unwrap().unwrap();
+                    assert_eq!(get(&select(grid.value()), "Interruptible").unwrap(), Value::Bool(interruptible));
+                    futures::executor::block_on(queue.process()).unwrap();
+                    let [first, second] = pending.map(futures::executor::block_on);
+                    assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
+                    if interruptible {
+                        assert_eq!(second, Ok(GraphicsCallbackResult::Completed));
+                        assert_eq!(&commands.borrow()[before..],
+                            ["drawnow_start", "queued_after_drawnow", "busy_action_incoming", "drawnow_end"]);
+                    } else {
+                        assert_eq!(second, Err(GraphicsCallbackHostFailure::BusyActionCancelled));
+                        assert_eq!(&commands.borrow()[before..],
+                            ["drawnow_start", "drawnow_end", "queued_after_drawnow"]);
+                    }
+                    close_figure(Some(grid_figure)).unwrap();
+                }
                 close_figure(Some(figure)).unwrap();
             }
         });
@@ -2842,12 +2875,16 @@ mod tests {
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
                 }
-                assert_eq!(request.source_label(), "<menu callback>");
+                if request.source() == "grid_selected_drawnow" {
+                    assert_eq!(request.source_label(), "<grid CreateFcn>");
+                } else {
+                    assert_eq!(request.source_label(), "<menu callback>");
+                }
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
                 ))]
-                if matches!(request.source(), "selected_drawnow" | "selected_drawnow_nocallbacks") {
+                if matches!(request.source(), "selected_drawnow" | "selected_drawnow_nocallbacks" | "grid_selected_drawnow") {
                     let control = (request.source() == "selected_drawnow_nocallbacks")
                         .then(|| Value::from("nocallbacks"));
                     let commands = self.commands.clone();
