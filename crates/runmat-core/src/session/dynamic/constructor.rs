@@ -97,6 +97,47 @@ pub(super) fn lower_selected_root_default_constructor(
     Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
 }
 
+/// Retain the implicit constructor of an interactive class that directly
+/// inherits the intrinsic TestCase. The normal constructor product owns the
+/// generated body and handle defaults; no mutable class registry establishes
+/// the framework ancestry or supplies the constructor after publication.
+pub(in crate::session) fn lower_interactive_test_case_default_constructor(
+    body: &mut [runmat_parser::Stmt],
+) -> Result<(), RuntimeError> {
+    let Some(index) = primary_class_declaration(body) else {
+        return Ok(());
+    };
+    let declaration = &mut body[index];
+    let runmat_parser::Stmt::ClassDef {
+        name,
+        super_class,
+        direct_superclasses,
+        ..
+    } = declaration
+    else {
+        unreachable!("selected primary class declaration");
+    };
+    let parent = match direct_superclasses {
+        Some(parents) => match parents.names.as_slice() {
+            [parent] => Some(parent.as_str()),
+            _ => None,
+        },
+        None => super_class.as_deref(),
+    };
+    let framework = runmat_types::standard::UNIT_TEST_CASE;
+    if parent == Some(framework.display_name()) {
+        let class =
+            runmat_types::ClassIdentity::new(name.as_str()).map_err(|_| source_mismatch())?;
+        if !class.is(framework) {
+            // The intrinsic parent has no authored body to call. As for a
+            // frozen TestCase default, the selected projection initializes
+            // its output before this empty zero-input body executes.
+            lower_default_constructor(&class, declaration, None, false);
+        }
+    }
+    Ok(())
+}
+
 /// Resolve the root from the exact test discovery coordinate before
 /// either an authored or generated constructor can be selected.
 pub(in crate::session) fn selected_frozen_test_declaration(

@@ -1775,6 +1775,9 @@ impl RunMatSession {
                                 .build(),
                         )
                     })?;
+            } else if portable_source.is_none() && source_fullpath_name.is_none() {
+                super::dynamic::lower_interactive_test_case_default_constructor(&mut ast.body)
+                    .map_err(RunError::Runtime)?;
             }
             let primary_function_names = source_entry_function(&ast.body)
                 .into_iter()
