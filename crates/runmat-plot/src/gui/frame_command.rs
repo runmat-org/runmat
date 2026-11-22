@@ -131,6 +131,7 @@ pub(super) enum NativeWindowRequest {
 pub(super) struct SelectedFrameScene {
     pub(super) figure: GraphicsReceiverRef,
     pub(super) scene: GraphicsSceneLease,
+    pub(super) grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
 }
 
 /// Live bindings only. FigureScene replay contains no edit authority.
@@ -154,6 +155,9 @@ pub type NativeAppEditorSink = Arc<
 pub type NativeAppGestureSink = Arc<dyn Fn(AppSurfaceGesture) + Send + Sync>;
 
 impl SelectedFrameScene {
+    pub(super) fn new(figure: GraphicsReceiverRef, scene: GraphicsSceneLease) -> Self {
+        Self { figure, scene, grid_viewports: None }
+    }
     pub(super) fn shares_selection(&self, other: &Self) -> bool {
         self.figure.shares_lease(&other.figure) && self.scene.shares_lease(&other.scene)
     }
@@ -338,10 +342,7 @@ impl FramePort {
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
     ) -> FrameTicket {
-        let selection = Some(SelectedFrameScene {
-            figure: receiver.clone(),
-            scene: scene.clone(),
-        });
+        let selection = Some(SelectedFrameScene::new(receiver.clone(), scene.clone()));
         self.prepare(figure, selection, None, Arc::from([]))
     }
 
@@ -365,10 +366,7 @@ impl FramePort {
     ) -> FrameTicket {
         self.prepare(
             figure,
-            Some(SelectedFrameScene {
-                figure: receiver.clone(),
-                scene: scene.clone(),
-            }),
+            Some(SelectedFrameScene::new(receiver.clone(), scene.clone())),
             Some(on_app_gesture),
             editors.into(),
         )
@@ -507,6 +505,17 @@ pub struct FrameTicket {
 }
 
 impl FrameTicket {
+    #[doc(hidden)]
+    pub fn with_grid_viewports(
+        mut self,
+        viewports: Option<crate::plots::app_geometry::GridViewportScene>,
+    ) -> Self {
+        if let Some(scene) = self.command.as_mut().and_then(|command| command.scene.as_mut()) {
+            scene.grid_viewports = viewports.filter(|viewports| viewports.admits(&scene.figure, &scene.scene));
+        }
+        self
+    }
+
     pub fn with_selected_close(mut self, sink: Option<NativeFigureCloseSink>) -> Self {
         if let Some(command) = self.command.as_mut().filter(|command| command.scene.is_some()) {
             command.selected_close = sink;
@@ -630,10 +639,7 @@ mod tests {
         let command = FrameCommand {
             target: FrameTarget::Synthetic,
             figure: Some(Box::new(Figure::new())),
-            scene: Some(SelectedFrameScene {
-                figure: figure_receiver.clone(),
-                scene: scene.clone(),
-            }),
+            scene: Some(SelectedFrameScene::new(figure_receiver.clone(), scene.clone())),
             on_app_gesture: None,
             context_popup: None,
             selected_close: None,
@@ -705,10 +711,7 @@ mod tests {
         assert!(old.figure().shares_lease(&figure_receiver) && old.scene().shares_lease(&scene));
         assert!(observed.try_recv().is_err(), "the physical window has one pending ticket");
         close.begin_frame(true);
-        let new_scene = SelectedFrameScene {
-            figure: figure_receiver.clone(),
-            scene: GraphicsSceneLease::candidate(17),
-        };
+        let new_scene = SelectedFrameScene::new(figure_receiver.clone(), GraphicsSceneLease::candidate(17));
         close.presented(window, lifetime, new_scene.clone(), sink);
         assert!(!old.begin_dispatch(), "a replacement painted frame fences queued close");
         assert!(close.close_requested());

@@ -207,6 +207,7 @@ impl Flush {
                     })
                     .collect();
                 let popup = state::app_menu::popup_resolver(&queue);
+                let grid_viewports = state::app_control::project_grid_viewports(&snapshot);
                 return window.present_interactive_with_editors(
                     figure,
                     &scene.receiver,
@@ -219,7 +220,7 @@ impl Flush {
                         }
                     }),
                     editors,
-                ).with_context_popup_resolver(popup).with_selected_close(close);
+                ).with_grid_viewports(grid_viewports).with_context_popup_resolver(popup).with_selected_close(close);
             }
         }
         window.present_selected(figure, &scene.receiver, &scene.snapshot.scene_lease)

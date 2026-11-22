@@ -97,6 +97,46 @@ pub(crate) use activation::submit_presented_activation;
 mod tabs;
 #[path = "app_control/grid.rs"]
 pub(super) mod grid;
+
+/// Bind scroll state to live Runtime receivers, not reusable paint slots.
+/// The binding travels with this exact host frame, never into Figure replay.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) fn project_grid_viewports(
+    scene: &RuntimeGraphicsScene,
+) -> Option<runmat_plot::plots::app_geometry::GridViewportScene> {
+    use runmat_plot::plots::app_geometry::{GridViewportBinding, GridViewportScene};
+    let grids = scene.figure().app_control_frames().iter().filter(|frame| {
+        frame.grid.as_ref().is_some_and(|grid| grid.scrollable)
+    });
+    if grids.clone().next().is_none() {
+        return None;
+    }
+    let guard = registry();
+    let state = guard.figures.get(&FigureHandle::from(scene.scene().figure()))?;
+    let owner = state.control_owner?;
+    if !state.scene_lease.shares_lease(scene.scene())
+        || !state.figure_receiver.as_ref()?.shares_lease(scene.receiver())
+    {
+        return None;
+    }
+    let exact_control = |slot| {
+        state.app_controls.get(&slot).filter(|entry| {
+            entry.owner == owner && entry.is_live_receiver(&entry.receiver)
+        }).map(|entry| entry.receiver.clone())
+    };
+    let bindings = grids.filter_map(|frame| {
+        let grid = exact_control(frame.slot)?;
+        let parent = match frame.parent_slot {
+            Some(parent) => exact_control(parent)?,
+            None => scene.receiver().clone(),
+        };
+        Some(GridViewportBinding::new(grid, parent))
+    }).collect();
+    GridViewportScene::new(scene.receiver().clone(), scene.scene().clone(), bindings)
+}
 #[cfg(all(feature = "menu-qualification", any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")

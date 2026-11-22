@@ -541,24 +541,22 @@ impl<'window> PlotWindow<'window> {
         context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
         self.context_line = None;
+        let continues_figure = self.app_geometry_scene.as_ref().zip(scene.as_ref())
+            .is_some_and(|(old, new)| old.figure.shares_lease(&new.figure));
         let keeps_surface = self.context_opening.is_some()
             && context_popup.is_some()
-            && self
-                .app_geometry_scene
-                .as_ref()
-                .zip(scene.as_ref())
-                .is_some_and(|(old, new)| old.figure.shares_lease(&new.figure));
+            && continues_figure;
         let keep_editor = self.app_geometry.as_ref().zip(scene.as_ref()).is_some_and(|(surface, scene)| {
             surface.preserves_editor_on(&scene.figure, &scene.scene)
         });
         if keep_editor {
             // The editor's prepared successor preserves its exact scene lease.
         } else if keeps_surface {
-            if let Some(surface) = &self.app_geometry {
-                surface.replace_selected_scene();
+            if let Some((surface, old)) = self.app_geometry.as_ref().zip(self.app_geometry_scene.as_ref()) {
+                surface.invalidate_grid_reflow(&old.figure, &old.scene, false);
             }
         } else {
-            self.invalidate_app_geometry();
+            self.reset_app_geometry(continues_figure);
         }
         self.app_geometry_scene = None;
         self.native_context_release = None;
@@ -586,6 +584,10 @@ impl<'window> PlotWindow<'window> {
     }
 
     pub(super) fn invalidate_app_geometry(&mut self) {
+        self.reset_app_geometry(false);
+    }
+
+    fn reset_app_geometry(&mut self, carry_grid_offsets: bool) {
         self.app_wheel_pointer = None;
         self.context_opening = None;
         self.context_line = None;
@@ -596,7 +598,10 @@ impl<'window> PlotWindow<'window> {
             self.is_mouse_over_plot = false;
         }
         if let Some(surface) = &self.app_geometry {
-            surface.invalidate();
+            match self.app_geometry_scene.as_ref().filter(|_| carry_grid_offsets) {
+                Some(scene) => surface.invalidate_grid_reflow(&scene.figure, &scene.scene, true),
+                None => surface.invalidate(),
+            }
         }
     }
 
@@ -877,7 +882,7 @@ impl<'window> PlotWindow<'window> {
                         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
                     )
                 {
-                    self.invalidate_app_geometry();
+                    self.reset_app_geometry(true);
                 }
                 if window_id == window.id()
                     && matches!(
@@ -1176,7 +1181,7 @@ impl<'window> PlotWindow<'window> {
 
     /// Handle window resize
     fn resize(&mut self, width: u32, height: u32) {
-        self.invalidate_app_geometry();
+        self.reset_app_geometry(true);
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         if let Err(error) =
             access.with_shared(|emission| self.resize_with_emission(emission, width, height))
@@ -1309,7 +1314,7 @@ impl<'window> PlotWindow<'window> {
                 && size.height > 0
                 && (size.width, size.height) != (self.config.width, self.config.height)
             {
-                self.invalidate_app_geometry();
+                self.reset_app_geometry(true);
                 self.resize_with_emission(emission, size.width, size.height);
             }
         }
@@ -1345,10 +1350,12 @@ impl<'window> PlotWindow<'window> {
             .zip(self.app_geometry_scene.as_ref())
             .and_then(|(surface, scene)| {
                 let Some(viewport) = self.active_app_viewport() else {
-                    surface.invalidate();
+                    surface.invalidate_grid_reflow(&scene.figure, &scene.scene, true);
                     return None;
                 };
-                let attempt = surface.begin(&scene.figure, &scene.scene)?;
+                let attempt = surface.begin_with_grid_viewports(
+                    &scene.figure, &scene.scene, scene.grid_viewports.as_ref(),
+                )?;
                 Some((
                     surface.clone(),
                     attempt,
