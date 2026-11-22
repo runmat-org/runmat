@@ -3,18 +3,13 @@
 
 use super::*;
 
-#[cfg(test)]
 const SET: &str = "setCosts";
-#[cfg(test)]
 const BUY: Property = Property::BuyCost;
-#[cfg(test)]
 const SELL: Property = Property::SellCost;
-#[cfg(test)]
 const INITIAL: Property = Property::InitPort;
 
 /// Replace the start holdings used for trades and transaction costs, while
 /// preserving the receiver's asset coordinates and unrelated properties.
-#[cfg(test)]
 pub(super) async fn set_init_port(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -100,7 +95,6 @@ pub(super) fn warn_about_initial(
     })
 }
 
-#[cfg(test)]
 pub(super) async fn set(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -173,7 +167,6 @@ pub(super) async fn set(
     Ok(result)
 }
 
-#[cfg(test)]
 pub(super) fn get(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,

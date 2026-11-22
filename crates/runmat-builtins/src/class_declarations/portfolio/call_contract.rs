@@ -15,16 +15,24 @@ pub enum PortfolioCall {
     GetBounds,
     SetBounds,
     SetDefaultConstraints,
+    SetAssetList,
+    SetInitPort,
+    SetCosts,
+    GetCosts,
 }
 
 impl PortfolioCall {
-    pub const STAGED: [Self; 6] = [
+    pub const STAGED: [Self; 10] = [
         Self::Constructor,
         Self::GetBudget,
         Self::GetAssetMoments,
         Self::GetBounds,
         Self::SetBounds,
         Self::SetDefaultConstraints,
+        Self::SetAssetList,
+        Self::SetInitPort,
+        Self::SetCosts,
+        Self::GetCosts,
     ];
 
     pub fn method_name(self) -> Option<&'static str> {
@@ -40,6 +48,10 @@ impl PortfolioCall {
                 Self::GetBounds => "Portfolio.getBounds",
                 Self::SetBounds => "Portfolio.setBounds",
                 Self::SetDefaultConstraints => "Portfolio.setDefaultConstraints",
+                Self::SetAssetList => "Portfolio.setAssetList",
+                Self::SetInitPort => "Portfolio.setInitPort",
+                Self::SetCosts => "Portfolio.setCosts",
+                Self::GetCosts => "Portfolio.getCosts",
             },
         }
     }
@@ -52,6 +64,10 @@ impl PortfolioCall {
             Self::GetBounds => &GET_BOUNDS,
             Self::SetBounds => &SET_BOUNDS,
             Self::SetDefaultConstraints => &SET_DEFAULTS,
+            Self::SetAssetList => &SET_ASSET_LIST,
+            Self::SetInitPort => &SET_INIT_PORT,
+            Self::SetCosts => &SET_COSTS,
+            Self::GetCosts => &GET_COSTS,
         }
     }
 
@@ -117,6 +133,27 @@ const ASSET_COUNT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Optional,
     description: "The asset count of an unsized model.",
     ..PORTFOLIO
+};
+const ASSET_IDENTIFIERS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "AssetList",
+    description: "Asset names as a text vector, cell row or separate text arguments.",
+    ..PAIRS
+};
+const INITIAL_HOLDINGS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "InitPort",
+    ty: BuiltinParamType::NumericArray,
+    description: "The initial portfolio weights in asset order.",
+    ..PORTFOLIO
+};
+const BUY_COST: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "BuyCost",
+    description: "The proportional purchase cost per asset.",
+    ..INITIAL_HOLDINGS
+};
+const SELL_COST: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "SellCost",
+    description: "The proportional sale cost per asset.",
+    ..BUY_COST
 };
 const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PORTFOLIO.TOO_MANY_OUTPUTS",
@@ -203,4 +240,55 @@ const SET_DEFAULTS: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[TOO_MANY_OUTPUTS],
+};
+const SET_ASSET_LIST: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "p = setAssetList(p)",
+            inputs: &[PORTFOLIO],
+            outputs: &[PORTFOLIO],
+        },
+        BuiltinSignatureDescriptor {
+            label: "p = setAssetList(p,AssetList)",
+            inputs: &[PORTFOLIO, ASSET_IDENTIFIERS],
+            outputs: &[PORTFOLIO],
+        },
+    ],
+    ..SET_DEFAULTS
+};
+const SET_INIT_PORT: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "p = setInitPort(p,InitPort,NumAssets)",
+        inputs: &[PORTFOLIO, INITIAL_HOLDINGS, ASSET_COUNT],
+        outputs: &[PORTFOLIO],
+    }],
+    ..SET_DEFAULTS
+};
+const SET_COSTS: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "p = setCosts(p,BuyCost,SellCost,InitPort,NumAssets)",
+        inputs: &[
+            PORTFOLIO,
+            BUY_COST,
+            BuiltinParamDescriptor {
+                arity: BuiltinParamArity::Optional,
+                ..SELL_COST
+            },
+            BuiltinParamDescriptor {
+                arity: BuiltinParamArity::Optional,
+                ..INITIAL_HOLDINGS
+            },
+            ASSET_COUNT,
+        ],
+        outputs: &[PORTFOLIO],
+    }],
+    ..SET_DEFAULTS
+};
+const GET_COSTS: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[BuyCost,SellCost] = getCosts(p)",
+        inputs: &[PORTFOLIO],
+        outputs: &[BUY_COST, SELL_COST],
+    }],
+    ..GET_BOUNDS
 };

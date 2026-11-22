@@ -58,6 +58,13 @@ defaulted = bounded.setDefaultConstraints();
 boundCategories = bounded.BoundType;
 defaultCategories = defaulted.BoundType;
 [defaultLower, defaultUpper] = getBounds(defaulted);
+named = setAssetList(original, 'Alpha', "Beta");
+defaultNames = original.setAssetList();
+unchangedNames = named.setAssetList();
+held = named.setInitPort(0.5, 2);
+costed = setCosts(held, 0.125, [0.25, 0.5]);
+[buy, sell] = costed.getCosts();
+buyPrefix = getCosts(costed);
 "#,
     );
     let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
@@ -94,10 +101,44 @@ defaultCategories = defaulted.BoundType;
     assert!(matches!(read("defaultLower"), Value::Tensor(value)
         if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.0, 0.0][..])));
     assert!(matches!(read("defaultUpper"), Value::Tensor(value) if value.shape() == [0, 0]));
+    let property = |binding, field| {
+        let Value::Object(model) = read(binding) else {
+            panic!("expected authored Portfolio at {binding}");
+        };
+        model.property(field).expect("authored Portfolio property")
+    };
+    let assert_names = |binding, expected: [&str; 2]| {
+        let Value::Cell(list) = property(binding, "AssetList") else {
+            panic!("expected asset name cell row");
+        };
+        assert_eq!(list.shape.as_slice(), &[1, 2]);
+        for (actual, label) in list.data().iter().zip(expected) {
+            assert_eq!(
+                actual,
+                &Value::CharArray(runmat_value::CharArray::new_row(label))
+            );
+        }
+    };
+    assert_names("named", ["Alpha", "Beta"]);
+    assert_names("defaultNames", ["Asset1", "Asset2"]);
+    assert_eq!(
+        property("unchangedNames", "AssetList"),
+        property("named", "AssetList")
+    );
+    assert!(matches!(property("held", "InitPort"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.5, 0.5][..])));
+    assert!(matches!(property("held", "BuyCost"), Value::Tensor(value) if value.shape() == [0, 0]));
+    assert!(matches!(read("buy"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.125, 0.125][..])));
+    assert!(matches!(read("sell"), Value::Tensor(value)
+        if value.shape() == [2, 1] && value.as_f64_slice() == Some(&[0.25, 0.5][..])));
+    assert_eq!(read("buyPrefix"), read("buy"));
 
     assert!(interpret_in_context(&bytecode, unselected).is_err());
     let cancellation = CancellationSource::new();
-    let replaced = runtime.clone().with_cancellation_token(cancellation.token());
+    let replaced = runtime
+        .clone()
+        .with_cancellation_token(cancellation.token());
     assert!(portfolio_qualification_bare_calls(&replaced).is_empty());
     let error = interpret_in_context(&compile("result = Portfolio();"), replaced)
         .expect_err("a new cancellation generation cannot reuse the grant");

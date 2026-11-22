@@ -2,8 +2,8 @@
 //! does not install these bindings or declare this class.
 
 use super::{
-    allocation, bounds, box_budget, construct, moments, BuiltinResult, RootedValue, RuntimeContext,
-    Work,
+    allocation, asset_names, bounds, box_budget, construct, costs, moments, BuiltinResult,
+    RootedValue, RuntimeContext, Work,
 };
 use crate::builtin::{
     admitted_builtin_future_with, continuation_layout_for, rejected_builtin_future,
@@ -25,6 +25,10 @@ pub(super) fn staged_binding(call: PortfolioCall) -> RuntimeBuiltinBinding {
         PortfolioCall::SetDefaultConstraints => {
             |input| invoke(input, PortfolioCall::SetDefaultConstraints)
         }
+        PortfolioCall::SetAssetList => |input| invoke(input, PortfolioCall::SetAssetList),
+        PortfolioCall::SetInitPort => |input| invoke(input, PortfolioCall::SetInitPort),
+        PortfolioCall::SetCosts => |input| invoke(input, PortfolioCall::SetCosts),
+        PortfolioCall::GetCosts => |input| invoke(input, PortfolioCall::GetCosts),
     };
     RuntimeBuiltinBinding::new(
         BuiltinBindingIdentity {
@@ -84,11 +88,18 @@ async fn execute(
         PortfolioCall::SetDefaultConstraints => {
             box_budget::set_default_constraints(runtime, args).await?
         }
-        PortfolioCall::GetBudget | PortfolioCall::GetAssetMoments | PortfolioCall::GetBounds => {
+        PortfolioCall::SetAssetList => asset_names::set_asset_list(runtime, args).await?,
+        PortfolioCall::SetInitPort => costs::set_init_port(runtime, args).await?,
+        PortfolioCall::SetCosts => costs::set(runtime, args).await?,
+        PortfolioCall::GetBudget
+        | PortfolioCall::GetAssetMoments
+        | PortfolioCall::GetBounds
+        | PortfolioCall::GetCosts => {
             let outputs = match call {
                 PortfolioCall::GetBudget => box_budget::get_budget(runtime, args, requested.max(1)),
                 PortfolioCall::GetAssetMoments => moments::get(runtime, args, requested.max(1)),
                 PortfolioCall::GetBounds => box_budget::get_bounds(runtime, args, requested.max(1)),
+                PortfolioCall::GetCosts => costs::get(runtime, args, requested.max(1)),
                 _ => unreachable!("selected bound/moment getter"),
             }?;
             return publish_pair(runtime, call, outputs, requested);

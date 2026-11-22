@@ -107,3 +107,22 @@ This selector uses both constructor syntaxes, verifies the original and
 copied budget values, and checks a variable shadow, too many outputs, and
 refusal without the original runtime selection. It also reads methods and
 typed bound properties through the same selected Runtime dispatch.
+
+## Asset names, holdings and costs
+
+Use `setAssetList(p, ["Alpha", "Beta"])` to name the assets without
+reordering them. You can pass the names in a cell vector or as separate
+text arguments. With no names, the method keeps an existing list or
+fills an empty list with numbered asset names.
+
+Use `setInitPort(p, [0.5; 0.5])` to set initial weights in asset order.
+A scalar weight expands to the asset count. An optional third argument
+sets the count when the Portfolio has no asset dimension yet.
+
+Use `setCosts(p, 0.125, [0.25; 0.5])` to set proportional purchase and
+sale costs. The arguments after purchase cost can be omitted. If cost
+is set without initial holdings, the method uses zero weights and
+warns. `getCosts(p)` returns the purchase costs first and the sale costs
+second. The selected binding shares the same finite output admission
+as the other two-result methods. These calls use the existing
+qualification feature; they do not register the stock class.

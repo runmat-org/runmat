@@ -2,7 +2,6 @@
 //! canonical MATLAB character rows. Known asset dimensions govern the list.
 
 use super::{allocation, invalid, is_empty, is_text, BuiltinResult, RootedValue, Value, Work};
-#[cfg(test)]
 use super::{
     asset_count, authored_fields, has_asset_contents, publish_authored_fields,
     FunctionArgumentView, Property, RootedValueLease, RuntimeContext,
@@ -20,9 +19,7 @@ use std::fmt::{self, Write};
 pub(super) enum Names<'a> {
     Cell(&'a CellArray),
     Strings(&'a [StringElement]),
-    #[cfg(test)]
     Explicit(FunctionArgumentView<'a>),
-    #[cfg(test)]
     Defaults,
 }
 
@@ -106,12 +103,10 @@ pub(super) async fn default_prefix(work: &mut Work<'_>) -> BuiltinResult<Value> 
     char_row("Asset", work).await
 }
 
-#[cfg(test)]
 const METHOD: &str = "setAssetList";
 
 /// Value-semantic method body shared by eventual function and dot dispatch.
 /// The method is a label edit: it neither permutes nor subsets assets.
-#[cfg(test)]
 pub(super) async fn set_asset_list(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -243,7 +238,6 @@ impl<'a> Names<'a> {
         Ok(Some(result))
     }
 
-    #[cfg(test)]
     async fn from_method_args(
         args: FunctionArgumentView<'a>,
         work: &mut Work<'_>,
@@ -275,9 +269,7 @@ impl<'a> Names<'a> {
         match self {
             Self::Cell(cell) => cell.data().len(),
             Self::Strings(strings) => strings.len(),
-            #[cfg(test)]
             Self::Explicit(values) => values.len(),
-            #[cfg(test)]
             Self::Defaults => 0,
         }
     }
@@ -309,12 +301,10 @@ impl<'a> Names<'a> {
                     Self::Strings(strings) => {
                         char_row(strings[at].as_str().expect("admitted identifier"), work).await?
                     }
-                    #[cfg(test)]
                     Self::Explicit(values) => match Label::read(&values[at])? {
                         Label::Char(chars) => Value::CharArray(chars.clone()),
                         Label::Text(text) => char_row(text, work).await?,
                     },
-                    #[cfg(test)]
                     Self::Defaults => unreachable!("default list retains no authored label"),
                 }
             } else {
