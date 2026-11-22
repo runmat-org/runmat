@@ -270,9 +270,13 @@ leave hidden and nonpublic slots unread.
 The console checks the original allocation, object generation and retirement
 marker at its existing commit boundaries. It releases the GC read guard before
 consulting the host or publishing the entry. Replacement or retirement during
-host admission rejects a pending listing. A later report may use a fresh live
-generation. Deleted handles, nonscalar handle arrays, and native graphics or
-viewer objects remain outside the finite path. The
+host admission rejects a pending listing. A later report can describe a
+provably deleted scalar by class name without reading its properties.
+Nonscalar ordinary handle arrays list only class-declared names. An array can
+contain live and deleted elements of the same retained declaration; the writer
+checks each element's observed retirement against the original allocation
+before publishing. A false alias flag alone does not prove deletion. Native
+graphics and viewer objects remain outside this path. The
 [R2026a properties reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/properties.html)
 distinguishes scalar dynamic members from class-only arrays; the exact
 `details` display order still needs observation.
@@ -285,6 +289,13 @@ nor reads a column's values. The
 documents the Properties/variable distinction. Verify the exact MATLAB
 `details` output for non-scalar tables and for the TableProperties object
 before broadening table coverage.
+
+A staged `parallel.Job` report asks the same admitted issuing service as
+`job.State` for one current observation. It uses the ordinary State spelling,
+including `"finished"` for a cancelled Job. The finite writer formats that
+observation without another query or internal IDs. Refusal or invocation
+cancellation leaves the console unchanged. This path does not expose the
+full Job property inventory or register `details`.
 
 ## Dispatch a report without returning a value
 

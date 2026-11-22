@@ -12,7 +12,7 @@ use runmat_builtins::{
     DETAILS_ERROR_TOO_MANY_OUTPUTS, DETAILS_STAGED_DESCRIPTOR,
 };
 
-pub(super) const DETAILS_STAGED_BINDING: RuntimeBuiltinBinding = RuntimeBuiltinBinding::new(
+pub(crate) const DETAILS_STAGED_BINDING: RuntimeBuiltinBinding = RuntimeBuiltinBinding::new(
     BuiltinBindingIdentity {
         builtin: BuiltinCatalogIdentity { name: "details" },
         variant: "default",

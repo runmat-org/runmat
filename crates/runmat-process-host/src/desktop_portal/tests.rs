@@ -3,7 +3,10 @@ use futures::executor::block_on;
 use std::cell::Cell;
 use std::{
     ffi::OsStr,
-    os::unix::{fs::PermissionsExt, net::UnixListener},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        net::UnixListener,
+    },
 };
 
 #[test]
