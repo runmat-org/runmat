@@ -31,8 +31,14 @@ Figure and geometry owners as the other controls.
   retired destination, failed host admission or transfer to another
   Figure is rejected before publishing the prepared scene.
 
-The grid also supports authored `BackgroundColor`, `Visible`, `Tag`,
-`HandleVisibility`, and retained `UserData`. Read `Position`,
+An authored grid starts with an opaque `BackgroundColor` from the
+Figure's current palette and follows theme changes. To use a custom
+parent color, set the grid's color explicitly. An explicit RGB, named
+color, or hexadecimal color stays fixed through theme changes. See
+[MATLAB R2026a GridLayout properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.gridlayout.html).
+
+The grid also supports `Visible`, `Tag`, `HandleVisibility`, and
+retained `UserData`. Read `Position`,
 `OuterPosition` or `InnerPosition` only after the selected host measures
 the current scene. `CreateFcn`, `DeleteFcn`, and `BeingDeleted` use
 the same retained lifecycle owner as labels. `Scrollable` defaults to off.
@@ -101,7 +107,9 @@ New measurements clamp that offset to the available scroll range.
 Moving the grid to a different parent or reusing its slot starts at the
 default position.
 Figure replay uses schema 25 when a grid has `Scrollable` on. Earlier
-scenes default to off and retain their original schema.
+scenes default to off and retain their original schema. A theme-resolved
+grid background requires schema 26. Earlier scenes keep explicit colors
+and replay grids without a saved background as transparent.
 
 ## Place a live table
 

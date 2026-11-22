@@ -879,7 +879,7 @@ pub(crate) fn read(
             return Ok(value);
         }
     }
-    let (class, frame, action, label_value, parent, measured_geometry, classic_range) = {
+    let (class, frame, action, label_value, parent, measured_geometry, classic_range, figure_theme) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -957,6 +957,7 @@ pub(crate) fn read(
             parent,
             measured_geometry,
             entry.properties.classic_range.unwrap_or_default(),
+            state.figure.theme_mode,
         )
     };
     let name = name.ok_or_else(|| failure(builtin, "select one control property"))?;
@@ -1083,6 +1084,14 @@ pub(crate) fn read(
         }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
         "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
+        "backgroundcolor" if frame.grid_background_from_theme => {
+            let rgb = frame.grid_background(|| {
+                current_plot_theme_config().for_figure(figure_theme).container_background_srgb()
+            });
+            work.check()?;
+            selection.ensure_current().map_err(|error| map_figure_error(builtin, error))?;
+            return color(rgb, builtin);
+        }
         "backgroundcolor"
             if frame.kind == AppControlKind::Label && frame.background_color.is_none() =>
         {

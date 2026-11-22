@@ -3466,6 +3466,43 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Value::Num(22.0),
         ])
         .unwrap();
+        let grid_background = || {
+            read(Some(&runtime), &selected(grid.value()), Some("BackgroundColor"), "test")
+                .unwrap()
+        };
+        let set_theme = |mode: &str| {
+            futures::executor::block_on(
+                super::super::super::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    parent.value(),
+                    FunctionArgumentView::from_slice(&[Value::from("Theme"), Value::from(mode)]),
+                    "set",
+                ),
+            )
+            .unwrap();
+        };
+        for (name, mode) in [
+            ("light", runmat_plot::styling::FigureThemeMode::Light),
+            ("dark", runmat_plot::styling::FigureThemeMode::Dark),
+        ] {
+            set_theme(name);
+            let expected = current_plot_theme_config()
+                .for_figure(mode)
+                .container_background_srgb()
+                .map(|channel| f64::from(channel) / 255.0);
+            assert_eq!(grid_background(), color(Some(expected), "test").unwrap());
+        }
+        let explicit = Value::Tensor(Tensor::new(vec![0.25, 0.5, 0.75], vec![1, 3]).unwrap());
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(grid.value()),
+            FunctionArgumentView::from_slice(&[Value::from("BackgroundColor"), explicit.clone()]),
+            "test",
+        ))
+        .unwrap();
+        set_theme("light");
+        assert_eq!(grid_background(), explicit);
+
         let next_label = || {
             futures::executor::block_on(create_label(
                 &runtime,

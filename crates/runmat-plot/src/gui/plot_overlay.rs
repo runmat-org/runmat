@@ -1365,6 +1365,7 @@ impl PlotOverlay {
                         figure.app_control_frames(),
                         figure.ui_tables(),
                         &grid_axes,
+                        &self.theme,
                         app_input.map(|(attempt, _)| attempt),
                         canvas_epoch.is_some(),
                         |activation| {
