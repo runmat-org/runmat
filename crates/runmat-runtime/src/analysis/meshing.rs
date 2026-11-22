@@ -217,6 +217,71 @@ pub(crate) fn persist_mesh_output(
     persist_mesh_borrowed(&output.artifact, &output.evidence)
 }
 
+/// Persist a supplied mesh under the original invocation's filesystem.
+/// This is mesh preparation, not admission to mesh or solve a study.
+pub(crate) async fn persist_supplied_mesh(
+    output: &crate::meshing::MeshingExecutionOutput,
+) -> Result<ResolvedStudyMesh, super::storage::AnalysisPublicationError> {
+    use super::storage;
+    let logical = mesh_artifact_directory();
+    let (provider, root) = runmat_filesystem::capture_provider_path(&logical)?;
+    let maximum = super::configuration::publication_staging_budget()?;
+    // A virtual descriptor retains the selected mesh path, even if a later
+    // invocation uses a different working directory. Keep native spelling.
+    let descriptor_directory =
+        if provider.path_namespace() == runmat_filesystem::FsPathNamespace::VirtualRooted {
+            &root
+        } else {
+            &logical
+        };
+    let persist = |access: &persistence::MeshPersistence| {
+        persist_mesh_in(
+            &output.artifact,
+            &output.evidence,
+            descriptor_directory,
+            access,
+        )
+    };
+    // An enclosing artifact operation already owns the private stage.
+    if let Some(scoped) = storage::scoped_artifact_provider() {
+        let access = persistence::MeshPersistence::for_workspace(
+            scoped.workspace_access(&root, true, maximum)?,
+        )?;
+        return persist(&access);
+    }
+    match provider.workspace_access(&root, true, maximum) {
+        Ok(scope) => return persist(&persistence::MeshPersistence::for_workspace(scope)?),
+        Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {}
+        Err(error) => return Err(error.into()),
+    }
+    let original = provider.clone();
+    storage::with_workspace_artifact_transaction(
+        root.clone(),
+        provider,
+        true,
+        maximum,
+        || {
+            if !std::sync::Arc::ptr_eq(&original, &runmat_filesystem::current_provider()) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "mesh artifact filesystem selection has changed",
+                ));
+            }
+            Ok(())
+        },
+        |store| {
+            let (_, staged) = store
+                .filesystem_scope()
+                .ok_or("mesh transaction did not provide its staged filesystem")?;
+            let access = persistence::MeshPersistence::for_workspace(
+                staged.workspace_access(&root, true, maximum)?,
+            )?;
+            persist(&access)
+        },
+    )
+    .await?
+}
+
 /// Persist original admitted inventories without constructing a second mesh owner.
 pub(crate) fn persist_mesh_borrowed(
     artifact: &runmat_meshing_core::SolverMeshArtifact,
@@ -229,8 +294,13 @@ fn persist_mesh_borrowed_typed(
     artifact: &runmat_meshing_core::SolverMeshArtifact,
     evidence: &runmat_meshing_core::MeshingEvidence,
 ) -> Result<ResolvedStudyMesh, super::storage::AnalysisPublicationError> {
-    let artifact_digest = encode_digest(artifact.canonical_digest.bytes());
-    let root = current_fea_runtime_config()
+    let root = mesh_artifact_directory();
+    let access = persistence::MeshPersistence::capture_typed(&root)?;
+    persist_mesh_in(artifact, evidence, &root, &access)
+}
+
+fn mesh_artifact_directory() -> PathBuf {
+    current_fea_runtime_config()
         .artifact_root
         .or_else(|| {
             std::env::var("RUNMAT_FEA_ARTIFACT_ROOT")
@@ -238,8 +308,16 @@ fn persist_mesh_borrowed_typed(
                 .map(PathBuf::from)
         })
         .unwrap_or_else(default_fea_artifact_root)
-        .join("meshes");
-    let access = persistence::MeshPersistence::capture_typed(&root)?;
+        .join("meshes")
+}
+
+fn persist_mesh_in(
+    artifact: &runmat_meshing_core::SolverMeshArtifact,
+    evidence: &runmat_meshing_core::MeshingEvidence,
+    root: &Path,
+    access: &persistence::MeshPersistence,
+) -> Result<ResolvedStudyMesh, super::storage::AnalysisPublicationError> {
+    let artifact_digest = encode_digest(artifact.canonical_digest.bytes());
     let artifact_bytes = artifact
         .canonical_encode_with_cancellation(&MeshPersistenceCancellation)
         .map_err(|error| error.to_string())?;

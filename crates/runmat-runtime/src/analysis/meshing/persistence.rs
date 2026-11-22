@@ -24,12 +24,20 @@ impl MeshPersistence {
                     .map_err(AnalysisPublicationError::from_io)
             })
             .transpose()?;
-        match &scope {
-            Some(scope) => scope.create_dir_all(Path::new(".")),
-            None => runmat_filesystem::create_dir_all(root),
+        if let Some(scope) = scope {
+            return Self::for_workspace(scope);
         }
-        .map_err(AnalysisPublicationError::from_io)?;
-        Ok(Self { scope })
+        runmat_filesystem::create_dir_all(root).map_err(AnalysisPublicationError::from_io)?;
+        Ok(Self { scope: None })
+    }
+
+    pub(super) fn for_workspace(
+        scope: Box<dyn WorkspaceAccess>,
+    ) -> Result<Self, AnalysisPublicationError> {
+        scope
+            .create_dir_all(Path::new("."))
+            .map_err(AnalysisPublicationError::from_io)?;
+        Ok(Self { scope: Some(scope) })
     }
 
     #[cfg(test)]

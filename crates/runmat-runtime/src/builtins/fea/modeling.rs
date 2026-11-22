@@ -124,7 +124,7 @@ pub(super) struct StudyConstructorOptions {
     pub(super) mesh: Option<crate::meshing::MeshingExecutionOutput>,
 }
 
-pub(super) fn create_study_object_from_args(
+pub(super) async fn create_study_object_from_args(
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
     if args.len() < 3 {
@@ -137,9 +137,8 @@ pub(super) fn create_study_object_from_args(
     let study_id = scalar_string(&args[0], STUDY_NAME, &ERROR_INPUT)?;
     let geometry = geometry_asset_from_value(STUDY_NAME, &args[1])?;
     let composed_model = model_from_value(STUDY_NAME, &args[2])?;
-    let options = StudyConstructorOptions::parse(args.view().range(3..)?)?;
-    let supplied_mesh = options.mesh.clone();
-    let supplied_execution = options.execution.clone();
+    let StudyConstructorOptions { execution, mesh } =
+        StudyConstructorOptions::parse(args.view().range(3..)?)?;
     let (model, frozen_generators) = (composed_model.model, composed_model.frozen_generators);
     require_model_geometry(STUDY_NAME, &model, &geometry)?;
     validate_model_against_geometry(&model, &CoordinateFrame::Global).map_err(|error| {
@@ -149,7 +148,7 @@ pub(super) fn create_study_object_from_args(
             format!("FEA model failed study validation: {error}"),
         )
     })?;
-    let execution = match supplied_execution {
+    let execution = match execution {
         Some(execution) => {
             execution
                 .validate_against(&model.sequence)
@@ -162,11 +161,22 @@ pub(super) fn create_study_object_from_args(
         )
         .map_err(|message| builtin_error(STUDY_NAME, &ERROR_INPUT, message))?,
     };
-    let persisted_mesh = supplied_mesh
-        .as_ref()
-        .map(crate::analysis::meshing::persist_mesh_output)
-        .transpose()
-        .map_err(|message| builtin_error(STUDY_NAME, &ERROR_OPERATION, message))?;
+    let persisted_mesh = if let Some(mesh) = mesh {
+        Some(
+            crate::analysis::meshing::persist_supplied_mesh(&mesh)
+                .await
+                .map_err(|error| {
+                    builtin_error_with_source(
+                        STUDY_NAME,
+                        &ERROR_OPERATION,
+                        error.to_string(),
+                        error,
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
     let spec = AnalysisStudySpec {
         study_id,
         geometry,

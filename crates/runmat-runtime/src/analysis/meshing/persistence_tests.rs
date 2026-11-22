@@ -69,6 +69,53 @@ fn immutable_mesh_collision_uses_the_installed_virtual_provider() {
         assert!(provider.read_project_path(abandoned).is_err());
         assert!(provider.read_project_path(abandoned_evidence).is_err());
         assert_eq!(provider.read_project_path(artifact).unwrap(), b"mesh");
+
+        // The old result store retains its earlier provider. A supplied
+        // mesh is written by the current invocation's filesystem instead.
+        let selected = std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::new());
+        let _selected = runmat_filesystem::replace_provider(selected.clone());
+        let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+            runmat_meshing_core::ElementOrder::Tet4,
+        );
+        let supplied = crate::meshing::MeshingExecutionOutput {
+            evidence: runmat_meshing_core::fixtures::canonical_tetrahedron_meshing_evidence(&mesh),
+            artifact: mesh,
+        };
+        let saved = persist_supplied_mesh(&supplied).await.unwrap();
+        let mesh_path = PathBuf::from(saved.artifact_path.unwrap());
+        let evidence_path = PathBuf::from(saved.evidence_path.unwrap());
+        assert!(mesh_path.starts_with(&meshes));
+        assert!(evidence_path.starts_with(&meshes));
+        assert_eq!(
+            selected.read_project_path(&mesh_path).unwrap(),
+            supplied.artifact.canonical_encode().unwrap()
+        );
+        assert_eq!(
+            selected.read_project_path(&evidence_path).unwrap(),
+            supplied.evidence.canonical_encode().unwrap()
+        );
+        assert!(provider.read_project_path(&mesh_path).is_err());
+        assert!(provider.read_project_path(&evidence_path).is_err());
+        persist_supplied_mesh(&supplied).await.unwrap();
+        // If the second file collides, the first write must stay private.
+        selected.remove_project_path(&mesh_path, false).unwrap();
+        selected
+            .write_project_path(&evidence_path, b"foreign")
+            .unwrap();
+        assert!(persist_supplied_mesh(&supplied)
+            .await
+            .err()
+            .expect("the evidence collision must reject the pair")
+            .to_string()
+            .contains("collision"));
+        assert!(selected.read_project_path(&mesh_path).is_err());
+        assert_eq!(
+            selected.read_project_path(&evidence_path).unwrap(),
+            b"foreign"
+        );
+        let readonly = runmat_filesystem::SelectedFsProvider::new(selected, true, false).unwrap();
+        let _readonly = runmat_filesystem::replace_provider(std::sync::Arc::new(readonly));
+        assert!(persist_supplied_mesh(&supplied).await.is_err());
     });
     crate::analysis::replace_fea_runtime(previous_config).unwrap();
 }

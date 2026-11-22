@@ -145,7 +145,7 @@ pub use runmat_builtins::fea_contract::integer::FEA_STRUCTURAL_INTEGER_AUDIT;
     builtin_path = "crate::builtins::fea"
 )]
 pub async fn fea_study_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Value> {
-    create_study_object_from_args(args)
+    create_study_object_from_args(args).await
 }
 
 #[runtime_builtin(

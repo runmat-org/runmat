@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use runmat_macros::runtime_builtin;
 #[cfg(test)]
@@ -155,14 +155,44 @@ pub async fn load_binding(args: crate::call::BuiltinArguments) -> BuiltinResult<
 /// Load a canonical mesh/evidence pair written by `meshing.save` or `runmat mesh`.
 /// Shared by the binding and FEA unit tests.
 pub async fn load_builtin(mesh_path: String, evidence_path: String) -> BuiltinResult<Value> {
-    let mesh_bytes = runmat_filesystem::read(&mesh_path)
-        .map_err(|cause| error(LOAD_NAME, format!("failed to read {mesh_path}: {cause}")))?;
-    let evidence_bytes = runmat_filesystem::read(&evidence_path).map_err(|cause| {
+    // Both halves use the same admitted provider and working directory,
+    // even when the first read has to yield to the browser filesystem broker.
+    let (provider, directory) = runmat_filesystem::capture_provider_for_paths(&[
+        Path::new(&mesh_path),
+        Path::new(&evidence_path),
+    ])
+    .map_err(|cause| {
         error(
             LOAD_NAME,
-            format!("failed to read {evidence_path}: {cause}"),
+            format!("failed to select mesh and evidence: {cause}"),
         )
     })?;
+    let check_selection = || {
+        if !std::sync::Arc::ptr_eq(&provider, &runmat_filesystem::current_provider()) {
+            return Err(error(LOAD_NAME, "mesh and evidence selection changed"));
+        }
+        Ok(())
+    };
+    let read = async |name: &str| {
+        check_selection()?;
+        let path = Path::new(name);
+        let resolved = if provider.path_namespace().is_absolute(path) {
+            path.to_owned()
+        } else {
+            directory
+                .as_ref()
+                .expect("relative sources capture their working directory")
+                .join(path)
+        };
+        let bytes = provider
+            .read(&resolved)
+            .await
+            .map_err(|cause| error(LOAD_NAME, format!("failed to read {name}: {cause}")))?;
+        check_selection()?;
+        Ok::<_, crate::RuntimeError>(bytes)
+    };
+    let mesh_bytes = read(&mesh_path).await?;
+    let evidence_bytes = read(&evidence_path).await?;
     let artifact = SolverMeshArtifact::canonical_decode(&mesh_bytes)
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     let evidence = MeshingEvidence::canonical_decode(&evidence_bytes)

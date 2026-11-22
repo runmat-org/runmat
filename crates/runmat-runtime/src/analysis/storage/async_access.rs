@@ -50,6 +50,20 @@ pub async fn with_artifact_access<T, E>(
     {
         return Err("Simulation evidence must share the configured result storage root.".into());
     }
+    with_workspace_artifact_transaction(root, provider, writable, maximum, || Ok(()), operation)
+        .await
+}
+
+/// Run the same owned transaction for a caller with a captured artifact
+/// subtree. The caller can impose a narrower original-invocation fence.
+pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
+    root: PathBuf,
+    provider: Arc<dyn runmat_filesystem::FsProvider>,
+    writable: bool,
+    maximum: u64,
+    mut check_owner: impl FnMut() -> std::io::Result<()>,
+    operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
+) -> Result<Result<T, E>, AnalysisPublicationError> {
     let runtime = crate::context::legacy::active().map(|runtime| runtime.local_identity());
     let cancellation = crate::interrupt::current_interrupt();
     let mut checkpoint = || {
@@ -71,7 +85,7 @@ pub async fn with_artifact_access<T, E>(
                 "simulation result workspace operation was cancelled",
             ));
         }
-        Ok(())
+        check_owner()
     };
     let transaction = runmat_filesystem::workspace_access::WorkspaceTransaction::capture(
         provider,
