@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { readFile } from "node:fs/promises";
-import { initRunMat, createInMemoryFsProvider, createIndexedDbFsHandle } from "../dist/index.js";
+import { initRunMat, createInMemoryFsProvider, createIndexedDbFsHandle, createRemoteFsProvider } from "../dist/index.js";
 const wasmModule = await readFile(new URL("../dist/pkg-web/runmat_wasm_web_bg.wasm", import.meta.url));
 const encoder = new TextEncoder();
 const original = 'import model supports from "./supports.fea"\nmodel assembly { include model.supports }\n';
@@ -12,6 +12,44 @@ const request = { base: null, changes: [
 ] };
 const open = filesystem => initRunMat({ enableGpu: false, enableJit: false, telemetryConsent: false, fsProvider: filesystem, wasmModule });
 const text = async (provider, path) => new TextDecoder().decode(await provider.readFile(path));
+
+async function rejectUnselectedDrafts(session, local, id) {
+  const projectId = `proj_${"a".repeat(32)}`;
+  const retirement = new AbortController();
+  const fetch = globalThis.fetch;
+  let requests = 0;
+  let scratchOpened = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    throw new Error("Checked draft must not reach the network without draft authority");
+  };
+  try {
+    const remote = createRemoteFsProvider({
+      baseUrl: `http://127.0.0.1:9/v1/projects/${projectId}`,
+      authToken: "fixture-token",
+      selectedWorkspace: { projectId, scratch: {
+        retired: retirement.signal,
+        async open() {
+          scratchOpened++;
+          throw new Error("Checked draft must not open unselected scratch");
+        },
+      } },
+    });
+    assert.ok(remote.workspaceTransfer, "The provider has ordinary streamed workspace authority");
+    await session.setFsProvider(remote);
+    const refused = /require.*selected streamed workspace with authenticated draft authority/;
+    await assert.rejects(() => session.stageFeaChanges(request), refused);
+    await assert.rejects(() => session.inspectFeaChanges(id), refused);
+    await assert.rejects(() => session.publishFeaChanges(id), refused);
+    assert.equal(requests, 0);
+    assert.equal(scratchOpened, 0);
+  } finally {
+    retirement.abort();
+    globalThis.fetch = fetch;
+    await session.setFsProvider(local);
+  }
+}
+
 for (const storage of ["memory", "indexeddb"]) {
   const dbName = `fea-wasm-${crypto.randomUUID()}`;
   let handle = storage === "indexeddb" ? await createIndexedDbFsHandle({ dbName }) : null;
@@ -26,6 +64,12 @@ for (const storage of ["memory", "indexeddb"]) {
     const review = await session.reviewFeaChanges({ id: staged.id, change_index: 1, before_offset: 0, after_offset: 0 });
     assert.equal(review.before.text, original);
     assert.equal(review.after.text, proposed);
+    if (storage === "memory") {
+      await rejectUnselectedDrafts(session, provider, staged.id);
+      assert.equal(await text(provider, "/main.fea"), original);
+      assert.deepEqual((await session.inspectFeaChanges(staged.id)).id, staged.id);
+      console.log("remote: optimized WASM denied checked drafts without draft authority before any network or scratch use");
+    }
     await session.dispose();
     if (handle) { handle.close(); handle = await createIndexedDbFsHandle({ dbName }); provider = handle.provider; }
     session = await open(provider);
