@@ -88,6 +88,8 @@ pub(crate) mod data_tip_text_row;
 pub(crate) mod datacursormode;
 #[path = "ops/drawnow.rs"]
 pub(crate) mod drawnow;
+#[path = "ops/movegui.rs"]
+pub(crate) mod movegui;
 #[path = "ops/errorbar.rs"]
 pub(crate) mod errorbar;
 #[path = "ops/fcontour.rs"]

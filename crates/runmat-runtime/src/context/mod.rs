@@ -251,6 +251,8 @@ pub use graphics_callbacks::{
 pub(crate) use graphics_presentation::complete_fresh_selected as complete_fresh_graphics;
 #[cfg(feature = "plot-core")]
 pub(crate) use graphics_presentation::complete_selected as complete_selected_graphics;
+#[cfg(feature = "plot-core")]
+pub(crate) use graphics_presentation::native_placement_unavailable;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
