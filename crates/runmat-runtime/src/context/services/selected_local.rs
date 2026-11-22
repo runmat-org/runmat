@@ -263,6 +263,16 @@ impl RuntimeSelectedLocalServices {
 }
 
 impl RuntimeServicePorts {
+    /// A captured shared-root hook is admitted to run code, not to use
+    /// local files, process state, or other caller-selected local effects.
+    #[doc(hidden)]
+    pub fn without_local_effects(mut self) -> Self {
+        let ports = Rc::make_mut(&mut self.shared);
+        ports.selected_local = None;
+        ports.deny_ambient_local = true;
+        self
+    }
+
     /// Retain compute/resource owners and exact selected local permission
     /// witnesses, never caller workspace, presenter, source or preference
     /// services. The worker installs its own Base and lifecycle afterward.

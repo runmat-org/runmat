@@ -1,5 +1,8 @@
 use runmat_process_host::ipc::FrameLimits;
-use runmat_runtime::context::CapturedWorkerAttachments;
+use runmat_runtime::context::{
+    CapturedWorkerAttachments, ProgramExecutionJobGuard, RuntimeContext,
+    SelectedWorkerSharedRoots, WorkerSharedReadGrant,
+};
 use std::rc::Rc;
 
 use crate::protocol::{
@@ -67,6 +70,7 @@ async fn run_parquet_worker(
         scope,
         host,
         pool_attachments,
+        shared_hook_graph: _,
     } = bootstrap.take_launch()?;
     let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request else {
         return Err(NativeExecutionError::Protocol(
@@ -94,6 +98,7 @@ async fn run_program_worker(
         scope: fea_scope,
         host: independent_fea_host,
         pool_attachments,
+        shared_hook_graph,
     } = bootstrap.take_launch()?;
     // No provider is initialized before the private parent supplied and
     // validated its launch. Meshing uses the same bootstrap without GPU setup.
@@ -145,17 +150,23 @@ async fn run_program_worker(
         None
     };
 
+    let execute = execute_launch(
+        request,
+        channel.clone(),
+        collective,
+        pool_attachments,
+        shared_hook_graph,
+    );
     let response = match &fea_scope {
         Some(scope) => scope
-            .run_checked_future(execute_launch(request, channel.clone(), collective, pool_attachments))
+            .run_checked_future(execute)
             .await
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?,
         None => match independent_fea_host {
             Some(host) => {
-                host.run_future(execute_launch(request, channel.clone(), collective, pool_attachments))
-                    .await
+                host.run_future(execute).await
             }
-            None => execute_launch(request, channel.clone(), collective, pool_attachments).await,
+            None => execute.await,
         },
     };
     let fea_outcome = match &response {
@@ -215,7 +226,16 @@ async fn execute_launch(
     channel: collective::WorkerControlChannel,
     collective: Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
     pool_attachments: Option<Box<crate::pool_attachments::PoolAttachmentSnapshot>>,
+    shared_hook_graph: Option<SharedHookGraph>,
 ) -> NativeExecutionResult<WorkerExecutionOutcome> {
+    if shared_hook_graph.is_some()
+        && (!matches!(&request, WorkerLaunchRequest::StagedGraph(_))
+            || pool_attachments.is_some())
+    {
+        return Err(NativeExecutionError::Protocol(
+            "shared hook directories require their original durable Graph".into(),
+        ));
+    }
     match request {
         WorkerLaunchRequest::ReservedFeaProxy { .. } => Err(NativeExecutionError::Protocol(
             "uninstalled FEA admission proxy".into(),
@@ -280,7 +300,13 @@ async fn execute_launch(
             })
         }
         WorkerLaunchRequest::StagedGraph(staged) => {
-            execute_staged_graph(staged.staged_graph_v10, channel, pool_attachments).await
+            execute_staged_graph(
+                staged.staged_graph_v10,
+                channel,
+                pool_attachments,
+                shared_hook_graph,
+            )
+            .await
         }
         WorkerLaunchRequest::SelectedParquet { .. } => Err(NativeExecutionError::Protocol(
             "Parquet partition cannot be invoked as a language program".into(),
@@ -292,6 +318,7 @@ async fn execute_staged_graph(
     reference: StagedGraphWorkerReference,
     channel: collective::WorkerControlChannel,
     pool_attachments: Option<Box<crate::pool_attachments::PoolAttachmentSnapshot>>,
+    shared_hook_graph: Option<SharedHookGraph>,
 ) -> NativeExecutionResult<WorkerExecutionOutcome> {
     let attempt_id = reference.assignment.attempt_id;
     reference
@@ -309,6 +336,10 @@ async fn execute_staged_graph(
         NativeExecutionError::Protocol("Graph wire length exceeds this worker address space".into())
     })?;
     let assignment = reference.assignment.clone();
+    let (opened, shared_hook_roots) = match shared_hook_graph {
+        Some(SharedHookGraph { opened, roots }) => (opened, Some(roots)),
+        None => (open_staged_graph(reference)?, None),
+    };
     let VerifiedOpenedGraph {
         program: StoredGraphProgram {
             request,
@@ -317,7 +348,7 @@ async fn execute_staged_graph(
         },
         script_grant,
         empty_attachment_inventory,
-    } = open_staged_graph(reference)?;
+    } = opened;
     if pool_attachments.is_some() && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some()) {
         return Err(NativeExecutionError::Protocol(
             "pool attachments cannot share a durable Graph invocation".into(),
@@ -387,11 +418,33 @@ async fn execute_staged_graph(
         console_host.clone(),
         script_grant,
         empty_attachment_inventory,
+        shared_hook_roots,
     );
     tokio::pin!(execution);
     let mut control_open = true;
     loop {
         tokio::select! {
+            // Consume an already queued cancellation before polling the
+            // Graph, including the first shared-root hook.
+            biased;
+            control = channel.read_payload(), if control_open => {
+                match control {
+                    Ok(payload) => match serde_json::from_slice::<WorkerDriverMessage>(&payload) {
+                        Ok(WorkerDriverMessage::CancelAttempt { attempt_id: received, reason })
+                            if received == attempt_id => {
+                                cancellation.cancel(reason);
+                            }
+                        _ => {
+                            cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
+                            control_open = false;
+                        }
+                    },
+                    Err(_) => {
+                        cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
+                        control_open = false;
+                    }
+                }
+            }
             response = &mut execution => return Ok(match response {
                 crate::test_workload::GraphHostExecution::Completed(response) => {
                     let transcript = console_host.as_ref()
@@ -412,25 +465,39 @@ async fn execute_staged_graph(
                     WorkerExecutionOutcome::RetirementUnverified { message, owner }
                 }
             }),
-            control = channel.read_payload(), if control_open => {
-                match control {
-                    Ok(payload) => match serde_json::from_slice::<WorkerDriverMessage>(&payload) {
-                        Ok(WorkerDriverMessage::CancelAttempt { attempt_id: received, reason })
-                            if received == attempt_id => {
-                                cancellation.cancel(reason);
-                            }
-                        _ => {
-                            cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
-                            control_open = false;
-                        }
-                    },
-                    Err(_) => {
-                        cancellation.cancel(runmat_execution::CancellationReason::Shutdown);
-                        control_open = false;
-                    }
-                }
-            }
         }
+    }
+}
+
+/// Already verified at the private descriptor boundary. Reuse these bytes at
+/// dispatch; do not reopen the staged artifact to recreate its authority.
+pub(super) struct SharedHookGraph {
+    opened: VerifiedOpenedGraph,
+    roots: WorkerSharedHookRoots,
+}
+
+pub(crate) struct WorkerSharedHookRoots {
+    pub(crate) assignment: runmat_execution::ProgramExecutionAssignment,
+    pub(crate) job: runmat_execution::JobId,
+    pub(crate) identities: Vec<runmat_execution::Digest>,
+    pub(crate) grants: Vec<WorkerSharedReadGrant>,
+    pub(crate) _live: std::sync::Arc<()>,
+}
+
+impl WorkerSharedHookRoots {
+    pub(crate) fn select<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        job: &'a ProgramExecutionJobGuard,
+    ) -> std::io::Result<SelectedWorkerSharedRoots<'a>> {
+        SelectedWorkerSharedRoots::bind(
+            runtime,
+            job,
+            self.assignment.clone(),
+            self.job,
+            &self.identities,
+            self.grants.clone(),
+        )
     }
 }
 

@@ -180,6 +180,7 @@ async fn run_meshing_worker(
         scope,
         host,
         pool_attachments: _,
+        ..
     } = bootstrap.take_launch()?;
     // Role validation checked the exact original reservation and refused
     // Graph/SPMD/non-meshing and unsupported console forms before effects.

@@ -63,9 +63,10 @@ impl LocalSupervisor {
 }
 
 impl SelectedSharedRootProfile<'_> {
-    /// Submit through the existing durable Graph scheduler under this explicit
-    /// profile. The supervisor owns the approved descriptors even if this
-    /// caller returns while the original task is still queued.
+    /// Submit a durable Graph with an ordered fallback for the two worker
+    /// hook filenames. The grants do not extend the task's source search path
+    /// or data access. The supervisor owns the approved descriptors even if
+    /// this caller returns while the task is still queued.
     pub async fn submit_graph(
         &self,
         submission: super::super::GraphBatchSubmission,

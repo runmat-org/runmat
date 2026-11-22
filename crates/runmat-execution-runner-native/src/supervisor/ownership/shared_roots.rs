@@ -5,12 +5,11 @@
 use super::{io_error, DurableAttemptLease, GraphHookCapture};
 use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::Digest;
-use runmat_filesystem::{ConfinedNativeReadRoot, FsBoundedInput, FsResourceLease};
+use runmat_filesystem::ConfinedNativeReadRoot;
 use runmat_runtime::context::{
-    ProgramExecutionJobGuard, RuntimeContext, SelectedWorkerSharedRoots, WorkerSharedReadGrant,
-    WorkerSharedReadRoot, MAX_WORKER_SHARED_ROOTS,
+    ProgramExecutionJobGuard, RuntimeContext, SelectedWorkerSharedRoots, MAX_WORKER_SHARED_ROOTS,
 };
-use std::{io, rc::Rc, sync::Arc};
+use std::{io, sync::Arc};
 
 pub struct DurableSelectedSharedRoots<'a> {
     roots: SelectedWorkerSharedRoots<'a>,
@@ -109,10 +108,7 @@ impl DurableAttemptLease {
                 let root = directory.restrict_lifetime(move || {
                     live.strong_count() > 0 && !cancellation.is_cancelled()
                 })?;
-                WorkerSharedReadGrant::from_configured_host(
-                    identity,
-                    Rc::new(OpenedDirectory(root)),
-                )
+                crate::shared_root_transfer::configured_read_grant(identity, root)
             })
             .collect::<io::Result<Vec<_>>>()
             .map_err(io_error)?;
@@ -124,18 +120,6 @@ impl DurableAttemptLease {
             _live: live,
             _attempt: self,
         })
-    }
-}
-
-struct OpenedDirectory(ConfinedNativeReadRoot);
-
-impl WorkerSharedReadRoot for OpenedDirectory {
-    fn resource_lease(&self) -> Arc<dyn FsResourceLease> {
-        self.0.resource_lease()
-    }
-
-    fn open_relative(&self, relative: &str) -> io::Result<Option<FsBoundedInput>> {
-        self.0.open_relative(relative)
     }
 }
 

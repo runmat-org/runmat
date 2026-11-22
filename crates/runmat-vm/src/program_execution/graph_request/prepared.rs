@@ -4,7 +4,9 @@ use super::*;
 use runmat_execution::value::ValueLimits;
 use runmat_execution::{JobId, ProgramExecutionAssignment};
 use runmat_execution_artifact::{AdmittedGraphUnitBundle, ArchiveAdmittedGraphExecutionRequest};
-use runmat_runtime::context::{RuntimeContext, SelectedAttachedTaskHook, WorkerTaskHook};
+use runmat_runtime::context::{
+    ProgramExecutionJobGuard, RuntimeContext, SelectedAttachedTaskHook, WorkerTaskHook,
+};
 use std::future::Future;
 use std::pin::Pin;
 #[path = "prepared/script.rs"]
@@ -258,6 +260,17 @@ pub trait SelectedGraphTaskHooks {
         selected: SelectedAttachedTaskHook,
         runtime: &'a RuntimeContext,
     ) -> Pin<Box<dyn Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>>;
+
+    /// Report whether this exact invocation retained a hook resolution tier
+    /// below AttachedFiles. Ordinary Graph hooks need no additional lookup.
+    fn has_selected_shared_roots(&self) -> bool;
+
+    fn invoke_shared_after_attached_miss<'a>(
+        &'a mut self,
+        hook: WorkerTaskHook,
+        runtime: &'a RuntimeContext,
+        job: &'a ProgramExecutionJobGuard,
+    ) -> Pin<Box<dyn Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>>;
 }
 
 pub async fn execute_prepared_graph_request_with_task_hooks(
@@ -282,7 +295,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
         return failure("task hooks require an admitted retained native Graph invocation");
     }
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
-    let _job = runtime.enter_execution_job(request.job_id);
+    let job = runtime.enter_execution_job(request.job_id);
     if selected.units.is_empty() {
         return failure("worker graph has no admitted primary unit");
     }
@@ -309,7 +322,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
         Err(error) => return failure(format!("worker rejected graph input: {error}")),
     };
     if let Err(error) =
-        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Startup, &selected_runtime).await
+        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Startup, &selected_runtime, &job).await
     {
         return graph_runtime_failure_response(error, &selected_runtime, &selected);
     }
@@ -410,7 +423,7 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     // the original body failure and run finish only after a validated success.
     drop(_selected_bound_invoker);
     if let Err(error) =
-        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Finish, &selected_runtime).await
+        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Finish, &selected_runtime, &job).await
     {
         return graph_runtime_failure_response(error, &selected_runtime, &selected);
     }
@@ -421,6 +434,7 @@ async fn invoke_task_hook(
     hooks: &mut Option<&mut dyn SelectedGraphTaskHooks>,
     hook: WorkerTaskHook,
     runtime: &RuntimeContext,
+    job: &ProgramExecutionJobGuard,
 ) -> Result<(), runmat_runtime::RuntimeError> {
     let Some(hooks) = hooks.as_deref_mut() else {
         return Ok(());
@@ -436,9 +450,10 @@ async fn invoke_task_hook(
     ensure_live()?;
     let candidate = runtime.resolve_certified_attached_task_hook(hook);
     ensure_live()?;
-    let Some(candidate) = candidate.map_err(graph_error)? else {
+    let candidate = candidate.map_err(graph_error)?;
+    if candidate.is_none() && !hooks.has_selected_shared_roots() {
         return Ok(());
-    };
+    }
     runmat_runtime::context::host_allocation::require_unbounded_workspace(
         Some(runtime),
         "task hook",
@@ -447,7 +462,12 @@ async fn invoke_task_hook(
     // Scope only polls. No selected Runtime guard remains installed while
     // a host callback is suspended.
     let result = runtime
-        .scope(async { hooks.invoke(hook, candidate, runtime).await })
+        .scope(async {
+            match candidate {
+                Some(candidate) => hooks.invoke(hook, candidate, runtime).await,
+                None => hooks.invoke_shared_after_attached_miss(hook, runtime, job).await,
+            }
+        })
         .await;
     result?;
     ensure_live()

@@ -158,13 +158,13 @@ impl PreparedWorkerTaskHook {
     /// Invoke this exact compiler body once, on the original worker owner,
     /// passing the same typed task projection as getCurrentTask().
     pub async fn invoke(self, selected: &RuntimeContext) -> Result<(), RunError> {
-        self.invoke_checked(selected, validate_attached).await
+        self.invoke_checked(selected, validate_attached, false).await
     }
 }
 
 impl PreparedWorkerTaskHook<SelectedSharedWorkerTaskHook<'_>> {
     pub async fn invoke(self, selected: &RuntimeContext) -> Result<(), RunError> {
-        self.invoke_checked(selected, validate_shared).await
+        self.invoke_checked(selected, validate_shared, true).await
     }
 }
 
@@ -173,6 +173,7 @@ impl<Owner> PreparedWorkerTaskHook<Owner> {
         self,
         selected: &RuntimeContext,
         validate: impl Fn(&Owner, &RuntimeContext) -> Result<(), RunError>,
+        deny_local_effects: bool,
     ) -> Result<(), RunError> {
         let Self {
             owner,
@@ -190,6 +191,11 @@ impl<Owner> PreparedWorkerTaskHook<Owner> {
             .without_base_workspace()
             .without_callable_artifacts()
             .without_foreign();
+        let ports = if deny_local_effects {
+            ports.without_local_effects()
+        } else {
+            ports
+        };
         let callable_runtime = unit
             .bind_runtime_sources(
                 runtime

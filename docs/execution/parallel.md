@@ -181,17 +181,19 @@ the existing attempt lease and completion records resolve it.
 
 The selected hook loader can capture `taskStartup.m` or `taskFinish.m`
 directly from an approved directory after a certified `AttachedFiles`
-miss. It charges the opened handle and the exact UTF-8 source buffer
-when a managed Runtime is installed. With the existing unrestricted
-compiler policy, the worker hook compiler uses those captured bytes and
-does not look up the file again. A finite source-capture budget does not
-authorize the compiler's workspace.
+miss. The detached Linux Graph worker binds the received handles to the
+original job, assignment, and cancellation scope and retains them until
+the hook phases end. With the existing unrestricted compiler policy,
+it compiles and runs the captured bytes without looking up the file again.
+It does not install the directories on the task's search path or give the
+shared-directory hook ordinary filesystem access. The source loader can
+charge the opened handle and the exact UTF-8 source buffer under a managed
+Runtime, but finite worker hook compilation remains unsupported.
 
-`AdditionalPaths` remains disabled in stock execution. The worker
-bootstrap still stops after verifying the transferred directories.
-The worker needs to install the scoped resolver for general relative
-`.m` calls and data, along with per-session accounting for retained
-`fopen` handles. A directory name in task input does not grant access.
+`AdditionalPaths` remains disabled in stock execution. General relative
+`.m` calls and data lookup still need to use the selected worker provider.
+Retaining `fopen` handles also requires per-session accounting. A directory
+name in task input does not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

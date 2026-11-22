@@ -449,6 +449,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
     empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
+    shared_hook_roots: Option<crate::worker::WorkerSharedHookRoots>,
 ) -> GraphHostExecution {
     execute_host_selected_graph_request(
         request,
@@ -459,6 +460,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
         console_host,
         script_grant,
         empty_attachment_inventory,
+        shared_hook_roots,
     )
     .await
 }
@@ -472,6 +474,7 @@ async fn execute_host_selected_graph_request(
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
     empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
+    shared_hook_roots: Option<crate::worker::WorkerSharedHookRoots>,
 ) -> GraphHostExecution {
     if empty_attachment_inventory.as_ref().is_some_and(|inventory| {
         attached_task_hooks.is_some()
@@ -536,6 +539,11 @@ async fn execute_host_selected_graph_request(
     let has_graph_hook_inventory =
         (attached_task_hooks.is_some() || empty_attachment_inventory.is_some())
             && script_grant.is_none();
+    if shared_hook_roots.is_some() && (!has_graph_hook_inventory || pool_attachments.is_some()) {
+        return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+            message: "shared hook directories lack the original Graph attachment decision".into(),
+        });
+    }
     let attachments = if let Some((captured, scratch_bytes)) = attached_task_hooks {
         let (Some(scratch), Some(assignment), Some(job)) = (
             scratch,
@@ -657,7 +665,7 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if materializes_attachments && script_grant.is_none() {
+    if (materializes_attachments || shared_hook_roots.is_some()) && script_grant.is_none() {
         use runmat_execution::LanguageCompatibilityMode;
         let mode = admitted
             .request()
@@ -845,6 +853,7 @@ async fn execute_host_selected_graph_request(
     let executed = if has_graph_hook_inventory {
         let mut task_hooks = NativeGraphTaskHooks {
             session: &mut session,
+            shared: shared_hook_roots.as_ref(),
         };
         let execution = runmat_vm::execute_prepared_graph_request_with_task_hooks(
             prepared,
@@ -856,6 +865,7 @@ async fn execute_host_selected_graph_request(
             .participate_foreground(runmat_vm::execute_prepared_graph_request(prepared))
             .await
     };
+    drop(shared_hook_roots);
     let mut response = match executed {
         Ok(response) => response,
         Err(error) => recorder.encode_runtime_failure(error, &runtime),
@@ -913,6 +923,7 @@ async fn execute_host_selected_graph_request(
 
 struct NativeGraphTaskHooks<'a> {
     session: &'a mut runmat_core::RunMatSession,
+    shared: Option<&'a crate::worker::WorkerSharedHookRoots>,
 }
 
 impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
@@ -932,18 +943,81 @@ impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
                     .await?;
                 prepared.invoke(runtime).await
             };
-            execute.await.map_err(|cause| match cause {
-                runmat_core::RunError::Runtime(mut error) => {
-                    error.context.phase = Some(hook.file_name().into());
-                    error
-                }
-                cause => runmat_runtime::build_runtime_error(cause.to_string())
-                    .with_identifier("RunMat:WorkerTaskHook:Compile")
-                    .with_phase(hook.file_name())
-                    .build(),
-            })
+            execute.await.map_err(|cause| task_hook_failure(hook, cause))
         })
     }
+
+    fn has_selected_shared_roots(&self) -> bool {
+        self.shared.is_some()
+    }
+
+    fn invoke_shared_after_attached_miss<'a>(
+        &'a mut self,
+        hook: WorkerTaskHook,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+        job: &'a runmat_runtime::context::ProgramExecutionJobGuard,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>,
+    > {
+        Box::pin(async move {
+            let shared = self.shared.ok_or_else(|| {
+                shared_hook_selection_failure(hook, runtime, "no retained shared hook directory owner")
+            })?;
+            let roots = shared
+                .select(runtime, job)
+                .map_err(|error| shared_hook_selection_failure(hook, runtime, error))?;
+            let Some(selected) = roots
+                .capture_task_hook(hook)
+                .map_err(|error| shared_hook_selection_failure(hook, runtime, error))?
+            else {
+                return Ok(());
+            };
+            let prepared = self
+                .session
+                .prepare_selected_shared_worker_task_hook(runtime, selected)
+                .await
+                .map_err(|cause| task_hook_failure(hook, cause))?;
+            prepared
+                .invoke(runtime)
+                .await
+                .map_err(|cause| task_hook_failure(hook, cause))
+        })
+    }
+}
+
+fn task_hook_failure(
+    hook: WorkerTaskHook,
+    cause: runmat_core::RunError,
+) -> runmat_runtime::RuntimeError {
+    match cause {
+        runmat_core::RunError::Runtime(mut error) => {
+            error.context.phase = Some(hook.file_name().into());
+            error
+        }
+        cause => runmat_runtime::build_runtime_error(cause.to_string())
+            .with_identifier("RunMat:WorkerTaskHook:Compile")
+            .with_phase(hook.file_name())
+            .build(),
+    }
+}
+
+fn shared_hook_selection_failure(
+    hook: WorkerTaskHook,
+    runtime: &runmat_runtime::context::RuntimeContext,
+    cause: impl std::fmt::Display,
+) -> runmat_runtime::RuntimeError {
+    if runtime.is_cancelled() {
+        return task_hook_failure(
+            hook,
+            runmat_runtime::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(runtime))
+                .into(),
+        );
+    }
+    runmat_runtime::build_runtime_error(cause.to_string())
+        .with_identifier("RunMat:WorkerTaskHook:SelectedCallable")
+        .with_phase(hook.file_name())
+        .build()
 }
 
 async fn retire_selected_unit_hosts(

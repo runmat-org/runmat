@@ -1354,11 +1354,9 @@ async fn verify_selected_shared_roots_child(
         let payload = read_payload(&mut reader, limits).await.unwrap();
         let message: crate::protocol::WorkerProcessMessage = serde_json::from_slice(&payload).unwrap();
         let crate::protocol::WorkerProcessMessage::InfrastructureFailure { message } = message else {
-            panic!("selected roots must not permit ordinary task execution");
+            panic!("descriptor delivery alone must not admit a Graph without attempt scratch");
         };
-        assert!(message.contains(
-            "private shared directories were received; managed Graph source and file admission are not enabled",
-        ));
+        assert!(message.contains("selected Graph attempt scratch is absent"), "{message}");
         child.wait_and_retire_tree().await.unwrap()
     }).await;
     let exit = match completion {

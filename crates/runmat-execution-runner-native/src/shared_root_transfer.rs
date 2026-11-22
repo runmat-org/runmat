@@ -3,16 +3,23 @@
 
 use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::{Digest, JobId, ProgramExecutionAssignment};
+use runmat_filesystem::{ConfinedNativeReadRoot, FsBoundedInput, FsResourceLease};
 use runmat_process_host::ipc::private_control::{
     BlockingControl, ControlWriter, MAX_CONTROL_DESCRIPTORS,
 };
 use runmat_process_host::ipc::MeteredIo;
+use runmat_runtime::context::{WorkerSharedReadGrant, WorkerSharedReadRoot};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
+    io,
     os::fd::AsFd,
     os::unix::fs::MetadataExt,
-    sync::atomic::{AtomicBool, Ordering},
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -205,6 +212,30 @@ impl SharedRootTicket {
         Ok(files)
     }
 
+    pub(crate) fn install_worker_hooks(
+        &self,
+        files: Vec<File>,
+    ) -> NativeExecutionResult<crate::worker::WorkerSharedHookRoots> {
+        self.ticket_fence(&files)?;
+        let live = Arc::new(());
+        let mut identities = Vec::with_capacity(files.len());
+        let mut grants = Vec::with_capacity(files.len());
+        for (selected, file) in self.roots.iter().zip(files) {
+            let root = ConfinedNativeReadRoot::from_preopened_managed(file, Arc::downgrade(&live))
+                .map_err(io_error)?;
+            grants.push(configured_read_grant(selected.grant, root).map_err(io_error)?);
+            identities.push(selected.grant);
+        }
+        self.remaining()?;
+        Ok(crate::worker::WorkerSharedHookRoots {
+            assignment: self.assignment.clone(),
+            job: self.job,
+            identities,
+            grants,
+            _live: live,
+        })
+    }
+
     fn ticket_fence(&self, files: &[File]) -> NativeExecutionResult<()> {
         self.remaining()?;
         self.check_files(files.iter())
@@ -227,6 +258,25 @@ impl SharedRootTicket {
             }
         }
         Ok(())
+    }
+}
+
+pub(crate) fn configured_read_grant(
+    identity: Digest,
+    root: ConfinedNativeReadRoot,
+) -> io::Result<WorkerSharedReadGrant> {
+    WorkerSharedReadGrant::from_configured_host(identity, Rc::new(OpenedDirectory(root)))
+}
+
+struct OpenedDirectory(ConfinedNativeReadRoot);
+
+impl WorkerSharedReadRoot for OpenedDirectory {
+    fn resource_lease(&self) -> Arc<dyn FsResourceLease> {
+        self.0.resource_lease()
+    }
+
+    fn open_relative(&self, relative: &str) -> io::Result<Option<FsBoundedInput>> {
+        self.0.open_relative(relative)
     }
 }
 

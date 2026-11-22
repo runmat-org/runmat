@@ -57,6 +57,7 @@ pub(crate) struct AdmittedWorkerLaunch {
     pub scope: Option<FeaRunScope>,
     pub host: Option<FeaRunAdmissionContext>,
     pub pool_attachments: Option<Box<crate::pool_attachments::PoolAttachmentSnapshot>>,
+    pub(super) shared_hook_graph: Option<super::SharedHookGraph>,
 }
 
 impl PrivateWorkerBootstrap {
@@ -78,22 +79,31 @@ impl PrivateWorkerBootstrap {
             if let WorkerLaunchRequest::StagedGraph(staged) = &request {
                 let reference = &staged.staged_graph_v10;
                 if let Some(ticket) = reference.shared_root_ticket.as_deref() {
-                    control.check_exact_linux_parent().map_err(runmat_process_host::ProcessHostError::Io)?;
+                    control
+                        .check_exact_linux_parent()
+                        .map_err(runmat_process_host::ProcessHostError::Io)?;
                     ticket.check_attempt(ticket.job, &reference.assignment)?;
                     // Verify the parent-issued artifact's digest before the
                     // process can touch the descriptor payload or user code.
                     let opened = super::open_staged_graph(reference.clone())?;
-                    if opened.program.request.job_id != Some(ticket.job) || opened.script_grant.is_some() {
-                        return Err(protocol("shared directory ticket differs from its durable Graph job"));
+                    if opened.program.request.job_id != Some(ticket.job)
+                        || opened.script_grant.is_some()
+                        || (opened.program.attached_task_hooks.is_none()
+                            && opened.empty_attachment_inventory.is_none())
+                    {
+                        return Err(protocol(
+                            "shared directory ticket differs from its durable Graph job",
+                        ));
                     }
-                    let _received = ticket.receive(&mut control)?;
-                    return Err(protocol(
-                        "private shared directories were received; managed Graph source and file admission are not enabled",
-                    ));
+                    let received = ticket.receive(&mut control)?;
+                    let roots = ticket.install_worker_hooks(received)?;
+                    return Ok((request, Some(super::SharedHookGraph { opened, roots })));
                 }
             }
-            Ok(request)
+            Ok((request, None))
         });
+        #[cfg(not(target_os = "linux"))]
+        let initial_launch = initial_launch.map(|request| (request, None));
         let reader = control.reader;
         // Retire the initial wire payload before any trailing-frame allocation
         // or nested scope/provider. Meshing has no collective-result role.
@@ -103,14 +113,16 @@ impl PrivateWorkerBootstrap {
             control.writer,
             limits,
         )?;
-        let initial_launch = initial_launch.and_then(|request| {
-            admit_launch(
+        let initial_launch = initial_launch.and_then(|(request, shared_hook_graph)| {
+            let mut admitted = admit_launch(
                 request,
                 &writer,
                 &lease_observer,
                 &proxy_replies,
                 started_unix_millis,
-            )
+            )?;
+            admitted.shared_hook_graph = shared_hook_graph;
+            Ok(admitted)
         });
         // Bind a paid scope before the first trailing frame can arrive. No
         // pending decoded lease update overlaps grant installation in this role.
@@ -278,6 +290,7 @@ fn admit_launch(
         scope,
         host,
         pool_attachments,
+        shared_hook_graph: None,
     })
 }
 

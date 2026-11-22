@@ -42,6 +42,7 @@ pub trait WorkerSharedReadRoot {
 /// One opaque configured root identity (grant and configuration revision)
 /// resolved by the trusted host. This is not a persisted format or a way for
 /// caller-supplied paths to acquire a lease.
+#[derive(Clone)]
 pub struct WorkerSharedReadGrant {
     identity: Digest,
     root: Rc<dyn WorkerSharedReadRoot>,

@@ -29,7 +29,18 @@ pub(super) async fn witness() {
     let second = files.path().join("second");
     fs::create_dir(&first).unwrap();
     fs::create_dir(&second).unwrap();
-    fs::write(first.join("startup.m"), b"original source").unwrap();
+    fs::write(
+        first.join("taskStartup.m"),
+        b"function taskStartup(task); current = getCurrentTask(); assert(strcmp(task.ID, current.ID)); fid = fopen('original.bin','rb'); assert(fid == -1); fprintf(1,'shared-startup=%s',task.ID); end",
+    )
+    .unwrap();
+    fs::write(first.join("original.bin"), b"original data").unwrap();
+    fs::write(second.join("taskStartup.m"), b"function taskStartup(task); error('Fixture:WrongRootOrder','the first confined grant must win'); end").unwrap();
+    fs::write(
+        second.join("taskFinish.m"),
+        b"function taskFinish(task); current = getCurrentTask(); assert(strcmp(task.ID, current.ID)); fprintf(1,'shared-finish=%s',task.ID); end",
+    )
+    .unwrap();
     fs::write(second.join("original.bin"), b"original data").unwrap();
     let roots = [
         Digest::sha256(b"first configured"),
@@ -55,14 +66,22 @@ pub(super) async fn witness() {
         .unwrap();
     fs::rename(&first, files.path().join("original-directory")).unwrap();
     fs::create_dir(&first).unwrap();
-    fs::write(first.join("startup.m"), b"replacement must not be selected").unwrap();
+    fs::write(
+        first.join("taskStartup.m"),
+        b"function taskStartup(task); error('Fixture:WrongRoot','the replacement directory must not be selected'); end",
+    )
+    .unwrap();
 
     let key = "selected-detached-shared-roots";
     let context = supervisor.execution_context(Some(key)).await.unwrap();
-    let source = call_source(
+    let mut source = call_source(
         1,
-        "function y = original_output_values(); error('Fixture:UnqualifiedSharedRoot', 'task body must not run before file adoption'); y = 1; end",
+        "function y = original_output_values(); fprintf(1,'shared-body'); y = 19; end",
     ).await;
+    source.console = Some(runmat_execution::console::ConsoleLimits {
+        max_records: 8,
+        max_text_bytes: 512,
+    });
     let request = materialized_request(
         &source.call,
         OutputContract {
@@ -153,21 +172,32 @@ pub(super) async fn witness() {
     })
     .await
     .unwrap();
-    assert_eq!(terminal.record.state, LocalJobState::Failed);
-    let Some(runmat_execution_artifact::ProgramExecutionResponse::Failure { message }) =
+    assert_eq!(
+        terminal.record.state,
+        LocalJobState::Succeeded,
+        "{:?}: {:?}",
+        terminal.record.message,
         terminal.response
-    else {
-        panic!(
-            "both private handoffs must reach the managed file gate: {:?}",
-            terminal.record
-        );
-    };
-    assert!(message.contains(
-        "private shared directories were received; managed Graph source and file admission are not enabled",
-    ), "{message}");
+    );
+    assert!(matches!(
+        terminal.response,
+        Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
+    ));
     let history = terminal.execution.expect("original assigned Graph report");
     assert_eq!(history.attempts.len(), 1);
-    assert!(history.attempts[0].terminal.is_some());
+    let task = history.task.submission.request.id;
+    let transcript = history.attempts[0]
+        .terminal
+        .as_ref()
+        .expect("the original attempt completed")
+        .console
+        .as_ref()
+        .expect("the original Graph retained a transcript across the hook phases");
+    let actual: Vec<_> = transcript.records().iter().map(|record| record.text.to_string()).collect();
+    assert_eq!(
+        actual,
+        [format!("shared-startup={task}"), "shared-body".into(), format!("shared-finish={task}")]
+    );
     let job_dir = root.join("jobs").join(job.handle.id.to_string());
     assert!(job_dir
         .join(format!(
@@ -177,5 +207,5 @@ pub(super) async fn witness() {
         .is_file());
     let saved = fs::read(job_dir.join("request.json")).unwrap();
     assert!(!String::from_utf8_lossy(&saved).contains(files.path().to_str().unwrap()));
-    println!("original preopened roots reached the detached RunMat driver and staged worker; task execution stayed gated");
+    println!("original preopened roots supplied the detached worker's startup and finish hooks without granting data access");
 }

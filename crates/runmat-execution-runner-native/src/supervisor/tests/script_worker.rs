@@ -207,6 +207,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         None,
         changed.script_grant,
         changed.empty_attachment_inventory,
+        None,
     )
     .await;
     assert!(
@@ -229,6 +230,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         None,
         opened.script_grant,
         opened.empty_attachment_inventory,
+        None,
     )
     .await;
     let crate::test_workload::GraphHostExecution::Completed(response) = executed else {
