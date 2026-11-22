@@ -398,6 +398,51 @@ pub(crate) fn duration_object_from_days_tensor(
     Ok(object.into_value_and_lease().0)
 }
 
+/// Publish an already admitted day column and its scalar Format on the same
+/// original owner. The optional start is the source of the Format only.
+pub(crate) fn duration_object_from_captured_days(
+    runtime: &crate::context::RuntimeContext,
+    captured: &crate::context::host_allocation::CapturedHostAllocation,
+    days: Tensor,
+    start: Option<&Value>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    ensure_duration_class_registered();
+    let format = match start {
+        Some(Value::Object(start)) if start.is_class(DURATION_CLASS) => {
+            start.property(FORMAT_FIELD)
+        }
+        _ => None,
+    };
+    let format = match format {
+        Some(format @ Value::String(_)) => {
+            crate::call::argument_text::convert_staged_captured(format, runtime, captured)?
+        }
+        Some(format @ Value::StringArray(array)) if array.data().len() == 1 => {
+            crate::call::argument_text::convert_staged_captured(format, runtime, captured)?
+        }
+        Some(Value::CharArray(array)) if array.rows == 1 => {
+            crate::call::argument_text::copy_chars_captured(array.data(), runtime, captured)?
+        }
+        _ => crate::call::argument_text::copy_parts_captured(
+            &[DEFAULT_DURATION_FORMAT],
+            runtime,
+            captured,
+        )?,
+    };
+    let fields = [
+        (DAYS_FIELD, Value::Tensor(days)),
+        (FORMAT_FIELD, Value::String(format.into())),
+    ];
+    crate::execution::object::construct_object_with_metadata_in_captured_context(
+        runtime,
+        captured,
+        DURATION_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+        None,
+        None,
+    )
+}
+
 pub(super) fn duration_object_from_days(
     runtime: Option<&crate::context::RuntimeContext>,
     days: Vec<f64>,

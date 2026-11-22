@@ -108,16 +108,6 @@ pub(in crate::builtins::table) async fn split_timetable_constructor_args(
     let mut row_times = None;
     let mut options = TimetableConstructorOptions::default();
     let mut idx = 0usize;
-    let has_explicit_row_times = args.iter().any(|value| {
-        scalar_text(value, "timetable option")
-            .map(|name| name.eq_ignore_ascii_case("RowTimes"))
-            .unwrap_or(false)
-    });
-    if !has_explicit_row_times && args.len() > 1 && !is_timetable_option_token(&args[0]) {
-        row_times = Some(args[0].clone());
-        idx = 1;
-    }
-    let variable_start = idx;
     while idx < args.len() {
         if idx + 1 < args.len() {
             if let Ok(name) = scalar_text(&args[idx], "timetable option") {
@@ -166,6 +156,21 @@ pub(in crate::builtins::table) async fn split_timetable_constructor_args(
         variable_count += 1;
         idx += 1;
     }
+    // A named timing form leaves every positional argument as data, even if
+    // the first data variable is itself a datetime or duration. Select the
+    // legacy positional row axis only after consuming actual option pairs.
+    let variable_start = if row_times.is_none()
+        && options.sample_rate.is_none()
+        && options.time_step.is_none()
+        && args.len() > 1
+        && !is_timetable_option_token(&args[0])
+    {
+        row_times = Some(args[0].clone());
+        variable_count -= 1;
+        1
+    } else {
+        0
+    };
     let mut cursor = variable_start;
     let variables = args
         .try_map_preserving_roots_async(variable_count, runtime, |_| {
@@ -260,15 +265,9 @@ pub(in crate::builtins::table) fn array2timetable_row_times(
         return Ok(row_times.clone());
     }
     if let Some(sample_rate) = &options.sample_rate {
-        let sample_rate = numeric_sample_rate(sample_rate)?;
-        if !sample_rate.is_finite() || sample_rate <= 0.0 {
-            return Err(invalid_argument(
-                "array2timetable: SampleRate must be a positive finite numeric scalar",
-            ));
-        }
         return fixed_step_row_times(
             height,
-            1.0 / (sample_rate * 86_400.0),
+            sample_rate_step_days(sample_rate)?,
             options.start_time.as_ref(),
         );
     }
@@ -277,19 +276,11 @@ pub(in crate::builtins::table) fn array2timetable_row_times(
         .as_ref()
         .expect("parser requires one timing form");
     if crate::builtins::duration::is_duration_object(time_step) {
-        let tensor = crate::builtins::duration::duration_tensor_from_duration_value(time_step)?;
-        if tensor.len() != 1 {
-            return Err(invalid_argument(
-                "array2timetable: TimeStep must be a scalar",
-            ));
-        }
-        let step_days = crate::builtins::common::tensor::tensor_value_f64(&tensor, 0);
-        if !step_days.is_finite() || step_days <= 0.0 {
-            return Err(invalid_argument(
-                "array2timetable: TimeStep must be a positive finite duration scalar",
-            ));
-        }
-        return fixed_step_row_times(height, step_days, options.start_time.as_ref());
+        return fixed_step_row_times(
+            height,
+            duration_step_days(time_step)?,
+            options.start_time.as_ref(),
+        );
     }
     if crate::builtins::datetime::is_calendar_duration_object(time_step) {
         let start = options.start_time.as_ref().ok_or_else(|| {
@@ -308,6 +299,143 @@ pub(in crate::builtins::table) fn array2timetable_row_times(
     Err(invalid_argument(
         "array2timetable: TimeStep must be a duration or calendarDuration scalar",
     ))
+}
+
+/// Named cadence on the timetable constructor. Duration schedules use the
+/// same exact output owner as downstream row padding. The existing naive
+/// datetime generator does not yet carry a finite or zoned output proof.
+pub(in crate::builtins::table) async fn timetable_generated_row_times(
+    runtime: Option<&crate::context::RuntimeContext>,
+    options: &Array2TimetableOptions,
+    height: usize,
+) -> BuiltinResult<Value> {
+    use crate::context::host_allocation::{
+        host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+    };
+    let error = |cause| {
+        let mut error = host_allocation_runtime_error(
+            runtime,
+            "RunMat:timetable:AllocationFailed",
+            "timetable: generated duration row-time admission failed",
+            cause,
+        );
+        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+        error
+    };
+    let start = options.start_time.as_ref();
+    let datetime_start = start.is_some_and(crate::builtins::datetime::is_datetime_object);
+    if datetime_start
+        || options
+            .time_step
+            .as_ref()
+            .is_some_and(crate::builtins::datetime::is_calendar_duration_object)
+    {
+        require_unbounded_workspace(
+            runtime,
+            "timetable",
+            "generated datetime row times require an unrestricted workspace",
+        )?;
+        if let Some(Value::Object(start)) = start {
+            if datetime_start
+                && runmat_value::zoned_datetime::ZonedArray::from_object(start)
+                    .map_err(invalid_argument)?
+                    .is_some()
+            {
+                return Err(invalid_argument(
+                    "timetable: generating zoned datetime row times is not supported",
+                ));
+            }
+        }
+        return array2timetable_row_times(options, height);
+    }
+    let step_days = match (&options.sample_rate, &options.time_step) {
+        (Some(rate), None) => sample_rate_step_days(rate)?,
+        (None, Some(step)) if crate::builtins::duration::is_duration_object(step) => {
+            duration_step_days(step)?
+        }
+        _ => {
+            return Err(invalid_argument(
+                "timetable: TimeStep must be a duration or calendarDuration scalar",
+            ))
+        }
+    };
+    let start_days = match start {
+        Some(start) if crate::builtins::duration::is_duration_object(start) => {
+            scalar_duration_days(start, "StartTime")?
+        }
+        Some(_) => {
+            return Err(invalid_argument(
+                "timetable: StartTime must be a datetime or duration scalar",
+            ))
+        }
+        None => 0.0,
+    };
+    if !start_days.is_finite() {
+        return Err(invalid_argument("timetable: StartTime must be finite"));
+    }
+    let owner = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(error)?;
+    let tensor = padding::write_regular_row_times(
+        runtime,
+        owner.as_ref(),
+        height,
+        runtime.map(crate::context::RuntimeContext::cpu_cooperation),
+        "timetable",
+        error,
+        |index| Ok(fixed_step_at(start_days, step_days, index)),
+    )
+    .await?;
+    if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
+        let output = crate::builtins::duration::duration_object_from_captured_days(
+            runtime, owner, tensor, start,
+        )?;
+        return Ok(output.into_value_and_lease().0);
+    }
+    let format = match start {
+        Some(start) => crate::builtins::duration::duration_format_from_value(start)?,
+        None => crate::builtins::duration::DEFAULT_DURATION_FORMAT.to_string(),
+    };
+    crate::builtins::duration::duration_object_from_days_tensor(None, tensor, format)
+}
+
+fn sample_rate_step_days(sample_rate: &Value) -> BuiltinResult<f64> {
+    let sample_rate = numeric_sample_rate(sample_rate)?;
+    if !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return Err(invalid_argument(
+            "array2timetable: SampleRate must be a positive finite numeric scalar",
+        ));
+    }
+    let step_days = 1.0 / (sample_rate * 86_400.0);
+    if !step_days.is_finite() || step_days <= 0.0 {
+        return Err(invalid_argument(
+            "array2timetable: SampleRate cannot be represented as a positive finite day step",
+        ));
+    }
+    Ok(step_days)
+}
+
+fn scalar_duration_days(value: &Value, argument: &str) -> BuiltinResult<f64> {
+    match crate::builtins::duration::duration_host_component(value)? {
+        Value::Num(days) => Ok(*days),
+        Value::Tensor(tensor) if tensor.len() == 1 => {
+            Ok(crate::builtins::common::tensor::tensor_value_f64(tensor, 0))
+        }
+        _ => Err(invalid_argument(format!(
+            "timetable: {argument} must be a scalar"
+        ))),
+    }
+}
+
+fn duration_step_days(value: &Value) -> BuiltinResult<f64> {
+    let days = scalar_duration_days(value, "TimeStep")?;
+    if !days.is_finite() || days <= 0.0 {
+        return Err(invalid_argument(
+            "array2timetable: TimeStep must be a positive finite duration scalar",
+        ));
+    }
+    Ok(days)
 }
 
 pub(in crate::builtins::table) fn validate_explicit_row_times(
@@ -446,7 +574,7 @@ fn fixed_step_row_times(
         ));
     }
     let values = (0..height)
-        .map(|index| start_days + step_days * index as f64)
+        .map(|index| fixed_step_at(start_days, step_days, index))
         .collect::<Vec<_>>();
     if values.iter().any(|value| !value.is_finite()) {
         return Err(invalid_argument(
@@ -463,6 +591,10 @@ fn fixed_step_row_times(
             crate::builtins::datetime::datetime_object_from_serial_tensor(None, tensor, format)
         }
     }
+}
+
+fn fixed_step_at(start_days: f64, step_days: f64, index: usize) -> f64 {
+    start_days + step_days * index as f64
 }
 
 pub(in crate::builtins::table) fn set_timetable_row_times(

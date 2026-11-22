@@ -98,17 +98,21 @@ pub(crate) async fn timetable_builtin(
     let row_times = if let Some(row_times) = explicit_row_times {
         Some(row_times)
     } else if options.sample_rate.is_some() || options.time_step.is_some() {
-        Some(array2timetable_row_times(
-            &Array2TimetableOptions {
-                row_times: None,
-                sample_rate: options.sample_rate,
-                time_step: options.time_step,
-                start_time: options.start_time,
-                variable_names: None,
-                dimension_names: None,
-            },
-            height,
-        )?)
+        Some(
+            timetable_generated_row_times(
+                runtime.as_ref(),
+                &Array2TimetableOptions {
+                    row_times: None,
+                    sample_rate: options.sample_rate,
+                    time_step: options.time_step,
+                    start_time: options.start_time,
+                    variable_names: None,
+                    dimension_names: None,
+                },
+                height,
+            )
+            .await?,
+        )
     } else {
         None
     };
