@@ -1414,8 +1414,10 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             }
             geometry
         };
-        let paint = |attempt| paint_controls(attempt, &controls, &axes, viewport);
-        let submit = |attempt| {
+        let paint = |attempt: &AppGeometryAttempt| {
+            paint_controls(attempt, &controls, &axes, viewport)
+        };
+        let submit = |attempt: AppGeometryAttempt| {
             let geometry = paint(&attempt);
             assert!(surface.presented(attempt, geometry));
             surface.read_grid_scroll(&figure, &scene, 0).unwrap()

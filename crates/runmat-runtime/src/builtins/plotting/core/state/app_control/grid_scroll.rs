@@ -328,7 +328,7 @@ pub(crate) fn visibility(
         _ => return Err(invalid()),
     };
     let _scope = runtime.enter();
-    let exact = |value| -> BuiltinResult<GraphicsPropertySelection> {
+    let exact = |value: &Value| -> BuiltinResult<GraphicsPropertySelection> {
         if !matches!(value, Value::HandleObject(_)) {
             return Err(invalid());
         }
