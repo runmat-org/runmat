@@ -97,6 +97,9 @@ pub struct LoweringContext<'a> {
     /// Explicit primary source for a compiler-owned program. Generic
     /// source-less embedding retains the historical None contract.
     pub primary_source: Option<ProgramSourceId>,
+    /// The caller admitted the primary source as interactive text, with
+    /// session-visible root declarations rather than file-local helpers.
+    pub repl_submission: bool,
 }
 
 impl<'a> LoweringContext<'a> {
@@ -115,6 +118,7 @@ impl<'a> LoweringContext<'a> {
             external_class_declarations: &[],
             top_level_sources: &[],
             primary_source: None,
+            repl_submission: false,
         }
     }
 
@@ -190,6 +194,11 @@ impl<'a> LoweringContext<'a> {
         self
     }
 
+    pub fn with_repl_submission(mut self, enabled: bool) -> Self {
+        self.repl_submission = enabled;
+        self
+    }
+
     pub fn empty() -> Self {
         static EMPTY_VARS: OnceLock<HashMap<String, usize>> = OnceLock::new();
         Self {
@@ -206,6 +215,7 @@ impl<'a> LoweringContext<'a> {
             external_class_declarations: &[],
             top_level_sources: &[],
             primary_source: None,
+            repl_submission: false,
         }
     }
 }

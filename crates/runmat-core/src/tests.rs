@@ -15207,6 +15207,8 @@ fn session_semantic_registry_retires_replaced_source_group() {
         "seed = 0;\nfunction z = inc(x)\n  z = x + 1;\nend\nfunction z = dec(x)\n  z = x - 1;\nend",
     )
     .expect("define source function group");
+    assert!(session.function_registry.resolve_name("inc").is_some());
+    assert!(session.function_registry.resolve_name("dec").is_some());
     execute_text_request(
         &mut session,
         "seed = 0;\nfunction z = inc(x)\n  z = x + 10;\nend",
@@ -15232,6 +15234,12 @@ fn session_semantic_registry_retires_replaced_source_group() {
             .is_none(),
         "other functions from the replaced source should be retired"
     );
+    let outcome =
+        execute_text_request(&mut session, "y = inc(2);").expect("call the replacement body");
+    assert!(outcome.workspace_delta.upserts.iter().any(|upsert| {
+        matches!(&upsert.key, abi::WorkspaceBindingKey::Interactive { name, .. } if name.0 == "y")
+            && upsert.value.to_string() == "12"
+    }));
 }
 
 #[test]

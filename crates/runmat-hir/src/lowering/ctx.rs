@@ -268,32 +268,22 @@ impl LoweringCtx {
                 .copied()
                 .unwrap_or(primary_source)
         };
-        let mut source_units = BTreeMap::new();
+        let primary_unit = if context.repl_submission {
+            SourceUnitKind::ReplSubmission
+        } else if matches!(prog.body.first(), Some(AstStmt::Function { .. })) {
+            SourceUnitKind::FunctionFile
+        } else {
+            SourceUnitKind::ScriptFile
+        };
+        let mut source_units = BTreeMap::from([(primary_source, primary_unit)]);
         for (ordinal, stmt) in prog.body.iter().enumerate() {
             let source = source_for(ordinal);
-            source_units.entry(source).or_insert_with(|| {
-                if source == primary_source {
-                    if matches!(prog.body.first(), Some(AstStmt::Function { .. })) {
-                        SourceUnitKind::FunctionFile
-                    } else {
-                        SourceUnitKind::ScriptFile
-                    }
-                } else {
-                    match stmt {
-                        AstStmt::Function { .. } => SourceUnitKind::FunctionFile,
-                        AstStmt::ClassDef { .. } => SourceUnitKind::ClassFile,
-                        _ => SourceUnitKind::ScriptFile,
-                    }
-                }
+            source_units.entry(source).or_insert_with(|| match stmt {
+                AstStmt::Function { .. } => SourceUnitKind::FunctionFile,
+                AstStmt::ClassDef { .. } => SourceUnitKind::ClassFile,
+                _ => SourceUnitKind::ScriptFile,
             });
         }
-        source_units.entry(primary_source).or_insert_with(|| {
-            if matches!(prog.body.first(), Some(AstStmt::Function { .. })) {
-                SourceUnitKind::FunctionFile
-            } else {
-                SourceUnitKind::ScriptFile
-            }
-        });
         let mut ctx = Self {
             assembly: HirAssembly {
                 bound_function_modifiers: context
@@ -536,6 +526,8 @@ impl LoweringCtx {
         span: Span,
     ) -> Result<FunctionId, HirError> {
         let source = &self.assembly.modules[self.module.0];
+        // REPL names are published on command commit. During lowering they
+        // are visible through their own module, not to companion file bodies.
         let primary = matches!(source.source_unit, SourceUnitKind::FunctionFile)
             && source.top_level_functions.is_empty();
         let id = self.take_function_id();

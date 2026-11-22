@@ -1,14 +1,19 @@
 use runmat_hir::{lower, FunctionKind, LoweringContext, SourceUnitKind};
-use runmat_types::ProgramSourceId;
+use runmat_types::{FunctionSourceRole, ProgramSourceId};
 
 #[test]
 fn companion_functions_retain_their_source_module_and_primary_role() {
     let program = runmat_parser::parse(
-        "value = helper(); function y = local(); y = 1; end; function y = helper(); y = 2; end",
+        "value = helper(); function y = local(); y = 1; end; function y = helper(); y = hidden(); end; function y = hidden(); y = 2; end",
     )
     .unwrap();
-    assert_eq!(program.body.len(), 3);
-    let sources = [ProgramSourceId(0), ProgramSourceId(0), ProgramSourceId(1)];
+    assert_eq!(program.body.len(), 4);
+    let sources = [
+        ProgramSourceId(0),
+        ProgramSourceId(0),
+        ProgramSourceId(1),
+        ProgramSourceId(1),
+    ];
     let lowered = lower(
         &program,
         &LoweringContext::empty()
@@ -44,11 +49,50 @@ fn companion_functions_retain_their_source_module_and_primary_role() {
     assert_eq!(local.module, assembly.modules[0].id);
     assert_eq!(
         assembly.function_source_role(helper),
-        runmat_types::FunctionSourceRole::Primary
+        FunctionSourceRole::Primary
     );
     assert_eq!(
         assembly.function_source_role(local),
-        runmat_types::FunctionSourceRole::Local
+        FunctionSourceRole::Local
+    );
+
+    let submitted = lower(
+        &program,
+        &LoweringContext::empty()
+            .with_primary_source(ProgramSourceId(0))
+            .with_top_level_sources(&sources)
+            .with_repl_submission(true),
+    )
+    .unwrap()
+    .assembly;
+    assert!(matches!(
+        submitted.modules[0].source_unit,
+        SourceUnitKind::ReplSubmission
+    ));
+    assert!(matches!(
+        submitted.modules[1].source_unit,
+        SourceUnitKind::FunctionFile
+    ));
+    for name in ["local", "helper"] {
+        let function = submitted
+            .functions
+            .iter()
+            .find(|function| function.name.0 == name)
+            .unwrap();
+        assert_eq!(
+            submitted.function_source_role(function),
+            FunctionSourceRole::Primary
+        );
+    }
+    let hidden = submitted
+        .functions
+        .iter()
+        .find(|function| function.name.0 == "hidden")
+        .unwrap();
+    assert_eq!(hidden.module, submitted.modules[1].id);
+    assert_eq!(
+        submitted.function_source_role(hidden),
+        FunctionSourceRole::Local
     );
 }
 

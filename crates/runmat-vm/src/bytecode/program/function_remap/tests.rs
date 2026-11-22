@@ -7,7 +7,8 @@ fn session_binding_rejects_text_and_accepts_explicit_handle() {
     use crate::bytecode::FunctionRegistry;
 
     let helper = FunctionId(7);
-    let mut bytecode = Bytecode::with_instructions(vec![Instr::LoadCharRow("helper".into())], 0);
+    let mut bytecode =
+        Bytecode::with_instructions(vec![Instr::CreateFunctionHandle("helper".into())], 0);
     bytecode.function_registry = FunctionRegistry::new(HashMap::from([(
         helper,
         FunctionBytecode {
@@ -20,6 +21,24 @@ fn session_binding_rejects_text_and_accepts_explicit_handle() {
     let binding =
         SessionCallableBinding::named(0, helper, "helper".into(), FunctionReferenceKind::Local);
     assert!(remap_session_entrypoint(&mut bytecode, &HashMap::new(), &[binding]).is_err());
+    assert!(matches!(
+        &bytecode.instructions[0],
+        Instr::CreateFunctionHandle(name) if name == "helper"
+    ));
+
+    bytecode.function_registry = FunctionRegistry::new(HashMap::from([(
+        helper,
+        FunctionBytecode {
+            function: helper,
+            display_name: "helper".into(),
+            source_role: FunctionSourceRole::Primary,
+            ..Default::default()
+        },
+    )]));
+    bytecode.instructions[0] = Instr::LoadCharRow("helper".into());
+    let binding =
+        SessionCallableBinding::named(0, helper, "helper".into(), FunctionReferenceKind::Local);
+    assert!(remap_session_entrypoint(&mut bytecode, &HashMap::new(), &[binding]).is_err());
     assert!(matches!(bytecode.instructions[0], Instr::LoadCharRow(_)));
 
     bytecode.instructions[0] = Instr::CreateFunctionHandle("helper".into());
@@ -29,7 +48,7 @@ fn session_binding_rejects_text_and_accepts_explicit_handle() {
         .expect("explicit source handle may bind");
     assert!(matches!(
         &bytecode.instructions[0],
-        Instr::CreateBoundFunctionHandle(function, name, FunctionSourceRole::Local)
+        Instr::CreateBoundFunctionHandle(function, name, FunctionSourceRole::Primary)
             if *function == helper && name == "helper"
     ));
 }
