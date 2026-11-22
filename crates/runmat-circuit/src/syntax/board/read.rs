@@ -139,6 +139,7 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
             board: None,
             name: None,
             uses: Vec::new(),
+            circuit: None,
             statements: Vec::new(),
             spans: BTreeMap::new(),
             sites: BTreeMap::new(),
@@ -287,6 +288,43 @@ impl Reader<'_> {
         });
     }
 
+    /// `circuit = <name>`: the name must be one the file's imports give.
+    fn circuit_field(&mut self, value: Option<Expr>, at: Span) {
+        let name = match value {
+            Some(Expr::Reference(r)) if r.segments().len() == 1 => r.segments().remove(0),
+            Some(Expr::String(s)) => s.value(),
+            _ => {
+                self.out.diagnostics.push(diagnostic(
+                    at,
+                    "`circuit` names the imported circuit: `circuit = io`",
+                ));
+                return;
+            }
+        };
+        if self.out.circuit.is_some() {
+            self.out
+                .diagnostics
+                .push(diagnostic(at, "`circuit` is given twice"));
+            return;
+        }
+        let imported = self.out.uses.iter().any(|u| {
+            u.alias
+                .as_deref()
+                .or(u.symbol.as_ref().map(|(_, n)| n.as_str()))
+                == Some(name.as_str())
+        });
+        if !imported {
+            self.out.diagnostics.push(diagnostic(
+                at,
+                format!(
+                    "`{name}` is not imported; import the circuit first: `import {{ {name} }} from \"./{name}.circuit\"`"
+                ),
+            ));
+            return;
+        }
+        self.out.circuit = Some(name);
+    }
+
     pub(super) fn layout(&mut self, d: &ast::Declaration) -> Board {
         let name = d.name().map(|n| n.text()).unwrap_or_default();
         let stem = Dialect::CircuitLayout.stem(self.path);
@@ -432,6 +470,12 @@ impl Reader<'_> {
             // Packages were read in pass 1; their drawings aren't plain values.
             if matches!(statement, Statement::Value(v) if v.keyword() == words::PACKAGE) {
                 continue;
+            }
+            if let Statement::Assignment(a) = statement {
+                if a.target() == [words::CIRCUIT] {
+                    self.circuit_field(a.value(), at);
+                    continue;
+                }
             }
             let h = match head(statement) {
                 Ok(Some(h)) => h,

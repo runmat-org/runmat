@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { circuitImportsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { circuitImportsRule, layoutCircuitRule, moduleImportsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -246,4 +246,30 @@ test('circuit and board use lines become imports', () => {
   );
   const text = 'use "lib/parts.circuit"\n\ncircuit s {\n    sheet main {\n        component T1 : "UTIL-120-240"\n        component J1 : MBJ\n    }\n}\n';
   assert.match(circuitImportsRule(text, 'w/s.circuit', folders), /^import \{ "UTIL-120-240", MBJ \} from "lib\/parts\.circuit"\n/);
+});
+
+test('a library circuit becomes a module, and its importers name the module', () => {
+  const disk = {
+    'w/io.circuit': 'circuit io {\n}\n',
+    'w/lib/parts.circuit': 'part MBJ = {\n}\n',
+    'w/lib/old.module': 'part X = {\n}\n',
+  };
+  const folders = {
+    list: (folder) => Object.entries(disk)
+      .filter(([file]) => file.slice(0, file.lastIndexOf('/')) === folder)
+      .map(([file, text]) => [file.slice(file.lastIndexOf('/') + 1), text]),
+    isDir: () => false,
+  };
+  const text = 'import { MBJ } from "lib/parts.circuit"\nimport { X } from "lib/old.circuit"\nimport { io } from "./io.circuit"\n';
+  assert.equal(
+    moduleImportsRule(text, 'w/top.circuit', folders),
+    'import { MBJ } from "lib/parts.module"\nimport { X } from "lib/old.module"\nimport { io } from "./io.circuit"\n',
+  );
+});
+
+test('a layout names its circuit', () => {
+  const text = 'import { io as board } from "./io.circuit"\n\nlayout io {\n    outline = []\n}\n';
+  assert.equal(layoutCircuitRule(text), 'import { io as board } from "./io.circuit"\n\nlayout io {\n    circuit = board\n    outline = []\n}\n');
+  assert.equal(layoutCircuitRule(layoutCircuitRule(text)), layoutCircuitRule(text));
+  assert.equal(convertDesignSource('import { io } from "./io.circuit"\n\nlayout io {\n}\n', 'circuit.layout').text, 'import { io } from "./io.circuit"\n\nlayout io {\n    circuit = io\n}\n');
 });

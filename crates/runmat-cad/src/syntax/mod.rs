@@ -74,12 +74,14 @@ const fn named(word: &'static str, field: &'static str, site: &'static str) -> C
         site,
         unique: true,
         relation: None,
+        private: false,
     }
 }
 
 const INPUT: Collection = Collection {
     type_field: Some("kind"),
     value_field: Some("default"),
+    private: true,
     ..named("input", "inputs", "input")
 };
 

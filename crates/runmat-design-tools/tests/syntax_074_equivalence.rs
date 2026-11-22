@@ -27,6 +27,7 @@ const EXTENSIONS: &[&str] = &[
     ".drawing",
     ".circuit",
     ".circuit.layout",
+    ".module",
 ];
 
 fn design_files(root: &Path, out: &mut Vec<PathBuf>) {
@@ -299,7 +300,7 @@ fn model_text(path: &str, source: &str, ws: &Workspace) -> String {
             + "\n"
             + &circuit_names(path, &uses, ws);
     }
-    if path.ends_with(".circuit") {
+    if path.ends_with(".circuit") || path.ends_with(".module") {
         let parsed = runmat_circuit::syntax::parse_circuit(path, source);
         let mut design = parsed.design;
         let uses: Vec<_> = design
@@ -309,8 +310,14 @@ fn model_text(path: &str, source: &str, ws: &Workspace) -> String {
             .into_iter()
             .map(|u| (u.symbol, u.from))
             .collect();
+        // A module's `private` entries are new in 0.7.4: a design without any reads as before.
+        let design = format!("{design:#?}")
+            .lines()
+            .filter(|line| line.trim() != "private: {},")
+            .collect::<Vec<_>>()
+            .join("\n");
         return errors(parsed.diagnostics.len())
-            + &scrub(format!("{design:#?}"))
+            + &scrub(design)
             + "\n"
             + &circuit_names(path, &uses, ws);
     }

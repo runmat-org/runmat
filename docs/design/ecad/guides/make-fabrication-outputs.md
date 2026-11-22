@@ -67,6 +67,7 @@ circuit baro {
 import { baro } from "./baro.circuit"
 
 layout baro {
+    circuit = baro
     outline = [[0, 0], [20, 0], [20, 15], [0, 15]]
     limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
     fabrication = { preset = fab_house, outputs = [gerber, drill, drill_map, drawing, ipc356], folder = "fab/baro-A", zip = true, gerber = { units = mm, decimals = 6 }, revision = "A" }

@@ -960,3 +960,37 @@ fn a_word_the_language_also_uses_names_a_sketch() {
     let ids: Vec<&str> = document.features.iter().map(|f| f.id.0.as_str()).collect();
     assert_eq!(ids, ["section", "body"]);
 }
+
+#[test]
+fn a_private_input_reads_and_prints_back() {
+    let text =
+        "part p {\n    private input wall : length = 2 mm\n    input width : length = 40 mm\n}\n";
+    let parsed = parse_part("p.part", text);
+    let doc = parsed
+        .document
+        .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
+    assert!(doc.inputs[0].private);
+    assert!(!doc.inputs[1].private);
+    assert_eq!(print_part(&doc, &[]).unwrap(), text);
+    // `private` goes only before an input, and only before a declaration.
+    for (text, message) in [
+        (
+            "part p {\n    private let w = 2 mm\n}\n",
+            "`let` can't be `private` in a part",
+        ),
+        (
+            "part p {\n    private constrain 1 = 1\n}\n",
+            "`private` goes before a declaration",
+        ),
+    ] {
+        let parsed = parse_part("p.part", text);
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.starts_with(message)),
+            "{text}: {:?}",
+            parsed.diagnostics
+        );
+    }
+}

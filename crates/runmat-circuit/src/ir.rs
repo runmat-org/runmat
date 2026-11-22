@@ -420,7 +420,10 @@ pub struct CircuitUse {
 impl CircuitUse {
     /// Whether the import names one `.circuit` file (a design or a library).
     pub fn imports_file(&self) -> bool {
-        self.symbol.is_some() && self.from.to_ascii_lowercase().ends_with(".circuit")
+        let from = self.from.to_ascii_lowercase();
+        self.symbol.is_some()
+            && (from.ends_with(crate::runtime::CIRCUIT_SUFFIX)
+                || from.ends_with(crate::runtime::MODULE_SUFFIX))
     }
 
     /// The name the file refers to it by.
@@ -450,9 +453,11 @@ pub struct Design {
     pub footprints: BTreeMap<String, crate::library::Package>,
     /// The file's `symbol` declarations, by name.
     pub symbols: BTreeMap<String, crate::library::Symbol>,
-    /// A library: a `.circuit` with no `circuit` block, holding only `footprint`, `symbol` and
-    /// `part` declarations (and the imports of the libraries it builds on).
+    /// A library: a `.module` holding only `footprint`, `symbol` and `part` declarations (and
+    /// the imports of the modules it builds on).
     pub library: bool,
+    /// The library entries written `private`: the module's own, which no other file imports.
+    pub private: std::collections::BTreeSet<String>,
 }
 
 impl Design {

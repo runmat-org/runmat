@@ -54,7 +54,10 @@ pub struct SymbolTable {
 const NET_NAMED: &[&str] = &["track", "arc", "via", "pour"];
 
 fn is_circuit(dialect: Dialect) -> bool {
-    matches!(dialect, Dialect::Circuit | Dialect::CircuitLayout)
+    matches!(
+        dialect,
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module
+    )
 }
 
 impl SymbolTable {

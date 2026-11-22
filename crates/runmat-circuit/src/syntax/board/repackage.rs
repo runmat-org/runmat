@@ -30,6 +30,7 @@ fn reader(path: &str) -> Reader<'_> {
             board: None,
             name: None,
             uses: Vec::new(),
+            circuit: None,
             statements: Vec::new(),
             spans: BTreeMap::new(),
             sites: BTreeMap::new(),

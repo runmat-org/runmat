@@ -166,6 +166,8 @@ pub struct ParsedBoard {
     pub name: Option<String>,
     /// The file's imports, one per name.
     pub uses: Vec<UseItem>,
+    /// The layout's `circuit = <name>` field: the imported name of the circuit it lays out.
+    pub circuit: Option<String>,
     /// Every statement the reader took, in source order.
     pub statements: Vec<BoardStatement>,
     /// Site → statement span.

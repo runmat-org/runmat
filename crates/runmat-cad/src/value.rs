@@ -386,6 +386,9 @@ pub struct InputDecl {
     pub minimum: Option<ValueExpr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum: Option<ValueExpr>,
+    /// Written `private input …`: only the file itself sets it; importers can't.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 impl InputDecl {
@@ -396,6 +399,7 @@ impl InputDecl {
             default,
             minimum: None,
             maximum: None,
+            private: false,
         }
     }
 }

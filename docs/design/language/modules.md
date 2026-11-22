@@ -101,6 +101,17 @@ assembly fixture {
 - **Drawings, interface frames and fasteners** name an imported design by its local name: `model = hinge_mount`, `to = { frame = interface, part = skeleton, name = wing_ref }`, `fastener = { family = hi_lok }`.
 - **Unused imports** of designs are removed when an edit reprints the file.
 
+## Modules and `private`
+
+A `.module` file holds declarations other files import, and nothing else: no geometry, circuits or studies. Today a module holds circuit library entries (`footprint`, `symbol` and `part`); see [Footprints](/docs/ecad/footprints#libraries). A module exports every top-level declaration, and an importer names the ones it uses: `import { "LDO-3V3", sot23 } from "../library/parts.module"`.
+
+`private` before a declaration keeps it out of the file's interface:
+
+- **In a module,** a private entry serves the module's own declarations. `private footprint pad_test = { … }` can be a package of the module's parts, and an import of `pad_test` is an error that names the module.
+- **In a part or assembly,** inputs are part of the interface, so an assembly can set them on an instance. `private input wall : length = 2 mm` is set only by the file itself and its configurations: an instance that sets `wall` is an error, *input `wall` is private to `bracket.part`; only that file sets it*.
+
+`private` goes only before a declaration. Anywhere else it is an error that shows the form, `private input t : length = 3 mm`.
+
 ## How a name resolves
 
 1. **A local name.** A name in a design position (an instance's type, a drawing's `model`) must come from an import of the file; otherwise the error names the import to add.
@@ -146,4 +157,4 @@ Structured edits from the editor's commands and the agent reprint an assembly or
 
 ## Boards and their circuits
 
-A board file belongs to one circuit and imports it, as other designs do: `import { flight_controller } from "./flight_controller.circuit"` at the top of `flight_controller.circuit.layout`. A circuit reuses another circuit, sheet, interface or net class the same way: `import { power } from "./power/power.circuit"`, or `import { buck as reg } from "./power"` for the sheet `buck` of the circuit in the folder `power`. A circuit imports library entries by name: `import { "LDO-3V3", sot23 } from "../library/parts.circuit"`. See [Board layout](/docs/ecad/layout).
+A board file belongs to one circuit and imports it, as other designs do: `import { flight_controller } from "./flight_controller.circuit"` at the top of `flight_controller.circuit.layout`. A circuit reuses another circuit, sheet, interface or net class the same way: `import { power } from "./power/power.circuit"`, or `import { buck as reg } from "./power"` for the sheet `buck` of the circuit in the folder `power`. The layout names the circuit it lays out with its first statement, `circuit = flight_controller`. A circuit imports library entries by name from a module: `import { "LDO-3V3", sot23 } from "../library/parts.module"`. See [Board layout](/docs/ecad/layout).

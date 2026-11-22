@@ -70,7 +70,13 @@ pub struct Collection {
     pub unique: bool,
     /// Unnamed entries written as the relation `assign <value> to <target>`.
     pub relation: Option<Relation>,
+    /// Entries may be written `private`, kept out of the file's interface; the entry then
+    /// carries `"private": true`.
+    pub private: bool,
 }
+
+/// The entry field a `private` declaration sets.
+pub const PRIVATE_FIELD: &str = "private";
 
 /// The two entry fields of an `assign <value> to <target>` relation.
 #[derive(Debug, Clone, Copy)]
@@ -362,6 +368,8 @@ struct Parse<'a> {
     spans: BTreeMap<String, Span>,
     json_spans: Vec<(String, Span)>,
     diagnostics: Vec<FeaSyntaxDiagnostic>,
+    /// The statement being read is written `private`.
+    private_next: bool,
 }
 
 /// Parses `source` (at `path`) with `grammar`.
@@ -384,6 +392,7 @@ pub fn parse_document(
         spans: BTreeMap::new(),
         json_spans: Vec::new(),
         diagnostics: syntax.diagnostics.clone(),
+        private_next: false,
     };
     if let Some(field) = grammar.path_field {
         parse
@@ -652,9 +661,23 @@ impl Parse<'_> {
 
     fn statement(&mut self, statement: &Statement) {
         let span = statement.span();
+        self.private_next = false;
         match statement {
             Statement::Value(value) => {
                 let word = value.keyword();
+                if value.is_private() {
+                    if !self.collection(&word).is_some_and(|c| c.private) {
+                        self.diagnostics.push(diagnostic(
+                            span,
+                            format!(
+                                "`{word}` can't be `private` in a {}; `private` keeps an input out of the file's interface",
+                                self.label()
+                            ),
+                        ));
+                        return;
+                    }
+                    self.private_next = true;
+                }
                 let lowered = self
                     .hook
                     .entry_forms()
@@ -880,6 +903,9 @@ impl Parse<'_> {
         let mut fields: Vec<(String, Json)> = Vec::new();
         if let (Some(id), Some(name)) = (collection.id, name) {
             fields.push((id.to_string(), Json::String(name)));
+        }
+        if std::mem::take(&mut self.private_next) {
+            fields.push((PRIVATE_FIELD.to_string(), Json::Bool(true)));
         }
         if let Some(type_text) = type_text {
             match collection.type_field {
@@ -1848,6 +1874,36 @@ impl<'a> Elider<'a> {
 }
 
 fn print_entry(
+    collection: &Collection,
+    entry: &Json,
+    elider: &Elider<'_>,
+    hook: &dyn ValueSyntax,
+) -> Result<String, PrintError> {
+    let Json::Object(fields) = entry else {
+        return print_entry_body(collection, entry, elider, hook);
+    };
+    let Some((_, private)) = fields.iter().find(|(key, _)| key == PRIVATE_FIELD) else {
+        return print_entry_body(collection, entry, elider, hook);
+    };
+    let rest = Json::Object(
+        fields
+            .iter()
+            .filter(|(key, _)| key != PRIVATE_FIELD)
+            .cloned()
+            .collect(),
+    );
+    let body = print_entry_body(collection, &rest, elider, hook)?;
+    match private {
+        Json::Bool(true) if collection.private => Ok(format!("private {body}")),
+        Json::Bool(_) if collection.private => Ok(body),
+        _ => Err(PrintError(format!(
+            "a `{}` entry can't be private",
+            collection.word
+        ))),
+    }
+}
+
+fn print_entry_body(
     collection: &Collection,
     entry: &Json,
     elider: &Elider<'_>,

@@ -593,6 +593,17 @@ pub fn print_head(uses: &[UseItem]) -> String {
     out
 }
 
+/// The layout's `circuit = <name>` field: the local name of the circuit it imports (its first
+/// named import).
+pub fn circuit_line(uses: &[UseItem]) -> Option<String> {
+    let u = uses.iter().find(|u| u.symbol.is_some())?;
+    let name = u
+        .alias
+        .clone()
+        .or_else(|| u.symbol.as_ref().map(|(_, n)| n.clone()))?;
+    Some(format!("{} = {}", words::CIRCUIT, name_text(&name)))
+}
+
 /// A board as a whole `.circuit.layout` file.
 pub fn print_board(board: &Board, uses: &[UseItem]) -> String {
     let printed = statements(board);
@@ -604,6 +615,11 @@ pub fn print_board(board: &Board, uses: &[UseItem]) -> String {
         words::LAYOUT,
         name_text(&board.name)
     ));
+    if let Some(line) = circuit_line(uses) {
+        out.push_str(INDENT);
+        out.push_str(&line);
+        out.push('\n');
+    }
     for p in &printed {
         out.push_str(INDENT);
         out.push_str(&p.text);

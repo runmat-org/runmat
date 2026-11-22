@@ -2,13 +2,15 @@
 //! or a folder, as parts and assemblies name designs (0.7.4 language §3.3).
 //!
 //! - `import { esc } from "./esc.circuit"`: the circuit, sheet, interface or net class `esc`
-//!   declared by that file, or a library entry when the file is a library;
+//!   declared by that file;
+//! - `import { "LDO-3V3", sot23 } from "lib/regulators.module"`: library entries a module
+//!   declares;
 //! - `import { power } from "./power"`: the one declared by a `.circuit` file in that folder;
 //! - `import { buck as reg } from "./power/power.circuit"`: one sheet, under a local name.
 //!
 //! An import names no kind: each name keeps the kind it is declared with.
 
-use super::{resolve_path, Files, CIRCUIT_SUFFIX};
+use super::{resolve_path, Files, CIRCUIT_SUFFIX, MODULE_SUFFIX};
 use crate::syntax::parse_circuit;
 use runmat_language::semantic::workspace_path::{ancestors, folder_of, package_path};
 
@@ -30,6 +32,7 @@ pub fn is_file_form(from: &str) -> bool {
     let lower = from.to_ascii_lowercase();
     [
         CIRCUIT_SUFFIX,
+        MODULE_SUFFIX,
         ".circuit.layout",
         ".part",
         ".assembly",
@@ -67,10 +70,16 @@ pub fn folders(doc: &str, from: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether `path` is a `.circuit` or `.module` file, the two an import reads circuit names from.
+fn is_import_file(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(CIRCUIT_SUFFIX) || lower.ends_with(MODULE_SUFFIX)
+}
+
 /// The folder listings (`<folder>/`) a host reads so the imports of `doc` can resolve; for an
 /// import from a file (`import { io } from "./io.circuit"`), the file itself.
 pub fn folder_dependencies(doc: &str, from: &str) -> Vec<String> {
-    if from.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) {
+    if is_import_file(from) {
         return vec![resolve_path(doc, from)];
     }
     folders(doc, from)
@@ -110,7 +119,7 @@ fn declares(path: &str, text: &str, kind: &str, name: &str) -> bool {
 }
 
 /// The kind `design` declares `name` as: `circuit`, `sheet`, `interface` or `net_class`, or
-/// `library` for an entry (part, footprint or symbol) of a library file.
+/// `library` for an entry (part, footprint or symbol) of a module.
 pub fn declared_kind(design: &crate::ir::Design, name: &str) -> Option<&'static str> {
     if design.library {
         let entry = design.parts.contains_key(name)
@@ -131,7 +140,7 @@ pub fn declared_kind(design: &crate::ir::Design, name: &str) -> Option<&'static 
     }
 }
 
-/// The `.circuit` file that declares `kind name`, seen from `doc` through `from` (`""` for the
+/// The `.circuit` or `.module` file that declares `kind name`, seen from `doc` through `from` (`""` for the
 /// file's own folder), among `files`.
 pub fn locate(
     doc: &str,
@@ -146,9 +155,9 @@ pub fn locate(
         format!("`{kind} {name}`")
     };
     if is_file_form(from) {
-        if !from.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) {
+        if !is_import_file(from) {
             return Err(format!(
-                "\"{from}\" is not a `.circuit` file; a circuit imports circuits, sheets, interfaces, net classes and library entries from `.circuit` files"
+                "\"{from}\" is not a `.circuit` or `.module` file; a circuit imports circuits, sheets, interfaces and net classes from `.circuit` files, and library entries from `.module` files"
             ));
         }
         let path = resolve_path(doc, from);
@@ -164,9 +173,7 @@ pub fn locate(
         let found: Vec<&String> = files
             .iter()
             .filter(|(p, _)| p.as_str() != doc)
-            .filter(|(p, _)| {
-                p.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) && folder_of(p) == folder
-            })
+            .filter(|(p, _)| is_import_file(p) && folder_of(p) == folder)
             .filter(|(p, t)| declares(p, t, kind, name))
             .map(|(p, _)| p)
             .collect();

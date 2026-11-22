@@ -71,7 +71,7 @@ pub fn is_design_uri(uri: &Url) -> bool {
 /// circuit's used circuits, lock and layout, an assembly's parts, a drawing's models.
 pub fn design_dependencies(dialect: Dialect, path: &str, text: &str) -> Vec<String> {
     match dialect {
-        Dialect::Circuit | Dialect::CircuitLayout => {
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
             runmat_circuit::runtime::dependencies(path, text)
         }
         // The folders it names designs through (`<folder>/`, listed by the host) and the
@@ -695,7 +695,7 @@ impl DesignDocumentAnalysis {
                     _ => {}
                 }
             }
-            Dialect::Circuit | Dialect::CircuitLayout => {
+            Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => {
                 let components = projection["components"]
                     .as_array()
                     .cloned()
@@ -884,7 +884,10 @@ impl DesignDocumentAnalysis {
             }),
             ..CompletionItem::default()
         }));
-        let circuit = matches!(self.dialect, Dialect::Circuit | Dialect::CircuitLayout);
+        let circuit = matches!(
+            self.dialect,
+            Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module
+        );
         for s in &self.symbols.symbols {
             let label = if circuit {
                 s.name.clone()
@@ -1149,6 +1152,7 @@ fn fence(dialect: Dialect) -> &'static str {
         Dialect::Drawing => "runmat-drawing",
         Dialect::Circuit => "runmat-circuit",
         Dialect::CircuitLayout => "runmat-circuit-layout",
+        Dialect::Module => "runmat-module",
         // `.fea` files open in the `.m` language (`file-language.ts`).
         Dialect::Fea => "runmat",
     }
@@ -1156,7 +1160,7 @@ fn fence(dialect: Dialect) -> &'static str {
 
 fn source_label(dialect: Dialect) -> &'static str {
     match dialect {
-        Dialect::Circuit | Dialect::CircuitLayout => "runmat-circuit",
+        Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module => "runmat-circuit",
         _ => "runmat-cad",
     }
 }

@@ -229,25 +229,33 @@ pub(super) fn fittings(map: &BTreeMap<String, Fitting>) -> Print {
     Ok(record(&entries?))
 }
 
-/// A design's `footprint`, `symbol` and `part` declarations, in that order.
+/// A design's `footprint`, `symbol` and `part` declarations, in that order; a module's private
+/// entries start with `private`.
 fn declarations(design: &Design) -> Result<Vec<String>, PrintError> {
     let mut out = Vec::new();
+    let mut push = |name: &str, statement: String| {
+        out.push(if design.private.contains(name) {
+            format!("{} {statement}", runmat_language::dialect::PRIVATE_WORD)
+        } else {
+            statement
+        });
+    };
     for (k, f) in &design.footprints {
-        out.push(super::footprint_decl::statement(k, f)?);
+        push(k, super::footprint_decl::statement(k, f)?);
     }
     for (k, s) in &design.symbols {
-        out.push(super::symbol_decl::statement(k, s)?);
+        push(k, super::symbol_decl::statement(k, s)?);
     }
     for (k, part) in &design.parts {
         if &part.mpn != k {
             return Err(PrintError(format!("part `{k}` is keyed by another MPN")));
         }
-        out.push(super::part_decl::statement(part)?);
+        push(k, super::part_decl::statement(part)?);
     }
     Ok(out)
 }
 
-/// A library `.circuit`: its import lines, then its declarations at file level.
+/// A `.module` of library entries: its import lines, then its declarations at file level.
 fn print_library(design: &Design) -> Print {
     let mut out = String::new();
     for line in super::import_lines(&design.uses) {

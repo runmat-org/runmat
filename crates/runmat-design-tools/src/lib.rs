@@ -68,12 +68,13 @@ pub enum DesignKind {
 }
 
 impl DesignKind {
-    /// The kind of `path` by its extension.
+    /// The kind of `path` by its extension. A `.module` holds circuit library entries today, so
+    /// the circuit tools read and check it.
     pub fn of(path: &str) -> Option<Self> {
         let lower = path.to_ascii_lowercase();
         if lower.ends_with(".circuit.layout") {
             Some(Self::Layout)
-        } else if lower.ends_with(".circuit") {
+        } else if lower.ends_with(".circuit") || lower.ends_with(".module") {
             Some(Self::Circuit)
         } else if lower.ends_with(".part") {
             Some(Self::Part)

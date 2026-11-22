@@ -1,6 +1,7 @@
 import { usb_bridge } from "./usb_bridge.circuit"
 
 layout usb_bridge {
+    circuit = usb_bridge
     stackup rigid {
         finish = ENIG
         layer "F.Mask" = { kind = mask, thickness = 0.02, material = solder_mask }

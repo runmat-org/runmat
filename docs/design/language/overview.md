@@ -15,6 +15,7 @@ RunMat stores every mechanical and electrical design as a text file. A part, an 
 | `.drawing` | `drawing <name> { … }` | Sheet formats, sheets, views of a part or an assembly, annotations and tables. |
 | `.circuit` | `circuit <name> { … }` | A schematic: sheets, ports, components, nets, buses, net classes, variants and simulation sections. |
 | `.circuit.layout` | `layout <name> { … }` | The board for one circuit: outline, stackup, footprints, tracks, vias, pours, rules and fabrication settings. |
+| `.module` | `footprint`, `symbol` and `part` entries | Shared declarations other files import, such as a circuit library's footprints, symbols and parts. Entries written `private` stay in the module. See [Folders, modules and imports](/docs/design-language/modules). |
 | `.fea` | studies | Simulation studies. The [FEA docs](/docs/simulation) describe them. |
 
 The file kinds connect in one direction:

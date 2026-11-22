@@ -195,6 +195,13 @@ pub(super) fn part_summary(
         .iter()
         .map(|i| (i.name.clone(), i.kind.clone()))
         .collect();
+    summary.private_inputs = part
+        .document
+        .inputs
+        .iter()
+        .filter(|i| i.private)
+        .map(|i| i.name.clone())
+        .collect();
     if let Some(output) = part.document.parts.first() {
         summary.material = output.material.clone();
         if summary.part_number.is_none() {

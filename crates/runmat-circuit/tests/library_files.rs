@@ -1,4 +1,4 @@
-//! Library `.circuit` files: the `footprint`, `symbol` and `part` declarations read and print
+//! Library `.module` files: the `footprint`, `symbol` and `part` declarations read and print
 //! back exactly, a generated package prints as a footprint declaration, and a design compiles
 //! against the library entries it imports, gathered the way the browser host gathers them.
 
@@ -58,7 +58,7 @@ part "GPS-M6" = {
 
 #[test]
 fn every_library_declaration_kind_refuses_a_duplicate_name() {
-    let library = parse_circuit("/p/lib.circuit", LIBRARY).design.unwrap();
+    let library = parse_circuit("/p/lib.module", LIBRARY).design.unwrap();
     let declarations = [
         (
             "footprint",
@@ -78,7 +78,7 @@ fn every_library_declaration_kind_refuses_a_duplicate_name() {
         ),
     ];
     for (kind, name, declaration) in declarations {
-        let parsed = parse_circuit("/p/lib.circuit", &format!("{LIBRARY}\n{declaration}\n"));
+        let parsed = parse_circuit("/p/lib.module", &format!("{LIBRARY}\n{declaration}\n"));
         assert!(parsed.design.is_none(), "{kind} duplicate was accepted");
         assert!(
             parsed
@@ -93,7 +93,7 @@ fn every_library_declaration_kind_refuses_a_duplicate_name() {
 
 #[test]
 fn a_library_reads_and_prints_back_exactly() {
-    let parsed = parse_circuit("/p/lib.circuit", LIBRARY);
+    let parsed = parse_circuit("/p/lib.module", LIBRARY);
     let lib = parsed
         .design
         .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
@@ -123,7 +123,7 @@ fn a_generated_package_prints_as_a_footprint_declaration() {
             "{}\n",
             footprint_decl::statement("detached", &generated).unwrap()
         );
-        let parsed = parse_circuit("/p/f.circuit", &text);
+        let parsed = parse_circuit("/p/f.module", &text);
         let lib = parsed
             .design
             .unwrap_or_else(|| panic!("{s}: {:?}\n{text}", parsed.diagnostics));
@@ -138,7 +138,7 @@ fn a_generated_package_prints_as_a_footprint_declaration() {
 fn declaration_errors_name_the_footprint_and_pad() {
     let bad = |body: &str| {
         let text = format!("footprint f = {{\n    pads = [{body}],\n    courtyard = [line([0, 0], [1, 0]), line([1, 0], [1, 1])]\n}}\n");
-        parse_circuit("/p/f.circuit", &text)
+        parse_circuit("/p/f.module", &text)
             .diagnostics
             .into_iter()
             .map(|d| d.message)
@@ -169,10 +169,10 @@ fn declaration_errors_name_the_footprint_and_pad() {
 fn project() -> Files {
     let footprint = LIBRARY.split("symbol buffer").next().unwrap().to_string();
     let parts = format!(
-        "import {{ gps_lcc6 }} from \"./footprints/gps_lcc6.circuit\"\n\nsymbol buffer{}",
+        "import {{ gps_lcc6 }} from \"./footprints/gps_lcc6.module\"\n\nsymbol buffer{}",
         LIBRARY.split("symbol buffer").nth(1).unwrap()
     );
-    let board = r#"import { "ADC-QFN24", "GPS-M6" } from "../library/parts.circuit"
+    let board = r#"import { "ADC-QFN24", "GPS-M6" } from "../library/parts.module"
 
 circuit sensor_board {
     sheet main {
@@ -189,10 +189,10 @@ circuit sensor_board {
 "#;
     [
         (
-            "/p/electrical/library/footprints/gps_lcc6.circuit",
+            "/p/electrical/library/footprints/gps_lcc6.module",
             footprint,
         ),
-        ("/p/electrical/library/parts.circuit", parts),
+        ("/p/electrical/library/parts.module", parts),
         (
             "/p/electrical/sensor_board/sensor_board.circuit",
             board.to_string(),
@@ -225,17 +225,17 @@ fn a_board_compiles_against_the_libraries_its_use_lines_reach() {
     let disk = project();
     let board = "/p/electrical/sensor_board/sensor_board.circuit";
     let files = gather(board, &disk);
-    assert!(files.contains_key("/p/electrical/library/parts.circuit"));
+    assert!(files.contains_key("/p/electrical/library/parts.module"));
     assert!(
-        files.contains_key("/p/electrical/library/footprints/gps_lcc6.circuit"),
+        files.contains_key("/p/electrical/library/footprints/gps_lcc6.module"),
         "a library's own libraries are gathered"
     );
     let out = compile(board, &disk[board], &files, &CompileOptions::default());
     assert!(out.index.is_some(), "{:?}", out.diagnostics);
     // Each library compiles on its own, clean.
     for lib in [
-        "/p/electrical/library/parts.circuit",
-        "/p/electrical/library/footprints/gps_lcc6.circuit",
+        "/p/electrical/library/parts.module",
+        "/p/electrical/library/footprints/gps_lcc6.module",
     ] {
         let out = check(
             lib,
@@ -267,10 +267,10 @@ fn a_library_that_isnt_loaded_or_is_wrong_says_so_on_the_use_line() {
     let d = &out.diagnostics[0];
     assert_eq!(
         d.message,
-        "\"../library/parts.circuit\" can't be read: no file /p/electrical/library/parts.circuit"
+        "\"../library/parts.module\" can't be read: no file /p/electrical/library/parts.module"
     );
     // A pad left without a pin is a finding on the part, in the library.
-    let parts = "/p/electrical/library/parts.circuit";
+    let parts = "/p/electrical/library/parts.module";
     let text = disk[parts].replace("\n    nc = [\"4\", \"5\"]", "");
     let out = check(
         parts,
@@ -280,4 +280,46 @@ fn a_library_that_isnt_loaded_or_is_wrong_says_so_on_the_use_line() {
     );
     let m: Vec<String> = out.diagnostics.iter().map(|d| d.message.clone()).collect();
     assert!(m.iter().any(|m| m.starts_with("part `GPS-M6`: its footprint has 6 pads and its pins land on 4; pads `4`, `5` have no pin")), "{m:?}\n{text}");
+}
+
+#[test]
+fn a_module_keeps_its_private_entries_and_a_circuit_file_is_no_library() {
+    // `private` prints back, and an import of a private entry is an error on the import line.
+    let private = LIBRARY.replacen("footprint gps_lcc6", "private footprint gps_lcc6", 1);
+    let parsed = parse_circuit("/p/lib.module", &private);
+    let lib = parsed
+        .design
+        .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
+    assert!(lib.private.contains("gps_lcc6"));
+    assert_eq!(print_circuit(&lib).unwrap(), private);
+    let mut disk = project();
+    let parts = "/p/electrical/library/parts.module";
+    let footprints = "/p/electrical/library/footprints/gps_lcc6.module";
+    disk.insert(
+        footprints.into(),
+        disk[footprints].replacen("footprint gps_lcc6", "private footprint gps_lcc6", 1),
+    );
+    let out = check(
+        parts,
+        &disk[parts],
+        &gather(parts, &disk),
+        &CompileOptions::default(),
+    );
+    assert_eq!(
+        out.diagnostics[0].message,
+        "`gps_lcc6` is private to \"./footprints/gps_lcc6.module\"; a module's private entries are for its own use"
+    );
+    // Library entries in a `.circuit` with no circuit: the file is renamed to a module.
+    let old = parse_circuit("/p/lib.circuit", LIBRARY);
+    assert!(old.design.is_none());
+    assert_eq!(
+        old.diagnostics[0].message,
+        "library entries live in a `.module` file since 0.7.4: rename this file to `lib.module` and import from that path"
+    );
+    // A circuit's own declarations take no `private`.
+    let circuit = format!("{private}\ncircuit c {{\n    sheet main {{\n    }}\n}}\n");
+    assert!(parse_circuit("/p/c.circuit", &circuit)
+        .diagnostics
+        .iter()
+        .any(|d| d.message.starts_with("`private` keeps a module's entry")));
 }

@@ -322,6 +322,7 @@ pub(crate) fn read_window(
             board: None,
             name: None,
             uses: Vec::new(),
+            circuit: None,
             statements: Vec::new(),
             spans: BTreeMap::new(),
             sites: BTreeMap::new(),

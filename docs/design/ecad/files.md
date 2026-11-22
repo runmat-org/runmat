@@ -1,10 +1,10 @@
 ---
 description: Reference for RunMat ECAD files. Every statement a .circuit schematic and a .circuit.layout board can hold, sheets and hierarchy, repeated channels, components and library parts, nets, buses and net classes, variants, electrical rules and design-review suites, with examples that check.
-keywords: [.circuit file, library .circuit, footprint declaration, .circuit.layout file, schematic file format, PCB file format, text schematic, hierarchical schematic, net classes, variants, ERC, design review, code-first PCB]
+keywords: [.circuit file, .module library, footprint declaration, .circuit.layout file, schematic file format, PCB file format, text schematic, hierarchical schematic, net classes, variants, ERC, design review, code-first PCB]
 ---
 # ECAD file reference
 
-RunMat ECAD keeps a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it. A `.circuit` file with no `circuit` block is a library of footprints, symbols and parts that other files use. The schematic holds the design intent: components, connections, net classes, variants and simulations. The board holds where everything goes: outline, stackup, footprints, copper and rules. This page covers every `.circuit` statement and the board's top level; [Board layout](/docs/ecad/layout) covers the board in full.
+RunMat ECAD keeps a schematic in a `.circuit` file and its board in a `.circuit.layout` file beside it. A `.module` file is a library of footprints, symbols and parts that other files use. The schematic holds the design intent: components, connections, net classes, variants and simulations. The board holds where everything goes: outline, stackup, footprints, copper and rules. This page covers every `.circuit` statement and the board's top level; [Board layout](/docs/ecad/layout) covers the board in full.
 
 ## A complete circuit
 
@@ -62,6 +62,7 @@ Its board, before placement:
 import { sensor } from "./sensor.circuit"
 
 layout sensor {
+    circuit = sensor
     outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
     limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
@@ -101,11 +102,13 @@ Inside a sheet:
 
 ## Library files and imports
 
-A library `.circuit` holds `footprint`, `symbol` and `part` declarations at file level and no `circuit` block. A circuit or another library imports the entries it uses by name, with the path relative to the file. A part MPN that is not an identifier is quoted:
+A library is a `.module` file that holds `footprint`, `symbol` and `part` declarations at file level. A circuit or another module imports the entries it uses by name, with the path relative to the file. A part MPN that is not an identifier is quoted:
 
 ```circuit fragment
-import { "GPS-M12", "ADC-12B-QFN24" } from "../library/parts.circuit"
+import { "GPS-M12", "ADC-12B-QFN24" } from "../library/parts.module"
 ```
+
+A module exports every entry except those written `private`. A `.circuit` file that holds library entries and no `circuit` is an error that asks for the file to be renamed to `.module`.
 
 Imports go at the top of the file. The same form brings in circuits, sheets, interfaces and net classes from other files: `import { power } from "./power/power.circuit"`, or `import { buck as reg } from "./power"` for the sheet `buck` of the circuit in the folder `power`. An imported part's footprint and symbol come with it. See [Footprints](/docs/ecad/footprints#libraries) for how library names resolve.
 
@@ -117,7 +120,7 @@ A new project uses the standard layout, and a project that already has its own f
 |---|---|
 | `mechanical/<subsystem>/` | parts, assemblies and their `.m` functions |
 | `electrical/<board>/` | a board's `.circuit` beside its `.circuit.layout` and lock |
-| `electrical/library/` | library `.circuit` files: `footprints/<name>.circuit`, and parts in `parts/` or `parts.circuit` |
+| `electrical/library/` | library `.module` files: `footprints/<name>.module`, and parts in `parts/` or `parts.module` |
 | `simulation/` | `.fea` studies |
 | `drawings/` | `.drawing` files |
 

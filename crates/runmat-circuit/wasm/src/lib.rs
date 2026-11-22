@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_layout_without_its_circuit_is_a_diagnostic() {
-        let text = "import { io } from \"./io.circuit\"\n\nlayout io {\n}\n";
+        let text = "import { io } from \"./io.circuit\"\n\nlayout io {\n    circuit = io\n}\n";
         // The import names the circuit's file, so the host reads that file.
         let deps: Vec<String> =
             serde_json::from_str(&dependencies("/p/io.circuit.layout", text)).unwrap();

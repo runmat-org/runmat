@@ -62,6 +62,10 @@ pub const DESIGN_TEXTMATE_GRAMMARS: &[(Dialect, &str)] = &[
         Dialect::CircuitLayout,
         include_str!("../grammar/circuit.layout.tmLanguage.json"),
     ),
+    (
+        Dialect::Module,
+        include_str!("../grammar/module.tmLanguage.json"),
+    ),
 ];
 
 /// The TextMate grammar of a dialect.

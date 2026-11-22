@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DIALECTS = ['part', 'assembly', 'drawing', 'circuit', 'circuit.layout'];
+export const DIALECTS = ['part', 'assembly', 'drawing', 'circuit', 'circuit.layout', 'module'];
 
 /** The rules this converter applies, in order, for the conversion guide. */
 export const RULES = [
@@ -38,6 +38,8 @@ export const RULES = [
   ['paths', 'A design named from another folder names its file: `use part arm from "./parts" as a` becomes `use part arm from "./parts/arm.part" as a`, and `model = { part = arm, from = "../arm" }` becomes `model = { part = arm, from = "../arm/arm.part" }`. A design in the same folder and a package (`from hardware`) stay as written.'],
   ['circuit_imports', 'A circuit\'s or board\'s `use` lines become imports: `use circuit io` becomes `import { io } from "./io.circuit"`, `use sheet buck from "./power" as reg` becomes `import { buck as reg } from "./power"`, a library file `use "lib/parts.circuit"` becomes an import of the entries the file names (`import { "LDO-3V3", sot23 } from "lib/parts.circuit"`), and a folder `use "lib/conn" as conn` becomes `import * as conn from "lib/conn"`.'],
   ['imports', 'A design another file holds comes in through an import at the top of the file: `use part arm from "./parts/arm.part" as a { … }` becomes `import { arm } from "./parts/arm.part"` and `instance a : arm = { … }`, with `override <target> { … }` blocks gathered into `overrides = { <target> = { … } }` and `input.x = v` written `inputs = { x = v }`. A file-level `use material aluminum from "./materials"` becomes `import { aluminum } from "./materials"`, `use "./lib" as lib` becomes `import * as lib from "./lib"`, a drawing\'s `model = { part = arm, from = "./arm.part" }` becomes `model = arm`, an interface frame\'s `part = skeleton, from = "…"` becomes `part = skeleton`, and a fastener `family = { kind = part, name = hi_lok, from = "…" }` becomes `family = hi_lok`. A design in the same folder or a package is imported from its file.'],
+  ['module', 'A library `.circuit` (footprints, symbols and parts, no circuit) becomes a `.module` file of the same name, and the imports that name it name the `.module`: `import { "LDO-3V3" } from "lib/parts.circuit"` becomes `import { "LDO-3V3" } from "lib/parts.module"`.'],
+  ['layout_circuit', 'A layout names the circuit it lays out: after `import { io } from "./io.circuit"`, the layout block starts with `circuit = io`.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -576,10 +578,17 @@ export function convertDesignSource(text, dialect, file = null) {
     if (assigned !== out) converter.note('assign');
     out = assigned;
   }
-  if (dialect === 'circuit' || dialect === 'circuit.layout') {
+  if (dialect === 'circuit' || dialect === 'circuit.layout' || dialect === 'module') {
     const imported = circuitImportsRule(out, file, fileFolders);
     if (imported !== out) converter.note('circuit_imports');
-    out = imported;
+    const modules = moduleImportsRule(imported, file, fileFolders);
+    if (modules !== imported) converter.note('module');
+    out = modules;
+  }
+  if (dialect === 'circuit.layout') {
+    const named = layoutCircuitRule(out);
+    if (named !== out) converter.note('layout_circuit');
+    out = named;
   }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     // Designs in other folders by file first (needs the file's place), then imports.
@@ -824,7 +833,7 @@ export const fileFolders = {
   list(folder) {
     try {
       return fs.readdirSync(folder)
-        .filter((name) => [...DESIGN_EXTENSIONS, 'circuit'].some((ext) => name.endsWith(`.${ext}`)))
+        .filter((name) => [...DESIGN_EXTENSIONS, 'circuit', 'module'].some((ext) => name.endsWith(`.${ext}`)))
         .map((name) => [name, fs.readFileSync(path.join(folder, name), 'utf8')]);
     } catch {
       return [];
@@ -1100,6 +1109,43 @@ export function importsRule(text, file, folders = fileFolders) {
   return result.join('\n');
 }
 
+/** Whether a `.circuit` source is a library: footprint, symbol or part declarations and no
+ * `circuit` or `sheet`. Rule `module` renames such a file to `.module`. */
+export function isLibrarySource(text) {
+  return libraryNames(text).length > 0 && !/^\s*(?:circuit|sheet)\s/m.test(text);
+}
+
+/**
+ * Rule `module`: an import from a library `.circuit` names the `.module` that file becomes
+ * (`from "lib/parts.circuit"` → `from "lib/parts.module"`), and so does one whose `.circuit`
+ * is already renamed. The path resolves from `file`'s folder.
+ */
+export function moduleImportsRule(text, file, folders = fileFolders) {
+  if (!file) return text;
+  const here = path.dirname(file);
+  return text.replace(/^(import\s[^\n]*?\sfrom\s+)"([^"\n]*)\.circuit"/gm, (whole, head, stem) => {
+    if (stem.startsWith('/')) return whole;
+    const target = path.join(here, `${stem}.circuit`);
+    const entries = folders.list(path.dirname(target));
+    const circuit = entries.find(([f]) => f === path.basename(target));
+    const module = entries.find(([f]) => f === `${path.basename(stem)}.module`);
+    const library = circuit ? isLibrarySource(circuit[1]) : Boolean(module);
+    return library ? `${head}"${stem}.module"` : whole;
+  });
+}
+
+/**
+ * Rule `layout_circuit`: a layout block starts with `circuit = <name>`, the local name of the
+ * circuit its first import gives, when it doesn't name its circuit yet.
+ */
+export function layoutCircuitRule(text) {
+  if (/^[ \t]*circuit\s*=/m.test(text)) return text;
+  const imp = /^import\s*\{\s*("(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+([A-Za-z_][A-Za-z0-9_]*))?/m.exec(text);
+  if (!imp) return text;
+  const name = imp[2] ?? imp[1];
+  return text.replace(/^(layout\s+(?:"[^"\n]*"|[A-Za-z_][A-Za-z0-9_]*)\s*\{[ \t]*\r?\n)/m, (open) => `${open}    circuit = ${name}\n`);
+}
+
 /** The names a library `.circuit` declares: part MPNs, footprints and symbols. */
 function libraryNames(text) {
   const names = [];
@@ -1159,8 +1205,9 @@ export function circuitImportsRule(text, file, folders = fileFolders) {
       return `import * as ${alias ?? 'lib'} from ${src}${pinText(pin)}`;
     }
     // A library file: import the entries this file names.
-    const libText = here === null ? null
-      : (folders.list(path.dirname(path.join(here, from))).find(([f]) => f === path.basename(from)) ?? [])[1];
+    const listed = here === null ? [] : folders.list(path.dirname(path.join(here, from)));
+    const moduleName = path.basename(from).replace(/\.circuit$/, '.module');
+    const libText = (listed.find(([f]) => f === path.basename(from)) ?? listed.find(([f]) => f === moduleName) ?? [])[1];
     if (!libText) return line;
     const used = new Set();
     for (const t of text.matchAll(/"((?:[^"\\]|\\.)*)"|([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(t[1] ?? t[2]);
@@ -1182,7 +1229,7 @@ export function dialectOf(file) {
 // ---------------------------------------------------------------------------------------
 // Embedded sources: Markdown fences, Rust and TypeScript string literals
 
-const FENCE_DIALECTS = { part: 'part', assembly: 'assembly', drawing: 'drawing', circuit: 'circuit', 'circuit.layout': 'circuit.layout', layout: 'circuit.layout' };
+const FENCE_DIALECTS = { part: 'part', assembly: 'assembly', drawing: 'drawing', circuit: 'circuit', 'circuit.layout': 'circuit.layout', layout: 'circuit.layout', module: 'module' };
 
 /** The dialect of a design source by its first declaration, or null. */
 export function sniffDialect(text) {
@@ -1342,7 +1389,7 @@ function main(argv) {
   for (const target of targets) walk(target, files);
   let changed = 0;
   for (const file of files) {
-    if (!/\.(part|assembly|drawing|circuit|layout|md|mdx|rs|ts|tsx)$/.test(file)) continue;
+    if (!/\.(part|assembly|drawing|circuit|layout|module|md|mdx|rs|ts|tsx)$/.test(file)) continue;
     // The converter and its guide show the old forms on purpose.
     if (file.endsWith('convert-074.mjs') || file.endsWith('converting-to-074.md')) continue;
     const text = fs.readFileSync(file, 'utf8');
@@ -1354,6 +1401,15 @@ function main(argv) {
       if (check) console.log(`would convert ${file}`);
       else fs.writeFileSync(file, converted);
     }
+  }
+  // Rule `module`: library `.circuit` files become `.module` files (their importers were
+  // rewritten above, by the file each import names).
+  for (const file of files) {
+    if (dialectOf(file) !== 'circuit' || !isLibrarySource(fs.readFileSync(file, 'utf8'))) continue;
+    const renamed = file.replace(/\.circuit$/, '.module');
+    changed++;
+    if (check) console.log(`would rename ${file} to ${renamed}`);
+    else fs.renameSync(file, renamed);
   }
   console.error(`${check ? 'would convert' : 'converted'} ${changed} file(s)`);
   if (check && changed) process.exit(1);

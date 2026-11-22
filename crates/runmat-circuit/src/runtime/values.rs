@@ -277,7 +277,7 @@ pub fn note_files(index: &mut crate::index::CircuitIndex, files: &Files) {
 pub fn pending_values(path: &str, text: &str, files: &Files, values: &Values) -> Vec<PendingCall> {
     let (circuit, circuit_text) = if super::is_layout(path) {
         let uses = super::head_uses(runmat_language::Dialect::CircuitLayout, text);
-        let Some(Ok(c)) = super::layout_circuit(path, &uses, files) else {
+        let Some(Ok(c)) = super::layout_circuit(path, text, &uses, files) else {
             return Vec::new();
         };
         let Some(t) = files.get(&c) else {

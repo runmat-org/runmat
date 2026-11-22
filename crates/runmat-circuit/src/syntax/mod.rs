@@ -185,9 +185,15 @@ impl Reader<'_> {
     }
 }
 
-/// Parses a `.circuit` source.
+/// Parses a `.circuit` source, or a `.module` of library entries (by `path`'s extension).
 pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
-    let syntax = parse_source(Dialect::Circuit, source);
+    let module = Dialect::for_path(path) == Some(Dialect::Module);
+    let dialect = if module {
+        Dialect::Module
+    } else {
+        Dialect::Circuit
+    };
+    let syntax = parse_source(dialect, source);
     let mut reader = Reader {
         path,
         diagnostics: syntax.diagnostics.clone(),
@@ -196,6 +202,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     let mut loose_sheets = Vec::new();
     let mut uses: Vec<crate::ir::CircuitUse> = Vec::new();
     let mut declared = Design::default();
+    let mut private = std::collections::BTreeSet::new();
     for item in syntax.file().items() {
         match item {
             Item::Declaration(declaration)
@@ -203,6 +210,16 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
                     .contains(&declaration.keyword().as_str()) =>
             {
                 let name = declaration.name().map(|n| n.text()).unwrap_or_default();
+                if declaration.is_private() {
+                    if module {
+                        private.insert(name.clone());
+                    } else {
+                        reader.diagnostics.push(diagnostic(
+                            declaration.keyword_span(),
+                            "`private` keeps a module's entry out of its interface; a circuit's own declarations are already its own",
+                        ));
+                    }
+                }
                 read_declared(
                     &mut reader,
                     &mut declared,
@@ -233,7 +250,20 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
             }
         }
     }
-    let library = design.is_none() && loose_sheets.is_empty();
+    let library = module || (design.is_none() && loose_sheets.is_empty());
+    let entries = !(declared.footprints.is_empty()
+        && declared.symbols.is_empty()
+        && declared.parts.is_empty());
+    if !module && library && entries {
+        // 0.7.4: a library is a module; the import lines that name it change only the extension.
+        reader.diagnostics.push(diagnostic(
+            Span::default(),
+            format!(
+                "library entries live in a `.module` file since 0.7.4: rename this file to `{}.module` and import from that path",
+                Dialect::Circuit.stem(path)
+            ),
+        ));
+    }
     let mut design = design.unwrap_or_else(|| {
         if !library {
             reader.diagnostics.push(diagnostic(
@@ -241,9 +271,10 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
                 "expected a `circuit <name> { … }` declaration",
             ));
         }
-        Design::new(&Dialect::Circuit.stem(path))
+        Design::new(&dialect.stem(path))
     });
     design.library = library;
+    design.private = private;
     for sheet in loose_sheets {
         read_sheet(&mut reader, &mut design, &sheet);
     }
@@ -291,7 +322,11 @@ fn read_import(
             alias: item.alias,
             revision: item.revision,
         };
-        if u.symbol.is_none() && u.from.to_ascii_lowercase().ends_with(".circuit") {
+        let lower = u.from.to_ascii_lowercase();
+        if u.symbol.is_none()
+            && (lower.ends_with(crate::runtime::CIRCUIT_SUFFIX)
+                || lower.ends_with(crate::runtime::MODULE_SUFFIX))
+        {
             return Err(diagnostic(
                 import.span(),
                 format!(

@@ -8,7 +8,9 @@
 use super::expression::{self, ExpressionMode};
 use super::grammar::{is_name_token, BlockMemberEnd};
 use super::FeaParser;
-use crate::dialect::{Dialect, GenericForm, CLAUSE_WORDS, STD_HEADER_WORD, VALUE_WORDS};
+use crate::dialect::{
+    Dialect, GenericForm, CLAUSE_WORDS, PRIVATE_WORD, STD_HEADER_WORD, VALUE_WORDS,
+};
 use crate::lexical::{FeaKeyword, FeaTokenKind};
 use crate::tree::NodeKind;
 use crate::{FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
@@ -39,7 +41,7 @@ impl FeaParser {
                                 message: format!(
                                     "`{word}` does not start a {} declaration; expected {}",
                                     dialect.spec().label.to_lowercase(),
-                                    quoted_list(dialect.spec().declarations)
+                                    quoted_list(file_words(dialect))
                                 ),
                             });
                         }
@@ -70,13 +72,19 @@ impl FeaParser {
                         self.parse_version_header(&significant);
                     } else if word == GenericForm::Use.word() {
                         self.parse_use_declaration(start, end, None);
-                    } else if dialect.spec().value_declarations.contains(&word.as_str())
-                        && self.is_value_statement(&significant)
+                    } else if let Some(body) = Some(self.after_private(&significant))
+                        .filter(|body| self.is_file_value_declaration(dialect, body))
                     {
                         if let Some(range) = range {
-                            self.parse_value_tail(&significant, range.span);
+                            self.private_modifier(&significant, body);
+                            self.parse_value_tail(body, range.span);
                             self.tree
                                 .node(NodeKind::Declaration, range.start, range.end);
+                        }
+                    } else if word == PRIVATE_WORD && significant.len() > 1 {
+                        self.misplaced_private(start);
+                        if let Some(range) = range {
+                            self.tree.node(NodeKind::Error, range.start, range.end);
                         }
                     } else if self.at(start, FeaTokenKind::Keyword(FeaKeyword::Import))
                         || (word == GenericForm::Publish.word()
@@ -102,7 +110,7 @@ impl FeaParser {
                             span: self.token(start).span,
                             message: format!(
                                 "expected `import` or a declaration ({})",
-                                quoted_list(dialect.spec().declarations)
+                                quoted_list(file_words(dialect))
                             ),
                         });
                         if let Some(range) = range {
@@ -437,6 +445,21 @@ impl FeaParser {
                 self.parse_value_tail(&significant, span);
                 NodeKind::ValueStatement
             }
+            w if w == PRIVATE_WORD && significant.len() > 1 => {
+                match Some(self.after_private(&significant))
+                    .filter(|body| self.is_value_statement(body))
+                {
+                    Some(body) => {
+                        self.private_modifier(&significant, body);
+                        self.parse_value_tail(body, span);
+                        NodeKind::ValueStatement
+                    }
+                    None => {
+                        self.misplaced_private(first);
+                        NodeKind::Command
+                    }
+                }
+            }
             _ if relation.is_some() => {
                 let position = relation.unwrap();
                 if self
@@ -460,6 +483,41 @@ impl FeaParser {
             }
         };
         self.tree.node(kind, range.start, range.end);
+    }
+
+    /// The tokens after a leading `private`, or all of them when there is none.
+    fn after_private<'s>(&self, significant: &'s [usize]) -> &'s [usize] {
+        match significant {
+            [first, rest @ ..] if self.lexeme(*first) == PRIVATE_WORD && !rest.is_empty() => rest,
+            _ => significant,
+        }
+    }
+
+    /// Records a leading `private` as the declaration's `Modifier` node.
+    fn private_modifier(&mut self, significant: &[usize], body: &[usize]) {
+        if body.len() < significant.len() {
+            self.tree
+                .node(NodeKind::Modifier, significant[0], significant[0] + 1);
+        }
+    }
+
+    fn misplaced_private(&mut self, at: usize) {
+        self.diagnostics.push(FeaSyntaxDiagnostic {
+            kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
+            span: self.token(at).span,
+            message: "`private` goes before a declaration, as in `private input t : length = 3 mm`"
+                .into(),
+        });
+    }
+
+    /// `<value declaration word> <name> …` at file level (`footprint lcc18 = { … }`).
+    fn is_file_value_declaration(&self, dialect: Dialect, body: &[usize]) -> bool {
+        body.first().is_some_and(|first| {
+            dialect
+                .spec()
+                .value_declarations
+                .contains(&self.lexeme(*first))
+        }) && self.is_value_statement(body)
     }
 
     /// The part of a value statement after its word: `<name> [: <type>] [= <value>]`.
@@ -840,6 +898,17 @@ impl FeaParser {
 
 fn is_name_token_at(parser: &FeaParser, index: usize) -> bool {
     parser.kind(index).is_some_and(is_name_token)
+}
+
+/// The words that start a file-level declaration in `dialect`: its block declarations, else
+/// its value declarations (a module's `footprint`, `symbol` and `part`).
+fn file_words(dialect: Dialect) -> &'static [&'static str] {
+    let spec = dialect.spec();
+    if spec.declarations.is_empty() {
+        spec.value_declarations
+    } else {
+        spec.declarations
+    }
 }
 
 fn quoted_list(words: &[&str]) -> String {

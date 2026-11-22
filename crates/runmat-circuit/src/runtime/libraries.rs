@@ -1,9 +1,10 @@
-//! Library `.circuit` files and the entries a file imports from them.
+//! Library `.module` files and the entries a file imports from them.
 //!
-//! A `.circuit` with no `circuit` block is a library of `footprint`, `symbol` and `part`
-//! declarations. `import { "LDO-3V3", sot23 } from "lib/regulators.circuit"` brings the named
-//! entries into the importing file's scope (parts by MPN, footprints and symbols by name),
-//! with the footprints and symbols those parts use. A library may import from other libraries.
+//! A `.module` holds `footprint`, `symbol` and `part` declarations. `import { "LDO-3V3", sot23 }
+//! from "lib/regulators.module"` brings the named entries into the importing file's scope (parts
+//! by MPN, footprints and symbols by name), with the footprints and symbols those parts use. A
+//! module exports every entry not written `private`; importing a private entry is an error. A
+//! module may import from other modules.
 //! Resolution is depth-first in import order, each file read once, so the same files always
 //! give the same scope.
 //!
@@ -218,6 +219,15 @@ fn wanted<'a>(
         let Some((_, name)) = &u.symbol else {
             continue;
         };
+        if lib.private.contains(name) {
+            return Err((
+                u,
+                format!(
+                    "`{name}` is private to \"{}\"; a module's private entries are for its own use",
+                    u.from
+                ),
+            ));
+        }
         if let Some(part) = lib.parts.get(name) {
             parts.push(part.clone());
         } else if !lib.footprints.contains_key(name) && !lib.symbols.contains_key(name) {

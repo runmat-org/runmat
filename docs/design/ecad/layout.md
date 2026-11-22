@@ -60,6 +60,7 @@ circuit sensor {
 import { sensor } from "./sensor.circuit"
 
 layout sensor {
+    circuit = sensor
     outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
     limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
@@ -102,6 +103,7 @@ package R0402 = {
 | Statement | Declares |
 |---|---|
 | `import { <name> } from "./<name>.circuit"` | the circuit the board belongs to (at file level): the file that declares it, or a folder holding that file |
+| `circuit = <name>` | the first statement of the layout block: the imported name of the circuit the board lays out. A name no import gives is an error. |
 | `stackup <name> { finish, layer … }` | the layer stack: copper, prepreg, core and mask layers with thickness, copper weight and material (`fr4`, or a record with `dk`, `df`, thermal conductivity, density and heat capacity) |
 | `region <name> = { stackup, outline, bends }` | a rigid-flex region with its own stackup and bend lines |
 | `outline`, `cutout` | the board edge and holes in it, as point rings |

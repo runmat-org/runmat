@@ -1,6 +1,7 @@
 import { daq } from "./daq.circuit"
 
 layout daq_drc {
+    circuit = daq
     stackup rigid {
         finish = ENIG
         layer "F.Mask" = { kind = mask, thickness = 0.02, material = solder_mask }
