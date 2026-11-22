@@ -1,6 +1,6 @@
 use super::*;
 use futures::executor::block_on;
-use runmat_value::{IntValue, IntegerStorage, NumericDType, Tensor};
+use runmat_value::{IntValue, IntegerStorage, NumericDType, SparseTensor, Tensor};
 
 fn unclaimed_object_metadata_bytes(value: &Value) -> u64 {
     let Value::Object(object) = value else {
@@ -1845,6 +1845,105 @@ fn host_clip_preserves_missing_values_and_broadcasts_bounds_without_expansion() 
             drop(output);
             assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         }
+
+        let matrix = Value::Tensor(
+            Tensor::new(vec![-3.0, 1.0, 9.0, -3.0, f64::NAN, 9.0], vec![3, 2]).unwrap(),
+        );
+        let sparse_row = Value::SparseTensor(
+            SparseTensor::new_f32(1, 2, vec![0, 0, 1], vec![0], vec![2.0]).unwrap(),
+        );
+        let sparse_column = Value::SparseTensor(
+            SparseTensor::new(3, 1, vec![0, 3], vec![0, 1, 2], vec![5.0, 4.0, 6.0]).unwrap(),
+        );
+        let result = block_on(evaluate(runtime, &matrix, &sparse_row, &sparse_column)).unwrap();
+        let Value::Tensor(output) = result.value() else {
+            panic!("dense bounded matrix")
+        };
+        assert_eq!(output.shape(), &[3, 2]);
+        assert_eq!(output.numeric_dtype(), NumericDType::F64);
+        let values = output.materialize_f64();
+        assert_eq!(&values[..4], &[0.0, 1.0, 6.0, 2.0]);
+        assert!(values[4].is_nan());
+        assert_eq!(values[5], 6.0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes > 0, managed);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        let base = (1u64 << 53) + 1;
+        let pages = Value::Tensor(
+            Tensor::new_integer(
+                IntegerStorage::U64(vec![base + 3, 1, base + 5, 4, base, base + 3, 1, base]),
+                vec![2, 2, 2],
+            )
+            .unwrap(),
+        );
+        let sparse_plane = Value::SparseTensor(
+            SparseTensor::new_integer(
+                2,
+                2,
+                vec![0, 1, 2],
+                vec![1, 0],
+                IntegerStorage::U64(vec![base + 1, base + 2]),
+            )
+            .unwrap(),
+        );
+        let result = block_on(evaluate(runtime, &pages, &Value::Num(0.0), &sparse_plane)).unwrap();
+        let Value::Tensor(output) = result.value() else {
+            panic!("dense bounded integer pages")
+        };
+        assert_eq!(output.shape(), &[2, 2, 2]);
+        assert_eq!(
+            output.integer_storage(),
+            Some(&IntegerStorage::U64(vec![
+                0,
+                1,
+                base + 2,
+                0,
+                0,
+                base + 1,
+                1,
+                0
+            ]))
+        );
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        for (column_end, rows, expected) in [(0, vec![], 0.0), (1, vec![0], 1.0)] {
+            let bound = Value::SparseTensor(
+                SparseTensor::new_logical(1, 1, vec![0, column_end], rows).unwrap(),
+            );
+            let result = block_on(evaluate(
+                runtime,
+                &Value::Num(7.0),
+                &Value::Num(f64::NEG_INFINITY),
+                &bound,
+            ))
+            .unwrap();
+            assert_eq!(result.value(), &Value::Num(expected));
+        }
+        let empty = Value::Tensor(Tensor::from_f32(vec![], vec![0, 2]).unwrap());
+        let no_rows = Value::SparseTensor(
+            SparseTensor::new(0, 2, vec![0, 0, 0], Vec::<usize>::new(), vec![]).unwrap(),
+        );
+        let result = block_on(evaluate(runtime, &empty, &no_rows, &Value::Num(1.0))).unwrap();
+        let Value::Tensor(output) = result.value() else {
+            panic!("dense empty tensor")
+        };
+        assert_eq!(output.shape(), &[0, 2]);
+        assert_eq!(output.numeric_dtype(), NumericDType::F32);
+        drop(result);
+
+        let nan_bound = Value::SparseTensor(
+            SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![f64::NAN]).unwrap(),
+        );
+        for (lower, upper) in [
+            (&Value::Num(1.0), &sparse_row),
+            (&nan_bound, &sparse_column),
+        ] {
+            let error = block_on(evaluate(runtime, &matrix, lower, upper)).unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:clip:InvalidInput"));
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }
 

@@ -12,6 +12,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Clip numeric and logical arrays",
             paragraphs: &[
                 "Real dense double, single, logical and all eight integer classes use borrowed native storage. Comparisons preserve wide integer ordering. Only selected bound values are converted to the input class, using the ordinary integer rounding and saturation rules. Negative and positive infinity remove lower and upper clipping respectively.",
+                "For dense X, either bound can use real or logical sparse storage. A sparse scalar, row, column or matrix broadcasts into X, including across pages. Implicit sparse entries are zero. RunMat also accepts its native sparse integer bounds and compares them exactly. The result stays dense and preserves the size and class of X.",
                 "Every lower bound must compare less than or equal to its upper bound; missing bounds report an error. NaN input elements are preserved.",
             ],
         },
@@ -44,7 +45,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Numeric, temporal and categorical host execution admits broadcast metadata and exact final output storage before selection. Tabular replacement borrows variable names and bound dictionaries and uses exact field replacement, including mixed-type one-row table bounds. Name, index, logical and vartype selections use an admitted bitmap. Predicate selections use exact argument slots and the existing selected-callable admission path. The scan checks cancellation and resource authority at bounded work intervals. An empty selection preserves the original table record and metadata without allocating a replacement record.",
                 "ReplaceValues=false also supports finite managed host execution. Only operated columns occupy its admitted append batch while the table owner constructs exact appended names, variable storage and metadata. Original columns, row names and timetable row times remain unchanged.",
-                "Finite sessions can match whole variable names using literal patterns, patterns with one contiguous decimal run, and regex patterns containing only nonempty literal alternatives, such as regexpPattern(\"Height|Width\"). Regex grouping, escapes and quantifiers require unrestricted workspace. Sparse and provider-resident input routes are not available in this implementation.",
+                "Finite sessions can match whole variable names using literal patterns, patterns with one contiguous decimal run, and regex patterns containing only nonempty literal alternatives, such as regexpPattern(\"Height|Width\"). Regex grouping, escapes and quantifiers require unrestricted workspace. Sparse X and provider-resident inputs are not supported.",
             ],
         },
     ],

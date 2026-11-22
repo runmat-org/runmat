@@ -9,7 +9,7 @@ use crate::context::host_allocation::{
 use crate::context::RuntimeContext;
 use runmat_value::{
     ExactHostLogicalTensorAllocation, ExactHostTensorAllocation, LogicalArray, NumericDType,
-    NumericScalar, NumericStorage, Tensor,
+    NumericScalar, NumericStorage, SparseTensor, Tensor,
 };
 use std::cmp::Ordering;
 
@@ -69,6 +69,52 @@ impl<'a> Input<'a> {
     }
 }
 
+enum Bound<'a> {
+    Dense(Input<'a>),
+    Sparse {
+        data: &'a SparseTensor,
+        shape: [usize; 2],
+    },
+}
+
+impl<'a> Bound<'a> {
+    fn new(value: &'a Value) -> BuiltinResult<Self> {
+        if let Value::SparseTensor(data) = value {
+            if data.is_complex() {
+                return Err(invalid("sparse bounds must be real or logical"));
+            }
+            return Ok(Self::Sparse {
+                data,
+                shape: [data.rows, data.cols],
+            });
+        }
+        Input::new(value).map(Self::Dense)
+    }
+
+    fn shape(&self) -> &[usize] {
+        match self {
+            Self::Dense(value) => value.shape(),
+            Self::Sparse { shape, .. } => shape,
+        }
+    }
+
+    fn at(&self, index: usize) -> BuiltinResult<NumericScalar> {
+        match self {
+            Self::Dense(value) => Ok(value.at(index)),
+            Self::Sparse {
+                data,
+                shape: [rows, _],
+            } => {
+                // A broadcast plan never visits an element of an empty axis.
+                // An in-bounds unpopulated entry is an actual zero bound.
+                data.real_scalar_at(index % *rows, index / *rows)
+                    .map(|stored| stored.unwrap_or(NumericScalar::F64(0.0)))
+                    .map_err(invalid)
+            }
+        }
+    }
+}
+
 fn extent(shape: &[usize], axis: usize) -> usize {
     if shape.len() == 1 {
         if axis == 1 {
@@ -107,7 +153,7 @@ pub(super) async fn evaluate_captured(
     lower: &Value,
     upper: &Value,
 ) -> BuiltinResult<Value> {
-    let (x, lower, upper) = (Input::new(x)?, Input::new(lower)?, Input::new(upper)?);
+    let (x, lower, upper) = (Input::new(x)?, Bound::new(lower)?, Bound::new(upper)?);
     let retained = if x.scalar() {
         Ok(0)
     } else {
@@ -122,8 +168,8 @@ pub(super) async fn evaluate_captured(
         retained,
         (
             |index| Ok(x.at(index)),
-            |index| Ok(lower.at(index)),
-            |index| Ok(upper.at(index)),
+            |index| lower.at(index),
+            |index| upper.at(index),
         ),
         compare,
         |receipt| Output::new(x, owner, receipt),
