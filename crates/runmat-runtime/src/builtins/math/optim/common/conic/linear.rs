@@ -10,6 +10,10 @@ use num_traits::{Signed, Zero};
 mod tests;
 mod contradiction;
 use contradiction::Contradiction;
+#[cfg(test)]
+mod enclosure;
+#[cfg(test)]
+pub(crate) use enclosure::CoordinateEnclosure;
 
 #[derive(Clone)]
 pub(crate) struct ExactLowerBound(BigRational);

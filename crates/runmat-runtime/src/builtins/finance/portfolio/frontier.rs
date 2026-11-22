@@ -6,7 +6,11 @@
 //! supported proportional costs. Each solver certifies its supplied model.
 
 use super::*;
-use crate::builtins::math::optim::{linprog::supplied as lp, quadprog::supplied as qp};
+use crate::builtins::math::optim::{
+    common::conic::{linear as exact_linear, Model as ConicRows},
+    linprog::supplied as lp,
+    quadprog::supplied as qp,
+};
 use clarabel::algebra::CscMatrix;
 use runmat_value::ExactHostNumericAllocationError;
 #[path = "frontier/net.rs"]
@@ -773,6 +777,28 @@ impl FeasibleSet<'_> {
         if authored_eq.is_none() && authored_ineq.is_none() && self.groups.is_none() {
             return Err(unbounded());
         }
+        let f = zero_cost(self.count, work).await?;
+        let (authored, _) = self.lower(f, false, None, work).await?;
+        let owned = lp::LinearRows::new(
+            authored,
+            runmat_builtins::BuiltinCatalogIdentity { name: "Portfolio" },
+            &mut work.cooperation,
+        )
+        .await?;
+        if let Some(enclosure) = original_row_enclosure(&owned.view(), work).await? {
+            let mut bounded = true;
+            for chunk in enclosure.chunks(Work::CHUNK) {
+                bounded &= chunk
+                    .iter()
+                    .all(|interval| interval.lower.is_some() && interval.upper.is_some());
+                work.completed(chunk.len()).await?;
+            }
+            if bounded {
+                self.compact_verified = true;
+                return Ok(());
+            }
+        }
+        drop(owned);
         // A finite lower/upper bound constrains the corresponding
         // displacement to d >= 0 or d <= 0; both make d == 0.
         // Once every coordinate's sign is known, normalization by
@@ -852,6 +878,22 @@ impl FeasibleSet<'_> {
             )),
         }
     }
+}
+
+async fn original_row_enclosure(
+    model: &ConicRows<'_>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Option<Vec<exact_linear::CoordinateEnclosure>>> {
+    let Some(certificates) = exact_linear::LinearCertificates::borrow(model, &mut work.cooperation)
+        .await?
+        .filter(|certificates| !certificates.is_infeasible())
+    else {
+        return Ok(None);
+    };
+    certificates
+        .coordinate_enclosure(&mut work.cooperation)
+        .await
+        .map(Some)
 }
 
 async fn zero_cost(count: usize, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>> {

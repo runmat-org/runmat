@@ -61,6 +61,59 @@ fn correction_uses_original_signed_singleton_and_equality_bounds() {
 }
 
 #[test]
+fn original_row_enclosure_is_exact_and_uses_both_equality_orientations() {
+    block_on(async {
+        // -3*x + 6*y = -1 with x >= 0 and y <= 0. Reversing the
+        // equality proves x <= 1/3 and y >= -1/6 using exact coefficients.
+        let fixture = Fixture {
+            a: CscMatrix::new(
+                3,
+                2,
+                vec![0, 2, 4],
+                vec![0, 1, 0, 2],
+                vec![-3., -1., 6., 1.],
+            ),
+            b: vec![-1., 0., 0.],
+            f: vec![0., 0.],
+            cones: vec![ZeroConeT(1), NonnegativeConeT(2)],
+        };
+        let view = fixture.view();
+        let mut work = cooperation();
+        let proof = LinearCertificates::borrow(&view, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        let enclosure = proof.coordinate_enclosure(&mut work).await.unwrap();
+        assert_eq!(enclosure[0].lower, Some(BigRational::zero()));
+        assert_eq!(
+            enclosure[0].upper,
+            Some(BigRational::new(1.into(), 3.into()))
+        );
+        assert_eq!(
+            enclosure[1].lower,
+            Some(BigRational::new((-1).into(), 6.into()))
+        );
+        assert_eq!(enclosure[1].upper, Some(BigRational::zero()));
+
+        // Without y <= 0 the same row is no longer a compactness proof.
+        let open = Fixture {
+            a: CscMatrix::new(2, 2, vec![0, 2, 3], vec![0, 1, 0], vec![-3., -1., 6.]),
+            b: vec![-1., 0.],
+            cones: vec![ZeroConeT(1), NonnegativeConeT(1)],
+            f: fixture.f.clone(),
+        };
+        let open_view = open.view();
+        let proof = LinearCertificates::borrow(&open_view, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        let enclosure = proof.coordinate_enclosure(&mut work).await.unwrap();
+        assert_eq!(enclosure[0].upper, None);
+        assert_eq!(enclosure[1].upper, None);
+    });
+}
+
+#[test]
 fn original_quadratic_cap_bounds_rank_deficient_holdings_and_zero_risk_trades() {
     use super::super::quadratic_cap::QuadraticCap;
 

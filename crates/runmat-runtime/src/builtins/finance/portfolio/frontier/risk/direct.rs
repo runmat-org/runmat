@@ -1009,6 +1009,34 @@ async fn certify_missing_coordinate_bounds(
     )
     .await?;
     let original = owned.view();
+    if let Some(enclosure) = original_row_enclosure(&original, work).await? {
+        let mut bounded = true;
+        for (column, interval) in enclosure.into_iter().take(problem.f.len()).enumerate() {
+            if !problem.lb[column].is_finite() {
+                if let Some(bound) = interval
+                    .lower
+                    .as_ref()
+                    .and_then(|bound| outward(bound, false))
+                {
+                    problem.lb[column] = bound;
+                }
+            }
+            if !problem.ub[column].is_finite() {
+                if let Some(bound) = interval
+                    .upper
+                    .as_ref()
+                    .and_then(|bound| outward(bound, true))
+                {
+                    problem.ub[column] = bound;
+                }
+            }
+            bounded &= problem.lb[column].is_finite() && problem.ub[column].is_finite();
+            work.completed(1).await?;
+        }
+        if bounded {
+            return Ok(());
+        }
+    }
     let mut objective = zero_cost(original.f.len(), work).await?;
     for column in 0..problem.f.len() {
         for (bounds, sign) in [(&mut problem.lb, 1.), (&mut problem.ub, -1.)] {
