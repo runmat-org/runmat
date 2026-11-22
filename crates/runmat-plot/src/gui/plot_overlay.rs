@@ -4619,15 +4619,15 @@ mod positioned_axes_tests {
         let present_popup_leaf = |selected| {
             let mut geometry = AppFrameGeometry::default();
             geometry.record_input(3, [0.0, 0.0, 10.0, 10.0]);
-            overlay.context_popup.as_ref().unwrap().record_presentation(
-                &mut geometry,
-                &super::figure_menu_overlay::MenuPaint {
-                    leaves: 1 << 4,
-                    selected,
-                    popup_drawn: true,
-                    ..Default::default()
-                },
-            );
+            let mut paint = super::figure_menu_overlay::MenuPaint::default();
+            paint.leaves = 1 << 4;
+            paint.selected = selected;
+            paint.popup_drawn = true;
+            overlay
+                .context_popup
+                .as_ref()
+                .unwrap()
+                .record_presentation(&mut geometry, &paint);
             surface.presented_with_gesture(
                 surface.begin(&figure, &scene).unwrap(),
                 geometry,
