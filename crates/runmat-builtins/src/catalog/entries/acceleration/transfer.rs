@@ -127,10 +127,10 @@ pub const GATHER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 const BINDINGS: [BuiltinBindingDeclaration; 1] = crate::REQUIRED_DEFAULT_BINDING;
 const EFFECTS: [EffectKind; 4] = [
-    EffectKind::MayThrow,
-    EffectKind::MaySuspend,
     EffectKind::FilesystemRead,
     EffectKind::HostCallback,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
 ];
 pub const GATHER_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
