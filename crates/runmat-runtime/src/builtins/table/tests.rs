@@ -3407,25 +3407,31 @@ fn array2timetable_calendar_step_uses_datetime_calendar_arithmetic() {
         "__days".to_string(),
         Value::Tensor(Tensor::new(vec![0.0], vec![1, 1]).unwrap()),
     );
-    let timetable = block_on(array2timetable_builtin(
-        Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap()),
-        vec![
-            Value::from("TimeStep"),
-            Value::Object(step),
-            Value::from("StartTime"),
-            start,
-        ],
-    ))
-    .unwrap();
-    let Value::Object(object) = timetable else {
-        panic!("expected timetable object");
-    };
-    let row_times = timetable_row_times(&object).unwrap().unwrap();
-    let serials = crate::builtins::datetime::serials_from_datetime_value(&row_times).unwrap();
-    assert_eq!(
-        serials.materialize_f64(),
-        vec![739_282.0, 739_311.0, 739_342.0]
-    );
+    let data = Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap());
+    let options = [
+        Value::from("TimeStep"),
+        Value::Object(step),
+        Value::from("StartTime"),
+        start,
+    ];
+    for timetable in [
+        block_on(array2timetable_builtin(data.clone(), options.to_vec())).unwrap(),
+        block_on(timetable_builtin(
+            std::iter::once(data.clone())
+                .chain(options.iter().cloned())
+                .collect(),
+        ))
+        .unwrap(),
+    ] {
+        let Value::Object(object) = timetable else {
+            panic!("expected timetable object");
+        };
+        let row_times = timetable_row_times(&object).unwrap().unwrap();
+        let serials = crate::builtins::datetime::serials_from_datetime_value(&row_times).unwrap();
+        assert_eq!(serials.materialize_f64(), [739_282.0, 739_311.0, 739_342.0]);
+        let columns = table_variables_ref(&object).unwrap().unwrap();
+        assert_eq!(columns.fields.values().next(), Some(&data));
+    }
 }
 
 #[test]
