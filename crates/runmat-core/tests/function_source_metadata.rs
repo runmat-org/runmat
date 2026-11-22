@@ -487,10 +487,12 @@ async fn function_file_excludes_primary_from_localfunctions() {
         std::fs::write(&first_path, opening_first).unwrap();
         std::fs::write(scripts.join("a-second.m"), opening_second).unwrap();
         let buildfile = nested.join("buildfile.m");
+        std::fs::write(nested.join("authoring-relative-canary.txt"), b"selected build root").unwrap();
         let author_and_task = r#"
 function plan = buildfile()
 plan = buildplan(localfunctions);
 assert(isLoaded(plan.Project) && ~plan.Project.ReadOnly);
+assert(strcmp(fileread('authoring-relative-canary.txt'), 'selected build root'));
 assert(strcmp(plan.Project.Name, 'Original & captured'));
 assert(strcmp(fileread(fullfile(plan.Project.RootFolder, 'startup-receipt.txt')), 'first second'));
 plan.DefaultTasks = "verify";
