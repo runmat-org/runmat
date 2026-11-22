@@ -1,5 +1,7 @@
 //! Runner-issued class snapshots for one original selected build task.
 
+mod project;
+
 use super::RuntimeContext;
 use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeProperty};
 use crate::execution::{object, object_array, RootedValue};
@@ -15,7 +17,7 @@ const CALLBACK: &str = "__runmat_callback";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
 
 pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> bool {
-    [CONTEXT, PLAN, TASK, ACTION]
+    [CONTEXT, PLAN, TASK, ACTION, project::PROJECT]
         .into_iter()
         .any(|identity| class.is(identity))
         && crate::class_registry::is_registered_builtin_class(class)
@@ -32,6 +34,23 @@ pub struct BuildPlanSnapshot<'a> {
     pub root_folder: &'a str,
     pub defaults: &'a [&'a str],
     pub tasks: &'a [BuildTaskSnapshot<'a>],
+    pub project: BuildPlanProjectProjection,
+}
+
+/// The language value that the original BuildFile observation can issue.
+/// A descriptor alone does not grant a live Project handle.
+pub enum BuildPlanProjectProjection {
+    Unavailable,
+    ConfirmedAbsent,
+    #[cfg(not(target_arch = "wasm32"))]
+    ExplicitClosedInspection(super::SelectedMatlabProject),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub struct StandaloneBuildPlanLocation {
+    pub root: std::path::PathBuf,
+    pub project: BuildPlanProjectProjection,
 }
 
 impl RuntimeContext {
@@ -90,11 +109,16 @@ impl RuntimeContext {
 
     /// Construct an empty Plan value without granting BuildFile execution.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn empty_build_plan_at(&self, root: &str) -> BuiltinResult<RootedValue> {
+    pub(crate) fn empty_build_plan_at(
+        &self,
+        root: &str,
+        project: BuildPlanProjectProjection,
+    ) -> BuiltinResult<RootedValue> {
         self.materialize_build_plan(BuildPlanSnapshot {
             root_folder: root,
             defaults: &[],
             tasks: &[],
+            project,
         })
     }
 
@@ -124,14 +148,20 @@ impl RuntimeContext {
         }
         let tasks = tasks.finish()?;
         check_cancellation(self)?;
-        fields(
+        let project = match plan.project {
+            BuildPlanProjectProjection::Unavailable => None,
+            BuildPlanProjectProjection::ConfirmedAbsent => project::empty(self)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            BuildPlanProjectProjection::ExplicitClosedInspection(inspection) => {
+                Some(project::inspected(self, &inspection)?)
+            }
+        };
+        plan_fields(
             self,
-            PLAN,
-            &[
-                ("RootFolder", Value::string(plan.root_folder)),
-                ("DefaultTasks", string_row(plan.defaults)?),
-                ("Tasks", tasks.value().clone()),
-            ],
+            Value::string(plan.root_folder),
+            string_row(plan.defaults)?,
+            tasks.value().clone(),
+            project.as_ref().map(RootedValue::value),
         )
     }
 
@@ -262,7 +292,8 @@ impl RuntimeContext {
         // copy keeps that owner, while another Plan at the same path does not.
         Ok(plan_root_text(authored)
             .and_then(runmat_value::Utf8Text::shared_storage_identity)
-            .is_some_and(|candidate| candidate == origin))
+            .is_some_and(|candidate| candidate == origin)
+            && project::same_projection(initial.property("Project"), authored.property("Project")))
     }
 }
 
@@ -605,14 +636,12 @@ fn rebuild_plan(
     tasks: Value,
 ) -> BuiltinResult<RootedValue> {
     check_cancellation(runtime)?;
-    fields(
+    plan_fields(
         runtime,
-        PLAN,
-        &[
-            ("RootFolder", task_property(source, "RootFolder")?.clone()),
-            ("DefaultTasks", defaults),
-            ("Tasks", tasks),
-        ],
+        task_property(source, "RootFolder")?.clone(),
+        defaults,
+        tasks,
+        source.property("Project"),
     )
 }
 
@@ -680,6 +709,43 @@ fn fields(
     )
 }
 
+fn plan_fields(
+    runtime: &RuntimeContext,
+    root: Value,
+    defaults: Value,
+    tasks: Value,
+    project: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
+    let fields = [
+        ("RootFolder", root),
+        ("DefaultTasks", defaults),
+        ("Tasks", tasks),
+    ];
+    object::construct_object_from_borrowed_fields(
+        Some(runtime),
+        PLAN.display_name(),
+        fields
+            .iter()
+            .map(|(name, value)| (*name, value))
+            .chain(project.map(|value| ("Project", value))),
+    )
+}
+
+pub(crate) fn missing_build_plan_project(
+    class: &ClassIdentity,
+    field: &str,
+) -> Option<RuntimeError> {
+    (class.is(PLAN)
+        && field == "Project"
+        && crate::class_registry::is_registered_builtin_class(class))
+    .then(|| {
+        crate::build_runtime_error("the selected Plan has no available MATLAB Project value")
+            .with_identifier("RunMat:buildplan:ProjectUnavailable")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build()
+    })
+}
+
 fn string_row(names: &[&str]) -> BuiltinResult<Value> {
     let names = names
         .iter()
@@ -711,7 +777,11 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                 None,
                 &["Name", "Description", "Dependencies", "Actions"][..],
             ),
-            (PLAN, None, &["RootFolder", "DefaultTasks", "Tasks"][..]),
+            (
+                PLAN,
+                None,
+                &["RootFolder", "DefaultTasks", "Tasks", "Project"][..],
+            ),
             (
                 CONTEXT,
                 Some(runmat_types::standard::HANDLE.owned()),

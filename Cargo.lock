@@ -8265,6 +8265,7 @@ dependencies = [
  "hex",
  "log",
  "pollster 0.3.0",
+ "quick-xml 0.39.4",
  "runmat-accelerate",
  "runmat-accelerate-api",
  "runmat-analysis-core",

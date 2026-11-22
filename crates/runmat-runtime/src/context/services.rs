@@ -557,6 +557,17 @@ pub trait RuntimeHostService {
         Ok(())
     }
 
+    /// Bind an already-retained project whose lifecycle the host can attest
+    /// for this exact discovery receipt. This lookup must not open a project,
+    /// execute startup files, re-read the descriptor, or search by CWD.
+    /// The host retains the strong owner until it retires its observation.
+    fn select_captured_matlab_project(
+        &self,
+        _descriptor: &super::MatlabProjectDescriptor,
+    ) -> Result<Option<super::MatlabProjectLifecycleOwner>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Portable hosts reject interaction even when an ambient response is queued.
     fn accepts_queued_interaction(&self) -> bool {
         true
@@ -1926,6 +1937,17 @@ pub trait RuntimeProgramService {
             .build())
     }
 
+    /// Inspect the original selected current folder for a standalone Plan.
+    /// Hosts that cannot certify an observation leave Project unavailable.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn inspect_standalone_build_plan(
+        &self,
+        _runtime: RuntimeContext,
+    ) -> Option<RuntimeServiceFuture<crate::BuiltinResult<super::StandaloneBuildPlanLocation>>> {
+        None
+    }
+
     /// Freeze this function's original product after validating its active caller.
     fn freeze_executable(
         &self,
@@ -2542,6 +2564,24 @@ impl RuntimeServicePorts {
             .as_ref()
             .map(|selected| &selected.host)
             .or(self.shared.host.as_ref())
+    }
+
+    pub(super) fn matlab_project_host(&self) -> Option<&Rc<dyn RuntimeHostService>> {
+        // Restricted products have no selected project lifecycle capability.
+        // A session presenter must not supply that missing authority.
+        if self.shared.deny_ambient_local || self.shared.selected_local.is_some() {
+            return None;
+        }
+        self.host()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn allows_explicit_local_matlab_project_inspection(&self) -> bool {
+        // The standalone native caller owns this observation. An application
+        // host or restricted product must use its own selected lifecycle.
+        !self.shared.deny_ambient_local
+            && self.shared.selected_local.is_none()
+            && self.host().is_none()
     }
 
     pub fn require_host(

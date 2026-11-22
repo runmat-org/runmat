@@ -295,6 +295,27 @@ impl CapturedReadScope {
         .await
     }
 
+    /// Require this exact attenuated view before obtaining the active
+    /// provider. Callers must not fall back to the process provider.
+    pub fn check_active_read(&self) -> io::Result<()> {
+        self.check_invocation(crate::invocation::snapshot())?;
+        check_owner(&self.selected)?;
+        READ_SCOPE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|view| {
+                    view.readonly && Arc::ptr_eq(&view.provider, &self.selected.provider)
+                })
+                .map(|_| ())
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "captured read scope is not active",
+                    )
+                })
+        })
+    }
+
     fn check_invocation(
         &self,
         selected: Option<(Arc<dyn FsProvider>, Option<PathBuf>)>,

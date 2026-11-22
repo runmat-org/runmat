@@ -32,6 +32,12 @@ end
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
 async fn function_file_excludes_primary_from_localfunctions() {
+    #[cfg(not(target_arch = "wasm32"))]
+    let _serial = runmat_filesystem::provider_override_lock();
+    #[cfg(not(target_arch = "wasm32"))]
+    let _provider = runmat_filesystem::replace_provider(std::sync::Arc::new(
+        runmat_filesystem::NativeFsProvider,
+    ));
     let mut session = RunMatSession::with_options(false, false).expect("session");
     let unit = session
         .compile_executable_unit(
@@ -45,6 +51,7 @@ async fn function_file_excludes_primary_from_localfunctions() {
         build.captured_path().is_none(),
         "inline text grants no host path"
     );
+    assert!(build.project_association().is_none());
     let discovered = session
         .discover_build_file_task_functions(&build, &InvocationControl::default())
         .expect("select the compiled tasks without running the primary");
@@ -244,18 +251,47 @@ async fn function_file_excludes_primary_from_localfunctions() {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
+        use runmat_core::build_tool::{BuildProjectAssociation, BuildProjectLayout};
+
         let directory = tempfile::tempdir().expect("build file fixture folder");
-        let path = directory.path().join("metadata_file.m");
+        let project_root = directory.path().canonicalize().unwrap();
+        let nested = project_root.join("untracked");
+        std::fs::create_dir(&nested).unwrap();
+        let path = nested.join("metadata_file.m");
         let text = SOURCE.replace(
             "handles = localfunctions();",
             "handles = 0; error('catalog must not run the build file constructor');",
         );
         std::fs::write(&path, &text).expect("write selected build file");
         let control = InvocationControl::default();
-        let captured = session
-            .capture_build_file(&path, &control)
+        std::fs::write(project_root.join("runmat.toml"), "[project]\n").unwrap();
+        let unassociated = session
+            .select_build_file_source(Some(&path), &control)
             .await
-            .expect("exact file capture");
+            .expect("read a selected BuildFile outside MATLAB projects");
+        assert!(matches!(
+            unassociated.project_association(),
+            BuildProjectAssociation::Absent
+        ));
+
+        let marker = project_root.join("RealProject.prj");
+        let store = project_root.join("resources/project");
+        std::fs::create_dir_all(&store).unwrap();
+        let definition = store.join("Project.xml");
+        let marker_bytes = br#"<?xml version="1.0" encoding="UTF-8"?><MATLABProject xmlns="http://www.mathworks.com/MATLABProjectFile"/>"#;
+        let fixed = br#"<Info MetadataType="fixedPathV2"/>"#;
+        let distributed = br#"<Info MetadataType="distributed"/>"#;
+        std::fs::write(&marker, marker_bytes).unwrap();
+        std::fs::write(&definition, fixed).unwrap();
+        let source = session
+            .select_build_file_source(Some(&path), &control)
+            .await
+            .unwrap();
+        std::fs::write(&definition, distributed).unwrap();
+        let captured = session
+            .compile_selected_build_file_source(source, &control)
+            .await
+            .expect("compile the original selected source and association");
         assert_eq!(
             captured.captured_path(),
             Some(path.canonicalize().unwrap().as_path())
@@ -274,6 +310,33 @@ async fn function_file_excludes_primary_from_localfunctions() {
             .unwrap();
         let root = path.canonicalize().unwrap();
         assert_eq!(earlier.root_folder(), root.parent());
+        let Some(BuildProjectAssociation::Present(project)) = earlier.project_association() else {
+            panic!("the descendant BuildFile belongs to the selected MATLAB project");
+        };
+        assert!(std::ptr::eq(
+            earlier.project_association().unwrap(),
+            captured.project_association().unwrap()
+        ));
+        assert_eq!(project.root(), project_root.as_path());
+        assert_eq!(project.marker(), marker.as_path());
+        assert_eq!(project.layout(), BuildProjectLayout::FixedPathMultiFile);
+        assert_eq!(
+            project.definition_digest(),
+            runmat_execution::Digest::sha256(fixed)
+        );
+        let project_runtime = session
+            .execution_runtime_context(captured.executable().revision().program_revision.clone());
+        assert!(
+            earlier
+                .select_captured_project(&project_runtime)
+                .unwrap()
+                .is_none(),
+            "the ordinary host cannot infer a live project from the valid descriptor"
+        );
+        assert!(
+            earlier.select_captured_project(&other_runtime).is_err(),
+            "a foreign session cannot select the retained project"
+        );
         assert_eq!(
             earlier.task("compile").unwrap().description(),
             "Compile selected source."
@@ -282,6 +345,8 @@ async fn function_file_excludes_primary_from_localfunctions() {
             .capture_build_file(&path, &control)
             .await
             .expect("capture replacement");
+        assert!(matches!(fresh.project_association(),
+            Some(BuildProjectAssociation::Present(project)) if project.layout() == BuildProjectLayout::MultiFile));
         assert_eq!(
             fresh.task_declarations()[0].description(),
             Some("Replacement help.")
@@ -296,6 +361,70 @@ async fn function_file_excludes_primary_from_localfunctions() {
                 .unwrap()
                 .origin()
         );
+        std::fs::write(&definition, br#"<project MetadataType="monolithic"><Info Location="ProjectData"><Info Name="Demo"/></Info></project>"#).unwrap();
+        let single_file = session
+            .select_build_file_source(Some(&path), &control)
+            .await
+            .unwrap();
+        assert!(matches!(single_file.project_association(),
+            BuildProjectAssociation::Present(project) if project.layout() == BuildProjectLayout::SingleFile));
+        std::fs::write(&marker, br#"<MATLABProject xmlns="urn:unrelated"/>"#).unwrap();
+        let invalid = session
+            .select_build_file_source(Some(&path), &control)
+            .await
+            .unwrap();
+        assert!(
+            matches!(invalid.project_association(), BuildProjectAssociation::Unavailable(error)
+            if error.path() == marker.as_path() && error.cause().kind() == std::io::ErrorKind::InvalidData)
+        );
+
+        let outside = tempfile::tempdir().unwrap();
+        let buildfile = outside.path().join("buildfile.m");
+        std::fs::write(&buildfile, r#"
+function plan = buildfile()
+plan = buildplan(localfunctions);
+assertNoProject(plan);
+plan.DefaultTasks = "verify";
+plan("verify") = plan("verify");
+assertNoProject(plan);
+try
+    plan.Project = [];
+    error('the Project assignment unexpectedly succeeded');
+catch e
+    assert(strcmp(e.identifier,'RunMat:PropertyPrivateAccess') || strcmp(e.identifier,'RunMat:PropertyReadOnly'));
+end
+assertNoProject(plan);
+end
+function verifyTask(context)
+assertNoProject(context.Plan);
+end
+function assertNoProject(plan)
+project = plan.Project;
+assert(isempty(project));
+assert(isa(project,'matlab.project.Project'));
+assert(isa(project,'handle'));
+end
+"#).unwrap();
+        let file = session
+            .capture_build_file(&buildfile, &control)
+            .await
+            .unwrap();
+        assert!(matches!(
+            file.project_association(),
+            Some(BuildProjectAssociation::Absent)
+        ));
+        let plan = session
+            .author_selected_build_file(&file, &control)
+            .await
+            .unwrap();
+        assert!(matches!(
+            plan.project_association(),
+            Some(BuildProjectAssociation::Absent)
+        ));
+        session
+            .run_selected_build_plan(&file, &plan, &[], &control)
+            .await
+            .unwrap();
     }
 }
 
@@ -315,6 +444,12 @@ async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
     let source = br#"
 function plan = buildfile()
 plan = buildplan(localfunctions);
+try
+    ignored = plan.Project;
+    error('an unavailable filesystem view returned a Project value');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:ProjectUnavailable'));
+end
 task = plan("generate");
 assert(isa(task,'matlab.buildtool.Task'));
 assert(~isa(task,'handle'));
@@ -518,6 +653,9 @@ end
         .capture_build_file(Path::new("buildfile.m"), &control)
         .await
         .unwrap();
+    assert!(matches!(file.project_association(),
+        Some(runmat_core::build_tool::BuildProjectAssociation::Unavailable(error))
+            if error.cause().kind() == std::io::ErrorKind::Unsupported));
     let plan = session
         .discover_build_file_task_functions(&file, &control)
         .unwrap()

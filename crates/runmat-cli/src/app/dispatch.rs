@@ -383,10 +383,18 @@ async fn execute_command(
         Commands::BuildTool {
             list,
             build_file,
+            matlab_project_file,
             task_names,
         } => {
             boxed_command(|| {
-                buildtool::execute(build_file.as_deref(), list, task_names, cli, config)
+                buildtool::execute(
+                    build_file.as_deref(),
+                    matlab_project_file.as_deref(),
+                    list,
+                    task_names,
+                    cli,
+                    config,
+                )
             })
             .await
         }

@@ -23,9 +23,16 @@ use runmat_value::{BoundFunctionAuthority, LocalExport, Value};
 use crate::ExecutableUnit;
 
 mod plan;
+mod project;
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
     SelectedBuildPlanAuthoring,
+};
+pub(crate) use project::probe as probe_build_project;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use project::probe_standalone_folder;
+pub use project::{
+    BuildProjectAssociation, BuildProjectDescriptor, BuildProjectLayout, BuildProjectProbeError,
 };
 pub use runmat_parser::build_tool::{BuildToolAction, BuildToolCommand};
 
@@ -78,6 +85,7 @@ pub struct SelectedBuildFile {
 struct BuildFileAccess {
     path: PathBuf,
     read_scope: runmat_filesystem::CapturedReadScope,
+    project: BuildProjectAssociation,
 }
 
 /// Native host selection of a BuildFile before package resolution. It keeps
@@ -87,6 +95,7 @@ pub struct SelectedBuildFileSource {
     pub(crate) path: PathBuf,
     pub(crate) text: String,
     pub(crate) filesystem: runmat_filesystem::CapturedReadScope,
+    pub(crate) project: BuildProjectAssociation,
     pub(crate) session: runmat_runtime::context::RuntimeContextLocalId,
 }
 
@@ -94,6 +103,12 @@ pub struct SelectedBuildFileSource {
 impl SelectedBuildFileSource {
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Observation issued alongside the retained BuildFile bytes, before
+    /// compilation or installation of a RunMat package graph.
+    pub fn project_association(&self) -> &BuildProjectAssociation {
+        &self.project
     }
 }
 
@@ -320,10 +335,12 @@ impl SelectedBuildFile {
         mut self,
         path: PathBuf,
         scope: runmat_filesystem::CapturedReadScope,
+        project: BuildProjectAssociation,
     ) -> Self {
         self.captured = Some(Rc::new(BuildFileAccess {
             path,
             read_scope: scope,
+            project,
         }));
         self
     }
@@ -339,6 +356,12 @@ impl SelectedBuildFile {
         self.captured
             .as_ref()
             .map(|captured| captured.path.as_path())
+    }
+
+    /// Descriptor evidence from the original captured filesystem, not the
+    /// current directory or the installed RunMat package manifest.
+    pub fn project_association(&self) -> Option<&BuildProjectAssociation> {
+        self.captured.as_ref().map(|capture| &capture.project)
     }
 
     pub fn executable(&self) -> &ExecutableUnit {

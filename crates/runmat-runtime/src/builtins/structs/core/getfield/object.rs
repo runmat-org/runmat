@@ -79,6 +79,15 @@ async fn get_handle_field(
     name: &str,
     enforce_public_builtin_extension: bool,
 ) -> BuiltinResult<RootedValue> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(runtime) = runtime
+        .filter(|_| handle.class_name == runmat_types::standard::MATLAB_PROJECT)
+    {
+        return RootedValue::in_context(
+            runtime.read_matlab_project_inspection_member(handle, name)?,
+            runtime,
+        );
+    }
     if !crate::is_handle_valid(handle) {
         return Err(errors::with_message(
             format!("Invalid or deleted handle object '{}'.", handle.class_name),

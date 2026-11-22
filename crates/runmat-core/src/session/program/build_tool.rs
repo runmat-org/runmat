@@ -17,7 +17,8 @@ use runmat_types::{ProgramSourceId, SourceId};
 
 use super::SessionProgramService;
 use crate::build_tool::{
-    check_task_admission, require_task_admission_workspace, SelectedBuildFile, SelectedBuildPlan,
+    check_task_admission, require_task_admission_workspace, SelectedBuildFile,
+    SelectedBuildFileSource, SelectedBuildPlan,
 };
 use crate::session::dynamic::{compile_build_tool_source, DynamicFunctionEnvironment};
 use crate::session::executable::build_tool::BuildToolReadSelection;
@@ -145,34 +146,28 @@ impl SessionProgramService {
         frame.check(&runtime)?;
         let frame = Rc::downgrade(&frame);
         Ok(Box::pin(async move {
-            let (path, text, filesystem) = poll_in_frame(&frame, &runtime, async {
+            let source = poll_in_frame(&frame, &runtime, async {
                 selection.read(&runtime).await.map_err(capture_error)
             })
             .await?;
-            Ok(Box::new(CapturedBuildToolSource {
-                frame,
-                path,
-                text,
-                filesystem,
-            }) as Box<dyn RuntimeBuildToolSource>)
+            Ok(Box::new(CapturedBuildToolSource { frame, source })
+                as Box<dyn RuntimeBuildToolSource>)
         }))
     }
 }
 
 struct CapturedBuildToolSource {
     frame: Weak<ForegroundBuildToolFrame>,
-    path: PathBuf,
-    text: String,
-    filesystem: runmat_filesystem::CapturedReadScope,
+    source: SelectedBuildFileSource,
 }
 
 impl RuntimeBuildToolSource for CapturedBuildToolSource {
     fn path(&self) -> &Path {
-        &self.path
+        self.source.path()
     }
 
     fn text(&self) -> &str {
-        &self.text
+        &self.source.text
     }
 
     fn compile(
@@ -182,14 +177,19 @@ impl RuntimeBuildToolSource for CapturedBuildToolSource {
         RuntimeServiceFuture<Result<Box<dyn RuntimeCompiledBuildFile>, RuntimeError>>,
         RuntimeError,
     > {
-        let Self {
-            frame,
+        let Self { frame, source } = *self;
+        let SelectedBuildFileSource {
             path,
             text,
             filesystem,
-        } = *self;
+            project,
+            session,
+        } = source;
         let selected = frame.upgrade().ok_or_else(frame_required)?;
         selected.check(&runtime)?;
+        if runtime.local_identity() != session {
+            return Err(frame_required());
+        }
         let compiler = Rc::clone(&selected.compiler);
         Ok(Box::pin(async move {
             let executable =
@@ -206,7 +206,7 @@ impl RuntimeBuildToolSource for CapturedBuildToolSource {
                 .await?;
             let file = SelectedBuildFile::from_executable(executable)
                 .map_err(build_file_error)?
-                .with_captured_path(path, filesystem);
+                .with_captured_path(path, filesystem, project);
             frame
                 .upgrade()
                 .ok_or_else(frame_required)?

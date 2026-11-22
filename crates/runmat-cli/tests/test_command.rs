@@ -54,11 +54,11 @@ fn buildtool_lists_and_runs_the_nearest_selected_buildfile() {
         "error('wrong BuildFile');",
     )
     .unwrap();
-    std::fs::write(
-        project.join("buildfile.m"),
-        r#"
+    let buildfile = project.join("buildfile.m");
+    let buildfile_source = r#"
 function plan = buildfile()
 plan = buildplan(localfunctions);
+% AUTHOR_PROJECT
 plan.DefaultTasks = "make";
 plan("make").Dependencies = "prepare";
 end
@@ -71,6 +71,7 @@ fclose(fid);
 end
 function makeTask(context)
 % Produce the fixture marker.
+% TASK_PROJECT
 assert(strcmp(context.Task.Name,'make'));
 assert(strcmp(fileread('marker.txt'),'prepare '));
 fid = fopen('marker.txt','a');
@@ -82,9 +83,8 @@ function failTask(context)
 assert(strcmp(context.Task.Name,'fail'));
 error('RunMat:BuildToolFixture:Failure','fixture task failure');
 end
-"#,
-    )
-    .unwrap();
+"#;
+    std::fs::write(&buildfile, buildfile_source).unwrap();
     let run = |arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_runmat"))
             .current_dir(&nested)
@@ -137,6 +137,119 @@ end
         !marker.exists(),
         "all task names must be validated before execution"
     );
+
+    let standalone_path = nested.join("standalone_plan.m");
+    std::fs::write(
+        &standalone_path,
+        r#"
+p = buildplan();
+q = buildplan;
+assert(isa(p.Project, 'matlab.project.Project') && isempty(p.Project));
+assert(isa(q.Project, 'matlab.project.Project') && isempty(q.Project));
+assert(strcmp(p.RootFolder, q.RootFolder));
+loadStateUnavailable = false;
+try
+    loaded = isLoaded(p.Project);
+catch
+    loadStateUnavailable = true;
+end
+assert(loadStateUnavailable);
+"#,
+    )
+    .unwrap();
+    let standalone = || {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&nested)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--offline", "run"])
+            .arg(&standalone_path)
+            .output()
+            .unwrap()
+    };
+    let absent = standalone();
+    assert!(absent.status.success(), "{absent:#?}");
+
+    let project_marker = project.join("example.prj");
+    let definition = project.join("resources").join("project");
+    std::fs::create_dir_all(&definition).unwrap();
+    let marker_text = r#"<MATLABProject xmlns="http://www.mathworks.com/MATLABProjectFile"/>"#;
+    std::fs::write(&project_marker, marker_text).unwrap();
+    std::fs::write(
+        definition.join("Project.xml"),
+        r#"<Info MetadataType="fixedPathV2"/>"#,
+    )
+    .unwrap();
+    let project_marker = std::fs::canonicalize(&project_marker).unwrap();
+    let project_unavailable = || {
+        let output = standalone();
+        assert_eq!(output.status.code(), Some(1), "{output:#?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("the selected Plan has no available MATLAB Project value"),
+            "{output:#?}"
+        );
+    };
+    project_unavailable();
+    std::fs::write(&project_marker, "<not-a-MATLAB-project/>").unwrap();
+    project_unavailable();
+    std::fs::write(&project_marker, marker_text).unwrap();
+    let project_arg = project_marker.to_str().unwrap();
+    let inspected_source = buildfile_source
+        .replace(
+            "% AUTHOR_PROJECT",
+            r#"inspection = plan.Project;
+assert(isa(inspection, 'matlab.project.Project') && isvalid(inspection));
+assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootFolder)));
+loaded = isLoaded(inspection);
+assert(islogical(loaded) && isscalar(loaded) && ~loaded);
+clear inspection;
+assert(isvalid(plan.Project) && ~isLoaded(plan.Project));"#,
+        )
+        .replace(
+            "% TASK_PROJECT",
+            r#"plan = context.Plan;
+inspection = plan.Project;
+assert(isa(inspection, 'matlab.project.Project') && isvalid(inspection));
+loaded = isLoaded(inspection);
+assert(islogical(loaded) && isscalar(loaded) && ~loaded);
+assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootFolder)));"#,
+        );
+    // The BuildFile's own folder and the captured project root differ.
+    std::fs::write(nested.join("buildfile.m"), inspected_source).unwrap();
+    let no_inspection = run(&["--tasks"]);
+    assert_eq!(no_inspection.status.code(), Some(1), "{no_inspection:#?}");
+    assert!(
+        String::from_utf8_lossy(&no_inspection.stderr)
+            .contains("the selected Plan has no available MATLAB Project value"),
+        "{no_inspection:#?}"
+    );
+    let inspected = run(&["--tasks", "--matlab-project-file", project_arg]);
+    assert!(inspected.status.success(), "{inspected:#?}");
+    assert_eq!(inspected.stdout, list.stdout);
+    assert!(!marker.exists());
+
+    let unrelated = workspace.path().join("example.prj");
+    std::fs::write(&unrelated, marker_text).unwrap();
+    let unrelated = std::fs::canonicalize(&unrelated).unwrap();
+    let denied = run(&["--matlab-project-file", unrelated.to_str().unwrap()]);
+    assert_eq!(denied.status.code(), Some(1), "{denied:#?}");
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("captured with the BuildFile"));
+    assert!(
+        !marker.exists(),
+        "a mismatched project must not run actions"
+    );
+
+    // A subsequent process receives a fresh capture of the same descriptor.
+    let ran = run(&["--matlab-project-file", project_arg]);
+    assert!(ran.status.success(), "{ran:#?}");
+    assert_eq!(
+        std::fs::read_to_string(nested.join("marker.txt")).unwrap(),
+        "prepare make"
+    );
+    assert!(!marker.exists());
 }
 
 #[test]

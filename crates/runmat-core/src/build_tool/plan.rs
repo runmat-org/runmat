@@ -13,15 +13,15 @@ use std::{
 use runmat_execution::FunctionBindingOrigin;
 use runmat_runtime::{
     call::descriptor::RepeatableCallable,
-    context::{BuildPlanSnapshot, BuildTaskSnapshot, RuntimeContext},
+    context::{BuildPlanProjectProjection, BuildPlanSnapshot, BuildTaskSnapshot, RuntimeContext},
     execution::RootedValue,
     source_context::SelectedProgramSourceOwner,
 };
 use runmat_value::Value;
 
 use super::{
-    AdmittedBuildTaskFunction, AdmittedBuildTaskFunctions, BuildFileAccess, BuildTaskDeclaration,
-    SelectedBuildFile,
+    AdmittedBuildTaskFunction, AdmittedBuildTaskFunctions, BuildFileAccess,
+    BuildProjectAssociation, BuildTaskDeclaration, SelectedBuildFile,
 };
 
 /// Edits captured from authoring before the plan is finalized. Empty
@@ -287,6 +287,7 @@ impl AdmittedBuildTaskFunctions {
                 root_folder: root,
                 defaults: &[],
                 tasks: &tasks,
+                project: project_projection(self.captured.as_deref()),
             },
         )?;
         Ok(SelectedBuildPlanAuthoring {
@@ -436,6 +437,7 @@ impl SelectedBuildPlan {
                 root_folder: root,
                 defaults: &defaults,
                 tasks: &tasks,
+                project: project_projection(self.captured.as_deref()),
             },
             slot.0,
         )?;
@@ -452,6 +454,41 @@ impl SelectedBuildPlan {
         self.captured
             .as_ref()
             .and_then(|captured| captured.path.parent())
+    }
+
+    /// The original BuildFile's project probe. The task runner and editable
+    /// Plan use the same captured owner; changing tasks cannot reselect it.
+    pub fn project_association(&self) -> Option<&BuildProjectAssociation> {
+        if !self.source.is_live() {
+            return None;
+        }
+        self.captured.as_ref().map(|capture| &capture.project)
+    }
+
+    /// Obtain the exact host-retained lifecycle for the originally captured
+    /// project. The language property stays gated until the runtime can issue
+    /// a Project handle with its matching lifetime rules.
+    pub fn select_captured_project(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Option<&runmat_runtime::context::SelectedMatlabProject>, runmat_runtime::RuntimeError>
+    {
+        if !self.is_issued_in(runtime) {
+            return Err(authoring_error(
+                "build plan belongs to another or ended session",
+            ));
+        }
+        match self.project_association() {
+            Some(BuildProjectAssociation::Present(project)) => project.select(runtime),
+            Some(BuildProjectAssociation::Absent) => Ok(None),
+            Some(BuildProjectAssociation::Unavailable(error)) => Err(authoring_error(format!(
+                "cannot select a MATLAB project for this BuildFile: {}",
+                error.cause()
+            ))),
+            None => Err(authoring_error(
+                "the BuildFile has no captured project observation",
+            )),
+        }
     }
 
     pub(crate) fn matches_captured_file(&self, file: &SelectedBuildFile) -> bool {
@@ -529,6 +566,14 @@ impl SelectedBuildPlan {
         }
         Ok(ordered)
     }
+}
+
+/// Both the language authoring draft and TaskContext.Plan consume exactly
+/// the same BuildFile observation; neither can discover a project later.
+fn project_projection(capture: Option<&BuildFileAccess>) -> BuildPlanProjectProjection {
+    capture.map_or(BuildPlanProjectProjection::Unavailable, |capture| {
+        capture.project.language_projection()
+    })
 }
 
 fn authoring_error(message: impl Into<String>) -> runmat_runtime::RuntimeError {

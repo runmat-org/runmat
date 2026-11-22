@@ -641,6 +641,23 @@ pub trait FsProvider: Send + Sync + 'static {
         true
     }
 
+    /// Inspect direct children for one file-name extension without allocating
+    /// a directory listing. `Ok(None)` certifies no matching child in this
+    /// directory, not just in an input manifest or filtered view. Count every
+    /// examined entry against the caller's bound. Reject rather than return a
+    /// partial result on exhaustion or more than one matching name.
+    async fn unique_directory_entry_with_extension(
+        &self,
+        _directory: &Path,
+        _extension: &str,
+        _maximum_entries: usize,
+    ) -> io::Result<Option<DirEntry>> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "provider does not certify complete bounded directory lookup",
+        ))
+    }
+
     fn current_dir_override(&self) -> Option<PathBuf> {
         None
     }

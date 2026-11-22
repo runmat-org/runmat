@@ -5,7 +5,7 @@ use crate::execution::{await_cancellable_with_token, RootedValue};
 use crate::{RuntimeError, Value, HANDLE_VALID_FLAG_PROPERTY};
 use futures::future::{select, Either};
 use runmat_execution::cancellation::CancellationToken;
-use runmat_types::standard::HTML_VIEWER;
+use runmat_types::standard::{HTML_VIEWER, MATLAB_PROJECT};
 use runmat_value::HandleRef;
 use std::sync::Arc;
 
@@ -28,9 +28,9 @@ pub(crate) fn set(
     handle: &HandleRef,
     valid: bool,
 ) -> Result<bool, RuntimeError> {
-    if handle.class_name == HTML_VIEWER {
-        // A Viewer retires only when its selected tab retires. Generic object
-        // invalidation would leave the real tab open without a working handle.
+    if handle.class_name == HTML_VIEWER || handle.class_name == MATLAB_PROJECT {
+        // These receivers retire through their selected host owner. The
+        // ordinary object flag cannot close or revive that authority.
         return Ok(false);
     }
     let _receiver = RootedValue::in_optional_context(Value::HandleObject(handle.clone()), runtime)?;

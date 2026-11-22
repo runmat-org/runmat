@@ -1,7 +1,11 @@
 use crate::{
-    build_runtime_error, call::BuiltinArguments, context::RuntimeContext, execution::RootedValue,
+    build_runtime_error,
+    call::BuiltinArguments,
+    context::{BuildPlanProjectProjection, RuntimeContext, StandaloneBuildPlanLocation},
+    execution::RootedValue,
     BuiltinResult,
 };
+use runmat_types::EffectKind;
 use runmat_value::Value;
 
 use crate::object::indexing::{
@@ -16,7 +20,7 @@ use crate::object::protocol::{self, ObjectAccessContext, SubscriptReadRequest};
     context = true,
     builtin_path = "crate::builtins::buildplan"
 )]
-fn buildplan_builtin(
+async fn buildplan_builtin(
     runtime: Option<RuntimeContext>,
     arguments: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
@@ -31,7 +35,8 @@ fn buildplan_builtin(
         ));
     }
     let context = runtime.as_ref().ok_or_else(required)?;
-    if let Ok(program) = context.service_ports().require_program("buildplan") {
+    let program = context.service_ports().require_program("buildplan").ok();
+    if let Some(program) = program {
         if let Some(plan) = program.author_build_plan(context, arguments.first())? {
             return Ok(plan);
         }
@@ -41,26 +46,74 @@ fn buildplan_builtin(
     }
     context
         .service_ports()
-        .require_selected_local_effect(runmat_types::EffectKind::EnvironmentRead)?;
-    let _scope = context.enter();
-    let root = runmat_filesystem::current_dir().map_err(|source| {
-        build_runtime_error(format!("cannot read the Plan root folder: {source}"))
-            .with_identifier("RunMat:buildplan:RootFolderUnavailable")
-            .with_builtin("buildplan")
-            .build()
-    })?;
-    context.empty_build_plan_at(root.to_str().ok_or_else(|| {
-        error(
-            "RunMat:buildplan:RootFolderUnavailable",
-            "the current folder is not valid UTF-8",
-        )
-    })?)
+        .require_selected_local_effect(EffectKind::EnvironmentRead)?;
+    let inspect = program
+        .filter(|_| {
+            context
+                .service_ports()
+                .require_selected_local_effect(EffectKind::FilesystemRead)
+                .is_ok()
+        })
+        .and_then(|program| program.inspect_standalone_build_plan(context.clone()));
+    let StandaloneBuildPlanLocation { root, project } = match inspect {
+        Some(inspect) => inspect.await?,
+        None => {
+            let _scope = context.enter();
+            let root = runmat_filesystem::current_dir().map_err(|source| {
+                build_runtime_error(format!("cannot read the Plan root folder: {source}"))
+                    .with_identifier("RunMat:buildplan:RootFolderUnavailable")
+                    .with_builtin("buildplan")
+                    .build()
+            })?;
+            StandaloneBuildPlanLocation {
+                root,
+                project: BuildPlanProjectProjection::Unavailable,
+            }
+        }
+    };
+    context.empty_build_plan_at(
+        root.to_str().ok_or_else(|| {
+            error(
+                "RunMat:buildplan:RootFolderUnavailable",
+                "the current folder is not valid UTF-8",
+            )
+        })?,
+        project,
+    )
 }
 
 fn required() -> crate::RuntimeError {
     error(
         "RunMat:buildplan:BuildFileRequired",
         "buildplan requires an active selected BuildFile",
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.project.Project.isLoaded",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn matlab_project_is_loaded(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let required = || {
+        build_runtime_error("isLoaded requires a live selected Project inspection")
+            .with_identifier("RunMat:buildplan:ProjectUnavailable")
+            .with_builtin("matlab.project.Project.isLoaded")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build()
+    };
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let Some(Value::HandleObject(receiver)) = arguments.first().filter(|_| arguments.len() == 1)
+    else {
+        return Err(required());
+    };
+    RootedValue::in_context(
+        Value::Bool(runtime.matlab_project_inspection_loaded(receiver)?),
+        runtime,
     )
 }
 
