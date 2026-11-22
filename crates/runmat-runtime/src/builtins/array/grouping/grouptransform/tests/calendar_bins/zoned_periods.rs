@@ -64,6 +64,41 @@ pub(super) fn check(method: Value) {
         check_sums(&clock, "+05:45", unit, &method, "left", [1., 6., 6.]);
         check_sums(&clock, "+05:45", unit, &method, "right", [3., 3., 4.]);
     }
+
+    for (zone, boundary) in [
+        ("Asia/Kathmandu", instant(2024, 1, 2, 18, 15)),
+        ("America/New_York", instant(2024, 1, 2, 5, 0)),
+        ("America/New_York", instant(2024, 7, 2, 4, 0)),
+    ] {
+        let near = [shift(boundary, -1), boundary, shift(boundary, 1)];
+        for unit in ["second", "minute", "hour"] {
+            check_sums(&near, zone, unit, &method, "left", [1., 6., 6.]);
+            check_sums(&near, zone, unit, &method, "right", [3., 3., 4.]);
+        }
+    }
+
+    let ny = "America/New_York";
+    for (instants, unit) in [
+        // A spring gap between two observations changes the observed offset.
+        ([instant(2024, 3, 10, 6, 30), instant(2024, 3, 10, 7, 30)], "hour"),
+        // A sample in the later fold cannot imply which earlier boundary is intended.
+        ([instant(2024, 11, 3, 6, 15), instant(2024, 11, 3, 6, 17)], "minute"),
+        // An exact opening transition is also unsupported.
+        ([instant(2024, 3, 10, 7, 0), instant(2024, 3, 10, 7, 10)], "hour"),
+        // Two transitions can lie in the span even when both observations
+        // have the same offset and lie at unambiguous civil times.
+        ([instant(2024, 1, 2, 5, 0), instant(2024, 12, 2, 5, 0)], "hour"),
+    ] {
+        let result = transform(
+            tensor(&[1., 2.], 2, 1),
+            zoned_instants(&instants, ny),
+            vec![Value::string(unit), method.clone()],
+        );
+        let Err(error) = result else {
+            panic!("{ny} {unit}: expected named-zone transition refusal");
+        };
+        assert!(error.to_string().contains("use explicit datetime edges"));
+    }
 }
 
 fn check_sums(

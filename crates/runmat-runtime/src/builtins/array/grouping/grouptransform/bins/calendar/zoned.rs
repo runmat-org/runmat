@@ -21,20 +21,38 @@ pub(super) async fn project(
         "temporal bin planning needs an unrestricted workspace",
     )?;
     let zone = values.time_zone();
-    let fixed_offset = zone.fixed_offset();
+    let mut fixed_offset = zone.fixed_offset();
+    let named_clock = !unit.uses_civil_dates() && fixed_offset.is_none();
     let calendar = ZonedCivilCalendar::capture(zone, runtime)?;
-    let boundary = |period| period_boundary(&calendar, fixed_offset, unit, period);
     let observations = regular::observe_indices(runtime, values.len(), |index| {
         let Some(instant) = values.at(index).map_err(invalid)? else {
             return Ok(None);
         };
-        let civil = calendar
-            .at(instant)
-            .ok_or_else(invalid_component)?
-            .naive_local();
-        locate(instant, local_period(unit, civil), boundary).map(Some)
+        let local = calendar.at(instant).ok_or_else(invalid_component)?;
+        if named_clock {
+            let actual = local.offset().local_minus_utc();
+            if fixed_offset.is_some_and(|offset| offset != actual) {
+                return Err(clock_transition(unit));
+            }
+            fixed_offset = Some(actual);
+        }
+        let civil = local.naive_local();
+        locate(instant, local_period(unit, civil), |period| {
+            period_boundary(&calendar, fixed_offset, unit, period)
+        })
+        .map(Some)
     })
     .await?;
+    if let (true, Unit::Clock(clock), Some(offset)) = (named_clock, unit, fixed_offset) {
+        if let Some((first, last)) = regular::bounds(&observations) {
+            let start = clock.start(first)?;
+            let end = clock.start(last + 1)?;
+            if !calendar.has_unambiguous_fixed_clock_span(start, end, offset) {
+                return Err(clock_transition(unit));
+            }
+        }
+    }
+    let boundary = |period| period_boundary(&calendar, fixed_offset, unit, period);
     let (assignments, categories) = regular::bins(
         &observations,
         include_right,
@@ -44,6 +62,13 @@ pub(super) async fn project(
     let output =
         categorical_bin_column_with_shape(values.shape().to_vec(), assignments, categories)?;
     RootedValue::in_optional_context(output, runtime)
+}
+
+fn clock_transition(unit: Unit) -> crate::RuntimeError {
+    invalid(format!(
+        "grouptransform: '{}' bins cross a time-zone transition or ambiguous boundary; use explicit datetime edges",
+        unit.name()
+    ))
 }
 
 fn local_period(unit: Unit, civil: NaiveDateTime) -> i64 {

@@ -76,9 +76,50 @@ impl ZonedCivilCalendar {
             Self::Named(rules) => rules.date_boundary(date),
         }
     }
+
+    /// Prove that a civil clock span has unique outer boundaries and no
+    /// intervening transition in the captured rules. Equal offsets at the two
+    /// endpoints alone cannot rule out two transitions within the span.
+    pub(crate) fn has_unambiguous_fixed_clock_span(
+        &self,
+        start: NaiveDateTime,
+        end: NaiveDateTime,
+        offset: i32,
+    ) -> bool {
+        match self {
+            Self::Fixed(fixed) => start < end && *fixed == offset,
+            Self::Named(rules) => rules
+                .unambiguous_fixed_clock_span(start, end, offset)
+                .is_some(),
+        }
+    }
 }
 
 impl CapturedCalendar {
+    fn unambiguous_fixed_clock_span(
+        &self,
+        start: NaiveDateTime,
+        end: NaiveDateTime,
+        offset: i32,
+    ) -> Option<()> {
+        let start = self.local_to_instant(start)?;
+        let end = self.local_to_instant(end)?;
+        if self.offset_at_instant(start)? != offset || self.offset_at_instant(end)? != offset {
+            return None;
+        }
+        let start = start.as_jiff_timestamp()?;
+        let end = end.as_jiff_timestamp()?;
+        // Include both outer boundaries in the transition check.
+        let before = jiff::Timestamp::from_nanosecond(start.as_nanosecond() - 1).ok()?;
+        (start < end
+            && self
+                .zone
+                .following(before)
+                .next()
+                .is_none_or(|transition| transition.timestamp() > end))
+        .then_some(())
+    }
+
     pub(super) fn for_system() -> Option<Self> {
         #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
