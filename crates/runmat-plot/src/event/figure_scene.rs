@@ -67,6 +67,7 @@ impl FigureScene {
     pub const GRID_CHILD_STACKING_SCHEMA_VERSION: u32 = 23;
     pub const GRID_UI_AXES_SCHEMA_VERSION: u32 = 24;
     pub const SCROLLABLE_GRID_SCHEMA_VERSION: u32 = 25;
+    pub const THEMED_GRID_SCHEMA_VERSION: u32 = 26;
 
     fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
         if tables.is_empty() {
@@ -155,6 +156,9 @@ impl FigureScene {
         tables: &[crate::plots::figure::UiTablePresentation],
         controls: &[crate::plots::app_control::AppControlFrame],
     ) -> u32 {
+        if controls.iter().any(|control| control.grid_background_from_theme) {
+            return Self::THEMED_GRID_SCHEMA_VERSION;
+        }
         if controls.iter().any(|control| control.grid.as_ref().is_some_and(|grid| grid.scrollable)) {
             return Self::SCROLLABLE_GRID_SCHEMA_VERSION;
         }
@@ -477,6 +481,9 @@ impl FigureScene {
         }
         if required == Self::SCROLLABLE_GRID_SCHEMA_VERSION && self.schema_version < required {
             return Err(format!("scrollable GridLayout requires figure scene schema version {required}"));
+        }
+        if required == Self::THEMED_GRID_SCHEMA_VERSION && self.schema_version < required {
+            return Err(format!("themed GridLayout background requires figure scene schema version {required}"));
         }
         if !self.ui_tables.is_empty() && self.schema_version < Self::UI_TABLE_SCHEMA_VERSION {
             return Err("app tables require figure scene schema version 9".into());

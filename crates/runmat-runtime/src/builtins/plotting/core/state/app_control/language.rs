@@ -287,6 +287,8 @@ async fn construct(
         args = properties;
     }
     let mut frame = AppControlFrame::defaults(0, kind);
+    // Only a live language constructor opts into the themed default.
+    frame.grid_background_from_theme = kind == AppControlKind::GridLayout;
     if classic {
         frame.position = [20.0, 20.0, 60.0, 20.0];
         frame.text.clear();
@@ -867,6 +869,7 @@ fn edit<'a>(
                 } else {
                     Some(parse_color(value, name)?)
                 };
+                frame.grid_background_from_theme = false;
             }
             "horizontalalignment"
                 if !frame.kind.accepts_children()

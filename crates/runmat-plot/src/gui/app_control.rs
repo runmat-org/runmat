@@ -9,6 +9,7 @@ use crate::plots::app_geometry::SecondaryTarget;
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry, AppGeometryAttempt};
 use crate::plots::app_grid::{AppGridPlacement, GridCell, GridMeasure, GridScrollCommand};
 use crate::plots::figure::UiTablePresentation;
+use crate::styling::{FigureThemeMode, PlotThemeConfig};
 use runmat_value::GraphicsGridChild;
 use egui::{
     pos2, vec2, Align, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Vec2,
@@ -33,6 +34,13 @@ pub fn paint_tree(
     interactive: bool,
     activation: impl FnMut(AppControlActivation),
 ) -> AppFrameGeometry {
+    let palette = PlotThemeConfig::default().for_figure(
+        if ui.visuals().dark_mode {
+            FigureThemeMode::Dark
+        } else {
+            FigureThemeMode::Light
+        },
+    );
     paint_tree_with_editors(
         ui,
         viewport,
@@ -40,6 +48,7 @@ pub fn paint_tree(
         frames,
         &[],
         &[],
+        &palette,
         None,
         interactive,
         activation,
@@ -55,6 +64,7 @@ pub(crate) fn paint_tree_with_editors(
     frames: &[AppControlFrame],
     tables: &[UiTablePresentation],
     axes: &[(usize, AppGridPlacement)],
+    figure_palette: &PlotThemeConfig,
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
@@ -67,6 +77,8 @@ pub(crate) fn paint_tree_with_editors(
         frames: &'a [AppControlFrame],
         tables: &'a [UiTablePresentation],
         axes: &'a [(usize, AppGridPlacement)],
+        figure_palette: &'a PlotThemeConfig,
+        grid_theme_background: std::cell::OnceCell<[u8; 3]>,
         scroll: Option<&'a AppGeometryAttempt>,
         layer: Id,
         interactive: bool,
@@ -259,7 +271,10 @@ pub(crate) fn paint_tree_with_editors(
                         ]),
                     },
                 );
-                if let Some(color) = frame.background_color {
+                if let Some(color) = frame.grid_background(|| {
+                    *self.grid_theme_background
+                        .get_or_init(|| self.figure_palette.container_background_srgb())
+                }) {
                     ui.painter()
                         .with_clip_rect(clipped)
                         .rect_filled(bounds, 0.0, rgb(color));
@@ -519,6 +534,8 @@ pub(crate) fn paint_tree_with_editors(
         frames,
         tables,
         axes,
+        figure_palette,
+        grid_theme_background: Default::default(),
         scroll,
         layer,
         interactive,
@@ -1198,6 +1215,40 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert!(wide.get(2).unwrap().position[2] > narrow.get(2).unwrap().position[2]);
     assert!(wide.get(3).unwrap().position[0] > narrow.get(3).unwrap().position[0]);
 
+    let palette = PlotThemeConfig::default();
+    let light = palette.for_figure(FigureThemeMode::Light);
+    let dark = palette.for_figure(FigureThemeMode::Dark);
+    assert_ne!(light.container_background_srgb(), dark.container_background_srgb());
+    let paints_fill = |grid: &AppControlFrame, palette: &PlotThemeConfig, color: [u8; 3]| {
+        let context = egui::Context::default();
+        let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 180.0));
+        let output = context.run(
+            egui::RawInput { screen_rect: Some(viewport), ..Default::default() },
+            |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                    let id = ui.id();
+                    paint_tree_with_editors(
+                        ui, viewport, id, std::slice::from_ref(grid), &[], &[], palette, None, false,
+                        |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
+                    );
+                });
+            },
+        );
+        output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Rect(rect)
+                if rect.rect == viewport && rect.fill == Color32::from_rgb(color[0], color[1], color[2]))
+        })
+    };
+    assert!(!paints_fill(&frames[0], &light, light.container_background_srgb()));
+    let mut themed = frames[0].clone();
+    themed.grid_background_from_theme = true;
+    assert!(paints_fill(&themed, &light, light.container_background_srgb()));
+    assert!(paints_fill(&themed, &dark, dark.container_background_srgb()));
+    themed.grid_background_from_theme = false;
+    themed.background_color = Some([1.0, 0.0, 0.0]);
+    assert!(paints_fill(&themed, &light, [255, 0, 0]));
+    assert!(paints_fill(&themed, &dark, [255, 0, 0]));
+
     let measured_axes = |width: f32, visible: bool| {
         let context = egui::Context::default();
         let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 180.0));
@@ -1213,7 +1264,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let id = ui.id();
                 cells = paint_tree_with_editors(
-                    ui, viewport, id, &controls, &[], &axes, None, false,
+                    ui, viewport, id, &controls, &[], &axes, &palette, None, false,
                     |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                 ).axes_grid_cells;
             });
@@ -1248,7 +1299,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let id = ui.id();
                 let mut geometry = paint_tree_with_editors(
-                    ui, display, id, &controls, &[], &axes, None, true,
+                    ui, display, id, &controls, &[], &axes, &palette, None, true,
                     |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                 );
                 geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
@@ -1306,7 +1357,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     }
 
     {
-        use crate::plots::app_geometry::{AppGeometrySurface, GridViewportBinding, GridViewportScene};
+        use crate::plots::app_geometry::{AppGeometrySurface, GridViewportBinding, GridViewportRead, GridViewportScene};
         use crate::plots::app_grid::GridScrollEdge;
         use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
         let context = egui::Context::default();
@@ -1318,11 +1369,15 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let bindings = |figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease,
                         grid: &GraphicsReceiverRef, parent: &GraphicsReceiverRef| {
             GridViewportScene::new(figure.clone(), scene.clone(), vec![
-                GridViewportBinding::new(grid.clone(), parent.clone()),
+                GridViewportBinding::new(grid.clone(), parent.clone(), true),
             ]).unwrap()
         };
         let viewports = bindings(&figure, &scene, &grid_receiver, &figure);
         let begin = || surface.begin_with_grid_viewports(&figure, &scene, Some(&viewports)).unwrap();
+        let in_view = |scene| surface.read_grid_components_in_view(GridViewportRead {
+            figure: &figure, scene, grid: &grid_receiver,
+            components: &[GraphicsGridChild::AppControl(1), GraphicsGridChild::AppControl(2), GraphicsGridChild::UiAxes(7)],
+        });
         let mut grid = frames[0].clone();
         let spec = grid.grid.as_mut().unwrap();
         spec.rows = vec![GridTrack::Fixed(140.0); 2];
@@ -1342,7 +1397,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let id = ui.id();
                     observation = Some(paint_tree_with_editors(
-                        ui, viewport, id, controls, &[], axes, Some(attempt), true,
+                        ui, viewport, id, controls, &[], axes, &palette, Some(attempt), true,
                         |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                     ));
                 });
@@ -1369,6 +1424,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let initial = submit(begin());
         assert_eq!(initial.offset, [0.0, 0.0]);
         assert_eq!(initial.limits, [200.0, 110.0]);
+        assert_eq!(in_view(&scene), Some(vec![1, 0, 1]));
         assert!(surface.read(&figure, &scene, 2).is_none());
         assert!(surface.begin_grid_scroll(
             &figure, &scene, &grid_receiver, GridScrollCommand::Pixels { x: -1.0, y: 30.0 },
@@ -1388,6 +1444,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let reveal = submit(request(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(2))));
         assert!(reveal.request_applied);
         assert_eq!(reveal.offset, [200.0, 110.0]);
+        assert_eq!(in_view(&scene), Some(vec![0, 1, 1]));
         let top = GridScrollCommand::Edges { horizontal: None, vertical: Some(GridScrollEdge::Leading) };
         let abandoned = request(top);
         let abandoned_geometry = paint(&abandoned);
@@ -1472,6 +1529,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         assert!(surface.queue_grid_wheel(&figure, &scene, point, [-200.0, -110.0]));
         surface.invalidate_grid_reflow(&figure, &scene, true);
         assert!(surface.read_grid_scroll(&figure, &scene, 0).is_none());
+        assert!(in_view(&scene).is_none());
         assert!(surface.grid_axes_at(point).is_none());
         assert!(!surface.queue_grid_wheel(&figure, &scene, point, [-1.0, -1.0]));
         let wider = Rect::from_min_size(viewport.min, vec2(400.0, 230.0));
@@ -1518,6 +1576,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let replaced_viewports = bindings(&figure, &replacement, &reused, &parent);
         surface.invalidate_grid_reflow(&figure, &reparented, true);
         assert_eq!(present_scene(&replacement, &replaced_viewports, &moved).offset, [0.0; 2]);
+        assert!(in_view(&replacement).is_none());
 
         let attempt = surface.begin_grid_scroll(&figure, &replacement, &reused, trailing).unwrap();
         let geometry = paint_controls(&attempt, &moved, &axes, viewport);

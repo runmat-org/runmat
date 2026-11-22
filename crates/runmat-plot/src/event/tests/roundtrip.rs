@@ -475,6 +475,29 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     assert_eq!(recaptured.schema_version, FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION);
     assert!(recaptured.app_controls.iter().find(|control| control.slot == grid.slot)
         .unwrap().grid.as_ref().unwrap().scrollable);
+    let legacy_wire = serde_json::to_vec(&saved).unwrap();
+    assert!(!std::str::from_utf8(&legacy_wire).unwrap().contains("gridBackgroundFromTheme"));
+    let legacy = serde_json::from_slice::<FigureScene>(&legacy_wire)
+        .unwrap().into_figure().unwrap();
+    let legacy_grid = legacy.app_control_frames().iter().find(|control| control.slot == grid.slot).unwrap();
+    assert_eq!(legacy_grid.grid_background(|| [255, 0, 0]), None);
+
+    let mut themed = recaptured;
+    let grid_index = themed.app_controls.iter().position(|control| control.slot == grid.slot).unwrap();
+    themed.app_controls[grid_index].grid_background_from_theme = true;
+    assert!(themed.clone().into_figure().unwrap_err().contains("schema version 26"));
+    themed.schema_version = FigureScene::THEMED_GRID_SCHEMA_VERSION;
+    let mut ambiguous = themed.clone();
+    ambiguous.app_controls[grid_index].background_color = Some([0.0; 3]);
+    assert!(ambiguous.into_figure().is_err());
+    let restored_theme = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&themed).unwrap())
+        .unwrap().into_figure().unwrap();
+    let saved_theme = FigureScene::capture(&restored_theme);
+    assert_eq!(saved_theme.schema_version, FigureScene::THEMED_GRID_SCHEMA_VERSION);
+    let restored_grid = &saved_theme.app_controls[grid_index];
+    assert_eq!(restored_grid.slot, grid.slot);
+    assert_eq!(restored_grid.grid_background(|| [255, 0, 0]), Some([1.0, 0.0, 0.0]));
+    assert_eq!(restored_grid.grid_background(|| [0, 0, 255]), Some([0.0, 0.0, 1.0]));
     let mut styled = saved.clone();
     styled.app_controls[0].label_text_style.vertical_alignment = AppVerticalAlignment::Top;
     styled.app_controls[0].label_text_style.italic = true;

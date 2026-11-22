@@ -232,6 +232,10 @@ pub struct AppControlFrame {
     pub points: f64,
     pub font_color: Option<[f64; 3]>,
     pub background_color: Option<[f64; 3]>,
+    /// Resolve the authored Grid's default fill from the Figure palette.
+    /// With no mode and no RGB, old portable scenes remain transparent.
+    #[serde(default, skip_serializing_if = "super::app_grid::is_false")]
+    pub grid_background_from_theme: bool,
     pub alignment: AppTextAlignment,
     #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
     pub label_text_style: AppLabelTextStyle,
@@ -294,6 +298,7 @@ impl AppControlFrame {
             points: 12.0,
             font_color: None,
             background_color: None,
+            grid_background_from_theme: false,
             alignment,
             label_text_style: AppLabelTextStyle::default(),
             wrap: false,
@@ -304,6 +309,8 @@ impl AppControlFrame {
 
     pub fn is_valid(&self) -> bool {
         self.slot < MAX_APP_CONTROLS_PER_FIGURE as u32
+            && (!self.grid_background_from_theme
+                || (self.kind == AppControlKind::GridLayout && self.background_color.is_none()))
             && match (&self.grid, self.kind) {
                 (Some(grid), AppControlKind::GridLayout) => grid.is_valid(),
                 (None, AppControlKind::GridLayout) | (Some(_), _) => false,
@@ -343,6 +350,14 @@ impl AppControlFrame {
                 .flatten()
                 .flatten()
                 .all(|component| (0.0..=1.0).contains(component))
+    }
+
+    /// Literal colors override the theme only after an explicit property edit.
+    pub fn grid_background(&self, palette: impl FnOnce() -> [u8; 3]) -> Option<[f64; 3]> {
+        self.background_color.or_else(|| {
+            self.grid_background_from_theme
+                .then(|| palette().map(|channel| f64::from(channel) / 255.0))
+        })
     }
 
     pub fn retained_payload_bytes(&self) -> Option<usize> {

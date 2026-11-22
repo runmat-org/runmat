@@ -31,8 +31,14 @@ Figure and geometry owners as the other controls.
   retired destination, failed host admission or transfer to another
   Figure is rejected before publishing the prepared scene.
 
-The grid also supports authored `BackgroundColor`, `Visible`, `Tag`,
-`HandleVisibility`, and retained `UserData`. Read `Position`,
+An authored grid starts with an opaque `BackgroundColor` from the
+Figure's current palette and follows theme changes. To use a custom
+parent color, set the grid's color explicitly. An explicit RGB, named
+color, or hexadecimal color stays fixed through theme changes. See
+[MATLAB R2026a GridLayout properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.gridlayout.html).
+
+The grid also supports `Visible`, `Tag`, `HandleVisibility`, and
+retained `UserData`. Read `Position`,
 `OuterPosition` or `InnerPosition` only after the selected host measures
 the current scene. `CreateFcn`, `DeleteFcn`, and `BeingDeleted` use
 the same retained lifecycle owner as labels. `Scrollable` defaults to off.
@@ -59,6 +65,17 @@ These commands return no outputs. They require `Scrollable="on"` and a
 current viewport on the owning Figure. A retired receiver, unpresented
 scene, or cancelled request cannot acknowledge completion.
 
+Use `isInScrollView(g,component)` to read which descendants intersect
+the grid's currently presented view. The selected path accepts an
+app control, mounted table, or UI axes anywhere in that grid's subtree.
+For a row or column vector, the logical result keeps its shape and
+order. A component with only part of its bounds in view counts as
+visible. A hidden or fully clipped component does not. Sibling stacking
+does not change this geometry result. A missing or retired viewport
+raises an error. This query does not scroll and reads the current view
+even if `Scrollable` is off. See the
+[MathWorks method reference](https://www.mathworks.com/help/matlab/ref/matlab.ui.figure.isinscrollview.html).
+
 Set `ContextMenu` at construction or afterward to attach a menu from the
 same Figure. Right-click a blank part of the grid to open it. Children
 retain their own input targets. A function-handle opening callback for a
@@ -71,8 +88,8 @@ data for grids containing axes or in a browser without screen coordinates.
 
 Before registering in stock, qualify the compiled script and actual
 presented geometry on the native and Browser hosts. Some of the supported parent types still
-need their own stock constructors. This path still lacks scroll on
-other component classes, cross-Figure transfer, complete Grid context-menu
+need their own stock constructors. Other container classes do not yet
+provide these scroll operations. Cross-Figure transfer, complete Grid context-menu
 hit and callback qualification, and the documented callback queue policies. The
 ordinary finite managed-coordinate refusal still applies.
 
@@ -81,8 +98,8 @@ attempt without changing track sizes. It clamps pixel and edge requests to
 measured overflow, or reveals an exact direct child through the existing
 paint and clipping path. A frame that never presents cannot change the
 acknowledged offset. The qualification fixture drives this presenter API
-directly. The selected `Scrollable` property, wheel wiring, and
-programmatic forms still need real Native and Browser evidence. A resize
+directly. The selected `Scrollable` property, wheel wiring, programmatic
+forms, and visibility readback still need real Native and Browser evidence. A resize
 or selected scene change retires the old hits and pending requests.
 The next frame preserves the last painted offset only for the same
 live grid and its exact parent on the same Figure and host attachment.
@@ -90,7 +107,9 @@ New measurements clamp that offset to the available scroll range.
 Moving the grid to a different parent or reusing its slot starts at the
 default position.
 Figure replay uses schema 25 when a grid has `Scrollable` on. Earlier
-scenes default to off and retain their original schema.
+scenes default to off and retain their original schema. A theme-resolved
+grid background requires schema 26. Earlier scenes keep explicit colors
+and replay grids without a saved background as transparent.
 
 ## Place a live table
 

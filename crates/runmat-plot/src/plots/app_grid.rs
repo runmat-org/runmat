@@ -44,7 +44,7 @@ pub struct GridSpec {
     pub scrollable: bool,
 }
 
-fn is_false(value: &bool) -> bool {
+pub(super) fn is_false(value: &bool) -> bool {
     !*value
 }
 

@@ -7,6 +7,8 @@ use super::app_grid::{GridScrollCommand, GridScrollProjection};
 use runmat_value::{
     ContextInteractionCoordinates, GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease,
 };
+#[cfg(feature = "egui-overlay")]
+use runmat_value::GraphicsGridChild;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, Weak,
@@ -424,12 +426,29 @@ struct RequestedGridScroll {
 pub struct GridViewportBinding {
     grid: GraphicsReceiverRef,
     parent: GraphicsReceiverRef,
+    scrollable: bool,
 }
 
 impl GridViewportBinding {
-    pub fn new(grid: GraphicsReceiverRef, parent: GraphicsReceiverRef) -> Self {
-        Self { grid, parent }
+    pub fn new(grid: GraphicsReceiverRef, parent: GraphicsReceiverRef, scrollable: bool) -> Self {
+        Self { grid, parent, scrollable }
     }
+
+    pub fn allows_scrolling(&self) -> bool {
+        self.scrollable
+    }
+}
+
+/// An exact Runtime has checked the component leases and their descent
+/// from this Grid. Keys only route the measurement inside that same scene.
+#[cfg(feature = "egui-overlay")]
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct GridViewportRead<'a> {
+    pub figure: &'a GraphicsReceiverRef,
+    pub scene: &'a GraphicsSceneLease,
+    pub grid: &'a GraphicsReceiverRef,
+    pub components: &'a [GraphicsGridChild],
 }
 
 /// Bounded, nonserializable Grid viewport bindings for one selected scene.
@@ -486,7 +505,8 @@ impl GridViewportScene {
     #[cfg(feature = "egui-overlay")]
     fn shares_binding(&self, old: &Self, slot: u32) -> bool {
         self.binding(slot).zip(old.binding(slot)).is_some_and(|(new, old)| {
-            new.grid.shares_lease(&old.grid) && new.parent.shares_lease(&old.parent)
+            new.allows_scrolling() && old.allows_scrolling()
+                && new.grid.shares_lease(&old.grid) && new.parent.shares_lease(&old.parent)
         })
     }
 }
@@ -578,6 +598,9 @@ impl AppGeometryAttempt {
         parent: Option<u32>,
     ) -> Option<([f64; 2], Option<GridScrollCommand>)> {
         let binding = self.grid_viewports.as_ref()?.binding(slot)?;
+        if !binding.allows_scrolling() {
+            return None;
+        }
         let matches_parent = match binding.parent.kind() {
             GraphicsReceiverKind::Figure { .. } => parent.is_none(),
             GraphicsReceiverKind::AppControl { slot, .. } => parent == Some(slot),
@@ -1672,6 +1695,37 @@ impl AppGeometrySurface {
             frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
         })?;
         Some(frame.presented.as_ref()?.grid_scroll(slot)?.projection)
+    }
+
+    /// Report all components from one acknowledged paint. Membership in the
+    /// measured geometry means the component had a positive intersection
+    /// with the clip through its ancestors. It does not depend on pickability
+    /// or whether a different sibling happens to cover its painted region.
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn read_grid_components_in_view(&self, request: GridViewportRead<'_>) -> Option<Vec<u8>> {
+        let GraphicsReceiverKind::AppControl { figure: owner, slot } = request.grid.kind() else {
+            return None;
+        };
+        if owner != request.scene.figure()
+            || request.components.len() > super::app_control::MAX_APP_GRID_CHILDREN
+        {
+            return None;
+        }
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref().filter(|frame| {
+            frame.figure.shares_lease(request.figure) && frame.scene.shares_lease(request.scene)
+        })?;
+        let binding = frame.grid_viewports.as_ref()?.binding(slot)?;
+        if !binding.grid.shares_lease(request.grid) {
+            return None;
+        }
+        let painted = frame.presented.as_ref()?;
+        Some(request.components.iter().map(|component| u8::from(match *component {
+            GraphicsGridChild::AppControl(slot) => painted.get(slot).is_some(),
+            GraphicsGridChild::UiTable(id) => painted.table_position(id).is_some(),
+            GraphicsGridChild::UiAxes(index) => painted.axes_grid_cells.iter().any(|cell| cell.index == index),
+        })).collect())
     }
 
     pub fn read_axes_geometry(
