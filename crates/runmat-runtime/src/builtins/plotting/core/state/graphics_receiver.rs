@@ -2699,7 +2699,7 @@ mod tests {
                 assert_eq!(&commands.borrow()[before..], ["drawnow_start", "drawnow_end", "busy_action_incoming"]);
 
                 #[cfg(feature = "menu-qualification")]
-                let check_grid_yield = |before, interruptible, [first, second]: [_; 2]| {
+                let check_lifecycle_yield = |before, interruptible, [first, second]: [_; 2]| {
                     assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
                     if interruptible {
                         assert_eq!(second, Ok(GraphicsCallbackResult::Completed));
@@ -2713,62 +2713,76 @@ mod tests {
                 };
 
                 #[cfg(feature = "menu-qualification")]
-                for interruptible in [false, true] {
+                for (constructor, callback, interruptible) in [
+                    ("uigridlayout", "grid_selected_drawnow", Some(false)),
+                    ("uigridlayout", "grid_selected_drawnow", Some(true)),
+                    ("uilabel", "label_selected_drawnow", None),
+                ] {
                     let before = commands.borrow().len();
-                    // Creating the Grid publishes a new scene. Keep these
+                    // Creating the control publishes a new scene. Keep these
                     // already-admitted menu events on their own Figure.
-                    let grid_figure = new_figure_handle();
+                    let control_figure = new_figure_handle();
                     let pending = [submit(queued.value()), submit(cancelled.value())];
-                    let args = [
-                        Value::Num(f64::from(grid_figure.as_u32())),
-                        Value::from("CreateFcn"), Value::from("grid_selected_drawnow"),
-                        Value::from("Interruptible"), Value::Bool(interruptible),
+                    let mut args = vec![
+                        Value::Num(f64::from(control_figure.as_u32())),
+                        Value::from("CreateFcn"), Value::from(callback),
                     ];
-                    let grid = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
+                    if let Some(setting) = interruptible {
+                        args.extend([Value::from("Interruptible"), Value::Bool(setting)]);
+                    }
+                    let control = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
                         crate::call_builtin_async_with_outputs_in_context(
-                            &runtime, "uigridlayout", &args, 1,
+                            &runtime, constructor, &args, 1,
                         ),
                     )).unwrap().unwrap();
-                    let grid_selection = select(grid.value());
-                    assert_eq!(super::super::app_control::read(
-                        Some(&runtime), &grid_selection, Some("Interruptible"), "get",
-                    ).unwrap(), Value::Bool(interruptible));
+                    if let Some(setting) = interruptible {
+                        assert_eq!(super::super::app_control::read(
+                            Some(&runtime), &select(control.value()), Some("Interruptible"), "get",
+                        ).unwrap(), Value::Bool(setting));
+                    }
                     futures::executor::block_on(queue.process()).unwrap();
-                    check_grid_yield(before, interruptible, pending.map(futures::executor::block_on));
-                    close_figure(Some(grid_figure)).unwrap();
+                    check_lifecycle_yield(before, interruptible.unwrap_or(true), pending.map(futures::executor::block_on));
+                    close_figure(Some(control_figure)).unwrap();
                 }
                 #[cfg(feature = "menu-qualification")]
-                for (interruptible, close_parent) in
-                    [(false, false), (true, false), (false, true), (true, true)]
-                {
+                for (constructor, callback, interruptible, close_parent) in [
+                    ("uigridlayout", "grid_delete_drawnow", Some(false), false),
+                    ("uigridlayout", "grid_delete_drawnow", Some(true), false),
+                    ("uigridlayout", "grid_delete_drawnow", Some(false), true),
+                    ("uigridlayout", "grid_delete_drawnow", Some(true), true),
+                    ("uilabel", "label_delete_drawnow", None, false),
+                    ("uilabel", "label_delete_drawnow", None, true),
+                ] {
                     let app = futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
                         Some(runtime.clone()),
                         BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
                     )).unwrap();
                     let app_selection = select(app.value());
-                    let args = [
+                    let mut args = vec![
                         app.value().clone(),
-                        Value::from("DeleteFcn"), Value::from("grid_delete_drawnow"),
-                        Value::from("Interruptible"), Value::Bool(interruptible),
+                        Value::from("DeleteFcn"), Value::from(callback),
                     ];
-                    let grid = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
-                        &runtime, "uigridlayout", &args, 1,
+                    if let Some(setting) = interruptible {
+                        args.extend([Value::from("Interruptible"), Value::Bool(setting)]);
+                    }
+                    let control = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                        &runtime, constructor, &args, 1,
                     )).unwrap();
-                    let grid_selection = select(grid.value());
-                    assert!(grid_selection.figure_receiver().shares_lease(app_selection.receiver()));
+                    let control_selection = select(control.value());
+                    assert!(control_selection.figure_receiver().shares_lease(app_selection.receiver()));
                     assert_eq!(super::super::app_control::read(
-                        Some(&runtime), &grid_selection, Some("BeingDeleted"), "get",
+                        Some(&runtime), &control_selection, Some("BeingDeleted"), "get",
                     ).unwrap(), Value::Bool(false));
-                    *opening_context.borrow_mut() = Some(grid_selection.receiver().clone());
+                    *opening_context.borrow_mut() = Some(control_selection.receiver().clone());
 
                     // These are real Menu activations on a separate live Figure.
-                    // Retiring the Grid scene must not retire that input.
+                    // Retiring the control scene must not retire that input.
                     let pending = [submit(queued.value()), submit(cancelled.value())];
                     let before = commands.borrow().len();
                     let (command, target) = if close_parent {
                         ("close", app.value())
                     } else {
-                        ("delete", grid.value())
+                        ("delete", control.value())
                     };
                     let output = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
                         crate::call_builtin_sequence_async_with_outputs_in_context(
@@ -2777,8 +2791,8 @@ mod tests {
                     )).unwrap().unwrap();
                     assert!(output.value().is_empty());
                     futures::executor::block_on(queue.process()).unwrap();
-                    check_grid_yield(before, interruptible, pending.map(futures::executor::block_on));
-                    assert!(!graphics_receiver_valid(grid_selection.receiver()));
+                    check_lifecycle_yield(before, interruptible.unwrap_or(true), pending.map(futures::executor::block_on));
+                    assert!(!graphics_receiver_valid(control_selection.receiver()));
                     assert_eq!(graphics_receiver_valid(app_selection.receiver()), !close_parent);
                     assert!(graphics_receiver_valid(select(parent.value()).figure_receiver()));
                     if !close_parent {
@@ -3024,6 +3038,8 @@ mod tests {
                 assert_eq!(request.source_label(), match request.source() {
                     "grid_selected_drawnow" => "<grid CreateFcn>",
                     "grid_delete_drawnow" => "<grid DeleteFcn>",
+                    "label_selected_drawnow" => "<label CreateFcn>",
+                    "label_delete_drawnow" => "<label DeleteFcn>",
                     _ => "<menu callback>",
                 });
                 #[cfg(any(
@@ -3033,11 +3049,12 @@ mod tests {
                 if matches!(request.source(),
                     "selected_drawnow" | "selected_drawnow_nocallbacks"
                         | "grid_selected_drawnow" | "grid_delete_drawnow"
+                        | "label_selected_drawnow" | "label_delete_drawnow"
                 ) {
                     let control = (request.source() == "selected_drawnow_nocallbacks")
                         .then(|| Value::from("nocallbacks"));
-                    let deleting = (request.source() == "grid_delete_drawnow")
-                        .then(|| self.opening_context.borrow().clone().expect("exact deleting Grid"));
+                    let deleting = matches!(request.source(), "grid_delete_drawnow" | "label_delete_drawnow")
+                        .then(|| self.opening_context.borrow().clone().expect("exact deleting control"));
                     let commands = self.commands.clone();
                     return Box::pin(async move {
                         let check_deletion = |receiver: &GraphicsReceiverRef| {

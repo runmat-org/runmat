@@ -85,18 +85,23 @@ pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'sta
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32"),
 )))]
-pub(crate) fn grid_lifecycle_policy(
+pub(crate) fn foreground_lifecycle_policy(
     runtime: &RuntimeContext,
     receiver: &GraphicsReceiverRef,
     deleting: bool,
 ) -> Option<(GraphicsReceiverRef, GraphicsSceneLease, bool)> {
+    // Keep the established Grid policy. A Label can adopt only the ordinary
+    // foreground frame; scheduler-owned Label lifecycles retain their route.
+    let can_schedule_label = !runtime.has_execution_assignment();
     let _scope = runtime.enter();
     let guard = registry();
     let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard).ok()?;
     let state = selection.validate(&guard).ok()?;
-    let slot = owned_slot(runtime, &selection, state, "GridLayout lifecycle").ok()?;
+    let slot = owned_slot(runtime, &selection, state, "app control lifecycle").ok()?;
     let entry = state.app_controls.get(&slot)?;
-    if entry.class != runmat_types::standard::UI_GRID_LAYOUT
+    let supports_foreground = entry.class == runmat_types::standard::UI_GRID_LAYOUT
+        || (entry.class == runmat_types::standard::UI_LABEL && can_schedule_label);
+    if !supports_foreground
         || entry.deletion != if deleting { Deletion::Callback } else { Deletion::Live }
         || !entry.is_live_receiver(receiver)
     {

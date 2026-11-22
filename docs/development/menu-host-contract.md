@@ -302,8 +302,14 @@ The selected `clf` path reserves the subtrees it will remove, then runs
 their Label `DeleteFcn` callbacks before retiring their receivers.
 Ordinary clear keeps protected subtrees and their callbacks; reset clears
 them too. If the host refuses the initial scene, no deletion callback runs.
-Remaining form and evidence gaps include Label `Interpreter` markup and
-Label `Interruptible`/`BusyAction` properties, legacy ContextMenu
+In an ordinary selected foreground invocation, Label lifecycle callbacks
+use the same queue as GridLayout. A callback's `drawnow` can process an
+admitted Menu event and then resume the exact Label and Figure. A lifecycle
+already inside a host callback, including native title-bar close, keeps
+its existing retained invocation path.
+
+Remaining form and evidence gaps include Label `Interpreter` markup,
+configurable Label `Interruptible` and `BusyAction`, legacy ContextMenu
 `Position`/posting via `Visible='on'`, the reference class of nested
 `InteractionInformation`, Browser/non-1× typed opening coordinates, and
 typed context item selection.

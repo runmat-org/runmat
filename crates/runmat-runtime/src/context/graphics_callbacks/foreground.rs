@@ -1,4 +1,4 @@
-//! A Grid lifecycle call is a foreground invocation, not a host event.
+//! A selected control lifecycle call can own a foreground invocation.
 
 use super::*;
 use crate::builtins::plotting::state::{self, app_control};
@@ -18,7 +18,7 @@ impl ForegroundLifecycle {
             return None;
         }
         let (figure, scene, interruptible) =
-            app_control::grid_lifecycle_policy(runtime, &self.receiver, self.deleting)?;
+            app_control::foreground_lifecycle_policy(runtime, &self.receiver, self.deleting)?;
         figure
             .shares_lease(&self.figure)
             .then_some((scene, interruptible))
@@ -137,21 +137,21 @@ impl Drop for ForegroundLifecycleGuard<'_> {
 }
 
 impl RuntimeGraphicsCallbackQueue {
-    pub(crate) fn begin_grid_foreground_lifecycle(
+    pub(crate) fn begin_control_foreground_lifecycle(
         &self,
         runtime: &RuntimeContext,
         receiver: &GraphicsReceiverRef,
         deleting: bool,
     ) -> Result<ForegroundLifecycleGuard<'_>, RuntimeError> {
         let retired = || {
-            build_runtime_error("the foreground Grid lifecycle callback has no selected authority")
+            build_runtime_error("the foreground control lifecycle callback has no selected authority")
                 .with_identifier("RunMat:graphics:CallbackFrameMismatch")
                 .build()
         };
         if self.is_closed()
             || !self.belongs_to(runtime.local_identity())
             || runtime.is_cancelled()
-            || runtime.execution_assignment().is_some()
+            || runtime.has_execution_assignment()
             || runtime.graphics_callback_mutation().is_some()
             || runtime.foreground_graphics_lifecycle().is_some()
             || !runtime
@@ -162,7 +162,7 @@ impl RuntimeGraphicsCallbackQueue {
             return Err(retired());
         }
         let (figure, _, _) =
-            app_control::grid_lifecycle_policy(runtime, receiver, deleting).ok_or_else(retired)?;
+            app_control::foreground_lifecycle_policy(runtime, receiver, deleting).ok_or_else(retired)?;
         let mut active = self.0.active.borrow_mut();
         if !active.is_empty() {
             return Err(retired());

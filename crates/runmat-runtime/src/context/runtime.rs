@@ -2418,6 +2418,14 @@ impl RuntimeContext {
         self.state.execution_assignment.borrow().clone()
     }
 
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(crate) fn has_execution_assignment(&self) -> bool {
+        self.state.execution_assignment.borrow().is_some()
+    }
+
     /// Check scheduler authority without cloning the assigned resource lists.
     pub(crate) fn worker_has_accelerator_leases(&self) -> Option<bool> {
         self.state

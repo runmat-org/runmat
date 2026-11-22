@@ -108,7 +108,7 @@ impl LifecycleAction {
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
         )))]
-        let grid_policy = super::super::app_control::grid_lifecycle_policy(
+        let foreground_policy = super::super::app_control::foreground_lifecycle_policy(
             runtime, receiver, self.name == "DeleteFcn",
         );
         #[cfg(all(feature = "menu-qualification", any(
@@ -118,20 +118,20 @@ impl LifecycleAction {
         let foreground_queue = runtime.service_ports().graphics_callback_queue()
             .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
             .filter(|queue| !queue.has_active_callback() && runtime.graphics_callback_mutation().is_none())
-            .filter(|_| grid_policy.is_some());
+            .filter(|_| foreground_policy.is_some());
         #[cfg(all(feature = "menu-qualification", any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
         )))]
-        if foreground_queue.is_none() && grid_policy.is_some_and(|(_, _, interruptible)| !interruptible) {
-            return Err(error(self.name, "a noninterruptible Grid lifecycle requires its foreground callback frame"));
+        if foreground_queue.is_none() && foreground_policy.is_some_and(|(_, _, interruptible)| !interruptible) {
+            return Err(error(self.name, "a noninterruptible lifecycle requires its foreground callback frame"));
         }
         #[cfg(all(feature = "menu-qualification", any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
         )))]
         let foreground = foreground_queue.as_ref()
-            .map(|queue| queue.begin_grid_foreground_lifecycle(runtime, receiver, self.name == "DeleteFcn"))
+            .map(|queue| queue.begin_control_foreground_lifecycle(runtime, receiver, self.name == "DeleteFcn"))
             .transpose()?;
         #[cfg(all(feature = "menu-qualification", any(
             all(feature = "gui", not(target_arch = "wasm32")),

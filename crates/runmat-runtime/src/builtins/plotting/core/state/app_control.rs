@@ -66,7 +66,7 @@ pub(crate) use language::selected_language_binding;
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32"),
 )))]
-pub(crate) use lifecycle::grid_lifecycle_policy;
+pub(crate) use lifecycle::foreground_lifecycle_policy;
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;
