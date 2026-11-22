@@ -13408,8 +13408,9 @@ fn try_catch_binding_uses_semantic_vm() {
             "      nested = first.addCause(second);\n",
             "      combined = addCause(base, nested);\n",
             "      combined = combined.addCause(second);\n",
+            "      ans = 37;\n",
             "      try\n",
-            "        rethrow(combined);\n",
+            "        rethrow(combined)\n",
             "      catch actual\n",
             "        causes = actual.cause;\n",
             "        one = causes{1}; two = causes{2};\n",
@@ -13421,6 +13422,7 @@ fn try_catch_binding_uses_semantic_vm() {
             "        geometryOK = size(causes, 1) == 2 && size(causes, 2) == 1;\n",
             "        originalsOK = isempty(base.cause) && isempty(first.cause);\n",
             "        methodOK = ismethod(base, 'addCause');\n",
+            "        rethrowAnsOK = ans == 37;\n",
             "      end\n",
             "    end\n",
             "  end\n",
@@ -13429,7 +13431,7 @@ fn try_catch_binding_uses_semantic_vm() {
     )
     .expect("authored exception method dispatch");
     assert!(!authored.has_errors(), "{authored:?}");
-    for name in ["idsOK", "geometryOK", "originalsOK", "methodOK"] {
+    for name in ["idsOK", "geometryOK", "originalsOK", "methodOK", "rethrowAnsOK"] {
         assert!(
             outcome_has_named_upsert(&authored, name, &runmat_value::Value::Bool(true)),
             "missing authored cause proof {name}: {authored:?}"
