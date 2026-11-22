@@ -65,7 +65,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection {
             heading: "Select characters by position",
-            paragraphs: &["Use one position for all text elements or supply one per element in a numeric array the same size as the text. Positions must be positive integers within the corresponding text."],
+            paragraphs: &["Use one position for all text elements or supply one per element in a numeric array the same size as the text. For a single character vector, you can also pass an array of positions; the result is a cell array shaped like that array. Each position must be a positive integer within the corresponding text."],
         },
         BuiltinDocumentationSection {
             heading: "Extract pattern matches",
@@ -73,7 +73,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element. In a memory-limited host workspace, use a single literal substring or a literal pattern object. Regular expressions, arrays of alternatives, and numeric-position extraction into cells require an unrestricted host workspace. Distributed and tall inputs are not supported."],
+            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element. In a memory-limited host workspace, use numeric positions, a single literal substring, or a literal pattern object. Regular expressions and arrays of alternatives require an unrestricted host workspace. Distributed and tall inputs are not supported."],
         },
     ],
     examples: &[BuiltinExample {
@@ -112,7 +112,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs",
         }, BuiltinEvidenceReference {
             kind: BuiltinEvidenceKind::UnitTest,
-            label: "Finite literal results, shape and exact claim retirement",
+            label: "Finite literal and numeric results, shape and exact claim retirement",
             location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs::extract_literal_patterns_keep_exact_shared_text_shape_and_retirement",
         }],
         notes: &[],
