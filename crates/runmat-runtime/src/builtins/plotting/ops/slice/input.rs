@@ -2,6 +2,7 @@ use super::*;
 use crate::builtins::array::shape::flip::flip_tensor_with;
 use crate::builtins::common::tensor::tensor_values_f64;
 use runmat_value::NumericDType;
+use std::ops::RangeInclusive;
 
 pub(super) struct Input {
     pub axes: [Tensor; 3],
@@ -138,16 +139,13 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
         float_tensor(args.get(offset + 2).unwrap(), "yslice")?,
         float_tensor(args.get(offset + 3).unwrap(), "zslice")?,
     ];
+    let bounds = axes.each_ref().map(axis_bounds);
     let queries = if query.iter().all(vector) {
         let mut selected = Vec::new();
+        // Stage in x/y/z order without sorting a caller's locations.
         for (axis, tensor) in query.iter().enumerate() {
-            let grid = tensor_values_f64(&axes[axis]);
-            for location in tensor_values_f64(tensor) {
-                if !within_grid(location, &grid) {
-                    return Err(invalid(
-                        "slice: out-of-range or nonfinite slice locations are not yet implemented",
-                    ));
-                }
+            for location in coordinates(tensor) {
+                require_in_bounds(location, &bounds[axis])?;
                 selected.push(Query::Plane { axis, location });
             }
         }
@@ -158,14 +156,7 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
         }
         selected
     } else {
-        if query
-            .iter()
-            .any(|tensor| tensor.shape().len() != 2 || tensor.shape() != query[0].shape())
-        {
-            return Err(invalid(
-                "slice: general surface coordinates must be equal-sized matrices",
-            ));
-        }
+        validate_surface_query(&query, &bounds)?;
         vec![Query::Surface(query)]
     };
     Ok(Input {
@@ -177,28 +168,51 @@ pub(super) fn parse(args: crate::call::FunctionArgumentView<'_>) -> BuiltinResul
     })
 }
 
-pub(super) fn validate_query(query: &[Tensor; 3], axes: &[Tensor; 3]) -> BuiltinResult<()> {
-    for (tensor, axis) in query.iter().zip(axes) {
-        let axis = tensor_values_f64(axis);
-        if tensor.shape().len() != 2 || tensor.shape().iter().any(|&dim| dim < 2) {
-            return Err(invalid(
-                "slice: surface coordinates must have at least two rows and columns",
-            ));
-        }
-        if tensor_values_f64(tensor)
-            .iter()
-            .any(|&value| !within_grid(value, &axis))
-        {
-            return Err(invalid(
-                "slice: out-of-range or nonfinite slice locations are not yet implemented",
-            ));
+fn validate_surface_query(
+    query: &[Tensor; 3],
+    bounds: &[RangeInclusive<f64>; 3],
+) -> BuiltinResult<()> {
+    let shape = query[0].shape();
+    if !matches!(shape, [rows, cols] if *rows >= 2 && *cols >= 2)
+        || query[1..].iter().any(|tensor| tensor.shape() != shape)
+    {
+        return Err(invalid(
+            "slice: general surface coordinates must be equal-sized matrices with at least two rows and columns",
+        ));
+    }
+    for (tensor, bounds) in query.iter().zip(bounds) {
+        for coordinate in coordinates(tensor) {
+            require_in_bounds(coordinate, bounds)?;
         }
     }
     Ok(())
 }
 
-fn within_grid(value: f64, axis: &[f64]) -> bool {
+fn axis_bounds(axis: &Tensor) -> RangeInclusive<f64> {
+    let axis = axis.as_f64_slice().expect("normalized slice sample axis");
     let first = axis[0];
     let last = axis[axis.len() - 1];
-    value.is_finite() && value >= first.min(last) && value <= first.max(last)
+    first.min(last)..=first.max(last)
+}
+
+fn coordinates(tensor: &Tensor) -> impl Iterator<Item = f64> + '_ {
+    // Walk the admitted single or double source directly. Validation does not
+    // copy a full query matrix or widen its stored coordinates.
+    tensor.as_f64_slice().into_iter().flatten().copied().chain(
+        tensor
+            .as_f32_slice()
+            .into_iter()
+            .flatten()
+            .copied()
+            .map(f64::from),
+    )
+}
+
+fn require_in_bounds(value: f64, bounds: &RangeInclusive<f64>) -> BuiltinResult<()> {
+    if !bounds.contains(&value) {
+        return Err(invalid(
+            "slice: out-of-range or nonfinite slice locations are not yet implemented",
+        ));
+    }
+    Ok(())
 }
