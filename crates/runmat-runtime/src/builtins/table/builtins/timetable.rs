@@ -95,9 +95,9 @@ pub(crate) async fn timetable_builtin(
         (names, variables, options.table.row_names, height)
     };
 
-    let row_times = if let Some(row_times) = explicit_row_times {
-        Some(row_times)
-    } else if options.sample_rate.is_some() || options.time_step.is_some() {
+    let generated_row_times = if explicit_row_times.is_none()
+        && (options.sample_rate.is_some() || options.time_step.is_some())
+    {
         Some(
             timetable_generated_row_times(
                 runtime.as_ref(),
@@ -117,7 +117,11 @@ pub(crate) async fn timetable_builtin(
         None
     };
 
-    if let Some(row_times) = row_times.as_ref() {
+    // Keep the generated row axis rooted until the table publishes it.
+    let row_times = explicit_row_times
+        .as_ref()
+        .or_else(|| generated_row_times.as_ref().map(|times| times.value()));
+    if let Some(row_times) = row_times {
         if !is_time_like_value(row_times) {
             crate::compatibility::ensure_builtin_extension_enabled(
                 &TIMETABLE_NUMERIC_ROW_TIMES_EXTENSION,
@@ -145,7 +149,7 @@ pub(crate) async fn timetable_builtin(
         Some(height),
     )?;
     if let Value::Object(object) = &mut value {
-        set_timetable_row_times(runtime.as_ref(), object, row_times)?;
+        set_timetable_row_times(runtime.as_ref(), object, row_times.cloned())?;
     }
     Ok(value)
 }

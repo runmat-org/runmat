@@ -308,7 +308,7 @@ pub(in crate::builtins::table) async fn timetable_generated_row_times(
     runtime: Option<&crate::context::RuntimeContext>,
     options: &Array2TimetableOptions,
     height: usize,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<crate::execution::RootedValue> {
     use crate::context::host_allocation::{
         host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
     };
@@ -346,7 +346,8 @@ pub(in crate::builtins::table) async fn timetable_generated_row_times(
                 ));
             }
         }
-        return array2timetable_row_times(options, height);
+        let value = array2timetable_row_times(options, height)?;
+        return crate::execution::RootedValue::in_optional_context(value, runtime);
     }
     let step_days = match (&options.sample_rate, &options.time_step) {
         (Some(rate), None) => sample_rate_step_days(rate)?,
@@ -388,16 +389,16 @@ pub(in crate::builtins::table) async fn timetable_generated_row_times(
     )
     .await?;
     if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
-        let output = crate::builtins::duration::duration_object_from_captured_days(
+        return crate::builtins::duration::duration_object_from_captured_days(
             runtime, owner, tensor, start,
-        )?;
-        return Ok(output.into_value_and_lease().0);
+        );
     }
     let format = match start {
         Some(start) => crate::builtins::duration::duration_format_from_value(start)?,
         None => crate::builtins::duration::DEFAULT_DURATION_FORMAT.to_string(),
     };
-    crate::builtins::duration::duration_object_from_days_tensor(None, tensor, format)
+    let value = crate::builtins::duration::duration_object_from_days_tensor(None, tensor, format)?;
+    crate::execution::RootedValue::in_optional_context(value, None)
 }
 
 fn sample_rate_step_days(sample_rate: &Value) -> BuiltinResult<f64> {
