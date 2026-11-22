@@ -47,6 +47,10 @@ impl CapturedProviderPaths {
         &self.provider
     }
 
+    pub fn resource_revision(&self) -> Option<[u8; 32]> {
+        self.resource.as_ref().map(|lease| *lease.contract().revision.bytes())
+    }
+
     /// Revalidate authority without re-resolving paths or adopting a new CWD.
     pub fn check(&self) -> io::Result<()> {
         use crate::invocation::InvocationFilesystemSelection;

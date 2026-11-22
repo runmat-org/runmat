@@ -104,12 +104,14 @@ pub(super) struct ComposedModel {
 pub(super) struct ComposedStudy {
     pub(super) study: AnalysisStudySpec,
     pub(super) frozen_generators: FrozenGeneratorInventory,
+    pub(super) mesh_locations: std::sync::Arc<[runmat_value::FeaMeshLocation]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ComposedSweep {
     pub(super) sweep: AnalysisStudySweepSpec,
     pub(super) frozen_generators: FrozenStudyGeneratorInventory,
+    pub(super) mesh_locations: std::sync::Arc<[runmat_value::FeaMeshLocation]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -192,7 +194,9 @@ pub(super) async fn create_study_object_from_args(
             .as_ref()
             .and_then(|mesh| mesh.evidence_path.clone()),
     };
-    study_to_object_with_generators(spec, frozen_generators)
+    let value = study_to_object_with_generators(spec, frozen_generators)?;
+    let locations = persisted_mesh.map(|mesh| mesh.native_locations).unwrap_or_default();
+    attach_mesh_locations(STUDY_NAME, value, locations.into())
 }
 
 impl StudyConstructorOptions {
@@ -300,6 +304,8 @@ pub(super) fn create_sweep_object_from_args(
         studies: studies.iter().map(|study| study.study.clone()).collect(),
         fail_fast,
     };
+    let locations: std::sync::Arc<[_]> = studies.iter()
+        .flat_map(|study| study.mesh_locations.iter().cloned()).collect();
     let inventory = FrozenStudyGeneratorInventory::new(
         SWEEP_NAME,
         &studies
@@ -307,7 +313,8 @@ pub(super) fn create_sweep_object_from_args(
             .map(|study| (study.study, study.frozen_generators))
             .collect::<Vec<_>>(),
     )?;
-    sweep_to_object_with_generators(spec, inventory)
+    let value = sweep_to_object_with_generators(spec, inventory)?;
+    attach_mesh_locations(SWEEP_NAME, value, locations)
 }
 
 pub(super) fn create_model_object_from_args(
@@ -1009,6 +1016,7 @@ pub(super) fn study_from_value_with_generators(
     Ok(ComposedStudy {
         study,
         frozen_generators,
+        mesh_locations: object.fea_mesh_locations().into(),
     })
 }
 
@@ -1053,7 +1061,26 @@ pub(super) fn sweep_from_value_with_generators(
     Ok(ComposedSweep {
         sweep,
         frozen_generators,
+        mesh_locations: object.fea_mesh_locations().into(),
     })
+}
+
+pub(super) fn attach_mesh_locations(
+    builtin: &'static str,
+    value: Value,
+    locations: std::sync::Arc<[runmat_value::FeaMeshLocation]>,
+) -> BuiltinResult<Value> {
+    if locations.is_empty() {
+        return Ok(value);
+    }
+    let runtime = crate::context::legacy::active();
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime.as_ref(), builtin, "a native mesh location is a live session attachment",
+    )?;
+    let Value::Object(object) = value else {
+        unreachable!("a study or sweep projection returns a value object")
+    };
+    Ok(Value::Object(object.with_fea_mesh_locations(locations)))
 }
 
 pub(super) fn model_from_value(

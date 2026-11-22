@@ -258,7 +258,8 @@ pub async fn fea_run_builtin(input: Value) -> BuiltinResult<Value> {
                 &composed.frozen_generators,
             )
             .await?;
-            run_study_result_to_object(&composed.study).await
+            let work = run_study_result_to_object(&composed.study, composed.mesh_locations.clone());
+            crate::analysis::with_study_mesh_locations(composed.mesh_locations, work).await
         }
         RuntimeResolvedDocument::Sweep(mut composed) => {
             signals::materialize::materialize_sweep(
@@ -266,7 +267,11 @@ pub async fn fea_run_builtin(input: Value) -> BuiltinResult<Value> {
                 &composed.frozen_generators,
             )
             .await?;
-            sweep_run_result_to_object(run_sweep(&composed.sweep).await)
+            let outcome = crate::analysis::with_study_mesh_locations(
+                composed.mesh_locations,
+                run_sweep(&composed.sweep),
+            ).await;
+            sweep_run_result_to_object(outcome)
         }
     }
 }
@@ -867,7 +872,10 @@ async fn results_data_from_value(
     }
 }
 
-async fn run_study_result_to_object(spec: &AnalysisStudySpec) -> BuiltinResult<Value> {
+async fn run_study_result_to_object(
+    spec: &AnalysisStudySpec,
+    locations: std::sync::Arc<[runmat_value::FeaMeshLocation]>,
+) -> BuiltinResult<Value> {
     let context = OperationContext::new(None, None);
     let envelope = crate::analysis::fea_run_admission::async_host::run(
         crate::analysis::fea_run_admission::FeaRunKind::MeshAndSolve,
@@ -903,7 +911,7 @@ async fn run_study_result_to_object(spec: &AnalysisStudySpec) -> BuiltinResult<V
         FEA_RUN_RESULT_CLASS,
         &envelope.data,
     )?;
-    insert_study_context(&mut object, spec)?;
+    insert_study_context(&mut object, spec, locations)?;
     Ok(Value::Object(object))
 }
 
@@ -944,12 +952,13 @@ async fn run_sweep(
 fn insert_study_context(
     object: &mut ObjectInstance,
     spec: &AnalysisStudySpec,
+    locations: std::sync::Arc<[runmat_value::FeaMeshLocation]>,
 ) -> BuiltinResult<()> {
     crate::builtins::fea::object_api::replace(
         RUN_NAME,
         object,
         FEA_STUDY_CONTEXT_PROPERTY,
-        study_to_object(spec.clone())?,
+        modeling::attach_mesh_locations(RUN_NAME, study_to_object(spec.clone())?, locations)?,
     )?;
     Ok(())
 }

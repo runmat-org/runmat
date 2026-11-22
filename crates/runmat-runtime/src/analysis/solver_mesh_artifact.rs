@@ -1,9 +1,35 @@
-use std::{fmt, path::Path};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use runmat_meshing_core::{CanonicalMeshingContract, SolverMeshArtifact};
 
 thread_local! {
     static SCOPED_INPUT: std::cell::RefCell<Option<(std::path::PathBuf, SolverMeshArtifact)>> = const { std::cell::RefCell::new(None) };
+    static SCOPED_LOCATIONS: std::cell::RefCell<Option<Arc<[runmat_value::FeaMeshLocation]>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Activate the study's already-issued location only while polling the
+/// selected host operation. The physical path never enters its portable DTO.
+pub(crate) async fn with_study_mesh_locations<T>(
+    locations: Arc<[runmat_value::FeaMeshLocation]>,
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    let selected = (!locations.is_empty()).then_some(locations);
+    struct Restore(Option<Arc<[runmat_value::FeaMeshLocation]>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCOPED_LOCATIONS.with(|slot| slot.replace(self.0.take()));
+        }
+    }
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(|cx| {
+        let _restore = Restore(SCOPED_LOCATIONS.with(|slot| slot.replace(selected.clone())));
+        std::future::Future::poll(work.as_mut(), cx)
+    })
+    .await
 }
 
 /// Install the owned input only while polling numerical work. An admission
@@ -53,19 +79,18 @@ impl std::error::Error for SolverMeshArtifactLoadError {}
 pub(super) async fn load_solver_mesh_artifact_async(
     path: &Path,
 ) -> Result<SolverMeshArtifact, SolverMeshArtifactLoadError> {
-    let (selection, resolved) = super::meshing::MeshFilesystemAuthority::capture(&[path])
-        .map_err(SolverMeshArtifactLoadError::Read)?;
+    let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
     let maximum = SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64;
     let bytes = match expected_content_address(path) {
         Some(_) => selection
-            .read_published_workspace(&resolved[0], maximum)
+            .read_published_workspace(&resolved, maximum)
             .map_err(SolverMeshArtifactLoadError::Read)?,
         None => None,
     };
     let bytes = match bytes {
         Some(bytes) => bytes,
         None => selection
-            .read(&resolved[0], maximum)
+            .read(&resolved, maximum)
             .await
             .map_err(SolverMeshArtifactLoadError::Read)?,
     };
@@ -76,6 +101,36 @@ pub(super) async fn load_solver_mesh_artifact_async(
         .map_err(SolverMeshArtifactLoadError::Read)?;
     validate_content_address(path, &artifact)?;
     Ok(artifact)
+}
+
+fn select_path(path: &Path) -> std::io::Result<(super::meshing::MeshFilesystemAuthority, PathBuf)> {
+    let retained = SCOPED_LOCATIONS.with(|slot| {
+        let locations = slot.borrow();
+        let Some(locations) = locations.as_ref() else {
+            return Ok(None);
+        };
+        let mut matches = locations
+            .iter()
+            .filter(|location| location.descriptor() == path);
+        let Some(first) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.any(|location| !first.same_location(location)) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the supplied mesh descriptor has conflicting study locations",
+            ));
+        }
+        Ok(Some(first.clone()))
+    })?;
+    if let Some(retained) = retained {
+        // Do not consult the later command's CWD for a retained native path.
+        let (selection, _) = super::meshing::MeshFilesystemAuthority::capture(&[])?;
+        let resolved = selection.select_native_location(&retained)?.to_owned();
+        return Ok((selection, resolved));
+    }
+    let (selection, mut resolved) = super::meshing::MeshFilesystemAuthority::capture(&[path])?;
+    Ok((selection, resolved.pop().expect("one selected mesh input")))
 }
 
 fn expected_content_address(path: &Path) -> Option<&str> {
@@ -130,11 +185,10 @@ pub(super) fn load_solver_mesh_artifact(
         return Ok(mesh);
     }
     let bytes = if expected_content_address(path).is_some() {
-        let (selection, resolved) = super::meshing::MeshFilesystemAuthority::capture(&[path])
-            .map_err(SolverMeshArtifactLoadError::Read)?;
+        let (selection, resolved) = select_path(path).map_err(SolverMeshArtifactLoadError::Read)?;
         let owned = selection
             .read_published_workspace(
-                &resolved[0],
+                &resolved,
                 SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
             )
             .map_err(SolverMeshArtifactLoadError::Read)?;
@@ -144,7 +198,7 @@ pub(super) fn load_solver_mesh_artifact(
                 use futures::FutureExt;
                 selection
                     .read(
-                        &resolved[0],
+                        &resolved,
                         SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
                     )
                     .now_or_never()

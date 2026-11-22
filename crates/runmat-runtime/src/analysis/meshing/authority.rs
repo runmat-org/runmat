@@ -28,6 +28,67 @@ impl MeshFilesystemAuthority {
         self.filesystem.provider()
     }
 
+    fn provider_identity(&self) -> std::sync::Weak<dyn Send + Sync> {
+        let erased: Arc<dyn Send + Sync> = self.provider().clone();
+        Arc::downgrade(&erased)
+    }
+
+    pub(super) fn bind_native_location(
+        &self,
+        descriptor: PathBuf,
+        path: PathBuf,
+    ) -> io::Result<runmat_value::FeaMeshLocation> {
+        self.check()?;
+        let runtime = crate::context::legacy::active().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "a relative native supplied mesh requires a live study session",
+            )
+        })?;
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(&runtime),
+            "fea.study",
+            "a native mesh location is a live session attachment",
+        )
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the selected workspace cannot retain a native mesh location",
+            )
+        })?;
+        Ok(runmat_value::FeaMeshLocation::new(
+            runtime.session_lease(),
+            self.provider_identity(),
+            self.filesystem.resource_revision(),
+            descriptor,
+            path,
+        ))
+    }
+
+    pub(crate) fn select_native_location<'a>(
+        &self,
+        location: &'a runmat_value::FeaMeshLocation,
+    ) -> io::Result<&'a Path> {
+        self.check()?;
+        let session =
+            crate::context::legacy::read_active(|runtime| runtime.map(|r| r.session_lease()));
+        session
+            .as_ref()
+            .and_then(|session| {
+                location.select(
+                    session,
+                    &self.provider_identity(),
+                    self.filesystem.resource_revision(),
+                )
+            })
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "supplied mesh is not owned by this session and filesystem selection",
+                )
+            })
+    }
+
     pub(crate) fn check_owner(&self) -> io::Result<()> {
         if self.runtime != crate::context::legacy::active_local_identity() {
             return Err(io::Error::new(

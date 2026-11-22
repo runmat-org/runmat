@@ -19,6 +19,7 @@ use super::{
 pub(crate) struct ResolvedStudyMesh {
     pub artifact_path: Option<String>,
     pub evidence_path: Option<String>,
+    pub native_locations: Vec<runmat_value::FeaMeshLocation>,
 }
 
 pub(super) enum StudyMeshingError {
@@ -35,12 +36,14 @@ pub(super) fn resolve_study_mesh(
         return Ok(ResolvedStudyMesh {
             artifact_path: Some(path.to_owned()),
             evidence_path: spec.meshing_evidence_artifact_path.clone(),
+            native_locations: Vec::new(),
         });
     }
     let Some(request) = study_meshing_request(spec).map_err(StudyMeshingError::Message)? else {
         return Ok(ResolvedStudyMesh {
             artifact_path: None,
             evidence_path: None,
+            native_locations: Vec::new(),
         });
     };
     let output = crate::meshing::execute_meshing(&request).map_err(StudyMeshingError::Execution)?;
@@ -73,12 +76,14 @@ pub(super) async fn resolve_study_mesh_async(
         return Ok(ResolvedStudyMesh {
             artifact_path: Some(path.clone()),
             evidence_path: spec.meshing_evidence_artifact_path.clone(),
+            native_locations: Vec::new(),
         });
     }
     let Some(request) = study_meshing_request(spec).map_err(rejected)? else {
         return Ok(ResolvedStudyMesh {
             artifact_path: None,
             evidence_path: None,
+            native_locations: Vec::new(),
         });
     };
     let output = crate::meshing::execute_meshing_async(&request)
@@ -231,16 +236,32 @@ pub(crate) async fn persist_supplied_mesh(
     let root = roots.pop().expect("exactly one captured mesh directory");
     let provider = selection.provider();
     let maximum = super::configuration::publication_staging_budget()?;
-    // A virtual descriptor retains the selected mesh path, even if a later
-    // invocation uses a different working directory. Keep native spelling.
-    let descriptor_directory =
-        if provider.path_namespace() == runmat_filesystem::FsPathNamespace::VirtualRooted {
-            &root
-        } else {
-            &logical
-        };
+    let namespace = provider.path_namespace();
+    let virtual_root = namespace == runmat_filesystem::FsPathNamespace::VirtualRooted;
+    let root = if virtual_root {
+        runmat_filesystem::normalize_virtual_path(&root)?
+    } else {
+        root
+    };
+    if !namespace.is_absolute(&root) {
+        return Err("the selected filesystem did not resolve the mesh directory".into());
+    }
+    // Only an explicitly absolute native root and a selected virtual path may
+    // become durable descriptors. A private native CWD stays in the live value.
+    let retain_native = !virtual_root && !namespace.is_absolute(&logical);
+    let descriptor_directory = if retain_native { &logical } else { &root };
+    if descriptor_directory.to_str().is_none() {
+        return Err("the supplied mesh directory cannot be represented as text".into());
+    }
     let pair = EncodedMeshPair::new(&output.artifact, &output.evidence, &selection)?;
-    let descriptor = pair.descriptor(descriptor_directory);
+    let mut descriptor = pair.descriptor(descriptor_directory);
+    if retain_native {
+        for (name, _) in &pair.files {
+            descriptor.native_locations.push(
+                selection.bind_native_location(descriptor_directory.join(name), root.join(name))?,
+            );
+        }
+    }
     let persist = |access: &dyn runmat_filesystem::workspace_access::WorkspaceAccess,
                    pair: EncodedMeshPair| {
         persistence::publish_supplied_pair(access, pair.files, maximum, &|| selection.check())
@@ -353,6 +374,7 @@ impl EncodedMeshPair {
         ResolvedStudyMesh {
             artifact_path: Some(root.join(&self.files[0].0).display().to_string()),
             evidence_path: Some(root.join(&self.files[1].0).display().to_string()),
+            native_locations: Vec::new(),
         }
     }
 

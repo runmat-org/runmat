@@ -1,4 +1,6 @@
 mod analyzer_report;
+mod fea_mesh_location;
+pub use fea_mesh_location::FeaMeshLocation;
 mod array;
 mod builder;
 mod containers_map;

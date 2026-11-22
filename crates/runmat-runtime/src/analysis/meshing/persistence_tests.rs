@@ -205,6 +205,102 @@ fn native_supplied_mesh_admits_both_artifacts_before_publishing_either() {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn native_relative_supplied_mesh_readback_keeps_its_session_provider_after_cd() {
+    use crate::analysis::solver_mesh_artifact::{
+        load_solver_mesh_artifact, load_solver_mesh_artifact_async, with_study_mesh_locations,
+        SolverMeshArtifactLoadError,
+    };
+    use runmat_filesystem::{CapturedReadScope, NativeFsProvider};
+    use std::{rc::Rc, sync::Arc};
+
+    let _guard = crate::analysis::tests::analysis_test_guard();
+    let private = tempfile::tempdir().unwrap();
+    let before = private.path().join("private-origin");
+    let after = private.path().join("later-cwd");
+    std::fs::create_dir(&before).unwrap();
+    std::fs::create_dir(&after).unwrap();
+    let _provider = runmat_filesystem::replace_provider(Arc::new(NativeFsProvider));
+    let previous = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
+        artifact_root: Some(".mesh-fixture".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let runtime = crate::context::RuntimeContext::new(Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let _entry = runtime.enter();
+    let mesh = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
+        runmat_meshing_core::ElementOrder::Tet4,
+    );
+    let supplied = crate::meshing::MeshingExecutionOutput {
+        evidence: runmat_meshing_core::fixtures::canonical_tetrahedron_meshing_evidence(&mesh),
+        artifact: mesh,
+    };
+    futures::executor::block_on(async {
+        let (captured, _) = CapturedReadScope::capture(&[], None).unwrap();
+        let original = captured.isolated_execution_at(&before).await.unwrap();
+        original
+            .run(async {
+                let saved = persist_supplied_mesh(&supplied).await.unwrap();
+                let descriptor = PathBuf::from(saved.artifact_path.unwrap());
+                assert!(!descriptor.is_absolute());
+                assert!(!descriptor.to_string_lossy().contains("private-origin"));
+                assert_eq!(saved.native_locations.len(), 2);
+                let locations: Arc<[_]> = saved.native_locations.into();
+                let study = runmat_value::Value::Object(
+                    runmat_value::ObjectInstance::new("fea.Study")
+                        .with_fea_mesh_locations(locations.clone()),
+                );
+                assert!(crate::execution::value_codec::encode_durable_value(&study).is_err());
+                assert!(!format!("{study:?}").contains("private-origin"));
+
+                runmat_filesystem::set_current_dir_async(&after)
+                    .await
+                    .unwrap();
+                std::fs::create_dir_all(after.join(descriptor.parent().unwrap())).unwrap();
+                std::fs::write(after.join(&descriptor), b"not the original mesh").unwrap();
+                with_study_mesh_locations(locations.clone(), async {
+                    assert_eq!(
+                        load_solver_mesh_artifact(&descriptor).unwrap(),
+                        supplied.artifact
+                    );
+                    assert_eq!(
+                        load_solver_mesh_artifact_async(&descriptor).await.unwrap(),
+                        supplied.artifact,
+                    );
+                    assert!(
+                        with_study_mesh_locations(Arc::from([]), async {
+                            load_solver_mesh_artifact_async(&descriptor).await
+                        })
+                        .await
+                        .is_err(),
+                        "an unrelated nested operation cannot inherit the attachment"
+                    );
+                })
+                .await;
+
+                let foreign_session = crate::context::RuntimeContext::new(Rc::new(
+                    crate::execution::RuntimeExecutionService::new(),
+                ));
+                let _foreign = foreign_session.enter();
+                let rejected = with_study_mesh_locations(
+                    locations,
+                    load_solver_mesh_artifact_async(&descriptor),
+                )
+                .await;
+                assert!(
+                    matches!(rejected, Err(SolverMeshArtifactLoadError::Read(ref error))
+                if error.kind() == std::io::ErrorKind::PermissionDenied)
+                );
+            })
+            .await
+            .unwrap();
+    });
+    crate::analysis::replace_fea_runtime(previous).unwrap();
+}
+
 #[test]
 fn immutable_mesh_collision_comparison_handles_matches_changes_short_and_oversized_files() {
     let _guard = crate::analysis::tests::analysis_test_guard();
