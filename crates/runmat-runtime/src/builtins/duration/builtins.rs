@@ -109,7 +109,6 @@ pub(super) async fn duration_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
-    ensure_duration_class_registered();
     let (raw_positional_end, _) = parse_trailing_format(args.view())?;
     let raw_positional = args.view().range(..raw_positional_end)?;
     if !(1..=4).contains(&raw_positional.len())

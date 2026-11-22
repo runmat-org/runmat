@@ -29,6 +29,3 @@ impl FixedDurationUnit {
         }
     }
 }
-
-pub(super) static DURATION_CLASS_REGISTERED: crate::class_registry::ClassRegistration =
-    crate::class_registry::ClassRegistration::new(DURATION_CLASS);

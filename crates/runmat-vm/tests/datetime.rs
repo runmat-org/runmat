@@ -209,6 +209,7 @@ fn calendar_duration_helpers_execute_in_scripts() {
          dn = elapsed.uminus(); dp = elapsed.uplus(); \
          assert(isduration(dn) && isequal(size(dn), [1 2])); \
          assert(isequal(dn.Format, elapsed.Format) && isequal(dp.Format, elapsed.Format)); \
+         assert(isequal(days(elapsed(1)), 1) && strcmp(elapsed.Format, 'hh:mm')); \
          assert(isequal(days(dn), [-1 2]) && isequal(days(dp), [1 -2])); \
          assert(isequal(days(uminus(elapsed)), days(-elapsed))); \
          assert(isequal(days(uplus(elapsed)), days(+elapsed)));",
