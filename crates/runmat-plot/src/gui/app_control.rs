@@ -79,6 +79,7 @@ pub(crate) fn paint_tree_with_editors(
         axes: &'a [(usize, AppGridPlacement)],
         figure_palette: &'a PlotThemeConfig,
         grid_theme_background: std::cell::OnceCell<[u8; 3]>,
+        label_theme_foreground: std::cell::OnceCell<[u8; 3]>,
         scroll: Option<&'a AppGeometryAttempt>,
         layer: Id,
         interactive: bool,
@@ -380,9 +381,18 @@ pub(crate) fn paint_tree_with_editors(
                         .or_else(|| (frame.kind == AppControlKind::Label).then_some(position)),
                 },
             );
-            if let Some(input) =
-                paint_clipped(ui, bounds, clip, self.layer, frame, self.interactive)
-            {
+            if let Some(input) = paint_clipped(
+                ui,
+                bounds,
+                clip,
+                self.layer,
+                frame,
+                self.interactive,
+                || {
+                    *self.label_theme_foreground
+                        .get_or_init(|| self.figure_palette.text_srgb())
+                },
+            ) {
                 if eligible {
                     // Raw egui click responses don't give a custom widget
                     // focus. Use the admitted primary activation to select
@@ -536,6 +546,7 @@ pub(crate) fn paint_tree_with_editors(
         axes,
         figure_palette,
         grid_theme_background: Default::default(),
+        label_theme_foreground: Default::default(),
         scroll,
         layer,
         interactive,
@@ -761,6 +772,7 @@ fn paint_clipped(
     layer: Id,
     frame: &AppControlFrame,
     interactive: bool,
+    label_foreground: impl FnOnce() -> [u8; 3],
 ) -> Option<AppControlActivation> {
     // Keep the component anchored to the figure even when only part is on
     // screen. The exact clipped rectangle also bounds its hit target.
@@ -844,16 +856,20 @@ fn paint_clipped(
     } else if let Some(color) = frame.background_color {
         painter.rect_filled(rect, 0.0, rgb(color));
     }
-    let color = frame.font_color.map_or_else(
-        || {
-            if label || panel || check_box {
-                visuals.text_color()
-            } else {
-                button.fg_stroke.color
-            }
-        },
-        rgb,
-    );
+    let color = if label {
+        rgb(frame.label_font_color(label_foreground))
+    } else {
+        frame.font_color.map_or_else(
+            || {
+                if panel || check_box {
+                    visuals.text_color()
+                } else {
+                    button.fg_stroke.color
+                }
+            },
+            rgb,
+        )
+    };
     let text_left = rect.left() + check_mark_gutter(frame);
     if text_left < rect.right() {
         let text_rect = Rect::from_min_max(pos2(text_left, rect.top()), rect.max);
@@ -1654,7 +1670,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         assert_eq!(control_text_origin(bounds, label, galley), origin);
     }
     label.text = "Styled label".into();
-    let probe_text = |frame: &AppControlFrame| {
+    let probe_text = |frame: &AppControlFrame, palette: &PlotThemeConfig| {
         let mut measured = None;
         let context = egui::Context::default();
         let mut fonts = egui::FontDefinitions::default();
@@ -1677,7 +1693,8 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         screen,
                         Id::new("label-weight"),
                         frame,
-                        false
+                        false,
+                        || palette.text_srgb(),
                     )
                     .is_none());
                 });
@@ -1690,30 +1707,41 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                 egui::Shape::Text(text) if text.galley.job.text == frame.text => Some((
                     text.pos,
                     text.galley.job.sections[0].format.font_id.family.clone(),
+                    text.galley.job.sections[0].format.color,
                 )),
                 _ => None,
             })
             .collect::<Vec<_>>();
         (measured.unwrap(), positions)
     };
-    let (normal_width, normal) = probe_text(label);
-    label.label_text_style.font_weight = AppFontWeight::Bold;
-    let (bold_width, bold) = probe_text(label);
+    let (normal_width, normal) = probe_text(label, &light);
+    let (_, dark_text) = probe_text(label, &dark);
+    let srgba = |[red, green, blue]| Color32::from_rgb(red, green, blue);
     assert_eq!(normal.len(), 1);
+    assert_eq!(dark_text.len(), 1);
+    assert_eq!(normal[0].2, srgba(light.text_srgb()));
+    assert_eq!(dark_text[0].2, srgba(dark.text_srgb()));
+    assert_ne!(normal[0].2, dark_text[0].2);
+    label.font_color = Some([1.0, 136.0 / 255.0, 0.0]);
+    assert_eq!(probe_text(label, &light).1[0].2, Color32::from_rgb(255, 136, 0));
+    assert_eq!(probe_text(label, &dark).1[0].2, Color32::from_rgb(255, 136, 0));
+    label.font_color = None;
+    label.label_text_style.font_weight = AppFontWeight::Bold;
+    let (bold_width, bold) = probe_text(label, &light);
     assert_eq!(bold.len(), 4);
     assert!(bold_width > normal_width);
-    for ((position, _), &offset) in bold.iter().zip(crate::overlay::text_fill_offsets(true)) {
+    for ((position, _, _), &offset) in bold.iter().zip(crate::overlay::text_fill_offsets(true)) {
         assert!(((*position - bold[0].0) - offset).length() < 0.001);
     }
     label.label_text_style.font_weight = AppFontWeight::Normal;
     label.text = "iiiiiiiiii".into();
-    let (proportional_width, proportional) = probe_text(label);
+    let (proportional_width, proportional) = probe_text(label, &light);
     label.label_text_style.font_name = Some("fixture mono".into());
-    let (named_width, named) = probe_text(label);
+    let (named_width, named) = probe_text(label, &light);
     assert_eq!(named[0].1, egui::FontFamily::Name("Fixture Mono".into()));
     assert!(named_width > proportional_width);
     label.label_text_style.font_name = Some("Unavailable font".into());
-    let (fallback_width, fallback) = probe_text(label);
+    let (fallback_width, fallback) = probe_text(label, &light);
     assert_eq!(fallback_width, proportional_width);
     assert_eq!(fallback[0].1, proportional[0].1);
     use crate::core::interaction::{egui_raw_input_from_plot_events, Modifiers, PlotEvent};

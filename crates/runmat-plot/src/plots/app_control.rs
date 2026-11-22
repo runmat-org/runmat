@@ -360,6 +360,14 @@ impl AppControlFrame {
         })
     }
 
+    /// Use the selected Figure palette until the author assigns a color.
+    /// Keep authored RGB components at language precision in the scene.
+    pub fn label_font_color(&self, palette: impl FnOnce() -> [u8; 3]) -> [f64; 3] {
+        debug_assert_eq!(self.kind, AppControlKind::Label);
+        self.font_color
+            .unwrap_or_else(|| palette().map(|channel| f64::from(channel) / 255.0))
+    }
+
     pub fn retained_payload_bytes(&self) -> Option<usize> {
         self.text
             .capacity()

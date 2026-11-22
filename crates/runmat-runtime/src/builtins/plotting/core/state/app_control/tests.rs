@@ -3675,6 +3675,32 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let left = next_label();
         let right = next_label();
         let below = next_label();
+        let label_color = |label: &RootedValue| {
+            read(Some(&runtime), &selected(label.value()), Some("FontColor"), "get").unwrap()
+        };
+        let literal_label_color = color(Some([0.25, 0.5, 0.75]), "test").unwrap();
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(right.value()),
+            FunctionArgumentView::from_slice(&[
+                Value::from("FontColor"),
+                literal_label_color.clone(),
+            ]),
+            "set",
+        ))
+        .unwrap();
+        for (name, mode) in [
+            ("dark", runmat_plot::styling::FigureThemeMode::Dark),
+            ("light", runmat_plot::styling::FigureThemeMode::Light),
+        ] {
+            set_theme(name);
+            let expected = current_plot_theme_config()
+                .for_figure(mode)
+                .text_srgb()
+                .map(|channel| f64::from(channel) / 255.0);
+            assert_eq!(label_color(&left), color(Some(expected), "test").unwrap());
+            assert_eq!(label_color(&right), literal_label_color);
+        }
         let fake_position = Value::Tensor(Tensor::new(vec![1.0; 4], vec![1, 4]).unwrap());
         assert!(futures::executor::block_on(set(
             Some(&runtime),

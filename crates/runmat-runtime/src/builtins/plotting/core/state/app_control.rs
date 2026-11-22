@@ -1095,6 +1095,16 @@ pub(crate) fn read(
         {
             Value::Num(frame.points)
         }
+        "fontcolor" if frame.kind == AppControlKind::Label => {
+            let rgb = frame.label_font_color(|| {
+                current_plot_theme_config().for_figure(figure_theme).text_srgb()
+            });
+            work.check()?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(builtin, error))?;
+            return color(Some(rgb), builtin);
+        }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
         "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
         "backgroundcolor" if frame.grid_background_from_theme => {

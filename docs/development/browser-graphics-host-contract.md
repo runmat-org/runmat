@@ -117,9 +117,12 @@ and grid fit measurements. Set `FontColor` or `BackgroundColor` with an RGB
 row, a supported color name, or a three- or six-digit hex code. Reading an
 assigned color returns a double RGB row; `'#F80'` and `'#ff8800'` produce the
 same row. Set `BackgroundColor` to `'none'` to make the label transparent.
-Reading a transparent background returns `'none'`. Figure scenes with
-nondefault label text styling use scene
-version 10; ordinary controls retain version 9 and restore without the new
+Reading a transparent background returns `'none'`. If you leave
+`FontColor` unset, both the property and the shared native and Browser
+painter use the effective RunMat Figure palette. A saved scene keeps
+an unset color theme-dependent and retains an assigned RGB color.
+Figure scenes with nondefault label text styling use scene version 10;
+ordinary controls retain version 9 and restore without the additional
 fields. `FontWeight` defaults to `'normal'`. For `'bold'`, the renderer
 uses the same heavier glyph fill as plot text, and grid fit measures those
 painted bounds. Scenes that use bold label text require version 11.
