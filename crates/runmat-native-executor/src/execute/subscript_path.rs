@@ -36,11 +36,33 @@ pub(super) fn read(
     chain: &MirSubscriptChain,
     requested_outputs: usize,
 ) -> NativeExecutorResult<Vec<Value>> {
+    read_with_output_use(state, chain, requested_outputs, false)
+}
+
+pub(super) fn read_automatic_statement(
+    state: &mut HostState,
+    chain: &MirSubscriptChain,
+) -> NativeExecutorResult<Vec<Value>> {
+    read_with_output_use(state, chain, 1, true)
+}
+
+fn read_with_output_use(
+    state: &mut HostState,
+    chain: &MirSubscriptChain,
+    requested_outputs: usize,
+    automatic_statement: bool,
+) -> NativeExecutorResult<Vec<Value>> {
     chain.validate().map_err(|error| {
         NativeExecutorError::Host(format!("invalid MIR subscript chain: {error}"))
     })?;
     let embedded = state.enter_embedded_call()?;
-    let result = read_inner(state, chain, requested_outputs, embedded.as_ref());
+    let result = read_inner(
+        state,
+        chain,
+        requested_outputs,
+        embedded.as_ref(),
+        automatic_statement,
+    );
     state.settle_embedded_result(embedded.as_ref(), result, Vec::as_slice)
 }
 
@@ -49,6 +71,7 @@ fn read_inner(
     chain: &MirSubscriptChain,
     requested_outputs: usize,
     embedded: Option<&super::state::EmbeddedOperationIdentity>,
+    automatic_statement: bool,
 ) -> NativeExecutorResult<Vec<Value>> {
     if let Some(outputs) = super::call_suspension::take_completed_subscript_path(state, embedded)? {
         return Ok(outputs);
@@ -207,6 +230,19 @@ fn read_inner(
     )?;
     super::call_suspension::begin_selected_sequence(state, embedded.cloned(), move || async move {
         let _roots = roots;
+        if automatic_statement {
+            let output =
+                runmat_runtime::object::protocol::read_subscript_path_for_statement_in_context(
+                    &runtime,
+                    root,
+                    path,
+                    request.access,
+                )
+                .await?;
+            return runmat_runtime::call::descriptor::rooted_automatic_output_sequence(
+                &runtime, output,
+            );
+        }
         let sequence = runtime
                 .scope(
                     runmat_runtime::object::protocol::read_subscript_path_sequence_with_access_in_context(

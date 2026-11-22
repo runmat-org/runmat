@@ -189,20 +189,17 @@ pub(super) async fn dispatch(
             let _output_guard = runmat_runtime::output_context::push_output_count(*out_count);
             let result = args
                 .with_unbounded_values_async(|args| async move {
-                    runmat_runtime::call_super_method_in_context(
+                    runmat_runtime::call_super_method_sequence_in_context(
                         &context.runtime,
                         current_class.clone(),
                         super_class.clone(),
                         method.clone(),
                         args,
+                        *out_count,
                     )
                     .await
                 })
                 .await??;
-            let result = result.try_map_owned(
-                runmat_runtime::call::arguments::adapt_legacy_builtin_result,
-                |error| error.into_runtime_error(),
-            )?;
             calls::publish_rooted_fixed_outputs(stack, result, *out_count)?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,

@@ -179,7 +179,7 @@ fn selected_receiver_retains_canonical_dynamicprops_ancestry() {
         facts
             .class_declarations()
             .get(&runmat_types::standard::DYNAMIC_PROPERTIES.owned())
-            .and_then(|class| class.parent.as_ref()),
-        Some(&runmat_types::standard::HANDLE.owned())
+            .map(|class| class.direct_superclasses.as_slice()),
+        Some([runmat_types::standard::HANDLE.owned()].as_slice())
     );
 }

@@ -393,6 +393,25 @@ fn typed_dotted_invoke_distinguishes_callable_member_from_member_indexing() {
         read(path, Value::Struct(indexed.finish())),
         Value::Num(20.0)
     );
+
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let mut callable = runmat_value::UnboundedStructValueBuilder::new();
+    callable.insert("operation", Value::FunctionHandle("sqrt".into()));
+    let path = ObjectSubscriptPath::new(
+        ObjectSubscript::dotted_invoke("operation", vec![Value::Num(9.0)]).to_vec(),
+    )
+    .unwrap();
+    let value = block_on(read_subscript_path_for_statement_in_context(
+        &runtime,
+        Value::Struct(callable.finish()),
+        path,
+        ObjectAccessContext::default(),
+    ))
+    .unwrap()
+    .expect("a stored scalar callable still has a statement result");
+    assert_eq!(value.value(), &Value::Num(3.0));
 }
 
 #[test]

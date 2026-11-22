@@ -1,29 +1,42 @@
-//! One admitted code/source selection for worker invocations and saved callbacks.
+//! One code/source selection for worker invocations, saved callables and plugin receivers.
 
 use super::*;
+use runmat_execution::value::GraphInvocationRoots;
+
+#[derive(Clone, Copy)]
+pub(super) enum CapturePurpose<'a> {
+    Invocation(&'a GraphInvocationRoots),
+    SavedCallables,
+    WorkerPluginReceivers,
+}
 
 impl SelectedGraphSnapshot {
     pub(super) fn capture_prepared(
         &self,
         prepared: runmat_runtime::execution::value_codec::PreparedPayloadGraph<'_>,
-        roots: Option<&runmat_execution::value::GraphInvocationRoots>,
+        purpose: CapturePurpose<'_>,
         limits: ValueLimits,
     ) -> Result<runmat_runtime::execution::DeferredSelectedCodeCapture, ValueCodecError> {
-        if matches!(
-            roots,
-            Some(runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. })
-        ) {
-            return Err(invalid("script workspace has no callable result receipt"));
+        match purpose {
+            CapturePurpose::Invocation(GraphInvocationRoots::ScriptWorkspace { .. }) => {
+                return Err(invalid("script workspace has no callable result receipt"));
+            }
+            CapturePurpose::WorkerPluginReceivers => {
+                return Err(invalid(
+                    "test plugin receivers have no callable result receipt",
+                ));
+            }
+            _ => {}
         }
         Ok(self
-            .capture_prepared_data(prepared, roots, limits)?
-            .into_callable_capture())
+            .capture_prepared_data(prepared, purpose, limits)?
+            .into_capture())
     }
 
     pub(super) fn capture_prepared_data(
         &self,
         prepared: runmat_runtime::execution::value_codec::PreparedPayloadGraph<'_>,
-        roots: Option<&runmat_execution::value::GraphInvocationRoots>,
+        purpose: CapturePurpose<'_>,
         limits: ValueLimits,
     ) -> Result<FrozenSelectedCode, ValueCodecError> {
         // No evaluator/generation borrow spans the rooted traversal above or
@@ -293,8 +306,8 @@ impl SelectedGraphSnapshot {
             }
             selected.ok_or_else(|| "selected graph executable body is absent".into())
         };
-        let selected_value_schema = match roots {
-            Some(runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }) => {
+        let selected_value_schema = match purpose {
+            CapturePurpose::Invocation(GraphInvocationRoots::ScriptWorkspace { .. }) => {
                 // Data freezing does not ask the worker to admit script execution.
                 // All selected bodies still pass the existing exact binding proof.
                 for owner in bindings.keys() {
@@ -302,33 +315,43 @@ impl SelectedGraphSnapshot {
                 }
                 Ok(runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15)
             }
-            Some(roots) => runmat_vm::selected_graph_execution_required_schema(
-                roots,
-                &graph,
-                &mut body_schema,
-                || {
-                    let unit = self
-                        .primary
-                        .unit
-                        .as_ref()
-                        .ok_or("selected graph script has no exact executable unit")?;
-                    Ok(runmat_vm::selected_graph_code_required_schema(
-                        &unit.bytecode().instructions,
-                    ))
-                },
-            ),
-            None => runmat_vm::selected_callable_capture_required_schema(&graph, &mut body_schema),
+            CapturePurpose::Invocation(roots) => {
+                runmat_vm::selected_graph_execution_required_schema(
+                    roots,
+                    &graph,
+                    &mut body_schema,
+                    || {
+                        let unit = self
+                            .primary
+                            .unit
+                            .as_ref()
+                            .ok_or("selected graph script has no exact executable unit")?;
+                        Ok(runmat_vm::selected_graph_code_required_schema(
+                            &unit.bytecode().instructions,
+                        ))
+                    },
+                )
+            }
+            CapturePurpose::SavedCallables => {
+                runmat_vm::selected_callable_capture_required_schema(&graph, &mut body_schema)
+            }
+            CapturePurpose::WorkerPluginReceivers => {
+                runmat_vm::selected_worker_plugin_receiver_capture_required_schema(
+                    &graph,
+                    &mut body_schema,
+                )
+            }
         }
         .map_err(invalid)?;
         // The selected-code floor is shared with legacy worker admission.
         // Only this new producer chooses the supplied-only callable argument
         // ABI; an older V10/V11 request must not be reinterpreted as V12.
-        let required_schema = if roots.is_none_or(|roots| {
-            matches!(
-                roots,
-                runmat_execution::value::GraphInvocationRoots::Callable { .. }
-            )
-        }) {
+        let required_schema = if matches!(
+            purpose,
+            CapturePurpose::SavedCallables
+                | CapturePurpose::WorkerPluginReceivers
+                | CapturePurpose::Invocation(GraphInvocationRoots::Callable { .. })
+        ) {
             selected_value_schema
                 .max(runmat_execution::value::GraphRequiredSchema::CallableArgumentsV12)
         } else {

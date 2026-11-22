@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::descriptor::{FixtureDescriptor, SourceDescriptor, TestDescriptor, TestSelector};
-use crate::identity::{FixtureGroupId, SuiteId};
+use crate::identity::{FixtureGroupId, FixtureId, SuiteId};
 use crate::plan::{FixtureGroupPlan, SuitePlan, TestPlan, TestPlanBuilder};
 use runmat_execution::ProgramRevision;
 
@@ -29,15 +29,21 @@ pub struct TestDiscovery {
 impl TestDiscovery {
     /// Apply selectors to semantic descriptors after discovery, preserving
     /// stable identities and fixture metadata for every retained suite.
-    pub fn select(mut self, selector: &TestSelector) -> Self {
+    pub fn select(self, selector: &TestSelector) -> Self {
+        self.select_cases(|test| {
+            selector.matches(
+                &test.display_name,
+                &test.tags,
+                &test.procedure.source.relative_path,
+            )
+        })
+    }
+
+    /// Retain exact discovered cases using the host's language selector.
+    /// Do not change the portable CLI/plan selector's matching contract.
+    pub fn select_cases(mut self, mut matches: impl FnMut(&TestDescriptor) -> bool) -> Self {
         for suite in &mut self.suites {
-            suite.tests.retain(|test| {
-                selector.matches(
-                    &test.display_name,
-                    &test.tags,
-                    &test.procedure.source.relative_path,
-                )
-            });
+            suite.tests.retain(&mut matches);
         }
         self.suites.retain(|suite| !suite.tests.is_empty());
         self
@@ -46,6 +52,17 @@ impl TestDiscovery {
     pub fn into_plan(
         self,
         invocation_identity: impl Into<String>,
+    ) -> Result<TestPlan, TestDomainError> {
+        self.into_plan_with_local_shared_fixtures(invocation_identity, &Default::default())
+    }
+
+    /// Local-only projection. Every provided identity must be backed by a
+    /// live fixture retained outside the plan by the caller's selected
+    /// scheduler. A worker still rejects this plan through portable admission.
+    pub fn into_plan_with_local_shared_fixtures(
+        self,
+        invocation_identity: impl Into<String>,
+        retained_shared: &std::collections::BTreeSet<FixtureId>,
     ) -> Result<TestPlan, TestDomainError> {
         if !self.pending_materialization.is_empty() {
             return Err(TestDomainError::InvalidField {
@@ -66,7 +83,7 @@ impl TestDiscovery {
                 }],
             });
         }
-        builder.build()
+        builder.build_with_local_shared_fixtures(retained_shared)
     }
 }
 
@@ -107,6 +124,15 @@ pub struct MaterializationRequest {
     pub source: SourceDescriptor,
     pub expression: String,
     pub limits: MaterializationLimits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_fixture: Option<SharedFixtureRequest>,
+}
+
+/// Select one declaring attribute for one receiving class's fixture group.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SharedFixtureRequest {
+    pub group: FixtureGroupId,
+    pub declaration_ordinal: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -14,11 +14,7 @@ static REGISTERED: crate::class_registry::ClassRegistration =
 pub fn ensure_testing_classes() {
     REGISTERED.ensure(|| {
         register_test_case();
-        register_plain_class(
-            TEST_SUITE_CLASS.display_name(),
-            None,
-            &["Name", "ProcedureName", "TestFile", "Tags"],
-        );
+        register_standard_test_class(TEST_SUITE_CLASS);
         register_plain_class(
             TEST_RESULT_CLASS.display_name(),
             None,
@@ -33,12 +29,7 @@ pub fn ensure_testing_classes() {
                 "Flaky",
             ],
         );
-        register_class_with_methods(
-            runmat_types::standard::UNIT_TEST_RUNNER.display_name(),
-            Some("handle"),
-            &["Plugins"],
-            &["addPlugin", "run"],
-        );
+        register_standard_test_class(runmat_types::standard::UNIT_TEST_RUNNER);
         register_plain_class(
             "matlab.unittest.fixtures.Fixture",
             Some("handle"),
@@ -52,7 +43,7 @@ pub fn ensure_testing_classes() {
         register_plain_class(
             "matlab.unittest.fixtures.PathFixture",
             Some("matlab.unittest.fixtures.Fixture"),
-            &["Path"],
+            &["Path", "Folders", "IncludeSubfolders", "Position"],
         );
         register_plain_class(
             "matlab.unittest.diagnostics.Diagnostic",
@@ -63,6 +54,17 @@ pub fn ensure_testing_classes() {
             runmat_types::standard::UNIT_TEST_STRING_DIAGNOSTIC.display_name(),
             Some(runmat_types::standard::UNIT_TEST_DIAGNOSTIC.display_name()),
             &["DiagnosticText"],
+        );
+        register_plain_class(
+            runmat_types::standard::AUTOMATION_DIAGNOSTIC.display_name(),
+            Some("handle"),
+            &["DiagnosticText", "Artifacts"],
+        );
+        register_class_with_methods(
+            runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC.display_name(),
+            Some(runmat_types::standard::AUTOMATION_DIAGNOSTIC.display_name()),
+            &["Figure", "Formats", "Prefix"],
+            &["diagnose"],
         );
         register_plain_class("matlab.unittest.constraints.Constraint", None, &[]);
         register_plain_class(
@@ -86,12 +88,69 @@ pub fn ensure_testing_classes() {
             &[],
         );
         register_plain_class(
+            runmat_types::standard::UNIT_TEST_XML_PLUGIN.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN.display_name()),
+            &[],
+        );
+        register_plain_class(
+            runmat_types::standard::UNIT_TEST_RECORDING_PLUGIN.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN.display_name()),
+            &["IncludePassingDiagnostics", "LoggingLevel", "OutputDetail"],
+        );
+        register_plain_class(
             "matlab.unittest.plugins.CodeCoveragePlugin",
             Some("matlab.unittest.plugins.TestRunnerPlugin"),
             &["Folders", "IncludingSubfolders"],
         );
+        for class in [super::suite_plugin_data::WORKER_DATA, super::suite_plugin_data::FINALIZED_DATA] {
+            register_plain_class(
+                class.display_name(),
+                Some("handle"),
+                &["TestSuite", "TestResult", "Group", "NumGroups"],
+            );
+        }
         register_test_records();
     });
+}
+
+fn register_standard_test_class(identity: runmat_types::StaticClassIdentity) {
+    let definition = runmat_builtins::standard_class_declaration(&identity.owned())
+        .expect("test class has a canonical declaration");
+    let parent = definition.parent.map(|name| {
+        runmat_types::ClassIdentity::from_qualified_name(&name)
+            .expect("test class has a canonical parent")
+    });
+    let properties = definition
+        .properties
+        .into_iter()
+        .map(|property| {
+            let attributes = property.attributes;
+            (
+                property.name.clone(),
+                RuntimeProperty {
+                    display: None,
+                    name: property.name,
+                    is_static: attributes.is_static,
+                    is_constant: attributes.is_constant,
+                    is_dependent: attributes.is_dependent,
+                    get_access: attributes.get_access,
+                    set_access: attributes.set_access,
+                    default_value: Some(Value::string(String::new())),
+                },
+            )
+        })
+        .collect();
+    crate::class_registry::register_class_with_sealed(
+        RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: identity.into(),
+            parent,
+            properties,
+            methods: crate::class_registry::standard_runtime_methods(identity),
+        },
+        definition.is_sealed,
+    );
 }
 
 fn register_test_records() {
@@ -100,10 +159,16 @@ fn register_test_records() {
         UNIT_TEST_LOGGED_RECORD, UNIT_TEST_QUALIFICATION_RECORD,
     };
     let root = UNIT_TEST_DIAGNOSTIC_RECORD.display_name();
-    register_plain_class(
+    register_class_with_methods(
         root,
         None,
         &["Event", "EventScope", "EventLocation", "Report", "Stack"],
+        &[
+            "selectFailed",
+            "selectIncomplete",
+            "selectLogged",
+            "selectPassed",
+        ],
     );
     register_plain_class(
         UNIT_TEST_QUALIFICATION_RECORD.display_name(),
@@ -127,13 +192,24 @@ fn register_test_records() {
     register_plain_class(
         UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
         None,
-        &["DiagnosticText"],
+        &["DiagnosticText", "Artifacts"],
+    );
+    register_plain_class(
+        runmat_types::standard::UNIT_TEST_FILE_ARTIFACT.display_name(),
+        Some("handle"),
+        &["Name", "Location", "FullPath"],
     );
 }
 
-fn register_test_case() {
+pub(crate) fn selected_test_case_class() -> RuntimeClass {
     let methods = qualification_methods()
-        .chain(["addTeardown", "applyFixture", "log"])
+        .chain([
+            "addTeardown",
+            "applyFixture",
+            "getSharedTestFixtures",
+            "log",
+            "onFailure",
+        ])
         .map(|name| {
             (
                 name.into(),
@@ -142,7 +218,7 @@ fn register_test_case() {
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
-                    is_sealed: false,
+                    is_sealed: name == "getSharedTestFixtures",
                     access: MemberAccess::Public,
                     function_name: format!("{TEST_CASE_CLASS}.{name}"),
                     implicit_class_argument: None,
@@ -151,14 +227,18 @@ fn register_test_case() {
             )
         })
         .collect();
-    crate::class_registry::register_class(RuntimeClass {
+    RuntimeClass {
         display: None,
         events: Default::default(),
         name: TEST_CASE_CLASS.into(),
         parent: Some("handle".into()),
         properties: properties(&["Name"]),
         methods,
-    });
+    }
+}
+
+fn register_test_case() {
+    crate::class_registry::register_builtin_class(TEST_CASE_CLASS, selected_test_case_class());
     crate::class_registry::register_class(RuntimeClass {
         display: None,
         events: Default::default(),
@@ -256,6 +336,16 @@ mod tests {
     #[test]
     fn registers_testing_inheritance_and_qualification_methods() {
         ensure_testing_classes();
+        let runner = runmat_types::standard::UNIT_TEST_RUNNER.owned();
+        assert!(crate::class_registry::is_class_sealed(&runner));
+        let definition = crate::class_registry::get_class(&runner).unwrap();
+        assert!(definition.methods[&runmat_types::MethodName::from("withNoPlugins")].is_static);
+        assert!(!definition.methods[&runmat_types::MethodName::from("run")].is_static);
+        assert_eq!(
+            definition.properties[&runmat_types::MemberName::from("ArtifactsRootFolder")]
+                .set_access,
+            MemberAccess::Public
+        );
         assert!(crate::class_registry::is_class_or_subclass(
             &FUNCTION_TEST_CASE_CLASS.owned(),
             &TEST_CASE_CLASS.owned()

@@ -20,6 +20,7 @@ use runmat_types::{
 use runmat_value::Value;
 
 mod event_data;
+mod lineage;
 mod object_literal;
 mod registration;
 mod retained;
@@ -114,13 +115,47 @@ pub struct BoundRuntimeMethod {
 }
 
 #[derive(Debug, Clone)]
-pub struct RuntimeClass {
+pub struct RuntimeClass<P = Option<ClassIdentity>> {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: ClassIdentity,
-    pub parent: Option<ClassIdentity>,
+    /// The legacy one-parent producer uses Option. Registry state and
+    /// checked multi-parent producers use DirectSuperclasses.
+    pub parent: P,
     pub properties: HashMap<MemberName, RuntimeProperty>,
     pub methods: HashMap<MethodName, RuntimeMethod>,
     pub events: HashMap<MemberName, EventDeclaration>,
+}
+
+/// Canonical inheritance metadata after registration. None means the
+/// attribute was omitted; explicit false forbids handle ancestry.
+#[derive(Debug, Clone, Default)]
+pub struct DirectSuperclasses {
+    pub names: Vec<ClassIdentity>,
+    pub handle_compatible: Option<bool>,
+}
+
+impl From<Option<ClassIdentity>> for DirectSuperclasses {
+    fn from(parent: Option<ClassIdentity>) -> Self {
+        Self {
+            names: parent.into_iter().collect(),
+            handle_compatible: None,
+        }
+    }
+}
+
+pub type RegisteredRuntimeClass = RuntimeClass<DirectSuperclasses>;
+
+impl<P: Into<DirectSuperclasses>> RuntimeClass<P> {
+    fn into_registered(self) -> RegisteredRuntimeClass {
+        RuntimeClass {
+            display: self.display,
+            name: self.name,
+            parent: self.parent.into(),
+            properties: self.properties,
+            methods: self.methods,
+            events: self.events,
+        }
+    }
 }
 
 /// Session-aware registration check for lazily installed builtin classes.
@@ -183,7 +218,7 @@ thread_local! {
 #[derive(Debug, Clone)]
 pub(crate) struct RuntimeClassState {
     generation: u64,
-    classes: HashMap<ClassIdentity, RuntimeClass>,
+    classes: HashMap<ClassIdentity, RegisteredRuntimeClass>,
     method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
     sealed: HashSet<ClassIdentity>,
     abstract_classes: HashSet<ClassIdentity>,
@@ -222,6 +257,7 @@ impl RuntimeClassState {
         // Fixed value metadata belongs to session startup. Keep the separate
         // primitive baseline for checked products and authored class ancestry.
         for definition in standard_methods::bootstrapped_value_definitions() {
+            let definition = definition.into_registered();
             state
                 .method_bindings
                 .extend(bind_methods_for_class_with_ownership(
@@ -308,7 +344,7 @@ pub fn static_property_gc_roots() -> Vec<GcHandle> {
     collector.0
 }
 
-fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
+fn primitive_class_registry() -> HashMap<ClassIdentity, RegisteredRuntimeClass> {
     let mut registry = HashMap::new();
     for class_name in [
         standard::DOUBLE,
@@ -329,7 +365,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
                 display: None,
                 events: Default::default(),
                 name: class_name.owned(),
-                parent: None,
+                parent: DirectSuperclasses::default(),
                 properties: HashMap::new(),
                 methods: standard_runtime_methods(class_name),
             },
@@ -348,7 +384,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
                 display: None,
                 events: Default::default(),
                 name: name.owned(),
-                parent: parent.map(StaticClassIdentity::owned),
+                parent: parent.map(StaticClassIdentity::owned).into(),
                 properties: HashMap::new(),
                 methods: HashMap::new(),
             },
@@ -361,7 +397,7 @@ fn primitive_class_registry() -> HashMap<ClassIdentity, RuntimeClass> {
                 display: None,
                 events: Default::default(),
                 name: class_name.owned(),
-                parent: None,
+                parent: DirectSuperclasses::default(),
                 properties: HashMap::new(),
                 methods: standard_runtime_methods(class_name),
             },
@@ -415,20 +451,26 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
         standard::EVENT_DATA,
         standard::METADATA_PROPERTY,
         standard::METADATA_DYNAMIC_PROPERTY,
+        standard::UNIT_TEST_CASE,
+        standard::UNIT_TEST_RUNNER_PLUGIN,
+        standard::UNIT_TEST_PARALLELIZABLE,
     ]
     .into_iter()
     .any(|class| name.is(class))
 }
 
-pub fn register_class(def: RuntimeClass) {
-    register_class_with_modifiers(def, false, false);
+pub fn register_class(def: RuntimeClass<impl Into<DirectSuperclasses>>) {
+    register_class_with_ownership(def, false, false, false);
 }
 
 /// Publish a runtime-owned class from a compile-time class identity. An
 /// ordinary/source re-registration of the same class invalidates this marker.
 /// Declared builtin method targets bind directly, without same-name user-function
 /// capture. Non-builtin declarations retain the ordinary resolution fallback.
-pub fn register_builtin_class(identity: StaticClassIdentity, def: RuntimeClass) {
+pub fn register_builtin_class(
+    identity: StaticClassIdentity,
+    def: RuntimeClass<impl Into<DirectSuperclasses>>,
+) {
     register_builtin_class_kind(identity, def, false);
 }
 
@@ -438,7 +480,7 @@ pub(crate) fn register_abstract_builtin_class(identity: StaticClassIdentity, def
 
 fn register_builtin_class_kind(
     identity: StaticClassIdentity,
-    def: RuntimeClass,
+    def: RuntimeClass<impl Into<DirectSuperclasses>>,
     is_abstract: bool,
 ) {
     assert!(
@@ -457,14 +499,21 @@ pub fn register_class_with_modifiers(def: RuntimeClass, is_sealed: bool, is_abst
 }
 
 fn register_class_with_ownership(
-    def: RuntimeClass,
+    def: RuntimeClass<impl Into<DirectSuperclasses>>,
     is_sealed: bool,
     is_abstract: bool,
     runtime_owned: bool,
 ) {
+    let def = def.into_registered();
+    assert!(
+        def.parent.names.len() <= 1 && def.parent.handle_compatible.is_none(),
+        "new inheritance metadata requires checked class registration"
+    );
     retained::note_default_roots(&def);
     let class_name = def.name.clone();
     with_state_mut(|state| {
+        registration::validate_legacy_replacement(state, &def, is_sealed, is_abstract)
+            .expect("legacy registration would invalidate checked inheritance");
         state.builtin_issuances.remove(&class_name);
         state.generation = state.generation.wrapping_add(1).max(1);
         let bindings = bind_methods_for_class_with_ownership(
@@ -563,9 +612,33 @@ pub fn class_has_enumeration_member(class_name: &ClassIdentity, member: &str) ->
     })
 }
 
-pub fn get_class(name: &ClassIdentity) -> Option<RuntimeClass> {
+pub fn get_class(name: &ClassIdentity) -> Option<RegisteredRuntimeClass> {
     let selected = selected_projection();
     with_state(|state| effective_class(state, selected.as_deref(), name).cloned())
+}
+
+pub(crate) fn construction_classes(
+    name: &ClassIdentity,
+) -> Result<Option<(Vec<RegisteredRuntimeClass>, bool)>, crate::RuntimeError> {
+    let selected = selected_projection();
+    with_state(|state| {
+        let lookup = |class: &ClassIdentity| effective_class(state, selected.as_deref(), class);
+        if lookup(name).is_none() {
+            return Ok(None);
+        }
+        let branch = object_literal::construction_lineage(name, lookup)?;
+        let is_handle = branch
+            .ordered
+            .iter()
+            .any(|class| class.is(standard::HANDLE));
+        let defaults = branch
+            .initialization
+            .into_iter()
+            .filter(|class| !class.name.is(standard::HANDLE))
+            .cloned()
+            .collect();
+        Ok(Some((defaults, is_handle)))
+    })
 }
 
 /// The registered constructor name admitted by both descriptor deferral and
@@ -774,19 +847,12 @@ fn class_lineage_matches(
     }
     let selected = selected_projection();
     with_state(|state| {
-        let mut current = Some(class_name.clone());
-        let mut visited = HashSet::new();
-        while let Some(name) = current {
-            if !visited.insert(name.clone()) {
-                return false;
-            }
-            if equal(&name, ancestor_name) {
-                return true;
-            }
-            current = effective_class(state, selected.as_deref(), &name)
-                .and_then(|class| class.parent.clone());
-        }
-        false
+        lineage::walk(class_name, |name| {
+            effective_class(state, selected.as_deref(), name)
+        })
+        .ordered
+        .iter()
+        .any(|name| equal(name, ancestor_name))
     })
 }
 
@@ -794,19 +860,16 @@ pub fn superclass_chain(class_name: &ClassIdentity) -> Option<Vec<ClassIdentity>
     let selected = selected_projection();
     with_state(|state| {
         effective_class(state, selected.as_deref(), class_name)?;
-        let mut current = effective_class(state, selected.as_deref(), class_name)
-            .and_then(|class| class.parent.clone());
-        let mut visited = HashSet::from([class_name.clone()]);
-        let mut result = Vec::new();
-        while let Some(name) = current {
-            if !visited.insert(name.clone()) {
-                break;
-            }
-            result.push(name.clone());
-            current = effective_class(state, selected.as_deref(), &name)
-                .and_then(|class| class.parent.clone());
-        }
-        Some(result)
+        Some(
+            lineage::walk(class_name, |name| {
+                effective_class(state, selected.as_deref(), name)
+            })
+            .ordered
+            .into_iter()
+            .skip(1)
+            .cloned()
+            .collect(),
+        )
     })
 }
 
@@ -821,19 +884,45 @@ pub fn lookup_method(
     class_name: &ClassIdentity,
     method: &runmat_types::MethodName,
 ) -> Option<(RuntimeMethod, ClassIdentity)> {
-    lookup_member(class_name, |class| class.methods.get(method).cloned())
+    let selected = selected_projection();
+    with_state(|state| {
+        let lookup = |name: &ClassIdentity| effective_class(state, selected.as_deref(), name);
+        let (owner, declaration) = lineage::method(class_name, method, lookup, false).ok()??;
+        Some((declaration.clone(), owner.clone()))
+    })
 }
 
-/// Test whether ordinary dispatch would need instance-method selection,
-/// without cloning or admitting any method metadata.
-pub(crate) fn has_named_instance_method(class: &ClassIdentity, method: &str) -> bool {
-    with_lookup_member(class, |_, definition| {
-        definition
-            .methods
-            .get(method)
-            .map(|method| !method.is_static)
+/// Decide whether a finite preview needs ordinary instance-method resolution.
+/// The linear path can inspect existing definitions without scratch storage;
+/// a branching legacy hierarchy needs the ordinary lineage resolver.
+pub(crate) fn may_have_named_instance_method(class: &ClassIdentity, method: &str) -> bool {
+    let selected = selected_projection();
+    with_state(|state| {
+        let maximum = state.classes.len().saturating_add(
+            selected
+                .as_ref()
+                .map_or(0, |projection| projection.classes.len()),
+        );
+        let mut current = class;
+        let mut nearest = None;
+        for _ in 0..maximum {
+            let Some(definition) = effective_class(state, selected.as_deref(), current) else {
+                break;
+            };
+            if nearest.is_none() {
+                nearest = definition.methods.get(method).map(|method| !method.is_static);
+            }
+            if nearest == Some(true) {
+                return true;
+            }
+            match definition.parent.names.as_slice() {
+                [] => break,
+                [parent] => current = parent,
+                _ => return true,
+            }
+        }
+        nearest.unwrap_or(false)
     })
-    .unwrap_or(false)
 }
 
 pub fn lookup_event(
@@ -877,30 +966,20 @@ pub fn lookup_bound_method(
 ) -> Option<BoundRuntimeMethod> {
     let selected = selected_projection();
     with_state(|state| {
-        let mut current = Some(class_name.clone());
-        let mut visited = HashSet::new();
-        while let Some(name) = current {
-            if !visited.insert(name.clone()) {
-                break;
-            }
-            let class = effective_class(state, selected.as_deref(), &name)?;
-            let binding = match selected.as_deref() {
-                Some(projection) if projection.classes.contains_key(&name) => projection
-                    .method_bindings
-                    .get(&(name.clone(), method.clone())),
-                _ => state.method_bindings.get(&(name.clone(), method.clone())),
-            };
-            if let Some(binding) = binding {
-                return Some(binding.clone());
-            }
-            current = class.parent.clone();
+        let lookup = |name: &ClassIdentity| effective_class(state, selected.as_deref(), name);
+        let (owner, _) = lineage::method(class_name, method, lookup, false).ok()??;
+        match selected.as_deref() {
+            Some(projection) if projection.classes.contains_key(owner) => projection
+                .method_bindings
+                .get(&(owner.clone(), method.clone())),
+            _ => state.method_bindings.get(&(owner.clone(), method.clone())),
         }
-        None
+        .cloned()
     })
 }
 
 fn bind_class_methods(
-    classes: &HashMap<ClassIdentity, RuntimeClass>,
+    classes: &HashMap<ClassIdentity, RegisteredRuntimeClass>,
     generation: ClassRegistryRevision,
 ) -> HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod> {
     classes
@@ -910,7 +989,7 @@ fn bind_class_methods(
 }
 
 fn bind_methods_for_class_with<'a>(
-    class: &'a RuntimeClass,
+    class: &'a RegisteredRuntimeClass,
     generation: ClassRegistryRevision,
     explicit: Option<&'a std::collections::HashMap<MethodName, runmat_value::BoundFunctionBinding>>,
 ) -> impl Iterator<Item = ((ClassIdentity, MethodName), BoundRuntimeMethod)> + 'a {
@@ -918,7 +997,7 @@ fn bind_methods_for_class_with<'a>(
 }
 
 fn bind_methods_for_class_with_ownership<'a>(
-    class: &'a RuntimeClass,
+    class: &'a RegisteredRuntimeClass,
     generation: ClassRegistryRevision,
     explicit: Option<&'a std::collections::HashMap<MethodName, runmat_value::BoundFunctionBinding>>,
     runtime_owned: bool,
@@ -1023,36 +1102,15 @@ fn runtime_named_callable(name: &str) -> (CallableIdentity, CallableFallbackPoli
 
 fn lookup_member<T>(
     class_name: &ClassIdentity,
-    mut member: impl FnMut(&RuntimeClass) -> Option<T>,
+    mut member: impl FnMut(&RegisteredRuntimeClass) -> Option<T>,
 ) -> Option<(T, ClassIdentity)> {
-    with_lookup_member(class_name, |name, class| {
-        member(class).map(|value| (value, name.clone()))
-    })
-}
-
-fn with_lookup_member<T>(
-    class_name: &ClassIdentity,
-    mut member: impl FnMut(&ClassIdentity, &RuntimeClass) -> Option<T>,
-) -> Option<T> {
     let selected = selected_projection();
     with_state(|state| {
-        let mut current = class_name;
-        // Every effective definition comes from one of these two owner maps.
-        // Following one parent per definition cannot discover a new member
-        // beyond this bound, even if a legacy registration carries a cycle.
-        let maximum = state.classes.len().saturating_add(
-            selected
-                .as_ref()
-                .map_or(0, |projection| projection.classes.len()),
-        );
-        for _ in 0..maximum {
-            let class = effective_class(state, selected.as_deref(), current)?;
-            if let Some(value) = member(current, class) {
-                return Some(value);
-            }
-            current = class.parent.as_ref()?;
-        }
-        None
+        let lookup = |name: &ClassIdentity| effective_class(state, selected.as_deref(), name);
+        lineage::walk(class_name, lookup)
+            .ordered
+            .into_iter()
+            .find_map(|name| member(lookup(name)?).map(|value| (value, name.clone())))
     })
 }
 
@@ -1084,7 +1142,7 @@ fn effective_class<'a>(
     state: &'a RuntimeClassState,
     selected: Option<&'a SelectedClassProjection>,
     name: &ClassIdentity,
-) -> Option<&'a RuntimeClass> {
+) -> Option<&'a RegisteredRuntimeClass> {
     selected
         .and_then(|projection| projection.classes.get(name))
         .or_else(|| state.classes.get(name))
@@ -1366,7 +1424,7 @@ mod tests {
     #[test]
     fn standard_event_data_exposes_private_set_source_fields() {
         let class = get_class(&standard::EVENT_DATA.owned()).expect("standard EventData");
-        assert_eq!(class.parent, Some(standard::HANDLE.owned()));
+        assert_eq!(class.parent.names, vec![standard::HANDLE.owned()]);
         for name in ["Source", "EventName"] {
             let (property, owner) =
                 lookup_property(&standard::EVENT_DATA.owned(), &MemberName::from(name)).unwrap();

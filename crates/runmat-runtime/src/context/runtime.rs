@@ -216,6 +216,7 @@ pub struct RuntimeContext {
     selected_object_class: Option<Rc<runmat_value::SelectedObjectClassFacts>>,
     selected_method_body: Option<SelectedMethodBodyOwner>,
     selected_method_frame: Option<AdmittedSelectedMethodFrame>,
+    protected_run_test_hook: Option<Rc<crate::testing::ProtectedRunTestHook>>,
     retained_super_constructors: Option<Rc<[super::RetainedSuperConstructorBinding]>>,
     retained_super_caller_origin: Option<runmat_execution::FunctionBindingOrigin>,
     // One exact superclass-body dispatch, never an ambient constructor mode.
@@ -405,6 +406,7 @@ impl RuntimeContext {
             selected_object_class: None,
             selected_method_body: None,
             selected_method_frame: None,
+            protected_run_test_hook: None,
             retained_super_constructors: None,
             retained_super_caller_origin: None,
             retained_super_body: None,
@@ -695,6 +697,7 @@ impl RuntimeContext {
         self.selected_object_class = None;
         self.selected_method_body = None;
         self.selected_method_frame = None;
+        self.protected_run_test_hook = None;
         self
     }
 

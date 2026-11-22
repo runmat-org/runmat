@@ -547,6 +547,35 @@ fn encode_exception_value(
     })
 }
 
+/// A native test receipt may carry presentation of an actual caught error,
+/// but no portable executable source ordinals or authority to local code.
+pub(crate) fn encode_test_diagnostic_exception(
+    original: crate::runtime_error::RuntimeErrorOwner,
+) -> Result<ExceptionValue, ValueCodecError> {
+    struct TestDiagnosticPresentation;
+    impl InlineSourceAuthority for TestDiagnosticPresentation {
+        fn session_lease(&self) -> std::sync::Weak<()> {
+            std::sync::Weak::new()
+        }
+        fn frame_ordinal(
+            &self, _frame: &crate::CallFrame,
+        ) -> Result<runmat_types::ProgramSourceId, &'static str> {
+            Err("test exception contains a frame without detached diagnostic presentation")
+        }
+        fn render_call_stack(&self, error: &crate::RuntimeError) -> Vec<String> {
+            crate::execution::errors::render_source_call_stack_with(error, |_| None)
+        }
+        fn allows_detached_diagnostics(&self) -> bool {
+            true
+        }
+    }
+    if original.identifier().is_none() {
+        return Err(ValueCodecError::unsupported("$", "test exception lacks an original identifier"));
+    }
+    let value = crate::runtime_error::exception_from_error(original);
+    encode_exception_value(&value, "$", Some(&TestDiagnosticPresentation))
+}
+
 fn encode_integer_scalar(value: &IntValue) -> InlineValue {
     match value {
         IntValue::I8(value) => InlineValue::I8(*value),

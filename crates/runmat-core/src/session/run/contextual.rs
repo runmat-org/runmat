@@ -16,14 +16,7 @@ pub(super) async fn prepare<'a>(
     #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
 ) -> Result<Prepared<'a>, RunError> {
     let _test_services =
-        runmat_runtime::testing::install_test_services(crate::testing::runtime_adapter::services(
-            session.compat_mode,
-            session.project_handoff.clone(),
-            #[cfg(not(target_arch = "wasm32"))]
-            session.local_tasks.child_scope_factory(),
-            #[cfg(not(target_arch = "wasm32"))]
-            Some(session.mex_runtime.native_lane_child_factory()),
-        ));
+        runmat_runtime::testing::install_test_services(session.builtin_test_services());
     session.configure_dynamic_function_services();
     let companion = super::super::compile::companion_source_statements_for_input_async(
         session.current_source_fullpath_name(),

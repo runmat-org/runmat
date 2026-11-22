@@ -42,6 +42,10 @@ pub(super) fn report_case(
         .iter()
         .flat_map(|attempt| &attempt.diagnostics)
     {
+        if runmat_test::lifecycle::QualificationKind::passing_kind(&diagnostic.identifier).is_some()
+        {
+            continue;
+        }
         if diagnostic.identifier == "RunMat:Test:Log" {
             if !TestVerbosity::logged_level(diagnostic)
                 .is_some_and(|level| level <= settings.logging)
@@ -59,8 +63,12 @@ pub(super) fn report_case(
         }
         write(&diagnostic.message)?;
         write("\n")?;
+        for message in diagnostic.failure_diagnostics() {
+            write(message)?;
+            write("\n")?;
+        }
         if settings.diagnostics == TestVerbosity::Verbose {
-            for detail in &diagnostic.details {
+            for detail in diagnostic.additional_visible_details() {
                 write("  ")?;
                 write(&detail.label)?;
                 write(": ")?;

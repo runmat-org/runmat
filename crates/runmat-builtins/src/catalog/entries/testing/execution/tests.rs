@@ -86,11 +86,17 @@ fn constructor_and_plugin_mutation_preserve_handle_semantics() {
         StorageFact::Opaque,
     );
     let add = inference::add_plugin(
-        &call(vec![runner.outputs[0].clone(), plugin], 1),
+        &call(vec![runner.outputs[0].clone(), plugin.clone()], 0),
         &ADD_PLUGIN_CATALOG_ENTRY,
     );
     assert!(add.diagnostics.is_empty(), "{:#?}", add.diagnostics);
-    assert_eq!(add.outputs[0], runner.outputs[0]);
+    assert!(add.outputs.is_empty());
+    assert!(!inference::add_plugin(
+        &call(vec![runner.outputs[0].clone(), plugin], 1),
+        &ADD_PLUGIN_CATALOG_ENTRY,
+    )
+    .diagnostics
+    .is_empty());
 }
 
 #[test]

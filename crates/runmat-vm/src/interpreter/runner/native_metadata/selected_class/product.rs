@@ -1,16 +1,29 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use runmat_hir::FunctionId;
 use runmat_runtime::source_context::SelectedProgramSourceOwner;
-use runmat_types::ClassIdentity;
+use runmat_types::{ClassIdentity, ClassMethodOwner, ClassMethodRole};
 
 use super::{checked_class_instruction, mex, selected_declarations_from, Instr};
 use crate::FunctionRegistry;
 
 #[path = "product/object_facts.rs"]
 mod object_facts;
+
+fn retain_checked_class_instructions(
+    instructions: &[Instr],
+) -> Result<Vec<Instr>, runmat_runtime::RuntimeError> {
+    let mut declarations = Vec::new();
+    for instruction in instructions {
+        if checked_class_instruction(instruction)?.is_some() {
+            declarations.push(instruction.clone());
+        }
+    }
+    Ok(declarations)
+}
 
 /// One admitted constructor's complete class ancestry and the exact issued
 /// source tables that produced it. It owns neither a RuntimeContext nor an
@@ -85,15 +98,9 @@ impl SelectedDeclarationProduct {
             interop_receipt,
             static_imports: Rc::new(admitted.static_imports().to_vec()),
             static_targets: Rc::new(Vec::new()),
-            declarations: Arc::new(
-                admitted
-                    .bytecode()
-                    .instructions
-                    .iter()
-                    .filter(|instruction| checked_class_instruction(instruction).is_some())
-                    .cloned()
-                    .collect(),
-            ),
+            declarations: Arc::new(retain_checked_class_instructions(
+                &admitted.bytecode().instructions,
+            )?),
         }))
     }
 
@@ -159,6 +166,39 @@ impl SelectedDeclarationProduct {
 }
 
 impl SelectedClassProduct {
+    /// Inherited instance bodies are a receiver dependency even when a
+    /// superclass has no authored constructor to call. The compiler's
+    /// declaration stream selects the ancestry; the caller must still admit
+    /// each method against its exact executable and source owners.
+    pub(crate) fn declared_instance_method_owners(
+        instructions: &[Instr],
+        selected_class: &ClassIdentity,
+    ) -> Result<HashSet<ClassMethodOwner>, runmat_runtime::RuntimeError> {
+        let (declarations, _) = selected_declarations_from(instructions, selected_class)?;
+        Ok(declarations
+            .into_iter()
+            .filter_map(|instruction| match instruction {
+                Instr::RegisterClass { name, methods, .. } => Some((name, methods)),
+                _ => None,
+            })
+            .flat_map(|(class, methods)| {
+                methods
+                    .iter()
+                    .filter(|method| {
+                        method.role == ClassMethodRole::Ordinary
+                            && !method.is_static
+                            && !method.is_abstract
+                    })
+                    .map(move |method| ClassMethodOwner {
+                        declaring_class: class.clone(),
+                        method: method.name.clone(),
+                        is_static: false,
+                        role: ClassMethodRole::Ordinary,
+                    })
+            })
+            .collect())
+    }
+
     /// Capture class-only ancestry from the exact generation selected at
     /// constructor publication. Each retained declaration includes only
     /// immutable code/source/foreign facts and port-free static target
@@ -358,14 +398,9 @@ impl SelectedClassProduct {
                     interop_receipt: receipt.clone(),
                     static_imports: Rc::new(unit.static_imports().to_vec()),
                     static_targets: Rc::new(Vec::new()),
-                    declarations: Arc::new(
-                        unit.bytecode()
-                            .instructions
-                            .iter()
-                            .filter(|instruction| checked_class_instruction(instruction).is_some())
-                            .cloned()
-                            .collect(),
-                    ),
+                    declarations: Arc::new(retain_checked_class_instructions(
+                        &unit.bytecode().instructions,
+                    )?),
                 });
             }
         }
@@ -476,11 +511,12 @@ impl SelectedClassProduct {
         if let Some(projection) = self.projection.borrow().as_ref() {
             return Ok(Rc::clone(projection));
         }
-        let classes = self
-            .declarations
-            .iter()
-            .filter_map(checked_class_instruction)
-            .collect();
+        let mut classes = Vec::new();
+        for instruction in self.declarations.iter() {
+            if let Some(class) = checked_class_instruction(instruction)? {
+                classes.push(class);
+            }
+        }
         let projection =
             runmat_runtime::class_registry::prepare_selected_class_projection(classes)?;
         *self.projection.borrow_mut() = Some(Rc::clone(&projection));

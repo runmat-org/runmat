@@ -115,6 +115,9 @@ impl ProgramTarget {
             | ExecutableForm::InterpreterScriptV2
             | ExecutableForm::InterpreterRegionSourcesV1
             | ExecutableForm::TestAttemptV1
+            | ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1
             | ExecutableForm::MeshingWorkload
             | ExecutableForm::AnalysisWorkload
             | ExecutableForm::GeometryWorkload

@@ -486,17 +486,17 @@ the component. No new facts are emitted with the legacy pair.
 
 ### Preserve paired portable revisions
 
-The instruction wire owner admits exactly bytecode/function-registry pairs
-27/19, 28/20, and 32/24. The 27/19 pair requires all class/method display records and
-property Hidden/Abstract fields to be omitted. Even an explicit Unknown display
-record is a new field and is rejected under 27/19. The later pairs accept
-optional evidence, with omission still meaning Unknown. Only 32/24 carries
-automatic function-statement results. The experimental 30/22 and 31/23
-formats also describe capabilities outside this intake and are not admitted.
-Interpreter V2 scripts use bytecode 27, 28, or 32; programs require the
-corresponding exact registry pair.
+Interpreter V2 accepts four exact bytecode/function-registry pairs: 27/19,
+28/20, 33/25, and 34/26. The 27/19 pair requires absent class and method
+display records and absent property Hidden and Abstract fields. The later
+pairs can carry this evidence; omission means Unknown. The 33/25 and
+34/26 pairs carry automatic results for function and dotted statements.
+Only 34/26 carries ordered direct superclass lists. The earlier development
+pairs 30/22, 31/23, and 32/24 require recompilation. Scripts carry the
+bytecode revision; programs carry both revisions.
 
-Fresh compilation emits 32/24. The admitted revision is retained as nonserialized
+Fresh compilation normally emits 33/25. A staged class body with direct
+superclass lists uses 34/26. The admitted revision is retained as nonserialized
 transport provenance in Bytecode/FunctionRegistry and Core's existing imported
 contract. It supplies no definition or receiver authority and is excluded from
 semantic body fingerprints. Re-encoding preserves an admitted legacy pair or an
@@ -506,7 +506,7 @@ foreign projections are removed. Core imports each original dependency product
 under its own pair and preserves that pair through registry reconstruction and
 exact envelope re-emission. The outer executable protocol is unchanged.
 Executable worker requests also check the MIR revision; the function-statement
-form uses MIR 22 and Native IR 26. Reading an older interpreter artifact does
+form uses MIR 23 and Native IR 27. Reading an older interpreter artifact does
 not grant admission to an older executable-unit or Native IR envelope.
 
 Recompiling an original declaration can supply facts missing from a legacy

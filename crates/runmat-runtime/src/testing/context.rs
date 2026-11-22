@@ -17,8 +17,47 @@ pub struct ActiveTestContext {
 #[derive(Clone, Debug)]
 pub struct RuntimeTeardownInvocation {
     pub semantic_path: String,
-    pub callback: crate::execution::RootedValue,
-    pub arguments: crate::call::BuiltinArguments,
+    pub action: RuntimeTeardownAction,
+}
+
+#[derive(Clone, Debug)]
+pub enum RuntimeTeardownAction {
+    Callable {
+        callback: crate::execution::RootedValue,
+        arguments: crate::call::BuiltinArguments,
+    },
+    RestorePath(RuntimeFixturePathRestore),
+}
+
+#[derive(Clone, Debug)]
+pub struct RuntimeFixturePathRestore {
+    issuer: crate::context::RuntimeContextLocalId,
+    scope: Rc<RefCell<Option<crate::builtins::common::path_state::TestPathFixtureScope>>>,
+}
+
+impl RuntimeFixturePathRestore {
+    pub fn complete(self, runtime: &crate::context::RuntimeContext) -> crate::BuiltinResult<()> {
+        let error = |message: &str| {
+            crate::build_runtime_error(message)
+                .with_builtin("applyFixture")
+                .with_identifier("RunMat:Testing:InvalidFixture")
+                .build()
+        };
+        let mut current = self.scope.borrow_mut();
+        let scope = current
+            .as_ref()
+            .ok_or_else(|| error("test fixture path was already restored"))?;
+        if runtime.local_identity() != self.issuer
+            || !runtime
+                .search_path()
+                .is_some_and(|path| scope.belongs_to(path))
+        {
+            return Err(error("test fixture path belongs to a different session"));
+        }
+        let scope = current.take().expect("matched live fixture path");
+        drop(current);
+        scope.restore().map_err(|source| error(&source.to_string()))
+    }
 }
 
 #[derive(Debug)]
@@ -27,6 +66,12 @@ pub(crate) struct ContextState {
     limits: ProtocolLimits,
     commands: Vec<TestCommand>,
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
+    selected_case_receiver: Option<crate::execution::RootedValue>,
+    shared_fixture_receivers: Rc<[crate::execution::RootedValue]>,
+    failure_callbacks: Option<super::FailureCallbackRegistry>,
+    local_artifacts: Option<super::LocalTestArtifacts>,
+    record_passing: bool,
+    passing_commands: usize,
     diagnostic_instruction: Option<(SourceId, Span)>,
 }
 
@@ -40,12 +85,39 @@ impl TestContextHandle {
         self.state.borrow().active.clone()
     }
 
+    /// Bind the actual case object supplied to a selected compiled procedure.
+    /// Later language calls cannot select equivalent or foreign case objects.
+    pub fn bind_selected_case_receiver(&self, receiver: crate::execution::RootedValue) {
+        self.state.borrow_mut().selected_case_receiver = Some(receiver);
+    }
+
+    pub fn bind_shared_fixture_receivers(&self, fixtures: Rc<[crate::execution::RootedValue]>) {
+        self.state.borrow_mut().shared_fixture_receivers = fixtures;
+    }
+
+    pub fn bind_failure_callbacks(&self, callbacks: super::FailureCallbackRegistry) {
+        let mut state = self.state.borrow_mut();
+        if callbacks.belongs_to(&state.active.execution) {
+            state.failure_callbacks = Some(callbacks);
+        }
+    }
+
+    pub fn bind_local_artifacts(&self, artifacts: super::LocalTestArtifacts) {
+        self.state.borrow_mut().local_artifacts = Some(artifacts);
+    }
+
+    pub fn enable_passing_diagnostics(&self) {
+        self.state.borrow_mut().record_passing = true;
+    }
+
     pub fn commands(&self) -> Vec<TestCommand> {
         self.state.borrow().commands.clone()
     }
 
     pub fn take_commands(&self) -> Vec<TestCommand> {
-        std::mem::take(&mut self.state.borrow_mut().commands)
+        let mut state = self.state.borrow_mut();
+        state.passing_commands = 0;
+        std::mem::take(&mut state.commands)
     }
 
     pub fn runtime_teardowns(&self) -> Vec<RuntimeTeardownInvocation> {
@@ -122,6 +194,12 @@ fn install_test_context_for_state(
         limits,
         commands: Vec::new(),
         runtime_teardowns: Vec::new(),
+        selected_case_receiver: None,
+        shared_fixture_receivers: Rc::default(),
+        failure_callbacks: None,
+        local_artifacts: None,
+        record_passing: false,
+        passing_commands: 0,
         diagnostic_instruction: None,
     }));
     if let Some(context) = &context {
@@ -137,6 +215,51 @@ fn current_test_context_state() -> Option<Rc<RefCell<ContextState>>> {
         return context.state().test_contexts.borrow().last().cloned();
     }
     TEST_CONTEXT_STACK.with(|stack| stack.borrow().last().cloned())
+}
+
+pub(crate) async fn evaluate_selected_figure_diagnostic(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &runmat_value::Value,
+) -> crate::BuiltinResult<Option<super::figure_diagnostic::LocalDiagnostic>> {
+    let Some(runtime) = runtime else {
+        return Ok(None);
+    };
+    let Some(request) = super::figure_diagnostic::FigureDiagnostic::from_value(runtime, value)?
+    else {
+        return Ok(None);
+    };
+    let artifacts = selected_test_artifacts(runtime);
+    Ok(Some(request.evaluate(runtime, artifacts.as_ref()).await))
+}
+
+pub(super) fn selected_test_artifacts(
+    runtime: &crate::context::RuntimeContext,
+) -> Option<super::LocalTestArtifacts> {
+    if let Some(worker) = runtime.state().test_worker_artifacts.borrow().clone() {
+        return Some(worker);
+    }
+    runtime
+        .state()
+        .test_contexts
+        .borrow()
+        .last()
+        .and_then(|state| state.borrow().local_artifacts.clone())
+}
+
+pub(super) fn owns_declared_fixture_receiver(
+    runtime: &crate::context::RuntimeContext,
+    receiver: &runmat_value::HandleRef,
+) -> bool {
+    use runmat_test::lifecycle::ExecutionPhase;
+    runtime.state().test_contexts.borrow().last().is_some_and(|state| {
+        let state = state.borrow();
+        matches!(state.active.phase, ExecutionPhase::ClassSetup | ExecutionPhase::ClassTeardown
+            | ExecutionPhase::TestSetup | ExecutionPhase::TestTeardown)
+            && state.selected_case_receiver.as_ref().is_some_and(|value| {
+                matches!(value.value(), runmat_value::Value::HandleObject(selected)
+                    if selected.class_name == receiver.class_name && selected.target == receiver.target)
+            })
+    })
 }
 
 pub fn record_runtime_teardown(
@@ -168,54 +291,95 @@ pub fn record_runtime_teardown(
             }
         };
         let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
-        let mut state = state.borrow_mut();
-        validate_runtime_teardown_state(&state).map_err(lifecycle_error)?;
-        let semantic_path = format!(
-            "runtime-teardown:{}:{}:{}",
-            state.active.execution.test_id.as_str(),
-            state.active.execution.attempt,
-            state.runtime_teardowns.len()
-        );
-        let source = crate::source_context::current_source_info();
-        let relative_path = source
-            .as_ref()
-            .map(|source| {
-                source
-                    .fullpath_name
-                    .as_deref()
-                    .unwrap_or(source.name.as_ref())
-                    .to_string()
-            })
-            .unwrap_or_default();
-        let procedure = ProcedureDescriptor {
-            semantic_path: semantic_path.clone(),
-            display_name: callback_name.into_string_unbounded(),
-            kind: ProcedureKind::Teardown,
-            source: SourceDescriptor {
-                owner_identity: "runtime:test-context".into(),
-                semantic_path: semantic_path.clone(),
-                relative_path,
-                span: SourceSpan {
-                    start_byte: 0,
-                    end_byte: 0,
-                    start_line: 1,
-                    start_column: 1,
-                    end_line: 1,
-                    end_column: 1,
-                },
+        record_teardown(
+            &mut state.borrow_mut(),
+            callback_name.into_string_unbounded(),
+            RuntimeTeardownAction::Callable {
+                callback,
+                arguments,
             },
-        };
-        let scope = state.active.scope.clone();
-        state
-            .commands
-            .push(TestCommand::AddTeardown { scope, procedure });
-        state.runtime_teardowns.push(RuntimeTeardownInvocation {
-            semantic_path,
-            callback,
-            arguments,
-        });
+        )
+        .map_err(lifecycle_error)?;
         Ok(())
     }
+}
+
+pub(crate) fn record_runtime_path_restore(
+    runtime: &crate::context::RuntimeContext,
+    scope: crate::builtins::common::path_state::TestPathFixtureScope,
+) -> crate::BuiltinResult<()> {
+    let _runtime_scope = runtime.enter();
+    let error = |message| {
+        crate::build_runtime_error(message)
+            .with_builtin("applyFixture")
+            .with_identifier("RunMat:Testing:InvalidFixture")
+            .build()
+    };
+    let state = runtime_teardown_context_in(Some(runtime)).map_err(error)?;
+    record_teardown(
+        &mut state.borrow_mut(),
+        "restore PathFixture".into(),
+        RuntimeTeardownAction::RestorePath(RuntimeFixturePathRestore {
+            issuer: runtime.local_identity(),
+            scope: Rc::new(RefCell::new(Some(scope))),
+        }),
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
+fn record_teardown(
+    state: &mut ContextState,
+    display_name: String,
+    action: RuntimeTeardownAction,
+) -> Result<(), &'static str> {
+    validate_runtime_teardown_state(state)?;
+    let semantic_path = format!(
+        "runtime-teardown:{}:{}:{:?}:{}:{}",
+        state.active.execution.test_id.as_str(),
+        state.active.execution.attempt,
+        state.active.phase,
+        state.active.scope.identity,
+        state.runtime_teardowns.len()
+    );
+    let source = crate::source_context::current_source_info();
+    let relative_path = source
+        .as_ref()
+        .map(|source| {
+            source
+                .fullpath_name
+                .as_deref()
+                .unwrap_or(source.name.as_ref())
+                .to_string()
+        })
+        .unwrap_or_default();
+    let procedure = ProcedureDescriptor {
+        semantic_path: semantic_path.clone(),
+        display_name,
+        kind: ProcedureKind::Teardown,
+        source: SourceDescriptor {
+            owner_identity: "runtime:test-context".into(),
+            semantic_path: semantic_path.clone(),
+            relative_path,
+            span: SourceSpan {
+                start_byte: 0,
+                end_byte: 0,
+                start_line: 1,
+                start_column: 1,
+                end_line: 1,
+                end_column: 1,
+            },
+        },
+    };
+    let scope = state.active.scope.clone();
+    state
+        .commands
+        .push(TestCommand::AddTeardown { scope, procedure });
+    state.runtime_teardowns.push(RuntimeTeardownInvocation {
+        semantic_path,
+        action,
+    });
+    Ok(())
 }
 
 /// Check lifecycle admission before a fixture mutates the path or filesystem.
@@ -249,10 +413,11 @@ fn runtime_teardown_context() -> Result<Rc<RefCell<ContextState>>, &'static str>
 }
 
 fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static str> {
+    ensure_not_failure_callback(state)?;
     if state.active.phase.is_teardown() {
         return Err("addTeardown cannot be registered from a teardown phase");
     }
-    if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
+    if ordinary_command_limit_reached(state) {
         return Err("testing command limit exceeded");
     }
     Ok(())
@@ -260,6 +425,37 @@ fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static 
 
 pub fn active_test_context() -> Option<ActiveTestContext> {
     current_test_context_state().map(|state| state.borrow().active.clone())
+}
+
+pub(crate) fn wants_passing_diagnostics() -> bool {
+    current_test_context_state().is_some_and(|state| {
+        let state = state.borrow();
+        state.record_passing
+            && state.passing_commands < state.limits.max_commands_per_invocation as usize
+            && ensure_not_failure_callback(&state).is_ok()
+    })
+}
+
+pub(crate) fn record_passing_diagnostic(diagnostic: runmat_test::result::Diagnostic) {
+    if let Some(state) = current_test_context_state() {
+        let mut state = state.borrow_mut();
+        // Keep source order without consuming command slots needed by later
+        // failures, teardowns or other lifecycle effects.
+        if state.record_passing
+            && state.passing_commands < state.limits.max_commands_per_invocation as usize
+            && ensure_not_failure_callback(&state).is_ok()
+        {
+            state.passing_commands += 1;
+            state
+                .commands
+                .push(TestCommand::RecordDiagnostic { diagnostic });
+        }
+    }
+}
+
+fn ordinary_command_limit_reached(state: &ContextState) -> bool {
+    state.commands.len().saturating_sub(state.passing_commands)
+        >= state.limits.max_commands_per_invocation as usize
 }
 
 /// The live testing event owner for a selected execution frame.
@@ -354,11 +550,264 @@ pub fn record_test_command(command: TestCommand) -> Result<(), &'static str> {
         let state = current_test_context_state()
             .ok_or("testing command requires an active test lifecycle context")?;
         let mut state = state.borrow_mut();
-        if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
+        ensure_not_failure_callback(&state)?;
+        if ordinary_command_limit_reached(&state) {
             return Err("testing command limit exceeded");
         }
         state.commands.push(command);
         Ok(())
+    }
+}
+
+pub(crate) fn register_failure_text(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    messages: Vec<String>,
+    include_assumptions: bool,
+) -> Result<(), &'static str> {
+    let state = selected_failure_context(runtime, receiver)?;
+    let mut state = state.borrow_mut();
+    ensure_not_failure_callback(&state)?;
+    let bytes = messages
+        .iter()
+        .fold(0usize, |bytes, message| bytes.saturating_add(message.len()));
+    if ordinary_command_limit_reached(&state)
+        || messages.len() > state.limits.max_diagnostics_per_attempt as usize
+        || bytes > state.limits.max_output_bytes_per_attempt as usize
+    {
+        return Err("onFailure exceeded the selected test's diagnostic budget");
+    }
+    state.commands.push(TestCommand::RegisterFailureText {
+        messages,
+        include_assumptions,
+    });
+    Ok(())
+}
+
+fn ensure_not_failure_callback(state: &ContextState) -> Result<(), &'static str> {
+    if state
+        .failure_callbacks
+        .as_ref()
+        .is_some_and(super::FailureCallbackRegistry::is_evaluating)
+    {
+        Err("a failure diagnostic cannot modify its test lifecycle")
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn register_failure_callback(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    callback: runmat_value::Value,
+    include_assumptions: bool,
+) -> crate::BuiltinResult<()> {
+    selected_failure_context(runtime, receiver).map_err(failure_diagnostic_error)?;
+    let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
+    register_failure_actions(
+        runtime,
+        receiver,
+        std::iter::once(super::FailureDiagnosticAction::Callable(callback)),
+        include_assumptions,
+    )
+}
+
+pub(crate) fn try_register_failure_figure(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    diagnostic: &runmat_value::Value,
+    include_assumptions: bool,
+) -> crate::BuiltinResult<bool> {
+    let Some(execution) = runtime else {
+        return Ok(false);
+    };
+    use runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC as EXPECTED;
+    let diagnostics = match diagnostic {
+        runmat_value::Value::HandleObject(handle) if handle.class_name == EXPECTED => {
+            std::slice::from_ref(diagnostic)
+        }
+        runmat_value::Value::ObjectArray(array) if array.class_name().is(EXPECTED) => array.data(),
+        _ => return Ok(false),
+    };
+    #[cfg(not(feature = "plot-core"))]
+    {
+        let _ = (execution, receiver, diagnostics, include_assumptions);
+        Err(super::figure_diagnostic::graphics_unavailable())
+    }
+    #[cfg(feature = "plot-core")]
+    {
+        let error = failure_diagnostic_error;
+        let selected = selected_failure_context(runtime, receiver).map_err(error)?;
+        let maximum = selected.borrow().limits.max_diagnostics_per_attempt as usize;
+        if diagnostics.len() > maximum {
+            return Err(error(
+                "onFailure exceeded the selected test's diagnostic item budget",
+            ));
+        }
+        let mut actions = Vec::with_capacity(diagnostics.len());
+        for member in diagnostics {
+            let figure = super::figure_diagnostic::FigureDiagnostic::from_value(execution, member)?
+                .ok_or_else(|| error("onFailure requires valid FigureDiagnostic array elements"))?;
+            actions.push(super::FailureDiagnosticAction::Figure(figure));
+        }
+        register_failure_actions(runtime, receiver, actions.into_iter(), include_assumptions)?;
+        Ok(true)
+    }
+}
+
+fn failure_diagnostic_error(message: &'static str) -> crate::RuntimeError {
+    crate::build_runtime_error(message)
+        .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
+        .with_builtin("matlab.unittest.TestCase.onFailure")
+        .build()
+}
+
+fn register_failure_actions(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    actions: impl ExactSizeIterator<Item = super::FailureDiagnosticAction>,
+    include_assumptions: bool,
+) -> crate::BuiltinResult<()> {
+    let error = failure_diagnostic_error;
+    let state = selected_failure_context(runtime, receiver).map_err(error)?;
+    let mut state = state.borrow_mut();
+    let used = state.commands.len().saturating_sub(state.passing_commands);
+    if actions.len() > (state.limits.max_commands_per_invocation as usize).saturating_sub(used) {
+        return Err(error(
+            "onFailure exceeded the selected test's diagnostic budget",
+        ));
+    }
+    let registry = state
+        .failure_callbacks
+        .as_ref()
+        .ok_or_else(|| error("onFailure callback requires the selected executor"))?;
+    let ids = registry
+        .register(
+            &state.active.execution,
+            state.active.scope.clone(),
+            actions,
+            include_assumptions,
+            state.limits.max_diagnostics_per_attempt as usize,
+        )
+        .map_err(error)?;
+    state
+        .commands
+        .extend(ids.map(|id| TestCommand::RegisterFailureCallback {
+            id,
+            include_assumptions,
+        }));
+    Ok(())
+}
+
+fn selected_failure_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+) -> Result<Rc<RefCell<ContextState>>, &'static str> {
+    selected_case_context(
+        runtime,
+        receiver,
+        "onFailure requires a selected test invocation",
+        "onFailure requires the selected TestCase",
+    )
+}
+
+pub(crate) fn selected_shared_fixture_receivers(
+    runtime: &crate::context::RuntimeContext,
+    receiver: &runmat_value::Value,
+) -> Result<Rc<[crate::execution::RootedValue]>, &'static str> {
+    let state = selected_case_context(
+        Some(runtime),
+        receiver,
+        "getSharedTestFixtures requires a selected test invocation",
+        "getSharedTestFixtures requires the selected TestCase",
+    )?;
+    let fixtures = state.borrow().shared_fixture_receivers.clone();
+    Ok(fixtures)
+}
+
+fn selected_case_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    missing_context: &'static str,
+    wrong_receiver: &'static str,
+) -> Result<Rc<RefCell<ContextState>>, &'static str> {
+    let runtime = runtime.ok_or(missing_context)?;
+    let state = runtime
+        .state()
+        .test_contexts
+        .borrow()
+        .last()
+        .cloned()
+        .ok_or(missing_context)?;
+    let selected = state.borrow().selected_case_receiver.clone();
+    let matches = match (selected.as_ref().map(|root| root.value()), receiver) {
+        (Some(runmat_value::Value::Object(selected)), runmat_value::Value::Object(receiver)) => {
+            selected.shares_generation_with(receiver)
+        }
+        (
+            Some(runmat_value::Value::HandleObject(selected)),
+            runmat_value::Value::HandleObject(receiver),
+        ) => {
+            selected.class_name == receiver.class_name
+                && selected.target == receiver.target
+                && crate::is_handle_valid(receiver)
+        }
+        _ => false,
+    };
+    if !matches {
+        return Err(wrong_receiver);
+    }
+    Ok(state)
+}
+
+pub(crate) async fn evaluate_active_failure_callbacks(
+    diagnostic: &mut runmat_test::result::Diagnostic,
+    assumption: bool,
+) {
+    let select = || {
+        let runtime = crate::context::legacy::active()?;
+        let state = runtime.state().test_contexts.borrow().last().cloned()?;
+        let context = state.borrow();
+        let callbacks = context.failure_callbacks.as_ref()?.select(
+            &context.active.execution,
+            &context.active.scope,
+            assumption,
+        )?;
+        let artifacts = runtime.state().test_worker_artifacts.borrow().clone()
+            .or_else(|| context.local_artifacts.clone());
+        Some((
+            runtime,
+            callbacks,
+            context.limits.max_output_bytes_per_attempt as usize,
+            artifacts,
+        ))
+    };
+    if let Some((runtime, callbacks, mut bytes_left, artifacts)) = select() {
+        for (id, action) in &callbacks.calls {
+            if bytes_left == 0 || runtime.is_cancelled() {
+                break;
+            }
+            let (message, receipt) = match action {
+                super::FailureDiagnosticAction::Callable(callback) => {
+                    let Some(text) = super::failure_callbacks::evaluate_active(
+                        &runtime,
+                        callback.clone(),
+                        bytes_left,
+                    )
+                    .await
+                    else {
+                        break;
+                    };
+                    (text, None)
+                }
+                super::FailureDiagnosticAction::Figure(figure) => {
+                    let result = figure.evaluate(&runtime, artifacts.as_ref()).await;
+                    (result.message, result.artifact_receipt)
+                }
+            };
+            bytes_left = bytes_left.saturating_sub(message.len());
+            diagnostic.append_failure_callback_result(*id, message, receipt);
+        }
     }
 }
 
@@ -416,8 +865,59 @@ mod tests {
     }
 
     #[test]
+    fn selected_case_context_checks_managed_instance_through_retirement() {
+        runmat_gc::gc_test_context(|| {
+            use crate::execution::RootedValue;
+            use runmat_value::Value;
+
+            let runtime = crate::context::RuntimeContext::new(Rc::new(
+                crate::execution::RuntimeExecutionService::new(),
+            ));
+            let _active = runtime.enter();
+            let new_handle = || {
+                RootedValue::new(
+                    futures::executor::block_on(crate::new_handle_object_builtin("handle".into()))
+                        .unwrap(),
+                )
+                .unwrap()
+            };
+            let original = new_handle();
+            let other = new_handle();
+            let original_identity = original.value().clone();
+            let ctx = install_test_context_in(
+                &runtime,
+                active(ExecutionPhase::TestSetup),
+                ProtocolLimits::default(),
+            );
+            ctx.handle().bind_selected_case_receiver(original);
+
+            let selected = |candidate: &Value| {
+                selected_case_context(Some(&runtime), candidate, "inactive", "unselected")
+                    .map(|_| ())
+            };
+            assert_eq!(selected(&original_identity), Ok(()));
+            assert_eq!(selected(other.value()), Err("unselected"));
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime,
+                "delete",
+                std::slice::from_ref(&original_identity),
+                0,
+            ))
+            .unwrap();
+            assert_eq!(selected(&original_identity), Err("unselected"));
+            drop(ctx);
+            assert_eq!(selected(&original_identity), Err("inactive"));
+        });
+    }
+
+    #[test]
     fn scoped_context_records_bounded_domain_commands() {
-        let guard = install_test_context(
+        let runtime = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _active = runtime.enter();
+        let guard = install_test_context_in(
+            &runtime,
             ActiveTestContext {
                 execution: TestExecutionContext {
                     run_id: RunId::derive("revision", "run"),
@@ -453,6 +953,87 @@ mod tests {
         })
         .unwrap();
         assert_eq!(guard.handle().commands().len(), 1);
+
+        crate::testing::ensure_testing_classes();
+        use crate::object::indexing::{ObjectSubscript, ObjectSubscriptPath};
+        use crate::object::protocol::{
+            read_subscript_path_for_statement_in_context, ObjectAccessContext,
+        };
+        let path = ObjectSubscriptPath::new(
+            ObjectSubscript::dotted_invoke(
+                "log",
+                vec![runmat_value::Value::string("selected log")],
+            )
+            .to_vec(),
+        )
+        .unwrap();
+        let outcome = futures::executor::block_on(read_subscript_path_for_statement_in_context(
+            &runtime,
+            crate::testing::test_case_object("selected", false),
+            path,
+            ObjectAccessContext::default(),
+        ))
+        .unwrap();
+        assert!(
+            outcome.is_none(),
+            "declared log must not produce an ans value"
+        );
+        let unqualified = crate::call::BuiltinArguments::from_borrowed(
+            &[
+                crate::testing::test_case_object("selected", false),
+                runmat_value::Value::string("unqualified log"),
+            ],
+            Some(&runtime),
+        )
+        .unwrap();
+        use crate::call::descriptor::{
+            execute_retained_callable_for_statement_in_context, CallableCallKind,
+            CallableDescriptor,
+        };
+        let descriptor = CallableDescriptor::resolved(
+            runmat_types::CallableIdentity::DynamicName(runmat_types::SymbolName("log".into())),
+            Vec::new(),
+            1,
+            runmat_types::CallableFallbackPolicy::RuntimeNameResolution,
+            CallableCallKind::Direct,
+        )
+        .with_retained_arguments(unqualified)
+        .unwrap();
+        let outcome = futures::executor::block_on(
+            execute_retained_callable_for_statement_in_context(&runtime, descriptor),
+        )
+        .unwrap();
+        assert!(
+            outcome.is_none(),
+            "an unqualified declared log has no result"
+        );
+        let explicit = futures::executor::block_on(
+            crate::call_builtin_sequence_async_with_outputs_in_context(
+                &runtime,
+                "matlab.unittest.TestCase.log",
+                &[
+                    crate::testing::test_case_object("selected", false),
+                    runmat_value::Value::string("must not record"),
+                ],
+                1,
+            ),
+        )
+        .expect_err("an explicit result is invalid for log");
+        assert_eq!(
+            explicit.identifier(),
+            Some("RunMat:Testing:TooManyLogOutputs")
+        );
+        let commands = guard.handle().commands();
+        assert_eq!(commands.len(), 3);
+        assert!(matches!(
+            commands.get(1),
+            Some(TestCommand::RecordDiagnostic { diagnostic }) if diagnostic.message == "selected log"
+        ));
+        assert!(matches!(
+            commands.get(2),
+            Some(TestCommand::RecordDiagnostic { diagnostic }) if diagnostic.message == "unqualified log"
+        ));
+
         drop(guard);
         assert!(active_test_context().is_none());
     }

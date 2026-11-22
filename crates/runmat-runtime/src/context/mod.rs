@@ -256,7 +256,6 @@ pub use local_tasks::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use local_tasks::{RuntimeLocalTaskChildFactory, RuntimeLocalTaskSupervisor};
 pub use managed_observations::{ManagedObservationLease, ManagedObservationPool};
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use native_continuation::run_selected_callback_continuation_with;
 pub use native_continuation::{
     run_native_continuation, run_native_continuation_with, run_owned_request_continuation,

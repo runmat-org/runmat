@@ -363,6 +363,21 @@ pub(super) async fn store_handle(
                     .map_err(publication_error)?;
                 return RootedValue::in_optional_context(Value::HandleObject(handle), context);
             }
+            let rhs = if selected
+                .original()
+                .is_class(runmat_types::standard::UNIT_TEST_RUNNER)
+                && field.as_str() == "PrebuiltFixtures"
+            {
+                let _scope = context.map(crate::context::RuntimeContext::enter);
+                crate::testing::prebuilt_fixture_members(&rhs)?;
+                if matches!(&rhs, Value::Tensor(array) if array.is_empty()) {
+                    crate::testing::empty_test_fixture_array(context)?.with_owned(|value| value)
+                } else {
+                    rhs
+                }
+            } else {
+                rhs
+            };
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
             #[cfg(not(target_arch = "wasm32"))]

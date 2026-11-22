@@ -106,6 +106,35 @@ use crate::builtins::common::gpu_helpers;
 use futures::executor::block_on;
 use runmat_value::{CellArray, ComplexTensor, IntegerComplexStorage, IntegerStorage};
 
+#[test]
+fn equality_recognizes_a_live_builtin_handle_alias_but_not_a_retired_object() {
+    let receiver = block_on(crate::new_handle_object_builtin("handle".into())).unwrap();
+    let root = crate::execution::RootedValue::new(receiver).unwrap();
+    let value = root.value();
+    let Value::HandleObject(handle) = value else {
+        panic!("expected an ordinary handle");
+    };
+    let mut wrong_class = handle.clone();
+    wrong_class.class_name = "OtherHandle".into();
+    assert_eq!(
+        run_isequal(vec![value.clone(), Value::HandleObject(wrong_class)]).unwrap(),
+        Value::Bool(false)
+    );
+    assert_eq!(
+        run_isequal(vec![value.clone(), value.clone()]).unwrap(),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        run_isequaln(vec![value.clone(), value.clone()]).unwrap(),
+        Value::Bool(true)
+    );
+    assert!(crate::set_handle_valid(handle, false));
+    assert_eq!(
+        run_isequal(vec![value.clone(), value.clone()]).unwrap(),
+        Value::Bool(false)
+    );
+}
+
 fn run_isequal(args: Vec<Value>) -> crate::BuiltinResult<Value> {
     block_on(isequal_builtin(
         crate::builtins::common::test_support::builtin_arguments(args),

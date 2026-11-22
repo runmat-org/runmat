@@ -105,6 +105,38 @@ fn dotted_invocation_requires_matching_immediate_execution_segment() {
         Instr::Return,
     ];
     assert!(validate_sequence_register_flow(&valid).is_ok());
+    let automatic_steps = vec![crate::bytecode::BytecodeSubscriptStep::DottedInvoke {
+        member: runmat_types::MemberName::from("addPlugin"),
+        semantic_fallback: None,
+        arguments: vec![crate::bytecode::BytecodeDottedInvokeArgument::Call(
+            runmat_runtime::call::arguments::ArgumentSpec::Single,
+        )],
+    }];
+    let statement_path = |context| Instr::ReadSubscriptPath {
+        steps: automatic_steps.clone(),
+        selection: runmat_types::SequenceUse::RequireSingle,
+        context,
+        to_sequence_register: true,
+    };
+    let mut automatic = [
+        Instr::LoadVar(0),
+        Instr::BeginSubscriptEndReceiver { prefix: Vec::new() },
+        Instr::LoadConst(1.0),
+        finish.clone(),
+        statement_path(runmat_types::ObjectIndexingContext::AutomaticStatement),
+        Instr::PublishAutomaticStatement { ans_slot: 1 },
+        Instr::Return,
+    ];
+    assert!(validate_sequence_register_flow(&automatic).is_ok());
+    automatic[4] = statement_path(runmat_types::ObjectIndexingContext::Expression);
+    assert!(
+        super::super::subscript::validate_subscript_descriptors(&automatic)
+            .unwrap_err()
+            .contains("without destination-cardinality")
+    );
+    assert!(validate_sequence_register_flow(&automatic)
+        .unwrap_err()
+        .contains("producer and consumer disagree"));
     let wrong_count = [
         Instr::LoadVar(0),
         Instr::BeginSubscriptEndReceiver { prefix: Vec::new() },

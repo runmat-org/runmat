@@ -1,11 +1,15 @@
 mod common;
 
+use std::{future::Future, pin::Pin};
+
 use common::{execute, lifecycle_case, procedure, scope, step, FakeExecutor};
-use runmat_test::context::TestCommand;
+use runmat_test::context::{TestCommand, TestExecutionContext};
 use runmat_test::descriptor::FixtureScope;
+use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEventPayload};
 use runmat_test::executor::{ExecutionFailure, ExecutionFault, ExecutionResponse};
 use runmat_test::lifecycle::{
-    CancellationProbe, FixtureScopeKey, LifecycleEngine, QualificationKind,
+    CancellationProbe, FixtureScopeKey, LifecycleEngine, NeverCancelled, QualificationKind,
+    RunTestMethodHook, TestMethodContinuation,
 };
 use runmat_test::result::{Diagnostic, DiagnosticSeverity, ResultState, TerminalDisposition};
 
@@ -37,7 +41,7 @@ fn successful_case_runs_dynamic_lifo_before_declared_teardowns() {
             step(class_scope, "class-teardown"),
         ],
     );
-    let mut executor = FakeExecutor::default().responding("body", Ok(response));
+    let mut executor = FakeExecutor::default().responding("body", Ok(response.clone()));
     let (outcome, events) = execute(&case, &mut executor);
 
     assert_eq!(
@@ -57,6 +61,73 @@ fn successful_case_runs_dynamic_lifo_before_declared_teardowns() {
     assert!(events
         .windows(2)
         .all(|pair| pair[1].sequence == pair[0].sequence + 1));
+
+    // Drive the same fixture through the timer-free scheduler port. An
+    // override error after delegation must retain the actual test attempt and
+    // execute its method/outer cleanup once. A skipped delegation must not
+    // run any class instance or its teardown.
+    struct Around<'a> {
+        expected: &'a TestExecutionContext,
+        delegates: bool,
+    }
+    impl RunTestMethodHook for Around<'_> {
+        fn run<'a>(
+            &'a mut self,
+            context: &'a TestExecutionContext,
+            method: TestMethodContinuation<'a>,
+        ) -> Pin<Box<dyn Future<Output = Result<(), ExecutionFault>> + 'a>> {
+            assert_eq!(context, self.expected);
+            Box::pin(async move {
+                if self.delegates {
+                    let result = method.execute().await;
+                    assert_eq!(&result.test_id, &context.test_id);
+                    assert_eq!(result.attempt, context.attempt);
+                    assert_eq!(result.state, ResultState::PASSED);
+                    assert_eq!(result.output, "visible [REDACTED]");
+                    Err(ExecutionFault::Uncaught(
+                        "override failed after super".into(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+    }
+    for delegates in [false, true] {
+        let mut hook = Around {
+            expected: &case.context,
+            delegates,
+        };
+        let mut hooked_executor = FakeExecutor::default().responding("body", Ok(response.clone()));
+        let existing_engine = LifecycleEngine::new(RedactionPolicy::new(["secret".into()], 1024));
+        let mut events = Vec::new();
+        let mut events = SequencedEventSink::new(case.context.run_id.clone(), &mut events);
+        let hooked = futures::executor::block_on(existing_engine.execute_with_run_test_method(
+            &case,
+            &mut hooked_executor,
+            &NeverCancelled,
+            &mut events,
+            Some(&mut hook),
+        ));
+        assert_eq!(&hooked.attempt.test_id, &case.context.test_id);
+        assert_eq!(hooked.attempt.attempt, case.context.attempt);
+        assert!(hooked.attempt.state.failed);
+        assert!(hooked.attempt.state.incomplete);
+        let failure = if delegates {
+            assert_eq!(hooked_executor.calls, executor.calls);
+            assert_eq!(hooked.attempt.output, outcome.attempt.output);
+            "override failed after super"
+        } else {
+            assert_eq!(hooked_executor.calls, ["class-setup", "class-teardown"]);
+            assert!(hooked.attempt.output.is_empty());
+            "TestRunnerPlugin.runTest returned before its superclass completed"
+        };
+        assert!(hooked
+            .attempt
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message == failure));
+    }
 }
 
 #[test]
@@ -140,10 +211,27 @@ fn setup_failure_skips_body_but_runs_current_and_outer_teardown() {
         Err(ExecutionFailure {
             fault: ExecutionFault::Uncaught("setup failed".into()),
             partial: ExecutionResponse {
-                commands: vec![TestCommand::AddTeardown {
-                    scope: test_scope_for_failure(),
-                    procedure: procedure("partial-cleanup"),
-                }],
+                commands: vec![
+                    TestCommand::AddTeardown {
+                        scope: test_scope_for_failure(),
+                        procedure: procedure("partial-cleanup"),
+                    },
+                    TestCommand::RegisterFailureText {
+                        messages: vec!["registered context".into()],
+                        include_assumptions: false,
+                    },
+                    TestCommand::RegisterFailureCallback {
+                        id: 12,
+                        include_assumptions: false,
+                    },
+                    TestCommand::UncaughtFailureCallbacks {
+                        results: vec![(12, "artifact was saved".into())],
+                        artifact_receipts: vec![
+                            (12, "exact-local-receipt".into()),
+                            (40, "unregistered-receipt".into()),
+                        ],
+                    },
+                ],
                 output: String::new(),
             },
         }),
@@ -168,6 +256,24 @@ fn setup_failure_skips_body_but_runs_current_and_outer_teardown() {
             disposition: TerminalDisposition::Failed,
         }
     );
+    let fault = outcome
+        .attempt
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.identifier == "runmat:test:UncaughtError")
+        .expect("original fault survives the diagnostic");
+    assert_eq!(fault.message, "setup failed");
+    assert_eq!(
+        fault.failure_diagnostics().collect::<Vec<_>>(),
+        ["registered context", "artifact was saved"],
+    );
+    assert_eq!(fault.additional_artifact_receipt(0), None);
+    assert_eq!(
+        fault.additional_artifact_receipt(1),
+        Some("exact-local-receipt")
+    );
+    assert_eq!(fault.additional_artifact_receipt(2), None);
+    assert!(fault.additional_visible_details().next().is_none());
 }
 
 fn test_scope_for_failure() -> runmat_test::lifecycle::FixtureScopeKey {
@@ -191,6 +297,79 @@ fn verification_records_failure_without_aborting_later_phases() {
     assert_eq!(executor.calls, ["setup", "body", "teardown"]);
     assert!(outcome.attempt.state.failed);
     assert!(!outcome.attempt.state.incomplete);
+}
+
+#[test]
+fn class_cleanup_failure_settles_every_selected_method_after_cleanup() {
+    let class = scope(FixtureScope::Class, "selected-class");
+    let first = lifecycle_case(
+        vec![step(class.clone(), "class-setup")],
+        "first",
+        vec![step(class.clone(), "class-teardown")],
+    );
+    let mut second = first.clone();
+    second.context.attempt += 1;
+    second.body = procedure("second");
+    let cases = [first, second];
+    let mut executor = FakeExecutor::default().faulting(
+        "class-teardown",
+        ExecutionFault::Uncaught("selected class cleanup failed".into()),
+    );
+    let engine = LifecycleEngine::new(RedactionPolicy::new(Vec::<String>::new(), 1024));
+    let mut events = Vec::new();
+    let mut sink = SequencedEventSink::new(cases[0].context.run_id.clone(), &mut events);
+    let outcomes = futures::executor::block_on(engine.execute_admitted_class_group(
+        &cases,
+        &mut executor,
+        &NeverCancelled,
+        &mut sink,
+        &class,
+        Ok(()),
+        |_, _| {},
+    ))
+    .unwrap();
+    assert_eq!(
+        executor.calls,
+        ["class-setup", "first", "second", "class-teardown"]
+    );
+    assert_eq!(outcomes.len(), 2);
+    assert!(outcomes.iter().all(|outcome| outcome.attempt.state.failed));
+    assert!(outcomes
+        .iter()
+        .all(|outcome| outcome.attempt.state.incomplete));
+    assert_eq!(outcomes[0].attempt.diagnostics.len(), 1);
+    assert!(outcomes[1].attempt.diagnostics.is_empty());
+    for (event, case) in events[events.len() - 2..].iter().zip(&cases) {
+        assert!(matches!(
+            &event.payload,
+            TestEventPayload::TestFinished { result } if result.attempt == case.context.attempt
+        ));
+    }
+
+    let mut executor = FakeExecutor::default().responding(
+        "first",
+        Ok(qualification(QualificationKind::FatalAssertionFailed)),
+    );
+    let mut events = Vec::new();
+    let mut sink = SequencedEventSink::new(cases[0].context.run_id.clone(), &mut events);
+    let aborted = futures::executor::block_on(engine.execute_admitted_class_group(
+        &cases,
+        &mut executor,
+        &NeverCancelled,
+        &mut sink,
+        &class,
+        Ok(()),
+        |_, _| {},
+    ))
+    .unwrap();
+    assert_eq!(executor.calls, ["class-setup", "first", "class-teardown"]);
+    assert_eq!(aborted.len(), 2);
+    assert!(aborted[0].attempt.abort_run);
+    assert_eq!(aborted[1].attempt.attempt, cases[1].context.attempt);
+    assert_eq!(
+        aborted[1].attempt.state.disposition,
+        TerminalDisposition::Cancelled
+    );
 }
 
 #[test]

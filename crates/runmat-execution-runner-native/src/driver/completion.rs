@@ -62,6 +62,8 @@ pub(crate) struct TaskCompletion {
     output_delivery_stop: AtomicBool,
     /// 0 idle, 1 attempt launched, 2 cancelled before any launch.
     pub(super) launch_state: AtomicU8,
+    /// The sole internal caller has dropped its result interest.
+    pub(super) retire_when_terminal: AtomicBool,
     completion_order: AtomicU64,
     pub(super) graph_authority: Option<GraphAttemptAuthority>,
     pub(super) parquet: Option<super::parquet::ParquetTaskCompletion>,
@@ -85,6 +87,7 @@ impl TaskCompletion {
             raw_output_failure: Mutex::new(None),
             output_delivery_stop: AtomicBool::new(false),
             launch_state: AtomicU8::new(0),
+            retire_when_terminal: AtomicBool::new(false),
             completion_order: AtomicU64::new(NO_COMPLETION_ORDER),
             graph_authority: None,
             parquet: None,

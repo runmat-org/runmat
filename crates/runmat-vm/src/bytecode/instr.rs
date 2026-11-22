@@ -232,13 +232,13 @@ pub struct BytecodeClassProperty {
     /// omit this metadata; absence means Unknown, never visible by default.
     #[serde(
         default,
-        deserialize_with = "deserialize_present_class_visibility",
+        deserialize_with = "deserialize_present_class_bool",
         skip_serializing_if = "Option::is_none"
     )]
     pub is_hidden: Option<bool>,
     #[serde(
         default,
-        deserialize_with = "deserialize_present_class_visibility",
+        deserialize_with = "deserialize_present_class_bool",
         skip_serializing_if = "Option::is_none"
     )]
     pub is_abstract: Option<bool>,
@@ -250,11 +250,11 @@ pub struct BytecodeClassProperty {
     pub set_access: runmat_types::MemberAccess,
 }
 
-fn deserialize_present_class_visibility<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
+fn deserialize_present_class_bool<'de, D>(deserializer: D) -> Result<Option<bool>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    // Omission is the only wire representation of unknown visibility.
+    // Omission is the only wire representation of an unknown class fact.
     bool::deserialize(deserializer).map(Some)
 }
 
@@ -283,6 +283,20 @@ pub struct BytecodeClassMethod {
     pub is_abstract: bool,
     pub is_sealed: bool,
     pub access: runmat_types::MemberAccess,
+}
+
+/// Ordered authored parent edges, carried only by the staged paired wire
+/// revision. Older one-parent records retain their exact existing bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BytecodeDirectSuperclasses {
+    pub names: Vec<ClassIdentity>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_class_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub handle_compatible: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -604,6 +618,8 @@ pub enum Instr {
         display: Option<runmat_types::DisplayAttributeFacts>,
         name: ClassIdentity,
         super_class: Option<ClassIdentity>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        direct_superclasses: Option<BytecodeDirectSuperclasses>,
         is_sealed: bool,
         is_abstract: bool,
         properties: Vec<BytecodeClassProperty>,
@@ -849,6 +865,33 @@ mod slot_references;
 pub(crate) use slot_references::VmSlotAccess;
 
 impl Instr {
+    pub(crate) fn class_parents(&self) -> Result<(&[ClassIdentity], Option<bool>), &'static str> {
+        let Self::RegisterClass {
+            name,
+            super_class,
+            direct_superclasses,
+            ..
+        } = self
+        else {
+            return Err("instruction is not a class declaration");
+        };
+        let Some(direct) = direct_superclasses else {
+            return Ok((super_class.as_slice(), None));
+        };
+        if super_class.is_some() || (direct.names.len() < 2 && direct.handle_compatible.is_none()) {
+            return Err("class declaration contains competing or redundant parent metadata");
+        }
+        let mut unique = std::collections::HashSet::new();
+        if direct
+            .names
+            .iter()
+            .any(|parent| parent == name || !unique.insert(parent))
+        {
+            return Err("class declaration repeats or names itself as a direct superclass");
+        }
+        Ok((&direct.names, direct.handle_compatible))
+    }
+
     pub fn stack_effect(&self) -> Option<StackEffect> {
         fn effect(pops: usize, pushes: usize) -> Option<StackEffect> {
             Some(StackEffect { pops, pushes })

@@ -349,12 +349,16 @@ pub(super) fn bind_selected(
                 .map(|declaration| {
                     let mut matching = declaration.declarations().iter().filter_map(
                         |instruction| match instruction {
-                            crate::Instr::RegisterClass {
-                                name, super_class, ..
-                            } if name == declaration.class() => {
+                            crate::Instr::RegisterClass { name, .. }
+                                if name == declaration.class() =>
+                            {
                                 Some(runmat_runtime::context::RetainedClassDeclaration {
                                     class: name.clone(),
-                                    parent: super_class.clone(),
+                                    direct_superclasses: instruction
+                                        .class_parents()
+                                        .ok()?
+                                        .0
+                                        .to_vec(),
                                     constructor: None,
                                 })
                             }

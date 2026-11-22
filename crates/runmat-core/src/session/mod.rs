@@ -57,6 +57,8 @@ mod dynamic;
 mod dynamic_cache;
 mod error_conversion;
 mod executable;
+mod test_runner;
+pub(crate) use executable::RetainedTestClassExecution;
 pub use executable::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};
 mod fea_source;
 mod fea_duration;
@@ -160,6 +162,7 @@ pub struct RunMatSession {
     next_semantic_function_id: usize,
     /// Canonically compiled functions discovered through the runtime search path.
     dynamic_function_cache: Rc<dynamic_cache::DynamicFunctionCache>,
+    selected_parallel_plugin_source: Option<Arc<dynamic::SelectedParallelPluginSource>>,
     /// Startup path facts are captured before an async application-settings
     /// read; no later ambient provider/CWD can redefine this session owner.
     startup_user_path_authority:
@@ -377,6 +380,7 @@ struct DynamicFunctionCacheEntry {
     super_constructors: Vec<runmat_runtime::context::RetainedSuperConstructorBinding>,
     super_dependency_origins: HashSet<DynamicDependencyIdentity>,
     dependencies: Arc<[DynamicFunctionDependency]>,
+    has_implicit_constructor: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -400,6 +404,7 @@ struct DynamicFunctionCacheSelection {
     primary_revision: runmat_execution::Digest,
     inventory_revision: runmat_execution::Digest,
     path_origin: runmat_runtime::builtins::common::path_search::FileCandidateOrigin,
+    parser: ParserOptions,
 }
 
 impl DynamicFunctionCacheSelection {
@@ -408,10 +413,12 @@ impl DynamicFunctionCacheSelection {
         primary_revision: &runmat_execution::Digest,
         inventory_revision: &runmat_execution::Digest,
         origin: &runmat_runtime::builtins::common::path_search::FileCandidateOrigin,
+        parser: ParserOptions,
     ) -> bool {
         &self.primary_revision == primary_revision
             && &self.inventory_revision == inventory_revision
             && &self.path_origin == origin
+            && self.parser == parser
     }
 }
 
@@ -431,11 +438,13 @@ mod dynamic_source_cache_tests {
             primary_revision: runmat_execution::Digest::sha256("function y = same(); y = 1; end"),
             inventory_revision: runmat_execution::Digest::sha256("inventory"),
             path_origin: selected.clone(),
+            parser: ParserOptions::default(),
         };
         assert!(entry.matches_selection(
             &entry.primary_revision,
             &entry.inventory_revision,
-            &selected
+            &selected,
+            ParserOptions::default(),
         ));
         assert!(!entry.matches_selection(
             &entry.primary_revision,
@@ -445,6 +454,7 @@ mod dynamic_source_cache_tests {
                 access_root: PathBuf::from("/workspace"),
                 relative: PathBuf::from("same.m"),
             },
+            ParserOptions::default(),
         ));
         assert!(!entry.matches_selection(
             &entry.primary_revision,
@@ -452,11 +462,19 @@ mod dynamic_source_cache_tests {
             &FileCandidateOrigin::Direct {
                 spelling: PathBuf::from("/workspace/same.m"),
             },
+            ParserOptions::default(),
         ));
         assert!(!entry.matches_selection(
             &entry.primary_revision,
             &runmat_execution::Digest::sha256("changed inventory"),
             &selected,
+            ParserOptions::default(),
+        ));
+        assert!(!entry.matches_selection(
+            &entry.primary_revision,
+            &entry.inventory_revision,
+            &selected,
+            ParserOptions::default().with_staged_class_inheritance(),
         ));
     }
 }

@@ -53,21 +53,19 @@ pub fn test_suite_object_in_context(
     runtime: &RuntimeContext,
     test: &TestDescriptor,
 ) -> BuiltinResult<RootedValue> {
-    let procedure = test
-        .procedure
-        .display_name
-        .rsplit('/')
-        .next()
-        .unwrap_or(test.procedure.display_name.as_str());
     let fields = [
         ("Name", text(runtime, &test.display_name)?),
-        ("ProcedureName", text(runtime, procedure)?),
+        ("ProcedureName", text(runtime, test.procedure_name())?),
         (
             "TestFile",
             text(runtime, &test.procedure.source.relative_path)?,
         ),
         ("Tags", string_row(runtime, &test.tags)?),
         ("__runmat_test_id", text(runtime, test.id.as_str())?),
+        (
+            "__runmat_test_selection",
+            text(runtime, test.local_suite_selection().as_str())?,
+        ),
     ];
     object_from_fields_in_context(
         runtime,
@@ -130,7 +128,7 @@ fn text(runtime: &RuntimeContext, source: &str) -> BuiltinResult<Value> {
         .map(|text| Value::String(text.into()))
 }
 
-fn string_row(runtime: &RuntimeContext, source: &[String]) -> BuiltinResult<Value> {
+pub(crate) fn string_row(runtime: &RuntimeContext, source: &[String]) -> BuiltinResult<Value> {
     let allocation = |cause| {
         host_allocation_runtime_error(
             Some(runtime),

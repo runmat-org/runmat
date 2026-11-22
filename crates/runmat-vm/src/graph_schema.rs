@@ -6,7 +6,7 @@
 
 use runmat_execution::value::{
     GraphBoundOwner, GraphCallableOwner, GraphInvocationRoots, GraphNode, GraphRequiredSchema,
-    PayloadGraph,
+    GraphSelectedObjectKind, PayloadGraph,
 };
 
 use crate::Instr;
@@ -104,6 +104,27 @@ pub fn selected_callable_capture_required_schema(
         .try_fold(graph.required_schema(), |floor, root| {
             selected_callable_root_schema(graph, *root, &mut bound_body)
                 .map(|schema| floor.max(schema))
+        })
+}
+
+/// Derive the executable floor for the independently admitted test-plugin
+/// receiver route. Each root is a selected handle with an exact constructor;
+/// the caller still separately admits its class and bound lifecycle methods.
+pub fn selected_worker_plugin_receiver_capture_required_schema(
+    graph: &PayloadGraph,
+    mut bound_body: impl FnMut(GraphBoundOwner) -> Result<GraphRequiredSchema, String>,
+) -> Result<GraphRequiredSchema, String> {
+    graph
+        .roots
+        .iter()
+        .try_fold(graph.required_schema(), |floor, root| {
+            let Some(GraphNode::SelectedObject(object)) = graph.nodes.get(root.0 as usize) else {
+                return Err("graph test plugin receiver root is absent".into());
+            };
+            if object.kind != GraphSelectedObjectKind::Handle {
+                return Err("graph test plugin receiver is not a selected handle".into());
+            }
+            bound_body(object.constructor).map(|schema| floor.max(schema))
         })
 }
 

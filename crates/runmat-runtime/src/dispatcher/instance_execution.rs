@@ -220,6 +220,7 @@ fn is_exact_void_method(
     if !matches!(
         &method.target,
         ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+        | ResolvedObjectMethodTarget::SelectedHost(_, id)
             if id.0 == selected_builtin
     ) {
         return Ok(false);

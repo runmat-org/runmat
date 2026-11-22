@@ -165,6 +165,46 @@ async fn uint64_empty_builtin(args: crate::call::BuiltinArguments) -> BuiltinRes
     let shape = parse_shape(&args).await?;
     build_empty(EmptyClass::Uint64, shape).await
 }
+
+#[runtime_builtin(
+    name = "half.empty",
+    binding_variant = "default",
+    builtin_path = "crate::builtins::array::creation::empty",
+    context = true
+)]
+async fn half_empty_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
+
+    validate_outputs()?;
+    let allocation_error = |error| {
+        host_allocation_runtime_error(
+            runtime.as_ref(),
+            "RunMat:half:HostAllocation",
+            "empty half array",
+            error,
+        )
+    };
+    let selected = runtime
+        .as_ref()
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(allocation_error)?;
+    let shape = parse_shape(&args).await?;
+    if let Some((runtime, selected)) = runtime.as_ref().zip(selected.as_ref()) {
+        selected.check(runtime).map_err(allocation_error)?;
+    }
+    crate::execution::half::filled(
+        runtime.as_ref(),
+        &shape,
+        false,
+        runmat_value::Binary16::from_f64(0.0),
+    )
+    .await
+}
+
 fn class_from_keyword(keyword: &str) -> Option<EmptyClass> {
     Some(match keyword {
         "double" => EmptyClass::Double,

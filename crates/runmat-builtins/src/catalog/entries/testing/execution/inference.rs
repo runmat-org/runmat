@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::catalog::inference::{argument_error, finish_fixed, finish_fixed_outputs};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     AliasFact, CallInference, CallRequest, DynamicReason, MutationFact, ObjectFact, ShapeFact,
@@ -9,7 +9,7 @@ use runmat_types::{
 
 const RUNNER_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER;
 const SUITE_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("matlab.unittest.TestSuite");
+    runmat_types::standard::UNIT_TEST_SUITE;
 const RESULT_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.TestResult");
 
@@ -220,11 +220,7 @@ pub(super) fn add_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> 
             1,
         ));
     }
-    // Runtime checks exact class/subclass identity. Preserve proven identity
-    // only for the concrete TestRunner; otherwise successful execution proves
-    // the returned handle is a runner, but not the receiver's class name.
-    let output = request.arguments.first().filter(|fact| matches!(&fact.kind, ValueKindFact::Object(object) if object.handle_semantics == Some(true) && object.runtime_class.as_ref().is_some_and(|class| class.is(RUNNER_CLASS)))).cloned().unwrap_or_else(runner);
-    finish_fixed(entry, request, output, diagnostics)
+    finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
 }
 
 pub(super) fn run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -249,6 +245,23 @@ pub(super) fn run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
             "RM-TESTING-RUNNER-SUITE",
             "run requires a TestSuite selection",
             1,
+        ));
+    }
+    finish_fixed(entry, request, results(), diagnostics)
+}
+
+pub(super) fn suite_run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = invalid_arity(request, 1, "TestSuite.run");
+    if request.arguments.first().is_some_and(|suite| match &suite.kind {
+        ValueKindFact::Unknown => false,
+        ValueKindFact::Object(object) => object.runtime_class.as_ref()
+            .is_some_and(|class| !class.is(SUITE_CLASS)),
+        _ => true,
+    }) {
+        diagnostics.push(argument_error(
+            "RM-TESTING-SUITE-RECEIVER",
+            "TestSuite.run requires a TestSuite selection",
+            0,
         ));
     }
     finish_fixed(entry, request, results(), diagnostics)

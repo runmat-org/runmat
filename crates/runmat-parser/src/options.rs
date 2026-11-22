@@ -15,19 +15,34 @@ pub enum CompatMode {
 pub struct ParserOptions {
     #[serde(default)]
     pub compat_mode: CompatMode,
+    #[serde(skip)]
+    allow_staged_class_inheritance: bool,
 }
 
 impl Default for ParserOptions {
     fn default() -> Self {
-        Self {
-            compat_mode: CompatMode::Matlab,
-        }
+        Self::new(CompatMode::Matlab)
     }
 }
 
 impl ParserOptions {
     pub fn new(compat_mode: CompatMode) -> Self {
-        Self { compat_mode }
+        Self {
+            compat_mode,
+            allow_staged_class_inheritance: false,
+        }
+    }
+
+    /// Opt into the selected compiler's staged class-graph syntax. Serialized
+    /// language settings and normal parser entrypoints cannot enable it.
+    #[doc(hidden)]
+    pub fn with_staged_class_inheritance(mut self) -> Self {
+        self.allow_staged_class_inheritance = true;
+        self
+    }
+
+    pub(crate) fn staged_class_inheritance(self) -> bool {
+        self.allow_staged_class_inheritance
     }
 }
 

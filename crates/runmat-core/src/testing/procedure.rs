@@ -8,18 +8,27 @@ pub(super) fn invocation_for(
     unit: &ExecutableUnit,
     procedure: &ProcedureDescriptor,
     parameters: &[runmat_test::descriptor::ParameterDescriptor],
-) -> Result<ProcedureInvocation, runmat_runtime::RuntimeError> {
+) -> Result<
+    (
+        ProcedureInvocation,
+        Option<runmat_runtime::execution::RootedValue>,
+    ),
+    runmat_runtime::RuntimeError,
+> {
     if procedure.kind == ProcedureKind::ScriptSection {
-        return Ok(ProcedureInvocation::entrypoint());
+        return Ok((ProcedureInvocation::entrypoint(), None));
     }
     let function_name = function_name(procedure).map_err(projection_error)?;
     let mut arguments = Vec::new();
-    let input_count = unit.procedure_input_count(&function_name).ok_or_else(|| {
-        projection_error(format!(
-            "compiled procedure '{function_name}' is unavailable"
-        ))
-    })?;
-    if input_count > parameters.len() {
+    let mut failure_receiver = None;
+    let function = unit
+        .selected_test_procedure(&function_name, procedure)
+        .ok_or_else(|| {
+            projection_error(format!(
+                "compiled procedure '{function_name}' is unavailable"
+            ))
+        })?;
+    if function.input_slots.len() > parameters.len() {
         runmat_runtime::testing::ensure_testing_classes();
         let class_name = match procedure.kind {
             ProcedureKind::Method | ProcedureKind::Fixture | ProcedureKind::Teardown => {
@@ -39,14 +48,20 @@ pub(super) fn invocation_for(
                 .unwrap_or("matlab.unittest.FunctionTestCase"),
             fields.iter().map(|(key, value)| (*key, value)),
         )?;
-        // The projected TestCase contains only the admitted scalar text above,
-        // not newly allocated GC identities.
-        arguments.push(test_case.with_owned(|value| value));
+        arguments.push(test_case.value().clone());
+        failure_receiver = Some(test_case);
     }
     for parameter in parameters {
         arguments.push(super::value::from_json(&parameter.value).map_err(projection_error)?);
     }
-    Ok(ProcedureInvocation::function(function_name, arguments))
+    Ok((
+        ProcedureInvocation {
+            target: crate::ProcedureTarget::SemanticFunction(function.portable_function),
+            arguments: arguments.into(),
+            requested_outputs: 0,
+        },
+        failure_receiver,
+    ))
 }
 
 pub(crate) fn function_name(procedure: &ProcedureDescriptor) -> Result<String, String> {

@@ -95,10 +95,10 @@ pub fn unresolved_admitted_class_parents(
     }
     let mut parents = Vec::new();
     for declaration in declarations {
-        if let Instr::RegisterClass {
-            super_class: Some(parent),
-            ..
-        } = declaration
+        for parent in declaration
+            .class_parents()
+            .map_err(|error| mex("ClassProductInvalid", error))?
+            .0
         {
             if !indices.contains_key(parent)
                 && !runmat_runtime::class_registry::has_intrinsic_implicit_constructor(parent)
@@ -178,10 +178,10 @@ fn register_native_class_metadata(
     let mut dependents = vec![Vec::new(); declarations.len()];
     let mut indegree = vec![0usize; declarations.len()];
     for (child, instruction) in declarations.iter().enumerate() {
-        if let Instr::RegisterClass {
-            super_class: Some(parent),
-            ..
-        } = instruction
+        for parent in instruction
+            .class_parents()
+            .map_err(|error| mex("ClassProductInvalid", error))?
+            .0
         {
             if let Some(&parent_index) = indices.get(parent) {
                 dependents[parent_index].push(child);
@@ -213,7 +213,10 @@ fn register_native_class_metadata(
     }
     let batch = order
         .into_iter()
-        .filter_map(|index| checked_class_instruction(declarations[index]))
+        .map(|index| checked_class_instruction(declarations[index]))
+        .collect::<VmResult<Vec<_>>>()?
+        .into_iter()
+        .flatten()
         .collect::<Vec<_>>();
     if batch.is_empty() {
         return Ok(());
@@ -235,7 +238,7 @@ pub(super) fn register_class_metadata<'a>(
 }
 
 fn register_class_instruction(instruction: &Instr) -> VmResult<()> {
-    if let Some(checked) = checked_class_instruction(instruction) {
+    if let Some(checked) = checked_class_instruction(instruction)? {
         runmat_runtime::class_registry::register_open_class_declarations(vec![checked])?;
     }
     Ok(())
@@ -243,33 +246,15 @@ fn register_class_instruction(instruction: &Instr) -> VmResult<()> {
 
 fn checked_class_instruction(
     instruction: &Instr,
-) -> Option<runmat_runtime::class_registry::CheckedClassRegistration> {
-    if let Instr::RegisterClass {
-        display,
-        name,
-        super_class,
-        is_sealed,
-        is_abstract,
-        properties,
-        methods,
-        events,
-        enumerations,
-    } = instruction
-    {
-        Some(interp_dispatch::checked_class_registration(
-            crate::object::class_def::ClassRegistration {
-                display: *display,
-                name: name.clone(),
-                super_class: super_class.clone(),
-                is_sealed: *is_sealed,
-                is_abstract: *is_abstract,
-                properties: properties.clone(),
-                methods: methods.clone(),
-                events: events.clone(),
-                enumerations: enumerations.clone(),
-            },
-        ))
-    } else {
-        None
-    }
+) -> VmResult<
+    Option<
+        runmat_runtime::class_registry::CheckedClassRegistration<
+            runmat_runtime::class_registry::DirectSuperclasses,
+        >,
+    >,
+> {
+    Ok(
+        crate::object::class_def::ClassRegistration::from_instruction(instruction)?
+            .map(interp_dispatch::checked_class_registration),
+    )
 }

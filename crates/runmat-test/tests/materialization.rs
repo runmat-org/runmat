@@ -46,6 +46,7 @@ fn request() -> MaterializationRequest {
         },
         expression: "{'fast','slow'}".into(),
         limits: MaterializationLimits::default(),
+        shared_fixture: None,
     }
 }
 
