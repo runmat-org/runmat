@@ -42,6 +42,37 @@ impl std::fmt::Debug for CapturedTaskHookSource {
 }
 
 impl CapturedWorkerAttachments {
+    /// The durable Graph stager has checked its entire immutable attachment
+    /// manifest, including eligible directory descendants, and supplied every
+    /// permitted hook with its original bytes. Only that host can certify an
+    /// absent hook in this tier. A partial or data-only receipt cannot.
+    #[doc(hidden)]
+    pub fn from_certified_graph_hook_inventory(
+        invocation: WorkerAttachmentInvocation,
+        root: Rc<dyn RuntimeWorkerAttachmentRoot>,
+        sources: Vec<CapturedTaskHookSource>,
+    ) -> Result<Self, String> {
+        if !invocation.assignment.as_ref().is_some_and(|assignment| {
+            assignment.backend == runmat_execution::PoolBackend::LocalProcesses
+        }) {
+            return Err(
+                "the complete attached hook inventory requires an assigned local job".into(),
+            );
+        }
+        let mut receipt = Self::from_host_root_with_task_hooks(invocation, root, sources)?;
+        for kind in [WorkerTaskHook::Startup, WorkerTaskHook::Finish] {
+            let has_candidate = receipt
+                .entries()
+                .iter()
+                .any(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
+            if has_candidate != receipt.task_hooks.contains_key(&kind) {
+                return Err("the complete attached hook inventory omits a listed candidate".into());
+            }
+        }
+        receipt.complete_graph_hook_inventory = true;
+        Ok(receipt)
+    }
+
     /// Add explicitly captured hook code to the same attachment receipt that
     /// owns staged data. Only the trusted host that captured the immutable job
     /// attachment manifest can provide this code. The host must resolve the
@@ -120,6 +151,27 @@ impl SelectedAttachedTaskHook {
 }
 
 impl RuntimeContext {
+    /// Search the first worker hook tier in the exact matching durable Graph
+    /// attempt. `Ok(None)` is a certified miss in that one manifest; no
+    /// receipt, a foreign attempt, or a partial inventory remains an error.
+    #[doc(hidden)]
+    pub fn resolve_certified_attached_task_hook(
+        &self,
+        kind: WorkerTaskHook,
+    ) -> Result<Option<SelectedAttachedTaskHook>, String> {
+        if self.is_cancelled() {
+            return Err("the selected attached hook inventory is cancelled".into());
+        }
+        let receipt = self
+            .worker_attachments()
+            .filter(|receipt| receipt.complete_graph_hook_inventory)
+            .ok_or("no complete attached hook inventory for this worker attempt")?;
+        Ok(receipt
+            .task_hooks
+            .contains_key(&kind)
+            .then(|| self.bind_attached_task_hook(receipt, kind)))
+    }
+
     /// Select the positively authenticated AttachedFiles tier. Neither an
     /// absent receipt nor absent captured code proves a hook does not exist:
     /// directory attachments, AdditionalPaths and installation defaults need
@@ -132,11 +184,19 @@ impl RuntimeContext {
             .worker_attachments()
             .filter(|receipt| receipt.task_hooks.contains_key(&kind))
             .ok_or("no authorized captured attachment for the selected task hook")?;
-        Ok(SelectedAttachedTaskHook {
+        Ok(self.bind_attached_task_hook(receipt, kind))
+    }
+
+    fn bind_attached_task_hook(
+        &self,
+        receipt: Rc<CapturedWorkerAttachments>,
+        kind: WorkerTaskHook,
+    ) -> SelectedAttachedTaskHook {
+        SelectedAttachedTaskHook {
             receipt,
             kind,
             session: self.session_lease(),
             cancellation: self.cancellation(),
-        })
+        }
     }
 }

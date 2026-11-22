@@ -220,12 +220,6 @@ impl ExplicitGraphTaskHooks {
         Ok(captured)
     }
 
-    pub(crate) fn contains(&self, kind: WorkerTaskHook) -> bool {
-        self.0.iter().any(
-            |file| matches!(file, GraphAttachment::Hook(file) if file.name == kind.file_name()),
-        )
-    }
-
     pub(crate) fn validate(&self) -> Result<u64, String> {
         if self.0.is_empty()
             || self.0.len() > MAX_GRAPH_ATTACHMENT_ENTRIES
@@ -573,7 +567,9 @@ impl ExplicitGraphTaskHooks {
             script_paths,
         });
         if matches!(intent, AttachmentStagingIntent::Graph) {
-            CapturedWorkerAttachments::from_host_root_with_task_hooks(invocation, root, sources)
+            // validate checked all retained names before staging, including
+            // forbidden hook names in directory descendants.
+            CapturedWorkerAttachments::from_certified_graph_hook_inventory(invocation, root, sources)
         } else {
             CapturedWorkerAttachments::from_host_root(invocation, root)
         }

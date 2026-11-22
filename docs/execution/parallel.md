@@ -151,9 +151,21 @@ the worker installation. RunMat currently supports explicit hook files in
 - Installation hooks need an explicit, trusted worker installation source.
   RunMat does not search host installation paths for hook files.
 
-Selecting a lower tier will require checking for a missing hook in the
-admitted higher-tier paths. A failed or stale capture cannot establish that
-the hook is absent.
+The native retained Graph worker checks the complete attached manifest at
+each hook phase. A missing hook in that validated manifest ends the current
+attached-only search. A missing, partial, or wrong-attempt receipt cannot
+establish absence. The worker passes the selected hook's original source to
+the compiler; it does not reopen its staged destination.
+
+To add the second tier, the worker host must issue ordered read-only roots
+under the selected profile and job, then bind them to the assigned attempt
+before either hook or the task body runs. Code and relative data reads must
+use the same rooted view and distinguish absent files from denied, stale,
+or unreadable sources. A host that already admits a worker path can give it
+an exact provider lease; the task's path text cannot create that lease.
+Jobs without an attachment manifest also need an explicit empty first-tier
+decision before they may consult those roots. RunMat does not install a
+search-path tier merely because a worker can name a directory.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

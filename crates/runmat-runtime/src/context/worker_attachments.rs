@@ -84,6 +84,7 @@ pub struct CapturedWorkerAttachments {
     invocation: WorkerAttachmentInvocation,
     root: Rc<dyn RuntimeWorkerAttachmentRoot>,
     task_hooks: BTreeMap<WorkerTaskHook, CapturedTaskHookSource>,
+    complete_graph_hook_inventory: bool,
 }
 
 impl CapturedWorkerAttachments {
@@ -162,6 +163,7 @@ impl CapturedWorkerAttachments {
             invocation,
             root,
             task_hooks: BTreeMap::new(),
+            complete_graph_hook_inventory: false,
         })
     }
 

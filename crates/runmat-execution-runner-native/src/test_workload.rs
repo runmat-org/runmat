@@ -515,7 +515,7 @@ async fn execute_host_selected_graph_request(
             message: "selected foreign bundles require parent-owned attempt scratch".into(),
         });
     }
-    let mut hook_roles = [false; 2];
+    let has_graph_hook_inventory = attached_task_hooks.is_some() && script_grant.is_none();
     let attachments = if let Some((captured, scratch_bytes)) = attached_task_hooks {
         let (Some(scratch), Some(assignment), Some(job)) = (
             scratch,
@@ -529,10 +529,6 @@ async fn execute_host_selected_graph_request(
         };
         let result = (|| {
             let attached_bytes = captured.validate()?;
-            hook_roles = [
-                captured.contains(WorkerTaskHook::Startup),
-                captured.contains(WorkerTaskHook::Finish),
-            ];
             let foreign_bytes =
                 crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
                     .map_err(|error| error.to_string())?;
@@ -826,10 +822,9 @@ async fn execute_host_selected_graph_request(
         drop(cleanup);
         return GraphHostExecution::Completed(response);
     }
-    let executed = if hook_roles.into_iter().any(|role| role) {
+    let executed = if has_graph_hook_inventory {
         let mut task_hooks = NativeGraphTaskHooks {
             session: &mut session,
-            hook_roles,
         };
         let execution = runmat_vm::execute_prepared_graph_request_with_task_hooks(
             prepared,
@@ -898,20 +893,13 @@ async fn execute_host_selected_graph_request(
 
 struct NativeGraphTaskHooks<'a> {
     session: &'a mut runmat_core::RunMatSession,
-    hook_roles: [bool; 2],
 }
 
 impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
-    fn has(&self, hook: WorkerTaskHook) -> bool {
-        match hook {
-            WorkerTaskHook::Startup => self.hook_roles[0],
-            WorkerTaskHook::Finish => self.hook_roles[1],
-        }
-    }
-
     fn invoke<'a>(
         &'a mut self,
         hook: WorkerTaskHook,
+        selected: runmat_runtime::context::SelectedAttachedTaskHook,
         runtime: &'a runmat_runtime::context::RuntimeContext,
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>,
@@ -920,7 +908,7 @@ impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
             let execute = async {
                 let prepared = self
                     .session
-                    .prepare_attached_worker_task_hook(runtime, hook)
+                    .prepare_selected_attached_worker_task_hook(runtime, selected)
                     .await?;
                 prepared.invoke(runtime).await
             };
