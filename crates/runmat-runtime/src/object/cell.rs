@@ -2,7 +2,7 @@ use crate::builtins::common::tensor::tensor_element_len;
 use crate::indexing::selectors::IndexScalar;
 use crate::runtime_error::semantic_error as mex;
 use crate::RuntimeError;
-use runmat_value::{CellArray, NumericScalar, Tensor, Value};
+use runmat_value::{CellArray, CharArray, NumericScalar, Tensor, Value};
 
 mod selection;
 
@@ -385,14 +385,22 @@ pub(crate) fn gather_cell_paren_linear_indices_in_context(
             ),
         ));
     }
-    crate::execution::structure::cell::from_borrowed_values(
-        context,
-        shape,
-        indices.iter().map(|&idx| {
-            &ca.data()[row_major_pos_from_linear(ca, idx).expect("validated cell index")]
-        }),
-    )
-    .map(|value| value.with_owned(|value| value))
+    let (rows, cols) = match shape {
+        [rows, cols, ..] => (*rows, *cols),
+        [length] => (1, *length),
+        [] => unreachable!("the fallback supplies both Cell dimensions"),
+    };
+    // The index plan traverses MATLAB linear order, but the final Cell
+    // backing is row-major within each page. Project into that backing
+    // directly so ordinary and admitted constructors receive the same order.
+    let values = (0..expected).map(|physical| {
+        let ordinal = CharArray::column_major_position(rows, cols, physical)
+            .expect("validated Cell output geometry");
+        let idx = indices[ordinal];
+        &ca.data()[row_major_pos_from_linear(ca, idx).expect("validated Cell index")]
+    });
+    crate::execution::structure::cell::from_borrowed_values(context, shape, values)
+        .map(|value| value.with_owned(|value| value))
 }
 
 pub fn expand_cell_indices(ca: &CellArray, indices: &[Value]) -> Result<Vec<Value>, RuntimeError> {
