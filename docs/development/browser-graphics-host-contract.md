@@ -205,12 +205,21 @@ draws the radio mark and submits only clipped, enabled clicks. Runtime
 switches the numeric endpoint, runs the retained classic `Callback`
 with the control receiver (empty event data for function handles), and
 waits for the successor frame. Setting `Value` directly does not run
-the callback.
+the callback. Use `Callback` to read or change the action. This classic
+control does not expose the modern `ValueChangedFcn` alias.
 
-Grouped radio controls still require the ButtonGroup's committed
-`SelectedObject`, one atomic update across sibling values and a retained
-`SelectionChangedFcn` path on the group. The selected constructor
-rejects a ButtonGroup parent until that behavior exists. Stock and
+Grouped radio controls still need an exclusive selection transaction on
+the Figure. The transaction must bind the group and its direct members to
+live receivers, publish the selected member and affected sibling values
+together, and notify waiters for each changed member. User input needs a
+group-specific role on the existing callback queue. Its
+`SelectionChangedFcn` receives the group as source and the exact old
+and new member handles. Programmatic selection and membership repair
+must not fire that callback. Use the pinned MATLAB release to check
+clearing the selected member through `Value`, assigning empty
+`SelectedObject` on a nonempty group, and removing the selected member
+before promising those behaviors. The selected constructor rejects a
+ButtonGroup parent until that transaction exists. Stock constructor and
 Figure replay admission stay closed. See the
 [R2026a constructor](https://www.mathworks.com/help/releases/R2026a/matlab/ref/uicontrol.html)
 and [UIControl properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.control.uicontrol-properties.html).

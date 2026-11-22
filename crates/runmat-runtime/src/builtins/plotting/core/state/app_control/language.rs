@@ -1074,9 +1074,7 @@ fn edit<'a>(
                     selected_slot: frame.kind.selected_tab(),
                 };
             }
-            key if !classic_editor
-                && !matches!(frame.kind, AppControlKind::RadioButton { .. })
-                && callback_matches(key, frame.kind) => {
+            key if !classic_editor && callback_matches(key, frame.kind) => {
                 edited.callback = Some(value);
             }
             _ => return Err(failure(name, "unsupported control property")),
@@ -1134,7 +1132,12 @@ fn is_callback(key: &str) -> bool {
         || key.eq_ignore_ascii_case("SelectionChangedFcn")
 }
 
-fn callback_matches(key: &str, kind: AppControlKind) -> bool {
+pub(super) fn callback_matches(key: &str, kind: AppControlKind) -> bool {
+    // This paint kind belongs to the nominal classic UIControl, which
+    // exposes Callback rather than a modern ValueChangedFcn.
+    if matches!(kind, AppControlKind::RadioButton { .. }) {
+        return false;
+    }
     (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
         || (key.eq_ignore_ascii_case("ValueChangedFcn")
             && (kind.value().is_some() || kind.is_edit_field()))

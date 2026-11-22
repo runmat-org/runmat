@@ -2341,6 +2341,13 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
             );
         }
+        let before_radio_construction = current_figure_revision(ordinary_handle);
+        assert!(make_classic(&[
+            ordinary.clone(),
+            Value::from("Style"), Value::from("radiobutton"),
+            Value::from("ValueChangedFcn"), Value::from("42"),
+        ]).is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), before_radio_construction);
         let radio = make_classic(&[
             ordinary.clone(),
             Value::from("Callback"), Value::from("42"),
@@ -2367,6 +2374,21 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(radio_property("Callback"), Value::from("42"));
         assert_eq!(radio_property("ForegroundColor"), color(Some([1.0, 0.0, 0.0]), "test").unwrap());
         painted(radio.value(), "First\ncontinued");
+        assert!(read(Some(&runtime), &radio_selection, Some("ValueChangedFcn"), "test").is_err());
+        let set_radio_callback = |property, value: Value| futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(radio.value()),
+            FunctionArgumentView::from_slice(&[Value::from(property), value]),
+            "test",
+        ));
+        let radio_revision = current_figure_revision(ordinary_handle);
+        assert!(set_radio_callback("ValueChangedFcn", Value::from("42")).is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), radio_revision);
+        assert_eq!(radio_property("Callback"), Value::from("42"));
+        for classic_callback in [char_row(""), Value::from("42")] {
+            set_radio_callback("Callback", classic_callback.clone()).unwrap();
+            assert_eq!(radio_property("Callback"), classic_callback);
+        }
         let set_radio_value = |value| futures::executor::block_on(set(
             Some(&runtime),
             &selected(radio.value()),

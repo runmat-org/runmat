@@ -1226,9 +1226,8 @@ pub(crate) fn read(
             activation::read_action(runtime, action)?
         }
         "valuechangedfcn"
-            if (frame.kind.value().is_some()
-                && !matches!(frame.kind, AppControlKind::RadioButton { .. }))
-                || (frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL) =>
+            if language::callback_matches("ValueChangedFcn", frame.kind)
+                && (!frame.kind.is_edit_field() || class != runmat_types::standard::UI_CONTROL) =>
         {
             if matches!(frame.kind, AppControlKind::CheckBox { .. }) && action.is_none() {
                 Value::Tensor(Tensor::zeros(vec![0, 0]))
