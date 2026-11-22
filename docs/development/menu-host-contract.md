@@ -234,8 +234,12 @@ Callback arguments retain their exact Menu or ContextMenu receiver. Authoring a
 callback and attaching a menu are separate operations. At the time of a gesture,
 the selected hit determines whether its event is ordinary or typed. Qualifying
 UI controls and UI-only containers require `ContextMenuOpeningData` or
-`MenuSelectedData`; this path can evaluate command text but remains gated for
-typed callable callbacks.
+`MenuSelectedData`. The staged opening callback for a Label can pass
+`ContextMenuOpeningData` to a function handle or callback cell when the selected
+renderer proves both coordinates. The event contains the original ContextMenu
+as `Source`, the hit Label as `ContextObject`, and the coordinates in the
+`InteractionInformation` struct. Typed menu-item selection and typed opening
+events for other controls remain gated.
 
 A typed event needs the exact `ContextObject`, `Location` relative to the
 bottom-left of that object's parent, `ScreenLocation` relative to the
@@ -250,6 +254,12 @@ when it can revalidate the same window and primary display at 1× scaling.
 Browser canvas coordinates, a focus-triggered opening, and native placements
 without that authority cannot substitute for `ScreenLocation`.
 
+The Label fixture can attach an existing ContextMenu during construction. Pass
+an explicit parent in the same Figure as the menu. The constructor validates the
+source Runtime and menu both before preparing the scene and under the commit
+lock, so a bad attachment leaves the Figure unchanged. This path stays behind
+the Menu/Label qualification boundary until their production owners are joined.
+
 ## Acceptance and reference
 
 Keep both constructors gated until the applicable rows have source coverage
@@ -261,7 +271,7 @@ and the selected native and stock Browser probes pass.
 | Parent, children and deletion | Same-Figure and cross-Figure subtree changes, mixed Figure Children and Type/Tag discovery through the live tree. Selected `delete`, `close`, native title-bar close, and explicit app-Figure clear/reset use the original lifecycle owner. | Qualify mixed discovery; same-Figure nested wait retirement; object-array inputs, other typed search predicates and unsupported chart/decorations; ordinary numeric clear and live clear/close/cancel proof |
 | Menu bar | Existing themed paint, state, native pointer and shortcuts, selected Browser input, legacy item rank | Run the paired retained-run keyboard activation and dismissal proofs. |
 | Context popup | Same-Figure attachments for Figure, supported controls, UI table, eligible Axes and an admitted painted Line. Both explicit `open` forms, selected focus, legacy `Visible` readback, exact withdrawal and opening-callback veto are wired. | Exercise real native and Browser surfaces, including posting, withdrawal and veto. Verify legacy `Position` and `Visible='on'` placement before enabling them. |
-| Callback event and scheduling | Exact command/handle/cell ownership and empty ordinary event; selected table hit data; foreground `CreateFcn` and `DeleteFcn` with `BeingDeleted` | Typed UI event class and screen-coordinate owner; exact `gcbo` exposure for command callbacks; `Interruptible` and `BusyAction` |
+| Callback event and scheduling | Exact command/handle/cell ownership and empty ordinary event; selected native Label opening payload and table hit data; foreground `CreateFcn` and `DeleteFcn` with `BeingDeleted` | Exercise a measured native Label right-click; verify the interaction object identity against R2026a; qualify other typed hit roles and screen-coordinate owners; exact `gcbo` exposure for command callbacks; `Interruptible` and `BusyAction` |
 | Documentation | Development contract and reference links | Public catalog and user docs once product call forms are available |
 
 Native and Browser `drawnow` use the existing callback driver and preserve

@@ -239,12 +239,7 @@ async fn attach_selected_context(
 ) -> BuiltinResult<()> {
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let entered = runtime.enter();
-    let menu = menu
-        .map(|value| {
-            select_graphics_property(value, NAME)?
-                .ok_or_else(|| error(NAME, "expected a live ContextMenu"))
-        })
-        .transpose()?;
+    let menu = menu.map(select_context_menu).transpose()?;
     let (prepared, owner, next) = {
         let guard = registry();
         let state = owned_figure(&guard, runtime, target, NAME)?;
@@ -252,23 +247,7 @@ async fn attach_selected_context(
         let current = attached_menu(&guard.plot_children, state, owner);
         let next = menu
             .as_ref()
-            .map(|menu| {
-                menu.validate(&guard)
-                    .map_err(|cause| map_figure_error(NAME, cause))?;
-                if !menu
-                    .figure_receiver()
-                    .shares_lease(target.figure_receiver())
-                    || !state.app_menus.entry(menu.receiver()).is_some_and(|entry| {
-                        entry.role == Role::Context && entry.value.is_visible_to(Some(runtime))
-                    })
-                {
-                    return Err(error(
-                        NAME,
-                        "ContextMenu must belong to the exact target Figure",
-                    ));
-                }
-                Ok(menu.receiver().clone())
-            })
+            .map(|menu| resolve_attachment(&guard, state, runtime, target, menu))
             .transpose()?;
         work.check()?;
         let unchanged = match (current, next.as_ref()) {
@@ -325,14 +304,14 @@ async fn attach_selected_context(
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-pub(crate) async fn set_attachment_property(
-    runtime: Option<&RuntimeContext>,
-    target: &GraphicsPropertySelection,
-    value: &Value,
-) -> BuiltinResult<()> {
-    let runtime =
-        runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
-    let clear = match value {
+fn select_context_menu(value: &Value) -> BuiltinResult<GraphicsPropertySelection> {
+    select_graphics_property(value, NAME)?
+        .ok_or_else(|| error(NAME, "expected a live ContextMenu"))
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_empty_attachment(value: &Value) -> bool {
+    match value {
         Value::Tensor(tensor) => tensor.is_empty() && tensor.shape() == &[0, 0],
         Value::ObjectArray(array) => {
             array.is_empty()
@@ -341,8 +320,63 @@ pub(crate) async fn set_attachment_property(
                     .is(runmat_types::standard::GRAPHICS_PLACEHOLDER)
         }
         _ => false,
-    };
-    attach_selected_context(runtime, target, (!clear).then_some(value)).await
+    }
+}
+
+/// Prepare the exact menu selection before a Label or its first frame exists.
+/// The constructor resolves it again under the child transaction's commit lock.
+#[cfg(test)]
+pub(in super::super) fn prepare_control_attachment(
+    value: &Value,
+) -> BuiltinResult<Option<GraphicsPropertySelection>> {
+    (!is_empty_attachment(value))
+        .then(|| select_context_menu(value))
+        .transpose()
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn resolve_attachment(
+    guard: &PlotRegistry,
+    state: &FigureState,
+    runtime: &RuntimeContext,
+    target: &GraphicsPropertySelection,
+    menu: &GraphicsPropertySelection,
+) -> BuiltinResult<GraphicsReceiverRef> {
+    menu.validate(guard)
+        .map_err(|cause| map_figure_error(NAME, cause))?;
+    if !menu.figure_receiver().shares_lease(target.figure_receiver())
+        || !state.app_menus.entry(menu.receiver()).is_some_and(|entry| {
+            entry.role == Role::Context && entry.value.is_visible_to(Some(runtime))
+        })
+    {
+        return Err(error(
+            NAME,
+            "ContextMenu must belong to the exact target Figure",
+        ));
+    }
+    Ok(menu.receiver().clone())
+}
+
+#[cfg(test)]
+pub(in super::super) fn resolve_control_attachment(
+    guard: &PlotRegistry,
+    runtime: &RuntimeContext,
+    target: &GraphicsPropertySelection,
+    menu: &GraphicsPropertySelection,
+) -> BuiltinResult<GraphicsReceiverRef> {
+    let state = owned_figure(guard, runtime, target, NAME)?;
+    resolve_attachment(guard, state, runtime, target, menu)
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(crate) async fn set_attachment_property(
+    runtime: Option<&RuntimeContext>,
+    target: &GraphicsPropertySelection,
+    value: &Value,
+) -> BuiltinResult<()> {
+    let runtime =
+        runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
+    attach_selected_context(runtime, target, (!is_empty_attachment(value)).then_some(value)).await
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]

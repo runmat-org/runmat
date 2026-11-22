@@ -104,7 +104,9 @@ fn resolve_popup(
             let entry = state.app_menus.entry(menu)?;
             let ingress = match &entry.callback {
                 Some(action)
-                    if action.accepts_context_hit(state.figure.kind(), Some(target.receiver())) =>
+                    if action.accepts_opening_hit(
+                        state, target.receiver(), click.interaction_coordinates(),
+                    ) =>
                 {
                     Some(action.ingress.clone())
                 }

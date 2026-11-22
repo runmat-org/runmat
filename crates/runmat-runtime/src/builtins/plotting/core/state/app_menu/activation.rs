@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::context::{GraphicsCallbackIngress, GraphicsCallbackKind, GraphicsCallbackRolePayload};
+use runmat_value::ContextInteractionCoordinates;
 #[cfg(any(test, feature = "menu-qualification"))]
 use crate::context::{
     GraphicsCallbackResult, GraphicsSelectedBoundCallbackResponder, RuntimeGraphicsCallbackQueue,
@@ -37,6 +38,16 @@ impl MenuCallback {
         target: Option<&GraphicsReceiverRef>,
     ) -> bool {
         self.command_source || figure_kind == FigureKind::Plot || is_ordinary_graphics_target(target)
+    }
+
+    pub(super) fn accepts_opening_hit(
+        &self,
+        state: &FigureState,
+        target: &GraphicsReceiverRef,
+        interaction: Option<ContextInteractionCoordinates>,
+    ) -> bool {
+        self.accepts_context_hit(state.figure.kind(), Some(target))
+            || label_opening_coordinates(state, target, interaction).is_some()
     }
 }
 
@@ -223,15 +234,23 @@ pub(super) fn prepare_callback(
                 let work = CoordinateWork::admit(Some(&runtime), name)?;
                 if let Some(source) = source {
                     source.evaluate(runtime.clone()).await?;
-                } else {
-                    if !matches!(
-                        &payload,
-                        GraphicsCallbackRolePayload::MenuBarSelection { .. }
-                    ) && !ordinary_context_source(&payload)
-                    {
-                        return Err(error(name, "context callback event data is unavailable"));
-                    }
+                } else if let Some((target, coordinates)) = label_opening_hit(&payload) {
+                    invoke_callable_with_event(
+                        &runtime,
+                        &work,
+                        menu,
+                        &callable,
+                        Some((target, coordinates)),
+                        name,
+                    )
+                    .await?;
+                } else if matches!(
+                    &payload,
+                    GraphicsCallbackRolePayload::MenuBarSelection { .. }
+                ) || ordinary_context_source(&payload) {
                     invoke_callable(&runtime, &work, menu, &callable, name).await?;
+                } else {
+                    return Err(error(name, "context callback event data is unavailable"));
                 }
                 if event.kind == GraphicsCallbackKind::ContextMenuOpening {
                     let (figure, scene) = payload.figure_and_scene();
@@ -261,6 +280,53 @@ fn context_target(payload: &GraphicsCallbackRolePayload) -> Option<&GraphicsRece
         GraphicsCallbackRolePayload::ContextMenuSelection { target, .. } => target.as_ref(),
         _ => None,
     }
+}
+
+fn label_opening_coordinates(
+    state: &FigureState,
+    target: &GraphicsReceiverRef,
+    interaction: Option<ContextInteractionCoordinates>,
+) -> Option<ContextInteractionCoordinates> {
+    let GraphicsReceiverKind::AppControl { figure, slot } = target.kind() else {
+        return None;
+    };
+    let point = interaction?;
+    let entry = state.app_controls.get(&slot)?;
+    (figure == state.scene_lease.figure()
+        && state.figure.kind() == FigureKind::Ui
+        && entry.class == runmat_types::standard::UI_LABEL
+        && entry.receiver.shares_lease(target)
+        && point.table.is_none()
+        && point
+            .location
+            .into_iter()
+            .chain(point.screen_location)
+            .all(f64::is_finite))
+    .then_some(point)
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn label_opening_hit(
+    payload: &GraphicsCallbackRolePayload,
+) -> Option<(&GraphicsReceiverRef, ContextInteractionCoordinates)> {
+    let GraphicsCallbackRolePayload::ContextMenuOpening {
+        figure,
+        target,
+        interaction,
+        ..
+    } = payload
+    else {
+        return None;
+    };
+    let GraphicsReceiverKind::Figure { figure: number } = figure.kind() else {
+        return None;
+    };
+    let guard = registry();
+    let state = guard.figures.get(&FigureHandle::from(number))?;
+    if !state.figure_receiver.as_ref()?.shares_lease(figure) {
+        return None;
+    }
+    Some((target, label_opening_coordinates(state, target, *interaction)?))
 }
 
 fn is_ordinary_graphics_target(target: Option<&GraphicsReceiverRef>) -> bool {
@@ -301,15 +367,37 @@ pub(super) async fn invoke_callable(
     callable: &callbacks::PlotCallableToken,
     name: &'static str,
 ) -> BuiltinResult<()> {
+    invoke_callable_with_event(runtime, work, menu, callable, None, name).await
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+async fn invoke_callable_with_event(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    menu: &GraphicsReceiverRef,
+    callable: &callbacks::PlotCallableToken,
+    label_hit: Option<(&GraphicsReceiverRef, ContextInteractionCoordinates)>,
+    name: &'static str,
+) -> BuiltinResult<()> {
     let source = graphics_receiver::graphics_receiver_object(menu.clone())
         .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?
         .ok_or_else(|| error(name, "menu retired before callback"))?;
     let source = RootedValue::in_context(source, runtime)?;
-    // Menu-bar selection and context callbacks on ordinary Figures have no
-    // typed UI interaction data. Both event arguments are empty arrays.
-    let empty_event = Tensor::new(Vec::new(), vec![0, 0])
-        .map_err(|cause| super::super::super::plotting_error(name, cause))?;
-    let mut args = vec![source.value().clone(), Value::Tensor(empty_event)];
+    let event = label_hit
+        .map(|(target, coordinates)| {
+            label_opening_event(runtime, source.value(), target, coordinates, name)
+        })
+        .transpose()?;
+    // Menu-bar selection and ordinary context callbacks have no typed UI event.
+    let event_value = if let Some(event) = &event {
+        event.value().clone()
+    } else {
+        Value::Tensor(
+            Tensor::new(Vec::new(), vec![0, 0])
+                .map_err(|cause| super::super::super::plotting_error(name, cause))?,
+        )
+    };
+    let mut args = vec![source.value().clone(), event_value];
     let function = match callable.resolve_in_context(runtime)? {
         Value::Cell(cell) => {
             let (function, extras) = cell
@@ -326,6 +414,43 @@ pub(super) async fn invoke_callable(
     work.check()?;
     crate::call_feval_sequence_async_with_outputs_in_context(runtime, function, &args, 0).await?;
     Ok(())
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn label_opening_event(
+    runtime: &RuntimeContext,
+    source: &Value,
+    target: &GraphicsReceiverRef,
+    coordinates: ContextInteractionCoordinates,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let context_object = graphics_receiver::graphics_receiver_object(target.clone())
+        .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?
+        .ok_or_else(|| error(name, "the selected Label retired before opening"))?;
+    let context_object = RootedValue::in_context(context_object, runtime)?;
+    let point = |point: [f64; 2]| {
+        Tensor::new(point.to_vec(), vec![1, 2])
+            .map(Value::Tensor)
+            .map_err(|cause| super::super::super::plotting_error(name, cause))
+    };
+    let mut interaction = runmat_value::UnboundedStructValueBuilder::new();
+    interaction.insert("Location", point(coordinates.location)?);
+    interaction.insert("ScreenLocation", point(coordinates.screen_location)?);
+    let mut event = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        "matlab.ui.eventdata.ContextMenuOpeningData",
+        4,
+    );
+    event.insert("Source".into(), source.clone());
+    event.insert(
+        "EventName".into(),
+        Value::CharArray(runmat_value::CharArray::new_row("ContextMenuOpening")),
+    );
+    event.insert("ContextObject".into(), context_object.value().clone());
+    event.insert(
+        "InteractionInformation".into(),
+        Value::Struct(interaction.finish()),
+    );
+    RootedValue::in_context(Value::Object(event.finish()), runtime)
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -481,6 +606,16 @@ pub(in super::super) fn capture_context_opening(
     target: &GraphicsPropertySelection,
     context: &GraphicsReceiverRef,
 ) -> BuiltinResult<(GraphicsCallbackIngress, GraphicsCallbackRolePayload)> {
+    capture_context_opening_at(runtime, target, context, None)
+}
+
+#[cfg(test)]
+pub(in super::super) fn capture_context_opening_at(
+    runtime: &RuntimeContext,
+    target: &GraphicsPropertySelection,
+    context: &GraphicsReceiverRef,
+    interaction: Option<ContextInteractionCoordinates>,
+) -> BuiltinResult<(GraphicsCallbackIngress, GraphicsCallbackRolePayload)> {
     let guard = registry();
     let state = owned_figure(&guard, runtime, target, OPENING_NAME)?;
     if !super::opening_attachment_matches(&guard.plot_children, state, target.receiver(), context, true) {
@@ -494,7 +629,7 @@ pub(in super::super) fn capture_context_opening(
         .entry(context)
         .and_then(|entry| entry.callback.as_ref())
         .ok_or_else(|| error(OPENING_NAME, "expected a context opening callback"))?;
-    if !action.accepts_context_hit(state.figure.kind(), Some(target.receiver())) {
+    if !action.accepts_opening_hit(state, target.receiver(), interaction) {
         return Err(error(OPENING_NAME, "context callback event data is unavailable"));
     }
     Ok((
@@ -504,7 +639,7 @@ pub(in super::super) fn capture_context_opening(
             scene: target.scene_lease().clone(),
             target: target.receiver().clone(),
             context: context.clone(),
-            interaction: None,
+            interaction,
         },
     ))
 }

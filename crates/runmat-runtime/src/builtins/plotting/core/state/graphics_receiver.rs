@@ -1444,6 +1444,7 @@ mod tests {
                     ("menu_fixture_open", 29_503),
                     ("menu_fixture_ui_axes_open", 29_504),
                     ("menu_fixture_ui_axes_select", 29_505),
+                    ("menu_fixture_label_open", 29_506),
                 ],
             )
             .unwrap();
@@ -1486,6 +1487,33 @@ mod tests {
                 panic!("expected the selected app Menu item source");
             };
             let expected_app_item_target = app_item_source.target;
+            let label_args = |parent: &Value, menu: &Value| [
+                parent.clone(),
+                Value::from("Text"),
+                Value::from("Selected Label"),
+                Value::from("ContextMenu"),
+                menu.clone(),
+            ];
+            let create_label = |args: &[Value]| futures::executor::block_on(
+                super::super::app_control::create_label(
+                    &runtime, FunctionArgumentView::from_slice(args),
+                ),
+            );
+            let before = select(app.value()).scene_snapshot_entry().unwrap();
+            assert!(create_label(&label_args(app.value(), context.value())).is_err());
+            assert!(select(app.value()).scene_lease().shares_lease(&before.scene_lease));
+            let selected_label = create_label(&label_args(app.value(), app_open.value())).unwrap();
+            let Value::HandleObject(label_handle) = selected_label.value() else {
+                panic!("expected exact typed Label");
+            };
+            let label_target = label_handle.target;
+            let label_calls = Arc::new(AtomicU64::new(0));
+            let label_observed = Arc::clone(&label_calls);
+            let point = runmat_value::ContextInteractionCoordinates {
+                location: [17., 24.],
+                screen_location: [195., 360.],
+                table: None,
+            };
             let calls = Arc::new(AtomicU64::new(0));
             let observed = Arc::clone(&calls);
             let _invoke = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
@@ -1497,11 +1525,45 @@ mod tests {
                         source.target,
                         match function {
                             29_503 => expected_opening_target,
-                            29_504 => expected_app_opening_target,
+                            29_504 | 29_506 => expected_app_opening_target,
                             29_505 => expected_app_item_target,
                             _ => expected_target,
                         }
                     );
+                    if function == 29_506 {
+                        let Value::Object(event) = &args[1] else {
+                            panic!("expected a typed Label context opening event");
+                        };
+                        assert_eq!(event.class_name().display_name(), "matlab.ui.eventdata.ContextMenuOpeningData");
+                        assert_eq!(event.property("Source"), Some(&args[0]));
+                        assert_eq!(
+                            event.property("EventName"),
+                            Some(&Value::CharArray(runmat_value::CharArray::new_row("ContextMenuOpening")))
+                        );
+                        let Some(Value::HandleObject(target)) = event.property("ContextObject")
+                        else {
+                            panic!("context event should carry the real Label");
+                        };
+                        assert_eq!(target.target, label_target);
+                        let Some(Value::Struct(location)) = event.property("InteractionInformation")
+                        else {
+                            panic!("context event should carry measured interaction");
+                        };
+                        for (field, value) in [
+                            ("Location", point.location),
+                            ("ScreenLocation", point.screen_location),
+                        ] {
+                            assert_eq!(
+                                location.fields.get(field),
+                                Some(&Value::Tensor(Tensor::new(value.to_vec(), vec![1, 2]).unwrap()))
+                            );
+                        }
+                        assert_eq!(location.fields.len(), 2);
+                        assert_eq!(outputs, 0);
+                        assert_eq!(&args[2..], [Value::Num(11.)]);
+                        label_observed.fetch_add(1, Ordering::SeqCst);
+                        return Box::pin(async { Ok(crate::execution::RootedValueSequence::empty()) });
+                    }
                     let Value::Tensor(event) = &args[1] else {
                         panic!(
                             "ordinary menu selection should not fabricate context interaction data"
@@ -1936,6 +1998,41 @@ mod tests {
                 6,
                 "UIAxes opening and selection use ordinary empty events"
             );
+
+            let label_cell = Value::Cell(runmat_value::CellArray::new(
+                vec![Value::FunctionHandle("menu_fixture_label_open".into()), Value::Num(11.)],
+                1, 2,
+            ).unwrap());
+            set_on_opening(&select(app_open.value()), &label_cell).unwrap();
+            let label = select(selected_label.value());
+            let label_context = select(app_open.value());
+            assert_eq!(app_menu::selected_context(&runtime, &label).unwrap(), Some(label_context.receiver().clone()));
+            assert!(
+                app_menu::capture_context_opening(&runtime, &label, label_context.receiver()).is_err(),
+                "unmeasured screen data must not select a typed Label callback",
+            );
+            let (ingress, payload) = app_menu::capture_context_opening_at(
+                &runtime, &label, label_context.receiver(), Some(point),
+            ).unwrap();
+            let ticket = ingress.request_menu_fixture(
+                GraphicsCallbackHostEvent { figure: label.scene_lease().figure(), ..opening }, payload,
+            ).unwrap();
+            futures::executor::block_on(queue.process()).unwrap();
+            assert!(matches!(
+                futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::ContextMenuOpened(_)),
+            ));
+            assert_eq!(label_calls.load(Ordering::SeqCst), 1);
+            let label = select(selected_label.value());
+            let (ingress, payload) = app_menu::capture_context_opening_at(
+                &runtime, &label, select(app_open.value()).receiver(), Some(point),
+            ).unwrap();
+            let stale = ingress.request_menu_fixture(
+                GraphicsCallbackHostEvent { figure: label.scene_lease().figure(), ..opening }, payload,
+            ).unwrap();
+            attach(selected_label.value(), None).unwrap();
+            futures::executor::block_on(queue.process()).unwrap();
+            assert_eq!(futures::executor::block_on(stale), Err(GraphicsCallbackHostFailure::Retired));
+            assert_eq!(label_calls.load(Ordering::SeqCst), 1);
 
             let original = new_figure_handle();
             let destination = new_figure_handle();

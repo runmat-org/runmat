@@ -633,7 +633,8 @@ mod activation;
 pub(crate) use activation::select_presented_action;
 #[cfg(test)]
 pub(super) use activation::{
-    capture_bar_selection, capture_context_item, capture_context_opening, capture_context_selection, set_on_opening,
+    capture_bar_selection, capture_context_item, capture_context_opening, capture_context_opening_at,
+    capture_context_selection, set_on_opening,
     set_on_select,
 };
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -691,6 +692,8 @@ pub(crate) use construction::{close_owned_figure_menus, try_delete};
 pub(super) use context::prepare_explicit_context_open;
 #[cfg(test)]
 pub(super) use context::{attach_context, project_context, selected_context};
+#[cfg(test)]
+pub(super) use context::{prepare_control_attachment, resolve_control_attachment};
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(crate) use context::{read_attachment_property, read_axes_context_property, read_line_context_property, set_attachment_property, set_axes_context_property, set_line_context_property};
 #[cfg(test)]

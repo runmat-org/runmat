@@ -66,7 +66,7 @@ fn invoke_edit_field(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltin
 }
 
 #[cfg(test)]
-pub(super) async fn create_label(
+pub(in super::super) async fn create_label(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -291,6 +291,19 @@ async fn construct(
     let parent = parent
         .map(|value| select_control_parent_for_class(runtime, value, kind, Some(class), name))
         .transpose()?;
+    #[cfg(test)]
+    let context_menu = edited
+        .context_menu
+        .map(super::super::app_menu::prepare_control_attachment)
+        .transpose()?
+        .flatten();
+    #[cfg(test)]
+    if context_menu.is_some() && parent.is_none() {
+        return Err(failure(
+            name,
+            "ContextMenu requires an explicit parent in its Figure",
+        ));
+    }
     if classic {
         if let Some(parent) = &parent {
             classic::validate_parent(parent, name)?;
@@ -321,6 +334,8 @@ async fn construct(
         action,
         draft_action,
         position_supplied,
+        #[cfg(test)]
+        context_menu,
     };
     work.check()?;
     if let Some(parent) = parent {
@@ -514,6 +529,8 @@ struct EditedControl<'a> {
     label_user_data: Option<&'a Value>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
+    #[cfg(test)]
+    context_menu: Option<&'a Value>,
 }
 
 impl EditedControl<'_> {
@@ -642,6 +659,12 @@ fn edit<'a>(
             }
             "userdata" if frame.kind.has_styled_text() => {
                 edited.label_user_data = Some(value);
+            }
+            #[cfg(test)]
+            "contextmenu" if frame.kind == AppControlKind::Label && construction_parent.is_some() => {
+                if edited.context_menu.replace(value).is_some() {
+                    return Err(failure(name, "provide ContextMenu once"));
+                }
             }
             "text" if !frame.kind.accepts_children() && !frame.kind.is_edit_field() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?

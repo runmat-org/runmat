@@ -69,9 +69,11 @@ pub(crate) use language::set;
 #[cfg(test)]
 use language::{
     create_button, create_button_group, create_check_box, create_classic_control,
-    create_edit_field, create_grid_layout, create_label, create_panel, create_tab,
+    create_edit_field, create_grid_layout, create_panel, create_tab,
     create_tab_group,
 };
+#[cfg(test)]
+pub(super) use language::create_label;
 #[path = "app_control/activation.rs"]
 mod activation;
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -419,6 +421,7 @@ async fn create(
             action: None,
             draft_action: None,
             position_supplied: false,
+            context_menu: None,
         },
         NAME,
     )
@@ -480,6 +483,8 @@ struct PreparedControl {
     action: Option<activation::PreparedAction>,
     draft_action: Option<activation::PreparedAction>,
     position_supplied: bool,
+    #[cfg(test)]
+    context_menu: Option<GraphicsPropertySelection>,
 }
 
 fn prepare_control_entry(
@@ -549,8 +554,15 @@ async fn create_with_action(
         draft_action,
         properties,
         position_supplied,
+        #[cfg(test)]
+        context_menu,
     } = prepared;
     let figure = parent.selection().figure_handle();
+    #[cfg(test)]
+    if let Some(menu) = &context_menu {
+        let guard = registry();
+        super::app_menu::resolve_control_attachment(&guard, runtime, parent.selection(), menu)?;
+    }
     let source = parent.figure();
     let mut frames = source.app_control_frames().to_vec();
     let slot = (0..runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE as u32)
@@ -589,6 +601,16 @@ async fn create_with_action(
     let scene = {
         let mut guard = registry();
         let selected = parent.into_current(&guard, name)?;
+        #[cfg(test)]
+        let entry = {
+            let mut entry = entry;
+            if let Some(menu) = &context_menu {
+                entry.context_menu = Some(super::app_menu::resolve_control_attachment(
+                    &guard, runtime, &selected, menu,
+                )?);
+            }
+            entry
+        };
         let state = selected
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
