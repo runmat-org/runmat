@@ -32,7 +32,7 @@ use managed::select_managed_ready_route;
 #[derive(Clone, Copy)]
 pub(crate) struct ReadyInvocation<'a> {
     pub unit: &'a ExecutableUnit,
-    pub preferred_function: Option<&'a str>,
+    pub procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
     pub arguments: runmat_runtime::call::FunctionArgumentView<'a>,
     pub requested_outputs: usize,
     pub profile: Option<Digest>,
@@ -269,32 +269,32 @@ fn ready_signature(
     }))
 }
 
-/// Preserve the existing profile/facts digest byte encoding in both request
-/// forms. Only the ordinary owner may construct a recursive owned fact tree.
+/// Hash the same exact procedure and argument facts in both request forms.
+/// Only the ordinary owner may construct a recursive owned fact tree.
 fn ready_runtime_facts(
     invocation: ReadyInvocation<'_>,
     allow_owned: bool,
 ) -> Result<Option<Digest>, RuntimeError> {
     let ReadyInvocation {
         unit,
-        preferred_function,
+        procedure_origin,
         arguments,
         requested_outputs,
         profile,
     } = invocation;
     let encoded = if let Some(profile) = profile {
         Digest::sha256_serialized(&(
-            "runmat.core.ready-profile.v1",
+            "runmat.core.ready-profile.v2",
             &unit.revision().source_digest,
-            preferred_function,
+            procedure_origin,
             requested_outputs,
             profile,
         ))
     } else if let Some(facts) = runmat_runtime::value_fact::BorrowedValueFacts::new(arguments) {
         Digest::sha256_serialized(&(
-            "runmat.core.ready-facts.v1",
+            "runmat.core.ready-facts.v2",
             &unit.revision().source_digest,
-            preferred_function,
+            procedure_origin,
             requested_outputs,
             facts,
         ))
@@ -304,9 +304,9 @@ fn ready_runtime_facts(
             .map(runmat_runtime::value_fact::value_fact)
             .collect::<Vec<_>>();
         Digest::sha256_serialized(&(
-            "runmat.core.ready-facts.v1",
+            "runmat.core.ready-facts.v2",
             &unit.revision().source_digest,
-            preferred_function,
+            procedure_origin,
             requested_outputs,
             facts,
         ))

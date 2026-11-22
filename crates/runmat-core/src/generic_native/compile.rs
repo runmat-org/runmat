@@ -66,7 +66,7 @@ pub(super) fn compile(
 ) -> Result<CompiledGenericUnit, runmat_runtime::RuntimeError> {
     compile_with_policy(
         unit,
-        preferred_function,
+        preferred_function.map(|name| unit.native_test_procedure(name)),
         runmat_jit::CompilerOptimization::TierDefault,
         runmat_native_codegen::NativeLivenessAdmission::AuthorizedUnbounded,
     )
@@ -74,13 +74,13 @@ pub(super) fn compile(
 
 pub(super) fn compile_with_policy(
     unit: &ExecutableUnit,
-    preferred_function: Option<&str>,
+    procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
     optimization: runmat_jit::CompilerOptimization,
     liveness_admission: runmat_native_codegen::NativeLivenessAdmission,
 ) -> Result<CompiledGenericUnit, runmat_runtime::RuntimeError> {
     let compiled = compile_prepared(prepare_with_policy(
         unit,
-        preferred_function,
+        procedure_origin,
         None,
         optimization,
         liveness_admission,
@@ -98,13 +98,13 @@ pub(super) fn compile_with_policy(
 
 pub(super) fn prepare_with_policy(
     unit: &ExecutableUnit,
-    preferred_function: Option<&str>,
+    procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
     specialization: Option<runmat_jit::tiering::RepresentationProfile>,
     optimization: runmat_jit::CompilerOptimization,
     liveness_admission: runmat_native_codegen::NativeLivenessAdmission,
 ) -> Result<PreparedGenericUnit, runmat_runtime::RuntimeError> {
     let started = std::time::Instant::now();
-    let native = unit.prepare_native_compilation_for(preferred_function)?;
+    let native = unit.prepare_native_invocation(procedure_origin)?;
     let entrypoint = native.entrypoint();
     let prepare_ns = runmat_time::duration_ns_saturating(started.elapsed());
     Ok(PreparedGenericUnit {

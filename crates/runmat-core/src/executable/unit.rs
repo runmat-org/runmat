@@ -35,10 +35,10 @@ mod class_products;
 pub(crate) use class_products::RuntimeConstructorAdmissions;
 #[path = "unit/code_cache.rs"]
 mod code_cache;
-#[path = "unit/function_identity.rs"]
-mod function_identity;
 #[path = "unit/debugger.rs"]
 mod debugger;
+#[path = "unit/function_identity.rs"]
+mod function_identity;
 pub use debugger::DebuggerStatementLocation;
 #[path = "unit/selected_runtime.rs"]
 mod selected_runtime;
@@ -602,7 +602,7 @@ impl ExecutableUnit {
     /// session namespace; native compilation retains the immutable MIR identity.
     /// A class-source request may use its typed constructor owner when no
     /// function has the exact public name.
-    #[cfg(any(not(target_arch = "wasm32"), test))]
+    #[cfg(test)]
     pub(crate) fn native_function_id(&self, name: &str) -> Option<runmat_hir::FunctionId> {
         native_function_id_in_mir(&self.mir, name)
     }
@@ -654,7 +654,7 @@ impl ExecutableUnit {
     }
 }
 
-#[cfg(any(not(target_arch = "wasm32"), test))]
+#[cfg(test)]
 fn native_function_id_in_mir(
     mir: &runmat_mir::MirAssembly,
     name: &str,

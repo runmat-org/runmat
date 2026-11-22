@@ -31,8 +31,6 @@ struct SelectionContext<'a> {
 
 struct ResolvedProcedure {
     function: runmat_hir::FunctionId,
-    #[cfg(not(target_arch = "wasm32"))]
-    name: String,
     call: ProcedureCall,
 }
 
@@ -95,35 +93,10 @@ impl RunMatSession {
                             "executable unit does not own the semantic procedure",
                         )
                     })?;
-                let name = unit
-                    .functions()
-                    .get(function)
-                    .ok_or_else(|| {
-                        runtime_error(
-                            "RunMat:UndefinedExecutableProcedure",
-                            "executable unit does not contain the semantic procedure",
-                        )
-                    })?
-                    .display_name
-                    .clone();
-                #[cfg(not(target_arch = "wasm32"))]
-                if backend == crate::ExecutableBackendPolicy::ForcedGenericNative
-                    && (unit.native_function_id(&name) != Some(function)
-                        || !unit.owns_callable(function))
-                {
-                    return Err(runtime_error(
-                        "RunMat:ExecutableBackend",
-                        "semantic function is not owned by this native compiler product",
-                    ));
-                }
-                #[cfg(target_arch = "wasm32")]
-                let _ = name;
                 self.select_procedure(
                     context,
                     ResolvedProcedure {
                         function,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        name,
                         call: ProcedureCall {
                             arguments: invocation.arguments,
                             requested_outputs: invocation.requested_outputs,
@@ -146,8 +119,6 @@ impl RunMatSession {
                     context,
                     ResolvedProcedure {
                         function,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        name,
                         call: ProcedureCall {
                             arguments: invocation.arguments,
                             requested_outputs: invocation.requested_outputs,
@@ -177,24 +148,10 @@ impl RunMatSession {
                 let arguments = selected
                     .prepare_arguments(Some(runtime), invocation.arguments)
                     .map_err(RunError::Runtime)?;
-                #[cfg(not(target_arch = "wasm32"))]
-                let name = bytecode
-                    .function_registry
-                    .get(function)
-                    .ok_or_else(|| {
-                        runtime_error(
-                            "RunMat:UndefinedExecutableProcedure",
-                            "selected callable definition is absent",
-                        )
-                    })?
-                    .display_name
-                    .clone();
                 self.select_procedure(
                     context,
                     ResolvedProcedure {
                         function,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        name,
                         call: ProcedureCall {
                             arguments: runmat_runtime::call::BuiltinArguments::new(arguments),
                             requested_outputs: invocation.requested_outputs,
@@ -283,25 +240,27 @@ impl RunMatSession {
             return self.construct_interpreted_procedure(context, target);
         }
         #[cfg(not(target_arch = "wasm32"))]
+        if backend == crate::ExecutableBackendPolicy::ForcedGenericNative
+            || (self.native_tiering_enabled && !context.runtime.has_debugger_breakpoints())
         {
-            // The native cache's public entry lookup is name-based. Never
-            // let that lookup select a different body from the authenticated
-            // semantic target (for example a shadowed lexical name).
-            if context.unit.native_function_id(&target.name) != Some(target.function) {
+            let origin = context
+                .unit
+                .functions()
+                .get(target.function)
+                .filter(|_| context.unit.owns_callable(target.function))
+                .and_then(|body| body.binding_origin);
+            if let Some(origin) = origin {
                 if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
-                    return Err(runmat_runtime::build_runtime_error(
-                        "semantic function does not identify this native compiler entry",
-                    )
-                    .with_identifier("RunMat:ExecutableBackend")
-                    .build());
+                    return self.construct_generic_procedure(context, target, origin);
                 }
-                return self.construct_interpreted_procedure(context, target);
+                return self.construct_tiered_procedure(context, target, origin);
             }
             if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
-                return self.construct_generic_procedure(context, target);
-            }
-            if self.native_tiering_enabled && !context.runtime.has_debugger_breakpoints() {
-                return self.construct_tiered_procedure(context, target);
+                return Err(runmat_runtime::build_runtime_error(
+                    "semantic function has no exact origin in this native compiler product",
+                )
+                .with_identifier("RunMat:ExecutableBackend")
+                .build());
             }
         }
         self.construct_interpreted_procedure(context, target)
@@ -381,13 +340,14 @@ impl RunMatSession {
         &'a mut self,
         context: SelectionContext<'a>,
         target: ResolvedProcedure,
+        origin: runmat_execution::FunctionBindingOrigin,
     ) -> SelectedInvocation<'a> {
         admit_executable_sequence(context.runtime, async move {
             self.invoke_generic_native(
                 context.unit,
                 context.runtime,
                 &context.bytecode.function_registry,
-                Some(&target.name),
+                Some(origin),
                 target.call,
             )
             .await
@@ -399,6 +359,7 @@ impl RunMatSession {
         &'a mut self,
         context: SelectionContext<'a>,
         target: ResolvedProcedure,
+        origin: runmat_execution::FunctionBindingOrigin,
     ) -> SelectedInvocation<'a> {
         admit_executable_sequence(context.runtime, async move {
             self.invoke_tiered_procedure(
@@ -407,7 +368,7 @@ impl RunMatSession {
                 context.bytecode,
                 NativeProcedureTarget {
                     function: target.function,
-                    name: &target.name,
+                    origin,
                 },
                 target.call,
             )

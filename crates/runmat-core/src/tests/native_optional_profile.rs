@@ -167,11 +167,12 @@ fn cache_selects_generic_when_specialized_code_exists_but_current_profile_is_una
         let oversized_arguments = vec![Value::Num(1.0); 65];
         assert!(cache.representation_profile(&oversized_arguments).is_none());
         let profile = cache.representation_profile(&[Value::Num(1.0)]).unwrap();
+        let procedure_origin = Some(unit.native_test_procedure("profiled"));
         cache
-            .observe_invocation(&unit, Some("profiled"), Some(&profile), 10)
+            .observe_invocation(&unit, procedure_origin, Some(&profile), 10)
             .unwrap();
         let generic = cache
-            .resolve_or_schedule(&unit, Some("profiled"), Some(&profile))
+            .resolve_or_schedule(&unit, procedure_origin, Some(&profile))
             .unwrap()
             .unwrap();
         assert!(matches!(
@@ -179,10 +180,10 @@ fn cache_selects_generic_when_specialized_code_exists_but_current_profile_is_una
             runmat_jit::entry::PublishedTier::Generic
         ));
         cache
-            .observe_invocation(&unit, Some("profiled"), Some(&profile), 20)
+            .observe_invocation(&unit, procedure_origin, Some(&profile), 20)
             .unwrap();
         let specialized = cache
-            .resolve_or_schedule(&unit, Some("profiled"), Some(&profile))
+            .resolve_or_schedule(&unit, procedure_origin, Some(&profile))
             .unwrap()
             .unwrap();
         assert!(!matches!(
@@ -190,7 +191,7 @@ fn cache_selects_generic_when_specialized_code_exists_but_current_profile_is_una
             runmat_jit::entry::PublishedTier::Generic
         ));
         let unprofiled = cache
-            .resolve_or_schedule(&unit, Some("profiled"), None)
+            .resolve_or_schedule(&unit, procedure_origin, None)
             .unwrap()
             .unwrap();
         assert!(matches!(
@@ -200,14 +201,14 @@ fn cache_selects_generic_when_specialized_code_exists_but_current_profile_is_una
         assert!(cache
             .resolve_or_schedule_osr(
                 &unit,
-                Some("profiled"),
+                procedure_origin,
                 None,
                 runmat_native_codegen::NativeLivenessAdmission::AuthorizedUnbounded,
             )
             .unwrap()
             .is_none());
         cache
-            .observe_invocation(&unit, Some("profiled"), None, 30)
+            .observe_invocation(&unit, procedure_origin, None, 30)
             .unwrap();
         let snapshot = cache.tiering_snapshot();
         assert_eq!(snapshot.sites[0].invocations, 3);

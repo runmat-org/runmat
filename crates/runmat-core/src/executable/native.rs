@@ -368,13 +368,28 @@ impl ExecutableUnit {
         super::portable_entrypoint::resolve(self, preferred_function)
     }
 
+    fn native_invocation_selection(
+        &self,
+        procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
+    ) -> Result<super::portable_entrypoint::PortableEntrypoint, String> {
+        match procedure_origin {
+            Some(origin) => {
+                let function = self.local_function_for_origin(origin)?.ok_or_else(|| {
+                    "native procedure origin is not owned by this executable".to_string()
+                })?;
+                super::portable_entrypoint::resolve_compiled_function(self, function)
+            }
+            None => self.native_selection(None),
+        }
+    }
+
     /// Resolve the exact selection shared by native tiering and preparation.
     pub(crate) fn native_entrypoint_function(
         &self,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
     ) -> Result<runmat_hir::FunctionId, runmat_runtime::RuntimeError> {
         match self
-            .native_selection(preferred_function)
+            .native_invocation_selection(procedure_origin)
             .map_err(native_product_error)?
         {
             super::portable_entrypoint::PortableEntrypoint::Callable {
@@ -386,6 +401,38 @@ impl ExecutableUnit {
                 ))
             }
         }
+    }
+
+    pub(crate) fn prepare_native_invocation(
+        &self,
+        procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
+    ) -> Result<NativeCompilationInput, runmat_runtime::RuntimeError> {
+        self.prepare_native_compilation_selected(
+            self.native_invocation_selection(procedure_origin)
+                .map_err(native_product_error)?,
+            runmat_types::InteropManifest::empty(),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn native_test_procedure(
+        &self,
+        name: &str,
+    ) -> runmat_execution::FunctionBindingOrigin {
+        let function = self
+            .functions()
+            .resolve_name(name)
+            .expect("public test procedure");
+        let origin = self
+            .functions()
+            .get(function)
+            .and_then(|body| body.binding_origin)
+            .expect("test procedure has an immutable origin");
+        assert_eq!(
+            self.local_function_for_origin(origin).unwrap(),
+            Some(function)
+        );
+        origin
     }
 
     pub fn prepare_native_compilation(
@@ -412,6 +459,14 @@ impl ExecutableUnit {
         let selected = self
             .native_selection(preferred_function)
             .map_err(native_product_error)?;
+        self.prepare_native_compilation_selected(selected, interop)
+    }
+
+    fn prepare_native_compilation_selected(
+        &self,
+        selected: super::portable_entrypoint::PortableEntrypoint,
+        interop: runmat_types::InteropManifest,
+    ) -> Result<NativeCompilationInput, runmat_runtime::RuntimeError> {
         let (compiled_entrypoint, portable_function, kind) = match &selected {
             super::portable_entrypoint::PortableEntrypoint::Callable {
                 compiled_function,

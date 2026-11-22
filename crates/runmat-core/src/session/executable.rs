@@ -3,13 +3,13 @@ use super::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+mod benchmark;
+pub(super) mod build_tool;
 #[cfg(not(target_arch = "wasm32"))]
 mod ready_route;
-pub(super) mod build_tool;
+mod retained_test_class;
 pub(super) mod selected_product;
 mod selection;
-mod benchmark;
-mod retained_test_class;
 pub use benchmark::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};
 pub(crate) use retained_test_class::RetainedTestClassExecution;
 
@@ -33,9 +33,9 @@ pub(super) enum TieredInteractiveInvocation {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-struct NativeProcedureTarget<'a> {
+struct NativeProcedureTarget {
     function: runmat_hir::FunctionId,
-    name: &'a str,
+    origin: runmat_execution::FunctionBindingOrigin,
 }
 
 struct ProcedureCall {
@@ -160,7 +160,7 @@ impl RunMatSession {
             .map(|profile| {
                 self.generic_native_cache.optimized_region_plan_count(
                     unit,
-                    preferred_function,
+                    preferred_function.map(|name| unit.native_test_procedure(name)),
                     &profile,
                 )
             })
@@ -181,7 +181,7 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         runtime: &runmat_runtime::context::RuntimeContext,
         runtime_functions: &runmat_vm::FunctionRegistry,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
         call: ProcedureCall,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
         let ProcedureCall {
@@ -191,7 +191,7 @@ impl RunMatSession {
         } = call;
         let published = self.generic_native_cache.resolve_or_compile(
             unit,
-            preferred_function,
+            procedure_origin,
             crate::generic_native::capture_liveness_admission(runtime)?,
         )?;
         crate::generic_native::invoke(
@@ -199,7 +199,7 @@ impl RunMatSession {
             crate::generic_native::NativeInvocation {
                 published,
                 osr: None,
-                preferred_function,
+                procedure_origin,
                 arguments,
                 lexical_environment,
                 requested_outputs,
@@ -322,7 +322,7 @@ impl RunMatSession {
             .resolve_or_schedule_with_placement(
                 crate::generic_native::placement::ReadyInvocation {
                     unit,
-                    preferred_function: None,
+                    procedure_origin: None,
                     arguments: runmat_runtime::call::FunctionArgumentView::from_slice(&[]),
                     requested_outputs: 0,
                     profile: profile.map(|profile| profile.digest),
@@ -351,7 +351,7 @@ impl RunMatSession {
             runtime,
             crate::generic_native::placement::ReadyInvocation {
                 unit,
-                preferred_function: None,
+                procedure_origin: None,
                 arguments: runmat_runtime::call::FunctionArgumentView::from_slice(&[]),
                 requested_outputs: 0,
                 profile: profile.map(|profile| profile.digest),
@@ -372,7 +372,7 @@ impl RunMatSession {
             crate::generic_native::NativeInvocation {
                 published,
                 osr,
-                preferred_function: None,
+                procedure_origin: None,
                 arguments: runmat_runtime::call::BuiltinArguments::from_borrowed(
                     &[],
                     Some(runtime),
@@ -447,7 +447,7 @@ impl RunMatSession {
             .resolve_or_schedule_with_placement(
                 crate::generic_native::placement::ReadyInvocation {
                     unit,
-                    preferred_function: None,
+                    procedure_origin: None,
                     arguments: runmat_runtime::call::FunctionArgumentView::from_slice(&[]),
                     requested_outputs: 0,
                     profile: profile.as_ref().map(|profile| profile.digest),
@@ -479,7 +479,7 @@ impl RunMatSession {
             runtime,
             crate::generic_native::placement::ReadyInvocation {
                 unit,
-                preferred_function: None,
+                procedure_origin: None,
                 arguments: runmat_runtime::call::FunctionArgumentView::from_slice(&[]),
                 requested_outputs: 0,
                 profile: profile.as_ref().map(|profile| profile.digest),
@@ -499,7 +499,7 @@ impl RunMatSession {
                     crate::generic_native::NativeInvocation {
                         published,
                         osr,
-                        preferred_function: None,
+                        procedure_origin: None,
                         arguments: runmat_runtime::call::BuiltinArguments::from_borrowed(
                             &[],
                             Some(runtime),
@@ -579,10 +579,10 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         runtime: &runmat_runtime::context::RuntimeContext,
         runtime_bytecode: &runmat_vm::Bytecode,
-        target: NativeProcedureTarget<'_>,
+        target: NativeProcedureTarget,
         call: ProcedureCall,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
-        let NativeProcedureTarget { function, name } = target;
+        let NativeProcedureTarget { function, origin } = target;
         let ProcedureCall {
             arguments,
             requested_outputs,
@@ -621,7 +621,7 @@ impl RunMatSession {
             .resolve_or_schedule_with_placement(
                 crate::generic_native::placement::ReadyInvocation {
                     unit,
-                    preferred_function: Some(name),
+                    procedure_origin: Some(origin),
                     arguments: arguments.view(),
                     requested_outputs,
                     profile: profile.as_ref().map(|profile| profile.digest),
@@ -638,7 +638,7 @@ impl RunMatSession {
         {
             self.generic_native_cache.resolve_or_schedule_osr(
                 unit,
-                Some(name),
+                Some(origin),
                 profile.as_ref(),
                 crate::generic_native::capture_liveness_admission(runtime)?,
             )?
@@ -650,7 +650,7 @@ impl RunMatSession {
             runtime,
             crate::generic_native::placement::ReadyInvocation {
                 unit,
-                preferred_function: Some(name),
+                procedure_origin: Some(origin),
                 arguments: arguments.view(),
                 requested_outputs,
                 profile: profile.as_ref().map(|profile| profile.digest),
@@ -670,7 +670,7 @@ impl RunMatSession {
                     crate::generic_native::NativeInvocation {
                         published,
                         osr,
-                        preferred_function: Some(name),
+                        procedure_origin: Some(origin),
                         arguments,
                         lexical_environment,
                         requested_outputs,
@@ -727,7 +727,7 @@ impl RunMatSession {
             .saturating_add(vectorized_regions);
         if let Err(error) = self.generic_native_cache.observe_invocation(
             unit,
-            Some(name),
+            Some(origin),
             profile.as_ref(),
             runmat_time::duration_ns_saturating(started.elapsed()),
         ) {
@@ -735,7 +735,7 @@ impl RunMatSession {
         }
         if let Err(error) =
             self.generic_native_cache
-                .observe_loop_backedges(unit, Some(name), &backedges)
+                .observe_loop_backedges(unit, Some(origin), &backedges)
         {
             log::warn!("native loop feedback was not recorded: {error}");
         }
@@ -1143,10 +1143,8 @@ impl RunMatSession {
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let (_input_guard, _input_events) = self.install_execution_input();
         let source_evaluator = Rc::clone(&self.source_evaluator);
-        let _receiver_definitions = source_evaluator.retain_direct_receiver_definitions(
-            runtime,
-            &runtime_bytecode.function_registry,
-        )?;
+        let _receiver_definitions = source_evaluator
+            .retain_direct_receiver_definitions(runtime, &runtime_bytecode.function_registry)?;
         let _program_guard = self.program_service.enter_exact_execution(
             unit,
             runtime,
