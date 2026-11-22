@@ -85,35 +85,38 @@ pub(super) const PLAN_LOAD_ENTRY: BuiltinCatalogEntry = plan_method(
         EffectKind::MayThrow,
     ],
 );
-const PLAN_RUN_BASE: BuiltinCatalogEntry = plan_method(
-    "matlab.buildtool.Plan.run",
-    "matlab.buildtool.plan.run",
-    "Run default or named serial tasks from a Plan loaded in this session.",
-    &RUN_DESCRIPTOR,
-    &[
-        EffectKind::EnvironmentRead,
-        EffectKind::FilesystemRead,
-        EffectKind::FilesystemWrite,
-        EffectKind::Clock,
-        EffectKind::HostCallback,
-        EffectKind::MaySuspend,
-        EffectKind::MayThrow,
-    ],
-);
-pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
-    documentation: BuiltinDocumentation {
-        sections: &[BuiltinDocumentationSection {
-            heading: "Skip or continue tasks",
-            paragraphs: &[
-                "Use `Skip` to omit a named task. Explicitly skipped tasks do not block their dependents. Use `ContinueOnFailure=true` to run independent tasks after a failed action; dependent tasks are skipped.",
-                "Pass `Skip` as a string vector or character vector. Cell vectors of character vectors work after a task selection or another option. Use a string vector when `Skip` is the first option and no task is selected.",
-                "Task arguments, build environment setup and teardown, and incremental results are unavailable in this runner.",
-            ],
-        }],
-        ..PLAN_RUN_BASE.documentation
-    },
-    ..PLAN_RUN_BASE
-};
+pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = plan_run_entry();
+const fn plan_run_entry() -> BuiltinCatalogEntry {
+    let entry = plan_method(
+        "matlab.buildtool.Plan.run",
+        "matlab.buildtool.plan.run",
+        "Run default or named serial tasks from a Plan loaded in this session.",
+        &RUN_DESCRIPTOR,
+        &[
+            EffectKind::EnvironmentRead,
+            EffectKind::FilesystemRead,
+            EffectKind::FilesystemWrite,
+            EffectKind::Clock,
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+    );
+    BuiltinCatalogEntry {
+        documentation: BuiltinDocumentation {
+            sections: &[BuiltinDocumentationSection {
+                heading: "Skip or continue tasks",
+                paragraphs: &[
+                    "Use `Skip` to omit a named task. Explicitly skipped tasks do not block their dependents. Use `ContinueOnFailure=true` to run independent tasks after a failed action; dependent tasks are skipped.",
+                    "Pass `Skip` as a string vector or character vector. Cell vectors of character vectors work after a task selection or another option. Use a string vector when `Skip` is the first option and no task is selected.",
+                    "Task arguments, build environment setup and teardown, and incremental results are unavailable in this runner.",
+                ],
+            }],
+            ..entry.documentation
+        },
+        ..entry
+    }
+}
 const fn plan_method(
     name: &'static str,
     slug: &'static str,
