@@ -71,8 +71,14 @@ fn owned_control(
     Ok(())
 }
 
-pub(super) fn supports(kind: AppControlKind) -> bool {
-    matches!(kind, AppControlKind::Label | AppControlKind::GridLayout)
+pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'static str)> {
+    Some(match kind {
+        AppControlKind::Label => ("<label CreateFcn>", "<label DeleteFcn>"),
+        AppControlKind::GridLayout => ("<grid CreateFcn>", "<grid DeleteFcn>"),
+        AppControlKind::TabGroup { .. } => ("<tabgroup CreateFcn>", "<tabgroup DeleteFcn>"),
+        AppControlKind::Tab => ("<tab CreateFcn>", "<tab DeleteFcn>"),
+        _ => return None,
+    })
 }
 
 #[cfg(all(feature = "menu-qualification", any(
@@ -163,7 +169,7 @@ pub(super) fn read(
             .map_err(|cause| map_figure_error(name, cause))?;
         let slot = owned_slot(runtime, selection, state, name)?;
         let control = HierarchyControl::at(state, runtime.local_identity(), slot, name)?;
-        if !supports(control.frame.kind) {
+        if source_labels(control.frame.kind).is_none() {
             return Ok(None);
         }
         if being_deleted {
