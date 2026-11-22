@@ -32,6 +32,7 @@ pub(super) struct Pointer {
     location: Option<String>,
     kind: Option<String>,
     digest: Digest,
+    plain: bool,
 }
 
 impl Pointer {
@@ -46,6 +47,9 @@ impl Pointer {
     }
     pub(super) fn digest(&self) -> Digest {
         self.digest
+    }
+    pub(super) fn is_plain(&self) -> bool {
+        self.plain
     }
 }
 
@@ -82,17 +86,23 @@ impl FixedPathDirectory {
             let record = records.entry(stem.to_owned()).or_default();
             if is_pointer {
                 let bytes = read_direct_file(filesystem, provider, &entry, &path).await?;
-                let (location, kind) = parse_descriptor(&bytes, |namespace, element| {
+                let (location, kind, plain) = parse_descriptor(&bytes, |namespace, element| {
                     require_info(namespace, element)?;
                     Ok((
                         attribute(element, b"location")?,
                         attribute(element, b"type")?,
+                        element.attributes().all(|attribute| {
+                            attribute.is_ok_and(|attribute| {
+                                matches!(attribute.key.as_ref(), b"location" | b"type")
+                            })
+                        }),
                     ))
                 })?;
                 record.pointers.push(Pointer {
                     location,
                     kind,
                     digest: Digest::sha256(&bytes),
+                    plain,
                 });
             } else if record.definition.is_some() {
                 record.multiple_definitions = true;

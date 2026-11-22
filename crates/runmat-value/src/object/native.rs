@@ -153,14 +153,16 @@ impl PartialEq for UiStyleIssuer {
     }
 }
 
-/// A closed inspection's contents confer no authority without both the
-/// issuing session and the original, still-live inspection owner.
+/// A local project observation confers no authority without both the
+/// issuing session and the original, still-live lifecycle owner.
 #[derive(Clone)]
 pub(super) struct MatlabProjectInspection {
     root: StringElement,
     name: Option<StringElement>,
     session: Weak<()>,
     owner: Weak<()>,
+    loaded: bool,
+    read_only: bool,
 }
 
 impl std::fmt::Debug for MatlabProjectInspection {
@@ -833,9 +835,11 @@ impl ObjectInstance {
         name: Option<StringElement>,
         session: Weak<()>,
         owner: Weak<()>,
+        loaded: bool,
+        read_only: bool,
     ) -> Self {
         self.with_native(NativeObjectPayload::MatlabProjectInspection(
-            MatlabProjectInspection { root, name, session, owner },
+            MatlabProjectInspection { root, name, session, owner, loaded, read_only },
         ))
     }
 
@@ -843,7 +847,7 @@ impl ObjectInstance {
     pub fn matlab_project_inspection_fields(
         &self,
         session: &Weak<()>,
-    ) -> Option<(&StringElement, Option<&StringElement>)> {
+    ) -> Option<(&StringElement, Option<&StringElement>, bool, bool)> {
         let NativeObjectPayload::MatlabProjectInspection(inspection) =
             self.generation().native_payload.as_ref()?
         else {
@@ -854,7 +858,12 @@ impl ObjectInstance {
         inspection
             .session
             .ptr_eq(session)
-            .then_some((&inspection.root, inspection.name.as_ref()))
+            .then_some((
+                &inspection.root,
+                inspection.name.as_ref(),
+                inspection.loaded,
+                inspection.read_only,
+            ))
     }
 
     pub fn with_memmap_receiver(self, receiver: MemmapReceiverState) -> Self {

@@ -191,20 +191,39 @@ shortcut or shutdown entry does not become a startup input. An incomplete
 store, unsupported layout or target type, or denied input leaves the startup
 sequence unavailable without changing the verified project identity or name.
 The readback is internal to the original live session. It does not publish
-the language `StartupFiles` property or authorize a load.
+the language `StartupFiles` property. A verified startup chain is only one
+part of the opening admission.
 
 The [R2026a startup reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.addstartupfile.html)
 distinguishes running `.m` and `.p` files, loading `.mat` files, and
-opening models. Only bounded `.m` input capture is implemented here. To add
-automatic opening, the native foreground command must bind the original
-BuildFile and captured inputs to a real session-owned Project lifecycle.
-The command can bind that identity before package setup; startup must
-finish before authoring. That owner must keep a project opened by
-`buildtool` alive in a persistent session and retire a temporary
-`Plan.run` opening only when that call opened it. A closed inspection does
-not become an open project, and dropping its lease does not run shutdown.
-The exact already-open, failure, cancellation, and close/reopen behavior
-still needs the pinned reference witness.
+opening models. The selected native Core opening supports only an admitted
+fixed-path project with executable UTF-8 `.m` scripts and default settings.
+The [empty root settings record](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/rootp.xml)
+and the canonical marker and manifest must be present. Opening refuses
+project path and working-folder collections, project references, extensions,
+unknown root entries and shutdown actions. These restrictions apply to
+opening, not to ordinary closed descriptor inspection.
+
+The qualification host can call
+`RunMatSession::execute_captured_build_tool_with_project_open` to run the
+retained scripts before authoring. Core uses the foreground script request
+owner, preserving the session base workspace and the caller's cancellation.
+The provider's existing execution-directory scope starts in the project root.
+Opening never changes the process working directory. A failed startup
+prevents authoring and does not publish a Project. Effects from scripts
+that already ran are not rolled back. After startup succeeds the session
+keeps its open Project, including if the following build fails, until that
+owner is explicitly closed or disposed.
+
+`run_selected_build_plan_with_project_open` opens against the original
+retained file and supplies that Project in the task context. It retires its
+temporary lease on success, error, cancellation or drop. It does not
+retire a previously opened exact Project. This selected path refuses to
+replace a different retained capture, even at the same path; replacing an
+open Project needs the licensed close/reopen and failure witness. A retired
+receiver cannot follow a successor. No stock CLI, `openProject`, or
+`Plan.run` language entry is enabled by this work. The existing
+`--matlab-project-file` inspection still stays closed.
 
 The `function_file_excludes_primary_from_localfunctions` fixture checks native
 discovery and then exercises the empty property during actual selected
@@ -222,6 +241,10 @@ and a fresh invocation against the same descriptor. The fixture's intentional
 erroring startup script must not run. The Core capture fixture also checks the
 two startup head spellings, linked order, immutable source replacement, and
 refusal of a cycle, escaping path, unsupported type, and foreign session.
+The selected opening assertions observe startup effects before authoring,
+success against original script bytes after replacing the file, unsupported
+settings refusal before effects, failed startup, and persistent versus
+temporary retirement.
 The CLI fixture's ordinary script uses the
 same CLI binary to check standalone typed-empty readback and to distinguish
 an unprojected folder from one with a detected or invalid descriptor.

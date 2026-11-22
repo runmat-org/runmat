@@ -33,7 +33,7 @@ pub(super) async fn capture(
     runtime: &RuntimeContext,
     project_root: &Path,
     fixed_root: &FixedPathDirectory,
-) -> io::Result<Box<[MatlabProjectStartupInput]>> {
+) -> io::Result<(Box<[MatlabProjectStartupInput]>, bool)> {
     if fixed_root.has_unpaired_definition()
         || fixed_root
             .pointers()
@@ -45,7 +45,7 @@ pub(super) async fn capture(
         .pointers()
         .filter(|(_, pointer)| pointer.is("Root", "EntryPoints"));
     let Some((stem, _)) = collections.next() else {
-        return Ok(Box::new([]));
+        return Ok((Box::new([]), true));
     };
     if collections.next().is_some() || !fixed_root.has_single_pointer(stem) {
         return Err(invalid("ambiguous root EntryPoints collection"));
@@ -63,12 +63,15 @@ pub(super) async fn capture(
     let mut scripts = BTreeMap::new();
     let mut paths = BTreeSet::new();
     let mut cooperation = runtime.cpu_cooperation();
+    let mut startup_only = true;
     for (stem, pointer) in entries.pointers() {
         cooperation.checkpoint(1).await.map_err(|_| cancelled())?;
+        startup_only &= pointer.is_plain();
         let kind = pointer
             .kind()
             .ok_or_else(|| invalid("project entry point pointer has no type"))?;
         if kind != "EntryPoint" {
+            startup_only = false;
             continue;
         }
         let id = pointer
@@ -79,7 +82,9 @@ pub(super) async fn capture(
             return Err(invalid("duplicate project entry point identity"));
         }
         let definition = entries.read_definition(filesystem, provider, stem).await?;
-        let Some((path, previous)) = startup_definition(&definition)? else {
+        let (entry, ordinary) = startup_definition(&definition)?;
+        startup_only &= ordinary;
+        let Some((path, previous)) = entry else {
             continue;
         };
         if scripts.len() == MAX_STARTUP_FILES {
@@ -120,22 +125,34 @@ pub(super) async fn capture(
             record.definition_digest,
         ));
     }
-    Ok(retained.into_boxed_slice())
+    Ok((retained.into_boxed_slice(), startup_only))
 }
 
-fn startup_definition(bytes: &[u8]) -> io::Result<Option<(PathBuf, Option<String>)>> {
+type StartupDefinition = (Option<(PathBuf, Option<String>)>, bool);
+
+fn startup_definition(bytes: &[u8]) -> io::Result<StartupDefinition> {
     let mut path = None;
     let mut previous = None;
-    visit_descriptor(bytes, |depth, namespace, element, _| {
+    let mut ordinary = true;
+    visit_descriptor(bytes, |depth, namespace, element, opens| {
         if depth == 0 {
             require_info(namespace, element)?;
             match attribute(element, b"Type")?.as_deref() {
                 Some("StartUp") => {
+                    ordinary = element.attributes().all(|attribute| {
+                        attribute.is_ok_and(|attribute| {
+                            matches!(
+                                attribute.key.as_ref(),
+                                b"Type" | b"File" | b"Name" | b"Visible" | b"GroupUUID" | b"Icon"
+                            )
+                        })
+                    });
                     let file = attribute(element, b"File")?
                         .ok_or_else(|| invalid("project startup entry has no file"))?;
                     path = Some(startup_path(&file)?);
                 }
-                Some("Basic" | "Shutdown") => {}
+                Some("Basic") => {}
+                Some("Shutdown") => ordinary = false,
                 _ => return Err(unsupported("unknown project entry point type")),
             }
         } else if depth == 1
@@ -147,15 +164,25 @@ fn startup_definition(bytes: &[u8]) -> io::Result<Option<(PathBuf, Option<String
             if previous.is_some() {
                 return Err(invalid("project startup entry has multiple predecessors"));
             }
+            ordinary &= !opens
+                && element.attributes().all(|attribute| {
+                    attribute
+                        .is_ok_and(|attribute| matches!(attribute.key.as_ref(), b"Name" | b"Value"))
+                });
             previous = Some(
                 attribute(element, b"Value")?
                     .filter(|id| !id.is_empty())
                     .ok_or_else(|| invalid("project startup entry has an empty predecessor"))?,
             );
+        } else if path.is_some() {
+            ordinary = false;
         }
         Ok(())
     })?;
-    Ok(path.map(|path| (path, previous.filter(|id| id != "HEAD"))))
+    Ok((
+        path.map(|path| (path, previous.filter(|id| id != "HEAD"))),
+        ordinary,
+    ))
 }
 
 fn startup_path(file: &str) -> io::Result<PathBuf> {

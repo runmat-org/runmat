@@ -473,6 +473,111 @@ async fn function_file_excludes_primary_from_localfunctions() {
             if error.path() == marker.as_path() && error.cause().kind() == std::io::ErrorKind::InvalidData)
         );
 
+        use runmat_core::build_tool::{BuildToolAction, BuildToolOutcome};
+        use runmat_runtime::context::MatlabProjectLoadState;
+        std::fs::remove_file(fixed_names.join("duplicatep.xml")).unwrap();
+        std::fs::remove_file(fixed_names.join("duplicated.xml")).unwrap();
+        std::fs::write(&marker, marker_bytes).unwrap();
+        std::fs::write(store.join("rootp.xml"), b"<Info/>").unwrap();
+        std::fs::write(&name_path, fixed_name).unwrap();
+        std::fs::write(fixed_names.join("startupsp.xml"), startup_pointer).unwrap();
+        std::fs::write(entry_store.join("zd.xml"), first_definition).unwrap();
+        let opening_first = b"order_of_startup = 'first'; fid = fopen('startup-receipt.txt', 'w'); assert(fid >= 0); fprintf(fid, 'first '); fclose(fid);";
+        let opening_second = b"assert(strcmp(order_of_startup, 'first')); fid = fopen('startup-receipt.txt', 'a'); assert(fid >= 0); fprintf(fid, 'second'); fclose(fid);";
+        std::fs::write(&first_path, opening_first).unwrap();
+        std::fs::write(scripts.join("a-second.m"), opening_second).unwrap();
+        let buildfile = nested.join("buildfile.m");
+        let author_and_task = r#"
+function plan = buildfile()
+plan = buildplan(localfunctions);
+assert(isLoaded(plan.Project) && ~plan.Project.ReadOnly);
+assert(strcmp(plan.Project.Name, 'Original & captured'));
+assert(strcmp(fileread(fullfile(plan.Project.RootFolder, 'startup-receipt.txt')), 'first second'));
+plan.DefaultTasks = "verify";
+end
+function verifyTask(context)
+assert(isLoaded(context.Plan.Project));
+end
+"#;
+        std::fs::write(&buildfile, author_and_task).unwrap();
+        let receipt = project_root.join("startup-receipt.txt");
+        let unhandled_settings = fixed_names.join("environmentp.xml");
+        std::fs::write(&unhandled_settings, br#"<Info location="Root" type="WorkingFolders"/>"#).unwrap();
+        let unsupported = session.select_build_file_source(Some(&buildfile), &control).await.unwrap();
+        assert!(session.execute_captured_build_tool_with_project_open(unsupported, BuildToolAction::List, &control).await.is_err());
+        assert!(!receipt.exists());
+        assert!(session.selected_native_build_project().is_none());
+        std::fs::remove_file(unhandled_settings).unwrap();
+
+        let cancelled = session.select_build_file_source(Some(&buildfile), &control).await.unwrap();
+        let stop = runmat_execution::CancellationSource::new();
+        stop.cancel(runmat_execution::CancellationReason::User);
+        let cancelled_control = InvocationControl::default().with_cancellation(stop.token());
+        assert!(session.execute_captured_build_tool_with_project_open(cancelled, BuildToolAction::List, &cancelled_control).await.is_err());
+        assert!(!receipt.exists());
+        assert!(session.selected_native_build_project().is_none());
+
+        let to_open = session.select_build_file_source(Some(&buildfile), &control).await.unwrap();
+        std::fs::write(
+            &first_path,
+            b"error('Fixture:StartupFailed','fixture replacement startup failure');",
+        )
+        .unwrap();
+        assert!(matches!(
+            session.execute_captured_build_tool_with_project_open(to_open, BuildToolAction::Run(Vec::new()), &control).await.unwrap(),
+            BuildToolOutcome::Ran
+        ));
+        assert_eq!(std::fs::read_to_string(&receipt).unwrap(), "first second");
+        let open = session.selected_native_build_project().expect("BuildTool leaves its owner open");
+        assert_eq!(open.read(&project_runtime).unwrap().state.load_state, MatlabProjectLoadState::Open);
+        session.close_selected_native_build_project().unwrap();
+        assert!(open.read(&project_runtime).is_err());
+        assert!(session.selected_native_build_project().is_none());
+        std::fs::remove_file(&receipt).unwrap();
+
+        let failing = session.select_build_file_source(Some(&buildfile), &control).await.unwrap();
+        let Err(error) = session.execute_captured_build_tool_with_project_open(failing, BuildToolAction::List, &control).await else {
+            panic!("failed startup must prevent BuildFile authoring");
+        };
+        let runmat_core::RunError::Runtime(error) = error else {
+            panic!("expected the original startup runtime error");
+        };
+        assert_eq!(error.identifier(), Some("Fixture:StartupFailed"));
+        assert!(error.to_string().contains("fixture replacement startup failure"));
+        assert!(!receipt.exists());
+        assert!(session.selected_native_build_project().is_none());
+
+        std::fs::write(&first_path, opening_first).unwrap();
+        let planned = r#"
+function plan = buildfile()
+plan = buildplan(localfunctions);
+end
+function verifyTask(context)
+assert(isLoaded(context.Plan.Project));
+end
+function failTask(context)
+assert(isLoaded(context.Plan.Project));
+error('fixture opened task failure');
+end
+"#;
+        std::fs::write(&buildfile, planned).unwrap();
+        for (task, success) in [("verify", true), ("fail", false)] {
+            let file = session.capture_build_file(&buildfile, &control).await.unwrap();
+            let plan = session.author_selected_build_file(&file, &control).await.unwrap();
+            let result = session.run_selected_build_plan_with_project_open(&file, &plan, &[task], &control).await;
+            if !success {
+                assert!(result.as_ref().unwrap_err().to_string().contains("fixture opened task failure"));
+            } else {
+                result.unwrap();
+            }
+            let BuildProjectAssociation::Present(capture) = file.project_association().unwrap() else {
+                panic!("temporary run retains the capture");
+            };
+            let retired = capture.retained_local_project().expect("a real temporary opening was selected");
+            assert!(retired.read(&project_runtime).is_err());
+            assert!(session.selected_native_build_project().is_none());
+        }
+
         let outside = tempfile::tempdir().unwrap();
         let buildfile = outside.path().join("buildfile.m");
         std::fs::write(&buildfile, r#"

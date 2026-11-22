@@ -1,5 +1,8 @@
 //! Gated host admission of live task handles using ordinary executable setup.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod project_open;
+
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
@@ -190,32 +193,47 @@ impl RunMatSession {
         let file = self
             .compile_selected_build_file_source(selected, control)
             .await?;
-        let plan = self.author_selected_build_file(&file, control).await?;
-        if let Some(inspection) = &inspection {
+        self.execute_selected_build_tool(&file, action, inspection.as_ref(), control, &runtime)
+            .await
+    }
+
+    /// Author and run one already-admitted BuildFile from the original scope.
+    /// Both the ordinary command and the selected Project opening use it.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn execute_selected_build_tool(
+        &mut self,
+        file: &SelectedBuildFile,
+        action: BuildToolAction,
+        inspection: Option<&MatlabProjectInspectionLease>,
+        control: &InvocationControl,
+        runtime: &RuntimeContext,
+    ) -> Result<BuildToolOutcome, RunError> {
+        let plan = self.author_selected_build_file(file, control).await?;
+        if let Some(inspection) = inspection {
             let association = plan
-                .select_captured_project(&runtime)?
+                .select_captured_project(runtime)?
                 .filter(|project| inspection.owns(project))
                 .ok_or_else(|| build_file_error("the authored Plan lost its selected project"))?;
-            association.read(&runtime)?;
+            association.read(runtime)?;
         }
         match action {
             BuildToolAction::List => {
                 let mut tasks = Vec::new();
                 for task in plan.tasks() {
-                    ensure_invocation_allowed(control, &runtime)?;
-                    check_task_admission(&runtime)?;
+                    ensure_invocation_allowed(control, runtime)?;
+                    check_task_admission(runtime)?;
                     tasks.push(BuildToolListedTask {
                         name: task.name().to_owned(),
                         description: task.description().to_owned(),
                     });
                 }
-                ensure_invocation_allowed(control, &runtime)?;
-                check_task_admission(&runtime)?;
+                ensure_invocation_allowed(control, runtime)?;
+                check_task_admission(runtime)?;
                 Ok(BuildToolOutcome::Listed(tasks))
             }
             BuildToolAction::Run(task_names) => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
-                self.run_selected_build_plan(&file, &plan, &requested, control)
+                self.run_selected_build_plan(file, &plan, &requested, control)
                     .await?;
                 Ok(BuildToolOutcome::Ran)
             }
