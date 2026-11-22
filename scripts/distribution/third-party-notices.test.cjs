@@ -7,7 +7,7 @@ const { execFileSync } = require("node:child_process");
 const { NOTICE_FILE_NAME, thirdPartyNoticeBytes, stageThirdPartyNotices, stageWasmPackageNotices, verifyThirdPartyNotices } = require("./third-party-notices.cjs");
 const { LICENSE_FILE_NAMES, stageRuntimeLicenses, verifyRuntimeLicenses } = require("./runtime-licenses.cjs");
 
-test("distribution notices survive native and npm archives without changing package metadata", () => {
+test("distribution notices survive native and npm archives without changing package metadata", async () => {
   const root = mkdtempSync(join(tmpdir(), "runmat-notices-"));
   try {
     const runtime = resolve(__dirname, "../../crates/runmat-runtime");
@@ -23,20 +23,37 @@ test("distribution notices survive native and npm archives without changing pack
       readFileSync(join(runtime, "licenses/CLARABEL-DEPENDENCIES-NOTICES.txt")),
       Buffer.from("\n"),
       readFileSync(join(runtime, "licenses/SOBOL-NOTICES.txt")),
+      Buffer.from("\nHDF5 2.1.0 (hdf5-metno-src 0.10.2)\n"),
+      readFileSync(join(runtime, "licenses/HDF5-LICENSE.txt")),
+      Buffer.from("\nzlib 1.3.2 (libz-sys 1.1.28)\n"),
+      readFileSync(join(runtime, "licenses/ZLIB-LICENSE.txt")),
     ]);
     assert.deepEqual(thirdPartyNoticeBytes(), expected);
     assert.deepEqual(readFileSync(join(runtime, "licenses/CLARABEL-LICENSE.txt")),
       readFileSync(resolve(runtime, "../runmat-clarabel/LICENSE.md")), "vendored upstream license must survive native/npm delivery byte-for-byte");
-    // The native/AOT owner deliberately uses only literal include_str! and
-    // newline concatenation. Check that exact assembly, not a second notice
+    // The native/AOT owner uses only literal include_str! and string
+    // concatenation. Check that exact assembly, not a second notice
     // inventory that can pass while the actual Rust payload silently drifts.
     const native = readFileSync(join(runtime, "src/third_party_notices.rs"), "utf8");
     const assembly = native.match(/concat!\(([\s\S]*?)\)\s*\.as_bytes\(\)/)?.[1];
     assert.ok(assembly, "native notice owner must expose its literal assembly");
-    assert.equal(assembly.replace(/include_str!\("[^"]+"\)|"\\n"|[\s,]/g, ""), "", "unrecognized native notice assembly");
-    const nativeParts = [...assembly.matchAll(/include_str!\("([^"]+)"\)|"\\n"/g)].map(part =>
-      part[1] ? readFileSync(resolve(runtime, "src", part[1])) : Buffer.from("\n"));
+    const token = /include_str!\("([^"]+)"\)|("(?:\\.|[^"\\])*")/g;
+    assert.equal(assembly.replace(token, "").replace(/[\s,]/g, ""), "", "unrecognized native notice assembly");
+    const nativeParts = [...assembly.matchAll(token)].map(part =>
+      part[1] ? readFileSync(resolve(runtime, "src", part[1])) : Buffer.from(JSON.parse(part[2])));
     assert.deepEqual(Buffer.concat(nativeParts), expected, "native/AOT and JS delivery must retain identical notice bytes");
+    const { stageNativeProduct } = await import("../runtime/builtin-example-verifier/product-staging.mjs");
+    const built = join(root, "built");
+    mkdirSync(built);
+    const binary = join(built, "runmat");
+    const sidecar = join(built, NOTICE_FILE_NAME);
+    const stagedProduct = join(root, "staged-native");
+    writeFileSync(binary, "compiled binary fixture");
+    writeFileSync(sidecar, "stale generated notice");
+    assert.throws(() => stageNativeProduct({ binary, destination: stagedProduct }), /Generated third-party notice bytes differ/);
+    writeFileSync(sidecar, Buffer.concat(nativeParts));
+    stageNativeProduct({ binary, destination: stagedProduct });
+    assert.deepEqual(readFileSync(join(stagedProduct, NOTICE_FILE_NAME)), readFileSync(sidecar));
     const product = join(root, "native");
     mkdirSync(product);
     stageThirdPartyNotices(product);

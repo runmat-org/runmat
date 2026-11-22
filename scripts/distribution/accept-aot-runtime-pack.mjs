@@ -7,10 +7,15 @@ import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync,
   openSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { configureLinuxHdf5LinkerEnvironment } from "./linux-hdf5-linker-env.mjs";
 
-assert.equal(process.argv.length, 5, "Expected light CLI, matching pack ZIP and new receipt path");
-const [binary, pack, output] = process.argv.slice(2).map(value => resolve(value));
+const arguments_ = process.argv.slice(2);
+const bundledLinuxHdf5 = arguments_[0] === "--bundled-linux-hdf5";
+if (bundledLinuxHdf5) arguments_.shift();
+assert.equal(arguments_.length, 3, "Expected [--bundled-linux-hdf5] light CLI, matching pack ZIP and new receipt path");
+assert(!bundledLinuxHdf5 || process.platform === "linux", "Bundled HDF5 acceptance runs on Linux");
+const [binary, pack, output] = arguments_.map(value => resolve(value));
 assert(lstatSync(binary).isFile() && lstatSync(pack).isFile(), "Inputs must be regular files");
 assert(!existsSync(output), "Acceptance receipt already exists");
 const directory = mkdtempSync(join(tmpdir(), "runmat-aot-acceptance-"));
@@ -41,13 +46,7 @@ try {
   const userSettings = join(directory, "user-settings.json");
   writeFileSync(userSettings, "{}\n");
   environment.RUNMAT_USER_SETTINGS = userSettings;
-  if (process.platform === "linux") {
-    const query = spawnSync("pkg-config", ["--libs-only-L", "hdf5"], { encoding: "utf8", timeout: 10000 });
-    assert.equal(query.status, 0, query.stderr);
-    const paths = query.stdout.trim().split(/\s+/).filter(flag => flag.startsWith("-L")).map(flag => flag.slice(2));
-    assert(paths.length && paths.every(path => existsSync(path)), "HDF5 development linker directories are required");
-    environment.LIBRARY_PATH = [...paths, environment.LIBRARY_PATH].filter(Boolean).join(delimiter);
-  }
+  configureLinuxHdf5LinkerEnvironment(environment, bundledLinuxHdf5);
   const options = { cwd: directory, env: environment, encoding: "utf8", timeout: 180000, maxBuffer: 1024 * 1024 };
   const run = (name, args, command = binary) => {
     const started = performance.now();
@@ -57,6 +56,12 @@ try {
     assert(!result.error && !result.signal, `Process failure in ${name}`);
     return result;
   };
+  const verifyBundledHdf5 = (label, executable) => {
+    const imports = run(`${label}-elf-imports`, ["-W", "--dynamic", "--version-info", executable], "readelf");
+    assert.equal(imports.status, 0, imports.stderr);
+    assert.doesNotMatch(imports.stdout, /libhdf5[^\s]*\.so|HDF5_SERIAL_/i);
+  };
+  if (bundledLinuxHdf5) verifyBundledHdf5("cli", binary);
   const source = join(directory, "plain.m");
   const program = join(directory, process.platform === "win32" ? "plain.exe" : "plain");
   writeFileSync(source, "disp(2 + 3);\n");
@@ -99,6 +104,7 @@ try {
   assert(!readdirSync(cache).some(name => name.endsWith(".tmp")), "Staging files leaked");
   const compiled = run("cached-offline-compile", ["--offline", "compile", source, "-o", program]);
   assert.equal(compiled.status, 0, compiled.stderr);
+  if (bundledLinuxHdf5) verifyBundledHdf5("standalone", program);
   const executed = run("standalone-execution", [], program);
   assert.equal(executed.status, 0, executed.stderr);
   assert.equal(executed.stdout.trim(), "5");

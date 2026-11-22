@@ -146,6 +146,9 @@ security-framework = "=2.11.1"
 security-framework-sys = "=2.17.0"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The Unix distribution builder explicitly enables this dependency's static
+# and zlib features. Keep it outside [features] so --all-features stays system-linked.
+release-hdf5 = { package = "hdf5-metno", version = "=0.13.0", default-features = false }
 runmat-process-host = { workspace = true, features = ["desktop-portal"] }
 tokio = { workspace = true, features = ["time"] }
 

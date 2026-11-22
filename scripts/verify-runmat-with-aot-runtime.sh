@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+bundled_linux_hdf5=false
+if [[ "${1:-}" == --bundled-linux-hdf5 ]]; then
+  bundled_linux_hdf5=true
+  shift
+fi
 if [[ $# -lt 1 || $# -gt 2 ]]; then
-  echo "usage: $0 <runmat-binary> [matching-runtime-pack.zip]" >&2
+  echo "usage: $0 [--bundled-linux-hdf5] <runmat-binary> [matching-runtime-pack.zip]" >&2
   exit 2
 fi
 
@@ -16,7 +21,13 @@ fi
 # linker's default search directories. The AOT runtime intentionally records
 # portable library names rather than build-machine paths, so expose the local
 # development package's canonical library directory while verifying it.
-if [[ "$(uname -s)" == "Linux" ]]; then
+if "$bundled_linux_hdf5"; then
+  [[ "$(uname -s)" == Linux && $# -eq 2 ]] || {
+    echo "Bundled HDF5 verification requires Linux and an explicit matching runtime pack" >&2
+    exit 2
+  }
+  unset LIBRARY_PATH LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT LD_RUN_PATH
+elif [[ "$(uname -s)" == "Linux" ]]; then
   command -v pkg-config >/dev/null 2>&1 || {
     echo "pkg-config is required to locate the HDF5 development libraries" >&2
     exit 1
@@ -54,3 +65,12 @@ if [[ $# -eq 2 ]]; then
 fi
 "$runmat_binary" --offline compile "$smoke_directory/smoke.m" -o "$smoke_directory/smoke"
 "$smoke_directory/smoke" | grep -Fx '5'
+if "$bundled_linux_hdf5"; then
+  for executable in "$runmat_binary" "$smoke_directory/smoke"; do
+    imports="$(readelf -W --dynamic --version-info "$executable")"
+    if grep -Ei 'libhdf5[^[:space:]]*\.so|HDF5_SERIAL_' <<< "$imports"; then
+      echo "Unexpected shared HDF5 imports in $executable" >&2
+      exit 1
+    fi
+  done
+fi
