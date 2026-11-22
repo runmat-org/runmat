@@ -984,6 +984,17 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .presented_grid_axes_geometry(runtime, figure, scene, index)
     }
 
+    #[cfg(feature = "menu-qualification")]
+    fn presented_grid_components_in_view(
+        &self,
+        runtime: &RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+        self.0.check(runtime)?;
+        self.0.live_figure(runtime, request.figure)?.port
+            .presented_grid_components_in_view(runtime, request)
+    }
+
     fn presented_table_position(
         &self,
         runtime: &RuntimeContext,

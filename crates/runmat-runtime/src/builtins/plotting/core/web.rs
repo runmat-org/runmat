@@ -416,6 +416,17 @@ pub(crate) mod wasm {
         })
     }
 
+    #[cfg(feature = "menu-qualification")]
+    pub(super) fn presented_grid_components_in_view(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> BuiltinResult<Option<Vec<u8>>> {
+        read_presented_surface(port, runtime, request.figure, request.scene, |entry| {
+            entry.renderer.presented_grid_components_in_view(request)
+        })
+    }
+
     pub(super) fn presented_table_position(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,

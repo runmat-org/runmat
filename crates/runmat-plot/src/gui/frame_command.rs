@@ -398,6 +398,18 @@ impl FramePort {
         (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
     }
 
+    #[doc(hidden)]
+    pub fn presented_grid_components_in_view(
+        &self,
+        request: crate::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Option<Vec<u8>> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let visibility = self.app_geometry.read_grid_components_in_view(request)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(visibility)
+    }
+
     pub fn presented_table_position(
         &self,
         receiver: &GraphicsReceiverRef,

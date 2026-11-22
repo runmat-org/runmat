@@ -916,6 +916,17 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         })
     }
 
+    #[cfg(feature = "menu-qualification")]
+    fn presented_grid_components_in_view(
+        &self,
+        runtime: &super::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+        self.read_presented_window(runtime, request.figure, request.scene, |port| {
+            port.presented_grid_components_in_view(request)
+        })
+    }
+
     fn stage_scene(
         &self,
         receiver: GraphicsReceiverRef,

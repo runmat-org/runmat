@@ -4,12 +4,14 @@ use super::*;
 use crate::builtins::plotting::properties::select_graphics_property;
 use crate::call::FunctionArgumentView;
 use runmat_plot::plots::{
-    app_geometry::GridScrollRequest,
+    app_control::MAX_APP_GRID_CHILDREN,
+    app_geometry::{GridScrollRequest, GridViewportRead},
     app_grid::{GridScrollCommand, GridScrollEdge},
 };
 use runmat_value::GraphicsGridChild;
 
 pub(in super::super) const NAME: &str = "scroll";
+pub(in super::super) const IN_VIEW: &str = "isInScrollView";
 
 enum Target<'a> {
     View(GridScrollCommand),
@@ -120,12 +122,59 @@ fn selected_grid(
     owner: RuntimeContextLocalId,
     slot: u32,
     receiver: &GraphicsReceiverRef,
+    requires_scrolling: bool,
 ) -> bool {
     state.figure.visible
         && control_current(state, owner, slot, receiver)
         && state.figure.app_control_frames().iter().any(|frame| {
-            frame.slot == slot && frame.grid.as_ref().is_some_and(|grid| grid.scrollable)
+            frame.slot == slot
+                && frame
+                    .grid
+                    .as_ref()
+                    .is_some_and(|grid| !requires_scrolling || grid.scrollable)
         })
+}
+
+fn live_component(
+    runtime: &RuntimeContext,
+    state: &FigureState,
+    child: &GraphicsReceiverRef,
+    name: &'static str,
+) -> BuiltinResult<Option<(GraphicsGridChild, u32)>> {
+    match child.kind() {
+        GraphicsReceiverKind::AppControl { slot, .. } => {
+            if !control_current(state, runtime.local_identity(), slot, child) {
+                return Ok(None);
+            }
+            Ok(state
+                .figure
+                .app_control_frames()
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .and_then(|frame| frame.parent_slot)
+                .map(|parent| (GraphicsGridChild::AppControl(slot), parent)))
+        }
+        GraphicsReceiverKind::UiTable { id, .. } => {
+            super::super::app_table::require_owner(state, id, runtime, name)?;
+            Ok(state
+                .figure
+                .ui_tables()
+                .iter()
+                .find(|table| table.id() == id)
+                .and_then(|table| table.grid_placement())
+                .map(|placement| (GraphicsGridChild::UiTable(id), placement.parent_slot)))
+        }
+        GraphicsReceiverKind::Axes { index, .. } => {
+            let (receiver, _) =
+                super::super::app_axes::grid_child_value(state, index, runtime, name)?;
+            Ok(state
+                .figure
+                .axes_app_grid_placement(index)
+                .filter(|_| receiver.shares_lease(child))
+                .map(|placement| (GraphicsGridChild::UiAxes(index), placement.parent_slot)))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn reveal_key(
@@ -134,50 +183,26 @@ fn reveal_key(
     parent: u32,
     child: &GraphicsReceiverRef,
 ) -> BuiltinResult<GraphicsGridChild> {
-    let refused = || {
-        failure(
-            NAME,
-            "requires a live direct child of the selected GridLayout",
-        )
-    };
-    match child.kind() {
-        GraphicsReceiverKind::AppControl { slot, .. } => {
-            if control_current(state, runtime.local_identity(), slot, child)
-                && state.figure.app_control_frames().iter().any(|frame| {
-                    frame.slot == slot
-                        && frame.parent_slot == Some(parent)
-                        && frame.grid_cell.is_some()
-                })
-            {
-                return Ok(GraphicsGridChild::AppControl(slot));
-            }
-        }
-        GraphicsReceiverKind::UiTable { id, .. } => {
-            super::super::app_table::require_owner(state, id, runtime, NAME)?;
-            if state.figure.ui_tables().iter().any(|table| {
-                table.id() == id
-                    && table
-                        .grid_placement()
-                        .is_some_and(|placement| placement.parent_slot == parent)
-            }) {
-                return Ok(GraphicsGridChild::UiTable(id));
-            }
-        }
-        GraphicsReceiverKind::Axes { index, .. } => {
-            let (receiver, _) =
-                super::super::app_axes::grid_child_value(state, index, runtime, NAME)?;
-            if receiver.shares_lease(child)
-                && state
-                    .figure
-                    .axes_app_grid_placement(index)
-                    .is_some_and(|placement| placement.parent_slot == parent)
-            {
-                return Ok(GraphicsGridChild::UiAxes(index));
-            }
-        }
-        _ => {}
-    }
-    Err(refused())
+    let result = live_component(runtime, state, child, NAME)?;
+    result
+        .filter(|(key, owner)| {
+            *owner == parent
+                && match key {
+                    GraphicsGridChild::AppControl(slot) => state
+                        .figure
+                        .app_control_frames()
+                        .iter()
+                        .any(|frame| frame.slot == *slot && frame.grid_cell.is_some()),
+                    _ => true,
+                }
+        })
+        .map(|(key, _)| key)
+        .ok_or_else(|| {
+            failure(
+                NAME,
+                "requires a live direct child of the selected GridLayout",
+            )
+        })
 }
 
 pub(crate) async fn dispatch(
@@ -221,7 +246,7 @@ pub(crate) async fn dispatch(
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(NAME, error))?;
-        if !selected_grid(state, owner, slot, selection.receiver()) {
+        if !selected_grid(state, owner, slot, selection.receiver(), true) {
             return Err(failure(
                 NAME,
                 "requires a live GridLayout with Scrollable on",
@@ -255,7 +280,7 @@ pub(crate) async fn dispatch(
             }
             let guard = registry();
             selection.validate(&guard).ok().is_some_and(|state| {
-                selected_grid(state, owner, slot, selection.receiver())
+                selected_grid(state, owner, slot, selection.receiver(), true)
                     && reveal
                         .as_ref()
                         .is_none_or(|child| child.validate(&guard).is_ok())
@@ -273,4 +298,115 @@ pub(crate) async fn dispatch(
         ));
     }
     Ok(())
+}
+
+/// Read all requested descendants from one original acknowledged paint.
+/// Valid-but-clipped and hidden components are false; an absent receipt
+/// is a host error, never a vector of synthetic false values.
+pub(crate) fn visibility(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
+    let work = CoordinateWork::admit(Some(runtime), IN_VIEW)?;
+    let invalid = || {
+        failure(
+            IN_VIEW,
+            "requires a selected GridLayout and a scalar or vector of its UI descendants",
+        )
+    };
+    if args.len() != 2 {
+        return Err(invalid());
+    }
+    let (values, shape) = match &args[1] {
+        value @ Value::HandleObject(_) => (std::slice::from_ref(value), None),
+        Value::ObjectArray(values)
+            if values.len() <= MAX_APP_GRID_CHILDREN
+                && matches!(values.shape(), [1, _] | [_, 1] | [0, 0]) =>
+        {
+            (values.data(), Some(values.shape()))
+        }
+        _ => return Err(invalid()),
+    };
+    let _scope = runtime.enter();
+    let exact = |value| -> BuiltinResult<GraphicsPropertySelection> {
+        if !matches!(value, Value::HandleObject(_)) {
+            return Err(invalid());
+        }
+        select_graphics_property(value, IN_VIEW)?.ok_or_else(invalid)
+    };
+    let selection = exact(&args[0])?;
+    let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+        return Err(invalid());
+    };
+    let descendants = values
+        .iter()
+        .map(exact)
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    let validate = |guard: &PlotRegistry, mut emit: Option<&mut Vec<GraphicsGridChild>>| {
+        let state = selection
+            .validate(guard)
+            .map_err(|error| map_figure_error(IN_VIEW, error))?;
+        if !selected_grid(
+            state,
+            runtime.local_identity(),
+            slot,
+            selection.receiver(),
+            false,
+        ) {
+            return Err(invalid());
+        }
+        for descendant in &descendants {
+            if !descendant
+                .figure_receiver()
+                .shares_lease(selection.figure_receiver())
+                || !descendant
+                    .scene_lease()
+                    .shares_lease(selection.scene_lease())
+            {
+                return Err(invalid());
+            }
+            descendant
+                .validate(guard)
+                .map_err(|error| map_figure_error(IN_VIEW, error))?;
+            let (key, parent) = live_component(runtime, state, descendant.receiver(), IN_VIEW)?
+                .ok_or_else(invalid)?;
+            if !is_in_subtree(state.figure.app_control_frames(), parent, slot) {
+                return Err(invalid());
+            }
+            if let Some(output) = emit.as_mut() {
+                output.push(key);
+            }
+        }
+        Ok(())
+    };
+    let mut keys = Vec::with_capacity(descendants.len());
+    validate(&registry(), Some(&mut keys))?;
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(IN_VIEW)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    if !service.supports_app_grid_scroll(runtime) {
+        return Err(failure(IN_VIEW, "requires a selected Grid viewport"));
+    }
+    work.check()?;
+    let result = service
+        .presented_grid_components_in_view(
+            runtime,
+            GridViewportRead {
+                figure: selection.figure_receiver(),
+                scene: selection.scene_lease(),
+                grid: selection.receiver(),
+                components: &keys,
+            },
+        )?
+        .filter(|result| result.len() == keys.len() && result.iter().all(|flag| *flag <= 1))
+        .ok_or_else(|| failure(IN_VIEW, "no matching acknowledged Grid viewport"))?;
+    work.check_invocation()?;
+    validate(&registry(), None)?;
+    match shape {
+        Some(shape) => runmat_value::LogicalArray::new(result, shape.to_vec())
+            .map(Value::LogicalArray)
+            .map_err(|_| failure(IN_VIEW, "could not materialize visibility result")),
+        None => Ok(Value::Bool(result[0] != 0)),
+    }
 }

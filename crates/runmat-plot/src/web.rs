@@ -909,6 +909,18 @@ impl WebRenderer {
         self.app_geometry.read_axes_geometry(receiver, scene, index)
     }
 
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn presented_grid_components_in_view(
+        &self,
+        request: crate::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Option<Vec<u8>> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry.read_grid_components_in_view(request)
+    }
+
     pub fn presented_table_position(
         &self,
         receiver: &runmat_value::GraphicsReceiverRef,

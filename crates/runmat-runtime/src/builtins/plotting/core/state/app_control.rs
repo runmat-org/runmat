@@ -108,8 +108,8 @@ pub(crate) fn project_grid_viewports(
     scene: &RuntimeGraphicsScene,
 ) -> Option<runmat_plot::plots::app_geometry::GridViewportScene> {
     use runmat_plot::plots::app_geometry::{GridViewportBinding, GridViewportScene};
-    let grids = scene.figure().app_control_frames().iter().filter(|frame| {
-        frame.grid.as_ref().is_some_and(|grid| grid.scrollable)
+    let grids = scene.figure().app_control_frames().iter().filter_map(|frame| {
+        Some((frame, frame.grid.as_ref()?.scrollable))
     });
     if grids.clone().next().is_none() {
         return None;
@@ -127,13 +127,13 @@ pub(crate) fn project_grid_viewports(
             entry.owner == owner && entry.is_live_receiver(&entry.receiver)
         }).map(|entry| entry.receiver.clone())
     };
-    let bindings = grids.filter_map(|frame| {
+    let bindings = grids.filter_map(|(frame, scrollable)| {
         let grid = exact_control(frame.slot)?;
         let parent = match frame.parent_slot {
             Some(parent) => exact_control(parent)?,
             None => scene.receiver().clone(),
         };
-        Some(GridViewportBinding::new(grid, parent))
+        Some(GridViewportBinding::new(grid, parent, scrollable))
     }).collect();
     GridViewportScene::new(scene.receiver().clone(), scene.scene().clone(), bindings)
 }

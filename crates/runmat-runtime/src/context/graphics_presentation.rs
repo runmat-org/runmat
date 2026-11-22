@@ -365,6 +365,19 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )))]
+    #[doc(hidden)]
+    fn presented_grid_components_in_view(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Multiline input needs a real selected widget. A single-line DOM
     /// bridge must not advertise it merely because Runtime can store it.
     #[cfg(feature = "plot-core")]
