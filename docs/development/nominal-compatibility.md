@@ -12,7 +12,14 @@ callable `nominal.getlabels`. Managed output uses the existing rooted final slot
 character payload and Cell shape owners. It does not allocate a replacement
 dictionary or format category codes as labels.
 
-The authored table/indexing catalog includes `nominal.getlabels` and
+`getlevels(A)` returns a nominal row with one observation per declared level
+in dictionary order. It reuses the source dictionary and creates new codes.
+`levelcounts(A)` counts observations of each level on the first nonsingleton
+axis. Pass a positive single or double integer to count along another axis.
+Counts follow dictionary order, and levels with no observations receive zero.
+The counter skips undefined codes and reports invalid nonmissing codes.
+
+The authored table/indexing catalog includes these read methods and
 `nominal.subsref` with `MethodOnly` completion policy and required default
 bindings. The constructor calls the existing table class registration owner;
 its nominal registration obtains methods from the immutable class declaration.
@@ -44,7 +51,11 @@ describes numeric-style subscripting. The official
 [getlabels reference](https://www.mathworks.com/help/stats/nominal.getlabels.html)
 specifies cell character labels and records introduction in R2007a. The
 [droplevels example](https://www.mathworks.com/help/stats/nominal.droplevels.html)
-shows row cell arrays before and after unused levels are removed.
+shows row cell arrays before and after unused levels are removed. The
+[getlevels reference](https://www.mathworks.com/help/stats/nominal.getlevels.html)
+defines a vector of the receiver's type; the nominal example shows a row. The
+[levelcounts reference](https://www.mathworks.com/help/stats/nominal.levelcounts.html)
+defines the default matrix and N-D operations and the explicit dimension form.
 
 The exact R2026a archive pages, including regional variants, were unavailable
 during this source review. These current primary references establish the legacy
@@ -62,17 +73,27 @@ D = A(logical([1 0 1 0]));
 E = A(end);
 Z = nominal([]);
 LZ = getlabels(Z);
+levels = getlevels(A);
+emptyLevels = getlevels(Z);
+counts = levelcounts(A);
+columnCounts = levelcounts(reshape(A,[],1));
+emptyCounts = levelcounts(Z);
+beyondRank = levelcounts(A,3);
 ```
 
 ## Remaining methods
 
-The official legacy method list also includes `getlevels`, `islevel`,
-`levelcounts`, `addlevels`, `droplevels`, `mergelevels`, `reorderlevels` and
-`setlabels`. They are not registered by this checkpoint. `getlevels` is documented
-as a vector of the input's class; its exact orientation and empty geometry need
-an independent receipt. Assignment, concatenation, conversions,
-summary and grouping require their actual legacy dispatch
-contracts. Categorical support alone does not establish nominal support.
+RunMat uses a 1-by-0 nominal row for an empty level dictionary. Counts replace
+the selected axis with the number of levels. Dimensions beyond the input rank
+begin as singleton axes; for a scalar the default axis is the first. Compare
+these choices, vector count orientation, and empty shapes with R2026a before
+claiming parity for those cases.
+
+The remaining legacy methods include `islevel`, `addlevels`, `droplevels`,
+`mergelevels`, `reorderlevels` and `setlabels`. Assignment, concatenation,
+conversions, summary and grouping still need their legacy dispatch contracts.
+RunMat's current ordinal constructor produces an ordinal categorical value.
+These methods accept only the distinct nominal class.
 
 `reshape` changes the shape of the existing observation code storage and keeps
 the source dictionary. It uses the same dimension parser and finite shape
@@ -97,7 +118,7 @@ dispatch. Managed MAT restoration still needs an exact workspace bound. This
 path does not establish compatibility with MATLAB's saved legacy object format.
 
 The existing table indexing fixture covers distinct class identity, dictionary
-retention, undefined/scalar/empty selections, bound/dotted label lookup and exact
-managed label and subset admission/release. The existing object indexing fixture
+retention, undefined/scalar/empty selections, bound/dotted method lookup and exact
+managed label, level, count and subset admission/release. The existing object indexing fixture
 also round-trips admitted paths and checks denied decode cleanup. Source checks
 are not compiled qualification.

@@ -3,11 +3,13 @@ use crate::builtins::table::display::trim_float;
 use runmat_value::{NumericScalar, StringElement};
 
 mod labels;
+mod levels;
 mod clip;
 mod dictionary;
 mod mat;
 mod row_append;
 pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
+pub(in crate::builtins::table) use levels::{nominal_level_counts, nominal_levels};
 pub(crate) use clip::clip_categorical;
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
@@ -1450,7 +1452,7 @@ impl CategoryText for runmat_value::StringElement {
     }
 }
 
-fn category_label_for_code<S: CategoryText>(code: f64, categories: &[S]) -> Option<&str> {
+fn category_index_for_code(code: f64) -> Option<usize> {
     if !code.is_finite() || code < 1.0 {
         return None;
     }
@@ -1458,32 +1460,27 @@ fn category_label_for_code<S: CategoryText>(code: f64, categories: &[S]) -> Opti
     if (idx as f64 - code).abs() > f64::EPSILON {
         return None;
     }
-    categories
-        .get(idx - 1)
-        .and_then(CategoryText::category_text)
+    Some(idx - 1)
 }
 
-fn category_label_for_integer_code<'a, S: CategoryText>(
-    code: &runmat_value::IntValue,
-    categories: &'a [S],
-) -> Option<&'a str> {
-    code.try_to_usize()
-        .and_then(|index| index.checked_sub(1))
-        .and_then(|index| categories.get(index))
-        .and_then(CategoryText::category_text)
+fn category_index_for_numeric_code(code: NumericScalar) -> Option<usize> {
+    match code {
+        NumericScalar::F64(code) => category_index_for_code(code),
+        NumericScalar::F32(code) => category_index_for_code(f64::from(code)),
+        code => code
+            .into_int_value()
+            .and_then(|code| code.try_to_usize())
+            .and_then(|index| index.checked_sub(1)),
+    }
 }
 
 fn category_label_ref_for_numeric_code<S: CategoryText>(
     code: NumericScalar,
     categories: &[S],
 ) -> Option<&str> {
-    match code {
-        NumericScalar::F64(code) => category_label_for_code(code, categories),
-        NumericScalar::F32(code) => category_label_for_code(f64::from(code), categories),
-        code => code
-            .into_int_value()
-            .and_then(|code| category_label_for_integer_code(&code, categories)),
-    }
+    category_index_for_numeric_code(code)
+        .and_then(|index| categories.get(index))
+        .and_then(CategoryText::category_text)
 }
 
 fn category_label_for_numeric_code(code: NumericScalar, categories: &[String]) -> Option<String> {

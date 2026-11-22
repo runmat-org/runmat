@@ -1,4 +1,17 @@
 use super::*;
+
+async fn nominal_counts(
+    runtime: Option<crate::context::RuntimeContext>,
+    source: Value,
+    dim: Option<Value>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    nominal_levelcounts(
+        runtime,
+        source,
+        crate::builtins::common::test_support::builtin_arguments(dim.into_iter().collect()),
+    )
+    .await
+}
 use runmat_value::{IntValue, IntegerStorage};
 
 fn member(name: &str) -> Value {
@@ -32,7 +45,7 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
         Value::Tensor(Tensor::new(vec![1., 3., 5.], vec![1, 3]).unwrap()),
     ]))
     .unwrap();
-    for method in ["subsref", "getlabels", "isundefined"] {
+    for method in ["subsref", "getlabels", "getlevels", "isundefined", "levelcounts"] {
         let bound =
             crate::class_registry::lookup_bound_method(&NOMINAL_CLASS.owned(), &method.into())
                 .expect("nominal method has an exact runtime binding");
@@ -86,6 +99,40 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
     let unqualified = block_on(crate::call_builtin_async("getlabels", std::slice::from_ref(&source)))
         .expect("ordinary type-directed instance-method dispatch");
     assert_eq!(unqualified, Value::Cell(labels.clone()));
+    let levels = block_on(crate::call_builtin_async("getlevels", std::slice::from_ref(&source)))
+        .expect("ordinary type-directed levels");
+    assert!(matches!(&levels, Value::Object(object)
+        if object.is_class(NOMINAL_CLASS)
+        && object.property("Categories") == original.property("Categories")
+        && matches!(object.property("Codes"), Some(Value::Tensor(codes))
+            if codes.shape() == [1, 3] && codes.as_f64_slice() == Some(&[1., 2., 3.][..]))));
+    let counts = block_on(nominal_counts(None, source.clone(), None)).unwrap();
+    assert!(matches!(counts.value(), Value::Tensor(tensor)
+        if tensor.shape() == [3, 2] && tensor.as_f64_slice() == Some(&[1., 1., 0., 0., 1., 0.][..])));
+    let trailing = block_on(nominal_counts(None, source.clone(), Some(Value::Num(3.)))).unwrap();
+    assert!(matches!(trailing.value(), Value::Tensor(tensor)
+        if tensor.shape() == [2, 2, 3]
+        && tensor.as_f64_slice() == Some(&[0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0.][..])));
+    let no_dictionary = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
+    ])).unwrap();
+    let no_levels = block_on(nominal_getlevels(None, no_dictionary.clone())).unwrap();
+    assert!(matches!(no_levels.value(), Value::Object(object)
+        if matches!(object.property("Codes"), Some(Value::Tensor(codes)) if codes.shape() == [1, 0])));
+    let no_counts = block_on(nominal_counts(None, no_dictionary, None)).unwrap();
+    assert!(matches!(no_counts.value(), Value::Tensor(tensor) if tensor.shape() == [0, 0]));
+    let ordinary_categories = categorical_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::Num(1.),
+    ])).unwrap();
+    assert!(block_on(nominal_getlevels(None, ordinary_categories.clone())).is_err());
+    assert!(block_on(nominal_counts(None, ordinary_categories, None)).is_err());
+    let ordinal = ordinal_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::Num(1.),
+    ])).unwrap();
+    assert!(block_on(nominal_getlevels(None, ordinal.clone())).is_err());
+    assert!(block_on(nominal_counts(None, ordinal, None)).is_err());
+    assert!(block_on(nominal_counts(None, source.clone(), Some(Value::Num(0.)))).is_err());
+    assert!(block_on(nominal_counts(None, source.clone(), Some(Value::Int(runmat_value::IntValue::I8(1))))).is_err());
     let scalar = block_on(nominal_subsref(None, source.clone(), key(Value::Num(2.)))).unwrap();
     let Value::Object(scalar) = scalar.value() else {
         panic!("nominal scalar")
@@ -108,6 +155,9 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
         panic!("empty codes")
     };
     assert_eq!(codes.len(), 0);
+    let empty_levels = block_on(nominal_getlevels(None, Value::Object(empty.clone()))).unwrap();
+    assert!(matches!(empty_levels.value(), Value::Object(object)
+        if matches!(object.property("Codes"), Some(Value::Tensor(codes)) if codes.shape() == [1, 3])));
     assert_eq!(
         empty.property("Categories"),
         original.property("Categories")
@@ -277,6 +327,25 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
             assert_eq!(ledger.snapshot().live_claimed_bytes, source_bytes);
             assert_eq!(ledger.snapshot().live_reserved_bytes, source_bytes);
         }
+        let prior = ledger.snapshot().live_claimed_bytes;
+        let counts = block_on(nominal_counts(Some(runtime.clone()), source.clone(), None));
+        let levels = block_on(nominal_getlevels(Some(runtime.clone()), source.clone()));
+        if budget == 1 {
+            assert!(counts.is_err() && levels.is_err());
+        } else {
+            let counts = counts.unwrap();
+            let levels = levels.unwrap();
+            assert!(matches!(counts.value(), Value::Tensor(tensor)
+                if tensor.shape() == [2, 1] && tensor.as_f64_slice() == Some(&[1., 1.][..])));
+            assert!(matches!(levels.value(), Value::Object(object)
+                if object.is_class(NOMINAL_CLASS)
+                && matches!(object.property("Codes"), Some(Value::Tensor(codes))
+                    if codes.shape() == [1, 2] && codes.as_f64_slice() == Some(&[1., 2.][..]))));
+            assert!(ledger.snapshot().live_claimed_bytes > prior);
+            drop((levels, counts));
+        }
+        assert_eq!(ledger.snapshot().live_claimed_bytes, prior);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, prior);
         let dotted = crate::object::indexing::ObjectSubscriptPath::new(
             crate::object::indexing::ObjectSubscript::dotted_invoke("getlabels", vec![]).into(),
         )

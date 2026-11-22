@@ -266,6 +266,9 @@ fn nominal_read_surface_uses_type_directed_and_dotted_methods() {
         "A = nominal([3 1 NaN 3], {'low','high','unused'}, [1 3 5]);\n",
         "labels = getlabels(A); assert(isequal(labels, {'low','high','unused'}));\n",
         "assert(isequal(labels,A.getlabels())); B = A([4 3 1]);\n",
+        "L = getlevels(A); assert(strcmp(class(L),'nominal')); assert(isequal(size(L),[1 3]));\n",
+        "assert(isequal(getlabels(L),getlabels(A.getlevels())));\n",
+        "assert(isequal(levelcounts(L),[1 1 1])); assert(isequal(A.levelcounts(),[1 2 0]));\n",
         "assert(strcmp(class(B),'nominal')); assert(~iscategorical(B));\n",
         "assert(isequal(size(B),[1 3])); assert(isequal(getlabels(B),labels));\n",
         "assert(isequal(isundefined(B),logical([0 1 0])));\n",
@@ -275,9 +278,13 @@ fn nominal_read_surface_uses_type_directed_and_dotted_methods() {
         "assert(isequal(getlabels(last),labels));\n",
         "M = reshape(A,[2 2]); assert(strcmp(class(M),'nominal'));\n",
         "assert(isequal(size(M),[2 2])); assert(isequal(getlabels(M),labels));\n",
+        "assert(isequal(levelcounts(M),[1 0;1 1;0 0]));\n",
+        "assert(isequal(M.levelcounts(single(2)),[0 1 0;1 1 0]));\n",
+        "N = reshape(M,[1 2 2]); assert(isequal(levelcounts(N),reshape([1 1 0 0 1 0],[1 3 2])));\n",
         "V = reshape(M,[],1); assert(isequal(size(V),[4 1]));\n",
         "assert(isequal(isundefined(V),logical([0;0;1;0])));\n",
-        "assert(isequal(getlabels(V),labels)); assert(isequal(size(A),[1 4]));",
+        "assert(isequal(getlabels(V),labels)); assert(isequal(size(A),[1 4]));\n",
+        "assert(isequal(levelcounts(V),[1;2;0]));\n",
     ))
     .expect("compiled nominal method selection, read indexing, and reshape");
 }

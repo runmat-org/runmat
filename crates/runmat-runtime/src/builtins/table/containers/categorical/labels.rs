@@ -309,6 +309,11 @@ impl<'a> CategoricalLabelView<'a> {
     /// Preserve the distinction between undefined observations and malformed
     /// nonmissing codes without allocating an owned label vector first.
     pub(crate) fn observation_label_at(&self, index: usize) -> BuiltinResult<Option<&'a str>> {
+        self.observation_index_at(index)
+            .map(|index| index.and_then(|index| self.categories[index].as_str()))
+    }
+
+    pub(super) fn observation_index_at(&self, index: usize) -> BuiltinResult<Option<usize>> {
         let code = self
             .codes
             .numeric_value_at(index)
@@ -316,7 +321,8 @@ impl<'a> CategoricalLabelView<'a> {
         if code.materialize_f64().is_nan() {
             return Ok(None);
         }
-        category_label_ref_for_numeric_code(code, self.categories)
+        category_index_for_numeric_code(code)
+            .filter(|&index| self.categories.get(index).and_then(|label| label.as_str()).is_some())
             .map(Some)
             .ok_or_else(|| invalid_variable("categorical: category code is out of range"))
     }

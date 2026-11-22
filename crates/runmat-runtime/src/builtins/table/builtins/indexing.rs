@@ -1,6 +1,37 @@
 use super::*;
+use crate::builtins::table::containers::{nominal_level_counts, nominal_levels};
 use crate::execution::RootedValue;
 use runmat_macros::runtime_builtin;
+
+#[runtime_builtin(
+    name = "nominal.getlevels",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_getlevels(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    nominal_levels(runtime.as_ref(), value).await
+}
+
+#[runtime_builtin(
+    name = "nominal.levelcounts",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::table::builtins"
+)]
+pub(crate) async fn nominal_levelcounts(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+    rest: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    if rest.len() > 1 {
+        return Err(invalid_argument("levelcounts accepts only one dimension"));
+    }
+    nominal_level_counts(runtime.as_ref(), value, rest.first()).await
+}
 
 #[runtime_builtin(
     name = "nominal.getlabels",
