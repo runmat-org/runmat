@@ -5,8 +5,8 @@ use runmat_builtins::{
 };
 use runmat_macros::runtime_builtin;
 
-use super::op_common::{annotation_error, map_figure_error, parse_text_command};
-use super::state::set_figure_subtitle_for_axes;
+use super::op_common::{annotation_error, parse_text_command};
+use super::state::{set_figure_subtitle_for_axes, PlotObjectKind};
 
 #[runtime_builtin(
     name = "subtitle",
@@ -31,14 +31,8 @@ pub fn subtitle_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
     }
     let command = parse_text_command("subtitle", args.view())
         .map_err(|error| annotation_error("subtitle", &SUBTITLE_ERROR_INVALID_ARGUMENT, error))?;
-    let target = command.resolve_target();
-    set_figure_subtitle_for_axes(target.0, target.1, &command.text, command.style).map_err(|err| {
-        annotation_error(
-            "subtitle",
-            &SUBTITLE_ERROR_INTERNAL,
-            map_figure_error("subtitle", err),
-        )
-    })
+    command.apply("subtitle", PlotObjectKind::Subtitle, set_figure_subtitle_for_axes)
+        .map_err(|error| annotation_error("subtitle", &SUBTITLE_ERROR_INTERNAL, error))
 }
 
 #[cfg(test)]
