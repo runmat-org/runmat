@@ -471,8 +471,9 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         },
         |ctx| {
             textures.prepare(ctx, Some(&figure));
-            egui::CentralPanel::default()
-                .show(ctx, |ui| paint(ui, display_area, &figure, &textures));
+            egui::CentralPanel::default().show(ctx, |ui| {
+                paint(ui, display_area, &figure, &textures, |_, _, _, _| {});
+            });
         },
     );
     assert!(result.shapes.iter().any(|clip| {
@@ -612,8 +613,9 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
             },
             |ctx| {
                 textures.prepare(ctx, Some(&figure));
-                egui::CentralPanel::default()
-                    .show(ctx, |ui| paint(ui, display_area, &figure, textures));
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint(ui, display_area, &figure, textures, |_, _, _, _| {});
+                });
             },
         )
     };
