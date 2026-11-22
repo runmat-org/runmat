@@ -19,12 +19,6 @@ use zeroize::Zeroizing;
 pub(super) const ALGORITHM: &str = "dh-ietf1024-sha256-aes128-cbc-pkcs7";
 const SHARED_BYTES: usize = 128;
 const AES_BLOCK: usize = 16;
-const GROUP_PRIME: &str = concat!(
-    "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74",
-    "020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437",
-    "4FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED",
-    "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE65381FFFFFFFFFFFFFFFF",
-);
 
 pub(super) struct Handshake(Dh<Private>);
 
@@ -49,11 +43,13 @@ impl Handshake {
         if peer.ucmp(&one) != Ordering::Greater || peer.ucmp(&last) != Ordering::Less {
             return Err(ScriptVaultError::InvalidResponse);
         }
-        let q = self.0.prime_q().ok_or(ScriptVaultError::HostFailure)?;
+        // This fixed safe prime is odd, so right-shifting gives q = (p - 1) / 2.
+        let mut q = BigNum::new().map_err(host)?;
+        q.rshift1(self.0.prime_p()).map_err(host)?;
         let mut scratch = BigNumContext::new().map_err(host)?;
         let mut power = BigNum::new().map_err(host)?;
         power
-            .mod_exp(&peer, q, self.0.prime_p(), &mut scratch)
+            .mod_exp(&peer, &q, self.0.prime_p(), &mut scratch)
             .map_err(host)?;
         if power.ucmp(&one) != Ordering::Equal {
             return Err(ScriptVaultError::InvalidResponse);
@@ -83,13 +79,12 @@ impl Handshake {
 }
 
 fn group() -> VaultResult<Dh<openssl::pkey::Params>> {
-    let p = BigNum::from_hex_str(GROUP_PRIME).map_err(host)?;
-    let one = BigNum::from_u32(1).map_err(host)?;
-    let mut p_minus_one = BigNum::new().map_err(host)?;
-    p_minus_one.checked_sub(&p, &one).map_err(host)?;
-    let mut q = BigNum::new().map_err(host)?;
-    q.rshift1(&p_minus_one).map_err(host)?;
-    Dh::from_pqg(p, Some(q), BigNum::from_u32(2).map_err(host)?).map_err(host)
+    // Secret Service uses the Second Oakley Group (RFC 2409). Give OpenSSL
+    // its standard p/g parameters. OpenSSL 3 can reject key generation
+    // when q is supplied for this group, so complete() checks peer
+    // subgroup membership separately.
+    let p = BigNum::get_rfc2409_prime_1024().map_err(host)?;
+    Dh::from_pqg(p, None, BigNum::from_u32(2).map_err(host)?).map_err(host)
 }
 
 // The D-Bus Secret tuple is (session object path, algorithm parameters,
@@ -203,9 +198,22 @@ mod tests {
 
     #[test]
     fn encrypted_selected_session_rejects_invalid_dh_shares() {
-        let prime = BigNum::from_hex_str(GROUP_PRIME).unwrap().to_vec();
+        let prime = BigNum::get_rfc2409_prime_1024().unwrap();
+        let mut outside_subgroup = BigNum::new().unwrap();
+        // g=2 lies in the odd-order subgroup; negating it does not.
+        outside_subgroup
+            .checked_sub(&prime, &BigNum::from_u32(2).unwrap())
+            .unwrap();
+        let outside_subgroup = outside_subgroup.to_vec();
+        let prime = prime.to_vec();
         assert_eq!(prime.len(), SHARED_BYTES);
-        for bad in [&[][..], &[0][..], &[1][..], prime.as_slice()] {
+        for bad in [
+            &[][..],
+            &[0][..],
+            &[1][..],
+            prime.as_slice(),
+            outside_subgroup.as_slice(),
+        ] {
             assert!(matches!(
                 Handshake::new().unwrap().complete(bad),
                 Err(ScriptVaultError::InvalidResponse)
