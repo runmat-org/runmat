@@ -312,6 +312,8 @@ impl RunMatSession {
             startup_environment_path,
             user_path_hydrated: false,
             #[cfg(not(target_arch = "wasm32"))]
+            native_build_project: None,
+            #[cfg(not(target_arch = "wasm32"))]
             mex_runtime,
             #[cfg(not(target_arch = "wasm32"))]
             foreign_runtime,

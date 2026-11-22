@@ -95,6 +95,7 @@ impl MatlabProjectStartupInput {
 pub struct MatlabProjectReadback {
     pub name: Option<MatlabProjectNameEvidence>,
     pub startup: Option<Box<[MatlabProjectStartupInput]>>,
+    pub can_open: bool,
 }
 
 impl MatlabProjectNameEvidence {
@@ -156,6 +157,8 @@ impl MatlabProjectDescriptor {
 pub struct CapturedMatlabProject {
     descriptor: MatlabProjectDescriptor,
     startup: Option<Box<[MatlabProjectStartupInput]>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    can_open: bool,
     session: SessionLease<()>,
     selection: OnceCell<Selection>,
     selecting: Cell<bool>,
@@ -197,6 +200,8 @@ impl CapturedMatlabProject {
                 name: readback.name,
             })),
             startup: readback.startup,
+            #[cfg(not(target_arch = "wasm32"))]
+            can_open: readback.can_open,
             session: runtime.session_lease(),
             selection: OnceCell::new(),
             selecting: Cell::new(false),
@@ -244,18 +249,63 @@ impl CapturedMatlabProject {
                 "the explicit project marker must be the absolute canonical .prj captured with the BuildFile",
             ));
         }
-        if self.selecting.get() || self.selection.get().is_some() {
-            return Err(unavailable(
-                "the original project selection has already been decided",
-            ));
-        }
-        let owner = MatlabProjectLifecycleOwner::new(
-            self.descriptor.clone(),
+        let (owner, _) = self.bind_local(
+            runtime,
+            SelectionAuthority::ExplicitLocalInspection,
             MatlabProjectState {
                 load_state: MatlabProjectLoadState::Closed,
                 read_only: true,
             },
-        );
+        )?;
+        Ok(MatlabProjectInspectionLease { owner })
+    }
+
+    /// Admit the narrowly supported installation before running a hook or
+    /// publishing an open Project. The owning Core session drives the scripts.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn admit_local_open(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<&[MatlabProjectStartupInput]> {
+        if !self.can_open
+            || self.selecting.get()
+            || self.selection.get().is_some()
+            || !runtime.service_ports().allows_explicit_local_matlab_project_inspection()
+        {
+            return Err(unavailable("this capture has no supported native Project opening"));
+        }
+        self.captured_startup_inputs(runtime)
+    }
+
+    /// Called by the owning Core session after its captured startup scripts
+    /// have all completed. Selection is never published during startup.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn publish_local_open_after_startup(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<MatlabProjectOpenLease> {
+        self.admit_local_open(runtime)?;
+        let (owner, selected) = self.bind_local(
+            runtime,
+            SelectionAuthority::SessionLocalOpen,
+            MatlabProjectState { load_state: MatlabProjectLoadState::Open, read_only: false },
+        )?;
+        Ok(MatlabProjectOpenLease { owner, selected })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn bind_local(
+        &self,
+        runtime: &RuntimeContext,
+        authority: SelectionAuthority,
+        state: MatlabProjectState,
+    ) -> BuiltinResult<(MatlabProjectLifecycleOwner, SelectedMatlabProject)> {
+        if self.selecting.get() || self.selection.get().is_some() {
+            return Err(unavailable("the original project selection has already been decided"));
+        }
+        let owner = MatlabProjectLifecycleOwner::new(self.descriptor.clone(), state);
         owner.0.inspection.replace(Some(ExplicitInspection {
             proof: Arc::new(()),
             receiver: None,
@@ -263,24 +313,27 @@ impl CapturedMatlabProject {
         let selected = SelectedMatlabProject {
             descriptor: self.descriptor.clone(),
             session: self.session.clone(),
-            authority: SelectionAuthority::ExplicitLocalInspection,
+            authority,
             owner: Rc::downgrade(&owner.0),
         };
         selected.read(runtime)?;
         self.selection
-            .set(Selection::Selected(selected))
+            .set(Selection::Selected(selected.clone()))
             .map_err(|_| unavailable("the original project selection has already been decided"))?;
-        Ok(MatlabProjectInspectionLease { owner })
+        Ok((owner, selected))
     }
 
     /// The host has already retained this exact closed observation. Merely
     /// building a Plan must never ask a host to open or select a project.
     #[cfg(not(target_arch = "wasm32"))]
     #[doc(hidden)]
-    pub fn retained_explicit_inspection(&self) -> Option<SelectedMatlabProject> {
+    pub fn retained_local_project(&self) -> Option<SelectedMatlabProject> {
         match self.selection.get()? {
             Selection::Selected(selected)
-                if matches!(&selected.authority, SelectionAuthority::ExplicitLocalInspection) =>
+                if matches!(
+                    &selected.authority,
+                    SelectionAuthority::ExplicitLocalInspection | SelectionAuthority::SessionLocalOpen
+                ) =>
             {
                 Some(selected.clone())
             }
@@ -451,11 +504,43 @@ impl Drop for MatlabProjectInspectionLease {
     }
 }
 
+/// Strong lease for one completed native opening. Closing invalidates exact
+/// aliases; the supported opening proof excludes every required shutdown hook.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct MatlabProjectOpenLease {
+    owner: MatlabProjectLifecycleOwner,
+    selected: SelectedMatlabProject,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl MatlabProjectOpenLease {
+    pub fn selection(&self) -> &SelectedMatlabProject {
+        &self.selected
+    }
+
+    pub fn is_capture(&self, capture: &CapturedMatlabProject) -> bool {
+        self.owner.0.descriptor.same_capture(&capture.descriptor)
+    }
+
+    pub fn retire(&self) {
+        self.owner.retire();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for MatlabProjectOpenLease {
+    fn drop(&mut self) {
+        self.retire();
+    }
+}
+
 #[derive(Clone)]
 enum SelectionAuthority {
     Host(Weak<dyn RuntimeHostService>),
     #[cfg(not(target_arch = "wasm32"))]
     ExplicitLocalInspection,
+    #[cfg(not(target_arch = "wasm32"))]
+    SessionLocalOpen,
 }
 
 /// A retained selection may be inspected only by its original live session
@@ -483,14 +568,12 @@ impl SelectedMatlabProject {
             "selected Project inspection",
             "a Project handle requires unrestricted workspace",
         )?;
-        if !matches!(&self.authority, SelectionAuthority::ExplicitLocalInspection) {
-            return Err(unavailable("a scalar Project requires an explicit closed inspection"));
-        }
         let properties = self.read(runtime)?;
-        if properties.state.load_state != MatlabProjectLoadState::Closed
-            || !properties.state.read_only
-        {
-            return Err(unavailable("the inspection is not a closed read-only project"));
+        if !matches!(
+            &self.authority,
+            SelectionAuthority::ExplicitLocalInspection | SelectionAuthority::SessionLocalOpen
+        ) {
+            return Err(unavailable("a scalar Project requires a retained native lifecycle"));
         }
         let owner = self
             .owner
@@ -522,6 +605,8 @@ impl SelectedMatlabProject {
             self.descriptor.name_evidence().map(|name| name.text().into()),
             self.session.clone(),
             proof,
+            properties.state.load_state == MatlabProjectLoadState::Open,
+            properties.state.read_only,
         );
         let root = gc_allocate_rooted(Value::Object(backing)).map_err(|source| {
             crate::build_runtime_error("could not allocate the selected Project handle")
@@ -560,7 +645,7 @@ impl SelectedMatlabProject {
                 host.check_execution()?;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            SelectionAuthority::ExplicitLocalInspection => {
+            SelectionAuthority::ExplicitLocalInspection | SelectionAuthority::SessionLocalOpen => {
                 if !runtime
                     .service_ports()
                     .allows_explicit_local_matlab_project_inspection()
@@ -592,6 +677,8 @@ impl RuntimeContext {
         read: impl FnOnce(
             &runmat_value::StringElement,
             Option<&runmat_value::StringElement>,
+            bool,
+            bool,
         ) -> T,
     ) -> Option<T> {
         if !receiver.valid
@@ -611,14 +698,14 @@ impl RuntimeContext {
             }
             object
                 .matlab_project_inspection_fields(&session)
-                .map(|(root, name)| read(root, name))
+                .map(|(root, name, loaded, read_only)| read(root, name, loaded, read_only))
         })
         .ok()
         .flatten()
     }
 
     pub(crate) fn matlab_project_inspection_is_live(&self, receiver: &HandleRef) -> bool {
-        self.with_live_matlab_project_inspection(receiver, |_, _| ())
+        self.with_live_matlab_project_inspection(receiver, |_, _, _, _| ())
             .is_some()
     }
 
@@ -626,9 +713,7 @@ impl RuntimeContext {
         &self,
         receiver: &HandleRef,
     ) -> BuiltinResult<bool> {
-        // Only a closed inspection can issue this receiver. Its owner cannot
-        // transition to an open state; retirement invalidates the receiver.
-        self.with_live_matlab_project_inspection(receiver, |_, _| false)
+        self.with_live_matlab_project_inspection(receiver, |_, _, loaded, _| loaded)
             .ok_or_else(|| unavailable("the original Project inspection is not live"))
     }
 
@@ -642,14 +727,14 @@ impl RuntimeContext {
             "selected Project inspection",
             "reading a Project inspection requires unrestricted workspace",
         )?;
-        self.with_live_matlab_project_inspection(receiver, |root, project_name| match name {
+        self.with_live_matlab_project_inspection(receiver, |root, project_name, _, read_only| match name {
             "RootFolder" => Ok(Value::String(root.clone())),
             "Name" => project_name
                 .cloned()
                 .map(Value::String)
                 .ok_or_else(|| unavailable("the selected Project has no verified name record")),
-            "ReadOnly" => Ok(Value::Bool(true)),
-            _ => Err(unavailable("this property is unavailable on a closed Project inspection")),
+            "ReadOnly" => Ok(Value::Bool(read_only)),
+            _ => Err(unavailable("this property is unavailable on the selected Project")),
         })
         .ok_or_else(|| unavailable("the original Project inspection is not live"))?
     }
@@ -729,6 +814,7 @@ mod tests {
                     Some(Digest::sha256(b"name-pointer")),
                 )),
                 startup: None,
+                can_open: false,
             },
         )
     }

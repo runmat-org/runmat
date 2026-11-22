@@ -3,6 +3,7 @@
 
 mod fixed_path;
 mod name;
+mod operational;
 mod startup;
 
 use quick_xml::{
@@ -69,9 +70,9 @@ impl BuildProjectAssociation {
         match self {
             Self::Absent => BuildPlanProjectProjection::ConfirmedAbsent,
             #[cfg(not(target_arch = "wasm32"))]
-            Self::Present(project) => project.retained_explicit_inspection().map_or(
+            Self::Present(project) => project.retained_local_project().map_or(
                 BuildPlanProjectProjection::Unavailable,
-                BuildPlanProjectProjection::ExplicitClosedInspection,
+                BuildPlanProjectProjection::SelectedLocalProject,
             ),
             _ => BuildPlanProjectProjection::Unavailable,
         }
@@ -234,12 +235,18 @@ async fn probe_root(
     let name = name::capture(filesystem, provider, root, layout, &definition_bytes, fixed_root.as_ref())
         .await
         .ok();
+    let mut can_open = false;
     let startup = match &fixed_root {
         Some(fixed_root) => startup::capture(filesystem, provider, runtime, root, fixed_root)
             .await
             .ok(),
         None => None,
     };
+    if let (Some((_, true)), Some(fixed_root), Some(name)) = (&startup, &fixed_root, &name) {
+        can_open = operational::check(
+            filesystem, provider, root, &marker_bytes, &definition_bytes, fixed_root, name,
+        ).await.is_ok();
+    }
     Ok(Some(BuildProjectDescriptor::from_verified_descriptor(
         runtime,
         root.to_path_buf(),
@@ -247,7 +254,7 @@ async fn probe_root(
         layout,
         Digest::sha256(&marker_bytes),
         Digest::sha256(&definition_bytes),
-        MatlabProjectReadback { name, startup },
+        MatlabProjectReadback { name, startup: startup.map(|(inputs, _)| inputs), can_open },
     )))
 }
 

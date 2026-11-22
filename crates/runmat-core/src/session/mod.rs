@@ -191,6 +191,8 @@ pub struct RunMatSession {
     foreground_script_host: bool,
     /// Optional host-frozen project snapshot used by every compilation in this session.
     project_handoff: Option<runmat_package::FrozenProjectHandoff>,
+    #[cfg(not(target_arch = "wasm32"))]
+    native_build_project: Option<runmat_runtime::context::MatlabProjectOpenLease>,
     selected_fea_draft_authority: Option<std::rc::Rc<SelectedFeaDraftAuthority>>,
     checked_fea_sources: fea_queries::CheckedSourceCache,
     captured_project: Option<pinned::CapturedProject>,
@@ -285,6 +287,10 @@ impl RunMatSession {
     /// Stop and release local callback jobs before host disposal. Idempotent;
     /// subsequent scheduling reports a stable closed-session error.
     pub fn shutdown_local_tasks(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(project) = &self.native_build_project {
+            project.retire();
+        }
         self.retire_graphics_host();
         #[cfg(not(target_arch = "wasm32"))]
         if self.mex_runtime.has_unretired_work() {
@@ -523,6 +529,8 @@ impl Drop for ActiveExecutionGuard {
 
 impl Drop for RunMatSession {
     fn drop(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(self.native_build_project.take());
         self.workspace_bindings.close();
         self.retire_graphics_host();
         if let Some(callbacks) = self.graphics_callbacks.take() {

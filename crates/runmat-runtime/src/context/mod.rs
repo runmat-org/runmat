@@ -148,7 +148,7 @@ mod local_tasks;
 mod managed_observations;
 mod matlab_project;
 #[cfg(not(target_arch = "wasm32"))]
-pub use matlab_project::MatlabProjectInspectionLease;
+pub use matlab_project::{MatlabProjectInspectionLease, MatlabProjectOpenLease};
 pub use matlab_project::{
     CapturedMatlabProject, MatlabProjectDescriptor, MatlabProjectLayout, MatlabProjectLifecycleOwner,
     MatlabProjectLoadState, MatlabProjectNameEvidence, MatlabProjectProperties, MatlabProjectReadback,

@@ -43,7 +43,7 @@ pub enum BuildPlanProjectProjection {
     Unavailable,
     ConfirmedAbsent,
     #[cfg(not(target_arch = "wasm32"))]
-    ExplicitClosedInspection(super::SelectedMatlabProject),
+    SelectedLocalProject(super::SelectedMatlabProject),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -152,7 +152,7 @@ impl RuntimeContext {
             BuildPlanProjectProjection::Unavailable => None,
             BuildPlanProjectProjection::ConfirmedAbsent => project::empty(self)?,
             #[cfg(not(target_arch = "wasm32"))]
-            BuildPlanProjectProjection::ExplicitClosedInspection(inspection) => {
+            BuildPlanProjectProjection::SelectedLocalProject(inspection) => {
                 Some(project::inspected(self, &inspection)?)
             }
         };
