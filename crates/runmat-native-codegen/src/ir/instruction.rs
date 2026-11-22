@@ -29,6 +29,7 @@ pub enum NativeRvalueResult {
     Expression,
     Discard,
     Terminator,
+    AutomaticStatement,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

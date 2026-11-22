@@ -1,8 +1,9 @@
 use crate::error::TestDomainError;
-use crate::identity::RunId;
+use crate::identity::{FixtureId, RunId};
 use runmat_execution::ProgramRevision;
+use std::collections::BTreeSet;
 
-use super::{validate_plan, SuitePlan, TestPlan};
+use super::{validate::validate_local_plan, SuitePlan, TestPlan};
 
 #[derive(Clone, Debug)]
 pub struct TestPlanBuilder {
@@ -25,7 +26,14 @@ impl TestPlanBuilder {
         self
     }
 
-    pub fn build(mut self) -> Result<TestPlan, TestDomainError> {
+    pub fn build(self) -> Result<TestPlan, TestDomainError> {
+        self.build_with_local_shared_fixtures(&BTreeSet::new())
+    }
+
+    pub(crate) fn build_with_local_shared_fixtures(
+        mut self,
+        retained_shared: &BTreeSet<FixtureId>,
+    ) -> Result<TestPlan, TestDomainError> {
         self.suites.sort_by(|a, b| a.id.cmp(&b.id));
         for suite in &mut self.suites {
             suite.fixture_groups.sort_by(|a, b| a.id.cmp(&b.id));
@@ -39,7 +47,7 @@ impl TestPlanBuilder {
             &self.invocation_identity,
         );
         let plan = TestPlan::new(run_id, self.revision, self.suites);
-        validate_plan(&plan)?;
+        validate_local_plan(&plan, retained_shared)?;
         Ok(plan)
     }
 }

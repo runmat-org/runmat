@@ -349,13 +349,19 @@ pub fn statement_declared_requirements(
         crate::MirStmtKind::CaptureSequence { .. } => {
             effects.0.insert(EffectKind::Unknown);
         }
-        crate::MirStmtKind::StatementOutput(_) => {
+        crate::MirStmtKind::StatementOutput(output) => {
             effects.0.extend([
                 EffectKind::UserInterface,
                 EffectKind::MaySuspend,
                 EffectKind::MayThrow,
             ]);
             capabilities.0.insert(CapabilityRequirement::UserInterface);
+            if matches!(
+                output.source,
+                crate::MirStatementOutputSource::AutomaticCall { .. }
+            ) {
+                effects.0.insert(EffectKind::WorkspaceWrite);
+            }
         }
         _ => {}
     }

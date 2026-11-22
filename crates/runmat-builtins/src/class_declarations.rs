@@ -31,6 +31,130 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::AUTOMATION_DIAGNOSTIC) || identity.is(standard::UNIT_TEST_FIGURE_DIAGNOSTIC) {
+        let base = identity.is(standard::AUTOMATION_DIAGNOSTIC);
+        let parent = if base { standard::HANDLE } else { standard::AUTOMATION_DIAGNOSTIC };
+        let names: &[&str] = if base { &["DiagnosticText", "Artifacts"] } else { &["Figure", "Formats", "Prefix"] };
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(parent.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: base,
+            properties: names.iter().map(|name| ExternalPropertyDeclaration {
+                name: (*name).into(),
+                attributes: PropertyAttributes { set_access: MemberAccess::Private, ..Default::default() },
+            }).collect(),
+            methods: if base { Vec::new() } else { vec![ExternalMethodDeclaration {
+                name: "diagnose".into(),
+                attributes: MethodAttributes::default(),
+                is_static: false,
+                callable: CallableIdentity::Builtin(BuiltinId("matlab.unittest.diagnostics.FigureDiagnostic.diagnose".into())),
+                implicit_class_argument: None,
+            }] },
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::UNIT_TEST_DIAGNOSTIC_RECORD) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: true,
+            properties: ["Event", "EventScope", "EventLocation", "Report", "Stack"]
+                .into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: ["selectFailed", "selectIncomplete", "selectLogged", "selectPassed"]
+                .into_iter()
+                .map(|name| ExternalMethodDeclaration {
+                    name: name.into(),
+                    attributes: MethodAttributes::default(),
+                    is_static: false,
+                    callable: CallableIdentity::Builtin(BuiltinId(format!(
+                        "{}.{name}", standard::UNIT_TEST_DIAGNOSTIC_RECORD.display_name(),
+                    ))),
+                    implicit_class_argument: None,
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::UNIT_TEST_RECORDING_PLUGIN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::UNIT_TEST_RUNNER_PLUGIN.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: ["IncludePassingDiagnostics", "LoggingLevel", "OutputDetail"]
+                .into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::UNIT_TEST_XML_PLUGIN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::UNIT_TEST_RUNNER_PLUGIN.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: vec![ExternalMethodDeclaration {
+                name: "producingJUnitFormat".into(),
+                attributes: MethodAttributes::default(),
+                is_static: true,
+                callable: CallableIdentity::Builtin(BuiltinId(
+                    "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat".into(),
+                )),
+                implicit_class_argument: None,
+            }],
+            array_shape: None,
+        });
+    }
+    if identity.is(standard::UNIT_TEST_SUITE) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: false,
+            properties: ["Name", "ProcedureName", "TestFile", "Tags"]
+                .iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: (*name).into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: vec![ExternalMethodDeclaration {
+                name: "run".into(),
+                attributes: MethodAttributes { is_sealed: true, ..Default::default() },
+                is_static: false,
+                callable: CallableIdentity::Builtin(BuiltinId("matlab.unittest.TestSuite.run".into())),
+                implicit_class_argument: None,
+            }],
+            array_shape: None,
+        });
+    }
     if identity.is(standard::UNIT_TEST_RUNNER) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
@@ -38,19 +162,35 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             kind: ClassKind::Handle,
             is_sealed: true,
             is_abstract: false,
-            properties: vec![ExternalPropertyDeclaration {
-                name: "Plugins".into(),
-                attributes: PropertyAttributes {
-                    set_access: MemberAccess::Private,
-                    ..Default::default()
+            properties: vec![
+                ExternalPropertyDeclaration {
+                    name: "Plugins".into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
                 },
-            }],
-            methods: ["withDefaultPlugins", "withNoPlugins", "withTextOutput"]
+                ExternalPropertyDeclaration {
+                    name: "ArtifactsRootFolder".into(),
+                    attributes: PropertyAttributes::default(),
+                },
+                ExternalPropertyDeclaration {
+                    name: "PrebuiltFixtures".into(),
+                    attributes: PropertyAttributes::default(),
+                },
+            ],
+            methods: [
+                ("withDefaultPlugins", true),
+                ("withNoPlugins", true),
+                ("withTextOutput", true),
+                ("addPlugin", false),
+                ("run", false),
+            ]
                 .into_iter()
-                .map(|name| ExternalMethodDeclaration {
+                .map(|(name, is_static)| ExternalMethodDeclaration {
                     name: name.into(),
                     attributes: MethodAttributes::default(),
-                    is_static: true,
+                    is_static,
                     callable: CallableIdentity::Builtin(BuiltinId(format!(
                         "{}.{name}",
                         standard::UNIT_TEST_RUNNER.display_name()
@@ -309,9 +449,12 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         || identity.is(standard::EVENT_DATA)
         || identity.is(standard::METADATA_DYNAMIC_PROPERTY)
         || identity.is(standard::UNIT_TEST_CASE)
+        || identity.is(standard::UNIT_TEST_RUNNER_PLUGIN)
     {
         (Some(standard::HANDLE), ClassKind::Handle)
-    } else if identity.is(standard::METADATA_PROPERTY) {
+    } else if identity.is(standard::METADATA_PROPERTY)
+        || identity.is(standard::UNIT_TEST_PARALLELIZABLE)
+    {
         (None, ClassKind::Value)
     } else {
         return None;
@@ -343,7 +486,8 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
         parent: parent.map(qualified_static),
         kind,
         is_sealed: false,
-        is_abstract: false,
+        is_abstract: identity.is(standard::UNIT_TEST_RUNNER_PLUGIN)
+            || identity.is(standard::UNIT_TEST_PARALLELIZABLE),
         properties,
         methods,
         array_shape: None,

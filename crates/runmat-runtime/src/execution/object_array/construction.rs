@@ -9,8 +9,13 @@ pub(crate) enum Class<'a> {
 
 impl<'a> Class<'a> {
     pub(crate) fn from_array(array: &'a ObjectArray) -> Self {
-        match array.builtin_family() {
-            Some(family) => Self::BuiltinFamily(family, family.root()),
+        match array.builtin_family_for_projection() {
+            Some(family) => Self::BuiltinFamily(
+                family,
+                family
+                    .leaf_class(array.class_name())
+                    .unwrap_or(family.root()),
+            ),
             None => Self::Owner(array.class_name_owner()),
         }
     }

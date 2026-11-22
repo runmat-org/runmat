@@ -1,6 +1,9 @@
 //! Atomic checked class publication shared by VM and standalone native hosts.
 
-use super::{ClassRegistryRevision, RuntimeClass, RuntimeClassState};
+use super::{
+    ClassRegistryRevision, DirectSuperclasses, RegisteredRuntimeClass, RuntimeClass,
+    RuntimeClassState,
+};
 use runmat_types::ClassIdentity;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,8 +11,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[path = "registration/preflight.rs"]
 mod preflight;
 
-pub struct CheckedClassRegistration {
-    pub class: RuntimeClass,
+pub struct CheckedClassRegistration<P = Option<ClassIdentity>> {
+    pub class: RuntimeClass<P>,
     /// Exact executable-method bindings. Empty for ordinary source/builtin
     /// registration, whose existing method resolution remains unchanged.
     pub method_bindings:
@@ -17,6 +20,18 @@ pub struct CheckedClassRegistration {
     pub is_sealed: bool,
     pub is_abstract: bool,
     pub enumerations: Vec<String>,
+}
+
+impl<P: Into<DirectSuperclasses>> CheckedClassRegistration<P> {
+    fn into_registered(self) -> CheckedClassRegistration<DirectSuperclasses> {
+        CheckedClassRegistration {
+            class: self.class.into_registered(),
+            method_bindings: self.method_bindings,
+            is_sealed: self.is_sealed,
+            is_abstract: self.is_abstract,
+            enumerations: self.enumerations,
+        }
+    }
 }
 
 pub fn register_checked_class(
@@ -37,7 +52,7 @@ pub fn register_checked_class(
 /// Stage the entire proposed inheritance graph against one registry snapshot.
 /// No declaration becomes observable if any member of the batch is invalid.
 pub fn register_checked_classes(
-    classes: Vec<CheckedClassRegistration>,
+    classes: Vec<CheckedClassRegistration<impl Into<DirectSuperclasses>>>,
 ) -> Result<(), crate::RuntimeError> {
     register_classes(classes, preflight::ParentAdmission::Closed)
 }
@@ -45,7 +60,7 @@ pub fn register_checked_classes(
 /// Publish source declarations without claiming that every external parent is
 /// executable now. Constructor admission uses the closed variant above.
 pub fn register_open_class_declarations(
-    classes: Vec<CheckedClassRegistration>,
+    classes: Vec<CheckedClassRegistration<impl Into<DirectSuperclasses>>>,
 ) -> Result<(), crate::RuntimeError> {
     register_classes(classes, preflight::ParentAdmission::Open)
 }
@@ -54,7 +69,7 @@ pub fn register_open_class_declarations(
 /// session's mutable current-class registry. Older retained constructors can
 /// then carry these exact defaults/access facts across sibling suspension.
 pub fn prepare_selected_class_projection(
-    classes: Vec<CheckedClassRegistration>,
+    classes: Vec<CheckedClassRegistration<impl Into<DirectSuperclasses>>>,
 ) -> Result<std::rc::Rc<super::SelectedClassProjection>, crate::RuntimeError> {
     static NEXT_SELECTED_GENERATION: AtomicU64 = AtomicU64::new(1);
     let _input_roots =
@@ -67,8 +82,23 @@ pub fn prepare_selected_class_projection(
         }))
         .map_err(|error| error.into_runtime_error())?;
     let mut proposed = BTreeMap::new();
+    let mut needs_test_case = false;
     for registration in classes {
+        let registration = registration.into_registered();
         validate_method_bindings(&registration)?;
+        let framework = runmat_types::standard::UNIT_TEST_CASE;
+        if registration.class.name.is(framework) {
+            return Err(error(
+                "RunMat:ClassProductInvalid",
+                "a selected source cannot replace the framework TestCase declaration",
+            ));
+        }
+        needs_test_case |= registration
+            .class
+            .parent
+            .names
+            .iter()
+            .any(|parent| parent.is(framework));
         if proposed
             .insert(registration.class.name.clone(), registration)
             .is_some()
@@ -79,6 +109,20 @@ pub fn prepare_selected_class_projection(
             ));
         }
     }
+    if needs_test_case {
+        let class = crate::testing::selected_test_case_class().into_registered();
+        proposed.insert(
+            class.name.clone(),
+            CheckedClassRegistration {
+                class,
+                method_bindings: Default::default(),
+                is_sealed: false,
+                is_abstract: false,
+                enumerations: Vec::new(),
+            },
+        );
+    }
+    add_staged_plugin_bases(&mut proposed)?;
     // Builtin classes are the only external ancestry admitted here. A
     // selected custom parent must be in the same exact product projection.
     let baseline = RuntimeClassState::default();
@@ -95,10 +139,11 @@ pub fn prepare_selected_class_projection(
             .remove(&name)
             .expect("selected preflight returned only proposed classes");
         let class = registration.class;
-        method_bindings.extend(super::bind_methods_for_class_with(
+        method_bindings.extend(super::bind_methods_for_class_with_ownership(
             &class,
             generation,
             Some(&registration.method_bindings),
+            name.is(runmat_types::standard::UNIT_TEST_CASE),
         ));
         if registration.is_sealed {
             sealed.insert(name.clone());
@@ -118,23 +163,46 @@ pub fn prepare_selected_class_projection(
     // registry when walking, for example, Base -> dynamicprops -> handle.
     let mut builtin_ancestors = std::collections::HashMap::new();
     for class in classes.values() {
-        let mut parent = class.parent.as_ref();
-        while let Some(name) = parent {
-            if classes.contains_key(name) {
-                break;
-            }
-            let builtin = baseline.classes.get(name).ok_or_else(|| {
-                error(
-                    "RunMat:ClassParentMissing",
-                    "selected class ancestry is outside its checked product",
-                )
-            })?;
+        let branch = super::lineage::walk(&class.name, |name| {
+            classes.get(name).or_else(|| baseline.classes.get(name))
+        });
+        if branch.missing {
+            return Err(error(
+                "RunMat:ClassParentMissing",
+                "selected class ancestry is outside its checked product",
+            ));
+        }
+        for ancestor in branch
+            .initialization
+            .into_iter()
+            .filter(|entry| !classes.contains_key(&entry.name))
+        {
             builtin_ancestors
-                .entry(name.clone())
-                .or_insert_with(|| builtin.clone());
-            parent = builtin.parent.as_ref();
+                .entry(ancestor.name.clone())
+                .or_insert_with(|| ancestor.clone());
+            super::set_membership(
+                &mut sealed,
+                &ancestor.name,
+                baseline.sealed.contains(&ancestor.name),
+            );
+            super::set_membership(
+                &mut abstract_classes,
+                &ancestor.name,
+                baseline.abstract_classes.contains(&ancestor.name),
+            );
         }
     }
+    method_bindings.extend(
+        baseline
+            .method_bindings
+            .iter()
+            .filter(|((owner, _), _)| builtin_ancestors.contains_key(owner))
+            .map(|(identity, binding)| {
+                let mut binding = binding.clone();
+                binding.registry_generation = generation;
+                (identity.clone(), binding)
+            }),
+    );
     classes.extend(builtin_ancestors);
     Ok(std::rc::Rc::new(super::SelectedClassProjection::new(
         classes,
@@ -147,7 +215,7 @@ pub fn prepare_selected_class_projection(
 }
 
 fn register_classes(
-    classes: Vec<CheckedClassRegistration>,
+    classes: Vec<CheckedClassRegistration<impl Into<DirectSuperclasses>>>,
     parent_admission: preflight::ParentAdmission,
 ) -> Result<(), crate::RuntimeError> {
     if classes.is_empty() {
@@ -164,6 +232,7 @@ fn register_classes(
         .map_err(|error| error.into_runtime_error())?;
     let mut proposed = BTreeMap::new();
     for registration in classes {
+        let registration = registration.into_registered();
         validate_method_bindings(&registration)?;
         if proposed
             .insert(registration.class.name.clone(), registration)
@@ -181,6 +250,9 @@ fn register_classes(
         super::retained::note_default_roots(&registration.class);
     }
     let retired = super::with_state_mut(|state| {
+        if matches!(parent_admission, preflight::ParentAdmission::Closed) {
+            add_staged_plugin_bases(&mut proposed)?;
+        }
         let order = preflight::validate(&proposed, state, parent_admission)?;
         let mut retired = Vec::with_capacity(order.len());
         for name in order {
@@ -212,9 +284,125 @@ fn register_classes(
     drop(retired);
     Ok(())
 }
-fn validate_method_bindings(
-    registration: &CheckedClassRegistration,
+
+fn staged_plugin_base_identities() -> [runmat_types::StaticClassIdentity; 2] {
+    use runmat_types::standard::*;
+    [UNIT_TEST_RUNNER_PLUGIN, UNIT_TEST_PARALLELIZABLE]
+}
+
+fn staged_plugin_parents(identity: runmat_types::StaticClassIdentity) -> DirectSuperclasses {
+    use runmat_types::standard::*;
+    if identity == UNIT_TEST_PARALLELIZABLE {
+        DirectSuperclasses {
+            names: Vec::new(),
+            handle_compatible: Some(true),
+        }
+    } else {
+        DirectSuperclasses {
+            names: vec![HANDLE.owned()],
+            handle_compatible: None,
+        }
+    }
+}
+
+/// The compiled multi-parent product can retain these framework superclass
+/// declarations. They install no plugin methods, constructors or providers.
+/// Ordinary one-parent products do not enter this staged route.
+fn add_staged_plugin_bases(
+    proposed: &mut BTreeMap<ClassIdentity, CheckedClassRegistration<DirectSuperclasses>>,
 ) -> Result<(), crate::RuntimeError> {
+    use runmat_types::standard::UNIT_TEST_PARALLELIZABLE;
+    let staged = proposed.values().any(|reg| {
+        reg.class.parent.names.len() > 1
+            && reg
+                .class
+                .parent
+                .names
+                .iter()
+                .any(|name| name.is(UNIT_TEST_PARALLELIZABLE))
+    });
+    if !staged {
+        return Ok(());
+    }
+    for identity in staged_plugin_base_identities() {
+        if proposed.contains_key(&identity.owned()) {
+            return Err(error(
+                "RunMat:ClassProductInvalid",
+                "a selected source cannot replace a framework plugin superclass",
+            ));
+        }
+        let name = identity.owned();
+        proposed.insert(
+            name.clone(),
+            CheckedClassRegistration {
+                class: RuntimeClass {
+                    name,
+                    parent: staged_plugin_parents(identity),
+                    display: None,
+                    properties: Default::default(),
+                    events: Default::default(),
+                    methods: Default::default(),
+                },
+                is_abstract: true,
+                is_sealed: false,
+                method_bindings: Default::default(),
+                enumerations: Default::default(),
+            },
+        );
+    }
+    Ok(())
+}
+
+/// Legacy host publication still accepts its original one-parent input. If
+/// it would replace an ancestor of a checked graph, use the same preflight
+/// before changing anything. Existing unrelated legacy declarations retain
+/// their original registration behavior.
+pub(super) fn validate_legacy_replacement(
+    state: &RuntimeClassState,
+    class: &RegisteredRuntimeClass,
+    is_sealed: bool,
+    is_abstract: bool,
+) -> Result<(), crate::RuntimeError> {
+    let affects_checked_edges = state
+        .classes
+        .values()
+        .filter(|entry| entry.parent.names.len() > 1 || entry.parent.handle_compatible.is_some())
+        .any(|entry| {
+            super::lineage::walk(&entry.name, |name| state.classes.get(name))
+                .ordered
+                .contains(&&class.name)
+        });
+    if !affects_checked_edges {
+        return Ok(());
+    }
+    let proposed = BTreeMap::from([(
+        class.name.clone(),
+        CheckedClassRegistration {
+            class: class.clone(),
+            method_bindings: Default::default(),
+            is_sealed,
+            is_abstract,
+            enumerations: Default::default(),
+        },
+    )]);
+    preflight::validate(&proposed, state, preflight::ParentAdmission::Closed)?;
+    Ok(())
+}
+
+fn validate_method_bindings(
+    registration: &CheckedClassRegistration<DirectSuperclasses>,
+) -> Result<(), crate::RuntimeError> {
+    if registration
+        .class
+        .methods
+        .iter()
+        .any(|(name, method)| name != &method.name)
+    {
+        return Err(error(
+            "RunMat:ClassMethodBinding",
+            "declared method name differs from its owner key",
+        ));
+    }
     let properties = &registration.class.properties;
     if properties.iter().any(|(name, property)| {
         property.display.is_some_and(|display| {
@@ -288,7 +476,7 @@ mod tests {
         }
     }
 
-    fn checked(class: RuntimeClass, is_sealed: bool) -> CheckedClassRegistration {
+    fn checked<P>(class: RuntimeClass<P>, is_sealed: bool) -> CheckedClassRegistration<P> {
         CheckedClassRegistration {
             class,
             method_bindings: std::collections::HashMap::new(),
@@ -305,7 +493,8 @@ mod tests {
         ));
         let _scope = runtime.enter();
         let generation = super::super::class_registry_generation();
-        register_checked_classes(Vec::new()).expect("empty selected metadata");
+        register_checked_classes(Vec::<CheckedClassRegistration>::new())
+            .expect("empty selected metadata");
         assert_eq!(super::super::class_registry_generation(), generation);
     }
 
@@ -361,10 +550,185 @@ mod tests {
         ])
         .expect("complete graph");
         assert_eq!(
-            super::super::get_class(&child).and_then(|class| class.parent),
+            super::super::get_class(&child).and_then(|class| class.parent.names.into_iter().next()),
             Some(base.clone())
         );
         assert!(super::super::get_class(&base).is_some());
+    }
+
+    #[test]
+    fn checked_two_parent_defaults_keep_exact_selected_and_mutable_owners() {
+        use runmat_types::{
+            standard::HANDLE, ClassMethodRole, MemberAccess, MemberName, MethodName,
+        };
+        use runmat_value::Value;
+
+        let runtime = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _scope = runtime.enter();
+        let [child, left, right, shared] =
+            ["TypedChild", "TypedHandle", "TypedMixin", "SharedDefaults"].map(ClassIdentity::from);
+        let definition = |name: &ClassIdentity, parents, compatibility, property, default| {
+            let property = MemberName::from(property);
+            RuntimeClass {
+                name: name.clone(),
+                parent: DirectSuperclasses {
+                    names: parents,
+                    handle_compatible: compatibility,
+                },
+                display: None,
+                properties: HashMap::from([(
+                    property.clone(),
+                    super::super::RuntimeProperty {
+                        display: None,
+                        name: property,
+                        is_static: false,
+                        is_constant: false,
+                        is_dependent: false,
+                        get_access: MemberAccess::Protected,
+                        set_access: MemberAccess::Protected,
+                        default_value: Some(Value::Num(default)),
+                    },
+                )]),
+                methods: HashMap::new(),
+                events: HashMap::new(),
+            }
+        };
+        let batch = |mixin_compatible| {
+            let mut right_class = definition(
+                &right,
+                vec![shared.clone()],
+                mixin_compatible,
+                "rightValue",
+                3.0,
+            );
+            let method = MethodName::from("fromRight");
+            right_class.methods.insert(
+                method.clone(),
+                super::super::RuntimeMethod {
+                    display: None,
+                    name: method,
+                    role: ClassMethodRole::Ordinary,
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: false,
+                    access: MemberAccess::Protected,
+                    function_name: "fromRight".into(),
+                    implicit_class_argument: None,
+                },
+            );
+            vec![
+                checked(
+                    definition(
+                        &child,
+                        vec![left.clone(), right.clone()],
+                        None,
+                        "ownValue",
+                        4.0,
+                    ),
+                    false,
+                ),
+                checked(
+                    definition(
+                        &left,
+                        vec![HANDLE.owned(), shared.clone()],
+                        None,
+                        "leftValue",
+                        2.0,
+                    ),
+                    false,
+                ),
+                checked(right_class, false),
+                checked(
+                    definition(&shared, Vec::new(), Some(true), "sharedValue", 1.0),
+                    false,
+                ),
+            ]
+        };
+        let generation = super::super::class_registry_generation();
+        assert!(
+            register_checked_classes(batch(None)).is_err(),
+            "compatibility is not inherited"
+        );
+        let mut explicitly_incompatible = batch(Some(true));
+        explicitly_incompatible[0].class.parent.handle_compatible = Some(false);
+        assert!(register_checked_classes(explicitly_incompatible).is_err());
+        assert_eq!(super::super::class_registry_generation(), generation);
+        assert!(super::super::get_class(&child).is_none());
+
+        let selected = prepare_selected_class_projection(batch(Some(true))).unwrap();
+        let facts = selected.receiver_declarations(&child).unwrap();
+        assert!(facts.is_handle_class());
+        assert!(facts.inherits_from(&child, &left));
+        assert!(facts.inherits_from(&child, &right));
+        assert!(!facts.inherits_from(&left, &right));
+        assert_eq!(
+            facts
+                .ancestry()
+                .iter()
+                .filter(|owner| *owner == &shared)
+                .count(),
+            1
+        );
+        let method = MethodName::from("fromRight");
+        assert_eq!(facts.method(&method).unwrap().owner.declaring_class, right);
+        assert!(!selected.receiver_is_handle_class(&right).unwrap());
+        let check_defaults = || {
+            let value =
+                futures::executor::block_on(crate::create_class_object(child.to_string())).unwrap();
+            let Value::HandleObject(handle) = value else {
+                panic!("combined class must retain handle identity");
+            };
+            runmat_gc::gc_with_value(&handle.target, |value| {
+                let Value::Object(value) = value else {
+                    panic!("expected live selected object target");
+                };
+                for (name, number) in [
+                    ("sharedValue", 1.0),
+                    ("leftValue", 2.0),
+                    ("rightValue", 3.0),
+                    ("ownValue", 4.0),
+                ] {
+                    assert_eq!(value.property(name), Some(&Value::Num(number)));
+                }
+            })
+            .unwrap();
+        };
+        {
+            let _selected = runtime
+                .clone()
+                .with_selected_class_projection(selected)
+                .enter();
+            assert_eq!(
+                super::super::lookup_bound_method(&child, &method)
+                    .unwrap()
+                    .declaring_class,
+                right
+            );
+            check_defaults();
+        }
+        assert!(
+            super::super::get_class(&child).is_none(),
+            "projection cannot publish current classes"
+        );
+        register_checked_classes(batch(Some(true))).unwrap();
+        let invalid_replacement = class("TypedMixin", Some(shared.clone())).into_registered();
+        assert!(
+            super::super::with_state(|state| {
+                validate_legacy_replacement(state, &invalid_replacement, false, false)
+            })
+            .is_err(),
+            "legacy replacement cannot remove a live compatibility grant"
+        );
+        assert_eq!(
+            super::super::lookup_property(&child, &MemberName::from("rightValue"))
+                .unwrap()
+                .1,
+            right
+        );
+        assert!(super::super::is_class_or_subclass(&child, &right));
+        check_defaults();
     }
 
     #[test]
@@ -387,7 +751,7 @@ mod tests {
         );
         assert_eq!(super::super::class_registry_generation(), generation);
         assert_eq!(
-            super::super::get_class(&base).and_then(|class| class.parent),
+            super::super::get_class(&base).and_then(|class| class.parent.names.into_iter().next()),
             None
         );
     }

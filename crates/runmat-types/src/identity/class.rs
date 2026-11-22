@@ -384,6 +384,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.diagnostics.Diagnostic");
     pub const UNIT_TEST_STRING_DIAGNOSTIC: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.diagnostics.StringDiagnostic");
+    pub const AUTOMATION_DIAGNOSTIC: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.Diagnostic");
+    pub const UNIT_TEST_FIGURE_DIAGNOSTIC: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.diagnostics.FigureDiagnostic");
     pub const UNIT_TEST_DIAGNOSTIC_RECORD: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord");
     pub const UNIT_TEST_QUALIFICATION_RECORD: StaticClassIdentity = StaticClassIdentity::new(
@@ -396,6 +400,8 @@ pub mod standard {
     );
     pub const UNIT_TEST_DIAGNOSTIC_RESULT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.automation.diagnostics.DiagnosticResult");
+    pub const UNIT_TEST_FILE_ARTIFACT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.FileArtifact");
     pub const UNIT_TEST_SCOPE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.Scope");
     pub const UNIT_TEST_SCOPE_MEMBERS: [&str; 3] = ["TestMethod", "TestClass", "SharedTestFixture"];
@@ -403,8 +409,16 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.constraints.Constraint");
     pub const UNIT_TEST_RUNNER: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.TestRunner");
+    pub const UNIT_TEST_SUITE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.TestSuite");
     pub const UNIT_TEST_RUNNER_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
+    pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
+    pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
+    pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.DiagnosticsRecordingPlugin");
     pub const UNIT_TEST_CODE_COVERAGE_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.CodeCoveragePlugin");
     pub const UNIT_TEST_IS_EQUAL_TO: StaticClassIdentity =

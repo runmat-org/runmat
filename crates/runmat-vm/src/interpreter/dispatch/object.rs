@@ -409,6 +409,18 @@ async fn execute_subscript_path(
         }
         _ => Default::default(),
     };
+    if read.indexing == runmat_types::ObjectIndexingContext::AutomaticStatement {
+        let result =
+            runmat_runtime::object::protocol::read_subscript_path_for_statement_in_context(
+                runtime,
+                root,
+                path,
+                read.access,
+            )
+            .await?;
+        state.stage_automatic_statement(result)?;
+        return RootedValues::in_context(Vec::new(), runtime);
+    }
     let request = runmat_runtime::object::protocol::SubscriptReadRequest {
         sequence_use: read.selection,
         sequence_context,

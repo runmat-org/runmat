@@ -14,7 +14,7 @@ pub async fn execute_host_program_request_with_graphics(
     request: ProgramExecutionRequest,
     graphics: &SessionGraphicsHost,
 ) -> ProgramExecutionResponse {
-    if request.artifact.form == ExecutableForm::TestAttemptV1 {
+    if matches!(request.artifact.form, ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1) {
         return ProgramExecutionResponse::Failure {
             message:
                 "native graphics attachment requires a program request, not a test-attempt artifact"

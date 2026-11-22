@@ -141,6 +141,21 @@ pub trait DeferredGraphSnapshot {
         ))
     }
 
+    /// Capture the already-selected plugin handle receiver graph, not general
+    /// workspace values. The original selected producer owns all class bodies.
+    fn capture_test_plugin_receivers(
+        &self,
+        _runtime: &crate::context::RuntimeContext,
+        _receivers: &crate::execution::RootedValues,
+        _limits: ValueLimits,
+        _workspace: Option<&super::super::value_codec::ValidationWorkspaceOwner>,
+    ) -> Result<runmat_execution::value::PortableSelectedCode, ValueCodecError> {
+        Err(ValueCodecError::unsupported(
+            "$",
+            "selected program cannot archive test plugin receivers",
+        ))
+    }
+
     fn restore_callables(
         &self,
         _runtime: &crate::context::RuntimeContext,
@@ -239,6 +254,21 @@ impl DeferredGraphProgram {
     ) -> Result<DeferredSelectedCodeCapture, ValueCodecError> {
         self.snapshot
             .capture_callables(selected, limits, self.workspace.as_ref())
+    }
+
+    #[doc(hidden)]
+    pub fn capture_test_plugin_receivers(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        receivers: &crate::execution::RootedValues,
+        limits: ValueLimits,
+    ) -> Result<runmat_execution::value::PortableSelectedCode, ValueCodecError> {
+        self.snapshot.capture_test_plugin_receivers(
+            runtime,
+            receivers,
+            limits,
+            self.workspace.as_ref(),
+        )
     }
 
     pub fn restore_callables(

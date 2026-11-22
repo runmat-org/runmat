@@ -104,8 +104,13 @@ mod tests {
         assert_eq!(guard.handle().commands().len(), 1);
         let callbacks = guard.handle().runtime_teardowns();
         assert_eq!(callbacks.len(), 1);
+        let crate::testing::RuntimeTeardownAction::Callable { arguments, .. } =
+            &callbacks[0].action
+        else {
+            panic!("registered callable teardown");
+        };
         assert_eq!(
-            callbacks[0].arguments.iter().cloned().collect::<Vec<_>>(),
+            arguments.iter().cloned().collect::<Vec<_>>(),
             vec![Value::Num(1.0)]
         );
         // A retained carrier alias must keep managed argument identities alive

@@ -71,6 +71,197 @@ fn source_mismatch() -> RuntimeError {
         .build()
 }
 
+/// Materialize the language's zero-input default constructor for a directly
+/// selected root class file. The retained body is owned by the original class
+/// declaration, and the VM initializes its output using the normal selected
+/// constructor receiver. A class-only dependency never needs this body.
+pub(super) fn lower_selected_root_default_constructor(
+    name: &str,
+    body: &mut [runmat_parser::Stmt],
+) -> Result<Option<runmat_types::ClassIdentity>, RuntimeError> {
+    let Some(index) = primary_class_declaration(body) else {
+        return Ok(None);
+    };
+    let declaration = &mut body[index];
+    let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
+    if !matches!(
+        declaration,
+        runmat_parser::Stmt::ClassDef {
+            super_class: None,
+            direct_superclasses: None,
+            ..
+        }
+    ) {
+        return Ok(None);
+    }
+    Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
+}
+
+/// Resolve the root from the exact test discovery coordinate before
+/// either an authored or generated constructor can be selected.
+pub(in crate::session) fn selected_frozen_test_declaration(
+    requested: &runmat_types::ClassIdentity,
+    expected_span: runmat_types::Span,
+    body: &[runmat_parser::Stmt],
+) -> Result<usize, RuntimeError> {
+    let index = primary_class_declaration(body).ok_or_else(source_mismatch)?;
+    if !matches!(
+        &body[index],
+        runmat_parser::Stmt::ClassDef { name, span, .. }
+            if *span == expected_span && name.as_str() == requested.display_name()
+    ) {
+        return Err(source_mismatch());
+    }
+    Ok(index)
+}
+
+fn primary_class_declaration(body: &[runmat_parser::Stmt]) -> Option<usize> {
+    use runmat_parser::Stmt;
+    // Mixed script/class source cannot select a callable class from an
+    // incidental declaration. Nor may one class pick a sibling declaration.
+    if !runmat_static_analysis::project::composition::is_class_source_body(body) {
+        return None;
+    }
+    let mut classes = body
+        .iter()
+        .enumerate()
+        .filter_map(|(index, stmt)| matches!(stmt, Stmt::ClassDef { .. }).then_some(index));
+    let declaration = classes.next()?;
+    classes.next().is_none().then_some(declaration)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::session) enum ClassConstructorDeclaration {
+    Absent,
+    Body,
+    Unresolved,
+}
+
+pub(in crate::session) fn class_constructor_declaration(
+    class: &runmat_types::ClassIdentity,
+    members: &[runmat_parser::ClassMember],
+) -> ClassConstructorDeclaration {
+    use runmat_parser::{ClassMember, Expr, Stmt};
+    let leaf = class.display_name().rsplit('.').next().expect("class leaf");
+    let mut result = ClassConstructorDeclaration::Absent;
+    for stmt in members.iter().flat_map(|member| match member {
+        ClassMember::Methods { body, .. } => body.as_slice(),
+        _ => &[],
+    }) {
+        let candidate = match stmt {
+            Stmt::Function { name, .. } if name == leaf => ClassConstructorDeclaration::Body,
+            // Unresolved or external declarations also prevent synthesis.
+            Stmt::Assign(_, Expr::FuncCall(name, ..), ..)
+            | Stmt::ExprStmt(Expr::FuncCall(name, ..), ..)
+                if name == leaf =>
+            {
+                ClassConstructorDeclaration::Unresolved
+            }
+            _ => continue,
+        };
+        if result != ClassConstructorDeclaration::Absent {
+            return ClassConstructorDeclaration::Unresolved;
+        }
+        result = candidate;
+    }
+    result
+}
+
+pub(in crate::session) fn lower_default_constructor(
+    requested: &runmat_types::ClassIdentity,
+    declaration: &mut runmat_parser::Stmt,
+    parent: Option<&runmat_types::ClassIdentity>,
+    forwards_inputs: bool,
+) -> bool {
+    use runmat_parser::{ClassMember, Expr, Stmt};
+    let Stmt::ClassDef {
+        name: declared,
+        members,
+        span,
+        ..
+    } = declaration
+    else {
+        return false;
+    };
+    let leaf = requested
+        .display_name()
+        .rsplit('.')
+        .next()
+        .expect("validated class identity has a leaf");
+    if declared.as_str() != requested.display_name() && declared.as_str() != leaf {
+        return false;
+    }
+    if class_constructor_declaration(requested, members) != ClassConstructorDeclaration::Absent {
+        return false;
+    }
+    // The root scheduler supplies zero inputs. A generated default entered
+    // by an authored child forwards its actual input sequence unchanged.
+    let body = parent.map_or_else(Vec::new, |parent| {
+        let args = if forwards_inputs {
+            vec![Expr::IndexCell(
+                Box::new(Expr::Ident("varargin".to_owned(), *span)),
+                vec![Expr::Colon(*span)],
+                *span,
+            )]
+        } else {
+            Vec::new()
+        };
+        vec![superclass_initialization(
+            requested, parent, "obj", args, *span,
+        )]
+    });
+    *declared = requested.display_name().to_owned();
+    members.push(ClassMember::Methods {
+        attributes: Vec::new(),
+        body: vec![Stmt::Function {
+            name: leaf.to_owned(),
+            params: if forwards_inputs {
+                vec!["varargin".to_owned()]
+            } else {
+                Vec::new()
+            },
+            outputs: vec!["obj".to_owned()],
+            argument_validations: Vec::new(),
+            argument_block_kinds: Vec::new(),
+            body,
+            isolated: false,
+            is_async: false,
+            span: *span,
+        }],
+        span: *span,
+    });
+    true
+}
+
+fn superclass_initialization(
+    class: &runmat_types::ClassIdentity,
+    parent: &runmat_types::ClassIdentity,
+    output: &str,
+    args: Vec<runmat_parser::Expr>,
+    span: runmat_types::Span,
+) -> runmat_parser::Stmt {
+    runmat_parser::Stmt::Assign(
+        output.to_owned(),
+        superclass_call(class, parent, args, span),
+        true,
+        span,
+    )
+}
+
+pub(in crate::session) fn superclass_call(
+    class: &runmat_types::ClassIdentity,
+    parent: &runmat_types::ClassIdentity,
+    args: Vec<runmat_parser::Expr>,
+    span: runmat_types::Span,
+) -> runmat_parser::Expr {
+    runmat_parser::Expr::SuperConstructorCall {
+        current_class: class.display_name().to_owned(),
+        super_class: parent.display_name().to_owned(),
+        args,
+        span,
+    }
+}
+
 /// A registered class may ask the source loader for its unresolved constructor,
 /// but a same-named ordinary function (or another class's method) cannot
 /// replace the class construction path. Check before publication or invocation.

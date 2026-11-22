@@ -115,7 +115,7 @@ fn verification_entries_infer_empty_double_and_method_only_host_execution() {
     );
     assert_eq!(
         VERIFY_EQUAL_CATALOG_ENTRY.contract.async_behavior,
-        BuiltinAsyncBehavior::NeverSuspends
+        BuiltinAsyncBehavior::MaySuspend
     );
     assert_eq!(
         VERIFY_NOT_EMPTY_CATALOG_ENTRY.contract.async_behavior,
@@ -123,7 +123,7 @@ fn verification_entries_infer_empty_double_and_method_only_host_execution() {
     );
     assert_eq!(
         VERIFY_THAT_CATALOG_ENTRY.contract.async_behavior,
-        BuiltinAsyncBehavior::NeverSuspends
+        BuiltinAsyncBehavior::MaySuspend
     );
 }
 

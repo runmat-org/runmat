@@ -154,28 +154,28 @@ pub const VERIFY_EQUAL_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     documentation::VERIFY_EQUAL,
     &VERIFY_EQUAL_DESCRIPTOR,
     inference::verify_equal,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const VERIFY_FALSE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.verifyFalse",
     documentation::VERIFY_FALSE,
     &VERIFY_FALSE_DESCRIPTOR,
     inference::verify_false,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const VERIFY_GREATER_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.verifyGreaterThan",
     documentation::VERIFY_GREATER_THAN,
     &VERIFY_GREATER_THAN_DESCRIPTOR,
     inference::verify_greater_than,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const VERIFY_LESS_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.verifyLessThan",
     documentation::VERIFY_LESS_THAN,
     &VERIFY_LESS_THAN_DESCRIPTOR,
     inference::verify_less_than,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const VERIFY_NOT_EMPTY_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.verifyNotEmpty",
@@ -189,19 +189,19 @@ pub const VERIFY_NOT_EQUAL_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     documentation::VERIFY_NOT_EQUAL,
     &VERIFY_NOT_EQUAL_DESCRIPTOR,
     inference::verify_not_equal,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const VERIFY_THAT_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.verifyThat",
     documentation::VERIFY_THAT,
     &VERIFY_THAT_DESCRIPTOR,
     inference::verify_that,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const VERIFY_TRUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.verifyTrue",
     documentation::VERIFY_TRUE,
     &VERIFY_TRUE_DESCRIPTOR,
     inference::verify_true,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );

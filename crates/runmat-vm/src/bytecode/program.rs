@@ -446,6 +446,13 @@ impl Default for FunctionBytecode {
 }
 
 impl FunctionBytecode {
+    pub fn publishes_global_name(&self) -> bool {
+        !matches!(
+            self.source_role,
+            runmat_types::FunctionSourceRole::Nested | runmat_types::FunctionSourceRole::Local
+        )
+    }
+
     /// Copied captures may be omitted only when every slot has a compiled
     /// alternative owner. An activation cannot substitute for a by-value
     /// snapshot (including anonymous transit captures).
@@ -770,9 +777,9 @@ impl<'de> Deserialize<'de> for FunctionRegistry {
             data.source_functions = source_index(&data.functions);
             let functions = &data.functions;
             data.names.retain(|_, function| {
-                functions.get(function).is_some_and(|body| {
-                    body.source_role != runmat_types::FunctionSourceRole::Nested
-                })
+                functions
+                    .get(function)
+                    .is_some_and(FunctionBytecode::publishes_global_name)
             });
             Self {
                 data: std::rc::Rc::new(data),
@@ -945,7 +952,7 @@ impl FunctionRegistry {
         ids.sort_by_key(|id| id.0);
         for id in ids {
             if let Some(function) = functions.get(&id) {
-                if function.source_role != runmat_types::FunctionSourceRole::Nested {
+                if function.publishes_global_name() {
                     names.entry(function.display_name.clone()).or_insert(id);
                 }
                 if let Some(source_id) = function.source_id {
@@ -1303,7 +1310,7 @@ impl FunctionRegistry {
         self.names.get(name).copied().filter(|function| {
             self.functions
                 .get(function)
-                .is_some_and(|body| body.source_role != runmat_types::FunctionSourceRole::Nested)
+                .is_some_and(FunctionBytecode::publishes_global_name)
         })
     }
 
@@ -1345,7 +1352,7 @@ impl FunctionRegistry {
         {
             function.definition_owner = fresh_definition_owner();
         }
-        if function.source_role != runmat_types::FunctionSourceRole::Nested {
+        if function.publishes_global_name() {
             if let Some(previous) = self.resolve_name(&function.display_name) {
                 if previous != function.function {
                     self.remove(previous);
@@ -1376,10 +1383,10 @@ impl FunctionRegistry {
             }
         }
         let data = std::rc::Rc::make_mut(&mut self.data);
-        // A nested definition cannot inherit textual aliases previously
+        // A lexical definition cannot inherit textual aliases previously
         // published under the same ID. A named replacement keeps its other
         // published aliases while refreshing its display name.
-        if function.source_role == runmat_types::FunctionSourceRole::Nested {
+        if !function.publishes_global_name() {
             data.names.retain(|_, target| *target != function_id);
         } else {
             data.names
@@ -1614,6 +1621,7 @@ impl FunctionRegistry {
                 builtin_execution_stack(name)
             }
             Instr::CallFunctionMulti { identity, .. }
+            | Instr::CallAutomaticStatement { identity, .. }
             | Instr::CallFunctionMultiUsingOutputSlot { identity, .. }
             | Instr::CallWorkspaceFirstMulti { identity, .. }
             | Instr::CallWorkspaceFirstMultiUsingOutputSlot { identity, .. }
@@ -2604,33 +2612,35 @@ mod function_registry_tests {
     }
 
     #[test]
-    fn nested_replacement_never_inherits_a_textual_name_alias() {
-        let id = FunctionId(17);
-        let mut original = test_function(id.0, "inner", "");
-        original.source_role = runmat_types::FunctionSourceRole::Local;
-        let mut registry = FunctionRegistry::new(HashMap::from([(id, original)]));
-        assert_eq!(registry.resolve_name("inner"), Some(id));
+    fn lexical_replacement_never_inherits_a_textual_name_alias() {
+        use runmat_types::FunctionSourceRole;
+        for role in [FunctionSourceRole::Local, FunctionSourceRole::Nested] {
+            let id = FunctionId(17);
+            let mut original = test_function(id.0, "inner", "");
+            original.source_role = FunctionSourceRole::Primary;
+            let mut registry = FunctionRegistry::new(HashMap::from([(id, original)]));
+            assert_eq!(registry.resolve_name("inner"), Some(id));
 
-        let mut nested = test_function(id.0, "inner", "");
-        nested.source_role = runmat_types::FunctionSourceRole::Nested;
-        nested.lexical_parent = Some(FunctionId(1));
-        registry.insert_replacing_name(nested);
-        assert_eq!(registry.resolve_name("inner"), None);
-        assert!(!registry.names.contains_key("inner"));
+            let mut lexical = test_function(id.0, "inner", "");
+            lexical.source_role = role;
+            lexical.lexical_parent = (role == FunctionSourceRole::Nested).then_some(FunctionId(1));
+            registry.insert_replacing_name(lexical);
+            assert_eq!(registry.resolve_name("inner"), None);
+            assert!(!registry.names.contains_key("inner"));
 
-        let mut encoded = serde_json::to_value(&registry).expect("serialize registry");
-        encoded["names"]["inner"] = serde_json::json!(id.0);
-        let decoded: FunctionRegistry =
-            serde_json::from_value(encoded).expect("deserialize registry");
-        assert_eq!(decoded.resolve_name("inner"), None);
-        assert!(!decoded.names.contains_key("inner"));
+            let mut encoded = serde_json::to_value(&registry).expect("serialize registry");
+            encoded["names"]["inner"] = serde_json::json!(id.0);
+            let decoded: FunctionRegistry =
+                serde_json::from_value(encoded).expect("deserialize registry");
+            assert_eq!(decoded.resolve_name("inner"), None);
+            assert!(!decoded.names.contains_key("inner"));
+        }
     }
 
     #[test]
     fn named_replacement_keeps_published_aliases() {
         for role in [
             runmat_types::FunctionSourceRole::Primary,
-            runmat_types::FunctionSourceRole::Local,
             runmat_types::FunctionSourceRole::Unknown,
         ] {
             let id = FunctionId(17);
@@ -2752,6 +2762,7 @@ mod function_registry_tests {
                 display: None,
                 name: "Example".into(),
                 super_class: None,
+                direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: Vec::new(),
@@ -2790,6 +2801,7 @@ mod function_registry_tests {
                 display: None,
                 name: "Example".into(),
                 super_class: None,
+                direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: vec![crate::bytecode::instr::BytecodeClassProperty {

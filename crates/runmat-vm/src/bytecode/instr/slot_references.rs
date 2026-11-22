@@ -207,6 +207,8 @@ impl Instr {
             Instr::EmitStackTop { label } => {
                 visit_label(label, &mut visit);
             }
+            Instr::PublishAutomaticStatement { ans_slot } => visit(*ans_slot, VmSlotAccess::Other),
+            Instr::CallAutomaticStatement { specs, .. } => visit_specs(specs, &mut visit),
             Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot {
                 specs,
                 out_count_slot,

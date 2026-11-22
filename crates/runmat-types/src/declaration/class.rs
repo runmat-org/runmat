@@ -33,6 +33,17 @@ pub struct InheritanceDeclaration {
     pub declared_super_class: Option<String>,
     pub resolved_super_class: Option<ClassId>,
     pub builtin_super_class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_superclasses: Option<DirectSuperclassDeclaration>,
+}
+
+/// Canonical parent names in declared order for a staged authored class.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectSuperclassDeclaration {
+    pub names: Vec<ClassIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle_compatible: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

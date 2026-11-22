@@ -98,6 +98,7 @@ fn operation_cursor_regions(operation: &super::super::NativeOperation) -> Option
                 }
                 super::super::NativeRvalueResult::Assignment
                 | super::super::NativeRvalueResult::Expression
+                | super::super::NativeRvalueResult::AutomaticStatement
                 | super::super::NativeRvalueResult::Discard
                 | super::super::NativeRvalueResult::Terminator => 0,
             };

@@ -78,6 +78,7 @@ fn loose_companion_uses_the_same_captured_search_root_not_cwd_display_text() {
                 .body
                 .remove(0),
             is_private: false,
+            is_entry_function: true,
             source: Some(Arc::new(SourceContextData {
                 display_name: companion_access.clone(),
                 fullpath_name: Some(companion_access),
@@ -182,6 +183,7 @@ fn discovered(text: &str, name: &str, display: &str) -> DiscoveredSourceStatemen
     DiscoveredSourceStatement {
         statement,
         is_private: false,
+        is_entry_function: true,
         source: Some(Arc::new(SourceContextData {
             display_name: display.into(),
             fullpath_name: Some(format!("/project/{name}")),

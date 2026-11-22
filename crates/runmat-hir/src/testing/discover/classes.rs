@@ -62,11 +62,11 @@ pub(super) fn discover(
         let mut class_tags = Vec::new();
         let mut methods =
             BTreeMap::<String, (&SemanticTestSource<'_>, &MethodDeclaration, &HirFunction)>::new();
-        let mut fixture_methods =
-            BTreeMap::<String, (&SemanticTestSource<'_>, &MethodDeclaration, &HirFunction)>::new();
+        let mut fixture_methods = Vec::new();
         let mut properties =
             BTreeMap::<String, (&SemanticTestSource<'_>, ClassPropertyInput)>::new();
         let mut materialized_fixtures = Vec::new();
+        let mut next_shared_declaration = 0;
         let pending_before = discovery.pending_materialization.len();
         for ancestor_index in lineage {
             let ancestor_record = &records[ancestor_index];
@@ -89,9 +89,10 @@ pub(super) fn discover(
                 input,
                 ancestor_source,
                 ancestor,
-                &record.name,
+                &ancestor_record.name,
                 suite_id.as_str(),
                 &group_id,
+                &mut next_shared_declaration,
                 materialized,
             );
             materialized_fixtures.extend(ancestor_fixtures);
@@ -105,10 +106,12 @@ pub(super) fn discover(
                     (ancestor_source, method, function),
                 );
                 if fixtures::is_fixture(method) {
-                    fixture_methods.insert(
-                        method.name.0.to_ascii_lowercase(),
-                        (ancestor_source, method, function),
-                    );
+                    fixture_methods.push((
+                        ancestor_source,
+                        ancestor_record.name.as_str(),
+                        method,
+                        function,
+                    ));
                 }
             }
         }
@@ -129,13 +132,13 @@ pub(super) fn discover(
         }
 
         let mut fixtures = fixture_methods
-            .into_values()
-            .filter_map(|(method_source, method, function)| {
+            .into_iter()
+            .filter_map(|(method_source, declaring_class, method, function)| {
                 fixtures::descriptor(
                     method_source,
                     suite_id.as_str(),
                     group_id.clone(),
-                    &record.name,
+                    declaring_class,
                     method,
                     function,
                 )

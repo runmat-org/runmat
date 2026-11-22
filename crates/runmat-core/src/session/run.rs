@@ -227,6 +227,7 @@ impl RunMatSession {
             .set_native_name_observer(Some(self.mex_runtime.name_observer()));
         let dynamic_environment = Rc::new(super::dynamic::DynamicFunctionEnvironment {
             compat: self.compat_mode,
+            selected_parallel_plugin_source: self.selected_parallel_plugin_source.clone(),
             top_level_await_enabled: self.top_level_await_enabled,
             cache: Rc::clone(&self.dynamic_function_cache),
             project_handoff: self.project_handoff.clone(),

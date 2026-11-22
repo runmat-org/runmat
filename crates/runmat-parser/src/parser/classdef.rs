@@ -1,6 +1,8 @@
 use runmat_lexer::Token;
 
-use crate::{ast::ClassPropertyDecl, Attr, ClassMember, ClassNamedDecl, Stmt, SyntaxError};
+use crate::{
+    ast::ClassPropertyDecl, Attr, ClassMember, ClassNamedDecl, ClassParentSyntax, Stmt, SyntaxError,
+};
 
 use super::Parser;
 
@@ -10,10 +12,47 @@ impl Parser {
         self.consume(&Token::ClassDef);
         let attributes = self.parse_optional_attr_list();
         let name = self.parse_qualified_name()?;
-        let mut super_class = None;
+        let staged = self.options.staged_class_inheritance();
+        let mut parents = Vec::new();
         if self.consume(&Token::Less) {
-            super_class = Some(self.parse_qualified_name()?);
+            parents.push(self.parse_qualified_name()?);
+            while self.consume(&Token::And) {
+                if !staged {
+                    return Err(self.error("multiple class inheritance is not enabled"));
+                }
+                parents.push(self.parse_qualified_name()?);
+            }
         }
+        let mut handle_compatible = None;
+        if staged {
+            for attr in attributes
+                .iter()
+                .filter(|attr| attr.name.eq_ignore_ascii_case("HandleCompatible"))
+            {
+                if handle_compatible.is_some() {
+                    return Err(self.error("class repeats HandleCompatible"));
+                }
+                handle_compatible = Some(match attr.value.as_deref().map(str::trim) {
+                    None | Some("true" | "1") => true,
+                    Some("false" | "0") => false,
+                    _ => {
+                        return Err(self.error("HandleCompatible requires a literal logical value"))
+                    }
+                });
+            }
+        }
+        let (super_class, direct_superclasses) = if parents.len() > 1 || handle_compatible.is_some()
+        {
+            (
+                None,
+                Some(ClassParentSyntax {
+                    names: parents,
+                    handle_compatible,
+                }),
+            )
+        } else {
+            (parents.pop(), None)
+        };
         let mut members: Vec<ClassMember> = Vec::new();
         let previous_class_context = self.current_classdef_name.clone();
         self.current_classdef_name = Some(name.clone());
@@ -44,7 +83,15 @@ impl Parser {
                     let block_start = self.tokens[self.pos].position;
                     self.pos += 1;
                     let attrs = self.parse_optional_attr_list();
-                    let body = self.parse_block(|t| matches!(t, Token::End))?;
+                    let previous_method_context = std::mem::replace(
+                        &mut self.direct_instance_method,
+                        !attrs
+                            .iter()
+                            .any(|attr| attr.name.eq_ignore_ascii_case("Static")),
+                    );
+                    let body = self.parse_block(|t| matches!(t, Token::End));
+                    self.direct_instance_method = previous_method_context;
+                    let body = body?;
                     if !self.consume(&Token::End) {
                         return Err(self.error("expected 'end' after methods"));
                     }
@@ -113,6 +160,7 @@ impl Parser {
             attributes,
             name,
             super_class,
+            direct_superclasses,
             members,
             span: self.span_from(start, end),
         })

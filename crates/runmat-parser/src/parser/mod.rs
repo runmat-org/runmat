@@ -27,6 +27,8 @@ struct Parser {
     options: ParserOptions,
     at_matrix_element_boundary: bool,
     current_classdef_name: Option<String>,
+    direct_instance_method: bool,
+    superclass_constructor_output: Option<String>,
     sections: Vec<ScriptSection>,
     function_help: Option<FunctionHelpCollector>,
 }
@@ -121,6 +123,8 @@ fn parse_recording(
         options,
         at_matrix_element_boundary: false,
         current_classdef_name: None,
+        direct_instance_method: false,
+        superclass_constructor_output: None,
         sections,
         function_help,
     };

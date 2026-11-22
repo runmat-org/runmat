@@ -129,4 +129,285 @@ mod tests {
         assert_eq!(prepared.plan.tests().count(), 1);
         assert_eq!(prepared.snapshot, snapshot);
     }
+
+    #[test]
+    fn selected_shared_fixture_initializer_returns_an_actual_retained_handle() {
+        let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.TemporaryFolderFixture()}) SharedFixtureTest < matlab.unittest.TestCase
+  methods(Test)
+    function testUnused(testCase)
+      error('the class test body is not its fixture initializer');
+    end
+  end
+end"#;
+        let snapshot = FrozenTestRunSnapshot::freeze(
+            digest("graph"),
+            "sha256:base-sources",
+            crate::program_environment(crate::CompatMode::Matlab),
+            digest("config"),
+            vec![SavedRunSource {
+                owner_identity: "path:workspace".into(),
+                relative_path: "SharedFixtureTest.m".into(),
+                content: content.into(),
+            }],
+            Vec::new(),
+        )
+        .unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        session.configure_test_snapshot(&snapshot).unwrap();
+        let discovered = session.discover_tests(&snapshot).unwrap();
+        let [request] = discovered.pending_materialization.as_slice() else {
+            panic!("expected one class-declared fixture initializer");
+        };
+        let catalog = super::super::source_catalog::TestSourceCatalog::from_snapshot(&snapshot);
+        let source = catalog.executable_source(&request.source).unwrap();
+        let control = crate::InvocationControl::default();
+        let mut changed = request.clone();
+        changed.expression = "{}".into();
+        let mismatch = futures::executor::block_on(session.evaluate_test_fixture_declaration(
+            source.clone(),
+            &snapshot,
+            &changed,
+            &control,
+        ));
+        assert!(mismatch.is_err());
+        let fixture = futures::executor::block_on(
+            session.evaluate_test_fixture_declaration(source, &snapshot, request, &control),
+        )
+        .expect("run only the selected class fixture initializer");
+        let runmat_value::Value::Cell(fixtures) = fixture.value() else {
+            panic!("expected a retained cell of fixture handles");
+        };
+        let [runmat_value::Value::HandleObject(fixture)] = fixtures.data() else {
+            panic!("the original constructor must return one live fixture handle");
+        };
+        assert_eq!(
+            fixture.class_name.display_name(),
+            "matlab.unittest.fixtures.TemporaryFolderFixture"
+        );
+    }
+
+    #[test]
+    fn selected_class_path_fixture_is_live_across_tests_and_retires_after_run() {
+        let _serial = runmat_filesystem::provider_override_lock();
+        let files = std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
+            "/suite",
+        ));
+        files
+            .write_project_path("/suite/fixture-support/marker", b"")
+            .unwrap();
+        let base = r#"classdef RetainedCaseBase < matlab.unittest.TestCase
+  properties
+    ClassState = 0
+    MethodState = 0
+  end
+  methods(TestClassSetup)
+    function prepareClass(testCase)
+      assert(testCase.ClassState == 0 && testCase.MethodState == 0);
+      testCase.ClassState = 7;
+    end
+  end
+  methods(TestMethodSetup)
+    function prepareMethod(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 0);
+      testCase.MethodState = 8;
+    end
+  end
+  methods(Test, TestTags={'fixture-owned'})
+    function testFirst(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 17);
+      testCase.MethodState = 19;
+      fixture = testCase.getSharedTestFixtures();
+      assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));
+      assert(contains(fixture.Folders(1), 'fixture-support'));
+      assert(contains(path(), 'fixture-support'));
+    end
+  end
+end"#;
+        let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.PathFixture('fixture-support')}) SharedPathTest < RetainedCaseBase
+  methods(TestClassSetup)
+    function prepareClass(testCase)
+      assert(testCase.ClassState == 7 && testCase.MethodState == 0);
+      testCase.ClassState = 41;
+      testCase.addTeardown(@() assert(testCase.ClassState == 41 && testCase.MethodState == 0));
+      disp('retained-class-setup');
+    end
+  end
+  methods(TestMethodSetup)
+    function prepareMethod(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 8);
+      testCase.MethodState = 17;
+    end
+  end
+  methods(Test, TestTags={'fixture-owned'})
+    function testSecond(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 17);
+      testCase.MethodState = 19;
+      fixture = testCase.getSharedTestFixtures("matlab.unittest.fixtures.PathFixture");
+      assert(contains(fixture.Folders(1), 'fixture-support'));
+      assert(isempty(testCase.getSharedTestFixtures("matlab.unittest.fixtures.TemporaryFolderFixture")));
+      assert(contains(path(), 'fixture-support'));
+    end
+  end
+  methods(TestMethodTeardown)
+    function finishMethod(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 19);
+      disp('retained-method-teardown');
+    end
+  end
+  methods(TestClassTeardown)
+    function finishClass(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 0);
+      disp('retained-class-teardown');
+    end
+  end
+end"#;
+        files
+            .write_project_path("/suite/SharedPathTest.m", content.as_bytes())
+            .unwrap();
+        files
+            .write_project_path("/suite/RetainedCaseBase.m", base.as_bytes())
+            .unwrap();
+        let _selected = runmat_filesystem::replace_provider(files.clone());
+        let snapshot = FrozenTestRunSnapshot::freeze(
+            digest("graph"),
+            "sha256:base-sources",
+            crate::program_environment(crate::CompatMode::Matlab),
+            digest("config"),
+            [("SharedPathTest.m", content), ("RetainedCaseBase.m", base)]
+                .into_iter()
+                .map(|(relative_path, content)| SavedRunSource {
+                    owner_identity: "path:workspace".into(),
+                    relative_path: relative_path.into(),
+                    content: content.into(),
+                })
+                .collect(),
+            Vec::new(),
+        )
+        .unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let run = futures::executor::block_on(session.run_test_snapshot(
+            &snapshot,
+            &runmat_test::descriptor::TestSelector {
+                names: vec!["SharedPathTest".into()],
+                ..Default::default()
+            },
+        ))
+        .expect("selected class-declared fixture run");
+        assert_eq!(run.results.len(), 2);
+        assert!(
+            run.results.iter().all(|result| result.state.is_success()),
+            "{:?}",
+            run.results
+        );
+        for result in &run.results {
+            let output = &result.attempts[0].output;
+            assert_eq!(output.matches("retained-method-teardown").count(), 1);
+        }
+        for marker in ["retained-class-setup", "retained-class-teardown"] {
+            assert_eq!(
+                run.results
+                    .iter()
+                    .map(|result| result.attempts[0].output.matches(marker).count())
+                    .sum::<usize>(),
+                1,
+                "{marker} must execute once for the selected class"
+            );
+        }
+        use runmat_test::{event::TestEventPayload, lifecycle::ExecutionPhase};
+        assert_eq!(
+            run.events
+                .iter()
+                .filter(|event| matches!(
+                    event.payload,
+                    TestEventPayload::PhaseFinished {
+                        phase: ExecutionPhase::DynamicTeardown,
+                        ..
+                    }
+                ))
+                .count(),
+            1,
+            "the class's registered callback runs once"
+        );
+        let last_class_cleanup = run
+            .events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.payload,
+                    TestEventPayload::PhaseFinished {
+                        phase: ExecutionPhase::ClassTeardown | ExecutionPhase::DynamicTeardown,
+                        ..
+                    }
+                )
+            })
+            .map(|event| event.sequence)
+            .max()
+            .expect("class cleanup");
+        let settled = run
+            .events
+            .iter()
+            .filter(|event| matches!(event.payload, TestEventPayload::TestFinished { .. }))
+            .map(|event| event.sequence)
+            .collect::<Vec<_>>();
+        assert_eq!(settled.len(), 2);
+        assert!(settled
+            .iter()
+            .all(|sequence| *sequence > last_class_cleanup));
+        assert!(
+            runmat_test::plan::validate_plan(&run.plan).is_err(),
+            "the live class fixture cannot be replayed by a portable worker"
+        );
+        let path = session.runtime_context().search_path().unwrap();
+        assert!(!path.current_string().contains("fixture-support"));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let outcome = crate::execute_text_request_for_testing(
+                &mut session,
+                r#"
+files = {'SharedPathTest.m', 'RetainedCaseBase.m'};
+suite = testsuite(files, Name='SharedPathTest/test*', Tag='fixture-*', ProcedureName='test*');
+inherited = testsuite(files, Name='SharedPathTest/testFirst');
+assert(numel(inherited) == 1 && endsWith(inherited.TestFile, 'RetainedCaseBase.m'));
+assert(isempty(testsuite(files, Name='testFirst')));
+assert(isempty(testsuite(files, Tag='unrelated')));
+runner = testrunner('minimal');
+prebuilt = matlab.unittest.fixtures.PathFixture('fixture-support');
+runner.PrebuiltFixtures = prebuilt;
+assert(isequal(runner.PrebuiltFixtures, prebuilt));
+missing = runner.run(suite);
+assert(numel(missing) == 2 && missing(1).Failed && missing(2).Failed);
+addpath('fixture-support');
+ordered = suite([2 1 2]);
+passing = runner.run(ordered);
+assert(numel(passing) == 3 && passing(1).Passed && passing(2).Passed && passing(3).Passed);
+assert(passing(1).Name == ordered(1).Name && passing(2).Name == ordered(2).Name && passing(3).Name == ordered(3).Name);
+assert(isempty(runner.run(suite([]))));
+assert(contains(path(), 'fixture-support'));
+rmpath('fixture-support');
+runner.PrebuiltFixtures = [];
+assert(isempty(runner.PrebuiltFixtures));
+"#,
+            )
+            .expect("execute the stock TestRunner with a manually prepared fixture");
+            assert!(outcome.error.is_none(), "{:?}", outcome.error);
+            files
+                .write_project_path(
+                    "/suite/RetainedCaseBase.m",
+                    format!("{base}\n% same spelling, changed source revision\n").as_bytes(),
+                )
+                .unwrap();
+            let stale = crate::execute_text_request_for_testing(
+                &mut session,
+                r#"
+try
+    runner.run(suite);
+    error('RunMat:Witness:ExpectedStale', 'the retained class graph unexpectedly ran');
+catch cause
+    assert(strcmp(cause.identifier, 'RunMat:Testing:StaleSuiteSource'));
+end"#,
+            )
+            .expect("check the exact inherited suite revision");
+            assert!(stale.error.is_none(), "{:?}", stale.error);
+        }
+    }
 }

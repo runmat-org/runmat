@@ -191,6 +191,8 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
                 })
         }
 
+        (Value::HandleObject(a), Value::HandleObject(b)) => same_live_builtin_handle(a, b),
+
         (a @ Value::Object(_), b @ Value::Object(_))
             if crate::builtins::datetime::is_datetime_object(a)
                 && crate::builtins::datetime::is_datetime_object(b) =>
@@ -212,6 +214,29 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
         // Different types are not equal
         _ => false,
     }
+}
+
+/// Copies of a live ordinary built-in handle refer to the same object.
+/// Comparing stored properties of distinct objects needs a separate route.
+fn same_live_builtin_handle(a: &runmat_value::HandleRef, b: &runmat_value::HandleRef) -> bool {
+    if !a.valid
+        || !b.valid
+        || a.target != b.target
+        || a.class_name != b.class_name
+        || a.class_name == runmat_types::standard::HTML_VIEWER
+    {
+        return false;
+    }
+    runmat_gc::gc_with_value(&a.target, |target| {
+        matches!(target, Value::Object(object)
+            if object.class_name() == a.class_name.as_identity()
+                && crate::object_handle_flag_valid(object)
+                && object.selected_class().is_none()
+                && object.graphics_receiver().is_none()
+                && !object.has_native_payload()
+                && object.dynamic_property_count() == 0)
+    })
+    .unwrap_or(false)
 }
 
 enum RealNumericView<'a> {

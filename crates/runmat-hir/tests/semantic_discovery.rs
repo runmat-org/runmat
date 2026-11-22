@@ -229,28 +229,60 @@ fn dynamic_fixture_metadata_is_pending_and_blocks_plan_creation() {
 }
 
 #[test]
-fn bounded_materialization_resolves_dynamic_parameters_and_shared_fixtures() {
-    let source_text = "classdef (SharedTestFixtures={buildFixture}) DynamicTest < matlab.unittest.TestCase\n  properties(TestParameter)\n    Mode = 1 + 2\n  end\n  methods(Test)\n    function testValue(obj)\n    end\n  end\nend";
+fn bounded_materialization_keeps_shared_fixture_declarations_distinct_and_nonexecutable() {
+    use runmat_test::discovery::MaterializationKind;
+    use std::collections::BTreeSet;
+
+    let base_text =
+        "classdef (SharedTestFixtures={buildFixture}) BaseTest < matlab.unittest.TestCase\nend";
+    let source_text = "classdef (SharedTestFixtures={buildFixture}) DynamicTest < BaseTest\n  properties(TestParameter)\n    Mode = 1 + 2\n  end\n  methods(Test)\n    function testValue(obj)\n    end\n  end\nend";
+    let base = lower_source(base_text);
     let assembly = lower_source(source_text);
-    let sources = [SemanticTestSource {
-        owner_identity: "standalone:dynamic",
-        relative_source_identity: "tests/DynamicTest.m",
-        source_text,
-        assembly: &assembly,
-    }];
+    let sources = [
+        SemanticTestSource {
+            owner_identity: "standalone:dynamic",
+            relative_source_identity: "tests/BaseTest.m",
+            source_text: base_text,
+            assembly: &base,
+        },
+        SemanticTestSource {
+            owner_identity: "standalone:dynamic",
+            relative_source_identity: "tests/DynamicTest.m",
+            source_text,
+            assembly: &assembly,
+        },
+    ];
     let input = SemanticDiscoveryInput {
         program_revision: revision(),
         sources: &sources,
     };
     let pending = discover_tests(&input);
-    assert_eq!(pending.pending_materialization.len(), 2);
+    assert_eq!(pending.pending_materialization.len(), 4);
+    let shared = pending
+        .pending_materialization
+        .iter()
+        .filter(|request| request.kind == MaterializationKind::FixtureExpression)
+        .collect::<Vec<_>>();
+    assert_eq!(shared.len(), 3);
+    assert!(shared
+        .iter()
+        .all(|request| request.expression == "{buildFixture}"));
+    assert_eq!(
+        shared
+            .iter()
+            .map(|request| &request.id)
+            .collect::<BTreeSet<_>>()
+            .len(),
+        3,
+        "base, inherited base, and derived occurrences are distinct requests"
+    );
     let responses = pending
         .pending_materialization
         .iter()
         .map(|request| MaterializationResponse {
             request_id: request.id.clone(),
             program_revision: request.program_revision.clone(),
-            values: if request.semantic_path.contains("shared-fixtures") {
+            values: if request.kind == MaterializationKind::FixtureExpression {
                 vec![MaterializedValue {
                     name: "WorkingFolderFixture".into(),
                     normalized_identity: "working-folder".into(),
@@ -274,9 +306,54 @@ fn bounded_materialization_resolves_dynamic_parameters_and_shared_fixtures() {
         })
         .collect::<Vec<_>>();
 
+    let mut empty_response = responses.clone();
+    empty_response
+        .iter_mut()
+        .find(|response| response.request_id == shared[0].id)
+        .unwrap()
+        .values
+        .clear();
+    let empty = discover_tests_with_materialization(&input, &empty_response).unwrap();
+    assert!(empty
+        .pending_materialization
+        .iter()
+        .any(|request| request.id == shared[0].id));
+    assert!(empty.into_plan("browser").is_err());
+
     let resolved = discover_tests_with_materialization(&input, &responses).unwrap();
     assert!(resolved.pending_materialization.is_empty());
-    assert_eq!(resolved.suites[0].tests.len(), 2);
-    assert_eq!(resolved.suites[0].fixtures.len(), 1);
-    resolved.into_plan("browser").unwrap();
+    let suite = resolved
+        .suites
+        .iter()
+        .find(|suite| suite.display_name == "DynamicTest")
+        .unwrap();
+    assert_eq!(suite.tests.len(), 2);
+    assert_eq!(suite.fixtures.len(), 2);
+    assert_ne!(suite.fixtures[0].id, suite.fixtures[1].id);
+    let owners = suite
+        .fixtures
+        .iter()
+        .map(|fixture| {
+            assert!(fixture.setup.is_none() && fixture.teardown.is_none());
+            let declaration = fixture.shared_declaration.as_ref().unwrap();
+            assert_eq!(declaration.member_ordinal, 0);
+            assert_eq!(declaration.normalized_identity, "working-folder");
+            assert!(shared.iter().any(|request| {
+                declaration.request.as_str() == request.id.as_str()
+                    && declaration.source == request.source
+            }));
+            declaration.source.relative_path.as_str()
+        })
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        owners,
+        BTreeSet::from(["tests/BaseTest.m", "tests/DynamicTest.m"])
+    );
+    assert!(matches!(
+        resolved.into_plan("browser"),
+        Err(runmat_test::TestDomainError::InvalidField {
+            field: "fixtures.shared_declaration",
+            ..
+        })
+    ));
 }

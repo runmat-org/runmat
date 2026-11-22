@@ -11,6 +11,7 @@ pub struct ExecutableRevision {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ExecutableSourceSelection {
     ScriptSection { start_byte: u32, end_byte: u32 },
+    TestFixtureDeclaration { start_byte: u32, end_byte: u32 },
 }
 
 impl ExecutableRevision {
@@ -32,12 +33,22 @@ impl ExecutableRevision {
         frame(&mut digest, source.owner_identity.as_bytes());
         frame(&mut digest, source.relative_path.as_bytes());
         frame(&mut digest, source.text.as_bytes());
-        if let Some(ExecutableSourceSelection::ScriptSection {
-            start_byte,
-            end_byte,
-        }) = selection
-        {
-            frame(&mut digest, b"runmat-test-script-section-v1");
+        if let Some(selection) = selection {
+            let (domain, start_byte, end_byte): (&[u8], _, _) = match selection {
+                ExecutableSourceSelection::ScriptSection {
+                    start_byte,
+                    end_byte,
+                } => (b"runmat-test-script-section-v1", start_byte, end_byte),
+                ExecutableSourceSelection::TestFixtureDeclaration {
+                    start_byte,
+                    end_byte,
+                } => (
+                    b"runmat-test-shared-fixture-declaration-v1",
+                    start_byte,
+                    end_byte,
+                ),
+            };
+            frame(&mut digest, domain);
             frame(&mut digest, &start_byte.to_be_bytes());
             frame(&mut digest, &end_byte.to_be_bytes());
         }

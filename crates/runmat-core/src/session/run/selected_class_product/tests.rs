@@ -165,3 +165,78 @@ fn constructorless_interactive_class_keeps_metadata_and_method_products() {
         assert_eq!(workspace.get("observed_static"), Some(&Value::Num(29.0)));
     });
 }
+
+#[test]
+fn test_case_instances_retain_the_selected_class_and_copy_committed_properties() {
+    runmat_gc::gc_test_context(|| {
+        use runmat_runtime::execution::RootedValue;
+        use runmat_runtime::testing::SelectedTestClassInstance;
+        let mut session = RunMatSession::with_options(false, false).expect("session");
+        let declaration = execute_source(
+            &mut session,
+            "classdef ManagedCase < matlab.unittest.TestCase\n properties\n seed = 13\n end\n methods\n function value = marker(obj)\n obj.verifyEqual(obj.seed, 13);\n value = obj.seed;\n end\n end\nend",
+        ).expect("publish a selected subclass of the actual framework");
+        assert!(declaration.diagnostics.is_empty(), "{declaration:?}");
+        let outcome = execute_source(
+            &mut session,
+            "caseObject = ManagedCase(); observed = caseObject.marker(); caseObject.seed = 37;",
+        )
+        .expect("dispatch selected inherited builtin and preserve the class instance");
+        assert!(outcome.diagnostics.is_empty(), "{outcome:?}");
+        let workspace = session.get_variables().expect("workspace");
+        assert_eq!(workspace.get("observed"), Some(&Value::Num(13.0)));
+        let source = workspace.get("caseObject").expect("actual TestCase");
+        let Value::HandleObject(original) = source else {
+            panic!("the framework parent must preserve selected handle identity");
+        };
+        let constructor = runmat_gc::gc_with_value(&original.target, |value| {
+            let Value::Object(object) = value else {
+                panic!("managed TestCase must retain its original generated object");
+            };
+            object
+                .selected_class()
+                .expect("selected definition")
+                .constructor()
+                .clone()
+        })
+        .unwrap();
+        let runtime = session.runtime_context();
+        let instance = SelectedTestClassInstance::admit(
+            runtime,
+            runmat_types::ClassIdentity::new("ManagedCase").unwrap(),
+            constructor,
+            RootedValue::in_context(source.clone(), runtime).unwrap(),
+        )
+        .expect("retain exact constructor receiver");
+        let method_instance = instance
+            .copy_for_method(runtime)
+            .expect("copy class setup state");
+        let Value::HandleObject(method) = method_instance.receiver().value() else {
+            panic!("copied TestCase must be a managed instance");
+        };
+        assert_ne!(method.target, original.target);
+        let seed = |handle: &runmat_value::HandleRef| {
+            runmat_gc::gc_with_value(&handle.target, |target| {
+                let Value::Object(object) = target else {
+                    panic!("managed TestCase target must be an object");
+                };
+                object.property("seed").cloned()
+            })
+            .unwrap()
+        };
+        assert_eq!(seed(method), Some(Value::Num(37.0)));
+        let _entry = runtime.enter();
+        futures::executor::block_on(
+            runmat_runtime::object::resolve::store_member_traced_in_context(
+                runtime,
+                method_instance.receiver().value().clone(),
+                "seed".into(),
+                Value::Num(42.0),
+                None,
+            ),
+        )
+        .expect("write property of selected method instance");
+        assert_eq!(seed(method), Some(Value::Num(42.0)));
+        assert_eq!(seed(original), Some(Value::Num(37.0)));
+    });
+}

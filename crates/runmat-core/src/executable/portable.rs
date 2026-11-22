@@ -691,7 +691,7 @@ impl ExecutableUnit {
             .imported_contract
             .as_ref()
             .map(|contract| contract.instruction_revision)
-            .unwrap_or_default();
+            .unwrap_or_else(|| self.compiled_instruction_revision());
         Ok(runmat_execution::ExecutableComponentRevisions {
             catalog_schema: u16::try_from(analysis.catalog_schema)
                 .map_err(|_| "builtin catalog schema exceeds the executable schema".to_string())?,
@@ -743,7 +743,7 @@ impl ExecutableUnit {
             .imported_contract
             .as_ref()
             .map(|contract| contract.instruction_revision)
-            .unwrap_or_default();
+            .unwrap_or_else(|| self.compiled_instruction_revision());
         instruction_revision.validate_bytecode(&bytecode)?;
         instruction_revision.validate_registry(&functions)?;
         [
@@ -820,6 +820,17 @@ impl ExecutableUnit {
                 .map(|entry| entry.relative_path.clone());
         }
         Ok((bytecode, functions))
+    }
+
+    fn compiled_instruction_revision(&self) -> runmat_vm::InstructionWireRevision {
+        runmat_vm::InstructionWireRevision::for_compiled_instructions(
+            self.bytecode().instructions.iter().chain(
+                self.functions()
+                    .functions
+                    .values()
+                    .flat_map(|function| &function.instructions),
+            ),
+        )
     }
 }
 

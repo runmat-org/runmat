@@ -28,8 +28,13 @@ pub use bytecode::program::{
 pub use graph_schema::{
     selected_callable_capture_required_schema, selected_graph_code_required_schema,
     selected_graph_execution_required_schema,
+    selected_worker_plugin_receiver_capture_required_schema,
 };
 
+pub use bytecode::compile::{
+    compile_frozen_test_semantic_function_registry_with_analysis,
+    FrozenTestSuperclassInitialization,
+};
 pub use bytecode::{
     compile, compile_semantic_function_registry, compile_semantic_function_registry_with_analysis,
     compile_with_analysis, validate_compiled_parallel_contracts,
@@ -96,11 +101,11 @@ pub use interpreter::runner::{
 };
 pub use interpreter::runner::{
     interpret_resume_in_context, interpret_resume_with_dynamic_admission_in_context,
-    interpret_resume_with_environment_in_context, prepare_admitted_execution_metadata,
-    prepare_admitted_execution_metadata_batch, prepare_admitted_execution_metadata_for_class_batch,
-    prepare_native_execution_metadata, unresolved_admitted_class_parents,
-    unresolved_admitted_class_parents_for, DynamicResumeSelection, SelectedClassProduct,
-    SelectedDeclarationProduct,
+    interpret_resume_with_environment_in_context, invoke_local_retained_bound_in_context,
+    prepare_admitted_execution_metadata, prepare_admitted_execution_metadata_batch,
+    prepare_admitted_execution_metadata_for_class_batch, prepare_native_execution_metadata,
+    unresolved_admitted_class_parents, unresolved_admitted_class_parents_for,
+    DynamicResumeSelection, SelectedClassProduct, SelectedDeclarationProduct,
 };
 pub use interpreter::state::{
     InterpreterCompletionBoundary, InterpreterOutcome, InterpreterResumeState, InterpreterState,
@@ -139,7 +144,7 @@ pub use program_execution::{
     prepare_graph_request_with_worker_admission_recording, runtime_failure_response,
     GraphFailureSourceRecorder, PreparedSelectedGraph, RestoredSelectedGraph,
     SelectedGraphCleanupContexts, SelectedGraphForeignPorts, SelectedGraphTaskHooks,
-    SelectedScriptWorkerAdmission,
+    SelectedScriptWorkerAdmission, SelectedWorkerPluginGraph,
 };
 pub use runtime::workspace::{
     take_updated_workspace_assigned_report, take_updated_workspace_state, workspace_admission,

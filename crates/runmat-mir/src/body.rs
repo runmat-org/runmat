@@ -97,20 +97,38 @@ impl MirBody {
                                 .and_then(|entry| entry.binding),
                             _ => None,
                         };
-                        previous_expression =
-                            produces_value.then_some((statement.span, direct_binding));
+                        previous_expression = produces_value.then_some((
+                            statement.span,
+                            direct_binding,
+                            value.may_have_automatic_statement_result(),
+                        ));
                     }
                     MirStmtKind::StatementOutput(output) => {
                         match output.source {
                             MirStatementOutputSource::Expression => {
                                 let expected = match output.label {
-                                    MirStatementOutputLabel::Ans => Some((statement.span, None)),
+                                    MirStatementOutputLabel::Ans => (statement.span, None),
                                     MirStatementOutputLabel::Binding(binding) => {
-                                        Some((statement.span, Some(binding)))
+                                        (statement.span, Some(binding))
                                     }
                                 };
-                                if previous_expression != expected {
+                                if previous_expression.map(|(span, binding, _)| (span, binding))
+                                    != Some(expected)
+                                {
                                     return Err("expression output label differs from its exact expression source".into());
+                                }
+                                previous_expression = None;
+                            }
+                            MirStatementOutputSource::AutomaticCall { ans } => {
+                                if output.label != MirStatementOutputLabel::Ans
+                                    || previous_expression != Some((statement.span, None, true))
+                                    || !self.locals.iter().any(|local| {
+                                        local.id == ans
+                                            && local.binding.is_some()
+                                            && !matches!(local.kind, MirLocalKind::Temporary)
+                                    })
+                                {
+                                    return Err("automatic statement output is not attached to its exact call and lexical result binding".into());
                                 }
                                 previous_expression = None;
                             }
