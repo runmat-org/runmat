@@ -607,6 +607,19 @@ runmat project retention --help
 runmat fs --help
 ```
 
+To replace a project's active files with a saved snapshot, run:
+
+```bash
+runmat fs snapshot-restore <snapshot-id> --project <project-id>
+```
+
+This command requires a Server that supports prepared snapshot restore. It
+prepares the snapshot in bounded steps and applies it only when the Server
+finalizes the restore. It does not fall back to the older single-request
+route. Ctrl+C before finalization starts leaves active files unchanged. If the
+CLI reports that the restore may have completed, check the project's files
+and history before trying again.
+
 ## Command Help
 
 Every command and subcommand has built-in help.
