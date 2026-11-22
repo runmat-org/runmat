@@ -166,10 +166,15 @@ retain their identities in the durable request. The worker validator can
 verify that host-issued roots match the retained order and original job,
 attempt and cancellation generation. It accepts only an opened file under
 the exact root lease; only a root-certified miss can advance the search.
-The host still needs to supply confined opens, managed allocation admission,
-and route both relative source and data reads through the selection.
-`AdditionalPaths` is not enabled. A directory name in task input does not
-grant access.
+On Linux, the native attempt owner can adopt already-opened directories
+from a trusted host. The filesystem uses kernel-confined reads on a
+`nodev` mount and rejects symlinks and nested mounts. It does not reopen
+the root by name. Other native platforms do not yet have this backend.
+`AdditionalPaths` remains disabled: the stock profile must authorize and
+retain the ordered grant identities, transfer the directory authority to
+the worker, admit managed allocation, and route both relative source and
+data reads through the selection. A directory name in task input does
+not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

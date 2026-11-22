@@ -216,6 +216,7 @@ mod worker_shared_roots;
 #[doc(hidden)]
 pub use worker_shared_roots::{
     SelectedWorkerSharedInput, SelectedWorkerSharedRoots, WorkerSharedReadGrant, WorkerSharedReadRoot,
+    MAX_WORKER_SHARED_ROOTS,
 };
 pub use worker_attachments::{
     CapturedTaskHookSource, CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot,

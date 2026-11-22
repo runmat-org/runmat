@@ -1,0 +1,106 @@
+//! Adopt only directory handles that the configured native host has already
+//! selected. This keeps physical confinement with the filesystem owner and
+//! task admission with the original retained Graph attempt.
+
+use super::{io_error, DurableAttemptLease, GraphHookCapture};
+use crate::{NativeExecutionError, NativeExecutionResult};
+use runmat_execution::Digest;
+use runmat_filesystem::{ConfinedNativeReadRoot, FsBoundedInput, FsResourceLease};
+use runmat_runtime::context::{
+    ProgramExecutionJobGuard, RuntimeContext, SelectedWorkerSharedRoots, WorkerSharedReadGrant,
+    WorkerSharedReadRoot, MAX_WORKER_SHARED_ROOTS,
+};
+use std::{fs::File, io, rc::Rc, sync::Arc};
+
+pub struct DurableSelectedSharedRoots<'a> {
+    roots: SelectedWorkerSharedRoots<'a>,
+    _live: Arc<()>,
+    _attempt: &'a DurableAttemptLease,
+}
+
+impl<'a> DurableSelectedSharedRoots<'a> {
+    pub fn roots(&self) -> &SelectedWorkerSharedRoots<'a> {
+        &self.roots
+    }
+}
+
+impl DurableAttemptLease {
+    /// Adopt the selected native host's confined directory handles for the
+    /// exact retained local Graph job. The host must supply the ordered root
+    /// identities from authenticated request metadata and the matching open
+    /// directory handles from its configured profile. Neither is obtained
+    /// from task-authored filesystem paths. This does not carry descriptors
+    /// to a child process or install a project search path.
+    #[doc(hidden)]
+    pub fn select_graph_shared_roots<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        job_guard: &'a ProgramExecutionJobGuard,
+        retained: &[Digest],
+        directories: Vec<(Digest, File)>,
+    ) -> NativeExecutionResult<DurableSelectedSharedRoots<'a>> {
+        let job = self
+            .job_id
+            .filter(|job| runtime.execution_job() == Some(*job))
+            .ok_or_else(invalid)?;
+        let assignment = crate::driver::process::graph::native_graph_assignment(&self.request);
+        let cancellation = runtime.cancellation();
+        if !matches!(self.graph_hook_capture, GraphHookCapture::Verified(_))
+            || runtime.execution_assignment().as_ref() != Some(&assignment)
+            || !cancellation.has_execution_generation()
+            || cancellation.is_cancelled()
+            || retained.is_empty()
+            || retained.len() > MAX_WORKER_SHARED_ROOTS
+            || retained.len() != directories.len()
+            || retained.iter().zip(&directories).enumerate().any(
+                |(index, (original, (configured, _)))| {
+                    original != configured || retained[..index].contains(original)
+                },
+            )
+        {
+            return Err(invalid());
+        }
+        let live = Arc::new(());
+        let grants = directories
+            .into_iter()
+            .map(|(identity, directory)| {
+                let live = Arc::downgrade(&live);
+                let cancellation = cancellation.clone();
+                let root = ConfinedNativeReadRoot::from_preopened(directory, move || {
+                    live.strong_count() > 0 && !cancellation.is_cancelled()
+                })?;
+                WorkerSharedReadGrant::from_configured_host(
+                    identity,
+                    Rc::new(OpenedDirectory(root)),
+                )
+            })
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(io_error)?;
+        let roots =
+            SelectedWorkerSharedRoots::bind(runtime, job_guard, assignment, job, retained, grants)
+                .map_err(io_error)?;
+        Ok(DurableSelectedSharedRoots {
+            roots,
+            _live: live,
+            _attempt: self,
+        })
+    }
+}
+
+struct OpenedDirectory(ConfinedNativeReadRoot);
+
+impl WorkerSharedReadRoot for OpenedDirectory {
+    fn resource_lease(&self) -> Arc<dyn FsResourceLease> {
+        self.0.resource_lease()
+    }
+
+    fn open_relative(&self, relative: &str) -> io::Result<Option<FsBoundedInput>> {
+        self.0.open_relative(relative)
+    }
+}
+
+fn invalid() -> NativeExecutionError {
+    NativeExecutionError::Protocol(
+        "shared directory grants differ from the original selected local Graph job".into(),
+    )
+}

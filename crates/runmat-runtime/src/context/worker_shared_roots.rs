@@ -3,14 +3,13 @@
 
 use super::{
     host_allocation::{HostAllocationPolicy, HostAllocationReceipt},
-    worker_attachments::is_portable_relative,
     ProgramExecutionJobGuard, RuntimeContext, WorkerAttachmentInvocation,
 };
 use runmat_execution::{
     cancellation::CancellationToken, Digest, JobId, PoolBackend, ProgramExecutionAssignment,
 };
 use runmat_filesystem::{
-    FsBoundedInput, FsFilePayloadContract, FsResourceContract, FsResourceLease,
+    is_portable_relative, FsBoundedInput, FsFilePayloadContract, FsResourceContract, FsResourceLease,
 };
 use std::{
     io::{self, Read, Seek, SeekFrom},
@@ -18,7 +17,7 @@ use std::{
     sync::Arc,
 };
 
-const MAX_ROOTS: usize = 64;
+pub const MAX_WORKER_SHARED_ROOTS: usize = 64;
 
 /// Trusted native profile port. An implementation must confine each open to
 /// its already-approved, retained directory (including under concurrent
@@ -102,7 +101,7 @@ impl<'a> SelectedWorkerSharedRoots<'a> {
         if !job_guard.owns(runtime, job)
             || assignment.backend != PoolBackend::LocalProcesses
             || retained.is_empty()
-            || retained.len() > MAX_ROOTS
+            || retained.len() > MAX_WORKER_SHARED_ROOTS
             || retained.len() != grants.len()
         {
             return Err(denied("invalid durable local shared-root selection"));

@@ -6,7 +6,7 @@
 //! of a job attachment root.
 use super::{RuntimeContext, RuntimeContextState};
 use runmat_execution::{cancellation::CancellationToken, JobId, ProgramExecutionAssignment};
-use runmat_filesystem::InvocationFilesystem;
+use runmat_filesystem::{is_portable_relative, InvocationFilesystem};
 use std::{
     collections::BTreeMap,
     io,
@@ -172,14 +172,6 @@ impl CapturedWorkerAttachments {
 fn normal_absolute(path: &Path) -> bool {
     path.components()
         .all(|part| !matches!(part, Component::ParentDir | Component::CurDir))
-}
-
-pub(super) fn is_portable_relative(name: &str) -> bool {
-    name.len() <= 4096
-        && !name.contains(['\\', '\0', ':'])
-        && name
-            .split('/')
-            .all(|part| !part.is_empty() && !matches!(part, "." | ".."))
 }
 
 #[must_use]

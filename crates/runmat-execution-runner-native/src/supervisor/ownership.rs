@@ -10,6 +10,10 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 
 mod script;
 pub(crate) use script::DurableScriptWorkerGrant;
+#[cfg(target_os = "linux")]
+mod shared_roots;
+#[cfg(target_os = "linux")]
+pub use shared_roots::DurableSelectedSharedRoots;
 
 /// Construction requires the original persisted assignment and its kernel lock.
 /// This guard is neither cloneable nor serializable. Hold it through publication
