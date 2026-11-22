@@ -42,6 +42,49 @@ pub(crate) struct CertifiedGap {
     pub lower_bound: BigRational,
 }
 
+/// Supporting plane to the variance on the original linear feasible set.
+/// Holds its original PSD, limit and row owner until dual certification.
+pub(crate) struct VarianceTangent<'cap, 'model, 'data> {
+    cap: &'cap QuadraticCap<'model, 'data>,
+    objective: Vec<BigRational>,
+    variance: Rational,
+}
+
+impl VarianceTangent<'_, '_, '_> {
+    pub(crate) fn objective(&self) -> &[BigRational] {
+        &self.objective
+    }
+
+    pub(crate) async fn excludes_cap(
+        &self,
+        dual: &[f64],
+        work: &mut ScalarCooperation,
+    ) -> BuiltinResult<bool> {
+        self.cap.check(work)?;
+        work.pin_allocation_epoch()?;
+        work.completed(0).await?;
+        let policy = self.cap.policy;
+        let Some(bound) = self
+            .cap
+            .linear
+            .lower_bound_for_exact_cost(dual, &self.objective, work)
+            .await?
+        else {
+            return Ok(false);
+        };
+        let Some(bound) = Rational::import(bound.value(), policy, work).await? else {
+            return Ok(false);
+        };
+        let threshold = self
+            .variance
+            .add(&self.cap.squared_limit, policy, work)
+            .await?;
+        let excludes = bound.compare(&threshold, policy, work).await?.is_gt();
+        self.cap.check(work)?;
+        Ok(excludes)
+    }
+}
+
 impl<'model, 'data> QuadraticCap<'model, 'data> {
     /// `upper` uses the exact columns of the original linear model. Cash and
     /// trade columns with no variance are zero, even if the kernel uses a
@@ -143,6 +186,59 @@ impl<'model, 'data> QuadraticCap<'model, 'data> {
         Ok(admitted)
     }
 
+    /// Compare the exact original variance to the squared target, without
+    /// rounding that variance or its square root to a binary64 endpoint.
+    pub(crate) async fn compare_variance(
+        &self,
+        point: &[BigRational],
+        work: &mut ScalarCooperation,
+    ) -> BuiltinResult<Option<std::cmp::Ordering>> {
+        self.check(work)?;
+        work.pin_allocation_epoch()?;
+        work.completed(0).await?;
+        let result = match self.activity(point, work).await? {
+            Some((_, variance)) => Some(
+                variance
+                    .compare(&self.squared_limit, self.policy, work)
+                    .await?,
+            ),
+            None => None,
+        };
+        self.check(work)?;
+        Ok(result)
+    }
+
+    /// Since H is PSD, `2(Hp)'x - p'Hp` bounds variance from below
+    /// regardless of whether p itself is inside the requested cap.
+    pub(crate) async fn minimum_variance_tangent<'cap>(
+        &'cap self,
+        point: &[BigRational],
+        work: &mut ScalarCooperation,
+    ) -> BuiltinResult<Option<VarianceTangent<'cap, 'model, 'data>>> {
+        self.check(work)?;
+        work.pin_allocation_epoch()?;
+        work.completed(0).await?;
+        let Some((product, variance)) = self.activity(point, work).await? else {
+            return Ok(None);
+        };
+        let mut objective = vec_for(product.len(), self.policy)?;
+        for value in product {
+            objective.push(
+                value
+                    .add(&value, self.policy, work)
+                    .await?
+                    .export(self.policy, work)
+                    .await?,
+            );
+        }
+        self.check(work)?;
+        Ok(Some(VarianceTangent {
+            cap: self,
+            objective,
+            variance,
+        }))
+    }
+
     /// A certificate returns the actual objective interval; the caller
     /// still chooses and verifies its authored optimality tolerance. The
     /// exact cap multiplier can exceed the binary64 range (e.g., a cone dual
@@ -229,6 +325,21 @@ impl<'model, 'data> QuadraticCap<'model, 'data> {
         point: &[BigRational],
         work: &mut ScalarCooperation,
     ) -> BuiltinResult<Option<(Vec<Rational>, Rational)>> {
+        let Some((hp, variance)) = self.activity(point, work).await? else {
+            return Ok(None);
+        };
+        let inside = !variance
+            .compare(&self.squared_limit, self.policy, work)
+            .await?
+            .is_gt();
+        Ok(inside.then_some((hp, variance)))
+    }
+
+    async fn activity(
+        &self,
+        point: &[BigRational],
+        work: &mut ScalarCooperation,
+    ) -> BuiltinResult<Option<(Vec<Rational>, Rational)>> {
         if point.len() != self.upper.n {
             return Ok(None);
         }
@@ -246,12 +357,7 @@ impl<'model, 'data> QuadraticCap<'model, 'data> {
             let term = x.mul(activity, policy, work).await?;
             variance = variance.add(&term, policy, work).await?;
         }
-        let inside = !variance.is_negative()
-            && !variance
-                .compare(&self.squared_limit, policy, work)
-                .await?
-                .is_gt();
-        Ok(inside.then_some((hp, variance)))
+        Ok((!variance.is_negative()).then_some((hp, variance)))
     }
 
     async fn multiply(

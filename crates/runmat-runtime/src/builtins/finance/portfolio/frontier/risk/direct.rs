@@ -33,6 +33,7 @@ pub(super) async fn sample(
         products,
     };
     add_implied_bounds(&mut problem, model, &basis, work).await?;
+    certify_missing_coordinate_bounds(&mut problem, model, &basis, work).await?;
     if let Some(costs) = &model.trade_costs {
         let (_, mut lowered) = net::lower(problem, costs, None, work).await?;
         // Cancelling simultaneous buys and sells preserves the original
@@ -49,6 +50,10 @@ pub(super) async fn sample(
     )
     .await?;
     let original = owned.view();
+    let minimum =
+        certify_endpoint(&original, &basis, &endpoints.min, model, &endpoints, work).await?;
+    let maximum =
+        certify_endpoint(&original, &basis, &endpoints.max, model, &endpoints, work).await?;
     let count = assets
         .checked_mul(targets.len())
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
@@ -57,53 +62,76 @@ pub(super) async fn sample(
     let mut marked = false;
     for &target in targets {
         work.check()?;
-        let selected = if target <= 0. {
+        if target <= 0. {
             // A numerical minimum may report a tiny risk for an exact
             // nullspace point. Decide the zero cap from the original LP.
             match solve_zero(&original, &upper, model, &basis, &endpoints, work).await? {
                 Some(weights) => {
                     marked |= target < 0.;
-                    weights
+                    append_weights(&mut output, &weights, work).await?;
                 }
                 None => {
                     marked = true;
-                    certify_endpoint(&original, &basis, &endpoints.min, model, &endpoints, work)
-                        .await?
+                    let minimum = minimum.as_ref().ok_or_else(publication_failure)?;
+                    append_weights(&mut output, &minimum.measured.weights, work).await?;
                 }
             }
-        } else if target <= endpoints.min.risk || endpoints.fixed_return {
-            marked |= target < endpoints.min.risk || target > endpoints.max.risk;
-            certify_endpoint(&original, &basis, &endpoints.min, model, &endpoints, work).await?
-        } else if target >= endpoints.max.risk {
-            marked |= target > endpoints.max.risk;
-            certify_endpoint(&original, &basis, &endpoints.max, model, &endpoints, work).await?
-        } else {
-            // Validate the original PSD cap before producing a factor. The
-            // factor supplies candidate coordinates only, not risk authority.
-            let proof = QuadraticCap::borrow(&original, &upper, target, &mut work.cooperation)
-                .await?
-                .ok_or_else(|| {
-                    failure(
-                        "Unverified",
-                        "could not admit the original quadratic risk cap",
-                    )
-                })?;
-            if factor.is_none() {
-                factor =
-                    Some(proposal_factor(model.covariance, &basis, original.f.len(), work).await?);
-            }
-            solve_positive(
-                &original,
-                &proof,
-                factor.as_ref().expect("prepared factor"),
-                target,
-                model,
-                &basis,
-                &endpoints,
-                work,
-            )
+            continue;
+        }
+        // Use only exact variance of the binary64 candidate for shortcut
+        // selection. A rounded endpoint risk alone can never accept it.
+        let proof = QuadraticCap::borrow(&original, &upper, target, &mut work.cooperation)
             .await?
-        };
+            .ok_or_else(|| {
+                failure(
+                    "Unverified",
+                    "could not admit the original quadratic risk cap",
+                )
+            })?;
+        if let Some(maximum) = &maximum {
+            let endpoint = minimum
+                .as_ref()
+                .filter(|minimum| endpoints.fixed_return && minimum.objective == maximum.objective)
+                .unwrap_or(maximum);
+            if let Some(order) = proof
+                .compare_variance(&endpoint.point, &mut work.cooperation)
+                .await?
+            {
+                if !order.is_gt() && endpoint.measured.risk <= target {
+                    marked |= order.is_lt();
+                    append_weights(&mut output, &endpoint.measured.weights, work).await?;
+                    continue;
+                }
+            }
+        }
+        if let Some(minimum) = &minimum {
+            if proof
+                .compare_variance(&minimum.point, &mut work.cooperation)
+                .await?
+                .is_some_and(|order| order.is_gt())
+                && prove_below_range(&original, &proof, &minimum.point, work).await?
+            {
+                // This is an intentional clamp: the requested cap admits
+                // no original point. Return the certified feasible minimum.
+                marked = true;
+                append_weights(&mut output, &minimum.measured.weights, work).await?;
+                continue;
+            }
+        }
+        if factor.is_none() {
+            factor = Some(proposal_factor(model.covariance, &basis, original.f.len(), work).await?);
+        }
+        let selected = solve_positive(
+            &original,
+            &proof,
+            factor.as_ref().expect("prepared factor"),
+            target,
+            model,
+            &basis,
+            &endpoints,
+            work,
+        )
+        .await?;
         append_weights(&mut output, &selected, work).await?;
     }
     work.check()?;
@@ -244,6 +272,12 @@ fn rational(number: f64) -> BigRational {
     BigRational::from_float(number).expect("admitted finite original coordinates")
 }
 
+struct EndpointPublication {
+    measured: Measured,
+    point: Vec<BigRational>,
+    objective: BigRational,
+}
+
 async fn certify_endpoint(
     original: &conic::Model<'_>,
     basis: &Coordinates<'_>,
@@ -251,15 +285,38 @@ async fn certify_endpoint(
     model: &Model<'_>,
     endpoints: &Endpoints,
     work: &mut Work<'_>,
-) -> BuiltinResult<Vec<f64>> {
-    let (holdings, _) = exact_binary64(original, basis, &endpoint.weights, None, work).await?;
+) -> BuiltinResult<Option<EndpointPublication>> {
+    let Some((holdings, point)) =
+        exact_binary64(original, basis, &endpoint.weights, None, work).await?
+    else {
+        return Ok(None);
+    };
     let checked = Measured::new(holdings, model, endpoints.kind, work).await?;
     if (checked.risk - endpoint.risk).abs() > endpoints.risk_tolerance
         || (checked.net - endpoint.net).abs() > endpoints.return_tolerance
     {
-        return Err(publication_failure());
+        return Ok(None);
     }
-    Ok(checked.weights)
+    let Some(objective) = linear::objective(original, &point, &mut work.cooperation).await? else {
+        return Ok(None);
+    };
+    if !verified_public_return(
+        model,
+        basis,
+        &checked.weights,
+        &objective,
+        endpoints.return_tolerance,
+        work,
+    )
+    .await?
+    {
+        return Ok(None);
+    }
+    Ok(Some(EndpointPublication {
+        measured: checked,
+        point,
+        objective,
+    }))
 }
 
 async fn exact_binary64(
@@ -268,7 +325,7 @@ async fn exact_binary64(
     proposal: &[f64],
     full: Option<&[f64]>,
     work: &mut Work<'_>,
-) -> BuiltinResult<(Vec<f64>, Vec<BigRational>)> {
+) -> BuiltinResult<Option<(Vec<f64>, Vec<BigRational>)>> {
     let holdings_first = &proposal[..basis.assets];
     let mut holdings = backing(holdings_first.len(), work.runtime)?;
     append_weights(&mut holdings, holdings_first, work).await?;
@@ -278,7 +335,7 @@ async fn exact_binary64(
         .await?
     {
         if terminal::feasible_rational_point(original, &point, &mut work.cooperation).await? {
-            return Ok((holdings, point));
+            return Ok(Some((holdings, point)));
         }
     }
     // Recover simple original relations using the same rational proposal
@@ -292,12 +349,12 @@ async fn exact_binary64(
                 .project(&holdings, original.f.len(), false, work)
                 .await?
             else {
-                return Err(publication_failure());
+                return Ok(None);
             };
             let mut output = backing(projected.len(), work.runtime)?;
             for (index, value) in projected.into_iter().enumerate() {
                 let Some(value) = value.to_f64().filter(|value| value.is_finite()) else {
-                    return Err(publication_failure());
+                    return Ok(None);
                 };
                 output.push(value);
                 if index % Work::CHUNK == Work::CHUNK - 1 {
@@ -310,11 +367,11 @@ async fn exact_binary64(
     };
     let Some(recovered) = terminal::verified_point(original, full, &mut work.cooperation).await?
     else {
-        return Err(publication_failure());
+        return Ok(None);
     };
     for (index, value) in recovered.values()[..basis.assets].iter().enumerate() {
         let Some(value) = value.to_f64().filter(|value| value.is_finite()) else {
-            return Err(publication_failure());
+            return Ok(None);
         };
         holdings[index] = value;
         if index % Work::CHUNK == Work::CHUNK - 1 {
@@ -326,12 +383,12 @@ async fn exact_binary64(
         .project(&holdings, original.f.len(), true, work)
         .await?
     else {
-        return Err(publication_failure());
+        return Ok(None);
     };
     if !terminal::feasible_rational_point(original, &point, &mut work.cooperation).await? {
-        return Err(publication_failure());
+        return Ok(None);
     }
-    Ok((holdings, point))
+    Ok(Some((holdings, point)))
 }
 
 fn publication_failure() -> RuntimeError {
@@ -382,6 +439,57 @@ async fn candidate(
     let result = solve::candidate(model, &seed, &mut Controls(0), &mut work.cooperation).await?;
     work.check()?;
     Ok(result)
+}
+
+fn reobjective<'a>(original: &conic::Model<'a>, objective: &'a [f64]) -> conic::Model<'a> {
+    let scale = objective
+        .iter()
+        .fold(0.0_f64, |scale, value| scale.max(value.abs()));
+    conic::Model {
+        p: None,
+        a: original.a,
+        b: original.b,
+        f: objective,
+        cones: original.cones,
+        identity: original.identity,
+        objective_scale: if scale == 0. { 1. } else { scale },
+    }
+}
+
+async fn prove_below_range(
+    original: &conic::Model<'_>,
+    proof: &QuadraticCap<'_, '_>,
+    anchor: &[BigRational],
+    work: &mut Work<'_>,
+) -> BuiltinResult<bool> {
+    let Some(tangent) = proof
+        .minimum_variance_tangent(anchor, &mut work.cooperation)
+        .await?
+    else {
+        return Ok(false);
+    };
+    let zero = zero_cost(original.b.len(), work).await?;
+    if tangent.excludes_cap(&zero, &mut work.cooperation).await? {
+        return Ok(true);
+    }
+    drop(zero);
+    let mut proposal = backing(tangent.objective().len(), work.runtime)?;
+    for chunk in tangent.objective().chunks(Work::CHUNK) {
+        for exact in chunk {
+            let Some(value) = exact.to_f64().filter(|value| value.is_finite()) else {
+                return Ok(false);
+            };
+            proposal.push(value);
+        }
+        work.completed(chunk.len()).await?;
+    }
+    let proposed = reobjective(original, &proposal);
+    let solve::Candidate::Converged { z, .. } = candidate(&proposed, work).await? else {
+        return Ok(false);
+    };
+    // The rounded objective is used for a dual proposal only. The original
+    // exact tangent decides whether the cap truly has no feasible point.
+    tangent.excludes_cap(&z, &mut work.cooperation).await
 }
 
 fn coordinates_from_proposal(
@@ -497,35 +605,91 @@ async fn solve_positive(
             work.completed(chunk.len()).await?;
         }
         basis.repair_budget(&mut holdings, work).await?;
-        let Some(point) = basis
+        if let Some(point) = basis
             .project(&holdings, original.f.len(), true, work)
             .await?
-        else {
-            continue;
-        };
-        if let Some(gap) = proof
-            .verify(&point, dual, &multiplier, &mut work.cooperation)
-            .await?
         {
-            if &gap.objective - gap.lower_bound <= tolerance
-                && evaluation::measure_risk(&holdings, model.covariance, endpoints.kind, work)
-                    .await?
-                    <= target
-                && verified_public_return(
-                    model,
-                    &basis,
-                    &holdings,
-                    &gap.objective,
-                    endpoints.return_tolerance,
-                    work,
-                )
-                .await?
+            if accepted_positive(
+                proof,
+                dual,
+                &multiplier,
+                &tolerance,
+                target,
+                model,
+                basis,
+                endpoints,
+                &holdings,
+                &point,
+                work,
+            )
+            .await?
             {
                 return Ok(holdings);
             }
         }
+        // Reuse the bounded rational proposals on exact authored rows. A
+        // repaired coupled equality is only a candidate; convert back to
+        // the actual binary64 output and run all original checks again.
+        if matches!(exponent, 53 | 44 | 36 | 28 | 20) {
+            let full = (exponent == 53).then_some(proposed.as_slice());
+            if let Some((recovered, point)) =
+                exact_binary64(original, basis, &holdings, full, work).await?
+            {
+                if recovered != holdings
+                    && accepted_positive(
+                        proof,
+                        dual,
+                        &multiplier,
+                        &tolerance,
+                        target,
+                        model,
+                        basis,
+                        endpoints,
+                        &recovered,
+                        &point,
+                        work,
+                    )
+                    .await?
+                {
+                    return Ok(recovered);
+                }
+            }
+        }
     }
     Err(publication_failure())
+}
+
+async fn accepted_positive(
+    proof: &QuadraticCap<'_, '_>,
+    dual: &[f64],
+    multiplier: &BigRational,
+    tolerance: &BigRational,
+    target: f64,
+    model: &Model<'_>,
+    basis: &Coordinates<'_>,
+    endpoints: &Endpoints,
+    holdings: &[f64],
+    point: &[BigRational],
+    work: &mut Work<'_>,
+) -> BuiltinResult<bool> {
+    let Some(gap) = proof
+        .verify(point, dual, multiplier, &mut work.cooperation)
+        .await?
+    else {
+        return Ok(false);
+    };
+    Ok(&(&gap.objective - gap.lower_bound) <= tolerance
+        && evaluation::measure_risk(holdings, model.covariance, endpoints.kind, work).await?
+            <= target
+        && verified_public_return(
+            model,
+            basis,
+            holdings,
+            &gap.objective,
+            endpoints.return_tolerance,
+            work,
+        )
+        .await?)
 }
 
 async fn solve_zero(
@@ -548,8 +712,11 @@ async fn solve_zero(
         return Ok(None);
     }
     let (proposed, dual) = coordinates_from_proposal(&model, result)?;
-    let (candidate, point) =
-        exact_binary64(&model, basis, &proposed, Some(&proposed), work).await?;
+    let Some((candidate, point)) =
+        exact_binary64(&model, basis, &proposed, Some(&proposed), work).await?
+    else {
+        return Err(publication_failure());
+    };
     if !proof.satisfies_cap(&point, &mut work.cooperation).await? {
         return Err(publication_failure());
     }
@@ -643,6 +810,71 @@ async fn add_implied_bounds(
         }
     }
     work.completed(basis.assets % Work::CHUNK).await
+}
+
+/// Compactness does not itself supply numeric bounds. When no authored or
+/// budget-implied singleton exists, request an exact LP dual lower bound for
+/// the coordinate over the original selected holdings/cash geometry.
+async fn certify_missing_coordinate_bounds(
+    problem: &mut lp::Problem,
+    model: &Model<'_>,
+    basis: &Coordinates<'_>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<()> {
+    if problem
+        .lb
+        .iter()
+        .chain(&problem.ub)
+        .all(|value| value.is_finite())
+    {
+        return Ok(());
+    }
+    let (mut probe, cash, _) =
+        maximum_problem(&model.feasible, model.mean, model.risk_free, work).await?;
+    if cash != basis.cash || probe.f.len() != problem.f.len() {
+        return Err(invalid(
+            "coordinate proof differs from the selected holdings and cash geometry",
+        ));
+    }
+    add_implied_bounds(&mut probe, model, basis, work).await?;
+    let owned = lp::LinearRows::new(
+        probe,
+        runmat_builtins::BuiltinCatalogIdentity { name: BY_RISK },
+        &mut work.cooperation,
+    )
+    .await?;
+    let original = owned.view();
+    let mut objective = zero_cost(original.f.len(), work).await?;
+    for column in 0..original.f.len() {
+        for (bounds, sign) in [(&mut problem.lb, 1.), (&mut problem.ub, -1.)] {
+            if bounds[column].is_finite() {
+                continue;
+            }
+            objective[column] = sign;
+            let proposal = reobjective(&original, &objective);
+            if let solve::Candidate::Converged { z, .. } = candidate(&proposal, work).await? {
+                if let Some(certificates) =
+                    linear::LinearCertificates::borrow(&proposal, &mut work.cooperation).await?
+                {
+                    if let Some(outer) = certificates.lower_bound(&z, &mut work.cooperation).await?
+                    {
+                        let upper = sign < 0.;
+                        let exact = if upper {
+                            -outer.value()
+                        } else {
+                            outer.value().clone()
+                        };
+                        if let Some(bound) = outward(&exact, upper) {
+                            bounds[column] = bound;
+                        }
+                    }
+                }
+            }
+            objective[column] = 0.;
+        }
+        work.completed(1).await?;
+    }
+    Ok(())
 }
 
 async fn add_trade_bounds(

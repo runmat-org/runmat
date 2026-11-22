@@ -1743,6 +1743,86 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     assert_eq!(risks.as_f64_slice().unwrap()[1], 0.);
     check(weights, [2, 2], &[0.25, 0.75, 0.5, 0.5]);
 
+    // An interior exact binary64 result exists despite a coupled equality
+    // and neither asset having an authored upper bound.
+    let coupled = run(
+        &runtime,
+        &[
+            Value::string("AssetMean"),
+            tensor([2, 1], &[1., 0.]),
+            Value::string("AssetCovar"),
+            tensor([2, 1], &[1., 0.]),
+            Value::string("lb"),
+            Value::Num(0.),
+            Value::string("ae"),
+            tensor([1, 2], &[1., 2.]),
+            Value::string("be"),
+            Value::Num(1.),
+        ],
+    )
+    .unwrap();
+    let coupled_args = [coupled.value().clone(), tensor([1, 3], &[0.5, 1., 1.25])];
+    let [weights, _, _] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&coupled_args),
+        1,
+    ))
+    .unwrap();
+    let Value::Tensor(coupled_weights) = weights.as_ref().unwrap().value() else {
+        panic!("coupled weights")
+    };
+    let w = coupled_weights.as_f64_slice().unwrap();
+    let exact = |number| num_rational::BigRational::from_float(number).unwrap();
+    for pair in w.chunks_exact(2) {
+        assert_eq!(exact(pair[0]) + exact(2.) * exact(pair[1]), exact(1.));
+    }
+    assert!(w[0] <= 0.5);
+    check(weights, [2, 3], &[0.5, 0.25, 1., 0., 1., 0.]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetRiskOutOfRange"
+        );
+    }
+
+    // The only feasible portfolio reports risk 1 in binary64, but its
+    // original variance is strictly greater than 1. Returning the point
+    // is allowed only as an explicitly diagnosed below-range clamp.
+    let rounded_endpoint = run(
+        &runtime,
+        &[
+            Value::string("AssetMean"),
+            tensor([2, 1], &[1., 0.]),
+            Value::string("AssetCovar"),
+            tensor([2, 1], &[1., 2_f64.powi(-54)]),
+            Value::string("lb"),
+            Value::Num(1.),
+            Value::string("ub"),
+            Value::Num(1.),
+        ],
+    )
+    .unwrap();
+    let rounded_args = [rounded_endpoint.value().clone(), Value::Num(1.)];
+    let [weights, _, _] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&rounded_args),
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 1], &[1., 1.]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetRiskOutOfRange"
+        );
+    }
+
     // The rational optimizer may certify 1/3, but no binary64 publication
     // can satisfy the original 3*w=1 row exactly.
     let nondyadic = run(
