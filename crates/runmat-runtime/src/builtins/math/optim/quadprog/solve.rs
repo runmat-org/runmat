@@ -128,22 +128,31 @@ async fn solve_model<V: Validation>(
         .await?
     };
     match candidate {
-        Candidate::Converged { mut x, z } => {
+        Candidate::Converged { mut x, mut z } => {
             if !validation.project_solution(&mut x, cooperation).await? {
                 return Ok(failure(
                     controls,
                     "Unable to certify the canonical quadratic candidate.",
                 ));
             }
-            let checked = validation::optimum(
-                model,
-                &x,
-                &z,
-                controls,
-                validation.tight_supplied_inequality(),
-                cooperation,
-            )
-            .await?;
+            let tight = validation.tight_supplied_inequality();
+            let mut checked =
+                validation::optimum(model, &x, &z, controls, tight, cooperation).await?;
+            // A supplied target projection can move the holdings, so prices
+            // from the kernel's pre-projection point may no longer be valid.
+            if let Some(row) = tight.filter(|_| {
+                checked
+                    .as_ref()
+                    .is_some_and(|check| !check.valid && check.optimality > controls.optimality)
+            }) {
+                if let Some((prices, certified)) =
+                    validation::refit_projected_prices(model, &x, row, controls, cooperation)
+                        .await?
+                {
+                    z = prices;
+                    checked = Some(certified);
+                }
+            }
             if let Some(checked) = checked.filter(|value| value.valid) {
                 if !validation
                     .solution(

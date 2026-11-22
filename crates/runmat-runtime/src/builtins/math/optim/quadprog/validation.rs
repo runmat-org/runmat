@@ -1,6 +1,9 @@
 //! Independent ordinary numerical KKT checks on the original QP, not kernel status.
 use super::*;
 use model::Model;
+mod projected_prices;
+pub(super) use projected_prices::refit_projected_prices;
+
 pub(super) struct Checked {
     pub objective: f64,
     pub violation: f64,
@@ -31,6 +34,15 @@ struct Point {
     px: Vec<f64>,
     quadratic: f64,
 }
+impl Point {
+    fn tight(&self, model: &Model, index: usize, feasibility: f64) -> bool {
+        model.eq.checked_add(index).is_some_and(|row| {
+            model.roles.get(row) == Some(&conic::LinearRowRole::Inequality(index))
+                && (self.activity[row] - model.b[row]).abs() <= feasibility
+        })
+    }
+}
+
 async fn point(
     model: &Model,
     x: &[f64],
@@ -116,12 +128,8 @@ pub(super) async fn optimum(
     };
     // The supplied endpoint may require an inequality to be tight before
     // reporting a specific interior target. Keep its original dual cone.
-    let tight = tight_inequality.is_none_or(|index| {
-        model.eq.checked_add(index).is_some_and(|row| {
-            model.roles.get(row) == Some(&conic::LinearRowRole::Inequality(index))
-                && (point.activity[row] - model.b[row]).abs() <= controls.feasibility
-        })
-    });
+    let tight =
+        tight_inequality.is_none_or(|index| point.tight(model, index, controls.feasibility));
     let mut residual = 0.0_f64;
     for col in 0..x.len() {
         let mut sum = model.f[col] + point.px[col];

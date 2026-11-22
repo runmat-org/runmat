@@ -1785,7 +1785,12 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     check(ret, [1, 1], &[0.14013671875]);
     let [limits, _, _] = block_on(frontier::estimate(&runtime, net_max.value(), None, 1)).unwrap();
     check(limits, [2, 2], &[0.8, 0.2, 0.84375, 0.15625]);
-    let targets = tensor([3, 1], &[0.138427734375, 0.1, 0.2]);
+    // Include the near-tangent return at which canonicalizing the trades
+    // changes the original KKT stationarity despite a tight feasible point.
+    let near_tangent = 0.1367454527261998;
+    let near_first = (near_tangent - 0.07421875) / 0.078125;
+    let near_second = 1. - near_first;
+    let targets = tensor([4, 1], &[0.138427734375, 0.1, 0.2, near_tangent]);
     let [weights, purchases, sales] = block_on(frontier::estimate_by_return(
         &runtime,
         net_max.value(),
@@ -1803,19 +1808,37 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     .unwrap();
     check(
         weights,
-        [2, 3],
-        &[0.821875, 0.178125, 0.8, 0.2, 0.84375, 0.15625],
+        [2, 4],
+        &[
+            0.821875,
+            0.178125,
+            0.8,
+            0.2,
+            0.84375,
+            0.15625,
+            near_first,
+            near_second,
+        ],
     );
     check(
         purchases,
-        [2, 3],
-        &[0.071875, 0.053125, 0.05, 0.075, 0.09375, 0.03125],
+        [2, 4],
+        &[
+            0.071875,
+            0.053125,
+            0.05,
+            0.075,
+            0.09375,
+            0.03125,
+            near_first - 0.75,
+            near_second - 0.125,
+        ],
     );
-    check(sales, [2, 3], &[0.; 6]);
+    check(sales, [2, 4], &[0.; 8]);
     check(
         net_returns,
-        [3, 1],
-        &[0.138427734375, 0.13671875, 0.14013671875],
+        [4, 1],
+        &[0.138427734375, 0.13671875, 0.14013671875, near_tangent],
     );
     {
         let _scope = runtime.enter();
