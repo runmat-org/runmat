@@ -93,6 +93,11 @@ fn call_frame_basis_uses_selected_body_or_exact_script_table() {
     script.source_id = Some(crate::BytecodeSourceRef::Runtime(issued));
     script.active_function = Some(runmat_hir::FunctionId(8));
     assert!(selected_frame_source_basis(&script, &runtime).is_none());
+    let script_runtime = runtime.with_invocation_arity(RuntimeInvocationArity::Script);
+    let (script_basis, diagnostic) =
+        selected_frame_source_basis(&script, &script_runtime).expect("synthetic script entry");
+    assert_eq!(script_basis, expected);
+    assert_eq!(diagnostic.line_column(Some((8, 8))), Some((1, 9)));
 }
 
 #[test]
