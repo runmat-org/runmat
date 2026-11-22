@@ -423,7 +423,19 @@ fn native_ir_retains_authored_free_call_roles_and_rejects_malformed_layout() {
         },
         span,
     }]);
-    let native = lower(&mir);
+    let analysis = runmat_mir::analysis::analyze_assembly(&mir);
+    let mut executable = manifest(&analysis);
+    assert_eq!(
+        lower_with(&mir, &analysis, &executable).unwrap_err().code,
+        "native.ir.function_capabilities"
+    );
+    for function in &analysis.functions {
+        executable
+            .capabilities
+            .0
+            .extend(function.capabilities.0.iter().copied());
+    }
+    let native = lower_with(&mir, &analysis, &executable).unwrap();
     let mut recovered = runmat_native_codegen::NativeAssembly::from_canonical_bytes(
         &native.canonical_bytes().unwrap(),
     )
@@ -443,7 +455,13 @@ fn native_ir_retains_authored_free_call_roles_and_rejects_malformed_layout() {
     retained.authored_arguments = Some(std::sync::Arc::new(
         runmat_types::AuthoredCallLayout::from_syntax([false, true, false]),
     ));
-    assert!(recovered.verify().is_err());
+    let error = recovered.verify().unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("invalid authored free-call argument positions"),
+        "{error:?}"
+    );
 }
 
 #[test]
