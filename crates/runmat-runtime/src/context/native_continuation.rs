@@ -199,11 +199,10 @@ where
 }
 
 /// Factory form for selected callbacks whose concrete future contains a
-/// substantial interpreter or foreign-service state. Admit and erase that
+/// substantial interpreter or host-service state. Admit and erase that
 /// exact state before constructing it, then retain the ordinary direct versus
 /// supervised-sibling callback placement.
 #[inline(never)]
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn run_selected_callback_continuation_with<T, F>(
     runtime: &RuntimeContext,
     make_future: impl FnOnce() -> F + 'static,
