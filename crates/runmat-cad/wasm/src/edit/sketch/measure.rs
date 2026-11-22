@@ -2,7 +2,7 @@
 //! from the sketch's written coordinates, else from the solved sketch as the regenerated part
 //! draws it (points written as expressions).
 
-use super::modify::{position, point_expr, shape, Shape};
+use super::modify::{point_expr, position, shape, Shape};
 use super::target;
 use runmat_cad::model::sketch::{Sketch, SketchGeometry as G, SketchTarget};
 use serde_json::Value;

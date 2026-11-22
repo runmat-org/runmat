@@ -780,10 +780,14 @@ pub fn sketch_edit(
     // A dimension placed without a value keeps the size the sketch has now.
     let measured;
     let values = if command == "sketch.dimension" && values.get("value").and_then(num).is_none() {
-        let written = picks_of.document.features.iter().find_map(|f| match &f.kind {
-            FeatureKind::Sketch(s) if f.id.0 == id => Some(s),
-            _ => None,
-        });
+        let written = picks_of
+            .document
+            .features
+            .iter()
+            .find_map(|f| match &f.kind {
+                FeatureKind::Sketch(s) if f.id.0 == id => Some(s),
+                _ => None,
+            });
         let current = measure::current_value(
             written,
             || picks_of.sketch_display(&id),

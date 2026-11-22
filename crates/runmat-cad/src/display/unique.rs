@@ -34,12 +34,16 @@ pub(super) fn unique_face_references(result: &RegenResult) -> BTreeMap<(u32, u32
         .iter()
         .enumerate()
         .flat_map(|(b, body)| {
-            body.names.faces.iter().enumerate().filter_map(move |(f, names)| {
-                let first = names
-                    .iter()
-                    .find(|n| reference_text(TopoKind::Face, n).is_some())?;
-                Some((b as u32, f as u32, first))
-            })
+            body.names
+                .faces
+                .iter()
+                .enumerate()
+                .filter_map(move |(f, names)| {
+                    let first = names
+                        .iter()
+                        .find(|n| reference_text(TopoKind::Face, n).is_some())?;
+                    Some((b as u32, f as u32, first))
+                })
         })
         .filter(|(_, _, n)| carried.get(n).copied().unwrap_or(0) > 1)
         .collect();
@@ -97,11 +101,8 @@ pub(super) fn unique_face_references(result: &RegenResult) -> BTreeMap<(u32, u32
             });
         }
         let mine = neighbours(&me);
-        let others: Vec<BTreeSet<EntityName>> = set
-            .iter()
-            .filter(|h| **h != me)
-            .map(&neighbours)
-            .collect();
+        let others: Vec<BTreeSet<EntityName>> =
+            set.iter().filter(|h| **h != me).map(&neighbours).collect();
         // A neighbour only this face has, then one every other face has and this one lacks.
         candidates.extend(
             mine.iter()

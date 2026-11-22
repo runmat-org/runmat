@@ -851,7 +851,7 @@ This file is generated from the command catalog.
 - `sketch.trim`: Trim entities by power trim, to a corner, inside or outside.
   - Required: `type` (one of `power`, `corner`, `inside`, `outside`, default `power`); `entities` (picks: sketch entity); `boundaries` (picks: sketch entity) when `type` is inside or outside
 - `sketch.use-edges`: Bring model edges into the sketch by projection, intersection, silhouette or offset.
-  - Required: `type` (one of `project`, `intersection`, `silhouette`, `offset_on_surface`, default `project`); `items` (picks: edge or face or body); `distance` (number in mm, default 1) when `type` is offset_on_surface
+  - Required: `type` (one of `project`, `intersection`, `silhouette`, `offset_on_surface`, default `project`); `items` (picks: edge or face or body) when `type` is project or offset_on_surface; `faces` (picks: face or body) when `type` is intersection or silhouette; `distance` (number in mm, default 1) when `type` is offset_on_surface
 
 ## `study.` commands (`.part`, `.assembly`, `.circuit`, `.circuit.layout`)
 

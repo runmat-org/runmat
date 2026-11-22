@@ -85,7 +85,10 @@ fn find<'d>(display: &'d PartDisplay, text: &str) -> Option<Picked<'d>> {
 
 fn find_written<'d>(display: &'d PartDisplay, text: &str) -> Option<Picked<'d>> {
     // The Outline's and canvas's body pick: `body:<index>`.
-    if let Some(i) = text.strip_prefix("body:").and_then(|i| i.parse::<u32>().ok()) {
+    if let Some(i) = text
+        .strip_prefix("body:")
+        .and_then(|i| i.parse::<u32>().ok())
+    {
         return display
             .bodies
             .iter()
