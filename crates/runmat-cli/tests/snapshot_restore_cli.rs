@@ -31,6 +31,7 @@ async fn read_post(socket: &mut TcpStream, path: &str) -> Value {
     )));
     let head = head.to_ascii_lowercase();
     assert!(head.contains("authorization: bearer fixture-key\r\n"));
+    assert!(head.contains("content-type: application/json\r\n"));
     let size: usize = head
         .lines()
         .find_map(|line| line.strip_prefix("content-length:"))
@@ -50,12 +51,19 @@ async fn read_post(socket: &mut TcpStream, path: &str) -> Value {
 }
 
 #[tokio::test]
-async fn snapshot_restore_opt_in_preserves_output_and_never_falls_back() {
+async fn snapshot_restore_uses_prepared_protocol_and_never_falls_back() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let (commands_done, done) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
         let options = json!({"mode":"replace_active"});
         let resume = json!({"restoreId":RESTORE_ID,"options":options});
+        let entry = runmat_server_client::ids::FsEntryId::from_uuid(uuid::Uuid::from_u128(5));
+        let receipt = json!({
+            "restoreId": RESTORE_ID,
+            "baselineSnapshotId": "snap_00000000000000000000000000000004",
+            "appendedSnapshotId": null,
+        });
         let start = || {
             (
                 "/start",
@@ -75,22 +83,32 @@ async fn snapshot_restore_opt_in_preserves_output_and_never_falls_back() {
         let denied = json!({"error":{"code":"collaboration.restore_conflict","message":"fixture-private-details"}});
         let unavailable = json!({"error":{"message":"fixture-private-details"}});
         for (path, input, status, output) in [
-            ("", Value::Null, 200, json!(true)),
+            start(),
+            (
+                "/documents",
+                json!({"restore":resume,"after":null}),
+                200,
+                json!({"entryIds":[entry],"next":null}),
+            ),
+            (
+                "/prepare",
+                json!({"restore":resume,"entryId":entry}),
+                204,
+                Value::Null,
+            ),
+            ("/finish", resume.clone(), 200, receipt.clone()),
             start(),
             documents(),
-            (
-                "/finish",
-                resume.clone(),
-                200,
-                json!({"restoreId":RESTORE_ID,"baselineSnapshotId":"snap_00000000000000000000000000000004","appendedSnapshotId":null}),
-            ),
+            ("/finish", resume.clone(), 503, unavailable.clone()),
+            ("/finish", resume.clone(), 200, receipt),
             start(),
             documents(),
             ("/finish", resume.clone(), 409, denied),
             start(),
             documents(),
             ("/finish", resume.clone(), 503, unavailable.clone()),
-            ("/finish", resume.clone(), 503, unavailable),
+            ("/finish", resume.clone(), 503, unavailable.clone()),
+            ("/start", options.clone(), 404, unavailable),
         ] {
             let (mut socket, _) = timeout(Duration::from_secs(15), listener.accept())
                 .await
@@ -100,13 +118,26 @@ async fn snapshot_restore_opt_in_preserves_output_and_never_falls_back() {
                 .await
                 .unwrap();
             assert_eq!(body, input);
-            let output = output.to_string();
+            let output = if status == 204 {
+                String::new()
+            } else {
+                output.to_string()
+            };
             socket.write_all(format!("HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{output}", output.len()).as_bytes()).await.unwrap();
         }
+        // Keep the endpoint live until the final CLI exits. A fallback after
+        // the unavailable Start must be observed, not hidden by closing it.
+        timeout(Duration::from_secs(15), async {
+            tokio::select! {
+                biased;
+                unexpected = listener.accept() => panic!("unexpected restore request: {:?}", unexpected.map(|(_, addr)| addr)),
+                completed = done => completed.unwrap(),
+            }
+        }).await.unwrap();
     });
     let output = tokio::task::spawn_blocking(move || {
         let temp = tempfile::tempdir().unwrap();
-        [false, true, true, true].map(|prepared| {
+        [(); 5].map(|()| {
             let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
             local_offline::configure(&mut command, temp.path());
             command
@@ -115,14 +146,12 @@ async fn snapshot_restore_opt_in_preserves_output_and_never_falls_back() {
                 .env("RUNMAT_API_KEY", "fixture-key")
                 .env("NO_COLOR", "1")
                 .args(["fs", "snapshot-restore", SNAPSHOT, "--project", PROJECT]);
-            if prepared {
-                command.arg("--prepared");
-            }
             command.output().unwrap()
         })
     })
     .await
     .unwrap();
+    let _ = commands_done.send(());
     server.await.unwrap();
     for result in &output[..2] {
         assert!(
@@ -138,6 +167,10 @@ async fn snapshot_restore_opt_in_preserves_output_and_never_falls_back() {
     for (result, message) in [
         (&output[2], "The project changed during snapshot restore"),
         (&output[3], "Snapshot restore may have completed"),
+        (
+            &output[4],
+            "RunMat Server rejected snapshot restore during Start (HTTP 404)",
+        ),
     ] {
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());

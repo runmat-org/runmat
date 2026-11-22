@@ -2,6 +2,7 @@
 mod native;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+#[cfg(test)]
 mod workspace_wire;
 mod workspace_streaming;
 

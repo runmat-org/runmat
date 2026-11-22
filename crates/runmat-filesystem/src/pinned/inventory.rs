@@ -7,6 +7,7 @@ use std::{
     io,
     ops::Bound::{Excluded, Included, Unbounded},
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
 
 pub const MAX_PINNED_INPUT_PAGE_ENTRIES: usize = 256;
@@ -49,8 +50,9 @@ pub trait PinnedInputInventory: Send + Sync {
     ) -> io::Result<PinnedInputPage>;
 }
 
+#[derive(Clone)]
 pub(super) enum Inventory {
-    Inline(BTreeMap<PathBuf, PinnedEntry>),
+    Inline(Arc<BTreeMap<PathBuf, PinnedEntry>>),
     Snapshot,
 }
 

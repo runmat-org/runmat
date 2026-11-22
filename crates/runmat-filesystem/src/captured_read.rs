@@ -387,6 +387,26 @@ impl CapturedPinnedScope {
     pub fn read_scope(&self) -> io::Result<CapturedReadScope> {
         self.scope.attenuated()
     }
+
+    /// Select only the immutable inventory for tools that must not compile
+    /// against a previous invocation's owned outputs or auxiliary mounts.
+    pub fn immutable_input_read_scope(&self) -> io::Result<CapturedReadScope> {
+        let selected = self
+            .scope
+            .selected
+            .pinned_inputs
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?;
+        let provider = Arc::new(SelectedFsProvider::new(
+            Arc::new(selected.immutable_input_view()),
+            true,
+            false,
+        )?);
+        let mut read = self.scope.clone();
+        read.selected.provider = provider;
+        read.selected.readonly = true;
+        Ok(read)
+    }
 }
 
 /// Retain one pinned input inventory and its original working directory.

@@ -377,6 +377,11 @@ impl FsProvider for MemoryFsProvider {
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
+
+    fn supports_local_async_workspace(&self) -> bool {
+        true
+    }
+
     fn workspace_access(
         &self,
         root: &Path,

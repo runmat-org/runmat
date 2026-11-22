@@ -1524,12 +1524,12 @@ impl RunMatWasm {
         self.ensure_not_disposed()?;
         let id: runmat_fea_source::FeaChangeSetId =
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
-        let mut session = {
-            let mut slot = self.session.borrow_mut();
-            std::mem::take(&mut *slot)
-        };
+        let mut session = self.take_session()?;
+        let _authority = self.prepare_browser_draft_selection(&mut session).await?;
+        let _interrupt = session
+            .selected_fea_draft_interrupt_handle()
+            .map(|handle| install_wasm_interrupt(&self.active_interrupt, handle));
         let result = session.inspect_fea_changes(id).await;
-        *self.session.borrow_mut() = session;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
     }

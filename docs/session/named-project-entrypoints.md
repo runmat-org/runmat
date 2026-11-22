@@ -53,17 +53,23 @@ with `RunMat:ExecutionCancelled`, and releases the session for the next request.
 The filesystem provider may still finish its outstanding I/O; cancellation does
 not detach a RunMat execution or publish a result from the cancelled preparation.
 
-`prepareClusterProgram({ projectPath, name })` selects the same named target and
-delegates to the existing project-only cluster producer. The legacy path plus
-optional function-name form remains available. A named selection cannot also
-supply an overriding function name. Cluster preparation does not inherit laptop
-user settings or relabel a locally compiled product as a cluster product.
-An optional `inputManifest` on that named selection applies before manifest,
-target and source discovery. Cluster availability is compiled independently under
-project-only policy; local/user compatibility is not a cluster-capability guess.
-The actual producer and availability use canonical typed interop admission,
-including Java, MEX, native FFI and Python requirements. This browser installs no
-native foreign adapters or generic foreign host bridge.
+Use `prepareClusterProgram({ projectPath, name })` to prepare a named target.
+For a shared project, include the host's committed input snapshot as
+`inputManifest`. To prepare a captured file directly, use
+`prepareClusterProgram({ sourcePath, inputManifest: { snapshotId } })` and add
+`functionName` in the same object if needed. RunMat reads the project manifest
+and compiles through the selected snapshot provider. If the provider or captured
+source is unavailable, preparation stops without reading the live version.
+For a local file, pass `prepareClusterProgram(sourcePath, functionName)`.
+
+All forms compile under project-only cluster policy. The producer checks the
+typed Java, MEX, native FFI, and Python requirements for the cluster; the browser
+does not install native adapters.
+
+Core also exposes this portable producer to native hosts with an admitted
+immutable input scope. Compilation reads only the pin's inventory, excluding
+owned outputs and auxiliary mounts. The resulting archive and descriptor use
+the compiled closure and project policy without reopening source files.
 
 All named paths capture provider and CWD once. Filesystem-owned per-poll scopes
 retain immutable inputs without changing the process-global provider. Selection

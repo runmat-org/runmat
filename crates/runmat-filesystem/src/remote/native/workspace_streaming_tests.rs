@@ -908,6 +908,41 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
             max_files: 2,
             max_bytes: (2 * FILE.len()) as u64,
         };
+        // The authenticated provider still owns selected workspace transfer.
+        // It cannot use the aggregate callbacks meant for in-process stores.
+        assert!(provider.supports_workspace_transactions());
+        assert!(!provider.supports_local_async_workspace());
+        let inline = crate::workspace::WorkspacePublicationRequest {
+            id: WorkspacePublicationId([99; 16]),
+            root: request.root.clone(),
+            excluded_subtrees: request.excluded_subtrees.clone(),
+            expected_revision: REVISION,
+            edits: vec![crate::workspace::WorkspaceEdit::Write {
+                path: "results.bin".into(),
+                bytes: FILE.to_vec(),
+            }],
+        };
+        assert_eq!(
+            provider
+                .capture_workspace(request.clone())
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Unsupported
+        );
+        assert_eq!(
+            provider
+                .lookup_workspace_publication(&inline)
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Unsupported
+        );
+        assert_eq!(
+            provider.publish_workspace(inline).await.unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
+        assert!(harness.observed.lock().unwrap().is_empty());
         let stale = WorkspaceTransaction::capture_streamed_snapshot(
             &selected,
             request.clone(),

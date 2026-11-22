@@ -98,7 +98,7 @@ impl SelectedFeaDraftAuthority {
         let selection = stage
             .streamed
             .as_ref()
-            .ok_or("source draft was captured on the legacy route")?;
+            .ok_or("source draft was not captured by the selected streamed workspace")?;
         if selection.identity != self.identity {
             return Err("source draft belongs to a different streamed workspace authority".into());
         }
@@ -116,13 +116,13 @@ impl SelectedFeaDraftAuthority {
         provider: &Arc<dyn FsProvider>,
         root: &Path,
         stage: &Stage,
+        check: WorkspaceTransferCheckpoint<'_>,
     ) -> Result<(), String> {
-        let mut check = || self.check_selected();
         if matches!(
             read_attempt::<StartRecord>(
                 provider,
                 &attempt_path(root, stage.id, "started"),
-                &mut check
+                check
             )
             .await?,
             Some(StartRecord::Discarded(_))
@@ -313,7 +313,7 @@ impl RunMatSession {
     }
 
     /// Retain the revoked selection as a fence: this session must not route
-    /// a pending recovery through legacy after authentication or mount change.
+    /// a pending recovery through a different store after a mount change.
     pub fn revoke_selected_fea_draft_authority(&mut self) {
         if let Some(authority) = &self.selected_fea_draft_authority {
             authority.revoke();
@@ -321,7 +321,7 @@ impl RunMatSession {
     }
 
     /// Draft operations are interruptible only when they enter the selected
-    /// host path. The legacy files' proposal path retains its old lifecycle.
+    /// host path. In-process drafts retain their local journal lifecycle.
     pub fn selected_fea_draft_interrupt_handle(&self) -> Option<CancellationSource> {
         self.selected_fea_draft_authority
             .as_ref()
@@ -340,8 +340,7 @@ impl RunMatSession {
         };
         check().map_err(display_error)?;
         let (provider, root, _) = self.change_set_scope();
-        let stage = Self::read_change_set_on(provider.as_ref(), &root, id).await?;
-        check().map_err(display_error)?;
+        let stage = Self::read_change_set_on(provider.as_ref(), &root, id, &mut check).await?;
         let selection = authority.check_draft(&stage)?.clone();
         let started = StartedAttempt::from_stage(&stage, selection)?;
         if let Some(outcome) =

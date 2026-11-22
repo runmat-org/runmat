@@ -1,11 +1,8 @@
-//! Shared canonical workspace codec.
-pub(super) use runmat_workspace_contracts::wire::{decode, encode};
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) use runmat_workspace_contracts::wire::MAX_WIRE_BYTES;
+//! Compatibility fixtures for the shared workspace codec; no client transport.
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::workspace::*;
+    use runmat_workspace_contracts::wire::{decode, encode};
 
     #[test]
     fn pending_recovery_receipt_survives_the_shared_closed_wire_contract() {

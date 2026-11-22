@@ -264,6 +264,12 @@ impl FsProvider for SandboxFsProvider {
     fn supports_workspace_transactions(&self) -> bool {
         true
     }
+
+    fn supports_local_async_workspace(&self) -> bool {
+        // Without captured IO these callbacks are the sandbox's own journal.
+        // A cached remote mount must never fall back to its inline wire calls.
+        self.captured_io.is_none()
+    }
     fn workspace_access(
         &self,
         root: &Path,
