@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use runmat_test::context::TestExecutionContext;
@@ -35,8 +35,9 @@ pub(super) enum SuiteEntry {
     /// The functiontests factory retains a real local function separately
     /// from discovery; match only that function in its issuing source file.
     LocalFunction {
-        file: runmat_value::Utf8Text,
+        file: PathBuf,
         name: runmat_value::Utf8Text,
+        source_revision: runmat_execution::Digest,
     },
 }
 
@@ -94,8 +95,8 @@ impl TestSelection<'_> {
                     ))
                     .or_default()
                     .push(slot),
-                SuiteEntry::LocalFunction { file, name } => functions
-                    .entry(Path::new(file.as_str()))
+                SuiteEntry::LocalFunction { file, name, .. } => functions
+                    .entry(file.as_path())
                     .or_default()
                     .entry(name.as_str())
                     .or_default()

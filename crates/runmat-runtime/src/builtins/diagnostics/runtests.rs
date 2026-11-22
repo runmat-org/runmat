@@ -19,13 +19,23 @@ pub use runmat_builtins::{
 use runmat_macros::runtime_builtin;
 use runmat_types::RUNTESTS_BUILTIN_NAME;
 use runmat_value::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedTestTarget {
     pub source_path: PathBuf,
     pub source: String,
+    alternative_access_paths: BTreeSet<PathBuf>,
+}
+
+impl ResolvedTestTarget {
+    /// The canonical path and the exact access spellings that this resolution
+    /// observed reaching it. Callers still validate their source revision.
+    pub fn access_paths(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.source_path.as_path())
+            .chain(self.alternative_access_paths.iter().map(PathBuf::as_path))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,7 +150,7 @@ pub async fn resolve_runtests_targets(
         ));
     }
     let options = parse_options_retained(&args, runtime)?;
-    let mut paths = BTreeSet::new();
+    let mut paths = BTreeMap::<PathBuf, BTreeSet<PathBuf>>::new();
     let targets = if options.targets.is_empty() {
         if !options.base_folders.is_empty() {
             options.base_folders.clone()
@@ -165,33 +175,38 @@ pub async fn resolve_runtests_targets(
 
     for target in targets {
         for base_folder in &base_folders {
-            for path in resolve_target(&target, *base_folder, options.include_subfolders).await? {
-                let path =
-                    runmat_filesystem::canonicalize_async(&path)
-                        .await
-                        .map_err(|source| {
-                            runtests_io_error(
-                                &RUNTESTS_ERROR_TARGET_NOT_FOUND,
-                                path.display().to_string(),
-                                source,
-                            )
-                        })?;
-                paths.insert(path);
+            for access_path in
+                resolve_target(&target, *base_folder, options.include_subfolders).await?
+            {
+                let source_path = runmat_filesystem::canonicalize_async(&access_path)
+                    .await
+                    .map_err(|source| {
+                        runtests_io_error(
+                            &RUNTESTS_ERROR_TARGET_NOT_FOUND,
+                            access_path.display().to_string(),
+                            source,
+                        )
+                    })?;
+                let is_alternate = source_path != access_path;
+                let spellings = paths.entry(source_path).or_default();
+                if is_alternate {
+                    spellings.insert(access_path);
+                }
             }
         }
     }
 
     let mut cases = Vec::new();
-    for path in paths {
+    for (path, alternative_access_paths) in paths {
         let source = runmat_filesystem::read_to_string_async(&path)
             .await
             .map_err(|err| {
                 runtests_io_error(&RUNTESTS_ERROR_FILE_READ, path.display().to_string(), err)
             })?;
-        let display_path = path;
         cases.push(ResolvedTestTarget {
-            source_path: display_path,
+            source_path: path,
             source,
+            alternative_access_paths,
         });
     }
 
