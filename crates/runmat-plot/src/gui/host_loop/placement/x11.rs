@@ -2,7 +2,7 @@
 
 use super::x11_area::{monitor_work_area, PixelRect, Strut};
 use super::{NativePlacementError as Error, NativePlacementReceipt, PlacementRequest, Window};
-use crate::presentation::window_placement::DesktopRect;
+use crate::presentation::window_placement::{DesktopRect, WindowPlacement};
 use std::ffi::{c_long, c_uchar, c_ulong, CStr};
 use std::ptr::{self, NonNull};
 use std::sync::OnceLock;
@@ -277,12 +277,20 @@ fn content_pixels(window: &Window) -> Option<[f64; 4]> {
 
 pub(super) struct Observation {
     expected: PixelRect,
+    requires_work_area_fit: bool,
     deadline: Instant,
 }
 
 impl Observation {
     pub(super) fn read(&self, window: &Window) -> Option<Result<NativePlacementReceipt, Error>> {
         if let Some(observed) = outer(window).filter(|frame| *frame == self.expected) {
+            if self.requires_work_area_fit {
+                // The WM can change state or panel reservations after moving
+                // the window. Matching coordinates alone do not prove it fits.
+                if !selected_work_area(window).is_ok_and(|area| area.contains(observed)) {
+                    return Some(Err(Error::Unconfirmed));
+                }
+            }
             let content_pixels = content_pixels(window);
             if outer(window) == Some(observed) {
                 return Some(Ok(NativePlacementReceipt::X11 {
@@ -319,6 +327,7 @@ pub(super) fn dispatch(window: &Window, request: &PlacementRequest) -> Result<Ob
     }
     Ok(Observation {
         expected,
+        requires_work_area_fit: request.placement == WindowPlacement::Onscreen,
         deadline: Instant::now() + OBSERVATION_LIMIT,
     })
 }

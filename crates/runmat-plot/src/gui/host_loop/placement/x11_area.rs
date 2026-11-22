@@ -35,6 +35,10 @@ impl PixelRect {
         }
         .nonempty()
     }
+
+    pub(super) fn contains(self, rect: Self) -> bool {
+        self.intersection(rect) == Some(rect)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -155,10 +159,10 @@ mod tests {
             monitor_work_area(root, primary, global, false, [taskbar]),
             Some(primary)
         );
-        assert_eq!(
-            monitor_work_area(root, secondary, global, false, [taskbar]),
-            Some(rect(1280, 0, 1024, 718))
-        );
+        let work_area = monitor_work_area(root, secondary, global, false, [taskbar]).unwrap();
+        assert_eq!(work_area, rect(1280, 0, 1024, 718));
+        assert!(work_area.contains(rect(1280, 0, 1024, 718)));
+        assert!(!work_area.contains(rect(1280, 0, 1024, 719)));
         assert!(monitor_work_area(root, secondary, global, false, []).is_none());
     }
 

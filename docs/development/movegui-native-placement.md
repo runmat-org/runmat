@@ -111,7 +111,10 @@ it applies only panel edge reservations that intersect the selected monitor.
 If the window manager reports a desktop-wide reservation without its edges,
 the host cannot assign it to a particular monitor. It watches for the
 requested outer frame for up to 750 ms so the window manager can process
-the change. A redirected or ignored move cannot produce a success receipt.
+the change. Before acknowledging an `onscreen` move, it rechecks the window,
+active desktop, and whole-frame fit in the current usable area. It does not
+resubmit a move if a panel reservation changes during the request. A
+redirected or ignored move cannot produce a success receipt.
 
 The hosts move visible, restored windows without requesting a resize,
 activating them or raising them. They refuse hidden, minimized or
