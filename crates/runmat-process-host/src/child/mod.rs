@@ -20,5 +20,7 @@ pub use retirement::{
     BootstrapBoundChild, ContainedChildRetirement, MemberRetirementBoundChild,
     ProcessRetirementLease, ProcessSpawnEvidence, RetirementBoundChild,
 };
+#[cfg(any(unix, windows))]
+pub(crate) use spawn::spawn_observed_with_file_control;
 pub use spawn::{spawn, spawn_observed};
 pub use startup::release_startup_stderr;
