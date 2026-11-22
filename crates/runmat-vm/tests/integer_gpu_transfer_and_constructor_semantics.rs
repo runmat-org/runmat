@@ -37,6 +37,7 @@ fn compiled_constructor_extensions_reject_in_matlab_mode() {
     }
 }
 
+#[cfg(feature = "native-accel")]
 #[test]
 fn compiled_integer_gpuarray_intent_and_gather_roundtrip() {
     runmat_accelerate::simple_provider::register_inprocess_provider();
@@ -55,6 +56,7 @@ fn compiled_integer_gpuarray_intent_and_gather_roundtrip() {
     .expect("compiled integer gpuArray transfer semantics");
 }
 
+#[cfg(feature = "native-accel")]
 #[test]
 fn compiled_gpudevice_integer_selector_requires_physical_control_not_a_facade() {
     runmat_accelerate::simple_provider::register_inprocess_provider();
