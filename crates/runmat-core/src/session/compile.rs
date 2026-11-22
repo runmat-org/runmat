@@ -1741,6 +1741,9 @@ impl RunMatSession {
         };
         let source_name = self.current_source_name().to_string();
         let source_fullpath_name = self.current_source_fullpath_name().map(ToString::to_string);
+        // Direct text has no admitted file access path. Its display name
+        // (even a .m name) does not grant file authority or file-local scope.
+        let repl_submission = portable_source.is_none() && source_fullpath_name.is_none();
         // Selected executable sources have already crossed their own authority
         // boundary; resolve an interactive source only for interactive input.
         let interactive_source;
@@ -1775,14 +1778,20 @@ impl RunMatSession {
                                 .build(),
                         )
                     })?;
-            } else if portable_source.is_none() && source_fullpath_name.is_none() {
+            } else if repl_submission {
                 super::dynamic::lower_interactive_test_case_default_constructor(&mut ast.body)
                     .map_err(RunError::Runtime)?;
             }
-            let primary_function_names = source_entry_function(&ast.body)
-                .into_iter()
-                .map(ToString::to_string)
-                .collect::<HashSet<_>>();
+            let primary_function_names = if repl_submission {
+                function_names_in_statements(&ast.body)
+                    .map(str::to_owned)
+                    .collect()
+            } else {
+                source_entry_function(&ast.body)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            };
             let mut companion = self
                 .pending_companion_source_discovery
                 .take()
@@ -1946,6 +1955,7 @@ impl RunMatSession {
                     .with_project_symbol_aliases(&project_symbol_aliases)
                     .with_top_level_sources(&source_table.statement_sources)
                     .with_primary_source(primary_source)
+                    .with_repl_submission(repl_submission)
                     .with_private_functions(
                         &private_companion_function_owners,
                         &private_companion_function_aliases,

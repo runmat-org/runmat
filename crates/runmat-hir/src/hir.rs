@@ -56,14 +56,15 @@ impl HirAssembly {
                 let Some(module) = self.modules.get(function.module.0) else {
                     return Role::Unknown;
                 };
-                if matches!(module.source_unit, SourceUnitKind::FunctionFile)
-                    && module.top_level_functions.first() == Some(&function.id)
+                if !module.top_level_functions.contains(&function.id) {
+                    Role::Unknown
+                } else if matches!(module.source_unit, SourceUnitKind::ReplSubmission)
+                    || (matches!(module.source_unit, SourceUnitKind::FunctionFile)
+                        && module.top_level_functions.first() == Some(&function.id))
                 {
                     Role::Primary
-                } else if module.top_level_functions.contains(&function.id) {
-                    Role::Local
                 } else {
-                    Role::Unknown
+                    Role::Local
                 }
             }
         }
