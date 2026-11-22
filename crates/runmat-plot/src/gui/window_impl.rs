@@ -217,6 +217,8 @@ pub(in crate::gui) enum WindowRenderError {
     Surface(#[from] wgpu::SurfaceError),
     #[error("ordered axes composition failed: {0}")]
     AxisComposition(String),
+    #[error("the selected Grid scroll was cancelled or its scene was replaced")]
+    GridScrollRetired,
 }
 #[cfg(feature = "gui")]
 impl<'window> PlotWindow<'window> {
@@ -767,6 +769,36 @@ impl<'window> PlotWindow<'window> {
             self.dismiss_context_popup_and_redraw();
         }
         paint
+    }
+
+    pub(super) fn present_grid_scroll(
+        &mut self,
+        request: crate::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, super::frame_command::FrameError> {
+        use super::frame_command::FrameError;
+        let Some(viewport) = self.active_app_viewport() else { return Ok(false) };
+        let Some(surface) = self.app_geometry.clone() else { return Ok(false) };
+        if !self.app_geometry_scene.as_ref().is_some_and(|scene| {
+            scene.figure.shares_lease(request.figure()) && scene.scene.shares_lease(request.scene())
+        }) || !surface.queue_programmatic_grid_scroll(&request)
+        {
+            return Ok(false);
+        }
+        let access = self.plot_renderer.wgpu_renderer.access.clone();
+        match access.with_shared(|emission| self.render_with_emission(emission))
+            .map_err(|error| FrameError::Render(error.to_string()))?
+        {
+            Err(WindowRenderError::GridScrollRetired) => return Ok(false),
+            Err(error) => return Err(FrameError::Render(error.to_string())),
+            Ok(()) => {}
+        }
+        if self.active_app_viewport() == Some(viewport)
+            && surface.did_present_programmatic_grid_scroll(&request)
+        {
+            Ok(true)
+        } else {
+            Err(FrameError::Render("the exact Grid scroll frame was not acknowledged".into()))
+        }
     }
 
     /// Attach a signal that lets external callers request the window to close.
@@ -1812,6 +1844,11 @@ impl<'window> PlotWindow<'window> {
             self.egui_renderer.free_texture(id);
         }
 
+        if app_frame.as_ref().is_some_and(|(_, attempt, viewport, _)| {
+            !attempt.grid_request_admits_paint(|| self.active_app_viewport() == Some(*viewport))
+        }) {
+            return Err(WindowRenderError::GridScrollRetired);
+        }
         // Submit commands
         emission.queue().submit(
             egui_prepare_commands

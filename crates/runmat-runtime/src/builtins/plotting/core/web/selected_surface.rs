@@ -284,6 +284,16 @@ impl WebSurfacePresentationPort {
         super::wasm::present_explicit_context_popup(self, runtime, request)
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "menu-qualification"))]
+    pub(crate) fn present_grid_scroll(
+        &self,
+        runtime: &RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, RuntimeError> {
+        self.check_live(runtime)?;
+        super::wasm::present_grid_scroll(self, runtime, request)
+    }
+
     #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
     pub(crate) fn focus_app_editor(
         &self,

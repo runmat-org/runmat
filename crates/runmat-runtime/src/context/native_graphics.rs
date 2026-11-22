@@ -614,6 +614,59 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         self.admits_staged_menu_qualification(runtime) && !self.0.opener.is_closed()
     }
 
+    #[cfg(feature = "menu-qualification")]
+    fn prepare_grid_scroll<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> Result<super::graphics_presentation::RuntimeGridScrollCompletion<'a>, RuntimeError> {
+        use runmat_plot::gui::frame_command::FrameDisposition;
+        let generation = runtime.cancellation();
+        let receiver = request.figure().clone();
+        let scene = request.scene().clone();
+        let port = self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
+        if !request.is_current() || !port.is_live() {
+            return Err(error("Grid scroll selection has retired"));
+        }
+        Ok(Box::pin(async move {
+            let check = || {
+                let current = self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
+                if !port.shares_live_window(&current) {
+                    return Err(error("Grid scroll window was replaced"));
+                }
+                Ok(())
+            };
+            check()?;
+            let mut ticket = std::pin::pin!(port.present_grid_scroll(request));
+            let result = runtime.cpu_cooperation()
+                .await_cancellable(runtime.scope(poll_fn(|cx| {
+                    if let Err(failure) = check() {
+                        return Poll::Ready(Err(failure));
+                    }
+                    ticket.as_mut().poll(cx).map(|result| {
+                        result.map_err(|cause| source_error("native Grid scroll failed", cause))
+                    })
+                })))
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))
+                .and_then(|result| result)
+                .and_then(|presented| {
+                    check()?;
+                    if !presented {
+                        return Err(error("the selected native window did not acknowledge the Grid scroll"));
+                    }
+                    Ok(true)
+                });
+            result.map_err(|failure| {
+                super::attach_graphics_disposition(failure, match ticket.abandon() {
+                    FrameDisposition::NotPublished => super::GraphicsFlushDisposition::NotPublished,
+                    FrameDisposition::Indeterminate => super::GraphicsFlushDisposition::Indeterminate,
+                    FrameDisposition::Published => super::GraphicsFlushDisposition::Published,
+                })
+            })
+        }))
+    }
+
     fn prepare_native_figure_wait<'a>(
         &'a self,
         runtime: &'a super::RuntimeContext,

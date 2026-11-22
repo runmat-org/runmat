@@ -1520,6 +1520,34 @@ impl WebRenderer {
         Ok(crate::plots::app_geometry::ProgrammaticPopupReceipt::Unavailable)
     }
 
+    #[cfg(feature = "egui-overlay")]
+    #[doc(hidden)]
+    pub fn present_grid_scroll(
+        &mut self,
+        request: crate::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, WebRendererError> {
+        if self.overlay.is_none() || !self.has_current_app_viewport()
+            || !self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
+                figure.shares_lease(request.figure()) && scene.shares_lease(request.scene())
+            })
+            || !self.app_geometry.queue_programmatic_grid_scroll(&request)
+        {
+            return Ok(false);
+        }
+        let access = self.access.clone();
+        let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
+            Ok(self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
+                && self.has_current_app_viewport()
+                && self.app_geometry.did_present_programmatic_grid_scroll(&request))
+        };
+        if access.session_allows_device_access() {
+            access.with_shared(redraw)
+        } else {
+            access.with_selected_web_surface_render(redraw)
+        }
+        .map_err(WebRendererError::from)?
+    }
+
     #[cfg(not(feature = "egui-overlay"))]
     pub fn render_selected_app_input(
         &mut self,
@@ -2406,6 +2434,12 @@ impl WebRenderer {
             }
         }
 
+        #[cfg(feature = "egui-overlay")]
+        if app_attempt.as_ref().is_some_and(|attempt| {
+            !attempt.grid_request_admits_paint(|| self.has_current_app_viewport())
+        }) {
+            return Err(WebRendererError::Render("the selected Grid scroll was cancelled or its scene was replaced".into()));
+        }
         emission.queue().submit(
             preparation
                 .into_iter()

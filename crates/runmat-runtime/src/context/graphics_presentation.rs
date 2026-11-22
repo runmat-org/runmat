@@ -37,6 +37,13 @@ pub type RuntimeContextPopupCompletion<'a> = Pin<
     >,
 >;
 
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+)))]
+#[doc(hidden)]
+pub type RuntimeGridScrollCompletion<'a> = Pin<Box<dyn Future<Output = Result<bool, RuntimeError>> + 'a>>;
+
 /// Work admitted by one exact browser input. A deferred popup remains owned
 /// by the selected renderer while the session drains its existing queue.
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
@@ -375,6 +382,19 @@ pub trait RuntimeGraphicsPresentationService {
     #[doc(hidden)]
     fn supports_app_grid_scroll(&self, _runtime: &super::RuntimeContext) -> bool {
         false
+    }
+
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )))]
+    #[doc(hidden)]
+    fn prepare_grid_scroll<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> Result<RuntimeGridScrollCompletion<'a>, RuntimeError> {
+        Err(selected::unavailable())
     }
 
     /// Prepare keyboard focus on the exact already presented control. A

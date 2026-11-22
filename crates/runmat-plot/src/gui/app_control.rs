@@ -1421,6 +1421,37 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         assert!(surface.read_grid_scroll(&figure, &scene, 0).is_none());
         assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
 
+        use crate::plots::app_geometry::GridScrollRequest;
+        use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+        let allowed = Arc::new(AtomicBool::new(true));
+        let request = |command| {
+            let allowed = allowed.clone();
+            GridScrollRequest::new(figure.clone(), scene.clone(), grid_receiver.clone(), command,
+                move || allowed.load(Ordering::Acquire)).unwrap()
+        };
+        let corner = request(GridScrollCommand::Edges {
+            horizontal: Some(GridScrollEdge::Leading), vertical: Some(GridScrollEdge::Leading),
+        });
+        assert!(surface.queue_programmatic_grid_scroll(&corner));
+        assert!(!surface.did_present_programmatic_grid_scroll(&corner));
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(attempt.grid_request_admits_paint(|| true));
+        assert_eq!(submit(attempt).offset, [0.0; 2]);
+        assert!(surface.did_present_programmatic_grid_scroll(&corner));
+        assert!(!surface.queue_programmatic_grid_scroll(&corner));
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [0.0; 2]);
+        assert!(!surface.did_present_programmatic_grid_scroll(&corner));
+
+        let cancelled = request(GridScrollCommand::Reveal(GraphicsGridChild::AppControl(2)));
+        assert!(surface.queue_programmatic_grid_scroll(&cancelled));
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        assert!(!attempt.grid_request_admits_paint(|| false));
+        allowed.store(false, Ordering::Release);
+        assert!(!attempt.grid_request_admits_paint(|| true));
+        drop(attempt);
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [0.0; 2]);
+        assert!(!surface.did_present_programmatic_grid_scroll(&cancelled));
+
         let empty = GraphicsSceneLease::candidate(43);
         let attempt = surface.begin(&figure, &empty).unwrap();
         let geometry = paint_controls(&attempt, &controls[..1], &[]);

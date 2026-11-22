@@ -46,6 +46,19 @@ can move, the existing input path handles it. A grid that consumes an
 event does not also pan or zoom an underlying chart. Ctrl/Cmd wheel
 continues to use the host's existing gesture behavior.
 
+For a selected, already presented grid, use `scroll(g,"top")` or
+`scroll(g,"right")` to move one axis and `scroll(g,"bottom","right")`
+to move both. Pass two numeric scalars or a two-element row vector to
+place the viewport at pixel coordinates: `scroll(g,100,-30)` moves the
+view 100 pixels right and 30 pixels down unless the measured overflow
+ends sooner. `scroll(g,child)` brings an exact direct app control, table,
+or UI axes into view. A hidden component without a painted placement
+cannot produce a successful reveal. See [MATLAB R2026a scroll](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.container.tree.scroll.html).
+
+These commands return no outputs. They require `Scrollable="on"` and a
+current viewport on the owning Figure. A retired receiver, unpresented
+scene, or cancelled request cannot acknowledge completion.
+
 Set `ContextMenu` at construction or afterward to attach a menu from the
 same Figure. Right-click a blank part of the grid to open it. Children
 retain their own input targets. A function-handle opening callback for a
@@ -58,8 +71,8 @@ data for grids containing axes or in a browser without screen coordinates.
 
 Before registering in stock, qualify the compiled script and actual
 presented geometry on the native and Browser hosts. Some of the supported parent types still
-need their own stock constructors. This path still lacks the language
-`scroll` operation, cross-Figure transfer, complete Grid context-menu
+need their own stock constructors. This path still lacks scroll on
+other component classes, cross-Figure transfer, complete Grid context-menu
 hit and callback qualification, and the documented callback queue policies. The
 ordinary finite managed-coordinate refusal still applies.
 
@@ -68,8 +81,8 @@ attempt without changing track sizes. It clamps pixel and edge requests to
 measured overflow, or reveals an exact direct child through the existing
 paint and clipping path. A frame that never presents cannot change the
 acknowledged offset. The qualification fixture drives this presenter API
-directly. The selected `Scrollable` property and wheel wiring still
-need real Native and Browser input evidence. A new scene or resize
+directly. The selected `Scrollable` property, wheel wiring, and
+programmatic forms still need real Native and Browser evidence. A new scene or resize
 retires the previous scroll observation; preserving offsets across an
 authorized scene or viewport replacement requires its own admission.
 Figure replay uses schema 25 when a grid has `Scrollable` on. Earlier

@@ -97,6 +97,12 @@ pub(crate) use activation::submit_presented_activation;
 mod tabs;
 #[path = "app_control/grid.rs"]
 pub(super) mod grid;
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+)))]
+#[path = "app_control/grid_scroll.rs"]
+pub(super) mod grid_scroll;
 #[path = "app_control/reparent.rs"]
 mod reparent;
 #[path = "app_control/discovery.rs"]

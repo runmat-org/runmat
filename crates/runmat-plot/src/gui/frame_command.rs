@@ -29,8 +29,8 @@ mod explicit_context;
 mod user_close;
 pub use user_close::{NativeFigureCloseRequest, NativeFigureCloseSink, NativeFigureCloseTicket};
 pub(super) use user_close::WindowCloseInput;
-use explicit_context::ExplicitContextCommand;
-pub use explicit_context::ExplicitContextTicket;
+use explicit_context::{ExplicitContextCommand, GridScrollCommand};
+pub use explicit_context::{ExplicitContextTicket, GridScrollTicket};
 pub use geometry::{
     AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
     NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket,
@@ -122,6 +122,7 @@ pub(super) enum NativeWindowRequest {
     Frame(FrameCommand),
     Geometry(WindowGeometryCommand),
     ExplicitContext(ExplicitContextCommand),
+    GridScroll(GridScrollCommand),
 }
 
 /// The runtime's exact selected scene. Both leases are descriptive until

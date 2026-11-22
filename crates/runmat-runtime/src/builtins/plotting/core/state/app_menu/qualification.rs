@@ -24,6 +24,11 @@ const LABEL: &str = "uilabel";
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 const GRID: &str = "uigridlayout";
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+use super::app_control::grid_scroll::NAME as GRID_SCROLL;
 
 #[derive(Clone, Copy)]
 enum Constructor {
@@ -66,6 +71,11 @@ pub(crate) fn selected_qualification_binding(
             all(feature = "plot-web", target_arch = "wasm32")
         ))]
         GRID => (GRID, invoke_grid_layout),
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        GRID_SCROLL => (GRID_SCROLL, invoke_grid_scroll),
         _ => return None,
     };
     admits(runtime, builtin).then(|| RuntimeBuiltinBinding::new(
@@ -103,6 +113,26 @@ fn invoke_label(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFutur
 ))]
 fn invoke_grid_layout(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
     invoke(invocation, GRID, Constructor::GridLayout)
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn invoke_grid_scroll(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
+    let BuiltinContinuationInput { args, context, requested_outputs, .. } = match invocation.into_continuation_input() {
+        Ok(input) => input,
+        Err(error) => return rejected_builtin_future(error),
+    };
+    admitted_builtin_future_with(context, GRID_SCROLL, move |runtime| async move {
+        let runtime = runtime.as_ref().filter(|runtime| admits(runtime, GRID_SCROLL))
+            .ok_or_else(|| super::error(GRID_SCROLL, "requires the selected Grid scroll presenter"))?;
+        if requested_outputs.is_some_and(|count| count != 0) {
+            return Err(super::error(GRID_SCROLL, "does not return outputs"));
+        }
+        super::app_control::grid_scroll::dispatch(runtime, args.view()).await?;
+        Ok(RootedValueSequence::empty())
+    })
 }
 
 fn invoke(

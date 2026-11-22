@@ -30,6 +30,12 @@ mod graphics_presentation;
 #[cfg(feature = "plot-core")]
 #[doc(hidden)]
 pub use graphics_presentation::RuntimeContextPopupCompletion;
+#[cfg(all(feature = "menu-qualification", any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+)))]
+#[doc(hidden)]
+pub use graphics_presentation::RuntimeGridScrollCompletion;
 #[cfg(feature = "plot-core")]
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::app_control::{
