@@ -94,6 +94,12 @@ pub const FIGURE_DIAGNOSTIC_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorD
     when: "The caller requests more than one output.",
     message: "FigureDiagnostic returns at most one diagnostic handle",
 };
+const FIGURE_DIAGNOSTIC_UNAVAILABLE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.FIGURE_DIAGNOSTIC_UNAVAILABLE",
+    identifier: Some("RunMat:Testing:FigureDiagnosticUnavailable"),
+    when: "The Runtime was built without plotting support.",
+    message: "FigureDiagnostic requires the plot-core runtime feature",
+};
 pub const FIGURE_DIAGNOSTIC_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure, ...)",
@@ -110,6 +116,7 @@ pub const FIGURE_DIAGNOSTIC_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             message: "FigureDiagnostic requires one live Figure and valid format and prefix options",
         },
         FIGURE_DIAGNOSTIC_OUTPUT_ERROR,
+        FIGURE_DIAGNOSTIC_UNAVAILABLE,
     ],
 };
 pub const DIAGNOSE_FIGURE_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -132,7 +139,7 @@ pub const DIAGNOSE_FIGURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[DIAGNOSE_FIGURE_OUTPUT_ERROR],
+    errors: &[DIAGNOSE_FIGURE_OUTPUT_ERROR, FIGURE_DIAGNOSTIC_UNAVAILABLE],
 };
 const LOG_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {

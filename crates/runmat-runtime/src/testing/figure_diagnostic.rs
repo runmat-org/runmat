@@ -1,19 +1,25 @@
 //! Selected Figure diagnostic evaluation shared by test recording owners.
 
 use runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC as FIGURE_DIAGNOSTIC;
-use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, Value};
+#[cfg(feature = "plot-core")]
+use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef};
+use runmat_value::Value;
 
+#[cfg(feature = "plot-core")]
 use crate::builtins::plotting::figure_persistence::DiagnosticFigureFormat;
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::{BuiltinResult, RuntimeError};
 
+#[cfg(feature = "plot-core")]
 const FORMATS: [DiagnosticFigureFormat; 2] =
     [DiagnosticFigureFormat::Fig, DiagnosticFigureFormat::Png];
+#[cfg(feature = "plot-core")]
 const PREFIX: &str = "Figure_";
 
 #[doc(hidden)]
 #[derive(Clone, Debug)]
+#[cfg(feature = "plot-core")]
 pub struct FigureDiagnostic {
     diagnostic: RootedValue,
     receiver: GraphicsReceiverRef,
@@ -21,12 +27,20 @@ pub struct FigureDiagnostic {
     prefix: String,
 }
 
+// A headless runtime cannot retain a Figure diagnostic. Keep the existing
+// callback protocol typed without inventing a headless Figure receiver.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+#[cfg(not(feature = "plot-core"))]
+pub enum FigureDiagnostic {}
+
 #[doc(hidden)]
 pub struct LocalDiagnostic {
     pub message: String,
     pub artifact_receipt: Option<String>,
     // A direct diagnose caller can inspect the local failure. Test events
     // still receive only the portable summary and the opaque receipt.
+    #[cfg(feature = "plot-core")]
     failure: Option<RuntimeError>,
 }
 
@@ -36,11 +50,13 @@ impl LocalDiagnostic {
         Self {
             message,
             artifact_receipt: None,
+            #[cfg(feature = "plot-core")]
             failure: None,
         }
     }
 }
 
+#[cfg(feature = "plot-core")]
 pub(crate) fn construct(
     runtime: &RuntimeContext,
     args: crate::call::BuiltinArguments,
@@ -111,6 +127,7 @@ pub(crate) fn construct(
     )
 }
 
+#[cfg(feature = "plot-core")]
 pub(crate) async fn diagnose(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<()> {
     let request = FigureDiagnostic::from_value(runtime, value)?
         .ok_or_else(|| invalid("diagnose requires a FigureDiagnostic handle").build())?;
@@ -129,6 +146,7 @@ pub(crate) async fn diagnose(runtime: &RuntimeContext, value: &Value) -> Builtin
     Ok(())
 }
 
+#[cfg(feature = "plot-core")]
 fn retain_figure(runtime: &RuntimeContext, input: &Value) -> BuiltinResult<RootedValue> {
     use crate::builtins::plotting::state::{
         figure_graphics_receiver, graphics_receiver_object, graphics_receiver_valid, FigureHandle,
@@ -163,6 +181,7 @@ fn retain_figure(runtime: &RuntimeContext, input: &Value) -> BuiltinResult<Roote
     RootedValue::in_context(figure, runtime)
 }
 
+#[cfg(feature = "plot-core")]
 fn typed_figure(value: &Value) -> Option<GraphicsReceiverRef> {
     let Value::HandleObject(figure) = value else {
         return None;
@@ -174,6 +193,7 @@ fn typed_figure(value: &Value) -> Option<GraphicsReceiverRef> {
         .filter(|receiver| matches!(receiver.kind(), GraphicsReceiverKind::Figure { .. }))
 }
 
+#[cfg(feature = "plot-core")]
 impl FigureDiagnostic {
     /// Read a framework FigureDiagnostic without exposing or rebuilding its
     /// receiver as a number. No GC borrow is retained over evaluation.
@@ -358,6 +378,51 @@ impl FigureDiagnostic {
     }
 }
 
+#[cfg(not(feature = "plot-core"))]
+pub(crate) fn construct(
+    _: &RuntimeContext,
+    _: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    Err(graphics_unavailable())
+}
+
+#[cfg(not(feature = "plot-core"))]
+pub(crate) async fn diagnose(_: &RuntimeContext, _: &Value) -> BuiltinResult<()> {
+    Err(graphics_unavailable())
+}
+
+#[cfg(not(feature = "plot-core"))]
+impl FigureDiagnostic {
+    pub(super) fn from_value(_: &RuntimeContext, value: &Value) -> BuiltinResult<Option<Self>> {
+        match value {
+            Value::HandleObject(handle) if handle.class_name == FIGURE_DIAGNOSTIC => {
+                Err(graphics_unavailable())
+            }
+            Value::ObjectArray(array) if array.class_name().is(FIGURE_DIAGNOSTIC) => {
+                Err(graphics_unavailable())
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub async fn evaluate(
+        &self,
+        _: &RuntimeContext,
+        _: Option<&super::LocalTestArtifacts>,
+    ) -> LocalDiagnostic {
+        match *self {}
+    }
+}
+
+#[cfg(not(feature = "plot-core"))]
+pub(super) fn graphics_unavailable() -> RuntimeError {
+    crate::build_runtime_error("FigureDiagnostic requires the plot-core runtime feature")
+        .with_identifier("RunMat:Testing:FigureDiagnosticUnavailable")
+        .with_builtin(FIGURE_DIAGNOSTIC.display_name())
+        .build()
+}
+
+#[cfg(feature = "plot-core")]
 fn text(value: &Value, runtime: &RuntimeContext) -> BuiltinResult<runmat_value::Utf8Text> {
     match value {
         Value::String(_) | Value::StringArray(_) => {
@@ -369,6 +434,7 @@ fn text(value: &Value, runtime: &RuntimeContext) -> BuiltinResult<runmat_value::
     }
 }
 
+#[cfg(feature = "plot-core")]
 fn parse_formats(
     runtime: &RuntimeContext,
     formats: &Value,
@@ -406,10 +472,12 @@ fn parse_formats(
     Ok(selected_formats)
 }
 
+#[cfg(feature = "plot-core")]
 fn text_vector(shape: &[usize]) -> bool {
     shape.len() == 2 && (shape[0] == 1 || shape[1] == 1)
 }
 
+#[cfg(feature = "plot-core")]
 fn parse_format(value: &str) -> Result<DiagnosticFigureFormat, RuntimeError> {
     match value {
         "fig" => Ok(DiagnosticFigureFormat::Fig),
@@ -418,6 +486,7 @@ fn parse_format(value: &str) -> Result<DiagnosticFigureFormat, RuntimeError> {
     }
 }
 
+#[cfg(feature = "plot-core")]
 fn invalid(message: &str) -> crate::runtime_error::RuntimeErrorBuilder {
     crate::build_runtime_error(message)
         .with_identifier("RunMat:Testing:InvalidFigureDiagnostic")

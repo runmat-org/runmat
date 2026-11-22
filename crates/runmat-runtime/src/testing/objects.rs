@@ -3,6 +3,7 @@ use runmat_test::result::{Diagnostic, TestResult};
 use runmat_value::{ObjectArray, ObjectInstance, UnboundedObjectBuilder, Value};
 
 mod contextual;
+#[cfg(feature = "plot-core")]
 pub(super) use contextual::string_row;
 pub use contextual::{
     object_array_or_scalar_in_context, object_from_fields_in_context,

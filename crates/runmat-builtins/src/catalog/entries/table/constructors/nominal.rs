@@ -73,7 +73,7 @@ const DEFINITION: entry::Definition = entry::Definition {
         summary: "Create a legacy nominal array from unordered observations.",
         description: "Use `nominal(X)` to assign labels to the sorted levels in `X`. For new code, use `categorical`.",
         keywords: &["nominal", "unordered", "category", "levels", "labels", "bins"],
-        related: &["categorical", "iscategorical", "ordinal"],
+        related: &["categorical", "iscategorical", "ordinal", "nominal.getlevels", "nominal.levelcounts"],
         sections: &[
             BuiltinDocumentationSection { heading: "Label levels and bins", paragraphs: &[
                 "Supply labels in inferred level order or pass the levels explicitly. Duplicate labels combine levels. An observation outside the explicit levels is undefined.",
@@ -85,9 +85,10 @@ const DEFINITION: entry::Definition = entry::Definition {
             ]},
             BuiltinDocumentationSection { heading: "Read labels and select observations", paragraphs: &[
                 "Use `B.getlabels()` to read level labels as a row cell array of character vectors. The result includes declared levels that have no observations. Parenthesis selection uses ordinary array indices, including logical indices, colon and multidimensional selectors. Selected arrays retain the original level dictionary, including unused levels and undefined observations.",
+                "Use `getlevels(B)` to get one nominal observation per declared level. Use `levelcounts(B)` to count those levels, or pass a dimension to count down columns, across rows or along an N-D axis.",
                 "Use `reshape(B,newSize)` to change the dimensions without copying observations or changing their order. The result retains the nominal class and level dictionary.",
                 "Use `isundefined(B)` to find undefined observations without changing the array. Its logical result keeps the observation shape.",
-                "Label output and single-step parenthesis selection support finite managed host allocation. Dotted and chained method resolution currently require unrestricted host workspace. Assignment, level mutation, legacy conversions and grouping methods remain unsupported. The ordinal constructor currently returns an ordinal categorical array; these nominal methods do not change that separate compatibility limit.",
+                "Direct label and level reads, counts, and single-step parenthesis selection support finite managed host allocation. Dotted and chained method resolution currently require unrestricted host workspace. Assignment, level mutation, legacy conversions and grouping methods remain unsupported. The ordinal constructor currently returns an ordinal categorical array; these nominal methods do not change that separate compatibility limit.",
             ]},
             BuiltinDocumentationSection { heading: "Save and load", paragraphs: &[
                 "RunMat MAT files preserve the nominal class, observation shape, undefined entries, and unused levels. Loading requires unrestricted host workspace. MATLAB's legacy object serialization format is not covered by this path.",

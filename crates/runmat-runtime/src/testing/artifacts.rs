@@ -9,8 +9,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use runmat_filesystem::{AtomicCreateResult, CapturedFsResourceLease, FsProvider};
+#[cfg(feature = "plot-core")]
 use runmat_value::GraphicsReceiverRef;
 
+#[cfg(feature = "plot-core")]
 use crate::builtins::plotting::figure_persistence::{
     DiagnosticFigureFormat, DiagnosticFigureSnapshot,
 };
@@ -48,7 +50,9 @@ pub struct LocalTestArtifacts {
 
 enum LocalTestArtifactDirectoryState {
     Pending(CapturedTestArtifactDirectory),
+    #[cfg(feature = "plot-core")]
     Reserving,
+    #[cfg(feature = "plot-core")]
     Ready(Rc<ReservedTestArtifactDirectory>),
     Unavailable,
     WorkerUnavailable(Rc<std::cell::Cell<bool>>),
@@ -135,6 +139,7 @@ impl fmt::Debug for LocalTestArtifacts {
 
 /// Distinguish actual completed writes from a failed later format.
 #[derive(Debug)]
+#[cfg(feature = "plot-core")]
 pub(crate) struct FigureArtifactPublication {
     pub(crate) completed: Vec<LocalTestArtifactReceipt>,
     pub(crate) failure: Option<RuntimeError>,
@@ -320,6 +325,7 @@ impl LocalTestArtifacts {
         .unwrap_or_else(|| Self::new(LocalTestArtifactDirectoryState::Unavailable))
     }
 
+    #[cfg(feature = "plot-core")]
     pub(super) fn capture_interactive(runtime: &RuntimeContext) -> BuiltinResult<Self> {
         let _scope = runtime.enter();
         runtime
@@ -335,6 +341,7 @@ impl LocalTestArtifacts {
         ))))
     }
 
+    #[cfg(feature = "plot-core")]
     async fn reserve(&self) -> BuiltinResult<Rc<ReservedTestArtifactDirectory>> {
         let pending = {
             let mut state = self.directory.borrow_mut();
@@ -358,6 +365,7 @@ impl LocalTestArtifacts {
         Ok(directory)
     }
 
+    #[cfg(feature = "plot-core")]
     pub(crate) async fn publish_figure(
         &self,
         runtime: &RuntimeContext,
@@ -400,7 +408,9 @@ impl LocalTestArtifacts {
     fn check_before_publication(&self) -> BuiltinResult<()> {
         match &*self.directory.borrow() {
             LocalTestArtifactDirectoryState::Pending(directory) => directory.authority.check(),
+            #[cfg(feature = "plot-core")]
             LocalTestArtifactDirectoryState::Ready(directory) => directory.authority.check(),
+            #[cfg(feature = "plot-core")]
             LocalTestArtifactDirectoryState::Reserving => Err(artifact_error(
                 "artifact directory reservation did not complete",
             )),
@@ -414,6 +424,7 @@ impl LocalTestArtifacts {
         }
     }
 
+    #[cfg(feature = "plot-core")]
     pub(crate) fn retain_publication(
         &self,
         publication: FigureArtifactPublication,
@@ -445,6 +456,7 @@ impl LocalTestArtifacts {
     }
 }
 
+#[cfg(feature = "plot-core")]
 pub(super) fn valid_figure_prefix(prefix: &str) -> bool {
     prefix.len() <= 160
         && !prefix.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
@@ -517,6 +529,26 @@ mod tests {
         assert!(duplicate.is_err());
         assert_eq!(original.read_project_path(&exact.path).unwrap(), b"first");
         assert!(replacement.read_project_path(&exact.path).is_err());
+
+        #[cfg(not(feature = "plot-core"))]
+        {
+            use super::super::figure_diagnostic;
+            let arguments = crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime))
+                .expect("empty argument pack");
+            let unsupported = Some("RunMat:Testing:FigureDiagnosticUnavailable");
+            let Err(constructor_error) = figure_diagnostic::construct(&runtime, arguments) else {
+                panic!("a headless runtime must refuse a Figure diagnostic");
+            };
+            assert_eq!(constructor_error.identifier(), unsupported);
+            let diagnostic = runmat_value::Value::string("ordinary text");
+            let diagnose_error =
+                futures::executor::block_on(figure_diagnostic::diagnose(&runtime, &diagnostic))
+                    .expect_err("a headless runtime must not diagnose a Figure");
+            assert_eq!(diagnose_error.identifier(), unsupported);
+            assert!(figure_diagnostic::FigureDiagnostic::from_value(&runtime, &diagnostic)
+                .expect("text retains its ordinary diagnostic path")
+                .is_none());
+        }
 
         #[cfg(feature = "plot-core")]
         {

@@ -629,22 +629,30 @@ pub(crate) fn try_register_failure_figure(
         runmat_value::Value::ObjectArray(array) if array.class_name().is(EXPECTED) => array.data(),
         _ => return Ok(false),
     };
-    let error = failure_diagnostic_error;
-    let selected = selected_failure_context(runtime, receiver).map_err(error)?;
-    let maximum = selected.borrow().limits.max_diagnostics_per_attempt as usize;
-    if diagnostics.len() > maximum {
-        return Err(error(
-            "onFailure exceeded the selected test's diagnostic item budget",
-        ));
+    #[cfg(not(feature = "plot-core"))]
+    {
+        let _ = (execution, receiver, diagnostics, include_assumptions);
+        Err(super::figure_diagnostic::graphics_unavailable())
     }
-    let mut actions = Vec::with_capacity(diagnostics.len());
-    for member in diagnostics {
-        let figure = super::figure_diagnostic::FigureDiagnostic::from_value(execution, member)?
-            .ok_or_else(|| error("onFailure requires valid FigureDiagnostic array elements"))?;
-        actions.push(super::FailureDiagnosticAction::Figure(figure));
+    #[cfg(feature = "plot-core")]
+    {
+        let error = failure_diagnostic_error;
+        let selected = selected_failure_context(runtime, receiver).map_err(error)?;
+        let maximum = selected.borrow().limits.max_diagnostics_per_attempt as usize;
+        if diagnostics.len() > maximum {
+            return Err(error(
+                "onFailure exceeded the selected test's diagnostic item budget",
+            ));
+        }
+        let mut actions = Vec::with_capacity(diagnostics.len());
+        for member in diagnostics {
+            let figure = super::figure_diagnostic::FigureDiagnostic::from_value(execution, member)?
+                .ok_or_else(|| error("onFailure requires valid FigureDiagnostic array elements"))?;
+            actions.push(super::FailureDiagnosticAction::Figure(figure));
+        }
+        register_failure_actions(runtime, receiver, actions.into_iter(), include_assumptions)?;
+        Ok(true)
     }
-    register_failure_actions(runtime, receiver, actions.into_iter(), include_assumptions)?;
-    Ok(true)
 }
 
 fn failure_diagnostic_error(message: &'static str) -> crate::RuntimeError {
