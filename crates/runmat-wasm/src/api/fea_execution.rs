@@ -3,6 +3,7 @@ use super::fea_run_context::LocalFeaRunContext;
 use super::session::RunMatWasm;
 use crate::runtime::filesystem::captured::CapturedFilesystem;
 use crate::wire::errors::{js_error, js_value_to_string};
+use runmat_filesystem::workspace_access::SealedWorkspaceCommitKey;
 use runmat_analysis_execution::{
     GeometryProviderProfile, PreparedFeaGeometry, PreparedGeometryMaterializationProgram,
     PreparedGeometrySource, SerialAnalysisHost,
@@ -11,7 +12,7 @@ use runmat_core::{FeaGeometryExecutionHost, PreparedSerialFeaStudy};
 use runmat_execution::Digest;
 use runmat_runtime::analysis::fea_run_admission::{FeaRunKind, FeaRunOutcome, FeaRunRequest};
 use runmat_runtime::analysis::AnalysisExecutionReadiness;
-use std::path::Path;
+use std::{future::Future, io, path::Path, pin::Pin};
 use wasm_bindgen::{prelude::*, JsCast};
 
 mod plan;
@@ -31,6 +32,37 @@ pub(crate) struct BrowserFeaSelection {
 }
 struct BrowserGeometryHost<'a> {
     context: &'a LocalFeaRunContext,
+}
+
+struct BrowserArtifactJournal<'a> {
+    plan: &'a str,
+    record: &'a js_sys::Function,
+}
+
+impl runmat_runtime::analysis::storage::AnalysisArtifactSealJournal for BrowserArtifactJournal<'_> {
+    fn record_before_finish(
+        &self,
+        key: SealedWorkspaceCommitKey,
+    ) -> Pin<Box<dyn Future<Output = io::Result<()>> + '_>> {
+        Box::pin(async move {
+            let key = crate::wire::json_contract_to_js(&key)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+            let result = self
+                .record
+                .call2(&JsValue::UNDEFINED, &JsValue::from_str(self.plan), &key)
+                .map_err(|_| io::Error::other("the selected simulation journal refused the key"))?;
+            let promise: js_sys::Promise = result.dyn_into().map_err(|_| {
+                io::Error::other("the selected simulation journal did not return a durable acknowledgement")
+            })?;
+            let ack = wasm_bindgen_futures::JsFuture::from(promise)
+                .await
+                .map_err(|_| io::Error::other("the selected simulation journal could not retain the key"))?;
+            if ack.as_bool() != Some(true) {
+                return Err(io::Error::other("the selected simulation journal did not acknowledge the key"));
+            }
+            Ok(())
+        })
+    }
 }
 #[wasm_bindgen]
 extern "C" {
@@ -260,6 +292,56 @@ impl RunMatWasm {
         self.run_fea_source_in_scope(path, plan_id, &filesystem)
             .await
     }
+
+    /// Use only a host-selected durable recorder from the original run owner.
+    /// The returned Promise must resolve true after the exact key is durable.
+    #[wasm_bindgen(js_name=runFeaSourceWithRetainedReceipt)]
+    pub async fn run_fea_source_with_retained_receipt_js(
+        &self,
+        path: String,
+        plan_id: String,
+        inputs: JsValue,
+        record: js_sys::Function,
+    ) -> Result<JsValue, JsValue> {
+        let (filesystem, path) = CapturedFilesystem::simulation(&path, inputs)?;
+        self.run_fea_source_with_journal(path, plan_id, &filesystem, Some(&record))
+            .await
+    }
+
+    /// Recover only the exact publication recorded by a previous Worker.
+    /// The currently selected filesystem still has to attest the writer.
+    #[wasm_bindgen(js_name=recoverFeaWorkspacePublication)]
+    pub async fn recover_fea_workspace_publication_js(
+        &self,
+        record: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let key: SealedWorkspaceCommitKey = serde_wasm_bindgen::from_value(record)
+            .map_err(|_| js_error("Invalid simulation publication key."))?;
+        let (filesystem, _) =
+            CapturedFilesystem::simulation(&key.logical_selection().root, JsValue::UNDEFINED)?;
+        let _session = self.take_session()?;
+        let cancellation = runmat_execution::cancellation::CancellationSource::new();
+        let _interrupt =
+            super::session::install_wasm_interrupt(&self.active_interrupt, cancellation.clone());
+        let outcome = super::session::await_wasm_preparation(&cancellation, async {
+            filesystem
+                .run_original(async {
+                    let provider = runmat_filesystem::current_provider();
+                    key.lookup_with_selected_provider(&provider, key.finish_request(), &mut || {
+                        if cancellation.token().is_cancelled() {
+                            Err(io::Error::new(io::ErrorKind::Interrupted, "simulation recovery was cancelled"))
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .await
+                    .map_err(|error| js_error(&error.to_string()))
+                })
+                .await?
+        })
+        .await?;
+        crate::wire::json_contract_to_js(&outcome).map_err(|error| js_error(&error.to_string()))
+    }
 }
 
 impl RunMatWasm {
@@ -313,9 +395,20 @@ impl RunMatWasm {
         plan_id: String,
         filesystem: &CapturedFilesystem,
     ) -> Result<JsValue, JsValue> {
+        self.run_fea_source_with_journal(path, plan_id, filesystem, None)
+            .await
+    }
+
+    async fn run_fea_source_with_journal(
+        &self,
+        path: String,
+        plan_id: String,
+        filesystem: &CapturedFilesystem,
+        record: Option<&js_sys::Function>,
+    ) -> Result<JsValue, JsValue> {
         use tracing::Instrument;
         let study = runmat_analysis_fea::progress::trace::study_span(&path);
-        self.run_fea_source_in_study_span(path, plan_id, filesystem, &study)
+        self.run_fea_source_in_study_span(path, plan_id, filesystem, &study, record)
             .instrument(study.clone())
             .await
     }
@@ -326,6 +419,7 @@ impl RunMatWasm {
         plan_id: String,
         filesystem: &CapturedFilesystem,
         study_span: &tracing::Span,
+        record: Option<&js_sys::Function>,
     ) -> Result<JsValue, JsValue> {
         use runmat_analysis_fea::progress::trace::{self, StudyStep};
         use tracing::Instrument;
@@ -493,7 +587,7 @@ impl RunMatWasm {
             context.check().await?;
             filesystem.run_original(async {
             let publication_identity = runmat_runtime::analysis::AnalysisStudyCompletionIdentity::new(format!("browser-fea:{plan_id}")).map_err(|e| js_error(&e))?;
-            let payload = runmat_runtime::analysis::storage::with_artifact_access(true, |_| {
+            let publish = |_: &dyn runmat_runtime::analysis::storage::AnalysisArtifactStore| {
                 let publication = runmat_runtime::analysis::publish_structural_study_result(
                     &result,
                     runmat_runtime::operations::OperationContext::new(None, None),
@@ -501,7 +595,14 @@ impl RunMatWasm {
                 ).map_err(|error| js_error(&error.message))?;
                 runmat_runtime::analysis::analysis_document_study_result(path, publication.data, Vec::new())
                     .map_err(|error| js_error(&error))
-            }).await.map_err(|error| js_error(&error.to_string()))??;
+            };
+            let payload = match record {
+                Some(record) => {
+                    let journal = BrowserArtifactJournal { plan: &plan_id, record };
+                    runmat_runtime::analysis::storage::with_selected_artifact_publication(&journal, publish).await
+                }
+                None => runmat_runtime::analysis::storage::with_artifact_access(true, publish).await,
+            }.map_err(|error| js_error(&error.to_string()))??;
             let payload =
                 crate::wire::json_contract_to_js(&payload).map_err(|e| js_error(&e.to_string()))?;
             Ok(payload)

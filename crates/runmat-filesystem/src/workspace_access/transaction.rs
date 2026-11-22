@@ -41,6 +41,7 @@ pub struct WorkspaceTransaction {
     root: PathBuf,
     revision: WorkspaceRevision,
     stage: TransactionStage,
+    captured_seal_authority: Option<[u8; 32]>,
     writable: bool,
     maximum_resident_bytes: u64,
 }
@@ -66,6 +67,44 @@ impl WorkspaceTransaction {
         root: PathBuf,
         writable: bool,
         maximum_resident_bytes: u64,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Self> {
+        Self::capture_selected(
+            provider,
+            root,
+            writable,
+            maximum_resident_bytes,
+            false,
+            checkpoint,
+        )
+        .await
+    }
+
+    /// Require a selected, authenticated streamed writer before reading the
+    /// workspace. This transaction cannot later publish without a seal.
+    pub async fn capture_with_selected_seal(
+        provider: Arc<dyn FsProvider>,
+        root: PathBuf,
+        maximum_resident_bytes: u64,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Self> {
+        Self::capture_selected(
+            provider,
+            root,
+            true,
+            maximum_resident_bytes,
+            true,
+            checkpoint,
+        )
+        .await
+    }
+
+    async fn capture_selected(
+        provider: Arc<dyn FsProvider>,
+        root: PathBuf,
+        writable: bool,
+        maximum_resident_bytes: u64,
+        require_seal: bool,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Self> {
         if provider.path_namespace() != FsPathNamespace::VirtualRooted {
@@ -111,6 +150,9 @@ impl WorkspaceTransaction {
         };
         check()?;
         let Some(access) = open(&provider, &logical, writable)? else {
+            if require_seal {
+                return Err(missing_streaming());
+            }
             let authority = provider
                 .local_workspace_authority()
                 .ok_or_else(missing_streaming)?;
@@ -123,9 +165,23 @@ impl WorkspaceTransaction {
                 root,
                 revision,
                 stage: TransactionStage::Local(stage),
+                captured_seal_authority: None,
                 writable,
                 maximum_resident_bytes,
             });
+        };
+        let (access, captured_seal_authority) = if require_seal {
+            let authority = access.transfer.prepare_workspace_seal(&mut check).await?;
+            if authority.identity == [0; 32] {
+                return Err(invalid("workspace seal authority is invalid"));
+            }
+            check()?;
+            (
+                publication::reopen(&provider, &logical, &access.wire)?,
+                Some(authority.identity),
+            )
+        } else {
+            (access, None)
         };
         let mut traversal =
             WorkspaceManifestTraversal::new(access.wire.clone()).map_err(invalid)?;
@@ -214,6 +270,7 @@ impl WorkspaceTransaction {
             root,
             revision,
             stage: TransactionStage::Streamed { wire, files: stage },
+            captured_seal_authority,
             writable,
             maximum_resident_bytes,
         })
@@ -339,6 +396,12 @@ impl WorkspaceTransaction {
         if !self.writable {
             return Ok(None);
         }
+        if self.captured_seal_authority.is_some() && !matches!(seal, CommitSeal::SelectedProvider) {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                "the captured workspace write requires its selected seal",
+            ));
+        }
         let mut check = || {
             checkpoint()?;
             check_resource(self.resource.as_ref())
@@ -368,6 +431,15 @@ impl WorkspaceTransaction {
                 let authority = access.transfer.prepare_workspace_seal(&mut check).await?;
                 if authority.identity == [0; 32] {
                     return Err(invalid("workspace seal authority is invalid"));
+                }
+                if self
+                    .captured_seal_authority
+                    .is_some_and(|original| original != authority.identity)
+                {
+                    return Err(io::Error::new(
+                        ErrorKind::PermissionDenied,
+                        "workspace seal authority changed after capture",
+                    ));
                 }
                 check()?;
                 (
