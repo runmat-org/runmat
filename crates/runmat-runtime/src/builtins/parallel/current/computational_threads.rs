@@ -146,6 +146,21 @@ mod tests {
             assert!(call(&runtime, &[Value::Num(2.)], Some(1)).is_err());
             assert!(runtime.computational_thread_maximum().is_none());
             assert!(runtime.dense_evd_thread_limit().is_none());
+            let limited = runtime
+                .clone()
+                .with_dense_evd_thread_limit(NumericalThreadLimit::new(1).unwrap());
+            assert_eq!(call(&limited, &[], Some(1)).unwrap(), Value::Num(1.));
+            assert_eq!(
+                call(&limited, &[Value::Num(1.)], Some(1)).unwrap(),
+                Value::Num(1.)
+            );
+            assert!(call(&limited, &[Value::Num(2.)], Some(1)).is_err());
+            assert_eq!(
+                call(&limited, &[Value::from("automatic")], Some(1)).unwrap(),
+                Value::Num(1.)
+            );
+            assert_eq!(limited.computational_thread_maximum(), Some(1));
+            assert!(runtime.computational_thread_maximum().is_none());
             return;
         }
         let initial = initial.unwrap();

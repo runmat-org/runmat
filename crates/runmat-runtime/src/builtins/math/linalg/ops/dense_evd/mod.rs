@@ -67,6 +67,9 @@ pub(crate) enum DenseEvdError {
     #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
     #[error("LAPACK ZGGEV failed with info = {0}")]
     LapackFailure(i32),
+    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32"), target_os = "macos"))]
+    #[error("{0}")]
+    NativeThreading(#[source] crate::lapack::accelerate_threading::ThreadingError),
 }
 
 // Numerical worker results do not carry Runtime-owned diagnostic objects.
@@ -79,6 +82,8 @@ enum NumericalFailure {
     LapackQuery(i32),
     #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
     LapackFailure(i32),
+    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32"), target_os = "macos"))]
+    NativeThreading(crate::lapack::accelerate_threading::ThreadingError),
 }
 impl From<NumericalFailure> for DenseEvdError {
     fn from(error: NumericalFailure) -> Self {
@@ -91,6 +96,8 @@ impl From<NumericalFailure> for DenseEvdError {
             NumericalFailure::LapackQuery(info) => Self::LapackQuery(info),
             #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
             NumericalFailure::LapackFailure(info) => Self::LapackFailure(info),
+            #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32"), target_os = "macos"))]
+            NumericalFailure::NativeThreading(error) => Self::NativeThreading(error),
         }
     }
 }
@@ -241,7 +248,7 @@ impl PreparedEvd {
             return Ok(Eigenpairs { workspace, receipt });
         }
         #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-        if workspace.generalized.is_some() && workspace.threading.native_automatic() {
+        if workspace.generalized.is_some() && workspace.threading.uses_native() {
             let (queried, count) =
                 run_job(runtime, receipt.as_ref(), workspace, generalized::query).await?;
             workspace = queried;

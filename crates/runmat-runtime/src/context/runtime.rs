@@ -1042,8 +1042,9 @@ impl RuntimeContext {
     }
 
     /// Install the current build's supported session numerical policy once.
-    /// Selected OpenBLAS exposes its configured maximum; Accelerate lacks a
-    /// numeric automatic readback and remains unavailable.
+    /// Selected OpenBLAS exposes its configured maximum on sequential and
+    /// pthreads builds. Accelerate exposes a known maximum when initialized
+    /// in its single-thread model.
     /// This never changes the unconfigured numerical backend or grants.
     pub fn initialize_computational_thread_policy(&self) {
         let mut policy = self.state.computational_threads.get();
@@ -1055,16 +1056,16 @@ impl RuntimeContext {
         self.state
             .computational_threads
             .get()
-            .current()
-            .map(|preference| self.effective_computational_threads(preference).maximum())
+            .current_for_host(self.dense_evd_thread_limit)
+            .map(super::NumericalThreadLimit::maximum)
     }
 
-    fn effective_computational_threads(
-        &self,
-        preference: super::NumericalThreadLimit,
-    ) -> super::NumericalThreadLimit {
-        self.dense_evd_thread_limit
-            .map_or(preference, |host| host.restrict(preference))
+    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32"), target_os = "macos"))]
+    pub(crate) fn captured_single_threaded_blas_default(&self) -> bool {
+        self.state
+            .computational_threads
+            .get()
+            .captured_single_threaded_default()
     }
 
     /// `None` restores the supported automatic selection. A missing current
@@ -1079,9 +1080,9 @@ impl RuntimeContext {
             return None;
         }
         let mut policy = self.state.computational_threads.get();
-        let previous = policy.select(request)?;
+        let previous = policy.select(request, self.dense_evd_thread_limit)?;
         self.state.computational_threads.set(policy);
-        Some(self.effective_computational_threads(previous).maximum())
+        Some(previous.maximum())
     }
     pub(crate) fn gpu_device_session_key(&self) -> u64 {
         self.state.local_identity.0
