@@ -220,6 +220,7 @@ impl RuntimeContext {
         let operation = self.scope(async {
             let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None)
                 .map_err(|error| path_failure(builtin, error))?;
+            let provider_identity = scope.original_provider_identity();
             scope
                 .run(async {
                     let roots = available_source_roots(builtin).await?;
@@ -236,7 +237,13 @@ impl RuntimeContext {
                         }
                     };
                     service
-                        .analyze(self.clone(), selected, roots, configuration)
+                        .analyze(
+                            self.clone(),
+                            selected,
+                            roots,
+                            configuration,
+                            provider_identity,
+                        )
                         .await
                 })
                 .await

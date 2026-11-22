@@ -16,7 +16,7 @@ use runmat_runtime::{
     },
     RuntimeError,
 };
-use std::{path::PathBuf, pin::pin};
+use std::{path::PathBuf, pin::pin, sync::Weak};
 
 pub(crate) struct CoreSourceAnalyzer(pub RuntimeContextLocalId);
 
@@ -34,6 +34,7 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
         paths: Vec<PathBuf>,
         search_paths: Vec<PathBuf>,
         configuration: AnalyzerConfiguration,
+        provider_identity: Option<Weak<dyn Send + Sync>>,
     ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>> {
         let original = self.0;
         Box::pin(async move {
@@ -58,6 +59,7 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
                 search_paths,
                 language,
                 configuration,
+                provider_identity,
             ));
             match select(pin!(operation), pin!(token.cancelled())).await {
                 Either::Left((result, _)) if !token.is_cancelled() => result,
@@ -69,6 +71,7 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
     fn apply_source_edits(
         &self,
         runtime: RuntimeContext,
+        original_provider: Weak<dyn Send + Sync>,
         request: AnalyzerSourceEdits,
     ) -> RuntimeServiceFuture<Result<(), RuntimeError>> {
         let original = self.0;
@@ -85,7 +88,11 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
                 "source edit publication has no finite workspace bound",
             )?;
             runtime
-                .scope(super::replacements::apply(request, runtime.cancellation()))
+                .scope(super::replacements::apply(
+                    original_provider,
+                    request,
+                    runtime.cancellation(),
+                ))
                 .await
         })
     }
@@ -96,6 +103,7 @@ async fn analyze_sources(
     search_paths: Vec<PathBuf>,
     language: LanguageCompatMode,
     configuration: AnalyzerConfiguration,
+    provider_identity: Option<Weak<dyn Send + Sync>>,
 ) -> Result<Vec<AnalyzedSource>, RuntimeError> {
     let files = paths.len();
     let source_error = |message: String| failure("RunMat:CodeAnalyzer:CheckFailed", message);
@@ -143,7 +151,7 @@ async fn analyze_sources(
                             "selected source did not produce one diagnostic document".into(),
                         )
                     })?;
-                documents.push(project(document)?);
+                documents.push(project(document, provider_identity.clone())?);
             }
             Ok(documents)
         })
@@ -151,7 +159,10 @@ async fn analyze_sources(
         .map_err(|error| source_error(error.to_string()))?
 }
 
-fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
+fn project(
+    document: CheckedDocument,
+    provider_identity: Option<Weak<dyn Send + Sync>>,
+) -> Result<AnalyzedSource, RuntimeError> {
     let facts = document.analyzer.ok_or_else(|| {
         failure(
             "RunMat:CodeAnalyzer:CheckFailed",
@@ -230,6 +241,7 @@ fn project(document: CheckedDocument) -> Result<AnalyzedSource, RuntimeError> {
     Ok(AnalyzedSource {
         path: document.path,
         source_revision: facts.source_revision,
+        provider_identity,
         diagnostics,
         complexity: facts.complexity,
     })

@@ -41,6 +41,14 @@ pub struct CapturedReadScope {
 }
 
 impl CapturedReadScope {
+    /// Issue a grant-free identity for reports about the exact selected
+    /// source provider. Pinning and editor/read overlays remain inspection
+    /// only: their analysis cannot later authorize an edit to a live file.
+    pub fn original_provider_identity(&self) -> Option<std::sync::Weak<dyn Send + Sync>> {
+        self.original_selection
+            .then(|| crate::provider_path::provider_identity(&self.original))
+    }
+
     /// Snapshot open editor sources in a virtual host filesystem. The resulting
     /// view can read the captured provider but cannot derive execution authority.
     /// A selected Runtime invocation must admit its sources through its own owner.

@@ -33,6 +33,26 @@ fn invalid(detail: impl std::fmt::Display) -> RuntimeError {
         .build()
 }
 
+fn selected_provider_mismatch(detail: &'static str) -> RuntimeError {
+    crate::build_runtime_error(format!("fix: {detail}; run codeIssues again"))
+        .with_builtin(NAME)
+        .with_identifier("RunMat:CodeAnalyzer:SelectedProviderMismatch")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
+
+fn reports_match_provider(
+    reports: &[AnalyzedSource],
+    original: &std::sync::Weak<dyn Send + Sync>,
+) -> bool {
+    reports.iter().all(|source| {
+        source
+            .provider_identity
+            .as_ref()
+            .is_some_and(|selected| original.ptr_eq(selected))
+    })
+}
+
 #[derive(Clone)]
 struct FixFailure {
     message: String,
@@ -102,6 +122,20 @@ pub async fn fix_report_builtin(
     let evidence = report
         .analyzer_report_evidence()
         .ok_or_else(|| invalid("run codeIssues in this session before fixing source"))?;
+    let source_provider_changed =
+        || selected_provider_mismatch("the original source provider and session are not selected");
+    let source_provider = evidence
+        .live_provider_identity(&runtime.session_lease())
+        .ok_or_else(source_provider_changed)?;
+    let current_provider_matches = runtime
+        .scope(async {
+            runmat_filesystem::CapturedProviderPaths::capture(&[])
+                .is_ok_and(|(selected, _)| selected.matches_provider_identity(source_provider))
+        })
+        .await;
+    if !current_provider_matches {
+        return Err(source_provider_changed());
+    }
     let sources = evidence.sources();
     let paths = sources
         .iter()
@@ -129,6 +163,9 @@ pub async fn fix_report_builtin(
         )
     };
     let current = analyze().await?;
+    if !reports_match_provider(&current, source_provider) {
+        return Err(source_provider_changed());
+    }
     if current.len() != sources.len()
         || current
             .iter()
@@ -137,11 +174,17 @@ pub async fn fix_report_builtin(
     {
         return Err(invalid("the analyzer returned different source paths"));
     }
-    let (failures, edited) = apply_selected(&runtime, &rows, &paths, sources, &current).await?;
+    let (failures, edited) =
+        apply_selected(&runtime, source_provider, &rows, &paths, sources, &current).await?;
     if count == 0 {
         return Ok(RootedValueSequence::empty());
     }
     let updated = if edited { analyze().await? } else { current };
+    if !reports_match_provider(&updated, source_provider) {
+        return Err(selected_provider_mismatch(
+            "edits were applied, but the original provider is no longer selected to refresh the report",
+        ));
+    }
     let status = report_object(&runtime, updated, configuration_name, configuration_file).await?;
     let sequence = if count == 2 {
         let results = results::table(&runtime, &rows, &failures)?;
@@ -157,6 +200,7 @@ type Batches = BTreeMap<usize, Vec<(usize, AnalyzerReplacement)>>;
 
 async fn apply_selected(
     runtime: &RuntimeContext,
+    source_provider: &std::sync::Weak<dyn Send + Sync>,
     rows: &[Row<'_>],
     labels: &[String],
     checked: &[AnalyzerSourceRevision],
@@ -216,7 +260,10 @@ async fn apply_selected(
             source_revision: checked[file].digest,
             edits,
         };
-        match service.apply_source_edits(runtime.clone(), request).await {
+        match service
+            .apply_source_edits(runtime.clone(), source_provider.clone(), request)
+            .await
+        {
             Ok(()) => edited = true,
             Err(error) if error.identifier.as_deref() == Some("RunMat:Cancelled") => {
                 return Err(error)

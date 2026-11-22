@@ -1,7 +1,6 @@
 //! Apply analyzer byte edits through the selected provider's publication authority.
 use runmat_execution::{CancellationToken, Digest};
 use runmat_filesystem::{
-    capture_provider_path, capture_resource_lease_for_effect,
     workspace::{
         unverified_commit, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
         WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
@@ -10,13 +9,13 @@ use runmat_filesystem::{
     workspace_access::{
         validate_workspace_publication_receipt, StreamedWorkspaceFileCapture, WorkspaceTransaction,
     },
-    FsProvider,
+    CapturedProviderPaths, FsProvider,
 };
 use runmat_runtime::{context::AnalyzerSourceEdits, RuntimeError};
 use std::{
     io,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 const MAX_BYTES: u64 = MAX_WORKSPACE_PUBLICATION_BYTES as u64;
@@ -69,20 +68,22 @@ fn publication_unconfirmed(detail: impl std::fmt::Display) -> RuntimeError {
 }
 
 pub(super) async fn apply(
+    original_provider: Weak<dyn Send + Sync>,
     request: AnalyzerSourceEdits,
     token: CancellationToken,
 ) -> Result<(), RuntimeError> {
-    let (provider, path) = capture_provider_path(&request.path).map_err(io_failure)?;
-    let lease = capture_resource_lease_for_effect(provider.clone()).map_err(io_failure)?;
-    let check_lease = || {
-        if lease.as_ref().is_some_and(|lease| !lease.is_valid()) {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "filesystem authority was revoked",
-            ));
-        }
-        Ok(())
-    };
+    let (selected, paths) =
+        CapturedProviderPaths::capture(&[request.path.as_path()]).map_err(io_failure)?;
+    if !selected.matches_provider_identity(&original_provider) {
+        return Err(failure(
+            "RunMat:CodeAnalyzer:SelectedProviderMismatch",
+            "the report belongs to a different source provider; run codeIssues again",
+        ));
+    }
+    let [path]: [PathBuf; 1] = paths
+        .try_into()
+        .map_err(|_| invalid("expected exactly one selected source path"))?;
+    let check_lease = || selected.check();
     let check = || {
         if token.is_cancelled() {
             return Err(io::Error::new(
@@ -92,7 +93,7 @@ pub(super) async fn apply(
         }
         check_lease()
     };
-    apply_on(&provider, path, request, check, check_lease).await
+    apply_on(selected.provider(), path, request, check, check_lease).await
 }
 
 async fn apply_on(
