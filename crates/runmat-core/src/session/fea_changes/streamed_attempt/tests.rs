@@ -41,6 +41,24 @@ impl CapturedIo for WorkspaceHost {
         WorkspaceTransferAccess::new(self, logical, wire, writable).map(Some)
     }
 
+    async fn capture_workspace(&self, _: WorkspaceCaptureRequest) -> io::Result<WorkspaceSnapshot> {
+        panic!("checked drafts must not call remote inline capture")
+    }
+
+    async fn lookup_workspace_publication(
+        &self,
+        _: &WorkspacePublicationRequest,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        panic!("checked drafts must not call remote inline receipt lookup")
+    }
+
+    async fn publish_workspace(
+        &self,
+        _: WorkspacePublicationRequest,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        panic!("checked drafts must not call remote inline publication")
+    }
+
     async fn read_version(&self, _: &Path, _: &str, _: u64, _: &str) -> io::Result<Vec<u8>> {
         panic!("streamed draft must not substitute ordinary version reads")
     }
@@ -280,12 +298,6 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
         let selected = provider();
         let id = runmat_filesystem::with_provider_override(selected.clone(), || {
             let mut session = RunMatSession::with_options(false, false).unwrap();
-            let authority =
-                SelectedFeaDraftAuthority::new(selected, [1; 32], host.original_selection.token())
-                    .unwrap();
-            session
-                .install_selected_fea_draft_authority(authority)
-                .unwrap();
             let proposal = || FeaChangeSetRequest {
                 base: None,
                 changes: vec![FeaSourceChange::Write {
@@ -293,9 +305,21 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
                     source: "model edited {}\n".into(),
                 }],
             };
+            assert!(block_on(session.stage_fea_changes(proposal()))
+                .unwrap_err()
+                .contains("selected streamed workspace"));
+            assert!(host.observed.lock().unwrap().manifests == 0);
+            let authority =
+                SelectedFeaDraftAuthority::new(selected, [1; 32], host.original_selection.token())
+                    .unwrap();
+            session
+                .install_selected_fea_draft_authority(authority)
+                .unwrap();
             if !interrupt_upload && !interrupt_after_seal && !revoke_at_finish {
                 let discarded = block_on(session.stage_fea_changes(proposal())).unwrap();
-                let stale_draft = block_on(session.read_change_set(discarded.id)).unwrap();
+                let (_, _, stale_draft) =
+                    block_on(session.load_admitted_change_set(discarded.id, &mut || Ok(())))
+                        .unwrap();
                 let expected =
                     StartedAttempt::from_stage(&stale_draft, stale_draft.streamed.clone().unwrap())
                         .unwrap();
@@ -323,6 +347,10 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             }
             let draft = block_on(session.stage_fea_changes(proposal())).unwrap();
             assert!(draft.publication_valid);
+            let inspected = block_on(session.inspect_fea_changes(draft.id)).unwrap();
+            assert_eq!(inspected.id, draft.id);
+            assert!(inspected.publication_valid);
+            assert!(!attempt_path(directory.path(), draft.id, "started").exists());
             let manifests = host.observed.lock().unwrap().manifests;
             std::fs::write(directory.path().join("new.fea"), b"model live {}\n").unwrap();
             let review = block_on(session.review_fea_changes(review_request(draft.id))).unwrap();
@@ -367,6 +395,9 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             assert!(block_on(session.publish_fea_changes(id))
                 .unwrap_err()
                 .contains("selected streamed workspace"));
+            assert!(block_on(session.inspect_fea_changes(id))
+                .unwrap_err()
+                .contains("selected streamed workspace"));
             assert!(block_on(session.review_fea_changes(review_request(id)))
                 .unwrap_err()
                 .contains("selected streamed workspace"));
@@ -378,6 +409,9 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
                 SelectedFeaDraftAuthority::new(restarted.clone(), [2; 32], fresh.token()).unwrap();
             session.install_selected_fea_draft_authority(other).unwrap();
             assert!(block_on(session.publish_fea_changes(id))
+                .unwrap_err()
+                .contains("different streamed workspace authority"));
+            assert!(block_on(session.inspect_fea_changes(id))
                 .unwrap_err()
                 .contains("different streamed workspace authority"));
             assert!(block_on(session.review_fea_changes(review_request(id)))
