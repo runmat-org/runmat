@@ -129,18 +129,18 @@ function succeeds and its outputs pass validation. Both receive the same
 task that the function sees through `getCurrentTask()`.
 
 Pass a text scalar, string vector, or cell vector of text paths. Use project
-paths with `/` separators. The retained function worker accepts one explicit
-file per hook. The same `AttachedFiles` option can also carry pinned data and
-folders. Attach hook files individually; RunMat rejects a folder attachment
-that contains a task hook. A same-named file elsewhere in the project
+paths with `/` separators. Attach a hook file directly or attach the folder
+that contains it. Only immediate children of a listed folder are hook
+candidates; deeper descendants are copied as data. RunMat rejects multiple
+candidates for the same hook. A same-named file elsewhere in the project
 snapshot does not become a hook. RunMat does not run task hooks for script
 jobs or remote jobs, and it skips finish when the function fails or is
 cancelled.
 
 [MATLAB R2026a](https://www.mathworks.com/help/releases/R2026a/parallel-computing/share-code-with-the-workers.html)
 looks for each task hook in `AttachedFiles`, then `AdditionalPaths`, then
-the worker installation. RunMat currently supports explicit hook files in
-`AttachedFiles`. The other tiers require new worker host capabilities:
+the worker installation. Ordinary RunMat jobs select hooks from
+`AttachedFiles`. The other tiers require worker host capabilities:
 
 - `AdditionalPaths` needs ordered directory roots from the selected worker
   filesystem. The host must bind those read-only grants to the submitted

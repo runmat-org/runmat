@@ -56,7 +56,7 @@ impl RunMatSession {
             validate_attached,
             |owner, runtime| {
                 let source = owner.source(runtime).map_err(hook_error)?;
-                if source.logical_name != kind.file_name() {
+                if source.logical_name.rsplit('/').next() != Some(kind.file_name()) {
                     return Err(hook_error(
                         "retained hook is not an exact explicit attachment",
                     ));

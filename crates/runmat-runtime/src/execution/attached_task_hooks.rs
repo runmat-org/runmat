@@ -33,7 +33,11 @@ pub struct PinnedAttachmentSource {
 }
 
 pub enum CapturedGraphAttachment {
-    Hook(WorkerTaskHook, Digest, String),
+    Hook {
+        name: String,
+        digest: Digest,
+        source: String,
+    },
     File {
         name: String,
         listed: bool,
@@ -77,6 +81,13 @@ pub const MAX_GRAPH_ATTACHMENT_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_GRAPH_ATTACHMENT_PATH_BYTES: usize = 4096;
 pub const MAX_GRAPH_ATTACHMENT_PATHS: usize = 64;
 pub const MAX_GRAPH_ATTACHMENT_ENTRIES: usize = 256;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AttachmentPlacement {
+    Listed,
+    DirectChild,
+    Descendant,
+}
 
 mod paths;
 pub use paths::{pinned_attachment_paths, AttachmentCaller};
@@ -172,28 +183,34 @@ impl CapturedExplicitGraphAttachments {
         let mut pending = Vec::with_capacity(paths.len());
         for (path, name) in paths.iter().zip(argument_names) {
             let entry = checked(&original, &check, input.entry(path)).await?;
-            pending.push((entry, name.to_owned(), true));
+            pending.push((entry, name, AttachmentPlacement::Listed));
         }
         let mut files = Vec::with_capacity(paths.len());
         let mut names = BTreeSet::new();
         let mut remaining = sink.map_or(MAX_GRAPH_ATTACHMENT_BYTES, |sink| sink.total_byte_bound());
         let mut hook_remaining = MAX_EXPLICIT_TASK_HOOK_BYTES;
-        while let Some((entry, name, listed)) = pending.pop() {
+        while let Some((entry, name, placement)) = pending.pop() {
             check()?;
-            let role = graph_attachment_hook_role(
+            let reserved = graph_attachment_hook_role(
                 name.rsplit('/').next().expect("validated attachment name"),
             );
-            if role.is_some() && !admits_hooks {
+            if reserved.is_some() && !admits_hooks {
                 return Err(refused("task hook sources require a retained function job"));
             }
-            if role.is_some() && !(listed && matches!(&entry.content, PinnedContent::File { .. })) {
-                return Err(refused(
-                    "attach task hook source explicitly, outside an attached folder",
-                ));
+            if reserved.is_some() && !matches!(&entry.content, PinnedContent::File { .. }) {
+                return Err(refused("a task hook name must name a file"));
             }
-            let name = match role {
-                Some(role) => role.file_name().to_owned(),
-                None => name,
+            let listed = placement == AttachmentPlacement::Listed;
+            // Only entries put directly on the worker path contribute hook
+            // candidates. A subfolder is captured as data, not searched.
+            let role = if placement == AttachmentPlacement::Descendant {
+                None
+            } else {
+                reserved
+            };
+            let name = match (listed, role) {
+                (true, Some(role)) => role.file_name().to_owned(),
+                _ => name,
             };
             if !names.insert(name.to_ascii_lowercase()) {
                 return Err(refused("attachment destinations overlap"));
@@ -221,7 +238,12 @@ impl CapturedExplicitGraphAttachments {
                             .ok_or_else(|| refused("invalid pinned child name"))?;
                         let logical = format!("{name}/{base}");
                         validate_graph_attachment_name(&logical).map_err(refused)?;
-                        pending.push((child, logical, false));
+                        let placement = if listed {
+                            AttachmentPlacement::DirectChild
+                        } else {
+                            AttachmentPlacement::Descendant
+                        };
+                        pending.push((child, logical, placement));
                     }
                     files.push(CapturedGraphAttachment::Directory {
                         name,
@@ -289,11 +311,15 @@ impl CapturedExplicitGraphAttachments {
                         return Err(refused("pinned attachment size changed during capture"));
                     }
                     let digest = Digest::sha256(&bytes);
-                    if let Some(role) = role {
+                    if role.is_some() {
                         hook_remaining -= size;
                         let text = String::from_utf8(bytes)
                             .map_err(|_| refused("task hook source is not UTF-8"))?;
-                        files.push(CapturedGraphAttachment::Hook(role, digest, text));
+                        files.push(CapturedGraphAttachment::Hook {
+                            name,
+                            digest,
+                            source: text,
+                        });
                     } else {
                         files.push(CapturedGraphAttachment::File {
                             name,

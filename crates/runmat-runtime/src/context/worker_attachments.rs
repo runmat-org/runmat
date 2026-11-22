@@ -64,6 +64,13 @@ pub trait RuntimeWorkerAttachmentRoot: std::fmt::Debug {
     fn root(&self) -> &Path;
     fn top_level_entries(&self) -> &[WorkerAttachedFile];
 
+    /// Exact direct-child hook name certified by the private manifest
+    /// stager, including its explicitly selected parent. Descendants are
+    /// never searched. This reports an identity, not a readable pathname.
+    fn direct_folder_hook_name(&self, _kind: WorkerTaskHook) -> Option<&str> {
+        None
+    }
+
     /// Isolated durable Scripts may only read the files in this host-issued
     /// attempt root. Implementations must bind the exact staged inventory and
     /// refuse acquisition/read after the private lease or cancellation ends.

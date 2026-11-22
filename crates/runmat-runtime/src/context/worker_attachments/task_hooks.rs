@@ -20,8 +20,8 @@ impl WorkerTaskHook {
     }
 }
 
-/// One explicit top-level attachment and the exact text retained by its
-/// trusted capture host. The digest comes from that capture, not a path lookup.
+/// One hook on the explicitly attached path and the exact text retained by
+/// its trusted capture host. The digest comes from capture, not path lookup.
 #[derive(Clone)]
 pub struct CapturedTaskHookSource {
     pub kind: WorkerTaskHook,
@@ -92,12 +92,9 @@ impl CapturedWorkerAttachments {
         }
         let mut receipt = Self::from_host_root_with_task_hooks(invocation, root, sources)?;
         for kind in [WorkerTaskHook::Startup, WorkerTaskHook::Finish] {
-            let has_candidate = receipt
-                .entries()
-                .iter()
-                .any(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
+            let has_candidate = receipt.attached_hook_name(kind)?.is_some();
             if has_candidate != receipt.task_hooks.contains_key(&kind) {
-                return Err("the complete attached hook inventory omits a listed candidate".into());
+                return Err("the complete attached hook inventory omits a candidate".into());
             }
         }
         receipt.complete_graph_hook_inventory = true;
@@ -107,9 +104,8 @@ impl CapturedWorkerAttachments {
     /// Add explicitly captured hook code to the same attachment receipt that
     /// owns staged data. Only the trusted host that captured the immutable job
     /// attachment manifest can provide this code. The host must resolve the
-    /// full attached tier, including eligible directory contents, before
-    /// naming a winner. This receipt admits explicit top-level files only
-    /// and never reopens a destination to complete that search.
+    /// full attached tier before naming a winner. This receipt never reopens
+    /// a staged file or directory to complete that search.
     pub fn from_host_root_with_task_hooks(
         invocation: WorkerAttachmentInvocation,
         root: Rc<dyn RuntimeWorkerAttachmentRoot>,
@@ -129,15 +125,7 @@ impl CapturedWorkerAttachments {
                 .checked_add(source.text.len())
                 .filter(|bytes| *bytes <= MAX_WORKER_ATTACHMENT_METADATA_BYTES)
                 .ok_or("captured task hook source bytes exceed the host-view bound")?;
-            let mut candidates = receipt
-                .entries()
-                .iter()
-                .filter(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
-            if !candidates
-                .next()
-                .is_some_and(|entry| entry.logical_name == source.logical_name)
-                || candidates.next().is_some()
-            {
+            if receipt.attached_hook_name(kind)? != Some(source.logical_name.as_str()) {
                 return Err("task hook source must match one explicit captured attachment".into());
             }
             if source.content_digest != Digest::sha256(source.text.as_bytes()) {
@@ -148,6 +136,33 @@ impl CapturedWorkerAttachments {
             }
         }
         Ok(receipt)
+    }
+
+    fn attached_hook_name(&self, kind: WorkerTaskHook) -> Result<Option<&str>, String> {
+        let mut listed = self
+            .entries()
+            .iter()
+            .filter(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
+        let file = listed.next().map(|entry| entry.logical_name.as_str());
+        let from_folder = self
+            .root
+            .as_ref()
+            .and_then(|root| root.direct_folder_hook_name(kind));
+        if listed.next().is_some() || (file.is_some() && from_folder.is_some()) {
+            return Err("the attached hook role has more than one candidate".into());
+        }
+        if let Some(child) = from_folder {
+            let (parent, basename) = child
+                .rsplit_once('/')
+                .ok_or("a folder hook must name its attached parent")?;
+            if !is_portable_relative(child)
+                || basename != kind.file_name()
+                || !self.entries().iter().any(|entry| entry.logical_name == parent)
+            {
+                return Err("the captured hook is not a direct child of a listed attachment".into());
+            }
+        }
+        Ok(file.or(from_folder))
     }
 }
 
