@@ -21,6 +21,9 @@ use crate::builtins::common::env as runtime_env;
 #[path = "path_state/layers.rs"]
 mod layers;
 pub(crate) use layers::{PathEntry, PathOrigin};
+#[path = "path_state/test_fixture.rs"]
+mod test_fixture;
+pub(crate) use test_fixture::TestPathFixtureScope;
 #[path = "path_state/user_setting.rs"]
 mod user_setting;
 pub use user_setting::{CapturedUserPathAuthority, ResolvedUserPath};
@@ -200,6 +203,51 @@ impl SearchPath {
             .unwrap_or_else(|poison| poison.into_inner())
             .user_authority
             == layers::UserAuthorityState::Current
+    }
+
+    /// Initialize a fresh test child with the caller's live ordered path.
+    /// The child owns its own path and cannot mutate the caller through it.
+    pub fn initialize_test_child_from(&self, caller: &Self) -> std::io::Result<bool> {
+        use std::io::{Error, ErrorKind};
+        if std::ptr::eq(self, caller) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "test path child must be independent",
+            ));
+        }
+        let inherited = {
+            let path = caller
+                .paths
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner());
+            match path.user_authority {
+                layers::UserAuthorityState::Current => path.clone(),
+                layers::UserAuthorityState::Unscoped => return Ok(false),
+                layers::UserAuthorityState::Stale => {
+                    return Err(Error::new(
+                        ErrorKind::PermissionDenied,
+                        "caller search path must be rehydrated",
+                    ));
+                }
+            }
+        };
+        let mut child = self
+            .paths
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if self.generation() != 0
+            || child.user_authority != layers::UserAuthorityState::Unscoped
+            || !child.current.is_empty()
+            || !child.factory.is_empty()
+        {
+            return Err(Error::new(
+                ErrorKind::AlreadyExists,
+                "test child search path is already initialized",
+            ));
+        }
+        *child = inherited;
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        Ok(true)
     }
 
     pub(crate) fn source_authority_current(&self) -> bool {

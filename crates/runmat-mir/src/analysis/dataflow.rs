@@ -939,8 +939,8 @@ fn diagnose_stmt(
         MirStmtKind::Expr(value) => {
             diagnose_rvalue_reads(value, state, current_bindings, stmt.span, diagnostics)
         }
-        MirStmtKind::StatementOutput(output) => {
-            if let crate::MirStatementOutputSource::Local(local) = output.source {
+        MirStmtKind::StatementOutput(output) => match output.source {
+            crate::MirStatementOutputSource::Local(local) => {
                 diagnose_operand_read(
                     &crate::MirOperand::Local(local),
                     state,
@@ -948,7 +948,13 @@ fn diagnose_stmt(
                     diagnostics,
                 );
             }
-        }
+            crate::MirStatementOutputSource::AutomaticCall { ans } => {
+                if state[ans.0] == InitFact::Unassigned {
+                    state[ans.0] = InitFact::MaybeAssigned;
+                }
+            }
+            crate::MirStatementOutputSource::Expression => {}
+        },
         MirStmtKind::PlaceMutation(_) | MirStmtKind::EnvironmentEffect(_) => {}
     }
 }

@@ -77,6 +77,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CallSuperConstructorMulti { .. }
         | Instr::CallSuperMethodMulti { .. }
         | Instr::CallFunctionMulti { .. }
+        | Instr::CallAutomaticStatement { .. }
         | Instr::CallFunctionMultiUsingOutputSlot { .. }
         | Instr::CallWorkspaceFirstMulti { .. }
         | Instr::CallWorkspaceFirstMultiUsingOutputSlot { .. }
@@ -165,9 +166,10 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::LogicalAnd
         | Instr::LogicalOr => Arithmetic,
 
-        Instr::EmitStackTop { .. } | Instr::EmitVar { .. } | Instr::EmitLocalScriptSecretMask => {
-            Output
-        }
+        Instr::EmitStackTop { .. }
+        | Instr::EmitVar { .. }
+        | Instr::EmitLocalScriptSecretMask
+        | Instr::PublishAutomaticStatement { .. } => Output,
         Instr::AndAnd(..) | Instr::OrOr(..) | Instr::JumpIfFalse(..) => Logical,
         Instr::CreateMatrixFromSequences { .. } | Instr::CreateRange(..) => Aggregate,
 

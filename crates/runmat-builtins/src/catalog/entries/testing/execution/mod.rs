@@ -46,6 +46,13 @@ const RUNNER_AND_PLUGIN: &[BuiltinParamDescriptor] = &[
         description: "TestRunnerPlugin object or subclass.",
     },
 ];
+const SUITE_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "suite",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "TestSuite selection resolved by the active Core test executor.",
+};
 const RUNNER_AND_SUITE: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {
         name: "runner",
@@ -54,13 +61,7 @@ const RUNNER_AND_SUITE: &[BuiltinParamDescriptor] = &[
         default: None,
         description: "TestRunner handle object.",
     },
-    BuiltinParamDescriptor {
-        name: "suite",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "TestSuite selection resolved by the active Core test executor.",
-    },
+    SUITE_INPUT,
 ];
 const SUITE_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "suite",
@@ -74,7 +75,7 @@ const RUNNER_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "TestRunner handle; addPlugin returns the same handle.",
+    description: "TestRunner handle for the selected test configuration.",
 }];
 const RESULT_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "results",
@@ -99,6 +100,13 @@ pub const FUNCTIONTESTS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         message: "functiontests requires a cell array of named function handles",
     }],
 };
+pub const TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.RUNNER_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyRunnerOutputs"),
+    when: "More than one output is requested from a TestRunner constructor.",
+    message: "a TestRunner constructor returns at most one output",
+};
+
 pub const WITH_TEXT_OUTPUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "runner = matlab.unittest.TestRunner.withTextOutput(nameValue...)",
@@ -108,6 +116,7 @@ pub const WITH_TEXT_OUTPUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[
+        TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
         BuiltinErrorDescriptor {
             code: "RM.TESTING.RUNNER_OPTIONS",
             identifier: Some("RunMat:Testing:InvalidRunner"),
@@ -130,7 +139,7 @@ pub const WITH_NO_PLUGINS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[],
+    errors: &[TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
 };
 pub const WITH_DEFAULT_PLUGINS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
@@ -156,7 +165,56 @@ pub const TESTRUNNER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     ..WITH_TEXT_OUTPUT_DESCRIPTOR
 };
-pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "runner = runner.addPlugin(plugin)", inputs: RUNNER_AND_PLUGIN, outputs: RUNNER_OUTPUT }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::MethodOnly, errors: &[BuiltinErrorDescriptor { code: "RM.TESTING.RUNNER_PLUGIN", identifier: Some("RunMat:Testing:InvalidRunner"), when: "The receiver is not a TestRunner handle, the plugin is incompatible, or plugin storage cannot be updated.", message: "addPlugin requires a TestRunner handle and TestRunnerPlugin" }] };
+pub const TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.UNSUPPORTED_RUNNER_PLUGIN",
+    identifier: Some("RunMat:Testing:UnsupportedRunnerPlugin"),
+    when: "The installed runner cannot execute the plugin's lifecycle.",
+    message: "this TestRunner supports XML, diagnostic recording, and folder coverage plugins",
+};
+pub const TEST_RUNNER_PLUGIN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.ADD_PLUGIN_OUTPUTS",
+    identifier: Some("RunMat:Testing:AddPluginOutputs"),
+    when: "An explicit output is requested from addPlugin.",
+    message: "TestRunner.addPlugin does not return an output",
+};
+pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "runner.addPlugin(plugin)",
+            inputs: RUNNER_AND_PLUGIN,
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "addPlugin(runner, plugin)",
+            inputs: RUNNER_AND_PLUGIN,
+            outputs: &[],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[
+        TEST_RUNNER_PLUGIN_OUTPUT_ERROR,
+        TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR,
+        BuiltinErrorDescriptor {
+            code: "RM.TESTING.RUNNER_PLUGIN",
+            identifier: Some("RunMat:Testing:InvalidRunner"),
+            when: "The receiver is not a TestRunner handle, or the plugin list cannot be updated.",
+            message: "addPlugin requires a TestRunner handle and TestRunnerPlugin",
+        },
+    ],
+};
+pub const TEST_RUNNER_RUN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.RUN_RESULT_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyRunOutputs"),
+    when: "More than one output is requested from TestRunner.run.",
+    message: "TestRunner.run returns at most one result array",
+};
+pub const TEST_RUNNER_RUN_UNQUALIFIED_SIGNATURE: BuiltinSignatureDescriptor =
+    BuiltinSignatureDescriptor {
+        label: "results = run(runner, suite)",
+        inputs: RUNNER_AND_SUITE,
+        outputs: RESULT_OUTPUT,
+    };
 pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "results = runner.run(suite)",
@@ -166,6 +224,7 @@ pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[
+        TEST_RUNNER_RUN_OUTPUT_ERROR,
         BuiltinErrorDescriptor {
             code: "RM.TESTING.RUNNER_RUN",
             identifier: Some("RunMat:Testing:InvalidRunner"),
@@ -179,6 +238,28 @@ pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             message: "test execution requires an active Core test executor",
         },
     ],
+};
+pub const TEST_SUITE_RUN_UNQUALIFIED_SIGNATURE: BuiltinSignatureDescriptor =
+    BuiltinSignatureDescriptor {
+        label: "results = run(suite)",
+        inputs: &[SUITE_INPUT],
+        outputs: RESULT_OUTPUT,
+    };
+pub const TEST_SUITE_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "results = suite.run()",
+        inputs: &[SUITE_INPUT],
+        outputs: RESULT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[TEST_SUITE_RUN_OUTPUT_ERROR],
+};
+pub const TEST_SUITE_RUN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.SUITE_RESULT_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyRunOutputs"),
+    when: "More than one output is requested from TestSuite.run.",
+    message: "TestSuite.run returns at most one result array",
 };
 
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
@@ -265,8 +346,12 @@ pub const WITH_TEXT_OUTPUT_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefin
     descriptor: &WITH_TEXT_OUTPUT_DESCRIPTOR,
     infer: inference::with_text_output,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const WITH_NO_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -275,8 +360,12 @@ pub const WITH_NO_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
     descriptor: &WITH_NO_PLUGINS_DESCRIPTOR,
     infer: inference::with_no_plugins,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const WITH_DEFAULT_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -285,8 +374,12 @@ pub const WITH_DEFAULT_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryD
     descriptor: &WITH_DEFAULT_PLUGINS_DESCRIPTOR,
     infer: inference::with_text_output,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const TESTRUNNER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -295,8 +388,12 @@ pub const TESTRUNNER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition 
     descriptor: &TESTRUNNER_DESCRIPTOR,
     infer: inference::testrunner,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const ADD_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -309,6 +406,17 @@ pub const ADD_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition 
     effects: &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
     capabilities: &[],
 });
+const TEST_RUN_EFFECTS: &[EffectKind] = &[
+    EffectKind::EnvironmentRead,
+    EffectKind::FilesystemRead,
+    EffectKind::FilesystemWrite,
+    EffectKind::UserInterface,
+    EffectKind::Clock,
+    EffectKind::HostCallback,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+    EffectKind::Unknown,
+];
 pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
     name: "matlab.unittest.TestRunner.run",
     docs: documentation::RUN,
@@ -316,16 +424,17 @@ pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
     infer: inference::run,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
     purity: BuiltinPurity::Impure,
-    effects: &[
-        EffectKind::EnvironmentRead,
-        EffectKind::FilesystemRead,
-        EffectKind::UserInterface,
-        EffectKind::Clock,
-        EffectKind::HostCallback,
-        EffectKind::MaySuspend,
-        EffectKind::MayThrow,
-        EffectKind::Unknown,
-    ],
+    effects: TEST_RUN_EFFECTS,
+    capabilities: &[CapabilityRequirement::Filesystem],
+});
+pub const TEST_SUITE_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.TestSuite.run",
+    docs: documentation::SUITE_RUN,
+    descriptor: &TEST_SUITE_RUN_DESCRIPTOR,
+    infer: inference::suite_run,
+    async_behavior: BuiltinAsyncBehavior::MaySuspend,
+    purity: BuiltinPurity::Impure,
+    effects: TEST_RUN_EFFECTS,
     capabilities: &[CapabilityRequirement::Filesystem],
 });
 
@@ -337,4 +446,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TESTRUNNER_CATALOG_ENTRY,
     &ADD_PLUGIN_CATALOG_ENTRY,
     &TEST_RUNNER_RUN_CATALOG_ENTRY,
+    &TEST_SUITE_RUN_CATALOG_ENTRY,
 ];

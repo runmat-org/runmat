@@ -798,6 +798,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 !matches!(label, crate::bytecode::EmitLabel::InternalCapture)
                     && vars.get(*var_index).is_some()
             }
+            Instr::PublishAutomaticStatement { .. } => {
+                sequence_register.automatic_statement_has_value()
+            }
             _ => false,
         } && context.runtime.stops_on_debugger_event(
             &runmat_runtime::debug_context::breakpoints::EventBreakpoint::UnsuppressedOutput,
@@ -1225,6 +1228,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         match bytecode.instructions[*pc].clone() {
             Instr::EmitStackTop { .. }
             | Instr::EmitVar { .. }
+            | Instr::PublishAutomaticStatement { .. }
             | Instr::EmitLocalScriptSecretMask
             | Instr::AndAnd(_)
             | Instr::OrOr(_)
@@ -1354,6 +1358,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CallSemanticNestedFunctionMulti { .. }
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. }
             | Instr::CallFunctionMulti { .. }
+            | Instr::CallAutomaticStatement { .. }
             | Instr::CallFunctionMultiUsingOutputSlot { .. }
             | Instr::CallFunctionExpandMultiOutput { .. }
             | Instr::CallWorkspaceFirstMulti { .. }

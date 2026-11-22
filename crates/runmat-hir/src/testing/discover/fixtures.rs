@@ -1,12 +1,13 @@
 use std::collections::BTreeMap;
 
 use runmat_test::descriptor::{
-    FixtureDescriptor, FixtureScope, ProcedureDescriptor, ProcedureKind,
+    FixtureDescriptor, FixtureScope, ProcedureDescriptor, ProcedureKind, SharedFixtureDeclaration,
 };
 use runmat_test::discovery::{
     MaterializationKind, MaterializationLimits, MaterializationRequest, MaterializationResponse,
+    SharedFixtureRequest,
 };
-use runmat_test::identity::{FixtureGroupId, FixtureId, ParameterId};
+use runmat_test::identity::{FixtureGroupId, FixtureId};
 
 use crate::{HirClass, HirFunction, MethodDeclaration};
 
@@ -42,6 +43,7 @@ pub(super) fn descriptor(
         setup: setup.then_some(procedure.clone()),
         teardown: (!setup).then_some(procedure),
         dependencies: Vec::new(),
+        shared_declaration: None,
     })
 }
 
@@ -53,9 +55,10 @@ pub(super) fn materialization(
     input: &SemanticDiscoveryInput<'_>,
     source: &SemanticTestSource<'_>,
     class: &HirClass,
-    class_name: &str,
-    suite_identity: &str,
+    declaring_class: &str,
+    receiving_suite: &str,
     group_id: &FixtureGroupId,
+    next_declaration: &mut usize,
     materialized: &BTreeMap<&str, &MaterializationResponse>,
 ) -> (Vec<FixtureDescriptor>, Vec<MaterializationRequest>) {
     let mut fixtures = Vec::new();
@@ -66,39 +69,54 @@ pub(super) fn materialization(
         .iter()
         .filter(|attribute| attribute.name.eq_ignore_ascii_case("SharedTestFixtures"))
     {
+        let declaration_ordinal = *next_declaration;
+        *next_declaration += 1;
         let expression = attribute.value.clone().unwrap_or_default();
-        let semantic_path = format!("{class_name}/shared-fixtures");
-        let id = ParameterId::derive(&semantic_path, &expression)
-            .as_str()
-            .to_owned();
-        if let Some(response) = materialized.get(id.as_str()) {
-            for value in &response.values {
-                let fixture_path = format!("{semantic_path}/{}", value.normalized_identity);
+        let semantic_path = format!("{declaring_class}/shared-fixtures");
+        let declaration = source_descriptor(source, semantic_path.clone(), attribute.span);
+        let request =
+            FixtureId::derive_shared_declaration(receiving_suite, &declaration, &expression);
+        // An empty metadata report does not prove that executing the
+        // selected fixture expression would create no fixture instances.
+        if let Some(response) = materialized
+            .get(request.as_str())
+            .filter(|response| !response.values.is_empty())
+        {
+            for (member_ordinal, value) in response.values.iter().enumerate() {
                 fixtures.push(FixtureDescriptor {
-                    id: FixtureId::derive(suite_identity, &fixture_path),
+                    id: FixtureId::derive_shared_member(
+                        &request,
+                        member_ordinal,
+                        &value.normalized_identity,
+                    ),
                     group_id: group_id.clone(),
                     display_name: value.name.clone(),
                     scope: FixtureScope::Class,
-                    setup: Some(ProcedureDescriptor {
-                        semantic_path: fixture_path.clone(),
-                        display_name: value.name.clone(),
-                        kind: ProcedureKind::Fixture,
-                        source: source_descriptor(source, fixture_path, attribute.span),
-                    }),
+                    setup: None,
                     teardown: None,
                     dependencies: Vec::new(),
+                    shared_declaration: Some(SharedFixtureDeclaration {
+                        request: request.clone(),
+                        source: declaration.clone(),
+                        member_ordinal,
+                        normalized_identity: value.normalized_identity.clone(),
+                    }),
                 });
             }
             continue;
         }
         pending.push(MaterializationRequest {
-            id,
+            id: request.as_str().to_owned(),
             program_revision: input.program_revision.clone(),
             kind: MaterializationKind::FixtureExpression,
-            semantic_path: semantic_path.clone(),
-            source: source_descriptor(source, semantic_path, attribute.span),
+            semantic_path,
+            source: declaration,
             expression,
             limits: MaterializationLimits::default(),
+            shared_fixture: Some(SharedFixtureRequest {
+                group: group_id.clone(),
+                declaration_ordinal,
+            }),
         });
     }
     (fixtures, pending)

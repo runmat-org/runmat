@@ -44,6 +44,7 @@ pub enum ResolvedObjectMethodTarget {
         runmat_types::ClassMethodOwner,
         runmat_value::BoundFunctionBinding,
     ),
+    SelectedHost(Rc<SelectedObjectClassFacts>, runmat_types::BuiltinId),
 }
 
 /// A use of the receiver's immutable declaration, without constructing a
@@ -70,24 +71,27 @@ pub(crate) fn select_retained_instance_method<'a>(
         return Ok(RetainedInstanceSelection::Unselected);
     };
     let projection = crate::class_registry::checked_receiver_facts(&facts)?;
-    let declaration = crate::dispatcher::with_selected_class_access(runtime, |caller| {
-        resolve_retained_method(
+    let method = crate::dispatcher::with_selected_class_access(runtime, |caller| {
+        resolve_receiver_method(
             &facts,
             &projection,
             name,
             caller,
             DeclaredMethodKind::Instance,
         )
-        .map(|method| method.map(|method| Arc::clone(&method.declaration)))
     })?;
-    Ok(match declaration {
-        Some(declaration) => RetainedInstanceSelection::Selected(RetainedObjectMethod {
-            receiver: value,
-            facts,
-            declaration,
-        }),
-        None => RetainedInstanceSelection::Absent,
-    })
+    let Some(method) = method else {
+        return Ok(RetainedInstanceSelection::Absent);
+    };
+    if method.binding.is_none() || method.host_builtin.is_some() {
+        return Err(missing_selected_body());
+    }
+    let declaration = Arc::clone(&method.declaration);
+    Ok(RetainedInstanceSelection::Selected(RetainedObjectMethod {
+        receiver: value,
+        facts,
+        declaration,
+    }))
 }
 
 /// A resolved object override, or default indexing when no override applies.
@@ -95,7 +99,10 @@ pub(crate) fn select_retained_instance_method<'a>(
 pub type ProtocolResolution = Option<ResolvedObjectMethod>;
 
 pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
-    if matches!(method.target, ResolvedObjectMethodTarget::Selected(..)) {
+    if matches!(
+        method.target,
+        ResolvedObjectMethodTarget::Selected(..) | ResolvedObjectMethodTarget::SelectedHost(..)
+    ) {
         return true;
     }
     crate::class_registry::lookup_bound_method(&method.class, &method.method).is_some_and(|bound| {
@@ -274,7 +281,7 @@ fn selected_method_kind(
         return Ok(None);
     }
     let projection = crate::class_registry::checked_receiver_facts(facts)?;
-    let Some(method) = resolve_retained_method(
+    let Some(method) = resolve_receiver_method(
         facts,
         &projection,
         method_name.display_name(),
@@ -284,21 +291,18 @@ fn selected_method_kind(
     else {
         return Ok(None);
     };
-    let binding = method
-        .binding
-        .as_ref()
-        .cloned()
-        .ok_or_else(missing_selected_body)?;
+    let target = if let Some(builtin) = method.host_builtin.as_ref() {
+        ResolvedObjectMethodTarget::SelectedHost(Rc::clone(facts), builtin.clone())
+    } else {
+        let binding = method.binding.as_ref().cloned().ok_or_else(missing_selected_body)?;
+        ResolvedObjectMethodTarget::Selected(Rc::clone(facts), method.owner.clone(), binding)
+    };
     Ok(Some(ResolvedObjectMethod {
         registry_generation: None,
         class: facts.class().clone(),
         declaring_class: method.owner.declaring_class.clone(),
         method: method_name.clone(),
-        target: ResolvedObjectMethodTarget::Selected(
-            Rc::clone(facts),
-            method.owner.clone(),
-            binding,
-        ),
+        target,
         fallback: CallableFallbackPolicy::None,
         convention: if method.standard_substruct {
             ObjectProtocolCallingConvention::StandardSubstruct
@@ -309,7 +313,7 @@ fn selected_method_kind(
     }))
 }
 
-fn resolve_retained_method<'a>(
+fn resolve_receiver_method<'a>(
     facts: &'a SelectedObjectClassFacts,
     projection: &crate::class_registry::SelectedReceiverView,
     name: &str,
@@ -339,9 +343,6 @@ fn resolve_retained_method<'a>(
             identifier,
             format!("Method '{name}' is {visibility}"),
         ));
-    }
-    if method.binding.is_none() {
-        return Err(missing_selected_body());
     }
     Ok(Some(method))
 }

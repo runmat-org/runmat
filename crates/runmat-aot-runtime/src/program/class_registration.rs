@@ -1,12 +1,11 @@
 //! Install the linked Native IR's immutable class declarations in this session.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use runmat_native_codegen::NativeClassDeclaration;
 use runmat_runtime::class_registry::{
-    CheckedClassRegistration, RuntimeClass, RuntimeMethod, RuntimeProperty,
+    CheckedClassRegistration, DirectSuperclasses, RuntimeClass, RuntimeMethod, RuntimeProperty,
 };
-use runmat_types::ClassIdentity;
 use runmat_value::{IntValue, Value};
 
 use super::native_error;
@@ -17,24 +16,11 @@ pub(super) fn install(
 ) -> Result<(), Box<runmat_runtime::RuntimeError>> {
     let classes = executor.class_declarations();
     admit_supported_defaults(classes)?;
-    let by_name = classes
-        .iter()
-        .map(|class| (&class.class, class))
-        .collect::<HashMap<_, _>>();
-    let mut installed = HashSet::new();
-    let mut visiting = HashSet::new();
-    let mut batch = Vec::with_capacity(classes.len());
     let _scope = runtime.enter();
-    for class in classes {
-        visit(
-            class,
-            executor,
-            &by_name,
-            &mut installed,
-            &mut visiting,
-            &mut batch,
-        )?;
-    }
+    let batch = classes
+        .iter()
+        .map(|class| registration(class, executor))
+        .collect::<Result<Vec<_>, _>>()?;
     runmat_runtime::class_registry::register_checked_classes(batch).map_err(Box::new)
 }
 
@@ -53,25 +39,10 @@ fn admit_supported_defaults(
     Ok(())
 }
 
-fn visit<'a>(
-    class: &'a NativeClassDeclaration,
+fn registration(
+    class: &NativeClassDeclaration,
     executor: &runmat_native_executor::NativeExecutor,
-    by_name: &HashMap<&'a ClassIdentity, &'a NativeClassDeclaration>,
-    installed: &mut HashSet<ClassIdentity>,
-    visiting: &mut HashSet<ClassIdentity>,
-    batch: &mut Vec<CheckedClassRegistration>,
-) -> Result<(), Box<runmat_runtime::RuntimeError>> {
-    if installed.contains(&class.class) {
-        return Ok(());
-    }
-    if !visiting.insert(class.class.clone()) {
-        return Err(Box::new(native_error(
-            "linked class inheritance contains a cycle",
-        )));
-    }
-    if let Some(parent) = class.parent.as_ref().and_then(|parent| by_name.get(parent)) {
-        visit(parent, executor, by_name, installed, visiting, batch)?;
-    }
+) -> Result<CheckedClassRegistration<DirectSuperclasses>, Box<runmat_runtime::RuntimeError>> {
     let mut properties = HashMap::new();
     for (declaration_index, property) in class.properties.iter().enumerate() {
         let default_value = property
@@ -192,12 +163,15 @@ fn visit<'a>(
     let definition = RuntimeClass {
         display: class.display,
         name: class.class.clone(),
-        parent: class.parent.clone(),
+        parent: DirectSuperclasses {
+            names: class.direct_superclasses.clone(),
+            handle_compatible: class.handle_compatible,
+        },
         properties,
         methods,
         events,
     };
-    batch.push(CheckedClassRegistration {
+    Ok(CheckedClassRegistration {
         class: definition,
         method_bindings,
         is_sealed: class.is_sealed,
@@ -207,10 +181,7 @@ fn visit<'a>(
             .iter()
             .map(|name| name.display_name().to_string())
             .collect(),
-    });
-    visiting.remove(&class.class);
-    installed.insert(class.class.clone());
-    Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -221,8 +192,9 @@ mod tests {
     fn unsupported_class_default_rejects_before_any_registration() {
         let class = NativeClassDeclaration {
             display: None,
-            class: ClassIdentity::new("DefaultClass").expect("class"),
-            parent: None,
+            class: runmat_types::ClassIdentity::new("DefaultClass").expect("class"),
+            direct_superclasses: Vec::new(),
+            handle_compatible: None,
             is_sealed: false,
             is_abstract: false,
             properties: vec![runmat_native_codegen::NativeClassProperty {

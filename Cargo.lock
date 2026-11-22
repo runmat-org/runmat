@@ -8298,6 +8298,7 @@ dependencies = [
  "runmat-static-analysis",
  "runmat-telemetry",
  "runmat-test",
+ "runmat-test-runner",
  "runmat-time",
  "runmat-types",
  "runmat-value",

@@ -9,6 +9,15 @@ use crate::bytecode::{
 const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
 const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 
+fn alternate_instruction_revision(bytecode: u16) -> InstructionWireRevision {
+    match bytecode {
+        27 => InstructionWireRevision::Legacy,
+        28 => InstructionWireRevision::DisplayFacts,
+        31 => InstructionWireRevision::DirectSuperclasses,
+        _ => unreachable!("alternate codec branch admits bytecode 27, 28 or 31"),
+    }
+}
+
 pub fn encode_interpreter_script_v2(
     bytecode: &Bytecode,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
@@ -53,19 +62,19 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
         )],
     );
     let (body, revision) = match decoded {
-        Ok(body) => (body, InstructionWireRevision::DisplayFacts),
+        Ok(body) => (body, InstructionWireRevision::AutomaticStatement),
         Err(InterpreterPayloadError::UnsupportedRevision {
             field: InterpreterRevisionField::Bytecode,
-            actual: 27,
+            actual: actual @ (27 | 28 | 31),
             ..
         }) => (
             decode_envelope(
                 bytes,
                 InterpreterPayloadForm::ScriptV2,
                 SCRIPT_V2_PREAMBLE,
-                &[("bytecode", InterpreterRevisionField::Bytecode, 27)],
+                &[("bytecode", InterpreterRevisionField::Bytecode, actual)],
             )?,
-            InstructionWireRevision::Legacy,
+            alternate_instruction_revision(actual),
         ),
         Err(error) => return Err(error),
     };
@@ -162,10 +171,10 @@ pub fn decode_interpreter_program_v2(
         ],
     );
     let (body, revision) = match decoded {
-        Ok(body) => (body, InstructionWireRevision::DisplayFacts),
+        Ok(body) => (body, InstructionWireRevision::AutomaticStatement),
         Err(InterpreterPayloadError::UnsupportedRevision {
             field: InterpreterRevisionField::Bytecode,
-            actual: 27,
+            actual: actual @ (27 | 28 | 31),
             ..
         }) => (
             decode_envelope(
@@ -173,15 +182,15 @@ pub fn decode_interpreter_program_v2(
                 InterpreterPayloadForm::ProgramV2,
                 PROGRAM_V2_PREAMBLE,
                 &[
-                    ("bytecode", InterpreterRevisionField::Bytecode, 27),
+                    ("bytecode", InterpreterRevisionField::Bytecode, actual),
                     (
                         "function_registry",
                         InterpreterRevisionField::FunctionRegistry,
-                        19,
+                        alternate_instruction_revision(actual).function_registry_schema(),
                     ),
                 ],
             )?,
-            InstructionWireRevision::Legacy,
+            alternate_instruction_revision(actual),
         ),
         Err(error) => return Err(error),
     };

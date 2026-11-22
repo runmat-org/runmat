@@ -92,3 +92,91 @@ use publication::*;
 use request_types::*;
 use reuse::*;
 use scene::*;
+
+pub(crate) use request_types::SaveFormat as DiagnosticFigureFormat;
+
+/// Keep the exact immutable snapshot across both formats and across awaits.
+/// In particular, a later format must not resolve the Figure number again.
+pub(crate) struct DiagnosticFigureSnapshot {
+    #[cfg(feature = "plot-core")]
+    figure: super::state::FigureOwner,
+}
+
+impl DiagnosticFigureSnapshot {
+    pub(crate) fn capture(
+        receiver: &runmat_value::GraphicsReceiverRef,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        #[cfg(feature = "plot-core")]
+        {
+            let snapshot =
+                super::state::persistence_snapshot::capture_selected_figure_persistence_snapshot(
+                    receiver,
+                    MAX_FIGURE_ARCHIVE_BYTES,
+                )
+                .map_err(|source| {
+                    persistence_error_with_source(
+                        &ERROR_RENDER,
+                        builtin,
+                        format!("{builtin}: unable to capture the selected Figure"),
+                        source,
+                    )
+                })?;
+            let [entry]: [_; 1] = snapshot.entries.try_into().map_err(|_| {
+                persistence_error(&ERROR_INTERNAL, builtin, "Expected one selected Figure")
+            })?;
+            Ok(Self {
+                figure: entry.figure,
+            })
+        }
+        #[cfg(not(feature = "plot-core"))]
+        {
+            let _ = receiver;
+            Err(persistence_error(
+                &ERROR_RENDER,
+                builtin,
+                format!("{builtin}: plot-core support is not enabled in this build"),
+            ))
+        }
+    }
+
+    pub(crate) async fn encode(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        format: DiagnosticFigureFormat,
+        builtin: &'static str,
+    ) -> BuiltinResult<Vec<u8>> {
+        #[cfg(feature = "plot-core")]
+        {
+            match format {
+                SaveFormat::Fig => {
+                    let scene = export_figure_snapshot(self.figure.as_ref(), builtin).await?;
+                    encode_figure_bundle(
+                        Some(runtime),
+                        &[scene],
+                        FigureArchiveProfile::Default,
+                        builtin,
+                    )
+                    .await
+                }
+                SaveFormat::Png => {
+                    super::render_figure_png_bytes(
+                        self.figure.as_ref().clone(),
+                        DEFAULT_WIDTH,
+                        DEFAULT_HEIGHT,
+                    )
+                    .await
+                }
+            }
+        }
+        #[cfg(not(feature = "plot-core"))]
+        {
+            let _ = (runtime, format);
+            Err(persistence_error(
+                &ERROR_RENDER,
+                builtin,
+                format!("{builtin}: plot-core support is not enabled in this build"),
+            ))
+        }
+    }
+}

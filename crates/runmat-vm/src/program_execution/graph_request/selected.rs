@@ -519,13 +519,15 @@ impl SelectedWorkerGraph {
             ))
         };
         let required_schema = match request.roots {
-            Some(runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. }) => {
+            admission::Roots::Invocation(
+                runmat_execution::value::GraphInvocationRoots::ScriptWorkspace { .. },
+            ) => {
                 // Worker admission reaches this private owner only after the
                 // explicit host token and language-name gate in prepare.
                 // Captured-callable admission has no invocation roots.
                 runmat_execution::value::GraphRequiredSchema::ScriptWorkspaceV15
             }
-            Some(roots) => crate::selected_graph_execution_required_schema(
+            admission::Roots::Invocation(roots) => crate::selected_graph_execution_required_schema(
                 roots,
                 request.graph,
                 &mut bound_schema,
@@ -536,10 +538,18 @@ impl SelectedWorkerGraph {
                     ))
                 },
             )?,
-            None => crate::graph_schema::selected_callable_capture_required_schema(
-                request.graph,
-                &mut bound_schema,
-            )?,
+            admission::Roots::SavedCallables => {
+                crate::graph_schema::selected_callable_capture_required_schema(
+                    request.graph,
+                    &mut bound_schema,
+                )?
+            }
+            admission::Roots::WorkerPluginReceivers => {
+                crate::graph_schema::selected_worker_plugin_receiver_capture_required_schema(
+                    request.graph,
+                    &mut bound_schema,
+                )?
+            }
         };
         if runmat_execution::value::GraphRequiredSchema::from_version(request.schema_version)
             .is_none_or(|admitted| admitted < required_schema)

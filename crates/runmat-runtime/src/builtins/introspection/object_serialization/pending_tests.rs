@@ -202,8 +202,9 @@ fn selected_load_product(
                 class.clone(),
                 SelectedReceiverClassDeclaration {
                     display: None,
+                    is_sealed: false,
                     constructor: Default::default(),
-                    parent: None,
+                    direct_superclasses: Vec::new(),
                     properties: HashMap::from([(
                         runmat_types::MemberName::from("child"),
                         SelectedReceiverPropertyDeclaration {
@@ -224,8 +225,10 @@ fn selected_load_product(
                     display: None,
                     owner: owner.clone(),
                     is_abstract: false,
+                    is_sealed: false,
                     access: runmat_types::MemberAccess::Public,
                     standard_substruct: false,
+                    host_builtin: None,
                 }),
             )]),
         )

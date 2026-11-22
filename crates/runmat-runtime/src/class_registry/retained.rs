@@ -56,7 +56,7 @@ fn visit_state(state: &RuntimeClassState, visitor: &mut impl FnMut(&Value)) {
     }
 }
 
-pub(super) fn note_default_roots(class: &RuntimeClass) {
+pub(super) fn note_default_roots<P>(class: &RuntimeClass<P>) {
     struct GcPresence(bool);
     impl Tracer for GcPresence {
         fn mark(&mut self, _: GcHandle) {
@@ -102,7 +102,7 @@ mod tests {
             display: None,
             events: Default::default(),
             name: "RetainedRoots".into(),
-            parent: None,
+            parent: super::super::DirectSuperclasses::default(),
             properties: [(property.name.clone(), property)].into(),
             methods: HashMap::new(),
         };

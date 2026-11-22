@@ -7,6 +7,7 @@ use crate::builtins::common::fs::{expand_user_path, path_to_string};
 use crate::builtins::common::path_search::{
     file_candidates, find_file_with_extensions, path_is_directory, path_is_file,
 };
+use crate::testing::{RunnerTextOutput, TestVerbosity};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::{BuiltinErrorDescriptor, RuntestsOption};
 pub use runmat_builtins::{
@@ -31,7 +32,70 @@ pub struct ResolvedTestTarget {
 pub struct ResolvedTestTargets {
     pub targets: Vec<ResolvedTestTarget>,
     pub coverage: bool,
-    pub filters: Vec<String>,
+    pub filters: MatlabTestFilters,
+    pub runner_text: RunnerTextOutput,
+}
+
+/// These MATLAB language forms are distinct selectors over the same
+/// discovered case. A complete test Name also includes source/parameters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MatlabTestFilters {
+    names: Vec<String>,
+    procedures: Vec<String>,
+    tags: Vec<String>,
+}
+
+impl MatlabTestFilters {
+    pub fn matches(&self, test: &runmat_test::descriptor::TestDescriptor) -> bool {
+        (self.names.is_empty()
+            || self
+                .names
+                .iter()
+                .any(|pattern| name_matches(pattern, &test.display_name)))
+            && (self.procedures.is_empty()
+                || self
+                    .procedures
+                    .iter()
+                    .any(|pattern| name_matches(pattern, test.procedure_name())))
+            && (self.tags.is_empty()
+                || test
+                    .tags
+                    .iter()
+                    .any(|tag| self.tags.iter().any(|pattern| name_matches(pattern, tag))))
+    }
+}
+
+/// Full match with MATLAB's two documented metacharacters. Backtrack only
+/// to the last '*'; no recursion, pattern expansion or filesystem globbing.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    let mut pattern = pattern.chars().peekable();
+    let mut name = name.chars().peekable();
+    let mut star = None;
+    loop {
+        match (pattern.peek().copied(), name.peek().copied()) {
+            (None, None) => return true,
+            (Some('*'), _) => {
+                pattern.next();
+                star = Some((pattern.clone(), name.clone()));
+            }
+            (Some(pattern_char), Some(name_char))
+                if pattern_char == '?' || pattern_char == name_char =>
+            {
+                pattern.next();
+                name.next();
+            }
+            _ => {
+                let Some((after_star, next_name)) = &mut star else {
+                    return false;
+                };
+                if next_name.next().is_none() {
+                    return false;
+                }
+                pattern = after_star.clone();
+                name = next_name.clone();
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -39,8 +103,9 @@ struct RunTestsOptions {
     include_subfolders: bool,
     targets: Vec<String>,
     base_folders: Vec<String>,
-    filters: Vec<String>,
+    filters: MatlabTestFilters,
     coverage: bool,
+    runner_text: RunnerTextOutput,
 }
 
 #[runtime_builtin(
@@ -74,7 +139,7 @@ pub async fn resolve_runtests_targets(
             "",
         ));
     }
-    let options = parse_options_retained(&args)?;
+    let options = parse_options_retained(&args, runtime)?;
     let mut paths = BTreeSet::new();
     let targets = if options.targets.is_empty() {
         if !options.base_folders.is_empty() {
@@ -134,16 +199,20 @@ pub async fn resolve_runtests_targets(
         targets: cases,
         coverage: options.coverage,
         filters: options.filters,
+        runner_text: options.runner_text,
     })
 }
 
 #[cfg(test)]
 fn parse_options(args: Vec<Value>) -> BuiltinResult<RunTestsOptions> {
     let args = crate::call::BuiltinArguments::from_borrowed(&args, None)?;
-    parse_options_retained(&args)
+    parse_options_retained(&args, None)
 }
 
-fn parse_options_retained(args: &crate::call::BuiltinArguments) -> BuiltinResult<RunTestsOptions> {
+fn parse_options_retained(
+    args: &crate::call::BuiltinArguments,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RunTestsOptions> {
     let mut options = RunTestsOptions::default();
     let mut idx = 0usize;
 
@@ -178,21 +247,24 @@ fn parse_options_retained(args: &crate::call::BuiltinArguments) -> BuiltinResult
             Some(RuntestsOption::BaseFolder) => {
                 options.base_folders.extend(value_to_strings(value)?)
             }
-            Some(RuntestsOption::Name) | Some(RuntestsOption::ProcedureName) => {
-                options.filters.extend(value_to_strings(value)?)
+            Some(RuntestsOption::Name) => options.filters.names.extend(value_to_strings(value)?),
+            Some(RuntestsOption::ProcedureName) => {
+                options.filters.procedures.extend(value_to_strings(value)?)
             }
-            Some(RuntestsOption::OutputDetail) | Some(RuntestsOption::LoggingLevel) => {
-                let _ = value_to_string_scalar(value)?;
-            }
-            Some(RuntestsOption::Tag) => {
-                let tags = value_to_strings(value)?;
-                if !tags.iter().all(|tag| tag.is_empty()) {
-                    return Err(runtests_error_detail(
-                        &RUNTESTS_ERROR_UNSUPPORTED_OPTION,
-                        "tag filtering requires matlab.unittest metadata support",
-                    ));
+            Some(option @ (RuntestsOption::OutputDetail | RuntestsOption::LoggingLevel)) => {
+                let level = TestVerbosity::from_option_value(runtime, value)?.ok_or_else(|| {
+                    runtests_error_detail(
+                        &RUNTESTS_ERROR_INVALID_INPUT,
+                        "verbosity must be an integer from 0 to 4, its name, or a Verbosity member",
+                    )
+                })?;
+                if option == RuntestsOption::OutputDetail {
+                    options.runner_text.set_output_detail(level);
+                } else {
+                    options.runner_text.logging = level;
                 }
             }
+            Some(RuntestsOption::Tag) => options.filters.tags.extend(value_to_strings(value)?),
             Some(RuntestsOption::Coverage) => {
                 options.coverage = value_to_bool(value)?;
             }

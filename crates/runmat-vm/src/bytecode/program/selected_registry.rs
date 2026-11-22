@@ -7,7 +7,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use runmat_hir::FunctionId;
-use runmat_types::FunctionSourceRole;
 
 use super::{
     semantic_fingerprint::{
@@ -131,18 +130,19 @@ impl FunctionRegistry {
             {
                 return Err("fresh definition owner is not unique to its selected body".into());
             }
-            if prior
-                .resolve_name(&body.display_name)
-                .is_some_and(|old_id| partitioned_reused.contains(&old_id))
+            if body.publishes_global_name()
+                && prior
+                    .resolve_name(&body.display_name)
+                    .is_some_and(|old_id| partitioned_reused.contains(&old_id))
             {
                 return Err("fresh definition would replace a reused name".into());
             }
-            if body.source_role != FunctionSourceRole::Nested
+            if body.publishes_global_name()
                 && projected.resolve_name(&body.display_name) != Some(*id)
             {
                 return Err("fresh display name selects a different projected definition".into());
             }
-            if body.source_role != FunctionSourceRole::Nested
+            if body.publishes_global_name()
                 && display_names
                     .insert(body.display_name.as_str(), *id)
                     .is_some()
@@ -162,7 +162,7 @@ impl FunctionRegistry {
             if included_current.contains(id)
                 && projected
                     .get_current(*id)
-                    .is_none_or(|body| body.source_role == FunctionSourceRole::Nested)
+                    .is_none_or(|body| !body.publishes_global_name())
             {
                 return Err(format!("fresh alias {name:?} has no named definition"));
             }

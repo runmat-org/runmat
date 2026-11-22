@@ -31,6 +31,31 @@ fn scalar_text(value: &ValueFact) -> bool {
         )
 }
 
+fn runner_verbosity(value: &ValueFact) -> bool {
+    if scalar_text(value) {
+        return true;
+    }
+    if matches!(
+        value.residency,
+        ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+    ) || value.shape.element_count().is_some_and(|count| count != 1)
+    {
+        return false;
+    }
+    match &value.kind {
+        ValueKindFact::Unknown
+        | ValueKindFact::Numeric(NumericFact {
+            domain: NumericDomain::Real,
+            ..
+        }) => true,
+        ValueKindFact::Object(object) => object
+            .runtime_class
+            .as_ref()
+            .is_none_or(|class| class.is(standard::UNIT_TEST_VERBOSITY)),
+        _ => false,
+    }
+}
+
 fn literal_flag(value: &LiteralValue) -> Option<Result<bool, ()>> {
     match value {
         LiteralValue::Bool(value) => Some(Ok(*value)),
@@ -136,10 +161,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     }
                 }
                 RuntestsOption::OutputDetail | RuntestsOption::LoggingLevel => {
-                    if !scalar_text(value) {
+                    if !runner_verbosity(value) {
                         diagnostics.push(argument_error(
-                            "RM-CATALOG-RUNTESTS-TEXT",
-                            "presentation controls require host scalar text",
+                            "RM-CATALOG-RUNTESTS-VERBOSITY",
+                            "presentation controls require an integer from 0 to 4, its name, or a Verbosity member",
                             index + 1,
                         ));
                     }

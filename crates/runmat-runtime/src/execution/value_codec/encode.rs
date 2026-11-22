@@ -402,28 +402,7 @@ fn encode(
             ))
         }
         Value::MException(value) => {
-            let runtime = if let Some(original) = value.original() {
-                if has_opaque_exception_source(original) {
-                    return Err(ValueCodecError::unsupported(
-                        path,
-                        "caught exception has a live opaque cause and cannot be transferred or stored",
-                    ));
-                }
-                Some(exception_runtime_metadata(original, path, runtime)?)
-            } else {
-                None
-            };
-            InlineValue::Exception(ExceptionValue {
-                identifier: value.identifier.as_str().to_owned(),
-                message: value.message.as_str().to_owned(),
-                stack: value
-                    .stack
-                    .iter()
-                    .map(|frame| frame.as_str().to_owned())
-                    .collect(),
-                causes: Vec::new(),
-                runtime,
-            })
+            InlineValue::Exception(encode_exception_value(value, path, runtime)?)
         }
         Value::Future(_) | Value::Task(_) | Value::Pool(_) | Value::Job(_) => {
             return Err(ValueCodecError::unsupported(
@@ -500,6 +479,57 @@ fn has_opaque_exception_source(error: &crate::RuntimeError) -> bool {
             }
         }
     }
+}
+
+fn encode_exception_value(
+    value: &runmat_value::MException,
+    path: &str,
+    authority: Option<&dyn InlineSourceAuthority>,
+) -> Result<ExceptionValue, ValueCodecError> {
+    let runtime = value.original().map(|original| {
+        if has_opaque_exception_source(original) {
+            return Err(ValueCodecError::unsupported(
+                path, "caught exception has a live opaque cause and cannot be transferred or stored",
+            ));
+        }
+        exception_runtime_metadata(original, path, authority)
+    }).transpose()?;
+    Ok(ExceptionValue {
+        identifier: value.identifier.as_str().to_owned(),
+        message: value.message.as_str().to_owned(),
+        stack: value.stack.iter().map(|frame| frame.as_str().to_owned()).collect(),
+        causes: Vec::new(),
+        runtime,
+    })
+}
+
+/// A native test receipt may carry presentation of an actual caught error,
+/// but no portable executable source ordinals or authority to local code.
+pub(crate) fn encode_test_diagnostic_exception(
+    original: crate::runtime_error::RuntimeErrorOwner,
+) -> Result<ExceptionValue, ValueCodecError> {
+    struct TestDiagnosticPresentation;
+    impl InlineSourceAuthority for TestDiagnosticPresentation {
+        fn session_lease(&self) -> std::sync::Weak<()> {
+            std::sync::Weak::new()
+        }
+        fn frame_ordinal(
+            &self, _frame: &crate::CallFrame,
+        ) -> Result<runmat_types::ProgramSourceId, &'static str> {
+            Err("test exception contains a frame without detached diagnostic presentation")
+        }
+        fn render_call_stack(&self, error: &crate::RuntimeError) -> Vec<String> {
+            crate::execution::errors::render_source_call_stack_with(error, |_| None)
+        }
+        fn allows_detached_diagnostics(&self) -> bool {
+            true
+        }
+    }
+    if original.identifier().is_none() {
+        return Err(ValueCodecError::unsupported("$", "test exception lacks an original identifier"));
+    }
+    let value = crate::runtime_error::exception_from_error(original);
+    encode_exception_value(&value, "$", Some(&TestDiagnosticPresentation))
 }
 
 fn encode_integer_scalar(value: &IntValue) -> InlineValue {

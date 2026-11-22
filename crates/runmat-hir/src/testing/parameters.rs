@@ -79,6 +79,7 @@ pub(super) fn class_parameter_sets(
                     source: source_descriptor(source, semantic_path, property.span),
                     expression: expression.to_owned(),
                     limits: MaterializationLimits::default(),
+                    shared_fixture: None,
                 });
                 continue;
             }

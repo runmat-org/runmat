@@ -9,7 +9,9 @@ pub(super) mod build_tool;
 pub(super) mod selected_product;
 mod selection;
 mod benchmark;
+mod retained_test_class;
 pub use benchmark::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};
+pub(crate) use retained_test_class::RetainedTestClassExecution;
 
 type InvocationResult =
     std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError>;
@@ -61,6 +63,16 @@ struct PreparedDirectExecutable {
     runtime: runmat_runtime::context::RuntimeContext,
     bytecode: runmat_vm::Bytecode,
     selected: Rc<super::source_evaluation::SelectedGraphPrimary>,
+}
+
+enum DirectInvocation {
+    Procedure(crate::executable::AdmittedProcedureInvocation),
+    Bound {
+        binding: runmat_value::BoundFunctionBinding,
+        arguments: runmat_runtime::call::BuiltinArguments,
+        requested_outputs: usize,
+        lexical_environment: Option<runmat_value::LexicalEnvironment>,
+    },
 }
 
 impl RunMatSession {
@@ -985,9 +997,16 @@ impl RunMatSession {
         statement_stop: Option<StatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let _input = self.install_lifecycle_input();
-        let mut result = self
+        let result = self
             .invoke_executable_inner(unit, invocation, control, statement_stop)
             .await;
+        self.settle_executable_lifecycle(result).await
+    }
+
+    async fn settle_executable_lifecycle(
+        &mut self,
+        mut result: InvocationResult,
+    ) -> InvocationResult {
         if let Err(error) = self.lifecycle_host.service_safepoint(&self.runtime_context) {
             if result.is_ok() {
                 result = Err(RunError::Runtime(error));
@@ -1099,7 +1118,7 @@ impl RunMatSession {
         let result = runtime
             .scope(self.invoke_executable_in_context(
                 unit,
-                invocation,
+                DirectInvocation::Procedure(invocation),
                 control,
                 &runtime,
                 &runtime_bytecode,
@@ -1116,7 +1135,7 @@ impl RunMatSession {
     async fn invoke_executable_in_context(
         &mut self,
         unit: &crate::ExecutableUnit,
-        invocation: crate::executable::AdmittedProcedureInvocation,
+        invocation: DirectInvocation,
         control: &crate::InvocationControl,
         runtime: &runmat_runtime::context::RuntimeContext,
         runtime_bytecode: &runmat_vm::Bytecode,
@@ -1128,20 +1147,16 @@ impl RunMatSession {
             runtime,
             &runtime_bytecode.function_registry,
         )?;
-        let _program_guard = self.program_service.enter_exact_execution(unit, runtime, &runtime_bytecode.function_registry)?;
+        let _program_guard = self.program_service.enter_exact_execution(
+            unit,
+            runtime,
+            &runtime_bytecode.function_registry,
+        )?;
         let _dependency_guard = self
             .program_service
             .install_dependency_invoker(unit, runtime.clone());
-        let _test_services = runmat_runtime::testing::install_test_services(
-            crate::testing::runtime_adapter::services(
-                self.compat_mode,
-                self.project_handoff.clone(),
-                #[cfg(not(target_arch = "wasm32"))]
-                self.local_tasks.child_scope_factory(),
-                #[cfg(not(target_arch = "wasm32"))]
-                Some(self.mex_runtime.native_lane_child_factory()),
-            ),
-        );
+        let _test_services =
+            runmat_runtime::testing::install_test_services(self.builtin_test_services());
         // Builtin class registration is session-owned. Register the testing
         // projection after entering this session's runtime context so
         // function-based TestCase receivers resolve inherited methods here,
@@ -1175,36 +1190,58 @@ impl RunMatSession {
             Some(SelectedStatementStop::Function(stop)) => (None, Some(stop)),
             None => (None, None),
         };
-        let selected = if let Some(stop) = script_stop {
-            #[cfg(not(target_arch = "wasm32"))]
-            if control.backend() == crate::ExecutableBackendPolicy::ForcedGenericNative {
-                return Err(runtime_error(
-                    "RunMat:Debug:StatementStopUnavailable",
-                    "a selected script pause requires the interpreter",
-                ));
+        let selected = match invocation {
+            DirectInvocation::Bound {
+                binding,
+                arguments,
+                requested_outputs,
+                lexical_environment,
+            } => {
+                debug_assert!(script_stop.is_none() && function_stop.is_none());
+                runmat_runtime::execution::admit_executable_sequence(
+                    runtime,
+                    runmat_vm::invoke_local_retained_bound_in_context(
+                        runtime.clone(),
+                        binding,
+                        arguments.into_function_arguments(),
+                        requested_outputs,
+                        &runtime_bytecode.function_registry,
+                        self.source_evaluator.dynamic_admission_port(),
+                        lexical_environment,
+                    ),
+                )?
             }
-            debug_assert!(matches!(
-                invocation.target,
-                crate::ProcedureTarget::Entrypoint
-            ));
-            if !invocation.arguments.is_empty() || invocation.requested_outputs > 1 {
-                return Err(runtime_error(
+            DirectInvocation::Procedure(invocation) if script_stop.is_some() => {
+                let stop = script_stop.expect("selected script stop");
+                #[cfg(not(target_arch = "wasm32"))]
+                if control.backend() == crate::ExecutableBackendPolicy::ForcedGenericNative {
+                    return Err(runtime_error(
+                        "RunMat:Debug:StatementStopUnavailable",
+                        "a selected script pause requires the interpreter",
+                    ));
+                }
+                debug_assert!(matches!(
+                    invocation.target,
+                    crate::ProcedureTarget::Entrypoint
+                ));
+                if !invocation.arguments.is_empty() || invocation.requested_outputs > 1 {
+                    return Err(runtime_error(
                     "RunMat:ExecutableArity",
                     "script entrypoints take no invocation arguments and expose at most one output",
                 ));
-            }
-            runmat_runtime::execution::admit_executable_sequence(
-                runtime,
-                self.invoke_entrypoint_interpreted(
-                    unit,
+                }
+                runmat_runtime::execution::admit_executable_sequence(
                     runtime,
-                    runtime_bytecode,
-                    invocation.requested_outputs,
-                    Some(stop),
-                ),
-            )?
-        } else {
-            self.select_executable_continuation(
+                    self.invoke_entrypoint_interpreted(
+                        unit,
+                        runtime,
+                        runtime_bytecode,
+                        invocation.requested_outputs,
+                        Some(stop),
+                    ),
+                )?
+            }
+            DirectInvocation::Procedure(invocation) => self.select_executable_continuation(
                 unit,
                 invocation,
                 runtime,
@@ -1212,7 +1249,7 @@ impl RunMatSession {
                 function_stop,
                 #[cfg(not(target_arch = "wasm32"))]
                 control.backend(),
-            )?
+            )?,
         };
         let result = selected.await;
         let outputs = result.map_err(|mut error| {

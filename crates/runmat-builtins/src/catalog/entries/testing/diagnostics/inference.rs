@@ -1,8 +1,8 @@
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, LiteralValue, NumericClass, NumericDomain, NumericFact, ObjectFact,
-    ShapeFact, StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, LiteralValue, NumericDomain, NumericFact, ObjectFact, ShapeFact,
+    StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -93,6 +93,35 @@ pub(super) fn string_diagnostic(
         ),
         diagnostics,
     )
+}
+
+pub(super) fn figure_diagnostic(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 1 | 3 | 5) {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-FIGURE-DIAGNOSTIC-ARITY",
+            "FigureDiagnostic expects a Figure and optional Formats and Prefix pairs",
+            0,
+        )]
+    };
+    let mut fact = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(true),
+        }),
+        ShapeFact::Scalar,
+        StorageFact::Opaque,
+    );
+    fact.alias = runmat_types::AliasFact::Identity;
+    fact.mutation = runmat_types::MutationFact::HandleSemantics;
+    finish_fixed(entry, request, fact, diagnostics)
 }
 
 fn is_test_case(value: &ValueFact) -> bool {
@@ -193,14 +222,49 @@ pub(super) fn log(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
             ));
         }
     }
-    // The runtime returns an empty double matrix, even when the call is used as a statement.
-    let empty = ValueFact::proven(
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }),
-        ShapeFact::from(vec![Some(0), Some(0)]),
-        StorageFact::Dense,
-    );
-    finish_fixed(entry, request, empty, diagnostics)
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
+}
+
+pub(super) fn on_failure(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 2 | 4)
+        && request.arguments.first().is_some_and(is_test_case)
+    {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-ON-FAILURE-ARITY",
+            "onFailure requires a TestCase, diagnostic, and optional IncludingAssumptionFailures",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
+}
+
+pub(super) fn diagnose_figure(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if request.arguments.len() == 1 {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-DIAGNOSE-ARITY",
+            "diagnose requires one diagnostic handle",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
+}
+
+pub(super) fn select_records(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if request.arguments.len() == 1 {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-RECORD-SELECTION-ARITY",
+            "select exactly one DiagnosticRecord array",
+            0,
+        )]
+    };
+    // Selection retains each exact subtype. The concrete shape and class of
+    // a mixed selection cannot be inferred from the method name alone.
+    let output = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    finish_fixed(entry, request, output, diagnostics)
 }

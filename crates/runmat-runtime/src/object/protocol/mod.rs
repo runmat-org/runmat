@@ -8,6 +8,7 @@ mod resolution;
 mod tests;
 
 pub use invocation::*;
+pub(crate) use invocation::automatic_method_output_count;
 pub use path_execution::*;
 pub use receiver::*;
 pub(crate) use resolution::selected_receiver_facts as selected_graph_receiver_facts;

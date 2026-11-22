@@ -493,7 +493,17 @@ fn transfer_statement(
                 state.invalidate_current_workspace_bindings();
             }
         }
-        MirStmtKind::StatementOutput(_) => {}
+        MirStmtKind::StatementOutput(output) => {
+            if let crate::MirStatementOutputSource::AutomaticCall { ans } = output.source {
+                state.effects.0.insert(EffectKind::WorkspaceWrite);
+                if let Some(local) = state.locals.get_mut(ans.0) {
+                    local.set(
+                        ValueFact::unknown(DynamicReason::RuntimeValue),
+                        LiteralValue::Unknown,
+                    );
+                }
+            }
+        }
         MirStmtKind::PlaceMutation(mutation) => *pending_mutation = Some(mutation.clone()),
         MirStmtKind::WorkspaceEffect { bindings, .. } => {
             state.effects.0.insert(EffectKind::WorkspaceWrite);

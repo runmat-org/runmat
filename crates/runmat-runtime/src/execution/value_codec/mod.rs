@@ -27,6 +27,7 @@ pub use durable::{
     validate_durable_preparation,
 };
 pub use encode::{encode_inline_value, encode_inline_value_in_context};
+pub(crate) use encode::encode_test_diagnostic_exception;
 pub use error::ValueCodecError;
 pub use graph::{
     decode_payload_graph_in_context, decode_payload_graph_with_selected_classes_in_context,

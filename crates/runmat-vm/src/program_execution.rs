@@ -49,6 +49,7 @@ pub use graph_request::{
     prepare_graph_request_with_worker_admission_recording, GraphFailureSourceRecorder,
     PreparedSelectedGraph, RestoredSelectedGraph, SelectedGraphCleanupContexts,
     SelectedGraphForeignPorts, SelectedGraphTaskHooks, SelectedScriptWorkerAdmission,
+    SelectedWorkerPluginGraph,
 };
 pub use region_sources::encode_portable_region_sources_v1;
 pub use unit_admission::{
@@ -478,7 +479,13 @@ async fn execute_program_request_in_context(
             message: format!("worker rejected compiler-incompatible program: {error}"),
         };
     }
-    if request.artifact.form == ExecutableForm::TestAttemptV1 {
+    if matches!(
+        request.artifact.form,
+        ExecutableForm::TestAttemptV1
+            | ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1
+    ) {
         return ProgramExecutionResponse::Failure {
             message: "test-attempt programs require a test-capable execution host".into(),
         };
@@ -987,7 +994,7 @@ fn unsupported_executable_revisions(
         && u32::from(revisions.catalog_schema) == runmat_builtins::BUILTIN_CATALOG_SCHEMA;
     (!supported).then(|| {
         format!(
-            "worker rejected stale executable component revisions: MIR actual {} expected {}; analysis actual {} expected {}; bytecode actual {} expected {}; VM layout actual {} expected {}; function registry actual {} expected {}; source map actual {} expected 2; contract actual {} expected {}; catalog actual {} expected {}. Supported bytecode/function-registry pairs are 27/19 and 28/20. Rebuild the program with this RunMat version",
+            "worker rejected stale executable component revisions: MIR actual {} expected {}; analysis actual {} expected {}; bytecode actual {} expected {}; VM layout actual {} expected {}; function registry actual {} expected {}; source map actual {} expected 2; contract actual {} expected {}; catalog actual {} expected {}. Supported bytecode/function-registry pairs are 27/19, 28/20, and 30/22. Rebuild the program with this RunMat version",
             revisions.mir_schema,
             runmat_mir::MIR_SCHEMA_VERSION,
             revisions.analysis_schema,

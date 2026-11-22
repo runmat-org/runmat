@@ -299,6 +299,7 @@ impl ObjectArrayBuilder {
             class_name: self.class_name,
             selected_provenance: self.provenance.finish_initialized(),
             unselected_provenance: self.unselected,
+            admitted_builtin_family: self.family,
         })
     }
 }

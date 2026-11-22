@@ -194,7 +194,10 @@ pub(super) async fn read_subscript_path(request: Request<'_>) -> Result<bool, Ru
                 sequence_register,
             )
             .await?;
-            if *to_sequence_register {
+            if *context == runmat_types::ObjectIndexingContext::AutomaticStatement {
+                // The path read already sealed its optional result outside the operand stack.
+                debug_assert!(values.values().is_empty());
+            } else if *to_sequence_register {
                 write_rooted_sequence_register(stack, sequence_register, values)?;
             } else {
                 stack.try_extend(values.try_into_values()?)?;

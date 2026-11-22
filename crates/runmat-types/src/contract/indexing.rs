@@ -22,6 +22,8 @@ pub enum ObjectIndexingContext {
     Statement,
     Expression,
     Assignment,
+    /// Terminal call of a compiler-validated implicit statement result.
+    AutomaticStatement,
 }
 
 /// Exact semantic owner of executable class-method code. Executors combine

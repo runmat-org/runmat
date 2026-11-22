@@ -106,6 +106,16 @@ pub(crate) fn test_fs_provider() -> JsValue {
     if (!data) throw notFound(normalized);
     return data.slice();
   };
+  const atomicCreateNew = (path, data) => {
+    const normalized = normalize(path);
+    ensureDir(parentOf(normalized));
+    if (dirs.has(normalized)) throw new Error("Path is a directory");
+    const existing = files.get(normalized);
+    if (existing) return {kind: "existing", result: Array.from(existing)};
+    files.set(normalized, bytesOf(data));
+    modified.set(normalized, now());
+    return {kind: "published", result: {durability: "atomic_visibility"}};
+  };
   const removeFile = (path) => {
     const normalized = normalize(path);
     if (!files.delete(normalized)) throw notFound(normalized);
@@ -194,6 +204,7 @@ pub(crate) fn test_fs_provider() -> JsValue {
   return {
     readFile,
     writeFile,
+    atomicCreateNew,
     removeFile,
     metadata,
     symlinkMetadata: metadata,

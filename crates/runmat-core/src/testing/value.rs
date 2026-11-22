@@ -1,6 +1,6 @@
 use runmat_value::{CellArray, Tensor, UnboundedStructValueBuilder, Value};
 
-pub(super) fn from_json(value: &serde_json::Value) -> Result<Value, String> {
+pub(crate) fn from_json(value: &serde_json::Value) -> Result<Value, String> {
     match value {
         serde_json::Value::Null => Tensor::new(Vec::new(), vec![0, 0]).map(Value::Tensor),
         serde_json::Value::Bool(value) => Ok(Value::Bool(*value)),
