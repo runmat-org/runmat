@@ -29,6 +29,81 @@ pub struct StreamedWorkspaceReceiptKey {
     checked_edit_digest: [u8; 32],
 }
 
+/// Exact sealed key from an implicit streamed transaction. A saved key grants
+/// no authority: the host must independently attest the current authenticated
+/// installation, project and writer before recovering an existing receipt.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SealedWorkspaceCommitKey {
+    authority: [u8; 32],
+    logical: WorkspaceTransferScope,
+    start: WorkspacePublicationStart,
+    finish: WorkspacePublicationFinish,
+}
+
+impl SealedWorkspaceCommitKey {
+    pub(super) fn new(
+        authority: [u8; 32],
+        logical: WorkspaceTransferScope,
+        start: WorkspacePublicationStart,
+        finish: WorkspacePublicationFinish,
+    ) -> Self {
+        Self {
+            authority,
+            logical,
+            start,
+            finish,
+        }
+    }
+
+    pub fn logical_selection(&self) -> &WorkspaceTransferScope {
+        &self.logical
+    }
+
+    pub fn wire_selection(&self) -> &WorkspaceTransferScope {
+        &self.start.selection
+    }
+
+    pub fn finish_request(&self) -> &WorkspacePublicationFinish {
+        &self.finish
+    }
+
+    /// Query only the original receipt. The host must supply an identity
+    /// freshly attested for this provider and a checkpoint which fences that
+    /// selection. Missing means unresolved; it never authorizes restaging.
+    pub async fn lookup_with_attested_authority(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        attested_authority: [u8; 32],
+        expected: &WorkspacePublicationFinish,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        if attested_authority == [0; 32] || attested_authority != self.authority {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                "workspace receipt belongs to a different authenticated writer or project",
+            ));
+        }
+        if self.finish != *expected
+            || self.finish.id != self.start.id
+            || self.finish.edit_count == 0
+        {
+            return Err(invalid("workspace receipt differs from the sealed finish"));
+        }
+        if provider.path_namespace() != FsPathNamespace::VirtualRooted {
+            return Err(missing_streaming());
+        }
+        let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        check()?;
+        let access = reopen(provider, &self.logical, &self.start.selection)?;
+        lookup_exact(access.transfer, &self.finish, &mut check).await
+    }
+}
+
 impl WorkspaceTransaction {
     /// Use only the original provider, authority and mapped scope of the
     /// checked draft. Its unsealed disposition never replays edit pages.
@@ -284,7 +359,7 @@ async fn lookup_exact(
         .transpose()
 }
 
-fn reopen<'a>(
+pub(super) fn reopen<'a>(
     provider: &'a Arc<dyn FsProvider>,
     logical: &WorkspaceTransferScope,
     wire: &WorkspaceTransferScope,

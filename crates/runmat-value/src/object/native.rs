@@ -133,6 +133,7 @@ pub(super) enum NativeObjectPayload {
     WebViewerReceiver,
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
+    FeaMeshLocations(std::sync::Arc<[super::FeaMeshLocation]>),
     OptimizationVariable(SharedNativeState<OptimizationVariablePayload>),
     OptimizationModel(SharedNativeState<OptimizationModelPayload>),
     OptimizationProblem(SharedNativeState<OptimizationProblemData>),
@@ -272,6 +273,7 @@ impl NativeObjectPayload {
             Self::WebViewerReceiver => Self::WebViewerReceiver,
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
+            Self::FeaMeshLocations(value) => Self::FeaMeshLocations(value.clone()),
             Self::OptimizationVariable(value) => Self::OptimizationVariable(value.clone()),
             Self::OptimizationModel(value) => Self::OptimizationModel(value.clone()),
             Self::OptimizationProblem(value) => Self::OptimizationProblem(value.clone()),
@@ -302,6 +304,7 @@ pub enum ObjectPersistencePayloadKind {
     WebViewerReceiver,
     NumericFactor,
     AnalyzerReport,
+    FeaMeshLocations,
     OptimizationVariable,
     OptimizationModel,
 }
@@ -325,7 +328,8 @@ impl Trace for NativeObjectPayload {
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
             | Self::WebViewerReceiver => {}
-            Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_) => {}
+            Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
+            | Self::FeaMeshLocations(_) => {}
             Self::DeferredTall(value) => value.get().source().trace(tracer),
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
@@ -392,6 +396,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::MemmapReceiver(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::AnalyzerReport(storage)) => storage.has_retained_claim(),
+            Some(NativeObjectPayload::FeaMeshLocations(_)) => false,
             Some(NativeObjectPayload::OptimizationVariable(storage)) => {
                 storage.has_retained_claim()
             }
@@ -450,6 +455,7 @@ impl ObjectInstance {
                 NativeObjectPayload::analyzer_report_requested_bytes(storage.get())?,
                 1,
             )),
+            NativeObjectPayload::FeaMeshLocations(_) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             NativeObjectPayload::ContainersMap(storage) if !storage.has_retained_claim() => Ok((
                 NativeObjectPayload::containers_map_requested_bytes(storage.get())?,
                 1,
@@ -494,6 +500,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::AnalyzerReport(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
+            Some(NativeObjectPayload::FeaMeshLocations(_)) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::ContainersMap(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
@@ -553,6 +560,9 @@ impl ObjectInstance {
             }
             Some(NativeObjectPayload::AnalyzerReport(_)) => {
                 ObjectPersistencePayloadKind::AnalyzerReport
+            }
+            Some(NativeObjectPayload::FeaMeshLocations(_)) => {
+                ObjectPersistencePayloadKind::FeaMeshLocations
             }
             Some(NativeObjectPayload::OptimizationVariable(_)) => {
                 ObjectPersistencePayloadKind::OptimizationVariable
@@ -722,6 +732,16 @@ impl ObjectInstance {
         match self.generation().native_payload.as_ref()? {
             NativeObjectPayload::AnalyzerReport(report) => Some(report.get()),
             _ => None,
+        }
+    }
+    pub fn with_fea_mesh_locations(self, locations: std::sync::Arc<[super::FeaMeshLocation]>) -> Self {
+        self.with_native(NativeObjectPayload::FeaMeshLocations(locations))
+    }
+
+    pub fn fea_mesh_locations(&self) -> &[super::FeaMeshLocation] {
+        match self.generation().native_payload.as_ref() {
+            Some(NativeObjectPayload::FeaMeshLocations(locations)) => locations,
+            _ => &[],
         }
     }
     pub fn numeric_factor_data(&self) -> Option<&NumericFactorData> {

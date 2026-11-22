@@ -50,8 +50,31 @@ pub async fn with_artifact_access<T, E>(
     {
         return Err("Simulation evidence must share the configured result storage root.".into());
     }
-    let runtime = crate::context::legacy::active().map(|runtime| runtime.local_identity());
+    with_workspace_artifact_transaction(root, provider, writable, maximum, || Ok(()), operation)
+        .await
+}
+
+/// Run the same owned transaction for a caller with a captured artifact
+/// subtree. The caller can impose a narrower original-invocation fence.
+pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
+    root: PathBuf,
+    provider: Arc<dyn runmat_filesystem::FsProvider>,
+    writable: bool,
+    maximum: u64,
+    check_owner: impl Fn() -> std::io::Result<()>,
+    operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
+) -> Result<Result<T, E>, AnalysisPublicationError> {
+    let runtime = crate::context::legacy::active_local_identity();
     let cancellation = crate::interrupt::current_interrupt();
+    let mut recovery_authority = || {
+        if crate::context::legacy::active_local_identity() != runtime {
+            return Err(std::io::Error::new(
+                ErrorKind::PermissionDenied,
+                "original simulation result workspace owner changed",
+            ));
+        }
+        check_owner()
+    };
     let mut checkpoint = || {
         let current = crate::interrupt::current_interrupt();
         let same_generation = match (&cancellation, &current) {
@@ -59,7 +82,7 @@ pub async fn with_artifact_access<T, E>(
             (None, None) => true,
             _ => false,
         };
-        if crate::context::legacy::active().map(|runtime| runtime.local_identity()) != runtime
+        if crate::context::legacy::active_local_identity() != runtime
             || !same_generation
             || cancellation
                 .as_ref()
@@ -71,7 +94,7 @@ pub async fn with_artifact_access<T, E>(
                 "simulation result workspace operation was cancelled",
             ));
         }
-        Ok(())
+        check_owner()
     };
     let transaction = runmat_filesystem::workspace_access::WorkspaceTransaction::capture(
         provider,
@@ -97,7 +120,7 @@ pub async fn with_artifact_access<T, E>(
     }
     use runmat_filesystem::workspace::WorkspacePublicationOutcome::*;
     match transaction
-        .commit(&mut checkpoint)
+        .commit_with_recovery_authority(&mut checkpoint, &mut recovery_authority)
         .await
         .map_err(AnalysisPublicationError::from_io)?
     {

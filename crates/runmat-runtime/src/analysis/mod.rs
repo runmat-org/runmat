@@ -87,6 +87,7 @@ pub mod render_tiles;
 mod response_study_result;
 mod result_policy;
 mod solver_mesh_artifact;
+pub(crate) use solver_mesh_artifact::with_study_mesh_locations;
 mod source;
 pub mod storage;
 mod structural_owned_completion;

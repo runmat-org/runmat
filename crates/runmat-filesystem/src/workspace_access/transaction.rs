@@ -9,6 +9,7 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    future::Future,
     io::{self, ErrorKind, SeekFrom},
     path::{Path, PathBuf},
     sync::Arc,
@@ -19,7 +20,9 @@ mod publication;
 mod snapshot;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) mod browser_scratch;
-pub use publication::{StreamedWorkspacePublication, StreamedWorkspaceReceiptKey};
+pub use publication::{
+    SealedWorkspaceCommitKey, StreamedWorkspacePublication, StreamedWorkspaceReceiptKey,
+};
 pub use snapshot::StreamedWorkspaceSnapshot;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -224,6 +227,64 @@ impl WorkspaceTransaction {
         self,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.commit_with_recovery_authority(checkpoint, &mut || Ok(())).await
+    }
+
+    /// Reconcile a lost final response on the same transfer. Cancellation
+    /// alone cannot undo a committed publication; a changed host authority
+    /// may still prevent lookup and leave the original operation unsettled.
+    pub async fn commit_with_recovery_authority(
+        self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.commit_selected(checkpoint, recovery_authority, None, |_| async { Ok(()) })
+            .await
+    }
+
+    /// For an explicitly selected streamed write, let its trusted host retain
+    /// the exact sealed key before dispatching finish. The host attests the
+    /// original authenticated installation, project and writer. Its hook owns
+    /// durable storage and must independently fence its writes to that same
+    /// live selection. A failed or revoked hook does not dispatch finish.
+    ///
+    /// No key is retained for an empty edit set. Local and read-only
+    /// transactions do not support this host contract.
+    pub async fn commit_with_before_finish<F, P>(
+        self,
+        authority: [u8; 32],
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
+        before_finish: F,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>>
+    where
+        F: FnOnce(SealedWorkspaceCommitKey) -> P,
+        P: Future<Output = io::Result<()>>,
+    {
+        if authority == [0; 32] {
+            return Err(invalid("streamed workspace receipt requires an authenticated authority"));
+        }
+        if !self.writable || !matches!(&self.stage, TransactionStage::Streamed { .. }) {
+            return Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "receipt retention requires a selected streamed write",
+            ));
+        }
+        self.commit_selected(checkpoint, recovery_authority, Some(authority), before_finish)
+            .await
+    }
+
+    async fn commit_selected<F, P>(
+        self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
+        sealing_authority: Option<[u8; 32]>,
+        before_finish: F,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>>
+    where
+        F: FnOnce(SealedWorkspaceCommitKey) -> P,
+        P: Future<Output = io::Result<()>>,
+    {
         if !self.writable {
             return Ok(None);
         }
@@ -248,13 +309,7 @@ impl WorkspaceTransaction {
             }
             TransactionStage::Streamed { wire, files } => (wire, files),
         };
-        let access = open(&self.provider, &self.logical, true)?.ok_or_else(missing_streaming)?;
-        if access.wire != wire {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                "original workspace mount changed before publication",
-            ));
-        }
+        let access = publication::reopen(&self.provider, &self.logical, &wire)?;
         let start = WorkspacePublicationStart {
             id: WorkspacePublicationId::new(),
             selection: wire,
@@ -310,6 +365,21 @@ impl WorkspaceTransaction {
         }
         let request = publisher.transcript.finish();
         check()?;
+        let access = if let Some(authority) = sealing_authority {
+            before_finish(SealedWorkspaceCommitKey::new(
+                authority,
+                self.logical.clone(),
+                start.clone(),
+                request,
+            ))
+            .await?;
+            check()?;
+            // A host save can suspend while the selected mount is replaced.
+            // Verify the original wire route again before any finish call.
+            publication::reopen(&self.provider, &self.logical, &start.selection)?
+        } else {
+            access
+        };
         // Nothing after this call can safely assume an error means rejection.
         // Reconcile the exact operation with the same provider's receipt;
         // a cancelled computation does not invalidate that completed commit.
@@ -317,23 +387,28 @@ impl WorkspaceTransaction {
             .transfer
             .finish_publication(&request, &mut check)
             .await
+            .and_then(|outcome| validate_receipt(request.id, outcome))
         {
-            Ok(outcome) => validate_receipt(request.id, outcome).map(Some),
-            Err(finish_error) => {
-                check_resource(self.resource.as_ref()).map_err(|_| {
-                    io::Error::other(
-                        "workspace commit response was lost after its resource lease was revoked",
-                    )
-                })?;
-                let mut check_receipt = || check_resource(self.resource.as_ref());
-                match access
-                    .transfer
-                    .lookup_publication(&request, &mut check_receipt)
-                    .await
-                {
-                    Ok(Some(outcome)) => validate_receipt(request.id, outcome).map(Some),
-                    _ => Err(finish_error),
+            Ok(outcome) => Ok(Some(outcome)),
+            Err(_) => {
+                let mut check_receipt = || {
+                    recovery_authority()?;
+                    check_resource(self.resource.as_ref())
+                };
+                if check_receipt().is_ok() {
+                    if let Ok(Some(outcome)) = access
+                        .transfer
+                        .lookup_publication(&request, &mut check_receipt)
+                        .await
+                    {
+                        if check_receipt().is_ok() {
+                            if let Ok(outcome) = validate_receipt(request.id, outcome) {
+                                return Ok(Some(outcome));
+                            }
+                        }
+                    }
                 }
+                Err(io::Error::other(crate::workspace::UnverifiedWorkspaceCommit { finish: request }))
             }
         }
     }

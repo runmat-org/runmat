@@ -93,6 +93,7 @@ pub use object::warm_start;
 pub use object::zoned_datetime;
 pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
+pub use object::FeaMeshLocation;
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,

@@ -61,7 +61,9 @@ pub(in crate::analysis) fn publication_failure_at(
                 }, limited.to_string(), std::collections::BTreeMap::new(),
             )
         }
-        uncertain @ (AnalysisPublicationError::DurabilityIndeterminate { .. } | AnalysisPublicationError::EvidenceDurabilityIndeterminate { .. }) => {
+        uncertain @ (AnalysisPublicationError::DurabilityIndeterminate { .. }
+            | AnalysisPublicationError::EvidenceDurabilityIndeterminate { .. }
+            | AnalysisPublicationError::WorkspaceCommitUnverified { .. }) => {
             crate::operations::operation_error(
                 operation,
                 version,
@@ -69,7 +71,7 @@ pub(in crate::analysis) fn publication_failure_at(
                 OperationErrorSpec {
                     error_code: durability_code,
                     error_type: OperationErrorType::Backend,
-                    retryable: true,
+                    retryable: !matches!(uncertain, AnalysisPublicationError::WorkspaceCommitUnverified { .. }),
                     severity: OperationErrorSeverity::Error,
                 },
                 "Publication durability is not established; retain the original evidence and recover before reading results.",

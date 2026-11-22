@@ -133,16 +133,18 @@ pub const fn entry(definition: ConstructorEntryDefinition) -> BuiltinCatalogEntr
 
 /// A constructor that may persist a supplied artifact (for example, a solver
 /// mesh passed to `fea.study`) into the configured analysis artifact store.
-/// The store can be in memory, so filesystem access is an effect, not a
-/// universal capability prerequisite.
+/// Only the option supplying an artifact needs a selected writable provider.
+/// Its capture and atomic publication may suspend.
 pub const fn artifact_writing_entry(definition: ConstructorEntryDefinition) -> BuiltinCatalogEntry {
     let mut entry = entry(definition);
     entry.contract.purity = BuiltinPurity::Impure;
     entry.contract.semantic_kind = BuiltinSemanticKind::Filesystem;
-    entry.contract.async_behavior = BuiltinAsyncBehavior::NeverSuspends;
+    entry.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
     entry.contract.effects = &[
         EffectKind::EnvironmentRead,
+        EffectKind::FilesystemRead,
         EffectKind::FilesystemWrite,
+        EffectKind::MaySuspend,
         EffectKind::MayThrow,
     ];
     entry.contract.capabilities = &[];

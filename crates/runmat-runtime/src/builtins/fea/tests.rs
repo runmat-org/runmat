@@ -1102,29 +1102,45 @@ fn fea_study_requires_geometry_asset() {
 
 #[test]
 fn fea_study_options_accept_a_jointly_validated_meshing_object() {
-    let directory = tempfile::tempdir().expect("temporary artifact directory");
+    use runmat_filesystem::{CapturedReadScope, MemoryFsProvider};
+    use std::{path::Path, sync::Arc};
+    let _artifacts = crate::analysis::storage::test_support::isolated_artifact_store();
+    let provider = Arc::new(MemoryFsProvider::with_current_dir("/selected-mesh"));
+    let ambient = Arc::new(MemoryFsProvider::with_current_dir("/wrong-mesh"));
+    let _ambient = runmat_filesystem::replace_provider(ambient);
     let artifact = runmat_meshing_core::fixtures::canonical_tetrahedron_solver_mesh(
         runmat_meshing_core::ElementOrder::Tet4,
     );
     let evidence = runmat_meshing_core::fixtures::canonical_tetrahedron_meshing_evidence(&artifact);
-    let mesh_path = directory.path().join("fixture.solver-mesh.cbor");
-    let evidence_path = directory.path().join("fixture.meshing-evidence.cbor");
-    std::fs::write(
-        &mesh_path,
-        artifact.canonical_encode().expect("canonical mesh bytes"),
-    )
-    .expect("mesh fixture");
-    std::fs::write(
-        &evidence_path,
-        evidence
-            .canonical_encode()
-            .expect("canonical evidence bytes"),
-    )
-    .expect("evidence fixture");
-    let mesh = block_on(crate::builtins::meshing::load_builtin(
-        mesh_path.to_string_lossy().to_string(),
-        evidence_path.to_string_lossy().to_string(),
-    ))
+    let mesh_path = "fixture.solver-mesh.cbor";
+    let evidence_path = "fixture.meshing-evidence.cbor";
+    provider
+        .write_project_path(
+            Path::new("/selected-mesh").join(mesh_path),
+            &artifact.canonical_encode().expect("canonical mesh bytes"),
+        )
+        .expect("mesh fixture");
+    provider
+        .write_project_path(
+            Path::new("/selected-mesh").join(evidence_path),
+            &evidence
+                .canonical_encode()
+                .expect("canonical evidence bytes"),
+        )
+        .expect("evidence fixture");
+    let scope = runmat_filesystem::with_provider_override(provider, || {
+        block_on(runmat_filesystem::set_current_dir_async("/selected-mesh")).unwrap();
+        CapturedReadScope::capture(&[Path::new(mesh_path), Path::new(evidence_path)], None)
+            .unwrap()
+            .0
+    });
+    // A synchronous read runs on a separate native filesystem thread
+    // without this original read scope and cannot see either fixture file.
+    let mesh = block_on(scope.run(crate::builtins::meshing::load_builtin(
+        mesh_path.into(),
+        evidence_path.into(),
+    )))
+    .expect("original read scope")
     .expect("validated meshing object");
 
     let options = StudyConstructorOptions::parse(crate::call::FunctionArgumentView::from_slice(&[

@@ -1,8 +1,92 @@
 //! Mesh files share the result transaction when publication has captured one.
-use std::{io::ErrorKind, path::Path};
+use std::{
+    io,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use super::super::storage::AnalysisPublicationError;
 use runmat_filesystem::{workspace_access::WorkspaceAccess, AtomicCreateResult};
+
+/// Snapshot and commit through one admitted workspace scope. An existing
+/// identical file is reusable; a collision in either half must be found
+/// before storing either edit.
+pub(super) fn publish_supplied_pair(
+    scope: &dyn WorkspaceAccess,
+    files: [(PathBuf, Vec<u8>); 2],
+    maximum: u64,
+    check: &impl Fn() -> io::Result<()>,
+) -> Result<(), AnalysisPublicationError> {
+    use runmat_filesystem::workspace::{
+        WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
+        WorkspacePublicationOutcome, WorkspacePublicationRequest, MAX_WORKSPACE_PUBLICATION_EDITS,
+    };
+    check()?;
+    let snapshot = scope.capture(
+        WorkspaceCaptureRequest {
+            root: ".".into(),
+            excluded_subtrees: Vec::new(),
+            max_files: MAX_WORKSPACE_PUBLICATION_EDITS as u32,
+            max_bytes: maximum,
+        },
+        maximum,
+    )?;
+    let mut edits = Vec::with_capacity(files.len());
+    let mut existing = Vec::with_capacity(files.len());
+    for (path, bytes) in files {
+        check()?;
+        match snapshot.files.iter().find(|file| file.path == path) {
+            Some(file) if file.bytes == bytes => existing.push(path),
+            Some(_) => {
+                return Err(
+                    format!("canonical meshing output collision at {}", path.display(),).into(),
+                )
+            }
+            None => edits.push(WorkspaceEdit::Write { path, bytes }),
+        }
+    }
+    let expected_revision = snapshot.revision;
+    drop(snapshot);
+    for path in existing {
+        check()?;
+        scope.synchronize_immutable(&path)?;
+    }
+    if edits.is_empty() {
+        return Ok(());
+    }
+    let id = WorkspacePublicationId::new();
+    check()?;
+    match scope.publish(
+        WorkspacePublicationRequest {
+            id,
+            root: ".".into(),
+            excluded_subtrees: Vec::new(),
+            expected_revision,
+            edits,
+        },
+        maximum,
+    )? {
+        WorkspacePublicationOutcome::Published { receipt }
+        | WorkspacePublicationOutcome::CommittedPendingRecovery { receipt }
+            if receipt.id == id =>
+        {
+            Ok(())
+        }
+        WorkspacePublicationOutcome::DurabilityIndeterminate { receipt } if receipt.id == id => {
+            Err(AnalysisPublicationError::DurabilityIndeterminate {
+                workspace: receipt,
+                publication: None,
+            })
+        }
+        WorkspacePublicationOutcome::Conflict { .. } => {
+            Err("supplied mesh workspace changed before publication".into())
+        }
+        WorkspacePublicationOutcome::IdReused => {
+            Err("supplied mesh publication identity was reused".into())
+        }
+        _ => Err("supplied mesh publication returned a different receipt".into()),
+    }
+}
 
 pub(super) struct MeshPersistence {
     scope: Option<Box<dyn WorkspaceAccess>>,
@@ -24,12 +108,20 @@ impl MeshPersistence {
                     .map_err(AnalysisPublicationError::from_io)
             })
             .transpose()?;
-        match &scope {
-            Some(scope) => scope.create_dir_all(Path::new(".")),
-            None => runmat_filesystem::create_dir_all(root),
+        if let Some(scope) = scope {
+            return Self::for_workspace(scope);
         }
-        .map_err(AnalysisPublicationError::from_io)?;
-        Ok(Self { scope })
+        runmat_filesystem::create_dir_all(root).map_err(AnalysisPublicationError::from_io)?;
+        Ok(Self { scope: None })
+    }
+
+    pub(super) fn for_workspace(
+        scope: Box<dyn WorkspaceAccess>,
+    ) -> Result<Self, AnalysisPublicationError> {
+        scope
+            .create_dir_all(Path::new("."))
+            .map_err(AnalysisPublicationError::from_io)?;
+        Ok(Self { scope: Some(scope) })
     }
 
     #[cfg(test)]

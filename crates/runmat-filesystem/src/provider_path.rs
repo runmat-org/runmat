@@ -4,6 +4,79 @@ use std::sync::Arc;
 
 use crate::{provider_state_lock, FsProvider};
 
+/// Paths resolved by the existing invocation/host selection, plus its
+/// exact filesystem owner. A cloned provider alone cannot distinguish two
+/// invocations that happen to share it.
+pub struct CapturedProviderPaths {
+    provider: Arc<dyn FsProvider>,
+    invocation: Option<crate::invocation::InvocationFilesystem>,
+    resource: Option<crate::CapturedFsResourceLease>,
+}
+
+impl CapturedProviderPaths {
+    pub fn capture(paths: &[&Path]) -> io::Result<(Self, Vec<PathBuf>)> {
+        use crate::invocation::InvocationFilesystemSelection;
+        let invocation = match crate::invocation::selected() {
+            Some(InvocationFilesystemSelection::Selected(owner)) => Some(owner),
+            Some(InvocationFilesystemSelection::Denied { .. }) => {
+                return Err(crate::invocation::denied_environment())
+            }
+            None => None,
+        };
+        let (provider, directory) = capture_provider_for_paths(paths)?;
+        let namespace = provider.path_namespace();
+        let resolved = paths
+            .iter()
+            .map(|path| {
+                resolve_with_cwd(namespace, path, directory.clone(), || {
+                    Err(crate::captured_read::missing_directory())
+                })
+            })
+            .collect::<io::Result<_>>()?;
+        let resource = crate::capture_resource_lease_for_effect(Arc::clone(&provider))?;
+        let captured = Self {
+            provider,
+            invocation,
+            resource,
+        };
+        captured.check()?;
+        Ok((captured, resolved))
+    }
+
+    pub fn provider(&self) -> &Arc<dyn FsProvider> {
+        &self.provider
+    }
+
+    pub fn resource_revision(&self) -> Option<[u8; 32]> {
+        self.resource.as_ref().map(|lease| *lease.contract().revision.bytes())
+    }
+
+    /// Revalidate authority without re-resolving paths or adopting a new CWD.
+    pub fn check(&self) -> io::Result<()> {
+        use crate::invocation::InvocationFilesystemSelection;
+        let matches_invocation = match (&self.invocation, crate::invocation::selected()) {
+            (Some(original), Some(InvocationFilesystemSelection::Selected(current))) => {
+                original.same_owner(&current)
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if !matches_invocation
+            || !Arc::ptr_eq(&self.provider, &snapshot_provider()?.0)
+            || self
+                .resource
+                .as_ref()
+                .is_some_and(|lease| !lease.is_valid())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "original filesystem authority is no longer selected",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Resolve virtual path components from `/`, rejecting traversal above it.
 pub fn normalize_virtual_path(path: &Path) -> io::Result<PathBuf> {
     let mut normalized = PathBuf::from("/");

@@ -207,11 +207,17 @@ async fn control(
         }
         "publication/finish" | "publication/lookup" => {
             let request: WorkspacePublicationFinish = wire::decode(&body).unwrap();
-            harness
-                .finish_requests
-                .lock()
-                .unwrap()
-                .push((operation.clone(), request));
+            let has_finish = {
+                let mut requests = harness.finish_requests.lock().unwrap();
+                let recorded = requests.iter().any(|(operation, original)| {
+                    operation == "publication/finish" && original == &request
+                });
+                requests.push((operation.clone(), request));
+                recorded
+            };
+            if operation == "publication/lookup" && !has_finish {
+                return reply(None::<WorkspacePublicationOutcome>);
+            }
             if operation == "publication/finish"
                 && harness.lose_finish_reply.swap(false, Ordering::SeqCst)
             {
@@ -855,17 +861,18 @@ impl crate::CapturedIo for CapturedMount {
 
 #[test]
 fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
-    use crate::workspace_access::WorkspaceTransaction;
+    use crate::workspace_access::{SealedWorkspaceCommitKey, WorkspaceTransaction};
+    use std::{cell::{Cell, RefCell}, future::ready};
     let (harness, provider, _rt) = spawn_streaming_server();
     let sandbox_dir = tempfile::tempdir().unwrap();
-    let mount = |misroute| {
+    let mount = |misroute, prefix: &str| {
         crate::SandboxFsProvider::new(sandbox_dir.path().to_path_buf())
             .unwrap()
             .with_captured_io(Arc::new(CapturedMount {
                 provider: provider.clone(),
                 misroute,
             }))
-            .with_workspace_transfer_prefix("/design".into())
+            .with_workspace_transfer_prefix(prefix.into())
             .unwrap()
     };
     let admitted = WorkspaceTransferScope {
@@ -873,14 +880,14 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
         excluded_subtrees: vec![],
     };
     assert_eq!(
-        mount(true)
+        mount(true, "/design")
             .open_workspace_transfer(admitted.clone(), true)
             .err()
             .unwrap()
             .kind(),
         ErrorKind::PermissionDenied,
     );
-    let underlying: Arc<dyn FsProvider> = Arc::new(mount(false));
+    let underlying: Arc<dyn FsProvider> = Arc::new(mount(false, "/design"));
     let read_only = crate::SelectedFsProvider::new(underlying.clone(), true, false).unwrap();
     assert_eq!(
         read_only
@@ -951,7 +958,7 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
         assert!(files[1].readonly);
         assert!(files.iter().all(|file| file.bytes == FILE));
         let transaction = WorkspaceTransaction::capture(
-            selected,
+            selected.clone(),
             ".artifacts".into(),
             true,
             1 << 20,
@@ -975,16 +982,188 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
         drop(scope);
         assert!(harness.edited.lock().unwrap().is_empty());
         assert!(harness.staged.lock().unwrap().is_empty());
+        harness.lose_finish_reply.store(true, Ordering::SeqCst);
         assert!(matches!(
             transaction.commit(&mut || Ok(())).await.unwrap(),
             Some(WorkspacePublicationOutcome::Published { .. })
         ));
+        {
+            let requests = harness.finish_requests.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[0].0, "publication/finish");
+            assert_eq!(requests[1].0, "publication/lookup");
+            assert_eq!(requests[0].1, requests[1].1);
+        }
     });
     assert_eq!(
         *harness.edited.lock().unwrap(),
         ["new-result.m", "remove:old.m"]
     );
     assert!(!sandbox_dir.path().join(".artifacts").exists());
+    harness.staged.lock().unwrap().clear();
+    block_on(async {
+        let authority = [7; 32];
+        let stage = |provider: Arc<dyn FsProvider>| async move {
+            let transaction = WorkspaceTransaction::capture(
+                provider,
+                ".artifacts".into(),
+                true,
+                1 << 20,
+                &mut || Ok(()),
+            )
+            .await
+            .unwrap();
+            let view = transaction.view();
+            let scope = view
+                .workspace_access(std::path::Path::new(".artifacts"), true, 1 << 20)
+                .unwrap();
+            scope
+                .atomic_create_new(std::path::Path::new("unverified-result.m"), FILE, 64)
+                .unwrap();
+            transaction
+        };
+        let before_finish = harness.finish_requests.lock().unwrap().len();
+        let failed = stage(selected.clone())
+            .await
+            .commit_with_before_finish(authority, &mut || Ok(()), &mut || Ok(()), |_| {
+                ready(Err(std::io::Error::other("receipt store failed")))
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(failed.to_string(), "receipt store failed");
+        assert!(crate::workspace::unverified_commit(&failed).is_none());
+        assert_eq!(harness.finish_requests.lock().unwrap().len(), before_finish);
+
+        let live = Cell::new(true);
+        let unknown = RefCell::new(None);
+        let stale = stage(selected.clone())
+            .await
+            .commit_with_before_finish(
+                authority,
+                &mut || {
+                    if live.get() {
+                        Ok(())
+                    } else {
+                        Err(ErrorKind::PermissionDenied.into())
+                    }
+                },
+                &mut || Ok(()),
+                |key| {
+                    assert!(unknown.replace(Some(key)).is_none());
+                    live.set(false);
+                    ready(Ok(()))
+                },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(stale.kind(), ErrorKind::PermissionDenied);
+        assert!(crate::workspace::unverified_commit(&stale).is_none());
+        assert_eq!(harness.finish_requests.lock().unwrap().len(), before_finish);
+
+        let retained = RefCell::new(None);
+        harness.lose_finish_reply.store(true, Ordering::SeqCst);
+        let failure = stage(selected)
+            .await
+            .commit_with_before_finish(
+                authority,
+                &mut || Ok(()),
+                &mut || Err(std::io::Error::from(ErrorKind::PermissionDenied)),
+                |key| {
+                    assert_eq!(harness.finish_requests.lock().unwrap().len(), before_finish);
+                    assert_eq!(
+                        harness.observed.lock().unwrap().last().unwrap(),
+                        "publication/append"
+                    );
+                    assert_eq!(key.logical_selection().root, "/.artifacts");
+                    assert_eq!(key.wire_selection().root, "/design/.artifacts");
+                    assert!(retained
+                        .replace(Some(serde_json::to_vec(&key).unwrap()))
+                        .is_none());
+                    ready(Ok(()))
+                },
+            )
+            .await
+            .unwrap_err();
+        let uncertain = crate::workspace::unverified_commit(&failure).unwrap();
+        assert_eq!(
+            &harness.finish_requests.lock().unwrap()[before_finish..],
+            &[("publication/finish".to_owned(), uncertain.finish)],
+            "a retired selection cannot query its receipt",
+        );
+        let key: SealedWorkspaceCommitKey =
+            serde_json::from_slice(&retained.into_inner().unwrap()).unwrap();
+        assert_eq!(*key.finish_request(), uncertain.finish);
+        let selected_at = |prefix| -> Arc<dyn FsProvider> {
+            Arc::new(
+                crate::SelectedFsProvider::new(Arc::new(mount(false, prefix)), true, true).unwrap(),
+            )
+        };
+        let remounted = selected_at("/design");
+        let other_scope = selected_at("/different-owner-path");
+        let mut wrong_finish = uncertain.finish;
+        wrong_finish.fingerprint.0[0] ^= 1;
+        let count = harness.observed.lock().unwrap().len();
+        for (provider, identity, finish, reason) in [
+            (
+                &remounted,
+                [8; 32],
+                uncertain.finish,
+                ErrorKind::PermissionDenied,
+            ),
+            (
+                &other_scope,
+                authority,
+                uncertain.finish,
+                ErrorKind::PermissionDenied,
+            ),
+            (&remounted, authority, wrong_finish, ErrorKind::InvalidData),
+        ] {
+            assert_eq!(
+                key.lookup_with_attested_authority(provider, identity, &finish, &mut || Ok(()))
+                    .await
+                    .unwrap_err()
+                    .kind(),
+                reason,
+            );
+        }
+        assert_eq!(
+            key.lookup_with_attested_authority(
+                &remounted,
+                authority,
+                &uncertain.finish,
+                &mut || Err(ErrorKind::PermissionDenied.into())
+            )
+            .await
+            .unwrap_err()
+            .kind(),
+            ErrorKind::PermissionDenied,
+        );
+        assert_eq!(harness.observed.lock().unwrap().len(), count);
+        let unknown = unknown.into_inner().unwrap();
+        assert_eq!(
+            unknown
+                .lookup_with_attested_authority(
+                    &remounted,
+                    authority,
+                    unknown.finish_request(),
+                    &mut || Ok(())
+                )
+                .await
+                .unwrap(),
+            None,
+        );
+        assert!(matches!(
+            key.lookup_with_attested_authority(
+                &remounted, authority, &uncertain.finish, &mut || Ok(())
+            ).await.unwrap(),
+            Some(WorkspacePublicationOutcome::Published { receipt }) if receipt.id == uncertain.finish.id
+        ));
+        assert_eq!(
+            &harness.observed.lock().unwrap()[count..],
+            ["publication/lookup", "publication/lookup"],
+            "recovery may not stage, append, or finish again",
+        );
+    });
 }
 
 #[test]

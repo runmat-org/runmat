@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use runmat_macros::runtime_builtin;
 #[cfg(test)]
@@ -155,21 +155,47 @@ pub async fn load_binding(args: crate::call::BuiltinArguments) -> BuiltinResult<
 /// Load a canonical mesh/evidence pair written by `meshing.save` or `runmat mesh`.
 /// Shared by the binding and FEA unit tests.
 pub async fn load_builtin(mesh_path: String, evidence_path: String) -> BuiltinResult<Value> {
-    let mesh_bytes = runmat_filesystem::read(&mesh_path)
-        .map_err(|cause| error(LOAD_NAME, format!("failed to read {mesh_path}: {cause}")))?;
-    let evidence_bytes = runmat_filesystem::read(&evidence_path).map_err(|cause| {
+    // Both halves use the same admitted provider and working directory,
+    // even when the first read has to yield to the browser filesystem broker.
+    let (selection, paths) = crate::analysis::meshing::MeshFilesystemAuthority::capture(&[
+        Path::new(&mesh_path),
+        Path::new(&evidence_path),
+    ])
+    .map_err(|cause| {
         error(
             LOAD_NAME,
-            format!("failed to read {evidence_path}: {cause}"),
+            format!("failed to select mesh and evidence: {cause}"),
         )
     })?;
-    let artifact = SolverMeshArtifact::canonical_decode(&mesh_bytes)
+    let read = async |path: &Path, name: &str, maximum| {
+        selection
+            .read(path, maximum)
+            .await
+            .map_err(|cause| error(LOAD_NAME, format!("failed to read {name}: {cause}")))
+    };
+    let [mesh, evidence] = paths.as_slice() else {
+        unreachable!("exactly the two input paths were captured");
+    };
+    let mesh_bytes = read(mesh, &mesh_path, SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64).await?;
+    let evidence_bytes = read(evidence, &evidence_path, MeshingEvidence::LIMITS.maximum_encoded_bytes as u64).await?;
+    let artifact = SolverMeshArtifact::canonical_decode_with_cancellation(&mesh_bytes, &selection)
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     let evidence = MeshingEvidence::canonical_decode(&evidence_bytes)
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     evidence
-        .validate(&artifact)
+        .validate_publication_closure(
+            &artifact.geometry,
+            &artifact.resolved_request,
+            artifact.canonical_digest,
+            mesh_bytes.len() as u64,
+        )
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
+    if evidence.resources.generated_nodes != artifact.topology.nodes.len() as u64
+        || evidence.resources.generated_elements != artifact.generated_element_count()
+    {
+        return Err(error(LOAD_NAME, "meshing evidence does not match the mesh entity counts"));
+    }
+    selection.check().map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     mesh_object(MeshPayload { artifact, evidence })
 }
 
