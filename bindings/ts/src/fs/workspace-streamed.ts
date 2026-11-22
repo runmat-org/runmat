@@ -30,7 +30,32 @@ export interface WorkspaceUploadOptions {
   maxChunkBytes?: number;
 }
 
+/** Exact non-secret key retained by the owner of the original sealed transaction. */
+export interface WorkspaceSealedCommitKey {
+  readonly authority: WorkspaceDraftAuthority["identity"];
+  readonly logical: WorkspacePublicationStart["selection"];
+  readonly start: WorkspacePublicationStart;
+  readonly finish: WorkspacePublicationFinish;
+}
+
+/** Issued by the trusted host for one selected writable mount, never by a run request. */
+export interface WorkspaceSealSelection {
+  readonly projectId: string;
+  readonly retired: AbortSignal;
+  /** Check the live generation and map the logical scope through that same mount. */
+  checkpoint(logical: WorkspacePublicationStart["selection"]): WorkspacePublicationStart["selection"];
+}
+
+export interface SelectedWorkspaceSeals {
+  /** Retain exactly this key before Finish. A lost reply does not prove it was not saved. */
+  retain(key: WorkspaceSealedCommitKey, signal?: AbortSignal): Promise<void>;
+  /** Confirm only the known key. False does not imply rollback or authorize a retry. */
+  confirm(key: WorkspaceSealedCommitKey, signal?: AbortSignal): Promise<boolean>;
+}
+
 export interface RemoteWorkspaceTransport {
+  /** Available only when the host explicitly selects seal recovery on this mount. */
+  readonly workspaceSeals?: SelectedWorkspaceSeals;
   /** Not available from local or unauthenticated transfer implementations. */
   resolveDraftAuthority?(signal?: AbortSignal): Promise<WorkspaceDraftAuthority>;
   publicationAttempt?(action: WorkspacePublicationAttemptAction, request: WorkspacePublicationAttempt,
@@ -58,12 +83,14 @@ export class WorkspaceUploadCompletionError extends Error {
 type WorkspaceControlRoute =
   | "authority" | "manifest" | "content/read" | "content/start" | "content/chunk" | "content/complete" | "content/abort"
   | "publication/start" | "publication/append" | "publication/finish" | "publication/lookup"
+  | "publication/seal/retain" | "publication/seal/confirm"
   | `publication/attempt/${WorkspacePublicationAttemptAction}`;
 export type WorkspaceControlRequest = (route: WorkspaceControlRoute, request: unknown, signal: AbortSignal) => Promise<unknown>;
 
 export function makeRemoteWorkspaceTransport(
   control: WorkspaceControlRequest, timeoutMs: number, allowInsecureLoopback: boolean,
   authenticatedDraftAuthority = false,
+  sealSelection?: WorkspaceSealSelection,
 ): RemoteWorkspaceTransport {
   const request = (route: WorkspaceControlRoute, body: unknown, signal?: AbortSignal) =>
     withDeadline(timeoutMs, signal, active => control(route, body, active));
@@ -80,6 +107,7 @@ export function makeRemoteWorkspaceTransport(
   };
 
   return {
+    ...(sealSelection ? { workspaceSeals: selectedWorkspaceSeals(control, timeoutMs, sealSelection) } : {}),
     ...(authenticatedDraftAuthority ? {
       resolveDraftAuthority: async (signal?: AbortSignal) =>
         schema.draftAuthority.parse(await request("authority", null, signal)),
@@ -219,6 +247,46 @@ export function makeRemoteWorkspaceTransport(
   };
 }
 
+function selectedWorkspaceSeals(
+  control: WorkspaceControlRequest, timeoutMs: number, selection: WorkspaceSealSelection,
+): SelectedWorkspaceSeals {
+  const { projectId, retired } = selection;
+  const checkpoint = selection.checkpoint.bind(selection);
+  const run = (action: "retain" | "confirm", input: WorkspaceSealedCommitKey, signal?: AbortSignal) =>
+    withDeadline(timeoutMs, signal, async active => {
+      // Parse a private copy before suspension: callers cannot replace any
+      // part of the originally recorded Start, Finish or logical selection.
+      const key = schema.sealedCommitKey.parse(input);
+      const check = () => {
+        active.throwIfAborted();
+        const mapped = schema.scope.parse(checkpoint(schema.scope.parse(key.logical)));
+        const original = key.start.selection;
+        if (mapped.root !== original.root || mapped.excluded_subtrees.length !== original.excluded_subtrees.length
+          || mapped.excluded_subtrees.some((path, index) => path !== original.excluded_subtrees[index])) {
+          throw new Error("Original workspace seal scope is no longer selected");
+        }
+        active.throwIfAborted();
+      };
+      check();
+      // The same pinned project transport must re-attest the installation,
+      // project and writer for each attempt, including confirmation.
+      const authority = schema.draftAuthority.parse(await control("authority", null, active));
+      check();
+      if (authority.project_id !== projectId || !equalBytes(authority.identity, key.authority)) {
+        throw new Error("Original workspace seal authority is no longer selected");
+      }
+      const response = await control(`publication/seal/${action}`, {
+        authority: key.authority, start: key.start, finish: key.finish,
+      }, active);
+      check();
+      return response;
+    }, retired);
+  return {
+    async retain(key, signal) { schema.sealRetained.parse(await run("retain", key, signal)); },
+    async confirm(key, signal) { return schema.sealConfirmed.parse(await run("confirm", key, signal)); },
+  };
+}
+
 function boundReceipt(input: WorkspacePublicationFinish, outcome: WorkspacePublicationOutcome): WorkspacePublicationOutcome {
   if ("receipt" in outcome && !equalBytes(outcome.receipt.id, input.id)) {
     throw new Error("Workspace publication returned a different receipt identity");
@@ -260,11 +328,15 @@ async function signedFetch(url: URL, method: "GET" | "PUT", signal: AbortSignal,
 async function withDeadline<T>(
   timeoutMs: number, external: AbortSignal | undefined,
   operation: (signal: AbortSignal, progress: () => void) => Promise<T>,
+  retired?: AbortSignal,
 ): Promise<T> {
   external?.throwIfAborted();
+  retired?.throwIfAborted();
   const controller = new AbortController();
   const cancel = () => controller.abort(external?.reason);
+  const retire = () => controller.abort(retired?.reason);
   external?.addEventListener("abort", cancel, { once: true });
+  retired?.addEventListener("abort", retire, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const progress = () => {
     clearTimeout(timer);
@@ -278,5 +350,6 @@ async function withDeadline<T>(
   } finally {
     clearTimeout(timer);
     external?.removeEventListener("abort", cancel);
+    retired?.removeEventListener("abort", retire);
   }
 }

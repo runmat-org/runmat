@@ -329,8 +329,12 @@ export type {
   IndexedDbFsHandle,
   IndexedDbProviderOptions,
   RemoteProviderOptions,
+  RemoteWorkspaceProviderOptions,
   RemoteWorkspaceTransport,
+  SelectedWorkspaceSeals,
   WorkspaceDownloadSink,
+  WorkspaceSealedCommitKey,
+  WorkspaceSealSelection,
   WorkspaceUploadOptions,
   WorkspaceUploadSource,
   VolumeSnapshotEntry

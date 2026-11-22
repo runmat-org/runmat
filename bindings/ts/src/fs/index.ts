@@ -13,10 +13,14 @@ export {
 } from "./indexeddb.js";
 
 export { createDefaultFsProvider } from "./default.js";
-export { createRemoteFsProvider, createRemoteWorkspaceTransport, type RemoteProviderOptions } from "./remote.js";
+export {
+  createRemoteFsProvider, createRemoteWorkspaceTransport,
+  type RemoteProviderOptions, type RemoteWorkspaceProviderOptions,
+} from "./remote.js";
 export {
   WorkspaceUploadCompletionError,
   type RemoteWorkspaceTransport, type WorkspaceDownloadSink, type WorkspaceUploadSource, type WorkspaceUploadOptions,
+  type SelectedWorkspaceSeals, type WorkspaceSealedCommitKey, type WorkspaceSealSelection,
 } from "./workspace-streamed.js";
 export { WorkspacePublicationTranscript } from "./workspace-streamed-contracts.js";
 export { createWorkspaceTransferBindings } from "./workspace-wasm.js";
