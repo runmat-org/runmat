@@ -142,10 +142,8 @@ mod tests {
     fn title_rejects_invalid_axes_handle_and_bad_properties() {
         let _guard = setup_plot_tests();
 
-        let invalid_handle = Value::Num(crate::builtins::plotting::state::encode_axes_handle(
-            current_figure_handle(),
-            99,
-        ));
+        let invalid_handle =
+            Value::Num(super::super::op_common::text::retired_axes_alias_for_test());
         let err = title_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![invalid_handle, Value::String("Oops".into())],
         ))

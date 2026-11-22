@@ -4128,6 +4128,11 @@ fn purge_plot_children_for_figure(reg: &mut PlotRegistry, handle: FigureHandle) 
     });
 }
 
+/// The exact native axes alias number space, independent of receiver liveness.
+pub(crate) fn is_axes_handle_alias_number(value: f64) -> bool {
+    value.is_finite() && value.fract() == 0.0 && receiver_alias::is_axes_alias(value as u64)
+}
+
 pub fn decode_axes_handle(value: f64) -> Result<(FigureHandle, usize), FigureError> {
     if !value.is_finite() || value <= 0.0 {
         return Err(FigureError::InvalidAxesHandle);

@@ -71,10 +71,7 @@ mod tests {
 
         let err = ylabel_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![
-                Value::Num(crate::builtins::plotting::state::encode_axes_handle(
-                    crate::builtins::plotting::current_figure_handle(),
-                    42,
-                )),
+                Value::Num(super::super::op_common::text::retired_axes_alias_for_test()),
                 Value::String("Amp".into()),
             ],
         ))

@@ -472,7 +472,18 @@ mod tests {
         };
         assert!(v.is_nan());
         let sgtitle = get_builtin(vec![Value::Num(fig), Value::String("SGTitle".into())]).unwrap();
-        assert!(matches!(sgtitle, Value::Num(_)));
+        assert!(matches!(sgtitle, Value::Tensor(array) if array.shape() == [0, 0]));
+        let sgtitle = super::super::sgtitle::sgtitle_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::Num(fig),
+                Value::String("Actual title".into()),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(
+            get_builtin(vec![Value::Num(fig), Value::String("SGTitle".into())]).unwrap(),
+            Value::Num(sgtitle),
+        );
         let name = get_builtin(vec![Value::Num(fig), Value::String("Name".into())]).unwrap();
         assert_eq!(name, Value::String("demo".into()));
     }
