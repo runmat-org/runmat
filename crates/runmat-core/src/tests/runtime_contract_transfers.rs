@@ -147,6 +147,8 @@ end"#;
         r#"format long;
 captured = formattedDisplayText(sample, 'NumericFormat', 'bank');
 assert(strcmp(captured, sprintf('authored prefix\n12.50\n')));
+named = formattedDisplayText(sample, NumericFormat='bank', LineSpacing="compact");
+assert(isequal(named, captured));
 caught = false;
 try
     missing = formattedDisplayText(RuntimeDisplaySample(-1));
@@ -200,7 +202,7 @@ disp(12.5);"#,
             let directory = tempfile::TempDir::new().expect("selected companion directory");
             std::fs::write(directory.path().join("RuntimeDisplaySample.m"), CLASS)
                 .expect("install exact authored display companion");
-            let driver = "function [sample, text] = selectDisplay(sample)\n if nargin == 0\n sample = RuntimeDisplaySample(12.5);\n text = \"\";\n else\n text = formattedDisplayText(sample, 'NumericFormat', 'bank');\n end\nend\n";
+            let driver = "function [sample, text] = selectDisplay(sample)\n if nargin == 0\n sample = RuntimeDisplaySample(12.5);\n text = \"\";\n else\n text = formattedDisplayText(sample, NumericFormat='bank', LineSpacing=\"compact\");\n end\nend\n";
             let source = directory.path().join("selectDisplay.m");
             std::fs::write(&source, driver).expect("write selected display driver");
             let _cwd = push_cwd(directory.path());
