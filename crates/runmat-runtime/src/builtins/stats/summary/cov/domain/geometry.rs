@@ -4,7 +4,7 @@ use super::super::*;
 pub(in super::super) struct Matrix {
     pub(super) data: Vec<f64>,
     pub(in super::super) rows: usize,
-    pub(super) cols: usize,
+    pub(in super::super) cols: usize,
 }
 
 // Shared host/resident result geometry: vectors and zero-column inputs are
@@ -63,6 +63,20 @@ pub(in super::super) fn validate_covariance_pair_shapes(
 }
 
 impl Matrix {
+    pub(in super::super) fn from_observations(tensor: &Tensor) -> BuiltinResult<Self> {
+        let [rows, cols] = tensor.shape() else {
+            return Err(cov_error_with_detail(
+                &COV_ERROR_INVALID_ARGUMENT,
+                "expected a 2-D matrix of observations",
+            ));
+        };
+        Ok(Self {
+            rows: *rows,
+            cols: *cols,
+            data: tensor.materialize_f64(),
+        })
+    }
+
     fn from_single_tensor(tensor: Tensor) -> BuiltinResult<Self> {
         if tensor.shape().len() > 2 {
             return Err(cov_error_with_detail(

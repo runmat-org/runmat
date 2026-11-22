@@ -179,6 +179,7 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     assert_eq!(calls.get(), 0);
     let result = block_on(prepare(samples.clone()).unwrap()).unwrap();
     assert_eq!(result.blackbox_model(), &handle);
+    assert!(result.training_data().is_none());
     assert_eq!(result.synthetic_data(), &samples);
     assert_eq!(result.num_synthetic_data(), 3);
     assert_eq!(tensor(result.fitted()).shape(), [3, 1]);
@@ -347,6 +348,72 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     // operations, but the normalized distance is exactly sqrt(2).
     assert!((weights[2] - (-1.0_f64).exp()).abs() < 1e-14);
     assert_eq!(calls.get(), 7, "weighting never replays the black box");
+
+    // The generated branch retains the original observations and draws one
+    // complete batch from this Runtime's existing normal stream.
+    use crate::builtins::common::random;
+    use runmat_accelerate_api::CovNormalization::Unbiased;
+    let x = Value::Tensor(Tensor::from_f32(vec![4.0, 5.0, 6.0], vec![3, 1]).unwrap());
+    let generate = |context: &crate::context::RuntimeContext, input, count| {
+        context.prepare_selected_lime_global_regression_samples(
+            handle.clone(),
+            input,
+            count,
+            Unbiased,
+        )
+    };
+    let snapshot = |owner| {
+        let mut turn = random::try_acquire_turn(Some(owner), "lime").unwrap();
+        random::snapshot_in_turn(&mut turn).unwrap()
+    };
+    let seed = || {
+        let mut turn = random::try_acquire_turn(Some(&runtime), "lime").unwrap();
+        random::set_seed_in_turn(&mut turn, 817).unwrap();
+    };
+    seed();
+    let before = snapshot(&runtime);
+    let foreign_before = snapshot(&foreign);
+    assert!(generate(&runtime, x.clone(), Some(0)).is_err());
+    assert!(generate(&runtime, x.clone(), Some(usize::MAX)).is_err());
+    assert!(block_on(generate(&foreign, x.clone(), Some(8)).unwrap()).is_err());
+    assert!(block_on(
+        generate(&runtime, tensor_value(vec![0.0, f64::NAN], 2, 1), Some(8),).unwrap()
+    )
+    .is_err());
+    let cancel = runmat_execution::CancellationSource::new();
+    let cancelled = runtime.clone().with_cancellation_token(cancel.token());
+    let pending = generate(&cancelled, x.clone(), Some(8)).unwrap();
+    cancel.cancel(runmat_execution::CancellationReason::User);
+    assert!(block_on(pending).is_err());
+    assert_eq!(calls.get(), 7);
+    assert_eq!(snapshot(&runtime), before);
+    assert_eq!(snapshot(&foreign), foreign_before);
+
+    let generated = block_on(generate(&runtime, x.clone(), Some(8)).unwrap()).unwrap();
+    assert_eq!(generated.training_data(), Some(&x));
+    assert_eq!(generated.num_synthetic_data(), 8);
+    assert_ne!(snapshot(&runtime), before);
+    assert_eq!(snapshot(&foreign), foreign_before);
+    let samples = tensor(generated.synthetic_data());
+    assert_eq!(samples.shape(), [8, 1]);
+    assert_eq!(samples.numeric_dtype(), runmat_value::NumericDType::F32);
+    let samples = samples.materialize_f64();
+    assert!(samples.windows(2).any(|pair| pair[0] != pair[1]));
+    for (sample, prediction) in samples
+        .into_iter()
+        .zip(tensor(generated.fitted()).materialize_f64())
+    {
+        assert!((prediction - (1.0 + 2.0 * sample)).abs() < 1e-9);
+    }
+    assert_eq!(calls.get(), 8, "one prediction for the generated batch");
+
+    seed();
+    let replay = block_on(generate(&runtime, x.clone(), Some(8)).unwrap()).unwrap();
+    assert_eq!(replay.synthetic_data(), generated.synthetic_data());
+    assert_eq!(replay.fitted(), generated.fitted());
+    let default = block_on(generate(&runtime, x, None).unwrap()).unwrap();
+    assert_eq!(default.num_synthetic_data(), 5000);
+    assert_eq!(calls.get(), 10);
 }
 
 #[test]

@@ -1,7 +1,10 @@
-//! Selected batch and query prediction for custom-data regression LIME.
+//! Selected batch and query prediction for regression LIME.
 
 use std::future::{poll_fn, Future};
 
+use crate::builtins::common::random;
+use crate::builtins::stats::random::mvnrnd::ContinuousHostNormal;
+use crate::builtins::stats::summary::cov::continuous_observation_moments;
 use crate::call::descriptor::{CallableTarget, RepeatableCallable};
 use crate::call::BuiltinArguments;
 use crate::context::host_allocation::{
@@ -10,7 +13,8 @@ use crate::context::host_allocation::{
 use crate::context::{RuntimeContext, RuntimeContextLocalId};
 use crate::execution::RootedValue;
 use crate::RuntimeError;
-use runmat_value::{NumericDType, Value};
+use runmat_accelerate_api::CovNormalization;
+use runmat_value::{NumericDType, Tensor, Value};
 
 #[path = "explanation/predictors.rs"]
 mod predictors;
@@ -18,7 +22,7 @@ mod predictors;
 mod weights;
 use predictors::Predictors;
 
-/// Immutable inputs and observed predictions for the custom-data branch.
+/// Immutable inputs and observed predictions for the selected regression seed.
 /// This is an unfitted regression seed, not a language-level `lime` value
 /// or a claim that a surrogate was fitted.
 #[doc(hidden)]
@@ -26,6 +30,7 @@ pub struct SelectedLimeRegressionSamples {
     session: RuntimeContextLocalId,
     callable: RepeatableCallable,
     blackbox: RootedValue,
+    training_data: Option<RootedValue>,
     synthetic_data: RootedValue,
     fitted: RootedValue,
     predictors: Predictors,
@@ -38,6 +43,11 @@ impl SelectedLimeRegressionSamples {
 
     pub fn synthetic_data(&self) -> &Value {
         self.synthetic_data.value()
+    }
+
+    /// The original observations for generated samples; custom data has no X.
+    pub fn training_data(&self) -> Option<&Value> {
+        self.training_data.as_ref().map(RootedValue::value)
     }
 
     pub fn fitted(&self) -> &Value {
@@ -141,37 +151,169 @@ impl RuntimeContext {
         RuntimeError,
     > {
         let allocation = capture(self)?;
-        if !matches!(blackbox, Value::BoundFunctionHandle(_) | Value::Closure(_)) {
-            return Err(unsupported(
-                "this custom-data path requires an already-bound local regression function",
-            ));
-        }
+        require_local_function(&blackbox)?;
         let scope = self.prepare_poll_scope()?;
         let blackbox = RootedValue::in_captured_context(blackbox, self, &allocation)?;
         let data = RootedValue::in_captured_context(synthetic_data, self, &allocation)?;
         Ok(scope.construct_result_unboxed(move |runtime| async move {
             let predictors = Predictors::inspect(&runtime, &allocation, data.value(), None).await?;
-            let target =
-                RootedValue::in_captured_context(blackbox.value().clone(), &runtime, &allocation)?;
-            let callable = RepeatableCallable::select_deferred_rooted(Some(&runtime), target)?;
-            let fitted = evaluate(
+            let callable = select_callable(&runtime, &allocation, &blackbox)?;
+            observe_samples(
                 &runtime,
                 &allocation,
-                &callable,
-                data.value(),
-                predictors.rows,
-            )
-            .await?;
-            Ok(SelectedLimeRegressionSamples {
-                session: runtime.local_identity(),
-                callable,
                 blackbox,
-                synthetic_data: data,
-                fitted,
+                callable,
+                None,
+                data,
                 predictors,
-            })
+            )
+            .await
         }))
     }
+
+    /// Unfitted global generation for a selected continuous regression
+    /// function. Estimate one multivariate normal from all finite numeric
+    /// observation rows, draw from the selected stream, and predict the
+    /// generated batch once. The caller supplies covariance normalization
+    /// until the reference's exact estimator is verified. Missing-data
+    /// fitting, tables, and local generation are not enabled here.
+    /// Managed workspaces still fail before capture.
+    #[doc(hidden)]
+    pub fn prepare_selected_lime_global_regression_samples(
+        &self,
+        blackbox: Value,
+        observations: Value,
+        sample_count: Option<usize>,
+        normalization: CovNormalization,
+    ) -> Result<
+        impl Future<Output = Result<SelectedLimeRegressionSamples, RuntimeError>>,
+        RuntimeError,
+    > {
+        let allocation = capture(self)?;
+        require_local_function(&blackbox)?;
+        let matrix = FloatingMatrix::inspect(&observations).ok_or_else(|| {
+            invalid("global numeric sampling requires a host single or double matrix")
+        })?;
+        let sample_count = sample_count.unwrap_or(5000);
+        admit_global_work(matrix, sample_count)?;
+        let scope = self.prepare_poll_scope()?;
+        let blackbox = RootedValue::in_captured_context(blackbox, self, &allocation)?;
+        let observations = RootedValue::in_captured_context(observations, self, &allocation)?;
+        Ok(scope.construct_result_unboxed(move |runtime| async move {
+            let x = observations.value();
+            let layout = Predictors::inspect(&runtime, &allocation, x, None).await?;
+            let callable = select_callable(&runtime, &allocation, &blackbox)?;
+            let scalar;
+            let input = match x {
+                Value::Tensor(input) => input,
+                Value::Num(number) => {
+                    scalar = Tensor::new(vec![*number], vec![1, 1]).map_err(invalid)?;
+                    &scalar
+                }
+                _ => unreachable!("admitted continuous host observations"),
+            };
+            let (mean, covariance) = continuous_observation_moments(input, normalization)?;
+            check(&runtime, &allocation)?;
+            let distribution = ContinuousHostNormal::prepare(
+                mean,
+                &covariance,
+                sample_count,
+                matrix.dtype == NumericDType::F32,
+            )?;
+            drop(covariance);
+            let samples = {
+                check(&runtime, &allocation)?;
+                let mut turn = random::acquire_original_turn(Some(&runtime), "lime").await?;
+                check_callable(&runtime, &allocation, &callable)?;
+                distribution.draw(&mut turn, "lime")?
+            };
+            check(&runtime, &allocation)?;
+            let predictors = Predictors::inspect(&runtime, &allocation, &samples, None).await?;
+            if predictors.rows != sample_count || predictors.schema != layout.schema {
+                return Err(invalid(
+                    "generated predictors do not match the admitted schema",
+                ));
+            }
+            let data = RootedValue::in_captured_context(samples, &runtime, &allocation)?;
+            observe_samples(
+                &runtime,
+                &allocation,
+                blackbox,
+                callable,
+                Some(observations),
+                data,
+                predictors,
+            )
+            .await
+        }))
+    }
+}
+
+fn admit_global_work(matrix: FloatingMatrix, count: usize) -> Result<(), RuntimeError> {
+    // Bound the existing synchronous covariance, factorization, and draw.
+    const MAX_TERMS: usize = 1_000_000;
+    let columns = matrix.cols;
+    let sides = matrix.rows.max(count).max(columns);
+    if count == 0
+        || columns
+            .checked_mul(columns)
+            .and_then(|square| square.checked_mul(sides))
+            .is_none_or(|terms| terms > MAX_TERMS)
+    {
+        return Err(invalid(
+            "global sampling count or host work is outside the admitted range",
+        ));
+    }
+    Ok(())
+}
+
+fn require_local_function(value: &Value) -> Result<(), RuntimeError> {
+    if matches!(value, Value::BoundFunctionHandle(_) | Value::Closure(_)) {
+        Ok(())
+    } else {
+        Err(unsupported(
+            "regression sampling requires an already-bound local function",
+        ))
+    }
+}
+
+fn select_callable(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    blackbox: &RootedValue,
+) -> Result<RepeatableCallable, RuntimeError> {
+    let target = RootedValue::in_captured_context(blackbox.value().clone(), runtime, allocation)?;
+    let callable = RepeatableCallable::select_deferred_rooted(Some(runtime), target)?;
+    check_callable(runtime, allocation, &callable)?;
+    Ok(callable)
+}
+
+async fn observe_samples(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    blackbox: RootedValue,
+    callable: RepeatableCallable,
+    training_data: Option<RootedValue>,
+    synthetic_data: RootedValue,
+    predictors: Predictors,
+) -> Result<SelectedLimeRegressionSamples, RuntimeError> {
+    let fitted = evaluate(
+        runtime,
+        allocation,
+        &callable,
+        synthetic_data.value(),
+        predictors.rows,
+    )
+    .await?;
+    Ok(SelectedLimeRegressionSamples {
+        session: runtime.local_identity(),
+        callable,
+        blackbox,
+        training_data,
+        synthetic_data,
+        fitted,
+        predictors,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -206,13 +348,11 @@ impl FloatingMatrix {
     }
 }
 
-async fn evaluate(
+fn check_callable(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
     callable: &RepeatableCallable,
-    predictors: &Value,
-    rows: usize,
-) -> Result<RootedValue, RuntimeError> {
+) -> Result<(), RuntimeError> {
     check(runtime, allocation)?;
     let binding = match callable.selected_target() {
         CallableTarget::Bound(binding) | CallableTarget::BoundLexical { binding, .. } => binding,
@@ -222,17 +362,24 @@ async fn evaluate(
             ))
         }
     };
-    let check_selected = || {
-        check(runtime, allocation)?;
-        if !binding.authority.admits_local(&runtime.session_lease())
-            || binding.authority.local_lease(binding.function).is_none()
-        {
-            return Err(unsupported(
-                "regression predictor is foreign or no longer live",
-            ));
-        }
-        Ok(())
-    };
+    if !binding.authority.admits_local(&runtime.session_lease())
+        || binding.authority.local_lease(binding.function).is_none()
+    {
+        return Err(unsupported(
+            "regression predictor is foreign or no longer live",
+        ));
+    }
+    Ok(())
+}
+
+async fn evaluate(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    callable: &RepeatableCallable,
+    predictors: &Value,
+    rows: usize,
+) -> Result<RootedValue, RuntimeError> {
+    let check_selected = || check_callable(runtime, allocation, callable);
     check_selected()?;
     let arguments =
         BuiltinArguments::from_borrowed(std::slice::from_ref(predictors), Some(runtime))?;
