@@ -16,6 +16,14 @@ pub type FigureOwner = Rc<Figure>;
 pub(super) struct SharedFigure(FigureOwner);
 
 impl SharedFigure {
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) fn get_unique_mut(&mut self) -> Option<&mut Figure> {
+        FigureOwner::get_mut(&mut self.0)
+    }
+
     pub(super) fn snapshot(&self) -> FigureOwner {
         self.0.clone()
     }
@@ -28,6 +36,12 @@ impl SharedFigure {
 impl From<Figure> for SharedFigure {
     fn from(figure: Figure) -> Self {
         Self(FigureOwner::new(figure))
+    }
+}
+
+impl From<FigureOwner> for SharedFigure {
+    fn from(figure: FigureOwner) -> Self {
+        Self(figure)
     }
 }
 

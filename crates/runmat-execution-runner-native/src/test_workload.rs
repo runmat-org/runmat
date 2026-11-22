@@ -2,13 +2,16 @@ use runmat_execution_artifact::{
     ExecutableForm, GraphExecutionRequest, ProgramExecutionRequest, ProgramExecutionResponse,
 };
 use runmat_runtime::context::WorkerTaskHook;
-use runmat_test_runner::worker::WorkerExecution;
-use runmat_test_runner_execution::TestAttemptWorkload;
+use runmat_test_runner::worker::{RunSubmission, WorkerExecution};
+use runmat_test_runner_execution::{
+    ObservedTestWorkload, PluginTestWorkload, TestAttemptWorkload, TestClassGroupWorkload,
+};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 mod graphics;
+mod plugin_group;
 #[cfg(test)]
 #[path = "test_workload/callable_graph_tests.rs"]
 mod callable_graph_tests;
@@ -362,7 +365,11 @@ async fn execute_host_program_request_inner(
         )
             .await;
     }
-    if request.artifact.form != ExecutableForm::TestAttemptV1 {
+    if !matches!(
+        request.artifact.form,
+        ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1
+    ) {
         return execute_portable_request(
             request,
             materialized,
@@ -375,14 +382,20 @@ async fn execute_host_program_request_inner(
         .await;
     }
     if attachments.is_some() {
-        return ProgramExecutionResponse::Failure { message: "TestAttempt workloads do not own native pool attachments".into() };
+        return ProgramExecutionResponse::Failure {
+            message: "test workloads do not own native pool attachments".into(),
+        };
     }
-    match execute_test_attempt(&request, materialized, bundle, cancellation).await {
-        Ok(execution) => match runmat_test_runner_execution::encode_execution(&execution) {
-            Ok(value) => ProgramExecutionResponse::Success {
-                outputs: vec![value],
-            },
-            Err(message) => ProgramExecutionResponse::Failure { message },
+    if matches!(request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1)
+        && (resources.is_none() || collective.is_some() || console_host.is_some())
+    {
+        return ProgramExecutionResponse::Failure {
+            message: "selected test class groups require a reserved local process worker".into(),
+        };
+    }
+    match execute_test_workload(&request, materialized, bundle, cancellation).await {
+        Ok(value) => ProgramExecutionResponse::Success {
+            outputs: vec![value],
         },
         Err(message) => ProgramExecutionResponse::Failure { message },
     }
@@ -1009,15 +1022,15 @@ fn validate_inprocess_python_unit_namespaces(
 mod program_host;
 use program_host::{execute_host_unit_request, HostUnitRequest};
 
-fn execute_test_attempt<'a>(
+fn execute_test_workload<'a>(
     request: &'a ProgramExecutionRequest,
     materialized: Option<&'a crate::materialized_project::MaterializedProject>,
     bundle: Option<Arc<runmat_execution_artifact::ExecutionBundle>>,
     cancellation: Option<Arc<AtomicBool>>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<WorkerExecution, String>> + 'a>> {
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<runmat_execution::value::ValuePayload, String>> + 'a>> {
     // Own the test lifecycle independently of the Direct request frame, just
     // as the selected program host owns its interpreter continuation.
-    Box::pin(execute_test_attempt_inner(
+    Box::pin(execute_test_workload_inner(
         request,
         materialized,
         bundle,
@@ -1025,13 +1038,54 @@ fn execute_test_attempt<'a>(
     ))
 }
 
-async fn execute_test_attempt_inner(
+enum SelectedTestWorkload {
+    Attempt(TestAttemptWorkload),
+    ClassGroup(TestClassGroupWorkload),
+    Observed(ObservedTestWorkload),
+    WithPlugin(PluginTestWorkload),
+}
+
+enum SelectedTestExecution {
+    Attempt(WorkerExecution),
+    ClassGroup(runmat_test::result::ClassGroupExecution),
+    Observed(runmat_test::result::ObservedTestAssignment),
+    WithPlugin(runmat_execution::value::ValuePayload),
+}
+
+impl SelectedTestWorkload {
+    fn submission(&self) -> &RunSubmission {
+        match self {
+            Self::Attempt(attempt) => &attempt.submission,
+            Self::ClassGroup(group) => &group.submission,
+            Self::Observed(assignment) => &assignment.submission,
+            Self::WithPlugin(workload) => workload.submission(),
+        }
+    }
+}
+
+async fn execute_test_workload_inner(
     request: &ProgramExecutionRequest,
     materialized: Option<&crate::materialized_project::MaterializedProject>,
     bundle: Option<Arc<runmat_execution_artifact::ExecutionBundle>>,
     cancellation: Option<Arc<AtomicBool>>,
-) -> Result<WorkerExecution, String> {
-    let workload = TestAttemptWorkload::from_program_request(request)?;
+) -> Result<runmat_execution::value::ValuePayload, String> {
+    let selected_process_only = matches!(
+        request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1,
+    );
+    if selected_process_only && (materialized.is_some() || bundle.is_some()) {
+        return Err("selected observed tests require an admitted local process pool".into());
+    }
+    let workload = if request.artifact.form == ExecutableForm::PluginTestAssignmentV1 {
+        SelectedTestWorkload::WithPlugin(PluginTestWorkload::from_assigned_program(request)?)
+    } else if request.artifact.form == ExecutableForm::ObservedTestAssignmentV1 {
+        SelectedTestWorkload::Observed(ObservedTestWorkload::from_assigned_program(request)?)
+    } else if request.artifact.form == ExecutableForm::TestClassGroupV1 {
+        let workload = TestClassGroupWorkload::from_program_request(request)?;
+        workload.check_worker_assignment(request)?;
+        SelectedTestWorkload::ClassGroup(workload)
+    } else {
+        SelectedTestWorkload::Attempt(TestAttemptWorkload::from_program_request(request)?)
+    };
     let project = materialized.and_then(|materialized| materialized.handoff());
     if project.is_none()
         && (request.recipe.foreign_policy.is_some()
@@ -1045,7 +1099,7 @@ async fn execute_test_attempt_inner(
     if let Some(project) = project {
         let revision = project.revision();
         if request.recipe.program_revision.graph_digest().bytes() != revision.graph_digest.bytes()
-            || workload.submission.snapshot.base_source_digest
+            || workload.submission().snapshot.base_source_digest
                 != revision.source_revision.to_string()
         {
             return Err(
@@ -1105,28 +1159,55 @@ async fn execute_test_attempt_inner(
             .await
             .map_err(|error| format!("failed to install exact test project: {error}"))?;
     }
-    let execution = session
-        .execute_planned_test(
-            &workload.submission.snapshot,
-            &workload.submission.plan,
-            &workload.test_id,
-            workload.attempt,
-            cancellation
-                .map(runmat_execution::CancellationToken::from_shared)
-                .unwrap_or_default(),
-        )
-        .await
-        .map_err(|error| error.to_string());
+    let cancellation = cancellation.map(runmat_execution::CancellationToken::from_shared)
+        .unwrap_or_default();
+    let execution = match workload {
+        SelectedTestWorkload::WithPlugin(workload) => plugin_group::execute(
+            &mut session, request, workload, cancellation,
+        ).await.map(SelectedTestExecution::WithPlugin),
+        SelectedTestWorkload::Observed(workload) => session.execute_observed_test_assignment(
+            &workload.submission.snapshot, &workload.submission.plan, &workload.assignment,
+            cancellation, workload.options,
+        ).await.map(SelectedTestExecution::Observed).map_err(|error| error.to_string()),
+        SelectedTestWorkload::Attempt(workload) => session
+            .execute_planned_test(
+                &workload.submission.snapshot, &workload.submission.plan,
+                &workload.test_id, workload.attempt, cancellation,
+            )
+            .await
+            .map_err(|error| error.to_string())
+            .map(|execution| SelectedTestExecution::Attempt(WorkerExecution {
+                result: execution.result,
+                events: execution.events,
+                coverage: execution.coverage,
+            })),
+        SelectedTestWorkload::ClassGroup(workload) => session
+            .execute_planned_test_class(
+                &workload.submission.snapshot, &workload.submission.plan,
+                &workload.group_id, workload.attempt, cancellation,
+            )
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|execution| {
+                execution.check_selection(&workload.submission.plan, &workload.group_id, workload.attempt)?;
+                Ok(SelectedTestExecution::ClassGroup(execution))
+            }),
+    };
     let shutdown = session
         .shutdown_foreign_runtime()
         .await
         .map_err(|error| format!("failed to shut down test execution session: {error}"));
     match (execution, shutdown) {
-        (Ok(execution), Ok(())) => Ok(WorkerExecution {
-            result: execution.result,
-            events: execution.events,
-            coverage: execution.coverage,
-        }),
+        (Ok(SelectedTestExecution::Attempt(execution)), Ok(())) => {
+            runmat_test_runner_execution::encode_execution(&execution)
+        }
+        (Ok(SelectedTestExecution::ClassGroup(execution)), Ok(())) => {
+            runmat_test_runner_execution::encode_class_group_execution(&execution)
+        }
+        (Ok(SelectedTestExecution::Observed(execution)), Ok(())) => {
+            runmat_test_runner_execution::encode_observed_execution(&execution)
+        }
+        (Ok(SelectedTestExecution::WithPlugin(receipt)), Ok(())) => Ok(receipt),
         (Err(error), _) | (Ok(_), Err(error)) => Err(error),
     }
 }

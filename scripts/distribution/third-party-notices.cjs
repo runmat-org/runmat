@@ -11,6 +11,10 @@ const NOTICE_SOURCES = [
   resolve(__dirname, "../../crates/runmat-runtime/licenses/CLARABEL-DEPENDENCIES-NOTICES.txt"),
   resolve(__dirname, "../../crates/runmat-runtime/licenses/SOBOL-NOTICES.txt"),
 ];
+const BUNDLED_NATIVE_NOTICES = [
+  ["\nHDF5 2.1.0 (hdf5-metno-src 0.10.2)\n", resolve(__dirname, "../../crates/runmat-runtime/licenses/HDF5-LICENSE.txt")],
+  ["\nzlib 1.3.2 (libz-sys 1.1.28)\n", resolve(__dirname, "../../crates/runmat-runtime/licenses/ZLIB-LICENSE.txt")],
+];
 
 function thirdPartyNoticeBytes() {
   const parts = [];
@@ -19,12 +23,37 @@ function thirdPartyNoticeBytes() {
     if (parts.length) parts.push(Buffer.from("\n"));
     parts.push(readFileSync(source));
   }
+  for (const [prefix, source] of BUNDLED_NATIVE_NOTICES) {
+    regularFile(source);
+    parts.push(Buffer.from(prefix), readFileSync(source));
+  }
   return Buffer.concat(parts);
+}
+
+function selectNoticeBytes(generatedPath) {
+  const expected = thirdPartyNoticeBytes();
+  if (generatedPath === undefined) return expected;
+  let stat;
+  try {
+    stat = regularFile(generatedPath);
+  } catch (error) {
+    if (error.code === "ENOENT") return expected;
+    throw error;
+  }
+  if (stat.size !== expected.length) {
+    throw new Error(`Generated third-party notice bytes differ from the runtime source: ${generatedPath}`);
+  }
+  const generated = readFileSync(generatedPath);
+  if (!generated.equals(expected)) {
+    throw new Error(`Generated third-party notice bytes differ from the runtime source: ${generatedPath}`);
+  }
+  return generated;
 }
 
 function regularFile(path) {
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Notice input must be a regular file: ${path}`);
+  return stat;
 }
 
 function noticePath(root) {
@@ -42,10 +71,12 @@ function verifyThirdPartyNotices(root) {
   }
 }
 
-function stageThirdPartyNotices(root) {
+/** @param {string} root @param {string} [generatedPath] */
+function stageThirdPartyNotices(root, generatedPath) {
   const destination = noticePath(root);
+  const bytes = selectNoticeBytes(generatedPath);
   try {
-    writeFileSync(destination, thirdPartyNoticeBytes(), { flag: "wx" });
+    writeFileSync(destination, bytes, { flag: "wx" });
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
     // Repeated staging is idempotent, but never overwrites unrelated or stale bytes.

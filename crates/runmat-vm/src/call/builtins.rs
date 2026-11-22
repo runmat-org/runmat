@@ -10,6 +10,7 @@ use crate::runtime::workspace::{
 use runmat_builtins::DynamicWorkspaceBuiltin;
 use runmat_hir::{FunctionId, QualifiedName, SymbolName};
 use runmat_parser::{parse_with_options, CompatMode, ParserOptions};
+use runmat_runtime::object::protocol::WorkspaceBuiltinArguments;
 use runmat_runtime::RuntimeError;
 use runmat_thread_local::runmat_thread_local;
 use runmat_value::Value;
@@ -301,7 +302,7 @@ pub(crate) async fn vm_dynamic_workspace_builtin_with_driver(
     let _roots = crate::call::root_values(&args)?;
     execute_dynamic_workspace_builtin(
         runtime,
-        runmat_runtime::call::FunctionArgumentView::from_slice(&args),
+        WorkspaceBuiltinArguments::Legacy(runmat_runtime::call::FunctionArgumentView::from_slice(&args)),
         builtin,
         requested_outputs,
         function_registry,
@@ -310,14 +311,15 @@ pub(crate) async fn vm_dynamic_workspace_builtin_with_driver(
     .await
 }
 
-async fn execute_dynamic_workspace_builtin(
+pub(crate) async fn execute_dynamic_workspace_builtin(
     runtime: &runmat_runtime::context::RuntimeContext,
-    args: runmat_runtime::call::FunctionArgumentView<'_>,
+    inputs: WorkspaceBuiltinArguments<'_>,
     builtin: DynamicWorkspaceBuiltin,
     requested_outputs: usize,
     function_registry: &FunctionRegistry,
     selected: DynamicBuiltinSource,
 ) -> Result<runmat_runtime::execution::RootedValue, RuntimeError> {
+    let args = inputs.view();
     let DynamicBuiltinSource {
         source_id,
         driver,
@@ -448,6 +450,41 @@ async fn execute_dynamic_workspace_builtin(
                 .map_err(|error| error.into_runtime_error())
         }
         DynamicWorkspaceBuiltin::Run => {
+            if args.first().is_some_and(runmat_runtime::testing::admits_test_suite) {
+                const METHOD: &str = "matlab.unittest.TestSuite.run";
+                validate_intrinsic_arg_count(METHOD, args.len(), 1)?;
+                return runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+                    runtime,
+                    METHOD,
+                    &[args[0].clone()],
+                    requested_outputs,
+                )
+                .await;
+            }
+            // The script intrinsic and TestRunner's unqualified method
+            // share the spelling `run`. Select the sealed receiver before
+            // script arity or source admission, then use the same qualified
+            // implementation as runner.run(suite).
+            if matches!(args.first(), Some(Value::HandleObject(handle))
+                if handle.class_name.is(runmat_types::standard::UNIT_TEST_RUNNER))
+            {
+                const METHOD: &str = "matlab.unittest.TestRunner.run";
+                validate_intrinsic_arg_count(METHOD, args.len(), 2)?;
+                let inputs = [args[0].clone(), args[1].clone()];
+                return runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+                    runtime,
+                    METHOD,
+                    &inputs,
+                    requested_outputs,
+                )
+                .await;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(result) = runmat_runtime::object::protocol::try_invoke_workspace_builtin_receiver(
+                runtime, &runmat_types::StaticMethodName::new("run").owned(), inputs, requested_outputs,
+            ).await? {
+                return Ok(result);
+            }
             validate_intrinsic_arg_count(builtin.name(), args.len(), 1)?;
             if requested_outputs > 0 {
                 return Err(runmat_runtime::builtins::io::repl_fs::run::too_many_outputs_error());
@@ -501,7 +538,7 @@ pub async fn evaluate_dynamic_workspace_in_context(
         .and_then(|callsite| callsite.source_id);
     let value = execute_dynamic_workspace_builtin(
         runtime,
-        invocation.arguments,
+        WorkspaceBuiltinArguments::Retained(invocation.arguments),
         invocation.builtin,
         invocation.requested_outputs,
         function_registry,
@@ -2431,6 +2468,10 @@ fn remap_instr_slots(instr: &mut Instr, slot_remap: &HashMap<usize, usize>) {
         Instr::CallFunctionMultiUsingOutputSlot { out_count_slot, .. } => {
             remap_slot(out_count_slot, slot_remap);
         }
+        Instr::CallAuthoredFree {
+            outputs: crate::bytecode::instr::AuthoredFreeCallOutputs::FromSlot(slot),
+            ..
+        } => remap_slot(slot, slot_remap),
         Instr::CallWorkspaceFirstMultiUsingOutputSlot { out_count_slot, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { out_count_slot, .. } => {
             remap_slot(out_count_slot, slot_remap);

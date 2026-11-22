@@ -484,6 +484,8 @@ export class MemoryVolume {
 }
 
 class MemoryProvider implements RunMatFilesystemProvider {
+  readonly localWorkspaceTransactions = true as const;
+
   constructor(
     private readonly volume: MemoryVolume,
     private readonly onMutate?: () => void,

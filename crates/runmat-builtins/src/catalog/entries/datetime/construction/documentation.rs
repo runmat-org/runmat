@@ -46,7 +46,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Options and compatibility",
             paragraphs: &[
                 "Get the current time in a specific zone with `datetime('now','TimeZone','Asia/Seoul')`. Add `'Format','d-MMM-y HH:mm:ss Z'` to show the local date, time and UTC offset.",
-                "`Format` controls display, and `InputFormat` specifies how to parse text. `ConvertFrom='datenum'` interprets numeric input as serial date numbers. To construct a zoned datetime array from seconds since the Unix epoch, use `datetime(x,'ConvertFrom','posixtime','TimeZone','UTC')`. You can also give a fixed offset such as `'+05:30'` or a bundled IANA name such as `'America/New_York'`. Use the name's exact spelling. `NaN` entries become `NaT`. Civil-time zone conversion, the special `'local'` and `'UTCLeapSeconds'` zones, other epochs, `Locale`, `PivotYear`, `Epoch`, and `TicksPerSecond` are unavailable.",
+                "`Format` controls display, and `InputFormat` specifies how to parse text. `ConvertFrom='datenum'` interprets numeric input as serial date numbers. To construct a zoned datetime array from seconds since the Unix epoch, use `datetime(x,'ConvertFrom','posixtime','TimeZone','UTC')`. You can also give a fixed offset such as `'+05:30'` or a bundled IANA name such as `'America/New_York'`. Use the name's exact spelling. `NaN` entries become `NaT`.",
+                "Create a scalar civil datetime with `datetime(2024,1,1,'TimeZone','UTC')` or an exact fixed offset. The three-, six- and seven-component forms interpret the supplied clock in that zone. Component arrays, named-zone wall times, the special `'local'` and `'UTCLeapSeconds'` zones, other epochs, `Locale`, `PivotYear`, `Epoch`, and `TicksPerSecond` are unavailable on this route.",
                 "A one-argument numeric input outside the m-by-3 and m-by-6 date-vector forms is treated as a raw serial date only in RunMat mode. Four- and five-component calls, logical numeric inputs, and resident numeric inputs are also RunMat-only extensions. MATLAB mode rejects these extension forms, including resident input before provider access.",
             ],
         },
@@ -168,7 +169,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[SOURCE, TEXT_SOURCE], verification: TESTS,
-        notes: &["Named time zones, UTC and fixed offsets are available for POSIX-time construction and the single text input 'now'. Civil-time zone conversion, Locale, PivotYear and other epoch conversions remain unsupported. Native and browser execution still need integrated qualification."],
+        notes: &["Named time zones, UTC and fixed offsets are available for POSIX-time construction and the single text input 'now'. Scalar civil components support UTC and fixed offsets. Named-zone wall-time resolution, Locale, PivotYear and other epoch conversions remain unsupported. Native and browser execution still need integrated qualification."],
     },
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),

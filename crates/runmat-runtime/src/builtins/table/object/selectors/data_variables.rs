@@ -204,6 +204,7 @@ fn type_matches(selector: &Value, value: &Value) -> BuiltinResult<bool> {
         "numeric",
         "float",
         "floating",
+        "integer",
         "logical",
         "string",
         "text",
@@ -341,7 +342,18 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
         Value::Object(value) if value.is_class(runmat_types::standard::PATTERN) => {
             let source = pattern_source(value)
                 .ok_or_else(|| invalid_variable("DataVariables: invalid pattern object"))?;
-            let Some(pattern) = source.finite_whole(|| mask.checkpoint(runtime))? else {
+            let check = |mask: &DataVariableMask<'_>| {
+                check_owner()?;
+                mask.checkpoint(runtime)
+            };
+            let Some(pattern) = source
+                .finite_whole(&mut WholePatternWork::new(
+                    Some(runtime),
+                    Some(&mut budget),
+                    || check(&mask),
+                ))
+                .await?
+            else {
                 crate::context::host_allocation::require_unbounded_workspace(
                     Some(runtime),
                     "DataVariables",
@@ -352,7 +364,11 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
                 return Err(allocation(runtime, HostAllocationError::StaleAuthority));
             };
             for index in 0..width {
-                let selected = pattern.matches(mask.name(index), || mask.checkpoint(runtime))?;
+                let selected = {
+                    let mut work =
+                        WholePatternWork::new(Some(runtime), Some(&mut budget), || check(&mask));
+                    pattern.matches(mask.name(index), &mut work).await?
+                };
                 mask.bits.as_mut_slice()[index] = u8::from(selected);
                 step(runtime, &mask, &mut budget).await?;
             }

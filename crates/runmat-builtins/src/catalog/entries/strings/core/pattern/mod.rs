@@ -1,10 +1,12 @@
 use crate::*;
 mod addition;
+mod alternation;
 mod contract;
 mod documentation;
 pub(crate) mod facts;
 mod inference;
 pub use addition::*;
+pub use alternation::*;
 pub use contract::*;
 pub const PATTERN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
@@ -47,5 +49,8 @@ pub const PATTERN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&PATTERN_INTEGER_AUDIT),
     suppress_auto_output: false,
 };
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] =
-    &[&PATTERN_CATALOG_ENTRY, &PATTERN_PLUS_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &PATTERN_CATALOG_ENTRY,
+    &PATTERN_PLUS_CATALOG_ENTRY,
+    &PATTERN_OR_CATALOG_ENTRY,
+];

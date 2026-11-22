@@ -93,8 +93,16 @@ pub(super) fn z_limits_for_state_axes(
     if !state.figure.axes_has_3d_content(axes_index) {
         return None;
     }
-    let bounds = display_bounds_3d_for_state_axes(state, axes_index);
-    Some((bounds.min.z as f64, bounds.max.z as f64))
+    let bounds = state.figure.data_bounds_for_axes(axes_index);
+    Some(z_limits_from_data(bounds, state.figure.axes_metadata(axes_index)))
+}
+
+pub(super) fn z_limits_from_data(
+    bounds: runmat_plot::core::BoundingBox,
+    metadata: Option<&runmat_plot::plots::AxesMetadata>,
+) -> (f64, f64) {
+    let bounds = runmat_plot::plots::figure::display_bounds_3d(bounds, metadata);
+    (bounds.min.z as f64, bounds.max.z as f64)
 }
 
 fn display_bounds_3d_for_state_axes(

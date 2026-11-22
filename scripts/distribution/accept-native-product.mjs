@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { resolveArtifactPath, validateArtifactManifest } from "../runtime/builtin-example-verifier/artifacts.mjs";
 import { runNativeAotProbe } from "../runtime/builtin-example-verifier/product-probe.mjs";
 import { nativeFirstLaunch } from "./native-first-launch.mjs";
+import { configureLinuxHdf5LinkerEnvironment } from "./linux-hdf5-linker-env.mjs";
 
-const manifestPath = resolve(process.argv[2]);
-const output = resolve(process.argv[3]);
+const arguments_ = process.argv.slice(2);
+const bundledLinuxHdf5 = arguments_[0] === "--bundled-linux-hdf5";
+if (bundledLinuxHdf5) arguments_.shift();
+assert.equal(arguments_.length, 2, "Expected [--bundled-linux-hdf5] artifact manifest and receipt paths");
+assert(!bundledLinuxHdf5 || process.platform === "linux", "Bundled HDF5 acceptance runs on Linux");
+const [manifestPath, output] = arguments_.map(value => resolve(value));
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 validateArtifactManifest(manifest, { verifyFiles: true, manifestPath });
 assert.equal(manifest.product, "native-cli");
@@ -36,15 +41,7 @@ try {
     RUNMAT_SERVER_URL: "http://127.0.0.1:0", RUNMAT_TELEMETRY_ENABLED: "false",
     RUNMAT_OTEL_ENABLED: "false", RUNMAT_PACKAGE_CACHE_DIR: join(directory, "packages"),
     RUNMAT_EXECUTION_STATE_DIR: join(directory, "execution"), NO_GUI: "1", NO_COLOR: "1" };
-  // Match the documented Debian development-library setup used by the native
-  // compiler witness. Its unversioned HDF5 linker name lives outside /usr/lib.
-  if (process.platform === "linux") {
-    const query = spawnSync("pkg-config", ["--libs-only-L", "hdf5"], { encoding: "utf8", timeout: 10000 });
-    assert.equal(query.status, 0, query.stderr);
-    const paths = query.stdout.trim().split(/\s+/).filter(flag => flag.startsWith("-L")).map(flag => flag.slice(2));
-    assert(paths.length && paths.every(path => existsSync(path)), "HDF5 development linker directories are required");
-    environment.LIBRARY_PATH = [...paths, environment.LIBRARY_PATH].filter(Boolean).join(delimiter);
-  }
+  configureLinuxHdf5LinkerEnvironment(environment, bundledLinuxHdf5);
   const launch = nativeFirstLaunch(binary, { cwd: directory, environment });
   results.push(launch);
   assert(!launch.error && !launch.signal, JSON.stringify(launch));

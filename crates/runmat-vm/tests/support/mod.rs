@@ -37,8 +37,36 @@ fn run_with_stack<T>(f: impl FnOnce() -> T) -> Result<T, RuntimeError> {
 }
 
 pub fn compile_source(source: &str) -> Result<runmat_vm::Bytecode, RuntimeError> {
+    compile_source_with_lowering_context(source, &LoweringContext::empty())
+}
+
+pub fn compile_source_with_lowering_context(
+    source: &str,
+    context: &LoweringContext<'_>,
+) -> Result<runmat_vm::Bytecode, RuntimeError> {
     let ast = runmat_parser::parse(source).map_err(|err| RuntimeError::new(err.to_string()))?;
-    let hir = runmat_hir::lower(&ast, &LoweringContext::empty())
+    compile_program(&ast, context)
+}
+
+/// Compile one RunMat command submission whose root definitions publish names.
+#[allow(dead_code)]
+pub fn compile_repl_source(source: &str) -> Result<runmat_vm::Bytecode, RuntimeError> {
+    let mode = runmat_parser::CompatMode::RunMat;
+    let ast = runmat_parser::parse_with_options(source, runmat_parser::ParserOptions::new(mode))
+        .map_err(|err| RuntimeError::new(err.to_string()))?;
+    compile_program(
+        &ast,
+        &LoweringContext::empty()
+            .with_runmat_extensions_enabled(mode.allows_runmat_extensions())
+            .with_repl_submission(true),
+    )
+}
+
+pub(super) fn compile_program(
+    ast: &runmat_parser::Program,
+    context: &LoweringContext<'_>,
+) -> Result<runmat_vm::Bytecode, RuntimeError> {
+    let hir = runmat_hir::lower(ast, context)
         .map_err(|err| RuntimeError::from(runmat_vm::CompileError::from(err)))?;
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly)
         .map_err(|err| RuntimeError::new(format!("{err:?}")))?;

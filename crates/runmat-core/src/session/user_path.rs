@@ -4,6 +4,25 @@ use super::*;
 use runmat_runtime::context::UserPathServiceError;
 
 impl RunMatSession {
+    pub(crate) fn inherit_caller_test_path(
+        &mut self,
+        caller: &runmat_runtime::context::RuntimeContext,
+    ) -> std::result::Result<(), RunError> {
+        let Some(caller) = caller.search_path() else {
+            return Ok(());
+        };
+        let child = self.runtime_context.search_path().ok_or_else(|| {
+            authority_error(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "test child has no independent search path",
+            ))
+        })?;
+        self.user_path_hydrated = child
+            .initialize_test_child_from(caller)
+            .map_err(authority_error)?;
+        Ok(())
+    }
+
     pub(super) async fn ensure_user_path_hydrated(&mut self) -> std::result::Result<(), RunError> {
         let search_path = self.runtime_context.search_path().cloned().ok_or_else(|| {
             RunError::Runtime(

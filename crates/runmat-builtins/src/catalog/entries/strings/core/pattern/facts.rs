@@ -11,6 +11,25 @@ pub(crate) fn pattern_fact() -> ValueFact {
     pattern_fact_with_source("Regex")
 }
 
+pub(in crate::catalog::entries::strings::core) fn regexp_pattern_fact() -> ValueFact {
+    pattern_fact_with_properties(
+        BTreeMap::from([
+            (
+                "RegexpExpression".into(),
+                ValueFact::scalar(ValueKindFact::String),
+            ),
+            (
+                "RegexpOptions".into(),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::UInt8,
+                    domain: NumericDomain::Real,
+                })),
+            ),
+        ]),
+        true,
+    )
+}
+
 pub(super) fn literal_pattern_fact() -> ValueFact {
     pattern_fact_with_source("Literal")
 }
@@ -80,6 +99,15 @@ pub(crate) fn text_input_diagnostics(
             0,
         ));
     }
+    diagnostics.extend(first_text_input_diagnostics(request, name));
+    diagnostics
+}
+
+pub(in crate::catalog::entries::strings::core) fn first_text_input_diagnostics(
+    request: &CallRequest,
+    name: &str,
+) -> Vec<InferenceDiagnostic> {
+    let mut diagnostics = Vec::new();
     if let Some(value) = request.arguments.first() {
         let shape_invalid = match value.kind {
             ValueKindFact::String => value.shape.element_count().is_some_and(|count| count != 1),

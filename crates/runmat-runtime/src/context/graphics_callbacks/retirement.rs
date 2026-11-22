@@ -17,9 +17,9 @@ impl RuntimeGraphicsCallbackQueue {
 
         let in_flight = self.0.in_flight.borrow_mut().take();
         let active = std::mem::take(&mut *self.0.active.borrow_mut());
-        for frame in &active {
-            frame.envelope.claim.retire();
-            if let Some(reply) = &frame.envelope.reply {
+        for envelope in active.iter().filter_map(ActiveCallback::host_envelope) {
+            envelope.claim.retire();
+            if let Some(reply) = &envelope.reply {
                 reply.close_started();
             }
         }
@@ -53,6 +53,21 @@ impl RuntimeGraphicsCallbackQueue {
         }
         for property in &properties {
             property.owner.live.retire();
+        }
+
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        {
+            let deferred = std::mem::take(&mut *self.0.deferred.borrow_mut());
+            for entry in deferred {
+                let envelope = entry.envelope;
+                envelope.claim.retire();
+                if let Some(reply) = &envelope.reply {
+                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                }
+            }
         }
 
         // Host submission racing close may land just after this drain. Its

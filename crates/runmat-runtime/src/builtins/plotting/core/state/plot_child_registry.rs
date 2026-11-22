@@ -13,6 +13,8 @@ pub(super) struct PlotChildEntry {
     pub(super) receiver: Option<GraphicsReceiverRef>,
     pub(super) value: Option<super::callbacks::GraphicsValueToken>,
     pub(super) app_data: AppData,
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+    pub(super) context: super::app_menu::LineContextState,
 }
 
 impl PlotChildEntry {
@@ -22,6 +24,8 @@ impl PlotChildEntry {
             receiver: None,
             value: None,
             app_data: AppData::default(),
+            #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+            context: Default::default(),
         }
     }
 }
@@ -65,6 +69,8 @@ impl PreparedPlotChildEdits<'_> {
                         receiver: None,
                         value: None,
                         app_data: AppData::default(),
+                        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+                        context: Default::default(),
                     });
                 }
             }
@@ -83,6 +89,8 @@ impl Drop for PreparedPlotChildEdits<'_> {
                     receiver: None,
                     value: None,
                     app_data: AppData::default(),
+                    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+                    context: Default::default(),
                 });
             }
         }
@@ -207,6 +215,8 @@ impl PlotChildRegistry {
             receiver: None,
             value: None,
             app_data: AppData::default(),
+            #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+            context: Default::default(),
         });
         true
     }

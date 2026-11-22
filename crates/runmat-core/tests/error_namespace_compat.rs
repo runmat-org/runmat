@@ -65,6 +65,8 @@ fn error_identifiers_follow_selected_namespace() {
             // This one comes from runtime indexing helpers that use static identifiers.
             "a = [1, 2]; a(100);",
             "c = {1}; c{100};",
+            // Ordinary ABI delivery remains a namespaced presentation.
+            "error('Fixture:StartupFailed', 'ordinary host diagnostic');",
         ];
 
         for namespace in ["RunMat", "MATLAB"] {

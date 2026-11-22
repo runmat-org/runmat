@@ -1,7 +1,6 @@
 use super::capabilities::{
-    BUILTIN_NAME, CALENDAR_DAYS_FIELD, CALENDAR_DURATION_CLASS, CALENDAR_MONTHS_FIELD,
-    DATETIME_CLASS, DATETIME_LOGICAL_INPUT_EXTENSION, DEFAULT_DATETIME_FORMAT, FORMAT_FIELD,
-    SECONDS_PER_DAY, SERIAL_FIELD, UNIX_DATENUM,
+    BUILTIN_NAME, DATETIME_CLASS, DATETIME_LOGICAL_INPUT_EXTENSION, DEFAULT_DATETIME_FORMAT,
+    FORMAT_FIELD, SECONDS_PER_DAY, SERIAL_FIELD, UNIX_DATENUM,
 };
 use super::*;
 
@@ -99,41 +98,6 @@ pub(super) fn datetime_gather_error(
 
 pub(super) fn ensure_datetime_class_registered() {
     crate::class_registry::ensure_datetime_registered();
-}
-
-pub(super) fn ensure_calendar_duration_class_registered() {
-    CALENDAR_DURATION_CLASS_REGISTERED.ensure(|| {
-        let mut properties = HashMap::new();
-        for name in [CALENDAR_MONTHS_FIELD, CALENDAR_DAYS_FIELD] {
-            properties.insert(
-                name.into(),
-                crate::class_registry::RuntimeProperty {
-                    display: None,
-                    name: name.into(),
-                    is_static: false,
-                    is_constant: false,
-                    is_dependent: false,
-                    get_access: MemberAccess::Public,
-                    set_access: MemberAccess::Public,
-                    default_value: Some(Value::Num(0.0)),
-                },
-            );
-        }
-
-        let methods = crate::class_registry::standard_runtime_methods(CALENDAR_DURATION_CLASS);
-
-        crate::class_registry::register_builtin_class(
-            CALENDAR_DURATION_CLASS,
-            crate::class_registry::RuntimeClass {
-                display: None,
-                events: Default::default(),
-                name: CALENDAR_DURATION_CLASS.into(),
-                parent: None,
-                properties,
-                methods,
-            },
-        );
-    });
 }
 
 pub(super) fn scalar_text(value: &Value, context: &str) -> BuiltinResult<String> {

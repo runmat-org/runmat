@@ -436,6 +436,7 @@ mod dotted_argument_tests {
             root: MirOperand::Local(MirLocalId(0)),
             steps: vec![MirSubscriptStep::DottedInvoke {
                 semantic_fallback: None,
+                authored_arguments: None,
                 member: runmat_hir::MemberName("invoke".to_owned()),
                 arguments: vec![MirDottedInvokeArgument::Call(MirCallArgumentRegion {
                     steps: vec![MirExpressionStep::Let {

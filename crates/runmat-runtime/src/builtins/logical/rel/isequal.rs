@@ -105,8 +105,9 @@ async fn gather_value(
 }
 
 /// Compare two values for equality (same size and numeric values or recursive content).
-/// NaN values are NOT considered equal.
-fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
+/// This body does not gather GPU input or dispatch user-defined operators.
+/// Callers holding a GC guard must admit only pure host values first.
+pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
     if let Some(equal) = super::comparison::graphics_equal(a, b) {
         return equal;
     }
@@ -126,7 +127,7 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
         }
         (a, Value::Complex(br, bi)) if real_numeric_view(a).is_some() => {
             let real = real_numeric_view(a).expect("guarded real numeric value");
-            array_shapes_equal(&real.shape(), &[1, 1])
+            array_shapes_equal(real.shape(), &[1, 1])
                 && numeric_scalars_equal(real.value_at(0), NumericScalar::F64(*br), nan_equal)
                 && numeric_scalars_equal(
                     NumericScalar::F64(*bi),
@@ -136,7 +137,7 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
         }
         (Value::Complex(ar, ai), b) if real_numeric_view(b).is_some() => {
             let real = real_numeric_view(b).expect("guarded real numeric value");
-            array_shapes_equal(&real.shape(), &[1, 1])
+            array_shapes_equal(real.shape(), &[1, 1])
                 && numeric_scalars_equal(NumericScalar::F64(*ar), real.value_at(0), nan_equal)
                 && numeric_scalars_equal(
                     NumericScalar::F64(*ai),
@@ -177,18 +178,26 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
         (Value::Struct(a), Value::Struct(b)) => structs_equal(a, b, nan_equal),
         (Value::StructArray(a), Value::StructArray(b)) => {
             array_shapes_equal(a.shape(), b.shape())
-                && a.field_names().count() == b.field_names().count()
-                && a.field_names().all(|name| {
-                    a.field_values(name)
-                        .zip(b.field_values(name))
-                        .is_some_and(|(left, right)| {
-                            left.len() == right.len()
-                                && left
-                                    .iter()
-                                    .zip(right)
-                                    .all(|(left, right)| values_equal(left, right, nan_equal))
+                && equal_structure_fields(
+                    a.field_names().map(|name| (name, a.field_values(name))),
+                    b.field_names().len(),
+                    |name| b.field_values(name),
+                    |left, right| left.is_some_and(|left| {
+                        equal_sequence(left, right, |left, right| {
+                            values_equal(left, right, nan_equal)
                         })
-                })
+                    }),
+                )
+        }
+
+        (Value::HandleObject(a), Value::HandleObject(b)) => same_live_builtin_handle(a, b),
+
+        (Value::Object(a), Value::Object(b))
+            if a.is_class(runmat_types::standard::BUILD_TASK_SKIP_REASON) =>
+        {
+            task_skip_reason_member(a)
+                .zip(task_skip_reason_member(b))
+                .is_some_and(|(a, b)| a == b)
         }
 
         (a @ Value::Object(_), b @ Value::Object(_))
@@ -214,22 +223,63 @@ fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
     }
 }
 
+/// Build results carry an immutable builtin enumeration member as an ordinary
+/// object value. Compare the declared member rather than the object payload's
+/// storage identity. Selected source classes and other objects have their own
+/// comparison contracts.
+fn task_skip_reason_member(object: &runmat_value::ObjectInstance) -> Option<&str> {
+    use runmat_types::standard::{BUILD_TASK_SKIP_REASON, BUILD_TASK_SKIP_REASON_MEMBERS};
+    if !object.is_class(BUILD_TASK_SKIP_REASON)
+        || object.selected_class().is_some()
+        || object.has_native_payload()
+        || object.dynamic_property_count() != 0
+        || object.property_count() != 1
+    {
+        return None;
+    }
+    crate::object::resolve::enumeration_member_name(object)
+        .filter(|member| BUILD_TASK_SKIP_REASON_MEMBERS.contains(member))
+}
+
+/// Copies of a live ordinary built-in handle refer to the same object.
+/// Comparing stored properties of distinct objects needs a separate route.
+fn same_live_builtin_handle(a: &runmat_value::HandleRef, b: &runmat_value::HandleRef) -> bool {
+    if !a.valid
+        || !b.valid
+        || a.target != b.target
+        || a.class_name != b.class_name
+        || a.class_name == runmat_types::standard::HTML_VIEWER
+    {
+        return false;
+    }
+    runmat_gc::gc_with_value(&a.target, |target| {
+        matches!(target, Value::Object(object)
+            if object.class_name() == a.class_name.as_identity()
+                && crate::object_handle_flag_valid(object)
+                && object.selected_class().is_none()
+                && object.graphics_receiver().is_none()
+                && !object.has_native_payload()
+                && object.dynamic_property_count() == 0)
+    })
+    .unwrap_or(false)
+}
+
 enum RealNumericView<'a> {
     Scalar(NumericScalar),
     Tensor(&'a Tensor),
     Logical(&'a LogicalArray),
     Char(&'a CharArray),
-    Sparse(&'a SparseTensor),
+    Sparse(&'a SparseTensor, [usize; 2]),
 }
 
 impl RealNumericView<'_> {
-    fn shape(&self) -> Vec<usize> {
+    fn shape(&self) -> &[usize] {
         match self {
-            Self::Scalar(_) => vec![1, 1],
-            Self::Tensor(value) => value.shape().to_vec(),
-            Self::Logical(value) => value.shape.to_vec(),
-            Self::Char(value) => value.shape.as_slice().to_vec(),
-            Self::Sparse(value) => vec![value.rows, value.cols],
+            Self::Scalar(_) => &[1, 1],
+            Self::Tensor(value) => value.shape(),
+            Self::Logical(value) => value.shape.as_slice(),
+            Self::Char(value) => value.shape.as_slice(),
+            Self::Sparse(_, shape) => shape,
         }
     }
 
@@ -239,7 +289,7 @@ impl RealNumericView<'_> {
             Self::Tensor(value) => value.len(),
             Self::Logical(value) => value.data.len(),
             Self::Char(value) => value.data().len(),
-            Self::Sparse(value) => value.rows.saturating_mul(value.cols),
+            Self::Sparse(value, _) => value.rows.saturating_mul(value.cols),
         }
     }
 
@@ -251,7 +301,7 @@ impl RealNumericView<'_> {
                 .expect("numeric view index validated by length"),
             Self::Logical(value) => NumericScalar::U8(u8::from(value.data[index] != 0)),
             Self::Char(value) => NumericScalar::U32(u32::from(value.data()[index].raw())),
-            Self::Sparse(value) => sparse_numeric_value_at(value, index),
+            Self::Sparse(value, _) => sparse_numeric_value_at(value, index),
         }
     }
 }
@@ -264,7 +314,9 @@ fn real_numeric_view(value: &Value) -> Option<RealNumericView<'_>> {
         Value::Tensor(value) => Some(RealNumericView::Tensor(value)),
         Value::LogicalArray(value) => Some(RealNumericView::Logical(value)),
         Value::CharArray(value) => Some(RealNumericView::Char(value)),
-        Value::SparseTensor(value) => Some(RealNumericView::Sparse(value)),
+        Value::SparseTensor(value) => {
+            Some(RealNumericView::Sparse(value, [value.rows, value.cols]))
+        }
         _ => None,
     }
 }
@@ -287,7 +339,7 @@ fn real_complex_equal(
     complex: &ComplexTensor,
     nan_equal: bool,
 ) -> bool {
-    if !array_shapes_equal(&real.shape(), complex.shape()) || real.len() != complex.len() {
+    if !array_shapes_equal(real.shape(), complex.shape()) || real.len() != complex.len() {
         return false;
     }
     (0..real.len()).all(|index| {
@@ -304,7 +356,7 @@ fn real_numeric_views_equal(
     b: &RealNumericView<'_>,
     nan_equal: bool,
 ) -> bool {
-    if !array_shapes_equal(&a.shape(), &b.shape()) || a.len() != b.len() {
+    if !array_shapes_equal(a.shape(), b.shape()) || a.len() != b.len() {
         return false;
     }
     (0..a.len()).all(|index| numeric_scalars_equal(a.value_at(index), b.value_at(index), nan_equal))
@@ -400,13 +452,27 @@ fn string_arrays_equal(a: &StringArray, b: &StringArray, nan_equal: bool) -> boo
 }
 
 fn cells_equal(a: &CellArray, b: &CellArray, nan_equal: bool) -> bool {
-    if a.data().len() != b.data().len() {
-        return false;
-    }
-    a.data()
-        .iter()
-        .zip(b.data().iter())
-        .all(|(x, y)| values_equal(x, y, nan_equal))
+    equal_sequence(a.data(), b.data(), |left, right| values_equal(left, right, nan_equal))
+}
+
+pub(crate) fn equal_sequence<L, R>(
+    left: &[L],
+    right: &[R],
+    mut compare: impl FnMut(&L, &R) -> bool,
+) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(left, right)| compare(left, right))
+}
+
+/// Structure field names are exact but insertion order is not meaningful.
+pub(crate) fn equal_structure_fields<'a, L, R>(
+    mut left: impl ExactSizeIterator<Item = (&'a str, L)>,
+    right_len: usize,
+    mut lookup: impl FnMut(&str) -> Option<R>,
+    mut compare: impl FnMut(L, R) -> bool,
+) -> bool {
+    left.len() == right_len
+        && left.all(|(name, value)| lookup(name).is_some_and(|found| compare(value, found)))
 }
 
 fn structs_equal(
@@ -414,14 +480,12 @@ fn structs_equal(
     b: &runmat_value::StructValue,
     nan_equal: bool,
 ) -> bool {
-    if a.fields.len() != b.fields.len() {
-        return false;
-    }
-    a.fields.iter().all(|(name, left)| {
-        b.fields
-            .get(name)
-            .is_some_and(|right| values_equal(left, right, nan_equal))
-    })
+    equal_structure_fields(
+        a.fields.iter(),
+        b.fields.len(),
+        |name| b.fields.get(name),
+        |left, right| values_equal(left, right, nan_equal),
+    )
 }
 
 fn equality_error(

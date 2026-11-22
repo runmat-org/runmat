@@ -185,11 +185,14 @@ pub(crate) async fn set_properties_async_with_runtime(
         child_handle: *id,
         revision,
     });
-    set_child_properties_from_source(&authority, *id, &child, Some(&plot), args, builtin, guard)
-        .await
+    set_child_properties_from_source(
+        runtime, &authority, *id, &child, Some(&plot), args, builtin, guard,
+    )
+    .await
 }
 
 pub(super) async fn set_selected_child_properties(
+    runtime: Option<&crate::context::RuntimeContext>,
     authority: &super::super::state::PropertyMutationTarget,
     selection: &super::super::state::GraphicsPropertySelection,
     id: u64,
@@ -200,8 +203,10 @@ pub(super) async fn set_selected_child_properties(
         .child_snapshot()
         .map_err(|err| map_figure_error(builtin, err))?;
     if let PlotChildHandleState::Decoration(decoration) = snapshot.child.as_ref() {
-        return set_properties_for_target(authority, decoration_target(decoration), args, builtin)?
-            .complete_compatibility(builtin);
+        return set_properties_for_target(
+            authority, decoration_target(decoration), args, builtin, runtime,
+        )?
+        .complete_compatibility(builtin);
     }
     let plot = snapshot
         .child
@@ -211,6 +216,7 @@ pub(super) async fn set_selected_child_properties(
         .ensure_current()
         .map_err(|err| map_figure_error(builtin, err))?;
     set_child_properties_from_source(
+        runtime,
         authority,
         id as f64,
         &snapshot.child,
@@ -226,6 +232,7 @@ pub(super) async fn set_selected_child_properties(
 }
 
 async fn set_child_properties_from_source(
+    runtime: Option<&crate::context::RuntimeContext>,
     authority: &super::super::state::PropertyMutationTarget,
     id: f64,
     child: &PlotChildHandleState,
@@ -296,6 +303,7 @@ async fn set_child_properties_from_source(
             PropertySetHandle::PlotChild(id, child),
             args,
             builtin,
+            runtime,
         )?
         .complete_compatibility(builtin),
     }

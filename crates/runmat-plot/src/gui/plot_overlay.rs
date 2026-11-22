@@ -7,6 +7,9 @@ use crate::core::{plot_utils, PlotRenderer};
 use crate::geometry_scene::GeometrySceneScalarLegend;
 use crate::legend_text::with_unit;
 use crate::overlay::cad_overlay::{CadOverlayActions, CadOverlayRenderInput, CadOverlayState};
+use crate::plots::app_geometry::{
+    AppGeometrySurface, ContextPopup, SecondaryContact, SecondaryContacts, SecondaryMap,
+};
 use crate::plots::TextStyle;
 use crate::styling::{ModernDarkTheme, PlotThemeConfig, ThemeVariant};
 use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Stroke};
@@ -15,7 +18,7 @@ use glam::{Vec3, Vec4};
 #[path = "ui_table_icon_textures.rs"]
 mod ui_table_icon_textures;
 #[path = "ui_table_overlay.rs"]
-mod ui_table_overlay;
+pub(super) mod ui_table_overlay;
 
 fn transparent_frame() -> egui::Frame {
     egui::Frame::NONE
@@ -30,9 +33,13 @@ pub struct PlotOverlay {
     plot_area: Option<Rect>,
     /// Cached per-axes content rectangles from last frame (egui points, snapped)
     axes_plot_rects: Vec<Rect>,
+    axes_visible_plot_rects: Vec<Rect>,
     /// Cached toolbar rectangle (egui points)
     toolbar_rect: Option<Rect>,
     app_control_regions: Vec<[f32; 4]>,
+    menu_bar_state: MenuWidgetState,
+    context_popup: Option<OpenContextPopup>,
+    context_generation: u64,
 
     // Toolbar state
     want_save_png: bool,
@@ -137,6 +144,8 @@ pub struct FrameInfo {
     pub app_geometry: crate::plots::app_geometry::AppFrameGeometry,
     /// Pointer intent from this pass. Only the live presenter may admit it.
     pub app_activation: Option<u32>,
+    pub menu_activation: Option<u32>,
+    pub(crate) ordered_axes: Vec<crate::overlay::ordered_axes::OrderedAxesPaint>,
 }
 
 #[derive(Debug, Default)]
@@ -292,8 +301,12 @@ impl PlotOverlay {
             theme: PlotThemeConfig::default(),
             plot_area: None,
             axes_plot_rects: Vec::new(),
+            axes_visible_plot_rects: Vec::new(),
             toolbar_rect: None,
             app_control_regions: Vec::new(),
+            menu_bar_state: MenuWidgetState::default(),
+            context_popup: None,
+            context_generation: 0,
             want_save_png: false,
             want_save_svg: false,
             want_reset_view: false,
@@ -1146,7 +1159,13 @@ impl PlotOverlay {
     }
 
     /// Render plot actions without reserving space beside the plot.
-    fn render_toolbar(&mut self, ui: &mut egui::Ui, show_grid: bool, show_legend: bool) {
+    fn render_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        show_grid: bool,
+        show_legend: bool,
+        mut blocker: impl FnMut(Rect),
+    ) {
         egui::TopBottomPanel::top("plot_toolbar")
             .frame(transparent_frame())
             .show_inside(ui, |ui| {
@@ -1156,22 +1175,30 @@ impl PlotOverlay {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
                         ui.spacing_mut().button_padding = egui::vec2(8.0, 6.0);
-                        if ui.button("Save PNG").clicked() {
+                        let save_png = ui.button("Save PNG");
+                        let save_svg = ui.button("Save SVG");
+                        let reset = ui.button("Reset View");
+                        let mut grid = show_grid;
+                        let grid_button = ui.toggle_value(&mut grid, "Grid");
+                        let mut legend = show_legend;
+                        let legend_button = ui.toggle_value(&mut legend, "Legend");
+                        if save_png.clicked() {
                             self.want_save_png = true;
                         }
-                        if ui.button("Save SVG").clicked() {
+                        if save_svg.clicked() {
                             self.want_save_svg = true;
                         }
-                        if ui.button("Reset View").clicked() {
+                        if reset.clicked() {
                             self.want_reset_view = true;
                         }
-                        let mut grid = show_grid;
-                        if ui.toggle_value(&mut grid, "Grid").changed() {
+                        if grid_button.changed() {
                             self.want_toggle_grid = Some(grid);
                         }
-                        let mut legend = show_legend;
-                        if ui.toggle_value(&mut legend, "Legend").changed() {
+                        if legend_button.changed() {
                             self.want_toggle_legend = Some(legend);
+                        }
+                        for response in [save_png, save_svg, reset, grid_button, legend_button] {
+                            blocker(response.rect.intersect(ui.clip_rect()));
                         }
                     });
                 };
@@ -1187,7 +1214,7 @@ impl PlotOverlay {
         config: &OverlayConfig,
         metrics: OverlayMetrics,
     ) -> FrameInfo {
-        self.render_app_frame(ctx, plot_renderer, config, metrics, None)
+        self.render_app_frame(ctx, plot_renderer, config, metrics, None, None)
     }
 
     pub(crate) fn render_app_frame(
@@ -1197,16 +1224,87 @@ impl PlotOverlay {
         config: &OverlayConfig,
         metrics: OverlayMetrics,
         app_input: Option<(&crate::plots::app_geometry::AppGeometryAttempt, bool)>,
+        menu_key: Option<crate::plots::menu_bar::MenuKey>,
+    ) -> FrameInfo {
+        self.render_app_frame_with_editors(
+            ctx,
+            plot_renderer,
+            config,
+            metrics,
+            app_input,
+            menu_key,
+            |_, _, _, _, _, _| {},
+        )
+    }
+
+    pub(crate) fn render_app_frame_with_editors(
+        &mut self,
+        ctx: &Context,
+        plot_renderer: &mut PlotRenderer,
+        config: &OverlayConfig,
+        metrics: OverlayMetrics,
+        app_input: Option<(&crate::plots::app_geometry::AppGeometryAttempt, bool)>,
+        menu_key: Option<crate::plots::menu_bar::MenuKey>,
+        mut editor: impl FnMut(
+            &mut egui::Ui,
+            &crate::plots::app_control::AppControlFrame,
+            Rect,
+            Rect,
+            egui::Id,
+            &mut crate::plots::app_geometry::AppFrameGeometry,
+        ),
     ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
         self.table_icon_textures
             .prepare(ctx, plot_renderer.last_figure.as_ref());
         let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
+        let mut ordered_axes = Vec::new();
+        let mut secondary_base = SecondaryMap::default();
+        let mut secondary_foreground = SecondaryMap::default();
         let mut app_activation = None;
         let input_epoch = app_input
             .filter(|&(_, interactive)| interactive)
             .and_then(|(attempt, _)| attempt.input_epoch());
+        if self
+            .context_popup
+            .as_ref()
+            .is_some_and(|popup| !popup.is_current())
+        {
+            self.dismiss_context_popup(ctx);
+        }
+        let canvas_epoch = if self.context_popup.is_some() {
+            None
+        } else {
+            input_epoch.map(|epoch| (epoch, self.context_generation))
+        };
+
+        use crate::plots::menu_bar::MenuKey;
+        self.menu_bar_state.bind_epoch(canvas_epoch);
+        if matches!(menu_key, Some(MenuKey::Dismiss)) && canvas_epoch.is_some() {
+            self.menu_bar_state.close();
+        }
+        let painted_menu_bar = plot_renderer
+            .last_figure
+            .as_ref()
+            .and_then(|figure| figure.app_menu_bar())
+            .and_then(|bar| {
+                let mnemonic = match (menu_key, app_input) {
+                    (Some(MenuKey::Mnemonic(key)), Some((attempt, true))) => {
+                        attempt.select_menu_mnemonic(bar, key)
+                    }
+                    _ => None,
+                };
+                paint_menu_bar(
+                    ctx,
+                    bar,
+                    &self.theme,
+                    canvas_epoch,
+                    &mut self.menu_bar_state,
+                    mnemonic,
+                )
+                .map(|paint| (bar.clone(), paint))
+            });
 
         // Render main plot area
         let central_response = egui::CentralPanel::default()
@@ -1219,27 +1317,87 @@ impl PlotOverlay {
                         ui,
                         plot_renderer.overlay_show_grid(),
                         plot_renderer.overlay_show_legend(),
+                        |rect| secondary_foreground.push(hit_rect(rect), None),
                     );
                 } else {
                     self.toolbar_rect = None;
                 }
-                plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
+                let grid_axes = plot_renderer.last_figure.as_ref()
+                    .map(|figure| figure.app_grid_axes().collect::<Vec<_>>())
+                    .unwrap_or_default();
+                if grid_axes.is_empty() {
+                    plot_area = Some(self.render_plot_area(
+                        ui, plot_renderer, config, &mut app_geometry, &mut ordered_axes,
+                    ));
+                }
                 if let Some(figure) = &plot_renderer.last_figure {
-                    ui_table_overlay::paint(ui, viewport, figure, &self.table_icon_textures);
+                    if figure.visible
+                        && figure.geometry_source().is_none()
+                        && !plot_renderer.has_geometry_scene()
+                    {
+                        secondary_base.set_viewport(hit_rect(viewport.intersect(ui.clip_rect())));
+                        if app_input.is_some() && grid_axes.is_empty() {
+                            record_context_axes(
+                                figure,
+                                &self.axes_plot_rects,
+                                viewport.intersect(ui.clip_rect()),
+                                &mut secondary_base,
+                            );
+                        }
+                    }
+                    ui_table_overlay::paint(
+                        ui,
+                        viewport,
+                        figure,
+                        &self.table_icon_textures,
+                        |id, rect, parent, layout| {
+                            secondary_base.push_ui_table(hit_rect(rect), id, hit_rect(parent), layout);
+                        },
+                    );
                     // A press started on another scene/surface cannot finish
                     // on this one, even if it reused the same control slot.
-                    let layer = ui.id().with(("app-controls", input_epoch));
+                    let layer = ui.id().with(("app-controls", canvas_epoch));
                     // A replayed frame has no callback ingress binding.
-                    app_geometry = crate::overlay::app_control::paint_tree(
+                    app_geometry = crate::overlay::app_control::paint_tree_with_editors(
                         ui,
                         viewport,
                         layer,
                         figure.app_control_frames(),
-                        input_epoch.is_some(),
+                        figure.ui_tables(),
+                        &grid_axes,
+                        &self.theme,
+                        app_input.map(|(attempt, _)| attempt),
+                        canvas_epoch.is_some(),
                         |activation| {
                             app_activation.get_or_insert(activation.slot);
                         },
+                        &mut editor,
+                        |ui, table, bounds, clip, parent, enabled, geometry| {
+                            ui_table_overlay::paint_one(
+                                ui, table, bounds, clip, &self.table_icon_textures,
+                                |id, rect, _, layout| {
+                                    if enabled {
+                                        geometry.secondary.push_ui_table(
+                                            hit_rect(rect), id, hit_rect(parent), layout,
+                                        );
+                                    } else {
+                                        geometry.secondary.push(hit_rect(rect), None);
+                                    }
+                                },
+                            );
+                        },
                     );
+                }
+                if !grid_axes.is_empty() {
+                    plot_area = Some(self.render_plot_area(
+                        ui, plot_renderer, config, &mut app_geometry, &mut ordered_axes,
+                    ));
+                    if app_input.is_some() {
+                        if let Some(figure) = &plot_renderer.last_figure {
+                            record_context_axes(figure, &self.axes_plot_rects,
+                                viewport.intersect(ui.clip_rect()), &mut secondary_base);
+                        }
+                    }
                 }
             });
 
@@ -1254,6 +1412,57 @@ impl PlotOverlay {
             self.app_control_regions
                 .extend(app_geometry.input_regions());
         }
+        let menu_activation = painted_menu_bar.and_then(|(bar, paint)| {
+            for &region in &paint.regions {
+                secondary_foreground.push(region, None);
+            }
+            self.app_control_regions.extend(paint.regions);
+            app_geometry.record_menu_bar(bar.revision(), paint.leaves, paint.branches);
+            app_geometry.record_menu_mnemonic(paint.mnemonic);
+            if canvas_epoch.is_some() {
+                if let Some(MenuKey::Accelerator(key)) = menu_key {
+                    app_geometry.record_menu_accelerator(&bar, key);
+                }
+            }
+            paint.selected
+        });
+        let popup_paint = self
+            .context_popup
+            .as_mut()
+            .map(|popup| popup.paint(ctx, &self.theme, input_epoch.is_some()));
+        match popup_paint {
+            Some(Some(paint)) => {
+                self.context_popup
+                    .as_ref()
+                    .expect("painted context popup")
+                    .record_presentation(&mut app_geometry, &paint);
+                for &region in &paint.regions {
+                    secondary_foreground.push(region, None);
+                }
+                self.app_control_regions.extend(paint.regions);
+                // The surface settles the exact leaf after presentation.
+                // Dismiss now, before the callback can change the scene.
+                if paint.selected.is_some() {
+                    self.dismiss_context_popup(ctx);
+                }
+            }
+            Some(None) => self.dismiss_context_popup(ctx),
+            None => {}
+        }
+        for &rect in self.cad_overlay.capture_regions() {
+            secondary_foreground.push(hit_rect(rect), None);
+        }
+        secondary_base.paint_above(std::mem::take(&mut app_geometry.secondary));
+        secondary_base.paint_above(secondary_foreground);
+        app_geometry.secondary = secondary_base;
+        if app_input.is_some() {
+            app_geometry.record_figure_viewport(hit_rect(ctx.screen_rect()));
+        }
+        app_geometry.request_focused_context = canvas_epoch.is_some()
+            && matches!(menu_key, Some(MenuKey::OpenContext));
+        if input_epoch.is_some() && !self.cad_overlay.pointer_captured() {
+            app_geometry.secondary_contacts = selected_secondary_contacts(ctx);
+        }
         crate::collaboration::render_presence(
             ctx,
             &plot_renderer.presence().revision,
@@ -1267,7 +1476,84 @@ impl PlotOverlay {
             metrics,
             app_geometry,
             app_activation,
+            menu_activation,
+            ordered_axes,
         }
+    }
+
+    pub(crate) fn mount_context_popup(
+        &mut self,
+        ctx: &Context,
+        renderer: &AppGeometrySurface,
+        popup: ContextPopup,
+    ) -> bool {
+        if !popup.belongs_to(renderer) {
+            return false;
+        }
+        self.dismiss_context_popup(ctx);
+        self.context_generation = self.context_generation.wrapping_add(1);
+        self.context_popup = Some(OpenContextPopup::new(popup, self.context_generation));
+        true
+    }
+
+    pub(crate) fn dismiss_context_popup(&mut self, ctx: &Context) {
+        if self.context_popup.take().is_some() {
+            ctx.request_repaint();
+        }
+    }
+
+    pub(crate) fn withdraw_context_popup(
+        &mut self,
+        ctx: &Context,
+        receipt: &crate::plots::app_geometry::ContextPopupPresentation,
+    ) -> bool {
+        if !self.context_popup.as_ref().is_some_and(|popup| popup.matches_presentation(receipt)) {
+            return false;
+        }
+        self.dismiss_context_popup(ctx);
+        true
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn settle_menu_selection(
+        &mut self,
+        ctx: &Context,
+        gesture: &crate::plots::app_geometry::AppSurfaceGesture,
+    ) {
+        if gesture.menu_revision().is_some() && !gesture.menu_branch_opened() {
+            self.menu_bar_state.close();
+            ctx.request_repaint();
+        }
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn dismiss_menu_bar(&mut self, ctx: &Context) -> bool {
+        if !self.menu_bar_state.is_open() {
+            return false;
+        }
+        self.menu_bar_state.close();
+        ctx.request_repaint();
+        true
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn has_non_menu_keyboard_focus(&self, ctx: &Context) -> bool {
+        ctx.wants_keyboard_input() && !self.menu_bar_state.owns_focus(ctx)
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn has_context_popup(&self) -> bool {
+        self.context_popup.is_some()
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn app_grid_wheel_is_priority_blocked(&self) -> bool {
+        self.has_context_popup() || self.menu_bar_state.is_open() || self.cad_overlay.pointer_captured()
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn context_popup_is_current(&self) -> bool {
+        self.context_popup.as_ref().is_some_and(OpenContextPopup::is_current)
     }
 
     pub fn presence_projections(
@@ -1278,7 +1564,7 @@ impl PlotOverlay {
             .iter()
             .enumerate()
             .filter_map(|(index, rect)| {
-                if !renderer.figure_axes_is_live(index) {
+                if !renderer.figure_axes_is_live(index) || !rect.is_positive() {
                     return None;
                 }
                 let mut camera = renderer.axes_camera(index)?.clone();
@@ -1312,9 +1598,12 @@ impl PlotOverlay {
         ui: &mut egui::Ui,
         plot_renderer: &mut PlotRenderer,
         config: &OverlayConfig,
+        app_geometry: &mut crate::plots::app_geometry::AppFrameGeometry,
+        ordered_axes: &mut Vec<crate::overlay::ordered_axes::OrderedAxesPaint>,
     ) -> Rect {
         let available_rect = ui.available_rect_before_wrap();
         let mut rendered_axes_rects: Vec<Rect> = Vec::new();
+        let mut visible_axes_rects: Vec<Rect> = Vec::new();
 
         let (rows, cols) = plot_renderer.figure_axes_grid();
         let plot_rect = Self::outer_plot_area_for_axes(available_rect, plot_renderer);
@@ -1364,12 +1653,53 @@ impl PlotOverlay {
                 .grid_panel_layouts(&rects, grid_cols, plot_renderer, config.font_scale)
                 .into_iter();
             for (i, cell_rect) in rects.iter().enumerate() {
-                let cell_rect = Self::positioned_axes_outer_rect(*cell_rect, plot_renderer, i);
-                let panel_layout = panel_layouts
+                let ordinary_rect = Self::positioned_axes_outer_rect(*cell_rect, plot_renderer, i);
+                let ordinary_layout = panel_layouts
                     .next()
                     .expect("one panel layout per subplot cell");
-                let r =
-                    Self::snap_rect_to_pixels(panel_layout.plot_rect, ui.ctx().pixels_per_point());
+                let grid_owned = plot_renderer.last_figure.as_ref()
+                    .is_some_and(|figure| figure.axes_app_grid_placement(i).is_some());
+                let (cell_rect, panel_layout, grid) = if grid_owned {
+                    let Some(cell) = app_geometry.grid_axes_cells().iter().find(|cell| cell.index == i) else {
+                        rendered_axes_rects.push(Rect::ZERO);
+                        visible_axes_rects.push(Rect::ZERO);
+                        continue;
+                    };
+                    let clip = cell.outer.intersect(cell.clip);
+                    if !clip.is_positive() {
+                        rendered_axes_rects.push(Rect::ZERO);
+                        visible_axes_rects.push(Rect::ZERO);
+                        continue;
+                    }
+                    (cell.outer, self.panel_layout_for_axes(cell.outer, plot_renderer, i, config.font_scale), Some((cell.parent, clip, cell.input)))
+                } else {
+                    (ordinary_rect, ordinary_layout, None)
+                };
+                let plot = grid.map_or(panel_layout.plot_rect, |_| panel_layout.plot_rect.intersect(cell_rect));
+                let r = Self::snap_rect_to_pixels(plot, ui.ctx().pixels_per_point());
+                if grid_owned && !r.is_positive() {
+                    rendered_axes_rects.push(Rect::ZERO);
+                    visible_axes_rects.push(Rect::ZERO);
+                    continue;
+                }
+                if let Some((parent, _, input)) = grid {
+                    let relative = crate::overlay::app_control::parent_relative;
+                    app_geometry.record_axes_geometry(i, crate::plots::app_geometry::GridAxesGeometry {
+                        position: relative(parent, cell_rect),
+                        inner_position: relative(parent, r),
+                        parent_size: [f64::from(parent.width()), f64::from(parent.height())],
+                    });
+                    if let Some(input) = input {
+                        let context = plot_renderer.last_figure.as_ref().filter(|figure| {
+                            figure.axes_kind(i) == crate::plots::AxesKind::Cartesian
+                                && figure.axes_text_annotations(i).is_empty()
+                                && !figure.plots().zip(figure.plot_axes_indices()).any(|(plot, &index)| {
+                                    index == i && plot.is_visible()
+                                })
+                        }).map(|_| crate::plots::app_geometry::SecondaryTarget::Axes(i));
+                        app_geometry.secondary.measure_grid_axes(input, i, hit_rect(r), context);
+                    }
+                }
                 plot_renderer.fit_pending_figure_camera_for_viewport(
                     i,
                     (
@@ -1383,9 +1713,15 @@ impl PlotOverlay {
                 let frame_rect =
                     Self::snap_rect_to_pixels(panel_layout.frame_rect, ui.ctx().pixels_per_point());
                 rendered_axes_rects.push(r);
+                visible_axes_rects.push(grid.map_or(r, |(_, clip, _)| r.intersect(clip)));
                 if !plot_renderer.figure_axes_is_live(i) {
                     continue;
                 }
+                let prior_clip = ui.clip_rect();
+                let capture = grid.map(|(_, clip, _)| {
+                    ui.set_clip_rect(prior_clip.intersect(clip));
+                    crate::overlay::ordered_axes::DecorationCapture::begin(ui)
+                });
                 log::debug!(
                     target: "runmat_plot.axes_layout",
                     "computed axes panel layout axes_index={} rows={} cols={} is_3d={} cell=({}, {})..({}, {}) frame=({}, {})..({}, {}) content=({}, {})..({}, {})",
@@ -1463,6 +1799,12 @@ impl PlotOverlay {
                         i,
                         config.font_scale,
                     );
+                    if let Some((capture, (_, clip, _))) = capture.zip(grid) {
+                        ordered_axes.push(crate::overlay::ordered_axes::OrderedAxesPaint {
+                            index: i, plot: r, clip, decorations: capture.finish(ui),
+                        });
+                        ui.set_clip_rect(prior_clip);
+                    }
                     continue;
                 }
                 // `axis off` hides the box, grid, ticks and axis labels; the title stays.
@@ -1557,6 +1899,12 @@ impl PlotOverlay {
                 if plot_renderer.overlay_show_legend_for_axes(i) {
                     self.draw_axes_legend(ui, r, plot_renderer, i, config.font_scale);
                 }
+                if let Some((capture, (_, clip, _))) = capture.zip(grid) {
+                    ordered_axes.push(crate::overlay::ordered_axes::OrderedAxesPaint {
+                        index: i, plot: r, clip, decorations: capture.finish(ui),
+                    });
+                    ui.set_clip_rect(prior_clip);
+                }
             }
         } else {
             let panel_layout =
@@ -1578,6 +1926,7 @@ impl PlotOverlay {
             let centered_frame_rect =
                 Self::snap_rect_to_pixels(panel_layout.frame_rect, ui.ctx().pixels_per_point());
             rendered_axes_rects.push(centered_plot_rect);
+            visible_axes_rects.push(centered_plot_rect);
             log::debug!(
                 target: "runmat_plot.axes_layout",
                 "computed axes panel layout axes_index=0 rows={} cols={} is_3d={} cell=({}, {})..({}, {}) frame=({}, {})..({}, {}) content=({}, {})..({}, {})",
@@ -1808,6 +2157,7 @@ impl PlotOverlay {
         }
 
         self.axes_plot_rects = rendered_axes_rects;
+        self.axes_visible_plot_rects = visible_axes_rects;
         centered_plot_rect
     }
 
@@ -3950,6 +4300,10 @@ impl PlotOverlay {
         &self.axes_plot_rects
     }
 
+    pub(crate) fn axes_visible_plot_rects(&self) -> &[Rect] {
+        &self.axes_visible_plot_rects
+    }
+
     /// Get toolbar rectangle from last frame
     pub fn toolbar_rect(&self) -> Option<Rect> {
         self.toolbar_rect
@@ -3996,6 +4350,10 @@ impl PlotOverlay {
     }
 }
 
+#[path = "figure_menu_overlay.rs"]
+mod figure_menu_overlay;
+use figure_menu_overlay::{paint_menu_bar, MenuWidgetState, OpenContextPopup};
+
 fn truncate_label(label: &str, max_len: usize) -> String {
     if label.chars().count() <= max_len {
         return label.to_string();
@@ -4009,6 +4367,108 @@ fn truncate_label(label: &str, max_len: usize) -> String {
     }
     out.push('…');
     out
+}
+
+fn hit_rect(rect: Rect) -> [f32; 4] {
+    [rect.min.x, rect.min.y, rect.max.x, rect.max.y]
+}
+
+fn record_context_axes(
+    figure: &crate::plots::Figure,
+    axes_rects: &[Rect],
+    clip: Rect,
+    secondary: &mut SecondaryMap,
+) {
+    use crate::plots::app_geometry::SecondaryTarget;
+    use crate::plots::figure::AxesKind;
+
+    const MAX_CONTEXT_AXES: usize = 64;
+    const MAX_CONTEXT_SERIES: usize = 4_096;
+    if figure.axes_count() != axes_rects.len()
+        || axes_rects.len() > MAX_CONTEXT_AXES
+        || figure.len() > MAX_CONTEXT_SERIES
+        || figure.len() != figure.plot_axes_indices().len()
+    {
+        // Hosts can fall back to a different viewport when the painted
+        // axes list is incomplete. There is no exact target in that case.
+        secondary.push(hit_rect(clip), None);
+        return;
+    }
+    let mut series = [false; MAX_CONTEXT_AXES];
+    let mut nonline = [false; MAX_CONTEXT_AXES];
+    for (plot, &index) in figure.plots().zip(figure.plot_axes_indices()) {
+        if let Some(covers) = series.get_mut(index) {
+            *covers |= plot.is_visible();
+            nonline[index] |= plot.is_visible()
+                && !matches!(plot, crate::plots::figure::PlotElement::Line(_));
+        }
+    }
+    for (index, rect) in axes_rects.iter().enumerate() {
+        if !figure.axes_is_live(index) || !rect.is_positive() || figure.axes_app_grid_placement(index).is_some() {
+            continue;
+        }
+        let clipped = rect.intersect(clip);
+        let direct = figure.axes_kind(index) == AxesKind::Cartesian
+            && figure.axes_has_independent_layout(index)
+            && figure.axes_text_annotations(index).is_empty();
+        let target = if !direct {
+            None
+        } else if !series[index] {
+            Some(SecondaryTarget::Axes(index))
+        } else if index == 0 && axes_rects.len() == 1 && !nonline[index] {
+            Some(SecondaryTarget::LineAxes(index))
+        } else {
+            None
+        };
+        secondary.push(hit_rect(clipped), target);
+    }
+    // Do not substitute an Axes or the Figure for an ambiguous overlap while
+    // the series/overlaid-Axes picker is unavailable. App controls and menu
+    // chrome still paint in front of these conservative plot blockers.
+    let ordinary = |index| figure.axes_is_live(index) && figure.axes_app_grid_placement(index).is_none();
+    for (index, a) in axes_rects.iter().enumerate().filter(|(i, _)| ordinary(*i)) {
+        for (other, b) in axes_rects.iter().enumerate().skip(index + 1).filter(|(i, _)| ordinary(*i)) {
+            debug_assert_ne!(index, other);
+            let overlap = a.intersect(*b).intersect(clip);
+            secondary.push(hit_rect(overlap), None);
+        }
+    }
+}
+
+fn selected_secondary_contacts(ctx: &Context) -> SecondaryContacts {
+    ctx.input(|input| {
+        if !input.focused
+            || input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::PointerGone | egui::Event::WindowFocused(false)
+                )
+            })
+        {
+            return SecondaryContacts::default();
+        }
+        let mut contacts = SecondaryContacts::selected();
+        for event in &input.events {
+            if let egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                ..
+            } = *event
+            {
+                let point = [pos.x, pos.y];
+                contacts.push(if pressed {
+                    SecondaryContact::Press(point)
+                } else {
+                    SecondaryContact::Release {
+                        point,
+                        clicked: input.pointer.secondary_clicked(),
+                    }
+                });
+            }
+        }
+        contacts
+    })
 }
 
 #[cfg(test)]
@@ -4039,31 +4499,502 @@ mod positioned_axes_tests {
 
     #[test]
     fn default_plot_toolbar_preserves_full_available_width() {
+        use crate::plots::menu_bar::{MenuBarFrame, MenuBarItem};
+
         let ctx = egui::Context::default();
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(960.0, 640.0));
+        let menu = MenuBarFrame::new(
+            runmat_value::GraphicsSceneLease::candidate(1),
+            vec![MenuBarItem {
+                slot: 0,
+                parent_slot: None,
+                text: "Tools".into(),
+                tooltip: String::new(),
+                foreground: None,
+                accelerator: None,
+                has_callback: false,
+                visible: true,
+                enabled: true,
+                checked: false,
+                separator: false,
+            }],
+        )
+        .unwrap();
         let mut overlay = PlotOverlay::new();
+        let mut menu_state = super::MenuWidgetState::default();
         let config = OverlayConfig::default();
         assert!(config.show_toolbar);
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default()
-                    .frame(super::transparent_frame())
-                    .show(ctx, |ui| {
-                        overlay.render_toolbar(ui, config.show_grid, true);
-                        let plot = ui.available_rect_before_wrap();
-                        assert_eq!(plot.min.x, screen.min.x);
-                        assert_eq!(plot.max.x, screen.max.x);
-                        assert!(plot.height() > 0.0);
-                    });
-            },
-        );
+        for with_menu in [false, true] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| {
+                    if with_menu {
+                        assert!(super::paint_menu_bar(
+                            ctx,
+                            &menu,
+                            &overlay.theme,
+                            None,
+                            &mut menu_state,
+                            None,
+                        )
+                        .is_some());
+                    }
+                    egui::CentralPanel::default()
+                        .frame(super::transparent_frame())
+                        .show(ctx, |ui| {
+                            overlay.render_toolbar(ui, config.show_grid, true, |_| {});
+                            let plot = ui.available_rect_before_wrap();
+                            assert_eq!(plot.min.x, screen.min.x);
+                            assert_eq!(plot.max.x, screen.max.x);
+                            if with_menu {
+                                assert!(
+                                    plot.min.y > screen.min.y,
+                                    "menu bar takes its own paint band"
+                                );
+                            }
+                            assert!(plot.height() > 0.0);
+                        });
+                },
+            );
+        }
         let toolbar = overlay.toolbar_rect().expect("default toolbar is retained");
         assert!(toolbar.width() > 0.0);
         assert!(screen.contains_rect(toolbar));
+    }
+
+    #[test]
+    fn selected_secondary_contact_uses_pointer_button_and_press_lifetime() {
+        use crate::plots::app_geometry::{AppFrameGeometry, AppGeometrySurface, SecondaryTarget};
+        use egui::{Event, Modifiers, PointerButton};
+        use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
+
+        let clip = Rect::from_min_max(pos2(0., 0.), pos2(80., 60.));
+        let axes = Rect::from_min_max(pos2(8., 10.), pos2(72., 54.));
+        let selected = |figure: &crate::plots::Figure| {
+            let mut hits = super::SecondaryMap::default();
+            hits.set_viewport(super::hit_rect(clip));
+            super::record_context_axes(figure, &[axes], clip, &mut hits);
+            hits
+        };
+        let ordinary = crate::plots::Figure::new();
+        assert_eq!(selected(&ordinary).target([15., 20.]), Some(SecondaryTarget::Axes(0)));
+        assert_eq!(selected(&ordinary).target([2., 2.]), Some(SecondaryTarget::Figure));
+        let mut positioned = ordinary.clone();
+        positioned.set_axes_position(0, [0.1, 0.2, 0.8, 0.7]);
+        assert_eq!(selected(&positioned).target([15., 20.]), Some(SecondaryTarget::Axes(0)));
+        let overlay = positioned.ensure_overlay_axes(0);
+        positioned.set_axes_position(overlay, [0.1, 0.2, 0.8, 0.7]);
+        let mut overlapping = super::SecondaryMap::default();
+        overlapping.set_viewport(super::hit_rect(clip));
+        super::record_context_axes(&positioned, &[axes, axes], clip, &mut overlapping);
+        assert_eq!(overlapping.target([15., 20.]), None);
+        let mut with_line = ordinary.clone();
+        with_line.add_line_plot(crate::plots::line::LinePlot::new(vec![0., 1.], vec![0., 1.]).unwrap());
+        assert_eq!(selected(&with_line).target([15., 20.]), Some(SecondaryTarget::LineAxes(0)), "an exact direct Line needs a renderer receipt, not an Axes or Figure guess");
+
+        let context = egui::Context::default();
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 3 }, 1);
+        let scene = GraphicsSceneLease::candidate(3);
+        let point = pos2(15.0, 20.0);
+        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32")))]
+        {
+        let line_frame = |contact, xmax| {
+            let attempt = surface.begin(&figure, &scene).unwrap();
+            let mut geometry = AppFrameGeometry::default();
+            geometry.secondary = selected(&with_line);
+            let mut camera = crate::core::Camera::new();
+            camera.projection = crate::core::ProjectionType::Orthographic {
+                left: -1., right: xmax, bottom: -1., top: 1., near: -10., far: 10.,
+            };
+            geometry.secondary.line_camera =
+                crate::plots::app_geometry::LineContactCamera::new((8, 10, 64, 44), 1., &camera, camera.depth_mode);
+            geometry.secondary_contacts = super::SecondaryContacts::selected();
+            if let Some(contact) = contact {
+                geometry.secondary_contacts.push(contact);
+            }
+            let pixel = attempt.line_pixel(&geometry);
+            assert!(surface.presented(attempt, geometry));
+            pixel
+        };
+        let down = super::SecondaryContact::Press([15., 20.]);
+        let up = |x| super::SecondaryContact::Release { point: [x, 20.], clicked: true };
+        assert_eq!(line_frame(None, 1.), None);
+        assert_eq!(line_frame(Some(down), 1.), None);
+        assert_eq!(line_frame(Some(up(15.)), 2.), None, "changed camera cannot reuse the press");
+        line_frame(None, 1.);
+        line_frame(Some(down), 1.);
+        assert_eq!(line_frame(Some(up(16.)), 1.), None, "another physical pixel needs its own proof");
+        line_frame(Some(down), 1.);
+        let pixel = line_frame(Some(up(15.)), 1.).expect("matching selected plot contacts");
+        assert!(surface.take_line_context_trigger(&figure, &scene, [19, 20]).is_none());
+        let observed = surface.take_line_context_trigger(&figure, &scene, pixel).unwrap();
+        assert_eq!(observed.target(), SecondaryTarget::LineAxes(0));
+        assert!(observed.painted_lines().is_none(), "a paint contact is not itself GPU evidence");
+        assert!(observed.is_live());
+        line_frame(None, 1.);
+        assert!(!observed.is_live(), "a newer frame retires the exact observation");
+        surface.invalidate();
+        }
+        let use_axes = std::cell::Cell::new(true);
+        let frame = |events| {
+            let attempt = surface.begin(&figure, &scene).unwrap();
+            let mut geometry = AppFrameGeometry::default();
+            geometry.secondary.set_viewport([0.0, 0.0, 80.0, 60.0]);
+            if use_axes.get() {
+                geometry.secondary = selected(&ordinary);
+            }
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(80.0, 60.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| geometry.secondary_contacts = super::selected_secondary_contacts(ctx),
+            );
+            assert!(surface.presented(attempt, geometry));
+            surface.take_secondary_click(&figure, &scene)
+        };
+        let button = |button, pressed| Event::PointerButton {
+            pos: point,
+            pressed,
+            button,
+            modifiers: Modifiers::NONE,
+        };
+        assert!(frame(vec![Event::PointerMoved(point)]).is_none());
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let axis_hit = frame(vec![button(PointerButton::Secondary, false)]).unwrap();
+        assert_eq!(axis_hit.target(), SecondaryTarget::Axes(0));
+        assert!(axis_hit.interaction_coordinates().is_none());
+        surface.invalidate();
+        use_axes.set(false);
+        assert!(frame(vec![Event::PointerMoved(point)]).is_none());
+        assert!(frame(vec![button(PointerButton::Primary, true)]).is_none());
+        assert!(frame(vec![button(PointerButton::Primary, false)]).is_none());
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let hit = frame(vec![button(PointerButton::Secondary, false)]).unwrap();
+        assert_eq!(hit.target(), SecondaryTarget::Figure);
+        assert_eq!(hit.position(), [point.x, point.y]);
+        use crate::plots::menu_bar::MenuBarItem;
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        let attached = Arc::new(AtomicBool::new(true));
+        let project = |hit| {
+            let attached = attached.clone();
+            super::ContextPopup::from_presented_trigger(
+                hit,
+                crate::plots::app_geometry::ContextPopupAttachment {
+                    figure: figure.clone(),
+                    target: figure.clone(),
+                    menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1),
+                    menu_slot: 1,
+                },
+                vec![MenuBarItem {
+                    slot: 4,
+                    parent_slot: None,
+                    text: "Context action".into(),
+                    tooltip: String::new(),
+                    foreground: None,
+                    accelerator: None,
+                    has_callback: false,
+                    visible: true,
+                    enabled: true,
+                    checked: false,
+                    separator: false,
+                }],
+                move || attached.load(Ordering::Acquire),
+            )
+            .unwrap()
+        };
+        let mut overlay = PlotOverlay::new();
+        assert!(!overlay.mount_context_popup(
+            &context,
+            &AppGeometrySurface::default(),
+            project(hit)
+        ));
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let hit = frame(vec![button(PointerButton::Secondary, false)]).unwrap();
+        assert!(overlay.mount_context_popup(&context, &surface, project(hit)));
+        let mut paint = None;
+        let _ = context.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(80.0, 60.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                paint = overlay.context_popup.as_mut().unwrap().paint(ctx, &overlay.theme, true);
+            },
+        );
+        assert!(!paint.unwrap().regions.is_empty());
+        let present_popup_leaf = |selected| {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_input(3, [0.0, 0.0, 10.0, 10.0]);
+            let mut paint = super::figure_menu_overlay::MenuPaint::default();
+            paint.leaves = 1 << 4;
+            paint.selected = selected;
+            paint.popup_drawn = true;
+            overlay
+                .context_popup
+                .as_ref()
+                .unwrap()
+                .record_presentation(&mut geometry, &paint);
+            surface.presented_with_gesture(
+                surface.begin(&figure, &scene).unwrap(),
+                geometry,
+                Some(3),
+                None,
+            )
+        };
+        assert!(
+            present_popup_leaf(Some(4)).is_none(),
+            "no prior popup paint"
+        );
+        assert!(
+            present_popup_leaf(Some(5)).is_none(),
+            "an unpainted slot cannot select a leaf or fall through to the control"
+        );
+        let selected = present_popup_leaf(Some(4)).unwrap();
+        assert_eq!(selected.slot(), 4);
+        assert!(selected.menu_revision().is_none());
+        assert!(selected
+            .context_attachment()
+            .unwrap()
+            .target
+            .shares_lease(&figure));
+        attached.store(false, Ordering::Release);
+        assert!(overlay
+            .context_popup
+            .as_mut()
+            .unwrap()
+            .paint(&context, &overlay.theme, true)
+            .is_none());
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        assert!(frame(vec![Event::PointerGone]).is_none());
+        assert!(frame(vec![button(PointerButton::Secondary, false)]).is_none());
+        surface.invalidate();
+        assert!(!selected.is_live());
+        assert!(frame(vec![Event::PointerMoved(point)]).is_none());
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let (anchor, opening) = frame(vec![button(PointerButton::Secondary, false)])
+            .unwrap()
+            .prepare_opening(crate::plots::app_geometry::ContextPopupAttachment {
+                figure: figure.clone(),
+                target: figure.clone(),
+                menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1),
+                menu_slot: 1,
+            })
+            .unwrap();
+        assert_eq!(opening.slot(), 1);
+        assert!(opening.opening_attachment().is_some());
+        assert!(opening.context_attachment().is_none());
+        assert!(surface.take_secondary_click(&figure, &scene).is_none());
+        let successor = GraphicsSceneLease::candidate(3);
+        let (ready, receipt) = futures::channel::oneshot::channel();
+        let mut deferred = crate::plots::app_geometry::ContextPopupOpening::new(
+            anchor,
+            async move { receipt.await.ok() },
+            || {},
+        );
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(deferred.poll(&surface, &mut cx).is_pending());
+        surface.invalidate_grid_reflow(&figure, &scene, false);
+        assert!(!opening.is_live());
+        let mut latest = AppFrameGeometry::default();
+        latest.secondary.set_viewport([0.0, 0.0, 80.0, 60.0]);
+        assert!(surface.presented(surface.begin(&figure, &successor).unwrap(), latest));
+        ready
+            .send(crate::plots::app_geometry::ContextPopupProjection {
+                scene: successor.clone(),
+                rows: vec![MenuBarItem {
+                    slot: 7,
+                    parent_slot: None,
+                    text: "new from the opening callback".into(),
+                    tooltip: String::new(),
+                    foreground: None,
+                    accelerator: None,
+                    has_callback: false,
+                    visible: true,
+                    enabled: true,
+                    checked: false,
+                    separator: false,
+                }],
+                attachment_matches: Box::new(|| true),
+            })
+            .ok()
+            .unwrap();
+        let std::task::Poll::Ready(Some(popup)) = deferred.poll(&surface, &mut cx) else {
+            panic!("an exact presented successor should mount the settled opening");
+        };
+        assert_eq!(popup.position(), [point.x, point.y]);
+        assert_eq!(popup.rows()[0].slot, 7);
+        assert!(overlay.mount_context_popup(&context, &surface, popup));
+        assert!(matches!(
+            deferred.poll(&surface, &mut cx),
+            std::task::Poll::Ready(None)
+        ));
+
+        // A resize/rebind that restores the same dimensions is still a new
+        // viewport identity. It cannot reuse this physical opening.
+        assert!(frame(vec![Event::PointerMoved(point)]).is_none());
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let (retired, _) = frame(vec![button(PointerButton::Secondary, false)])
+            .unwrap()
+            .prepare_opening(crate::plots::app_geometry::ContextPopupAttachment {
+                figure: figure.clone(),
+                target: figure.clone(),
+                menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1),
+                menu_slot: 1,
+            })
+            .unwrap();
+        let mut retired = crate::plots::app_geometry::ContextPopupOpening::new(
+            retired,
+            futures::future::pending(),
+            || {},
+        );
+        surface.invalidate();
+        assert!(frame(vec![]).is_none());
+        assert!(matches!(
+            retired.poll(&surface, &mut cx),
+            std::task::Poll::Ready(None)
+        ));
+
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let (abandoned, queued) = frame(vec![button(PointerButton::Secondary, false)])
+            .unwrap()
+            .prepare_opening(crate::plots::app_geometry::ContextPopupAttachment {
+                figure: figure.clone(),
+                target: figure.clone(),
+                menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1),
+                menu_slot: 1,
+            })
+            .unwrap();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let on_drop = cancelled.clone();
+        let mut abandoned = crate::plots::app_geometry::ContextPopupOpening::new(
+            abandoned,
+            futures::future::pending(),
+            move || on_drop.store(true, Ordering::Release),
+        );
+        let old_request = abandoned.take_browser_handle().unwrap();
+        assert!(abandoned.owns_browser_handle(&old_request));
+        assert!(abandoned.take_browser_handle().is_none());
+        drop(old_request);
+        assert!(cancelled.load(Ordering::Acquire));
+        assert!(!queued.is_live());
+        assert!(matches!(
+            abandoned.poll(&surface, &mut cx),
+            std::task::Poll::Ready(None)
+        ));
+
+        assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
+        let veto_menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
+        let (anchor, gesture) = frame(vec![button(PointerButton::Secondary, false)])
+            .unwrap().prepare_opening(crate::plots::app_geometry::ContextPopupAttachment {
+                figure: figure.clone(), target: figure.clone(), menu: veto_menu.clone(), menu_slot: 1,
+            }).unwrap();
+        let veto = gesture.opening_veto().unwrap();
+        let not_this_menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
+        assert!(!veto.suppress(&not_this_menu));
+        let (finished, result) = futures::channel::oneshot::channel();
+        let mut suppressible = crate::plots::app_geometry::ContextPopupOpening::new(
+            anchor, async move { result.await.ok() }, || {},
+        );
+        assert!(suppressible.poll(&surface, &mut cx).is_pending());
+        assert!(veto.suppress(&veto_menu));
+        assert!(gesture.is_live(), "veto does not invalidate the running callback");
+        assert!(suppressible.poll(&surface, &mut cx).is_pending(), "wait for the callback's real completion");
+        finished.send(crate::plots::app_geometry::ContextPopupProjection {
+            scene: scene.clone(),
+            rows: vec![MenuBarItem {
+                slot: 2, parent_slot: None, text: "Vetoed menu item".into(), tooltip: String::new(),
+                foreground: None, accelerator: None, has_callback: false, visible: true,
+                enabled: true, checked: false, separator: false,
+            }],
+            attachment_matches: Box::new(|| true),
+        }).ok().unwrap();
+        assert!(matches!(suppressible.poll(&surface, &mut cx), std::task::Poll::Ready(None)));
+
+        use crate::plots::app_geometry::{
+            ContextMenuPosition, ContextPopupReadback, ProgrammaticContextPopup, ProgrammaticPopupResolution,
+        };
+        let mut geometry = AppFrameGeometry::default();
+        geometry.record_figure_viewport([0., 0., 300., 200.]);
+        assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+        let menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
+        let foreign = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
+        let request = || ProgrammaticContextPopup::new(
+            figure.clone(), scene.clone(),
+            menu.clone(),
+            ContextMenuPosition::new([25., 150.]).unwrap(),
+            vec![MenuBarItem {
+                slot: 4, parent_slot: None, text: "Explicit action".into(), tooltip: String::new(),
+                foreground: None, accelerator: None, has_callback: false, visible: true,
+                enabled: true, checked: false, separator: false,
+            }],
+            Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            || true,
+        ).unwrap();
+        let ProgrammaticPopupResolution::Prepared(popup) = request().resolve(&surface) else {
+            panic!("selected viewport should admit the explicit popup");
+        };
+        assert_eq!(popup.position(), [25., 50.]);
+        let receipt = popup.presentation();
+        assert!(overlay.mount_context_popup(&context, &surface, popup));
+        assert!(!surface.did_present_popup(&receipt));
+        assert!(matches!(surface.context_popup_readback(&figure, &scene, &menu), Some(ContextPopupReadback::Hidden)));
+        let paint = |overlay: &mut PlotOverlay| {
+            let attempt = surface.begin(&figure, &scene).unwrap();
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport([0., 0., 300., 200.]);
+            let _ = context.run(egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(300., 200.))),
+                ..Default::default()
+            }, |ctx| {
+                if let Some(popup) = overlay.context_popup.as_mut() {
+                    if let Some(paint) = popup.paint(ctx, &overlay.theme, true) {
+                        popup.record_presentation(&mut geometry, &paint);
+                    }
+                }
+            });
+            assert!(surface.presented(attempt, geometry));
+        };
+        for _ in 0..2 {
+            paint(&mut overlay);
+            if surface.did_present_popup(&receipt) { break; }
+        }
+        assert!(surface.did_present_popup(&receipt), "the real popup painter must acknowledge the explicit mount");
+        assert!(matches!(surface.context_popup_readback(&figure, &scene, &foreign), Some(ContextPopupReadback::Hidden)));
+        let Some(ContextPopupReadback::Posted(observed)) = surface.context_popup_readback(&figure, &scene, &menu)
+        else { panic!("expected exact posted paint receipt"); };
+        assert!(observed.shares_opening(&receipt));
+        let ProgrammaticPopupResolution::Withdraw(selected) = ProgrammaticContextPopup::withdraw(
+            figure.clone(), scene.clone(), menu.clone(), observed, || true,
+        ).unwrap().resolve(&surface) else { panic!("expected matching withdrawal"); };
+        assert!(overlay.withdraw_context_popup(&context, &selected));
+        assert!(!surface.did_withdraw_popup(&selected), "withdrawing from the overlay is not a paint receipt");
+        paint(&mut overlay);
+        assert!(surface.did_withdraw_popup(&selected));
+        assert!(matches!(surface.context_popup_readback(&figure, &scene, &menu), Some(ContextPopupReadback::Hidden)));
+        let ProgrammaticPopupResolution::Prepared(reopened) = request().resolve(&surface) else {
+            panic!("expected a second opening of the same live menu");
+        };
+        let successor = reopened.presentation();
+        assert!(overlay.mount_context_popup(&context, &surface, reopened));
+        assert!(!overlay.withdraw_context_popup(&context, &selected));
+        for _ in 0..2 {
+            paint(&mut overlay);
+            if surface.did_present_popup(&successor) { break; }
+        }
+        assert!(surface.did_present_popup(&successor));
+        assert!(matches!(ProgrammaticContextPopup::withdraw(
+            figure, scene, menu, selected, || true,
+        ).unwrap().resolve(&surface), ProgrammaticPopupResolution::Retired),
+            "a previous choice cannot withdraw its successor");
     }
 
     #[test]

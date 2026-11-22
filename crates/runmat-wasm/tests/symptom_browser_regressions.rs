@@ -46,6 +46,113 @@ fn init_options(enable_gpu: bool) -> JsValue {
 }
 
 #[wasm_bindgen_test(async)]
+async fn test_worker_executes_class_fixture_group_in_one_browser_session() {
+    use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
+    use runmat_test::result::AttemptResult;
+
+    let content = r#"classdef BrowserGroupedTest < matlab.unittest.TestCase
+    properties
+        State = 0
+    end
+    methods (TestClassSetup)
+        function prepare(testCase)
+            assert(testCase.State == 0);
+            testCase.State = 8;
+            disp('browser-class-setup');
+        end
+    end
+    methods (Test)
+        function testFirst(testCase)
+            assert(testCase.State == 8);
+            testCase.State = 99;
+        end
+        function testSecond(testCase)
+            assert(testCase.State == 8);
+        end
+    end
+    methods (TestClassTeardown)
+        function finish(testCase)
+            assert(testCase.State == 8);
+            disp('browser-class-teardown');
+        end
+    end
+end"#;
+    let digest = |input: &str| runmat_execution::Digest::sha256(input).to_string();
+    let snapshot = FrozenTestRunSnapshot::freeze(
+        digest("browser-class-graph"),
+        digest("browser-class-sources"),
+        runmat_core::program_environment(runmat_core::CompatMode::Matlab),
+        digest("browser-class-config"),
+        vec![SavedRunSource {
+            owner_identity: "path:workspace".into(),
+            relative_path: "BrowserGroupedTest.m".into(),
+            content: content.into(),
+        }],
+        Vec::new(),
+    )
+    .expect("freeze class source");
+    let plan = runmat_core::RunMatSession::with_options(false, false)
+        .expect("class planner")
+        .prepare_tests(&snapshot, &Default::default())
+        .expect("discover class fixture group")
+        .plan;
+    let group = &plan.suites[0].fixture_groups[0];
+    assert_eq!(group.tests.len(), 2);
+    assert!(group.requires_class_owned_attempt());
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let single = serde_json::json!({
+        "snapshot": &snapshot,
+        "plan": &plan,
+        "testId": &group.tests[0].id,
+        "attempt": 1
+    });
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    use serde::Serialize;
+    assert!(runtime
+        .execute_test_attempt_js(single.serialize(&serializer).unwrap())
+        .await
+        .is_err());
+    let selected = serde_json::json!({
+        "snapshot": &snapshot,
+        "plan": &plan,
+        "groupId": &group.id,
+        "attempt": 2
+    });
+    let value = runtime
+        .execute_test_class_group_js(selected.serialize(&serializer).unwrap())
+        .await
+        .expect("settle one class fixture group");
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct GroupReceipt {
+        run_id: runmat_test::identity::RunId,
+        group_id: runmat_test::identity::FixtureGroupId,
+        attempt: u32,
+        results: Vec<AttemptResult>,
+    }
+    let receipt: GroupReceipt = serde_wasm_bindgen::from_value(value).expect("class group receipt");
+    assert_eq!(receipt.run_id, plan.run_id);
+    assert_eq!(receipt.group_id, group.id);
+    assert_eq!(receipt.attempt, 2);
+    assert_eq!(receipt.results.len(), group.tests.len());
+    for (result, test) in receipt.results.iter().zip(&group.tests) {
+        assert_eq!(result.test_id, test.id);
+        assert_eq!(result.attempt, 2);
+        assert!(result.state.is_success(), "{:?}", result.diagnostics);
+    }
+    for marker in ["browser-class-setup", "browser-class-teardown"] {
+        assert_eq!(
+            receipt
+                .results
+                .iter()
+                .map(|result| result.output.matches(marker).count())
+                .sum::<usize>(),
+            1
+        );
+    }
+}
+
+#[wasm_bindgen_test(async)]
 async fn testrunner_presets_execute_saved_suite_in_browser_session() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let provider = shared::test_fs_provider();
@@ -59,7 +166,9 @@ end
 
 function testFailure(testCase)
     testCase.log('Terse', 'browser diagnostic');
+    testCase.onFailure(@() disp('browser failure context'));
     testCase.verifyEqual(1, 2, 'browser comparison failed');
+    testCase.verifyTrue(true);
 end
 "#;
     let write_result = write
@@ -73,14 +182,14 @@ end
         .await
         .expect("fixture saved");
     runtime
-        .set_fs_provider(provider)
+        .set_fs_provider(provider.clone())
         .expect("select the filesystem containing the saved suite");
 
     let recorded = shared::execute_script_with_runtime(
         &runtime,
         r#"
-suite = testsuite('/browserRunnerTest.m', 'Name', 'testFailure');
-runner = testrunner('OutputDetail', 'None');
+suite = testsuite('/browserRunnerTest.m', 'ProcedureName', 'testFailure');
+runner = testrunner(OutputDetail="None");
 results = runner.run(suite);
 records = results.Details.DiagnosticRecord;
 assert(results.Failed && ~results.Incomplete, 'Verification failure stays complete');
@@ -92,36 +201,125 @@ assert(records(1).Stack.line == 6, 'Log comes from the saved source line');
 assert(isdatetime(records(1).Timestamp) && isnan(year(records(1).Timestamp)));
 assert(strcmp(records(2).Event, 'VerificationFailed'));
 assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'browser comparison failed'));
-assert(records(2).Stack.line == 7, 'Qualification comes from the saved source line');
+assert(records(2).Stack.line == 8, 'Qualification comes from the saved source line');
+assert(contains(records(2).AdditionalDiagnosticResults.DiagnosticText, 'browser failure context'));
+direct = runtests('/browserRunnerTest.m', OutputDetail=0, LoggingLevel="None");
+kept = direct.Details.DiagnosticRecord;
+assert(direct.Failed && numel(kept) == 1);
+assert(strcmp(kept.Event, 'VerificationFailed'));
 "#,
     )
     .await;
     assert!(recorded.error.is_none(), "{:?}", recorded.error);
     assert!(shared::stdout_text(&recorded).is_empty());
 
+    let default_run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+direct = run(suite);
+dotted = suite.run();
+assert(direct.Failed && dotted.Failed && ~direct.Incomplete && ~dotted.Incomplete);
+assert(numel(direct.Details.DiagnosticRecord) == 2);
+assert(numel(dotted.Details.DiagnosticRecord) == 2);
+"#,
+    )
+    .await;
+    assert!(default_run.error.is_none(), "{:?}", default_run.error);
+
     let printed = shared::execute_script_with_runtime(
         &runtime,
         r#"
-runner = testrunner('textoutput', 'LoggingLevel', 'Terse');
-results = runner.run(suite);
-assert(results.Failed && isempty(fieldnames(results.Details)));
+runner = testrunner("textoutput", LoggingLevel="Terse");
+results = run(runner, [suite suite]);
+assert(numel(results) == 2 && results(1).Failed && results(2).Failed);
+assert(isempty(fieldnames(results(1).Details)) && isempty(fieldnames(results(2).Details)));
 "#,
     )
     .await;
     assert!(printed.error.is_none(), "{:?}", printed.error);
-    assert!(shared::stdout_text(&printed).contains("browser diagnostic"));
+    assert_eq!(
+        shared::stdout_text(&printed).matches("browser diagnostic").count(),
+        2
+    );
 
     let minimal = shared::execute_script_with_runtime(
         &runtime,
         r#"
-runner = testrunner('minimal');
+runner = testrunner("minimal", OutputDetail="Verbose", LoggingLevel=4);
+plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('/browser-results.xml');
+ans = 89;
+runner.addPlugin(plugin)
+assert(ans == 89 && numel(runner.Plugins) == 1);
 results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
+xml = fileread('/browser-results.xml');
+assert(contains(xml, 'name="testFailure"') && contains(xml, '<failure '));
+assert(contains(xml, 'browser comparison failed') && contains(xml, 'browser failure context'));
+assert(~contains(xml, 'browser diagnostic'));
 "#,
     )
     .await;
     assert!(minimal.error.is_none(), "{:?}", minimal.error);
     assert!(shared::stdout_text(&minimal).is_empty());
+    let explicit = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+runner = testrunner("minimal");
+plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin( ...
+    IncludingPassingDiagnostics=true, LoggingLevel=0, OutputDetail="None");
+ans = 97;
+addPlugin(runner, plugin)
+assert(ans == 97 && numel(runner.Plugins) == 1);
+result = runner.run(suite);
+records = result.Details.DiagnosticRecord;
+assert(numel(records) == 2);
+passing = records.selectPassed();
+assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+"#,
+    )
+    .await;
+    assert!(explicit.error.is_none(), "{:?}", explicit.error);
+    assert!(shared::stdout_text(&explicit).is_empty());
+    let figure_fixture = br#"function tests = browserFigureDiagnosticTest()
+    tests = functiontests(localfunctions);
+end
+function testFigureDiagnostic(testCase)
+    f = uifigure('Visible', 'off');
+    testCase.addTeardown(@close, f);
+    d = matlab.unittest.diagnostics.FigureDiagnostic(f, Prefix="Browser_", Formats="fig");
+    testCase.onFailure(d);
+    testCase.verifyEqual(4, 5, 'original failure');
+end
+"#;
+    let saved = write
+        .call2(
+            &provider,
+            &JsValue::from_str("/browserFigureDiagnosticTest.m"),
+            &js_sys::Uint8Array::from(figure_fixture.as_slice()).into(),
+        )
+        .unwrap();
+    JsFuture::from(js_sys::Promise::resolve(&saved)).await.unwrap();
+    let figure = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+suite = testsuite('/browserFigureDiagnosticTest.m');
+runner = testrunner(OutputDetail=0);
+runner.ArtifactsRootFolder = "/";
+result = runner.run(suite);
+assert(result.Failed && ~result.Incomplete);
+record = result.Details.DiagnosticRecord;
+assert(strcmp(record.TestDiagnosticResults.DiagnosticText, 'original failure'));
+artifact = record.AdditionalDiagnosticResults.Artifacts;
+assert(startsWith(artifact.Name, 'Browser_') && endsWith(artifact.Name, '.fig'));
+disp(artifact.FullPath);
+"#,
+    ).await;
+    assert!(figure.error.is_none(), "{:?}", figure.error);
+    let path = shared::stdout_text(&figure);
+    let read: js_sys::Function = js_sys::Reflect::get(&provider, &JsValue::from_str("readFile")).unwrap().dyn_into().unwrap();
+    let bytes = read.call1(&provider, &JsValue::from_str(path.trim())).unwrap();
+    let bytes = JsFuture::from(js_sys::Promise::resolve(&bytes)).await.unwrap();
+    assert!(js_sys::Uint8Array::new(&bytes).to_vec().starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
     runtime.dispose();
 }
 
@@ -306,14 +504,19 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         !compute.requested && !compute.active,
         "selected surface rendering did not enable compute: {compute:?}"
     );
+    let original_epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    assert!(runtime
+        .read_app_figure_inspector(surface, original_epoch)
+        .is_ok());
     runtime
         .detach_graphics_surface()
         .expect("retire the language session attachment before selecting the receipt fixture");
     {
         use runmat_runtime::context::{
-            GraphicsCallbackPolicy, GraphicsCallbackReceipt, GraphicsFlushDisposition,
-            GraphicsFlushRate, GraphicsFlushRequest, GraphicsPresentation, RuntimeContext,
-            RuntimeGraphicsCallbackQueue, RuntimeGraphicsPresentationService,
+            FigureInspectorEdit, GraphicsCallbackPolicy, GraphicsCallbackReceipt,
+            GraphicsFlushDisposition, GraphicsFlushRate, GraphicsFlushRequest,
+            GraphicsInspectorValue, GraphicsPresentation, RuntimeContext,
+            RuntimeGraphicsCallbackQueue, RuntimeGraphicsPresentationService, RuntimeGraphicsScene,
             WebGraphicsAttachment,
         };
         use std::{num::NonZeroUsize, rc::Rc};
@@ -330,13 +533,21 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
             &selected, surface,
         )
         .expect("capture the existing exact surface/Figure binding");
-        let presentation = WebGraphicsAttachment::new(
-            &selected,
-            port,
-            callbacks.downgrade(),
-            gui.maximum_snapshot_bytes,
-        )
-        .expect("real selected service for terminal receipt observation");
+        let receiver = port.receiver().expect("exact bound Figure receiver");
+        let presentation = Rc::new(
+            WebGraphicsAttachment::new(
+                &selected,
+                port,
+                callbacks.downgrade(),
+                gui.maximum_snapshot_bytes,
+            )
+            .expect("real selected service for terminal receipt observation"),
+        );
+        let ports = selected
+            .service_ports()
+            .clone()
+            .with_graphics_presentation(presentation.clone());
+        let selected = selected.with_service_ports(ports);
         let request = GraphicsFlushRequest {
             rate: GraphicsFlushRate::Immediate,
             callbacks: GraphicsCallbackPolicy::Defer,
@@ -379,15 +590,227 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         let (nonzero, colors) = rendered_pixel_stats(&canvas);
         assert!(nonzero > 0, "real canvas received a frame");
         assert!(colors > 1, "real plotted scene, not only a blank canvas");
+
+        let (mut panel, initial) = selected.open_figure_inspector(&receiver).unwrap();
+        assert_eq!(initial.name(), "Selected browser app");
+        assert!(initial.visible());
+        let stale = panel.refresh(&selected).unwrap();
+        let foreign_edit = panel.refresh(&selected).unwrap();
+        let foreign_ports = foreign
+            .service_ports()
+            .clone()
+            .with_graphics_presentation(presentation.clone());
+        let foreign = foreign.with_service_ports(foreign_ports);
+        assert_eq!(
+            foreign_edit
+                .apply(&foreign, FigureInspectorEdit::Visible(false))
+                .await
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:inspect:SelectionUnavailable")
+        );
+        initial
+            .apply(
+                &selected,
+                FigureInspectorEdit::Name("Edited in selected inspector".into()),
+            )
+            .await
+            .expect("normal selected property mutation and canvas receipt");
+        assert!(
+            stale
+                .apply(&selected, FigureInspectorEdit::Name("stale edit".into()))
+                .await
+                .is_err(),
+            "an older pane must not edit a replacement scene"
+        );
+        let before_reselect = panel.refresh(&selected).unwrap();
+        let forged =
+            runmat_value::GraphicsReceiverRef::issued(receiver.kind(), receiver.generation());
+        assert!(selected.open_figure_inspector(&forged).is_err());
+        assert!(panel.reselect(&selected, &forged).is_err());
+        assert_eq!(
+            panel.refresh(&selected).unwrap().name(),
+            "Edited in selected inspector"
+        );
+
+        let scene = RuntimeGraphicsScene::capture_visible_figure(&receiver).unwrap();
+        let axes = runmat_runtime::builtins::plotting::axes_graphics_receiver_for_scene(
+            scene.receiver(),
+            scene.scene(),
+            0,
+        )
+        .unwrap()
+        .expect("exact typed UIAxes from the already presented app scene");
+        let subjects = [receiver.clone(), axes.clone()];
+        let common = panel.reselect_objects(&selected, &subjects).unwrap();
+        assert_eq!(common.object_count(), 2);
+        assert!(common.can_edit_visible());
+        assert_eq!(common.visible(), GraphicsInspectorValue::Uniform(true));
+        assert_eq!(common.name(), None, "a Figure-only property is not shared");
+        assert_eq!(common.number_title(), None);
+        assert!(
+            panel.refresh(&selected).is_err(),
+            "a group issues no scalar edit"
+        );
+        let forged_axes = runmat_value::GraphicsReceiverRef::issued(axes.kind(), axes.generation());
+        assert!(panel
+            .reselect_objects(&selected, &[receiver.clone(), forged_axes])
+            .is_err());
+        assert_eq!(
+            panel.refresh_objects(&selected).unwrap().object_count(),
+            2,
+            "refusal leaves the originally admitted group selected",
+        );
+        assert_eq!(
+            before_reselect
+                .apply(&selected, FigureInspectorEdit::Visible(false))
+                .await
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:inspect:SelectionUnavailable"),
+            "selecting a group revokes the old Figure edit even with the same scene"
+        );
+        // A real Figure + UIAxes edit commits one successor through the
+        // selected renderer, leaving no intermediate partially edited scene.
+        let scene = || {
+            runmat_runtime::builtins::plotting::capture_figure_persistence_snapshot(
+                &[runmat_runtime::builtins::plotting::FigureHandle::from(
+                    *handle,
+                )],
+                1,
+                gui.maximum_snapshot_bytes.get(),
+            )
+            .unwrap()
+            .entries
+            .pop()
+            .unwrap()
+        };
+        let before = scene();
+        let stale_group = panel.refresh_objects(&selected).unwrap();
+        common
+            .apply_visible(&selected, false)
+            .await
+            .expect("publish one combined Figure and UIAxes visibility update");
+        let hidden = scene();
+        assert_eq!(hidden.revision, before.revision.wrapping_add(1));
+        assert!(!hidden.scene_lease.shares_lease(&before.scene_lease));
+        assert!(!hidden.figure.visible);
+        assert!(!hidden.figure.axes_metadata(0).unwrap().axes_style.visible);
+        assert!(stale_group.apply_visible(&selected, true).await.is_err());
+
+        let old_group = panel.refresh_objects(&selected).unwrap();
+        assert_eq!(old_group.visible(), GraphicsInspectorValue::Uniform(false));
+        let current_group = panel.reselect_objects(&selected, &subjects).unwrap();
+        assert_eq!(
+            old_group
+                .apply_visible(&selected, true)
+                .await
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:inspect:SelectionUnavailable"),
+            "group reselection revokes a receipt without changing the scene",
+        );
+        assert!(scene().scene_lease.shares_lease(&hidden.scene_lease));
+        current_group.apply_visible(&selected, true).await.unwrap();
+        let shown = scene();
+        assert_eq!(shown.revision, hidden.revision.wrapping_add(1));
+        assert!(shown.figure.visible);
+        assert!(shown.figure.axes_metadata(0).unwrap().axes_style.visible);
+
+        assert_eq!(
+            panel.reselect(&selected, &receiver).unwrap().name(),
+            "Edited in selected inspector"
+        );
+        let before_reopen = panel.refresh(&selected).unwrap();
+        let (replacement, reopened) = selected.open_figure_inspector(&receiver).unwrap();
+        assert!(panel.refresh(&selected).is_err());
+        assert!(before_reopen
+            .apply(&selected, FigureInspectorEdit::Visible(false))
+            .await
+            .is_err());
+        drop(panel); // retiring an older panel cannot revoke its successor
+        assert!(replacement.refresh(&selected).unwrap().visible());
+
+        let before_cancel = reopened.apply(&selected, FigureInspectorEdit::Visible(false));
+        let replacement_token = runmat_execution::cancellation::CancellationSource::new();
+        let token_scope = selected.scoped_cancellation_token(replacement_token.token());
+        assert_eq!(
+            before_cancel.await.unwrap_err().identifier(),
+            Some("RunMat:parallel:Cancelled"),
+        );
+        drop(token_scope);
+        drop(
+            replacement
+                .refresh(&selected)
+                .unwrap()
+                .apply(&selected, FigureInspectorEdit::Visible(false)),
+        );
+        assert!(replacement.refresh(&selected).unwrap().visible());
+        let edit = replacement
+            .refresh(&selected)
+            .unwrap()
+            .apply(&selected, FigureInspectorEdit::Visible(false));
+        replacement.close();
+        assert_eq!(
+            edit.await.unwrap_err().identifier(),
+            Some("RunMat:inspect:SelectionUnavailable"),
+        );
+
+        let (panel, snapshot) = selected.open_figure_inspector(&receiver).unwrap();
+        assert!(
+            snapshot.visible(),
+            "retiring a pane must not edit its Figure"
+        );
+        drop(panel);
+        assert!(snapshot
+            .apply(&selected, FigureInspectorEdit::Visible(false))
+            .await
+            .is_err());
+
+        let (objects, common) = selected.open_graphics_inspector(&subjects).unwrap();
+        assert_eq!(common.object_count(), 2);
+        assert_eq!(
+            objects.refresh_objects(&selected).unwrap().visible(),
+            GraphicsInspectorValue::Uniform(true)
+        );
+        objects.close();
         presentation.retire();
         assert!(presentation
             .prepare_flush_in_context(&selected, request)
             .is_err());
+        assert!(selected.open_figure_inspector(&receiver).is_err());
+        assert!(selected.open_graphics_inspector(&subjects).is_err());
         callbacks.close();
     }
     runtime
         .attach_graphics_surface(surface)
         .expect("explicitly restore the language owner for close/reset checks");
+    let replacement_epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    assert_ne!(replacement_epoch, original_epoch);
+    assert!(
+        runtime
+            .read_app_figure_inspector(surface, original_epoch)
+            .is_err(),
+        "the same canvas and Figure after reattach are not the original inspector authority"
+    );
+    assert!(
+        runtime
+            .read_app_figure_inspector(surface, replacement_epoch)
+            .is_err(),
+        "the replacement must present its own frame before the inspector can read it"
+    );
+    let hover = serde::Serialize::serialize(
+        &serde_json::json!({"kind": "mouseMove", "x": 12, "y": 20}),
+        &serde_wasm_bindgen::Serializer::json_compatible(),
+    )
+    .unwrap();
+    assert!(
+        runtime
+            .handle_app_graphics_pointer(surface, replacement_epoch, hover)
+            .await
+            .is_err(),
+        "passive hover also requires a frame presented by the replacement"
+    );
 
     let table_written = shared::execute_script_with_runtime(
         &runtime,
@@ -441,6 +864,8 @@ assert(retiredTableData, 'Closing a Figure must retire its UITable AppData');
 
 #[wasm_bindgen_test(async)]
 async fn visible_uifigure_mounts_the_selected_canvas_during_its_original_run() {
+    use futures::channel::oneshot;
+    use serde::Serialize;
     use std::{cell::Cell, cell::RefCell, rc::Rc};
 
     #[derive(Deserialize)]
@@ -448,6 +873,21 @@ async fn visible_uifigure_mounts_the_selected_canvas_during_its_original_run() {
     struct FigureExecution {
         error: Option<shared::ExecError>,
         figures_touched: Vec<u32>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PointerSelection {
+        run_generation: u32,
+        surface_epoch: u32,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct InspectorSnapshot {
+        name: String,
+        number_title: bool,
+        visible: bool,
     }
 
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
@@ -477,25 +917,260 @@ async fn visible_uifigure_mounts_the_selected_canvas_during_its_original_run() {
     runtime
         .set_app_graphics_surface_opener(opener.as_ref().clone())
         .expect("select the dormant owner before executing the language");
+    assert!(runtime.capture_app_graphics_pointer_epoch(surface).is_err());
 
-    let created: FigureExecution = shared::execute_script_payload(
-        &runtime,
-        r#"
+    let suspend = || {
+        let (reached, waiting) = oneshot::channel();
+        let (release, suspended) = oneshot::channel();
+        let input = Closure::<dyn FnMut(JsValue) -> JsValue>::new({
+            let mut reached = Some(reached);
+            let mut suspended = Some(suspended);
+            move |_| {
+                reached.take().unwrap().send(()).unwrap();
+                let suspended = suspended.take().unwrap();
+                wasm_bindgen_futures::future_to_promise(async move {
+                    suspended
+                        .await
+                        .map_err(|_| JsValue::from_str("acceptance input dropped"))?;
+                    Ok(JsValue::from_str("resume"))
+                })
+                .into()
+            }
+        });
+        (input, waiting, release)
+    };
+    let (input, waiting, release) = suspend();
+    runtime.set_input_handler(input.as_ref().clone()).unwrap();
+    assert!(runtime
+        .capture_active_app_graphics_pointer_selection(surface)
+        .is_err());
+    let script = r#"
 hidden = uifigure('Visible', 'off');
 close(hidden);
-fig = uifigure('Name', 'Selected app');
+fig = uifigure('Name', 'Selected app', 'NumberTitle', 'off');
 ax = uiaxes(fig);
 plot(ax, 1:3, [1 3 2]);
 drawnow nocallbacks;
+assert(strcmp(input('Run is suspended: ', 's'), 'resume'));
 assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
-"#,
-    )
-    .await;
+"#;
+    let execution_request = serde_json::json!({
+        "source": {"kind": "text", "name": "<app-input-acceptance>", "text": script},
+        "allowActiveAppGraphicsInput": true,
+    })
+    .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    .unwrap();
+    let hover = serde_json::json!({"kind": "mouseMove", "x": 12, "y": 20})
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .unwrap();
+    let pressed_move = serde_json::json!({"kind": "mouseMove", "x": 12, "y": 20, "buttons": 1})
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .unwrap();
+    let execution = std::pin::pin!(runtime.execute_request_js(execution_request));
+    let execution = match futures::future::select(execution, waiting).await {
+        futures::future::Either::Right((reached, execution)) => {
+            reached.expect("run did not reach the suspended input");
+            execution
+        }
+        futures::future::Either::Left((ended, _)) => {
+            panic!("run completed before the suspended input: {ended:?}");
+        }
+    };
+    let selection = {
+        assert!(runtime.capture_app_graphics_pointer_epoch(surface).is_err());
+        assert!(runtime.detach_graphics_surface().is_err());
+        let selection: PointerSelection = serde_wasm_bindgen::from_value(
+            runtime
+                .capture_active_app_graphics_pointer_selection(surface)
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(runtime
+            .begin_active_app_graphics_editor(
+                surface,
+                selection.run_generation + 1,
+                selection.surface_epoch,
+                12.0,
+                20.0,
+            )
+            .is_err());
+        assert!(runtime
+            .begin_active_app_graphics_editor(
+                surface,
+                selection.run_generation,
+                selection.surface_epoch + 1,
+                12.0,
+                20.0,
+            )
+            .is_err());
+        assert!(
+            runtime
+                .begin_active_app_graphics_editor(
+                    surface,
+                    selection.run_generation,
+                    selection.surface_epoch,
+                    12.0,
+                    20.0,
+                )
+                .unwrap()
+                .is_null(),
+            "a real surface without an editor grants no focus"
+        );
+        let busy_read = runtime
+            .read_app_figure_inspector(surface, selection.surface_epoch)
+            .expect_err("the exact frame cannot be inspected during foreground execution");
+        assert_eq!(
+            busy_read.as_string().as_deref(),
+            Some("RunMat session already has an in-flight request"),
+        );
+        assert!(runtime
+            .handle_active_app_graphics_pointer(
+                surface,
+                selection.run_generation + 1,
+                selection.surface_epoch,
+                hover.clone(),
+            )
+            .await
+            .is_err());
+        assert!(runtime
+            .handle_active_app_graphics_pointer(
+                surface,
+                selection.run_generation,
+                selection.surface_epoch + 1,
+                hover.clone(),
+            )
+            .await
+            .is_err());
+        assert!(!runtime
+            .handle_active_app_graphics_pointer(
+                surface,
+                selection.run_generation,
+                selection.surface_epoch,
+                hover.clone(),
+            )
+            .await
+            .unwrap());
+        assert!(
+            runtime
+                .handle_active_app_graphics_pointer(
+                    surface,
+                    selection.run_generation,
+                    selection.surface_epoch,
+                    pressed_move,
+                )
+                .await
+                .is_err(),
+            "a control-free selected Figure admits passive hover, not a drag"
+        );
+        release.send(()).unwrap();
+        selection
+    };
+    let created: FigureExecution =
+        serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
     assert!(created.error.is_none(), "{:?}", created.error);
+    assert!(runtime
+        .capture_active_app_graphics_pointer_selection(surface)
+        .is_err());
+    assert!(runtime
+        .begin_active_app_graphics_editor(
+            surface,
+            selection.run_generation,
+            selection.surface_epoch,
+            12.0,
+            20.0,
+        )
+        .is_err());
+    assert!(runtime
+        .handle_active_app_graphics_pointer(
+            surface,
+            selection.run_generation,
+            selection.surface_epoch,
+            hover.clone(),
+        )
+        .await
+        .is_err());
     let figure = committed
         .get()
         .expect("owner received the committed Figure");
     assert!(created.figures_touched.contains(&figure));
+    assert!(!request.borrow().as_ref().unwrap().aborted());
+    let epoch = runtime.capture_app_graphics_pointer_epoch(surface).unwrap();
+    let theme = runmat_runtime::builtins::plotting::web::current_plot_theme_config();
+    runmat_wasm::set_plot_theme_config(serde_wasm_bindgen::to_value(&theme).unwrap())
+        .expect("theme redraw keeps the current selected frame on its original canvas");
+    assert!(
+        !runtime
+            .handle_app_graphics_pointer(surface, epoch, hover.clone())
+            .await
+            .unwrap(),
+        "passive hover still works after redraw without invoking a control"
+    );
+    let snapshot: InspectorSnapshot =
+        serde_wasm_bindgen::from_value(runtime.read_app_figure_inspector(surface, epoch).unwrap())
+            .expect("selected read-only inspector fields");
+    assert_eq!(snapshot.name, "Selected app");
+    assert!(!snapshot.number_title);
+    assert!(snapshot.visible);
+    assert!(runtime
+        .read_app_figure_inspector(surface.wrapping_add(1), epoch)
+        .is_err());
+
+    for opted_in in [false, true] {
+        let (input, waiting, release) = suspend();
+        runtime.set_input_handler(input.as_ref().clone()).unwrap();
+        let request = serde_json::json!({
+            "source": {
+                "kind": "text",
+                "name": "<retained-app-input-acceptance>",
+                "text": "assert(isvalid(fig)); assert(strcmp(input('Next run: ', 's'), 'resume'));",
+            },
+            "retainFigures": true,
+            "allowActiveAppGraphicsInput": opted_in,
+        })
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .unwrap();
+        let execution = std::pin::pin!(runtime.execute_request_js(request));
+        let execution = match futures::future::select(execution, waiting).await {
+            futures::future::Either::Right((reached, execution)) => {
+                reached.expect("the later run reached its own suspended input");
+                execution
+            }
+            futures::future::Either::Left((ended, _)) => {
+                panic!("later run completed before suspended input: {ended:?}");
+            }
+        };
+        assert!(runtime.capture_app_graphics_pointer_epoch(surface).is_err());
+        assert!(runtime
+            .handle_active_app_graphics_pointer(
+                surface, selection.run_generation, epoch, hover.clone()
+            )
+            .await
+            .is_err(), "the mounting run's input can never replay");
+        let current = runtime.capture_active_app_graphics_pointer_selection(surface);
+        if opted_in {
+            let current: PointerSelection = serde_wasm_bindgen::from_value(current.unwrap()).unwrap();
+            assert_ne!(current.run_generation, selection.run_generation);
+            assert_eq!(current.surface_epoch, epoch, "no remount or new attachment");
+            assert!(runtime
+                .capture_active_app_graphics_pointer_selection(surface.wrapping_add(1))
+                .is_err());
+            assert!(!runtime
+                .handle_active_app_graphics_pointer(
+                    surface, current.run_generation, current.surface_epoch, hover.clone()
+                )
+                .await
+                .unwrap(), "passive hover can render without claiming a callback");
+        } else {
+            assert!(current.is_err(), "no foreground lease without explicit opt-in");
+        }
+        release.send(()).unwrap();
+        let completed: FigureExecution =
+            serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
+        assert!(completed.error.is_none(), "{:?}", completed.error);
+        assert!(runtime.capture_active_app_graphics_pointer_selection(surface).is_err());
+        assert_eq!(runtime.capture_app_graphics_pointer_epoch(surface).unwrap(), epoch);
+    }
+    assert_eq!(committed.get(), Some(figure));
     assert!(!request.borrow().as_ref().unwrap().aborted());
     let exported = runtime
         .export_figure_scene(figure, None)
@@ -513,6 +1188,7 @@ assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
         .detach_graphics_surface()
         .expect("retire the same mount");
     assert!(request.borrow().as_ref().unwrap().aborted());
+    assert!(runtime.read_app_figure_inspector(surface, epoch).is_err());
     runtime.dispose();
     runmat_wasm::destroy_plot_surface(surface);
 }

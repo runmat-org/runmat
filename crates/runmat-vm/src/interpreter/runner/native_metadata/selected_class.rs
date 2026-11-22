@@ -31,16 +31,28 @@ fn selected_declarations_from<'a>(
     }
     let mut selected = Vec::new();
     let mut indices = HashMap::new();
-    let mut cursor = Some(selected_class.clone());
-    while let Some(class) = cursor {
-        if indices.contains_key(&class) {
+    let mut complete = std::collections::HashSet::new();
+    let mut active = std::collections::HashSet::new();
+    let mut pending = vec![(selected_class, false)];
+    while let Some((class, returning)) = pending.pop() {
+        if returning {
+            active.remove(class);
+            complete.insert(class);
+            continue;
+        }
+        if complete.contains(class) {
+            continue;
+        }
+        if !active.insert(class) {
             return Err(mex(
                 "ClassInheritanceCycle",
                 "selected class declarations contain an inheritance cycle",
             ));
         }
-        let Some(candidates) = by_class.get(&class) else {
-            break;
+        let Some(candidates) = by_class.get(class) else {
+            active.remove(class);
+            complete.insert(class);
+            continue;
         };
         let declaration = candidates[0];
         if candidates
@@ -53,11 +65,12 @@ fn selected_declarations_from<'a>(
                 "selected class has conflicting declarations",
             ));
         }
-        indices.insert(class, selected.len());
-        cursor = match declaration {
-            Instr::RegisterClass { super_class, .. } => super_class.clone(),
-            _ => unreachable!("class metadata index contains only class declarations"),
-        };
+        indices.insert(class.clone(), selected.len());
+        let (parents, _) = declaration
+            .class_parents()
+            .map_err(|error| mex("ClassProductInvalid", error))?;
+        pending.push((class, true));
+        pending.extend(parents.iter().rev().map(|parent| (parent, false)));
         selected.push(declaration);
     }
     Ok((selected, indices))
@@ -79,28 +92,32 @@ pub fn prepare_admitted_execution_metadata_for_class_batch(
     register_native_class_metadata(declarations, &indices, true)
 }
 
-/// The one external parent at the edge of the selected local ancestry, if any.
-/// Source resolution uses this identity but does not publish unrelated classes.
+/// External parents at the edges of the selected local ancestry, in declared
+/// graph order. Unrelated classes are never selected by this search.
 pub fn unresolved_admitted_class_parents_for(
     unit: &crate::AdmittedExecutableUnit,
     selected_class: &runmat_types::ClassIdentity,
 ) -> VmResult<Vec<runmat_types::ClassIdentity>> {
     let (declarations, indices) = selected_declarations(&[unit], selected_class)?;
-    let Some(last) = declarations.last() else {
+    if declarations.is_empty() {
         return Err(mex(
             "ClassMetadataMissing",
             "selected constructor lacks its class declaration",
         ));
-    };
-    let Instr::RegisterClass { super_class, .. } = last else {
-        unreachable!("selected class metadata contains only class declarations")
-    };
-    Ok(super_class
-        .iter()
-        .filter(|parent| {
-            !indices.contains_key(*parent)
+    }
+    let mut unresolved = Vec::new();
+    for declaration in declarations {
+        let (parents, _) = declaration
+            .class_parents()
+            .map_err(|error| mex("ClassProductInvalid", error))?;
+        for parent in parents {
+            if !indices.contains_key(parent)
                 && !runmat_runtime::class_registry::has_intrinsic_implicit_constructor(parent)
-        })
-        .cloned()
-        .collect())
+                && !unresolved.contains(parent)
+            {
+                unresolved.push(parent.clone());
+            }
+        }
+    }
+    Ok(unresolved)
 }

@@ -31,6 +31,7 @@ runmat-execution-runner = { workspace = true }
 runmat-package = { workspace = true }
 runmat-static-analysis = { workspace = true }
 runmat-test = { workspace = true }
+runmat-test-runner = { workspace = true }
 runmat-accelerate = { workspace = true }
 runmat-accelerate-api = { workspace = true }
 runmat-gc = { workspace = true }
@@ -49,6 +50,7 @@ serde = { workspace = true }
 futures = "0.3"
 hashbrown = "=0.16.1"
 allocator-api2 = "=0.2.21"
+quick-xml = "0.39.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.uuid]
 version = "1"

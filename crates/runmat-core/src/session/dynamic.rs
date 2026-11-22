@@ -30,6 +30,11 @@ use completion::finish_dynamic_invocation;
 
 #[path = "dynamic/constructor.rs"]
 mod constructor;
+pub(super) use constructor::{
+    class_constructor_declaration, lower_default_constructor,
+    lower_interactive_test_case_default_constructor, selected_frozen_test_declaration,
+    superclass_call, ClassConstructorDeclaration,
+};
 
 #[path = "dynamic/current_class_product.rs"]
 mod current_class_product;
@@ -37,6 +42,9 @@ pub(super) use current_class_product::resolve as resolve_current_class_product;
 
 #[path = "dynamic/loader.rs"]
 mod loader;
+#[path = "dynamic/parallel_plugin_source.rs"]
+mod parallel_plugin_source;
+pub(super) use parallel_plugin_source::SelectedParallelPluginSource;
 pub(super) use loader::compile_debugger_source;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use loader::compile_build_tool_source;

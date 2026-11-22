@@ -314,9 +314,13 @@ struct LiveAllocation {
     epoch: usize,
     kind: GcAllocationKind,
     semantically_retired: bool,
-    // Allocated only by an active observer. All waiters share this one
-    // read-only signal until the semantic owner retires the value.
+    observers: Option<Box<ValueObservers>>,
+}
+
+#[derive(Default)]
+struct ValueObservers {
     retirement: Option<Weak<CancellationSource>>,
+    commits: Vec<Weak<dyn crate::GcValueCommitObserver>>,
 }
 
 impl LiveAllocation {
@@ -325,7 +329,7 @@ impl LiveAllocation {
             epoch,
             kind,
             semantically_retired: false,
-            retirement: None,
+            observers: None,
         }
     }
 }
@@ -617,11 +621,12 @@ impl GenerationalAllocator {
         if record.semantically_retired {
             return Some(None);
         }
-        if let Some(source) = record.retirement.as_ref().and_then(Weak::upgrade) {
+        let observers = record.observers.get_or_insert_with(Box::default);
+        if let Some(source) = observers.retirement.as_ref().and_then(Weak::upgrade) {
             return Some(Some(source));
         }
         let source = Arc::new(CancellationSource::new());
-        record.retirement = Some(Arc::downgrade(&source));
+        observers.retirement = Some(Arc::downgrade(&source));
         Some(Some(source))
     }
 
@@ -631,7 +636,7 @@ impl GenerationalAllocator {
     ) -> Option<Arc<CancellationSource>> {
         let record = self.live_value_record(handle)?;
         record.semantically_retired = true;
-        record.retirement.take()?.upgrade()
+        record.observers.take()?.retirement.take()?.upgrade()
     }
 
     pub(crate) fn is_value_retired(&self, handle: &GcHandle) -> bool {
@@ -642,6 +647,44 @@ impl GenerationalAllocator {
                     && record.kind == GcAllocationKind::Value
                     && record.semantically_retired
             })
+    }
+
+    pub(crate) fn observe_value_commits(
+        &mut self,
+        handle: &GcHandle,
+        observer: &Arc<dyn crate::GcValueCommitObserver>,
+    ) -> bool {
+        let Some(record) = self.live_value_record(handle) else {
+            return false;
+        };
+        if record.semantically_retired {
+            return false;
+        }
+        let commits = &mut record.observers.get_or_insert_with(Box::default).commits;
+        commits.retain(|entry| entry.strong_count() != 0);
+        commits.push(Arc::downgrade(observer));
+        true
+    }
+
+    pub(crate) fn value_commit_observers(
+        &mut self,
+        handle: &GcHandle,
+    ) -> Vec<(Arc<dyn crate::GcValueCommitObserver>, bool)> {
+        let mut live = Vec::new();
+        if let Some(observers) = self
+            .live_value_record(handle)
+            .and_then(|record| record.observers.as_deref_mut())
+        {
+            observers.commits.retain(|observer| {
+                if let Some(observer) = observer.upgrade() {
+                    live.push((observer, false));
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        live
     }
 
     pub fn has_live_allocations(&self) -> bool {

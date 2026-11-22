@@ -468,6 +468,13 @@ pub trait FsProvider: Send + Sync + 'static {
         None
     }
 
+    /// The asynchronous capture and publication callbacks operate on an
+    /// in-process store, with no wire transfer. A remote provider must not
+    /// advertise this capability even if it exposes legacy inline methods.
+    fn supports_local_async_workspace(&self) -> bool {
+        false
+    }
+
     /// Capability metadata only; capture and publication still perform admission.
     fn supports_workspace_transactions(&self) -> bool {
         false
@@ -632,6 +639,36 @@ pub trait FsProvider: Send + Sync + 'static {
     /// override this to return false.
     fn supports_read(&self) -> bool {
         true
+    }
+
+    /// Inspect direct children for one file-name extension without allocating
+    /// a directory listing. `Ok(None)` certifies no matching child in this
+    /// directory, not just in an input manifest or filtered view. Count every
+    /// examined entry against the caller's bound. Reject rather than return a
+    /// partial result on exhaustion or more than one matching name.
+    async fn unique_directory_entry_with_extension(
+        &self,
+        _directory: &Path,
+        _extension: &str,
+        _maximum_entries: usize,
+    ) -> io::Result<Option<DirEntry>> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "provider does not certify complete bounded directory lookup",
+        ))
+    }
+
+    /// Complete direct listing within a caller-provided bound. A provider
+    /// must enforce the bound while visiting entries, not after a full read.
+    async fn read_dir_bounded(
+        &self,
+        _directory: &Path,
+        _maximum_entries: usize,
+    ) -> io::Result<Vec<DirEntry>> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "provider does not certify complete bounded directory listing",
+        ))
     }
 
     fn current_dir_override(&self) -> Option<PathBuf> {

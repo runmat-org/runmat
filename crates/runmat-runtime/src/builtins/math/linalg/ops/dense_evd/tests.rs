@@ -68,10 +68,18 @@ fn full_evd_exact_owners_preserve_complex_pencil_residuals_and_retire_on_control
                         .unwrap();
                     let native = maximum.is_none()
                         && cfg!(all(feature = "blas-lapack", not(target_arch = "wasm32")));
+                    #[cfg(all(
+                        feature = "blas-lapack",
+                        not(target_arch = "wasm32"),
+                        target_os = "macos"
+                    ))]
+                    let native = native
+                        || (maximum == Some(1)
+                            && crate::lapack::accelerate_threading::available());
                     assert_eq!(
-                        prepared.workspace.threading.native_automatic(),
+                        prepared.workspace.threading.uses_native(),
                         native,
-                        "explicit ceilings must not change the unconfigured default route"
+                        "a selected ceiling may use native only when the provider can enforce it"
                     );
                     if problem == Problem::Generalized {
                         let requirement = generalized::requirement(
@@ -583,14 +591,36 @@ fn explicit_evd_thread_ceiling_is_immutable_composes_and_binds_preparation() {
                 PreparedEvd::new(2, Problem::Generalized, Vectors::Right, Some(&limited))
                     .await
                     .unwrap();
-            assert!(
-                matches!(
-                    generalized::query(&mut controlled.workspace),
-                    Err(NumericalFailure::Dimension)
-                ),
-                "the native provider query cannot bypass an explicit thread ceiling"
-            );
-            drop(controlled);
+            if controlled.workspace.threading.uses_native() {
+                // This branch is the scoped Accelerate API. Exercise both
+                // actual LAPACK calls using the existing owned job route.
+                controlled.matrix_mut().copy_from_slice(&[
+                    Complex64::new(2., 0.),
+                    Complex64::new(0., 0.),
+                    Complex64::new(0., 0.),
+                    Complex64::new(3., 0.),
+                ]);
+                controlled.mass_mut().unwrap().copy_from_slice(&[
+                    Complex64::new(1., 0.),
+                    Complex64::new(0., 0.),
+                    Complex64::new(0., 0.),
+                    Complex64::new(1., 0.),
+                ]);
+                let result = controlled.compute(Some(&limited)).await.unwrap();
+                let values = result.workspace.values.get();
+                assert!(values.iter().any(|value| (*value - 2.).norm() < 1e-12));
+                assert!(values.iter().any(|value| (*value - 3.).norm() < 1e-12));
+                drop(result);
+            } else {
+                assert!(
+                    matches!(
+                        generalized::query(&mut controlled.workspace),
+                        Err(NumericalFailure::Dimension)
+                    ),
+                    "an uncontrolled native query cannot bypass an explicit ceiling"
+                );
+                drop(controlled);
+            }
             empty(&ledger);
         }
         let old_default = PreparedEvd::new(2, Problem::Generalized, Vectors::Right, Some(&base))

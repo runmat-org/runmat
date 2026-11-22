@@ -24,6 +24,8 @@ enum SourceSelection {
     Literal,
     BatchStatement,
     #[cfg(not(target_arch = "wasm32"))]
+    CapturedProjectStartup,
+    #[cfg(not(target_arch = "wasm32"))]
     ApprovedForegroundVault(ApprovedForegroundScriptVault),
 }
 
@@ -227,6 +229,7 @@ impl RunMatSession {
             .set_native_name_observer(Some(self.mex_runtime.name_observer()));
         let dynamic_environment = Rc::new(super::dynamic::DynamicFunctionEnvironment {
             compat: self.compat_mode,
+            selected_parallel_plugin_source: self.selected_parallel_plugin_source.clone(),
             top_level_await_enabled: self.top_level_await_enabled,
             cache: Rc::clone(&self.dynamic_function_cache),
             project_handoff: self.project_handoff.clone(),
@@ -363,6 +366,7 @@ impl RunMatSession {
     async fn run(
         &mut self,
         input: &str,
+        return_original_error: bool,
         #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> std::result::Result<
         runmat_runtime::execution::RootedResult<crate::abi::ExecutionOutcome>,
@@ -377,6 +381,7 @@ impl RunMatSession {
         runtime
             .scope(self.run_in_context(
                 input,
+                return_original_error,
                 #[cfg(not(target_arch = "wasm32"))]
                 vault,
             ))
@@ -386,6 +391,7 @@ impl RunMatSession {
     fn run_in_context<'a>(
         &'a mut self,
         input: &'a str,
+        return_original_error: bool,
         #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> impl std::future::Future<
         Output = std::result::Result<
@@ -397,8 +403,11 @@ impl RunMatSession {
             contextual::prepare(
                 self,
                 input,
+                return_original_error,
                 #[cfg(not(target_arch = "wasm32"))]
                 vault,
+                #[cfg(not(target_arch = "wasm32"))]
+                false,
             ),
             contextual::execute,
         )
@@ -409,6 +418,17 @@ impl RunMatSession {
         request: crate::abi::ExecutionRequest,
     ) -> crate::abi::ExecutionResponse {
         self.execute_request_selected(request, SourceSelection::Literal)
+            .await
+    }
+
+    /// Project startup consumes the original language failure, rather than
+    /// reconstructing it from the host-facing, namespaced diagnostic.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn execute_captured_project_startup(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+    ) -> crate::abi::ExecutionResponse {
+        self.execute_request_selected(request, SourceSelection::CapturedProjectStartup)
             .await
     }
 
@@ -450,6 +470,33 @@ impl RunMatSession {
         request: crate::abi::ExecutionRequest,
         selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
+        self.execute_request_at_selected_owner(
+            request,
+            selection,
+            #[cfg(target_arch = "wasm32")]
+            None,
+        )
+        .await
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) async fn execute_request_with_browser_input_owner(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        app_input: Option<super::host_services::WebAppExecutionInputPublisher>,
+    ) -> crate::abi::ExecutionResponse {
+        self.execute_request_at_selected_owner(request, SourceSelection::Literal, app_input)
+            .await
+    }
+
+    async fn execute_request_at_selected_owner(
+        &mut self,
+        request: crate::abi::ExecutionRequest,
+        selection: SourceSelection,
+        #[cfg(target_arch = "wasm32")] app_input: Option<
+            super::host_services::WebAppExecutionInputPublisher,
+        >,
+    ) -> crate::abi::ExecutionResponse {
         let _admission = self.admit_execution(None);
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -482,7 +529,53 @@ impl RunMatSession {
             };
         }
         #[cfg(target_arch = "wasm32")]
-        self.execute_request_with_cleanup(request, selection).await
+        {
+            if let Some(publish) = app_input {
+                let failure_context = unresolved_source_context(&request.source);
+                let failure = |error| crate::abi::ExecutionResponse {
+                    dependency_lock: None,
+                    source_context: failure_context,
+                    result: Err(RunError::Runtime(error)),
+                };
+                let Some(queue) = self.graphics_callbacks.clone() else {
+                    return failure(
+                        build_runtime_error("no selected Browser app input owner")
+                            .with_identifier("RunMat:graphics:WebInputUnavailable")
+                            .build(),
+                    );
+                };
+                let runtime = self
+                    .runtime_context
+                    .clone()
+                    .with_cancellation_token(_admission.token());
+                if !runtime.service_ports().supports_web_app_execution_input() {
+                    return failure(
+                        build_runtime_error(
+                            "the selected Browser host does not provide foreground app input",
+                        )
+                        .with_identifier("RunMat:graphics:WebInputUnavailable")
+                        .build(),
+                    );
+                }
+                let owning_runtime = runtime.clone();
+                return match queue
+                    .drive_execution_with_host_input(&runtime, move |ingress| async move {
+                        let _input = super::host_services::WebAppExecutionInputOwner::publish(
+                            owning_runtime,
+                            ingress,
+                            publish,
+                        )?;
+                        Ok(self.execute_request_with_cleanup(request, selection).await)
+                    })
+                    .await
+                {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(error)) => failure(error),
+                    Err(error) => failure(error.into_runtime_error()),
+                };
+            }
+            self.execute_request_with_cleanup(request, selection).await
+        }
     }
 
     async fn execute_request_with_cleanup(
@@ -576,6 +669,10 @@ impl RunMatSession {
         selection: SourceSelection,
     ) -> crate::abi::ExecutionResponse {
         let requested_outputs = request.requested_outputs;
+        #[cfg(not(target_arch = "wasm32"))]
+        let return_original_error = matches!(&selection, SourceSelection::CapturedProjectStartup);
+        #[cfg(target_arch = "wasm32")]
+        let return_original_error = false;
         if let Err(error) = self.ensure_user_path_hydrated().await {
             return crate::abi::ExecutionResponse {
                 dependency_lock: None,
@@ -661,6 +758,7 @@ impl RunMatSession {
                 session
                     .run(
                         &resolved.text,
+                        return_original_error,
                         #[cfg(not(target_arch = "wasm32"))]
                         vault,
                     )
@@ -694,6 +792,7 @@ impl RunMatSession {
         &'a mut self,
         input: &'a str,
         preserve_layout_var_names: bool,
+        return_original_error: bool,
         #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> impl std::future::Future<Output = std::result::Result<SessionExecution, RunError>> + 'a
     {
@@ -704,6 +803,7 @@ impl RunMatSession {
             self.execute_internal_inner(
                 input,
                 preserve_layout_var_names,
+                return_original_error,
                 #[cfg(not(target_arch = "wasm32"))]
                 vault,
             ),
@@ -715,6 +815,7 @@ impl RunMatSession {
         &'a mut self,
         input: &'a str,
         preserve_layout_var_names: bool,
+        return_original_error: bool,
         #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> impl std::future::Future<Output = std::result::Result<SessionExecution, RunError>> + 'a
     {
@@ -722,6 +823,7 @@ impl RunMatSession {
             self.prepare_command(
                 input,
                 preserve_layout_var_names,
+                return_original_error,
                 #[cfg(not(target_arch = "wasm32"))]
                 vault,
             ),
@@ -1022,7 +1124,8 @@ impl RunMatSession {
         &self,
         runtime: &runmat_runtime::context::RuntimeContext,
         mut error: Option<RuntimeError>,
-    ) -> Vec<crate::abi::RuntimeDiagnostic> {
+        return_original_error: bool,
+    ) -> std::result::Result<Vec<crate::abi::RuntimeDiagnostic>, RunError> {
         let warnings = runmat_runtime::warning_store::take_all();
         let diary_error = runmat_runtime::console::take_diary_error();
         if error.is_none() {
@@ -1040,6 +1143,10 @@ impl RunMatSession {
 
         let mut diagnostics = Vec::new();
         if let Some(mut error) = error {
+            if return_original_error {
+                self.populate_callstack(&mut error, runtime);
+                return Err(RunError::Runtime(error));
+            }
             self.normalize_error_namespace(&mut error);
             self.populate_callstack(&mut error, runtime);
             diagnostics.push(crate::abi::RuntimeDiagnostic {
@@ -1075,7 +1182,7 @@ impl RunMatSession {
                     callstack_elided: 0,
                 }),
         );
-        diagnostics
+        Ok(diagnostics)
     }
 }
 

@@ -7,8 +7,8 @@ use runmat_macros::runtime_builtin;
 #[cfg(test)]
 use runmat_value::Value;
 
-use super::op_common::{annotation_error, map_figure_error, parse_numeric_text_command};
-use super::state::set_xlabel_for_axes;
+use super::op_common::{annotation_error, parse_numeric_text_command};
+use super::state::{set_xlabel_for_axes, PlotObjectKind};
 
 #[runtime_builtin(
     name = "xlabel",
@@ -34,14 +34,8 @@ pub fn xlabel_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
     }
     let command = parse_numeric_text_command("xlabel", args.view())
         .map_err(|error| annotation_error("xlabel", &XLABEL_ERROR_INVALID_ARGUMENT, error))?;
-    let target = command.resolve_target();
-    set_xlabel_for_axes(target.0, target.1, &command.text, command.style).map_err(|err| {
-        annotation_error(
-            "xlabel",
-            &XLABEL_ERROR_INTERNAL,
-            map_figure_error("xlabel", err),
-        )
-    })
+    command.apply("xlabel", PlotObjectKind::XLabel, set_xlabel_for_axes)
+        .map_err(|error| annotation_error("xlabel", &XLABEL_ERROR_INTERNAL, error))
 }
 
 #[cfg(test)]

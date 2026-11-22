@@ -62,6 +62,14 @@ impl GraphicsRootStore {
         }
     }
 
+    #[cfg(any(test, feature = "menu-qualification"))]
+    pub(crate) fn get_mut(&mut self, slot: &u64) -> Option<&mut GraphicsValueRoot> {
+        match &mut self.backing {
+            Backing::Ordinary(roots) => roots.get_mut(slot),
+            Backing::Managed(roots) => roots.get_mut(slot),
+        }
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&u64, &GraphicsValueRoot)> {
         let (ordinary, managed) = match &self.backing {
             Backing::Ordinary(roots) => (Some(roots.iter()), None),

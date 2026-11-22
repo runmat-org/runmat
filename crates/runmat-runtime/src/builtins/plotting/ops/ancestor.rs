@@ -557,9 +557,28 @@ mod tests {
             Value::String("Legend".into()),
         ])
         .unwrap();
-        let Value::Num(legend_handle) = legend else {
-            panic!("Legend should be numeric pseudo-object handle");
-        };
+        assert!(matches!(legend, Value::Tensor(array) if array.shape() == [1, 0]));
+
+        // Only a real legend issues an alias. Retiring it must also retire
+        // the captured alias rather than reconstructing it from coordinates.
+        let _line = block_on(plot_builtin(vec![Value::Tensor(
+            Tensor::new(vec![1.0, 2.0, 3.0], vec![1, 3]).unwrap(),
+        )]))
+        .unwrap();
+        let axes = current_axes_state();
+        let axes_handle = encode_axes_handle(axes.handle, axes.active_index);
+        let legend_handle = legend_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::from("signal")]),
+        )
+        .unwrap();
+        assert_eq!(
+            get_builtin(vec![Value::Num(axes_handle), Value::from("Legend")]).unwrap(),
+            Value::Num(legend_handle),
+        );
+        legend_builtin(
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::from("off")]),
+        )
+        .unwrap();
 
         let result = ancestor_builtin(
             None,
@@ -569,11 +588,7 @@ mod tests {
             ]),
         )
         .unwrap();
-        let Value::Tensor(tensor) = result else {
-            panic!("expected empty tensor for absent legend");
-        };
-        assert_eq!(tensor.shape(), [0, 0]);
-        assert!(tensor.materialize_f64().is_empty());
+        assert_empty_handle_array(result);
     }
 
     #[test]

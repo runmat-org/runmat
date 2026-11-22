@@ -62,7 +62,14 @@ fn project_literal(expr: &HirExpr) -> Option<MirClassDefaultLiteral> {
     match &expr.kind {
         HirExprKind::Number(_) => eval_numeric(expr).map(MirClassDefaultLiteral::Num),
         HirExprKind::IntegerLiteral(value) => Some(MirClassDefaultLiteral::Int(value.clone())),
-        HirExprKind::String(text) => Some(MirClassDefaultLiteral::String(text.0.clone())),
+        HirExprKind::String(text) => {
+            let decoded = text.runtime_text();
+            Some(if text.is_character_row() {
+                MirClassDefaultLiteral::CharRow(decoded)
+            } else {
+                MirClassDefaultLiteral::String(decoded)
+            })
+        }
         HirExprKind::Constant(name) => {
             runmat_builtins::builtin_constant_catalog_entry_by_name(&name.0)
                 .and_then(|entry| entry.literal)

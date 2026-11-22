@@ -29,21 +29,36 @@ impl<'a> CoordinateWork<'a> {
         Ok(work)
     }
 
-    pub(crate) fn check(&self) -> BuiltinResult<()> {
+    /// Check the captured invocation without calling a host port. Registry
+    /// transactions use this at the point where they admit publication.
+    pub(crate) fn check_invocation(&self) -> BuiltinResult<()> {
         if let (Some(token), Some(runtime)) = (&self.cancellation, self.runtime) {
             if token.is_cancelled() {
                 return Err(self.error(HostAllocationError::Cancelled));
             }
-            if !token.same_generation(&runtime.cancellation()) {
+            let current = runtime.cancellation();
+            if !token.same_generation(&current) {
                 return Err(self.error(HostAllocationError::StaleAuthority));
             }
+            if current.is_cancelled() {
+                return Err(self.error(HostAllocationError::Cancelled));
+            }
         }
-        let cause = match HostAllocationReceipt::policy(self.runtime) {
-            Ok(HostAllocationPolicy::Unbounded) => return Ok(()),
-            Ok(HostAllocationPolicy::Managed) => HostAllocationError::MissingManagedOwner,
-            Err(cause) => cause,
-        };
-        Err(self.error(cause))
+        Ok(())
+    }
+
+    pub(crate) fn check(&self) -> BuiltinResult<()> {
+        self.check_invocation()?;
+        let policy = HostAllocationReceipt::policy(self.runtime);
+        // The parallel port queried by policy() can retire this invocation.
+        self.check_invocation()?;
+        match policy {
+            Ok(HostAllocationPolicy::Unbounded) => Ok(()),
+            Ok(HostAllocationPolicy::Managed) => {
+                Err(self.error(HostAllocationError::MissingManagedOwner))
+            }
+            Err(cause) => Err(self.error(cause)),
+        }
     }
 
     pub(crate) fn finish<T>(&self, result: BuiltinResult<T>) -> BuiltinResult<T> {

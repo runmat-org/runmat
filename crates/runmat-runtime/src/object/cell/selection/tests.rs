@@ -1,7 +1,7 @@
 use runmat_value::{CellArray, Value};
 
 use super::{cell_selector_extent, expand_cell_subscripts};
-use crate::object::cell::{assign_cell_value, index_cell_value};
+use crate::object::cell::{assign_cell_value, gather_cell_paren_linear_indices, index_cell_value};
 
 fn nd_cell() -> CellArray {
     CellArray::from_column_major(
@@ -22,6 +22,16 @@ fn nd_subscripts_follow_column_major_visible_order() {
         index_cell_value(&cell, &[6]).expect("linear subscript"),
         Value::Num(6.0)
     );
+
+    let Value::Cell(selected) =
+        gather_cell_paren_linear_indices(&cell, &[2, 1, 4, 3, 6, 5, 8, 7], &[2, 2, 2])
+            .expect("N-D paren selection")
+    else {
+        panic!("expected Cell selection");
+    };
+    assert_eq!(selected.shape(), &[2, 2, 2]);
+    let expected = [2, 1, 4, 3, 6, 5, 8, 7].map(|value| Value::Num(f64::from(value)));
+    assert!(selected.iter_column_major().eq(expected.iter()));
 }
 
 #[test]

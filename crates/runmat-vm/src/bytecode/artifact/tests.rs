@@ -11,6 +11,73 @@ const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
 const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 
 #[test]
+fn staged_parent_lists_round_trip_only_under_their_exact_pair() {
+    use crate::bytecode::instr::BytecodeDirectSuperclasses;
+    use crate::InstructionWireRevision;
+
+    let parents = ["ZParent".into(), "AParent".into()];
+    let declaration = Instr::RegisterClass {
+        display: None,
+        name: "Combined".into(),
+        super_class: None,
+        direct_superclasses: Some(BytecodeDirectSuperclasses {
+            names: parents.to_vec(),
+            handle_compatible: Some(true),
+        }),
+        is_sealed: false,
+        is_abstract: false,
+        properties: Vec::new(),
+        methods: Vec::new(),
+        events: Vec::new(),
+        enumerations: Vec::new(),
+    };
+    let mut script = Bytecode::with_instructions(vec![declaration.clone(), Instr::Return], 0);
+    assert!(encode_interpreter_script_v2(&script).is_err());
+    script.artifact_revision = InstructionWireRevision::DirectSuperclasses;
+    let bytes = encode_interpreter_script_v2(&script).unwrap();
+    let decoded = decode_interpreter_script_v2(&bytes).unwrap();
+    assert_eq!(
+        decoded.artifact_revision,
+        InstructionWireRevision::DirectSuperclasses
+    );
+    assert_eq!(
+        decoded.instructions[0].class_parents().unwrap(),
+        (parents.as_slice(), Some(true))
+    );
+    assert_eq!(encode_interpreter_script_v2(&decoded).unwrap(), bytes);
+
+    let mut registry = FunctionRegistry::new(HashMap::from([(
+        FunctionId(1),
+        FunctionBytecode {
+            function: FunctionId(1),
+            instructions: vec![declaration, Instr::Return],
+            ..FunctionBytecode::default()
+        },
+    )]));
+    assert!(encode_interpreter_program_v2(&registry).is_err());
+    registry.artifact_revision = InstructionWireRevision::DirectSuperclasses;
+    let bytes = encode_interpreter_program_v2(&registry).unwrap();
+    let decoded = decode_interpreter_program_v2(&bytes).unwrap();
+    assert_eq!(
+        decoded.artifact_revision,
+        InstructionWireRevision::DirectSuperclasses
+    );
+    assert_eq!(
+        decoded.functions[&FunctionId(1)].instructions[0]
+            .class_parents()
+            .unwrap()
+            .0,
+        parents.as_slice()
+    );
+    assert_eq!(encode_interpreter_program_v2(&decoded).unwrap(), bytes);
+
+    if let Instr::RegisterClass { super_class, .. } = &mut script.instructions[0] {
+        *super_class = Some("Legacy".into());
+    }
+    assert!(encode_interpreter_script_v2(&script).is_err());
+}
+
+#[test]
 fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown() {
     assert_eq!(
         crate::InstructionWireRevision::default().bytecode_schema(),
@@ -27,6 +94,7 @@ fn optional_class_visibility_round_trips_and_same_revision_absence_stays_unknown
                     display: None,
                     name: "ClassDisplayWireFixture".into(),
                     super_class: None,
+                    direct_superclasses: None,
                     is_sealed: false,
                     is_abstract: false,
                     properties: vec![crate::bytecode::instr::BytecodeClassProperty {
@@ -485,7 +553,7 @@ fn struct_assignment_opcode_round_trips_and_pre_creation_artifacts_reject() {
     ));
     let future = format!(
         "runmat-interpreter-script-v2\nbytecode={}\n\n{{}}\n",
-        BYTECODE_SCHEMA_VERSION + 1
+        crate::InstructionWireRevision::AuthoredArguments.bytecode_schema() + 1
     );
     assert!(matches!(
         decode_interpreter_script_v2(future.as_bytes()),
@@ -508,6 +576,111 @@ fn expanded_builtin_output_slot_round_trips_under_current_schema() {
         Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(name, specs, 0)
             if name == "feval" && specs.is_empty()
     ));
+}
+
+#[test]
+fn authored_call_roles_round_trip_without_marking_contextual_indexing_or_user_calls() {
+    use crate::bytecode::instr::{AuthoredFreeCallOutputs, AuthoredFreeCallTarget};
+    use crate::InstructionWireRevision;
+    let compile = |source| {
+        let ast = runmat_parser::parse(source).unwrap();
+        let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+        let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+        crate::bytecode::compile(&hir.assembly, &mir, hir.assembly.entrypoints[0].id).unwrap()
+    };
+    let source = r#"
+named = run(plan, Skip={"a"});
+positional = run(plan, "Skip", {"a"});
+dotted = plan.run(Skip={"a"});
+dotted_positional = plan.run("Skip", {"a"});
+stored = plan.run(end);
+"#;
+    let code = compile(source);
+    assert_eq!(
+        code.artifact_revision,
+        InstructionWireRevision::AuthoredArguments
+    );
+    assert_eq!(
+        InstructionWireRevision::from_pair(35, 27),
+        Some(code.artifact_revision)
+    );
+    assert!(InstructionWireRevision::from_pair(35, 26).is_none());
+    let encoded = encode_interpreter_script_v2(&code).unwrap();
+    let decoded = decode_interpreter_script_v2(&encoded).unwrap();
+    let layouts = decoded
+        .instructions
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instr::CallAuthoredFree {
+                target: AuthoredFreeCallTarget::WorkspaceRun,
+                layout,
+                outputs: AuthoredFreeCallOutputs::Fixed(1),
+                ..
+            } => Some(layout.named_pair_starts()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(layouts, [&[1][..], &[][..]]);
+    let dotted = decoded
+        .instructions
+        .iter()
+        .filter_map(|instruction| match instruction {
+            Instr::ReadSubscriptPath { steps, .. } => match steps.as_slice() {
+                [crate::bytecode::BytecodeSubscriptStep::DottedInvoke {
+                    authored_arguments: Some(layout),
+                    ..
+                }] => Some(layout.named_pair_starts()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(dotted, [&[0][..], &[][..]]);
+    assert_eq!(
+        compile("out = plan.run(Skip={\"a\"});").artifact_revision,
+        InstructionWireRevision::AuthoredArguments,
+    );
+    assert_eq!(
+        compile("out = plan.run(end);").artifact_revision,
+        InstructionWireRevision::default(),
+    );
+    assert_eq!(encode_interpreter_script_v2(&decoded).unwrap(), encoded);
+    assert_eq!(
+        compile("out = run(1);\nfunction out = run(x)\nout = x;\nend").artifact_revision,
+        InstructionWireRevision::default(),
+    );
+
+    let older_envelope = |revision: u16, body: &serde_json::Value| {
+        super::envelope::encode_payload(
+            InterpreterPayloadForm::ScriptV2,
+            SCRIPT_V2_PREAMBLE,
+            &[("bytecode", revision)],
+            body,
+        )
+        .unwrap()
+    };
+    let mut body = serde_json::to_value(decoded).unwrap();
+    assert!(decode_interpreter_script_v2(&older_envelope(34, &body)).is_err());
+    let first_call = body["instructions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find_map(|instruction| instruction.get_mut("CallAuthoredFree"))
+        .unwrap();
+    first_call["layout"]["named_pair_starts"] = serde_json::json!([2]);
+    assert!(decode_interpreter_script_v2(&older_envelope(35, &body)).is_err());
+
+    let mut dotted_only = serde_json::to_value(compile("out = plan.run(Skip={\"a\"});")).unwrap();
+    assert!(decode_interpreter_script_v2(&older_envelope(34, &dotted_only)).is_err());
+    let step = dotted_only["instructions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find_map(|instruction| instruction.get_mut("ReadSubscriptPath"))
+        .unwrap();
+    step["steps"][0]["DottedInvoke"]["authored_arguments"]["named_pair_starts"] =
+        serde_json::json!([1]);
+    assert!(decode_interpreter_script_v2(&older_envelope(35, &dotted_only)).is_err());
 }
 
 #[test]
@@ -687,13 +860,23 @@ fn revisions_are_rejected_before_the_body_is_deserialized() {
     );
     let previous = crate::InstructionWireRevision::from_pair(28, 20).unwrap();
     assert!(previous.validate_bytecode(&auto).is_err());
-    assert!(crate::InstructionWireRevision::from_pair(32, 20).is_none());
-    assert!(crate::InstructionWireRevision::from_pair(28, 24).is_none());
-    assert!(crate::InstructionWireRevision::from_pair(30, 22).is_none());
-    assert!(crate::InstructionWireRevision::from_pair(31, 23).is_none());
+    for (bytecode, registry) in [(28, 25), (30, 22), (31, 23), (32, 24), (33, 26), (34, 25)] {
+        assert!(crate::InstructionWireRevision::from_pair(bytecode, registry).is_none());
+        let payload = format!(
+            "runmat-interpreter-program-v2\nbytecode={bytecode}\nfunction_registry={registry}\n\nnot-json\n"
+        );
+        assert!(matches!(
+            decode_interpreter_program_v2(payload.as_bytes()),
+            Err(InterpreterPayloadError::UnsupportedRevision { .. })
+        ));
+    }
     assert_eq!(
-        crate::InstructionWireRevision::from_pair(32, 24),
+        crate::InstructionWireRevision::from_pair(33, 25),
         Some(crate::InstructionWireRevision::AutomaticStatement)
+    );
+    assert_eq!(
+        crate::InstructionWireRevision::from_pair(34, 26),
+        Some(crate::InstructionWireRevision::DirectSuperclasses)
     );
 
     let stale = b"runmat-interpreter-script-v2\nbytecode=6\n\nnot-json\n";

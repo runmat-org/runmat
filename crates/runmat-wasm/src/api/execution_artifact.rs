@@ -329,7 +329,9 @@ pub async fn build_execution_bundle(
         );
     }
     let revision = recipe.program_revision.clone();
-    let policy = super::cluster_program::project_policy(&handoff.project).await?;
+    let policy = runmat_core::cluster_settings::read_project_policy(&handoff.project)
+        .await
+        .map_err(js_error)?;
     runmat_core::cluster_settings::validate_program_environment(&policy, &revision)
         .map_err(js_error)?;
     let runtime_policy =

@@ -109,9 +109,11 @@ pub(crate) fn is_handle_valid(handle: &runmat_value::HandleRef) -> bool {
 }
 
 pub(crate) fn is_handle_target_valid(handle: &runmat_value::HandleRef) -> bool {
-    if handle.class_name == runmat_types::standard::HTML_VIEWER {
-        // Viewer liveness belongs to the explicitly selected runtime's tab
-        // registry. The ordinary object flag cannot attest to that authority.
+    if handle.class_name == runmat_types::standard::HTML_VIEWER
+        || handle.class_name == runmat_types::standard::MATLAB_PROJECT
+    {
+        // Selected receiver liveness requires the explicitly supplied
+        // Runtime. The ordinary object flag cannot attest to that authority.
         return false;
     }
     let target = runmat_gc::gc_with_value(&handle.target, |target| match target {
@@ -134,6 +136,7 @@ pub(crate) fn is_handle_target_valid(handle: &runmat_value::HandleRef) -> bool {
             runmat_value::GraphicsReceiverKind::Axes { .. }
             | runmat_value::GraphicsReceiverKind::UiTable { .. }
             | runmat_value::GraphicsReceiverKind::AppControl { .. }
+            | runmat_value::GraphicsReceiverKind::Menu
             | runmat_value::GraphicsReceiverKind::GridLayoutOptions { .. }
             | runmat_value::GraphicsReceiverKind::PlotChild { .. } => {
                 // Exact class lookup also authenticates the registry lease.
@@ -991,9 +994,11 @@ async fn create_class_object_by_identity(
     class_identity: runmat_types::ClassIdentity,
 ) -> crate::BuiltinResult<Value> {
     if crate::context::is_installed_build_task_snapshot_class(&class_identity) {
-        return Err(build_runtime_error("selected build task snapshots are issued by the task host")
-            .with_identifier("RunMat:BuildTool:SnapshotConstruction")
-            .build());
+        return Err(build_runtime_error(
+            "selected build task snapshots are issued by the task host",
+        )
+        .with_identifier("RunMat:BuildTool:SnapshotConstruction")
+        .build());
     }
     if crate::class_registry::is_class_abstract(&class_identity) {
         return Err(build_runtime_error(format!(
@@ -1003,42 +1008,14 @@ async fn create_class_object_by_identity(
         .with_identifier("RunMat:AbstractMethodMissing")
         .build());
     }
-    if let Some(def) = crate::class_registry::get_class(&class_identity) {
-        // Collect class hierarchy from root to leaf for default initialization
-        let mut chain: Vec<crate::class_registry::RuntimeClass> = Vec::new();
-        let mut is_handle_class = false;
-        let mut visited = std::collections::HashSet::new();
-        // Walk up to root
-        let mut cursor = Some(def.name.clone());
-        while let Some(name) = cursor {
-            if name.is(runmat_types::standard::HANDLE) {
-                is_handle_class = true;
-                break;
-            }
-            if !visited.insert(name.clone()) {
-                break;
-            }
-            if let Some(cd) = crate::class_registry::get_class(&name) {
-                if cd
-                    .parent
-                    .as_ref()
-                    .is_some_and(|parent| parent.is(runmat_types::standard::HANDLE))
-                {
-                    is_handle_class = true;
-                }
-                chain.push(cd.clone());
-                cursor = cd.parent.clone();
-            } else {
-                break;
-            }
-        }
-        // Reverse to root-first
-        chain.reverse();
+    if let Some((chain, is_handle_class)) =
+        crate::class_registry::construction_classes(&class_identity)?
+    {
         let runtime = crate::context::legacy::active();
         let selected = runtime
             .as_ref()
             .and_then(|context| context.selected_object_class().cloned())
-            .filter(|selected| selected.class() == &def.name);
+            .filter(|selected| selected.class() == &class_identity);
         if let Some(selected) = &selected {
             if selected.is_handle_class() != is_handle_class {
                 return Err(build_runtime_error(
@@ -1066,7 +1043,7 @@ async fn create_class_object_by_identity(
         let obj = if let Some(runtime) = &runtime {
             crate::execution::object::construct_registered_object_in_context(
                 runtime,
-                def.name.display_name(),
+                class_identity.display_name(),
                 defaults(),
                 selected,
             )?
@@ -1075,7 +1052,7 @@ async fn create_class_object_by_identity(
                 _ => unreachable!("registered object construction returns an object"),
             })
         } else {
-            let mut builder = runmat_value::UnboundedObjectBuilder::new(def.name.clone());
+            let mut builder = runmat_value::UnboundedObjectBuilder::new(class_identity.clone());
             for (name, value) in defaults() {
                 builder.insert(name.to_owned(), value.clone());
             }
@@ -1084,7 +1061,7 @@ async fn create_class_object_by_identity(
         if is_handle_class {
             let gc = runmat_gc::gc_allocate(Value::Object(obj)).map_err(|e| format!("gc: {e}"))?;
             Ok(Value::HandleObject(runmat_value::HandleRef {
-                class_name: def.name.clone().into(),
+                class_name: class_identity.into(),
                 target: gc,
                 valid: true,
             }))
@@ -1373,8 +1350,10 @@ pub async fn call_super_method(
         super_class_identity,
         method_name,
         args,
+        1,
     )
-    .await
+    .await?
+    .try_map_owned(require_single_sequence, |error| error.into_runtime_error())
 }
 
 pub async fn call_super_method_in_context(
@@ -1384,12 +1363,35 @@ pub async fn call_super_method_in_context(
     method_name: runmat_types::MethodName,
     args: Vec<Value>,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    call_super_method_sequence_in_context(
+        runtime,
+        class_identity,
+        super_class_identity,
+        method_name,
+        args,
+        1,
+    )
+    .await?
+    .try_map_owned(require_single_sequence, |error| error.into_runtime_error())
+}
+
+/// Execute the exact superclass method with the caller's output demand.
+/// A no-output override can delegate without requesting a synthetic value.
+pub async fn call_super_method_sequence_in_context(
+    runtime: &crate::context::RuntimeContext,
+    class_identity: runmat_types::ClassIdentity,
+    super_class_identity: runmat_types::ClassIdentity,
+    method_name: runmat_types::MethodName,
+    args: Vec<Value>,
+    requested_outputs: usize,
+) -> crate::BuiltinResult<crate::execution::RootedValueSequence> {
     call_super_method_with_selected_runtime(
         Some(runtime),
         class_identity,
         super_class_identity,
         method_name,
         args,
+        requested_outputs,
     )
     .await
 }
@@ -1400,7 +1402,8 @@ async fn call_super_method_with_selected_runtime(
     super_class_identity: runmat_types::ClassIdentity,
     method_name: runmat_types::MethodName,
     args: Vec<Value>,
-) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    requested_outputs: usize,
+) -> crate::BuiltinResult<crate::execution::RootedValueSequence> {
     let _argument_roots = crate::execution::RootedValueLease::for_values(args.iter())
         .map_err(|error| error.into_runtime_error())?;
     if let Some(facts) = args
@@ -1416,6 +1419,7 @@ async fn call_super_method_with_selected_runtime(
             &method_name,
             args,
             facts,
+            requested_outputs,
         )
         .await;
     }
@@ -1456,7 +1460,7 @@ async fn call_super_method_with_selected_runtime(
         runtime,
         &method.function_name,
         &args,
-        1,
+        requested_outputs,
     )
     .await
     else {
@@ -1466,7 +1470,7 @@ async fn call_super_method_with_selected_runtime(
                 .build(),
         );
     };
-    result?.try_map_owned(require_single_sequence, |error| error.into_runtime_error())
+    result
 }
 
 // handle-object builtins removed for now
@@ -2667,7 +2671,7 @@ mod tests {
     }
 
     #[test]
-    fn create_class_object_handles_class_parent_cycles() {
+    fn create_class_object_rejects_class_parent_cycles() {
         let class_a = unique_class_name("runtime_ctor_cycle_a");
         let class_b = unique_class_name("runtime_ctor_cycle_b");
 
@@ -2711,20 +2715,18 @@ mod tests {
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
             display: None,
             events: Default::default(),
-            name: class_b.into(),
+            name: class_b.clone().into(),
             parent: Some(class_a.clone().into()),
             properties: props_b,
             methods: HashMap::new(),
         });
 
-        let value = block_on(create_class_object(class_a.clone()))
-            .expect("constructor should terminate under parent-cycle metadata");
-        let Value::Object(obj) = value else {
-            panic!("expected object result");
-        };
-        assert_eq!(obj.class_name().display_name(), class_a);
-        assert_eq!(obj.property("fromA"), Some(&Value::Num(1.0)));
-        assert_eq!(obj.property("fromB"), Some(&Value::Num(2.0)));
+        for class in [class_a, class_b] {
+            let error = block_on(create_class_object(class))
+                .expect_err("cyclic ancestry cannot produce a partially initialized object");
+            assert_eq!(error.identifier(), Some("RunMat:ObjectConstruction"));
+            assert!(error.message().contains("cyclic"));
+        }
     }
 
     #[test]

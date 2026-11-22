@@ -93,7 +93,8 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             ] },
             BuiltinDocumentationSection { heading: "Apply automatic fixes", paragraphs: &[
                 "Use `[updated, results] = fix(report, 'NOPTS')` to apply the available fixes for a check. Pass a third argument to limit the fixes to files in `report.Files`, or pass selected rows from `report.Issues` instead of a check ID.",
-                "`updated` is a new report. `results` has one row per selected issue, including failures for findings without automatic fixes. If a file changed after analysis, run `codeIssues` again before trying to fix it. The selected filesystem must support conditional workspace publication.",
+                "`updated` is a new report. `results` has one row per selected issue, including failures for findings without automatic fixes. Fixes require the report's original session and selected filesystem, with conditional workspace publication. Run `codeIssues` again if the file or provider changed.",
+                "Fixes commit one file at a time. If RunMat reports an interrupted fix, an unconfirmed write, or an unavailable updated report, run `codeIssues` again to see which edits are present before retrying.",
                 "`NOPTS` and `NOPRT` add missing semicolons. `STRQUOT` replaces a call such as `string('label')` with a double-quoted string literal when the call resolves to the builtin.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[

@@ -1,20 +1,20 @@
 import {
-  encodeWorkspace, decodeWorkspace, readWorkspaceResponse, encodeStreamedWorkspace, decodeStreamedWorkspace,
+  readWorkspaceResponse, encodeStreamedWorkspace, decodeStreamedWorkspace,
 } from "./workspace-codec.js";
 import { MAX_WORKSPACE_CONTROL_BYTES } from "../generated/fea-workspace-contracts.js";
-import { workspaceSnapshotSchema, workspacePublicationOutcomeSchema } from "./workspace-contracts.js";
-import { captureBrowserPublication } from "./browser-workspace.js";
 import { normalizePath } from "./path.js";
 import { z } from "zod";
 import { readImmutableFilesystemResponse } from "./immutable-input.js";
 import {
   isLoopbackUrl, makeRemoteWorkspaceTransport, type RemoteWorkspaceTransport, type WorkspaceSealSelection,
 } from "./workspace-streamed.js";
+import { createWorkspaceTransferBindings } from "./workspace-wasm.js";
 import type {
   RunMatFilesystemProvider,
   RunMatFilesystemDirEntry,
   RunMatFilesystemMetadata,
-  RunMatFsFileType
+  RunMatFsFileType,
+  RunMatWorkspaceScratch,
 } from "./provider-types.js";
 
 export interface RemoteProviderOptions {
@@ -28,6 +28,15 @@ export interface RemoteProviderOptions {
 export interface RemoteWorkspaceProviderOptions extends RemoteProviderOptions {
   /** Opt in independently of the ordinary streamed transport and checked drafts. */
   workspaceSeals?: WorkspaceSealSelection;
+}
+
+export interface RemoteFsProviderOptions extends RemoteProviderOptions {
+  /** Enable a Wasm workspace transaction for this authenticated project.
+   * The host supplies disposable scratch for the original selection. */
+  selectedWorkspace?: {
+    readonly projectId: string;
+    readonly scratch: RunMatWorkspaceScratch;
+  };
 }
 
 interface MetadataPayload {
@@ -52,15 +61,27 @@ interface DirEntryPayload {
 
 const DEFAULT_CHUNK_BYTES = 8 * 1024 * 1024;
 
-/** Opt into the paged workspace protocol without changing legacy filesystem consumers. */
-export function createRemoteWorkspaceTransport(options: RemoteWorkspaceProviderOptions): RemoteWorkspaceTransport {
-  const base = new URL(options.baseUrl);
+function workspaceEndpoint(baseUrl: string, timeout: number) {
+  const base = new URL(baseUrl);
   const insecureLoopback = base.protocol === "http:" && isLoopbackUrl(base);
   if ((!insecureLoopback && base.protocol !== "https:") || base.username || base.password || base.search || base.hash) {
     throw new Error("Invalid remote workspace project URL");
   }
-  const timeout = options.timeoutMs ?? 120_000;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 0x7fff_ffff) throw new Error("Invalid workspace transfer timeout");
+  return { base, insecureLoopback };
+}
+
+function matchesAuthenticatedProject(base: URL, projectId: string, authToken: string | undefined,
+  headers: Record<string, string>): boolean {
+  const urlProject = /\/projects\/(proj_[0-9a-f]{32})\/?$/.exec(base.pathname)?.[1];
+  return !!authToken && !!urlProject && projectId === urlProject
+    && !Object.keys(headers).some(name => /^(authorization|cookie)$/i.test(name.trim()));
+}
+
+/** Open the paged workspace protocol for callers who own their byte staging. */
+export function createRemoteWorkspaceTransport(options: RemoteWorkspaceProviderOptions): RemoteWorkspaceTransport {
+  const timeout = options.timeoutMs ?? 120_000;
+  const { base, insecureLoopback } = workspaceEndpoint(options.baseUrl, timeout);
   const authToken = options.authToken;
   const headers = { ...options.headers };
   const seals = options.workspaceSeals;
@@ -68,9 +89,8 @@ export function createRemoteWorkspaceTransport(options: RemoteWorkspaceProviderO
   if (seals) {
     // The URL only checks alignment with the pinned HTTP client. Actual
     // installation/project/writer authority is re-attested on each request.
-    const projectId = /\/projects\/(proj_[0-9a-f]{32})\/?$/.exec(base.pathname)?.[1];
-    if (!authToken || !projectId || seals.projectId !== projectId
-      || Object.keys(headers).some(name => /^(authorization|cookie)$/i.test(name.trim()))) {
+    const { projectId } = seals;
+    if (!matchesAuthenticatedProject(base, projectId, authToken, headers)) {
       throw new Error("Workspace seals require the explicitly selected authenticated project");
     }
     sealSelection = { projectId, retired: seals.retired, checkpoint: seals.checkpoint.bind(seals) };
@@ -82,24 +102,34 @@ export function createRemoteWorkspaceTransport(options: RemoteWorkspaceProviderO
   );
 }
 
-export function createRemoteFsProvider(options: RemoteProviderOptions): RunMatFilesystemProvider {
+export function createRemoteFsProvider(options: RemoteFsProviderOptions): RunMatFilesystemProvider {
   if (!options.baseUrl) {
     throw new Error("Remote provider requires options.baseUrl");
   }
   const chunkBytes = Math.max(64 * 1024, options.chunkBytes ?? DEFAULT_CHUNK_BYTES);
   const timeout = options.timeoutMs ?? 120_000;
-  const client = new RemoteHttpClient(options.baseUrl, timeout, options.authToken, options.headers);
+  const authToken = options.authToken;
+  const headers = { ...options.headers };
+  const selectedWorkspace = options.selectedWorkspace;
+  const endpoint = selectedWorkspace ? workspaceEndpoint(options.baseUrl, timeout) : undefined;
+  if (selectedWorkspace && (!endpoint
+    || !matchesAuthenticatedProject(endpoint.base, selectedWorkspace.projectId, authToken, headers))) {
+    throw new Error("Workspace transfer requires the explicitly selected authenticated project");
+  }
+  if (selectedWorkspace && (!(selectedWorkspace.scratch?.retired instanceof AbortSignal)
+    || typeof selectedWorkspace.scratch.open !== "function")) {
+    throw new Error("Selected workspace transfer requires disposable scratch");
+  }
+  const client = new RemoteHttpClient(endpoint?.base.href ?? options.baseUrl, timeout, authToken, headers);
+  const workspaceTransfer = selectedWorkspace && endpoint
+    ? createWorkspaceTransferBindings(makeRemoteWorkspaceTransport(
+      (route, request, signal) => client.streamedWorkspace(route, request, signal),
+      timeout, endpoint.insecureLoopback,
+    ), selectedWorkspace.scratch)
+    : undefined;
 
   return {
-    async captureWorkspace(request) {
-      return workspaceSnapshotSchema.parse(await client.workspace("capture", request));
-    },
-    async lookupWorkspacePublication(request) {
-      return workspacePublicationOutcomeSchema.nullable().parse(await client.workspace("lookup", captureBrowserPublication(request)));
-    },
-    async publishWorkspace(request) {
-      return workspacePublicationOutcomeSchema.parse(await client.workspace("publish", captureBrowserPublication(request)));
-    },
+    ...(workspaceTransfer ? { workspaceTransfer } : {}),
     async readFile(path) {
       const normalized = normalizePath(path);
       if (normalized === "/") {
@@ -218,11 +248,6 @@ class RemoteHttpClient {
     private readonly authToken?: string,
     private readonly extraHeaders: Record<string, string> = {}
   ) {}
-
-  async workspace(operation: "capture" | "lookup" | "publish", request: unknown): Promise<unknown> {
-    const response = await this.send("POST", `/collaboration/workspace/${operation}`, {}, encodeWorkspace(request), "application/cbor");
-    return decodeWorkspace(await readWorkspaceResponse(response));
-  }
 
   async streamedWorkspace(operation: string, request: unknown, signal: AbortSignal): Promise<unknown> {
     const body = encodeStreamedWorkspace(request);

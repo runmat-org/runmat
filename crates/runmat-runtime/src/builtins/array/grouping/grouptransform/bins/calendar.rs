@@ -165,12 +165,6 @@ pub(super) async fn project(
     if let Some(values) =
         runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(invalid)?
     {
-        if !unit.uses_civil_dates() && values.time_zone().fixed_offset().is_none() {
-            return Err(invalid(format!(
-                "grouptransform: use explicit datetime edges for '{}' bins in a named time zone",
-                unit.name()
-            )));
-        }
         return zoned::project(runtime, values, unit, include_right).await;
     }
     regular::project(

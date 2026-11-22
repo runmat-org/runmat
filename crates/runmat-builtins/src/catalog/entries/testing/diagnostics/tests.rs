@@ -105,23 +105,24 @@ fn log_effects_output_and_supported_forms_are_explicit() {
             ],
         ),
     ] {
-        let result = inference::log(&call(arguments, literals, 1), &TEST_CASE_LOG_CATALOG_ENTRY);
+        let result = inference::log(&call(arguments, literals, 0), &TEST_CASE_LOG_CATALOG_ENTRY);
         assert!(result.diagnostics.is_empty(), "{:#?}", result.diagnostics);
-        assert_eq!(
-            result.outputs[0].shape,
-            ShapeFact::from(vec![Some(0), Some(0)])
-        );
+        assert!(result.outputs.is_empty());
         assert!(result
             .effects
             .0
             .contains(&runmat_types::EffectKind::EnvironmentWrite));
     }
-    assert!(inference::log(
-        &call(vec![receiver, unknown()], vec![], 0),
-        &TEST_CASE_LOG_CATALOG_ENTRY
-    )
-    .outputs
-    .is_empty());
+    let assigned = inference::log(
+        &call(vec![receiver, unknown()], vec![], 1),
+        &TEST_CASE_LOG_CATALOG_ENTRY,
+    );
+    assert_eq!(
+        assigned.outputs,
+        [ValueFact::unknown(DynamicReason::UnsupportedRepresentation)]
+    );
+    assert_eq!(assigned.diagnostics.len(), 1);
+    assert_eq!(assigned.diagnostics[0].code, "RM-TYPE-CALL-ARITY");
 }
 
 #[test]

@@ -7,6 +7,7 @@ use crate::builtins::common::fs::{expand_user_path, path_to_string};
 use crate::builtins::common::path_search::{
     file_candidates, find_file_with_extensions, path_is_directory, path_is_file,
 };
+use crate::testing::{RunnerTextOutput, TestVerbosity};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::{BuiltinErrorDescriptor, RuntestsOption};
 pub use runmat_builtins::{
@@ -18,20 +19,93 @@ pub use runmat_builtins::{
 use runmat_macros::runtime_builtin;
 use runmat_types::RUNTESTS_BUILTIN_NAME;
 use runmat_value::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedTestTarget {
     pub source_path: PathBuf,
     pub source: String,
+    alternative_access_paths: BTreeSet<PathBuf>,
+}
+
+impl ResolvedTestTarget {
+    /// The canonical path and the exact access spellings that this resolution
+    /// observed reaching it. Callers still validate their source revision.
+    pub fn access_paths(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.source_path.as_path())
+            .chain(self.alternative_access_paths.iter().map(PathBuf::as_path))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedTestTargets {
     pub targets: Vec<ResolvedTestTarget>,
     pub coverage: bool,
-    pub filters: Vec<String>,
+    pub filters: MatlabTestFilters,
+    pub runner_text: RunnerTextOutput,
+}
+
+/// These MATLAB language forms are distinct selectors over the same
+/// discovered case. A complete test Name also includes source/parameters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MatlabTestFilters {
+    names: Vec<String>,
+    procedures: Vec<String>,
+    tags: Vec<String>,
+}
+
+impl MatlabTestFilters {
+    pub fn matches(&self, test: &runmat_test::descriptor::TestDescriptor) -> bool {
+        (self.names.is_empty()
+            || self
+                .names
+                .iter()
+                .any(|pattern| name_matches(pattern, &test.display_name)))
+            && (self.procedures.is_empty()
+                || self
+                    .procedures
+                    .iter()
+                    .any(|pattern| name_matches(pattern, test.procedure_name())))
+            && (self.tags.is_empty()
+                || test
+                    .tags
+                    .iter()
+                    .any(|tag| self.tags.iter().any(|pattern| name_matches(pattern, tag))))
+    }
+}
+
+/// Full match with MATLAB's two documented metacharacters. Backtrack only
+/// to the last '*'; no recursion, pattern expansion or filesystem globbing.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    let mut pattern = pattern.chars().peekable();
+    let mut name = name.chars().peekable();
+    let mut star = None;
+    loop {
+        match (pattern.peek().copied(), name.peek().copied()) {
+            (None, None) => return true,
+            (Some('*'), _) => {
+                pattern.next();
+                star = Some((pattern.clone(), name.clone()));
+            }
+            (Some(pattern_char), Some(name_char))
+                if pattern_char == '?' || pattern_char == name_char =>
+            {
+                pattern.next();
+                name.next();
+            }
+            _ => {
+                let Some((after_star, next_name)) = &mut star else {
+                    return false;
+                };
+                if next_name.next().is_none() {
+                    return false;
+                }
+                pattern = after_star.clone();
+                name = next_name.clone();
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -39,8 +113,9 @@ struct RunTestsOptions {
     include_subfolders: bool,
     targets: Vec<String>,
     base_folders: Vec<String>,
-    filters: Vec<String>,
+    filters: MatlabTestFilters,
     coverage: bool,
+    runner_text: RunnerTextOutput,
 }
 
 #[runtime_builtin(
@@ -74,8 +149,8 @@ pub async fn resolve_runtests_targets(
             "",
         ));
     }
-    let options = parse_options_retained(&args)?;
-    let mut paths = BTreeSet::new();
+    let options = parse_options_retained(&args, runtime)?;
+    let mut paths = BTreeMap::<PathBuf, BTreeSet<PathBuf>>::new();
     let targets = if options.targets.is_empty() {
         if !options.base_folders.is_empty() {
             options.base_folders.clone()
@@ -100,33 +175,38 @@ pub async fn resolve_runtests_targets(
 
     for target in targets {
         for base_folder in &base_folders {
-            for path in resolve_target(&target, *base_folder, options.include_subfolders).await? {
-                let path =
-                    runmat_filesystem::canonicalize_async(&path)
-                        .await
-                        .map_err(|source| {
-                            runtests_io_error(
-                                &RUNTESTS_ERROR_TARGET_NOT_FOUND,
-                                path.display().to_string(),
-                                source,
-                            )
-                        })?;
-                paths.insert(path);
+            for access_path in
+                resolve_target(&target, *base_folder, options.include_subfolders).await?
+            {
+                let source_path = runmat_filesystem::canonicalize_async(&access_path)
+                    .await
+                    .map_err(|source| {
+                        runtests_io_error(
+                            &RUNTESTS_ERROR_TARGET_NOT_FOUND,
+                            access_path.display().to_string(),
+                            source,
+                        )
+                    })?;
+                let is_alternate = source_path != access_path;
+                let spellings = paths.entry(source_path).or_default();
+                if is_alternate {
+                    spellings.insert(access_path);
+                }
             }
         }
     }
 
     let mut cases = Vec::new();
-    for path in paths {
+    for (path, alternative_access_paths) in paths {
         let source = runmat_filesystem::read_to_string_async(&path)
             .await
             .map_err(|err| {
                 runtests_io_error(&RUNTESTS_ERROR_FILE_READ, path.display().to_string(), err)
             })?;
-        let display_path = path;
         cases.push(ResolvedTestTarget {
-            source_path: display_path,
+            source_path: path,
             source,
+            alternative_access_paths,
         });
     }
 
@@ -134,16 +214,20 @@ pub async fn resolve_runtests_targets(
         targets: cases,
         coverage: options.coverage,
         filters: options.filters,
+        runner_text: options.runner_text,
     })
 }
 
 #[cfg(test)]
 fn parse_options(args: Vec<Value>) -> BuiltinResult<RunTestsOptions> {
     let args = crate::call::BuiltinArguments::from_borrowed(&args, None)?;
-    parse_options_retained(&args)
+    parse_options_retained(&args, None)
 }
 
-fn parse_options_retained(args: &crate::call::BuiltinArguments) -> BuiltinResult<RunTestsOptions> {
+fn parse_options_retained(
+    args: &crate::call::BuiltinArguments,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RunTestsOptions> {
     let mut options = RunTestsOptions::default();
     let mut idx = 0usize;
 
@@ -178,21 +262,24 @@ fn parse_options_retained(args: &crate::call::BuiltinArguments) -> BuiltinResult
             Some(RuntestsOption::BaseFolder) => {
                 options.base_folders.extend(value_to_strings(value)?)
             }
-            Some(RuntestsOption::Name) | Some(RuntestsOption::ProcedureName) => {
-                options.filters.extend(value_to_strings(value)?)
+            Some(RuntestsOption::Name) => options.filters.names.extend(value_to_strings(value)?),
+            Some(RuntestsOption::ProcedureName) => {
+                options.filters.procedures.extend(value_to_strings(value)?)
             }
-            Some(RuntestsOption::OutputDetail) | Some(RuntestsOption::LoggingLevel) => {
-                let _ = value_to_string_scalar(value)?;
-            }
-            Some(RuntestsOption::Tag) => {
-                let tags = value_to_strings(value)?;
-                if !tags.iter().all(|tag| tag.is_empty()) {
-                    return Err(runtests_error_detail(
-                        &RUNTESTS_ERROR_UNSUPPORTED_OPTION,
-                        "tag filtering requires matlab.unittest metadata support",
-                    ));
+            Some(option @ (RuntestsOption::OutputDetail | RuntestsOption::LoggingLevel)) => {
+                let level = TestVerbosity::from_option_value(runtime, value)?.ok_or_else(|| {
+                    runtests_error_detail(
+                        &RUNTESTS_ERROR_INVALID_INPUT,
+                        "verbosity must be an integer from 0 to 4, its name, or a Verbosity member",
+                    )
+                })?;
+                if option == RuntestsOption::OutputDetail {
+                    options.runner_text.set_output_detail(level);
+                } else {
+                    options.runner_text.logging = level;
                 }
             }
+            Some(RuntestsOption::Tag) => options.filters.tags.extend(value_to_strings(value)?),
             Some(RuntestsOption::Coverage) => {
                 options.coverage = value_to_bool(value)?;
             }

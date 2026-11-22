@@ -75,15 +75,74 @@ fn string_diagnostic(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.diagnostics.FigureDiagnostic",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+)]
+fn figure_diagnostic(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    const NAME: &str = "matlab.unittest.diagnostics.FigureDiagnostic";
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::FIGURE_DIAGNOSTIC_DESCRIPTOR,
+        &runmat_builtins::FIGURE_DIAGNOSTIC_OUTPUT_ERROR,
+        NAME,
+        runtime.as_ref(),
+    )?;
+    let runtime = runtime.as_ref().ok_or_else(|| {
+        crate::build_runtime_error("FigureDiagnostic requires a selected Runtime invocation")
+            .with_builtin(NAME)
+            .with_identifier("RunMat:Testing:InvalidFigureDiagnostic")
+            .build()
+    })?;
+    crate::testing::construct_figure_diagnostic(runtime, args)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.diagnostics.FigureDiagnostic.diagnose",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+)]
+async fn diagnose_figure(
+    runtime: Option<crate::context::RuntimeContext>,
+    diagnostic: Value,
+) -> BuiltinResult<Value> {
+    const NAME: &str = "matlab.unittest.diagnostics.FigureDiagnostic.diagnose";
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::DIAGNOSE_FIGURE_DESCRIPTOR,
+        &runmat_builtins::DIAGNOSE_FIGURE_OUTPUT_ERROR,
+        NAME,
+        runtime.as_ref(),
+    )?;
+    let runtime = runtime.as_ref().ok_or_else(|| {
+        crate::build_runtime_error("diagnose requires a selected Runtime invocation")
+            .with_builtin(NAME)
+            .with_identifier("RunMat:Testing:InvalidFigureDiagnostic")
+            .build()
+    })?;
+    crate::testing::diagnose_figure(runtime, &diagnostic).await?;
+    Ok(Value::output_list(Vec::new()))
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.log",
     binding_variant = "default",
     context = true,
     builtin_path = "crate::builtins::testing::qualifications::diagnostics"
 )]
-fn log(
+async fn log(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::TEST_CASE_LOG_DESCRIPTOR,
+        &runmat_builtins::TEST_CASE_LOG_OUTPUT_ERROR,
+        "matlab.unittest.TestCase.log",
+        runtime.as_ref(),
+    )?;
     let (receiver, level, diagnostic) = match args.len() {
         2 => (&args[0], 2, &args[1]),
         3 => (&args[0], log_verbosity(&args[1])?, &args[2]),
@@ -94,7 +153,12 @@ fn log(
         }
     };
     validate_test_case(receiver)?;
-    let message = diagnostic_message(diagnostic)?;
+    let selected =
+        crate::testing::evaluate_selected_figure_diagnostic(runtime.as_ref(), diagnostic).await?;
+    let (message, artifact_receipt) = match selected {
+        Some(selected) => (selected.message, selected.artifact_receipt),
+        None => (diagnostic_message(diagnostic)?, None),
+    };
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
@@ -109,6 +173,9 @@ fn log(
             value: level.to_string(),
         }],
     };
+    if let Some(receipt) = artifact_receipt {
+        diagnostic.set_local_artifact_receipt(receipt);
+    }
     let epoch_millis = runtime.as_ref().and_then(|runtime| {
         runtime
             .service_ports()
@@ -126,8 +193,192 @@ fn log(
     }
     crate::testing::record_test_command(TestCommand::RecordDiagnostic { diagnostic })
         .map_err(testing_diagnostic_error)?;
-    empty_value()
+    Ok(Value::output_list(Vec::new()))
 }
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.onFailure",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+)]
+fn on_failure(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    let error = |message| {
+        crate::build_runtime_error(message)
+            .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
+            .with_builtin("matlab.unittest.TestCase.onFailure")
+            .build()
+    };
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::TEST_CASE_ON_FAILURE_DESCRIPTOR,
+        &runmat_builtins::TEST_CASE_ON_FAILURE_OUTPUT_ERROR,
+        "matlab.unittest.TestCase.onFailure",
+        runtime,
+    )?;
+    if !matches!(args.len(), 2 | 4) {
+        return Err(error(
+            "expected TestCase, diagnostic, and optional IncludingAssumptionFailures",
+        ));
+    }
+    let include_assumptions = if args.len() == 4 {
+        if !matches!(
+            &args[2],
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+        ) || !crate::call::argument_text::convert(&args[2], runtime)?
+            .as_str()
+            .eq_ignore_ascii_case("IncludingAssumptionFailures")
+        {
+            return Err(error("expected IncludingAssumptionFailures"));
+        }
+        match &args[3] {
+            Value::Bool(value) => *value,
+            _ => {
+                return Err(error(
+                    "IncludingAssumptionFailures requires a scalar logical value",
+                ))
+            }
+        }
+    } else {
+        false
+    };
+    if matches!(
+        &args[1],
+        Value::Closure(_)
+            | Value::FunctionHandle(_)
+            | Value::ExternalFunctionHandle(_)
+            | Value::MethodFunctionHandle(_)
+            | Value::BoundFunctionHandle(_)
+    ) {
+        crate::testing::register_failure_callback(
+            runtime,
+            &args[0],
+            args[1].clone(),
+            include_assumptions,
+        )?;
+        return Ok(Value::output_list(Vec::new()));
+    }
+    if crate::testing::try_register_failure_figure(
+        runtime,
+        &args[0],
+        &args[1],
+        include_assumptions,
+    )? {
+        return Ok(Value::output_list(Vec::new()));
+    }
+    let supported = |value: &Value| -> BuiltinResult<runmat_value::Utf8Text> {
+        match value {
+            Value::String(runmat_value::StringElement::Text(text)) => Ok(text.clone()),
+            Value::CharArray(chars) if chars.rows <= 1 => {
+                if chars.data().is_empty() {
+                    Ok("".into())
+                } else {
+                    crate::call::argument_text::convert(value, runtime)
+                }
+            }
+            Value::Object(object)
+                if object.is_class(runmat_types::standard::UNIT_TEST_STRING_DIAGNOSTIC)
+                    && object.selected_class().is_none() =>
+            {
+                match object.property("DiagnosticText") {
+                    Some(Value::String(runmat_value::StringElement::Text(text))) => {
+                        Ok(text.clone())
+                    }
+                    _ => Err(error("StringDiagnostic has no text result")),
+                }
+            }
+            _ => Err(error(
+                "onFailure requires text, a function handle, or a supported Diagnostic",
+            )),
+        }
+    };
+    let limits = runmat_test::protocol::ProtocolLimits::default();
+    let messages = match &args[1] {
+        Value::StringArray(strings) => {
+            if strings.data().len() > limits.max_diagnostics_per_attempt as usize {
+                return Err(error("onFailure exceeded the diagnostic item budget"));
+            }
+            let mut messages = Vec::with_capacity(strings.data().len());
+            let mut bytes = 0usize;
+            for string in strings.data() {
+                let text = string
+                    .as_str()
+                    .ok_or_else(|| error("missing failure diagnostic string"))?;
+                bytes = bytes.saturating_add(text.len());
+                if bytes > limits.max_output_bytes_per_attempt as usize {
+                    return Err(error("onFailure exceeded the diagnostic text budget"));
+                }
+                messages.push(text.to_owned());
+            }
+            messages
+        }
+        value => {
+            let text = supported(value)?;
+            if text.as_str().len() > limits.max_output_bytes_per_attempt as usize {
+                return Err(error("onFailure exceeded the diagnostic text budget"));
+            }
+            vec![text.as_str().to_owned()]
+        }
+    };
+    crate::testing::register_failure_text(runtime, &args[0], messages, include_assumptions)
+        .map_err(error)?;
+    Ok(Value::output_list(Vec::new()))
+}
+
+macro_rules! diagnostic_record_selection {
+    ($function:ident, $name:literal, $descriptor:ident, $kind:ident) => {
+        #[runmat_macros::runtime_builtin(
+                            name = $name,
+                            binding_variant = "default",
+                            context = true,
+                            builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+                        )]
+        fn $function(
+            runtime: Option<crate::context::RuntimeContext>,
+            records: Value,
+        ) -> BuiltinResult<crate::execution::RootedValue> {
+            crate::output_count::validate_bounded_outputs_in(
+                &runmat_builtins::$descriptor,
+                &runmat_builtins::DIAGNOSTIC_RECORD_SELECTION_OUTPUT_ERROR,
+                $name,
+                runtime.as_ref(),
+            )?;
+            crate::testing::select_diagnostic_records(
+                runtime.as_ref(),
+                records,
+                crate::testing::RecordSelection::$kind,
+            )
+        }
+    };
+}
+
+diagnostic_record_selection!(
+    select_failed_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectFailed",
+    SELECT_FAILED_RECORDS_DESCRIPTOR,
+    Failed
+);
+diagnostic_record_selection!(
+    select_incomplete_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectIncomplete",
+    SELECT_INCOMPLETE_RECORDS_DESCRIPTOR,
+    Incomplete
+);
+diagnostic_record_selection!(
+    select_logged_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectLogged",
+    SELECT_LOGGED_RECORDS_DESCRIPTOR,
+    Logged
+);
+diagnostic_record_selection!(
+    select_passed_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectPassed",
+    SELECT_PASSED_RECORDS_DESCRIPTOR,
+    Passed
+);
 
 fn validate_test_case(receiver: &Value) -> BuiltinResult<()> {
     crate::testing::ensure_testing_classes();
@@ -202,12 +453,6 @@ fn diagnostic_message(value: &Value) -> BuiltinResult<String> {
     }
 }
 
-fn empty_value() -> BuiltinResult<Value> {
-    runmat_value::Tensor::new(Vec::new(), vec![0, 0])
-        .map(Value::Tensor)
-        .map_err(|error| testing_diagnostic_error(error))
-}
-
 fn testing_diagnostic_error(message: impl Into<String>) -> crate::RuntimeError {
     crate::build_runtime_error(message)
         .with_identifier("RunMat:Testing:InvalidDiagnostic")
@@ -232,12 +477,12 @@ mod tests {
     }
 
     fn log(args: Vec<Value>) -> BuiltinResult<Value> {
-        super::log(
+        futures::executor::block_on(super::log(
             None,
             crate::execution::RootedValues::new(args)
                 .map_err(|error| error.into_runtime_error())?
                 .into(),
-        )
+        ))
     }
     use crate::testing::ActiveTestContext;
     use runmat_test::context::TestExecutionContext;

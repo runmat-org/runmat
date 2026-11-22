@@ -160,6 +160,7 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
         NumericalThreadLimit, RuntimeGraphicsCallbackQueue, RuntimeLanguageMode,
         RuntimeLanguagePolicy,
     };
+    use crate::user_functions::{self, BoundFunctionInvoker, FunctionInvoker};
     use std::num::NonZeroUsize;
 
     let cancellation = CancellationSource::new();
@@ -176,7 +177,33 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
     });
     let state = Rc::downgrade(original.state());
     let execution = Rc::downgrade(original.execution());
-    let selected = original.capture_background_callback(false).unwrap();
+    let session_bound: Rc<BoundFunctionInvoker> = Rc::new(|_, _, _, _, _| unreachable!());
+    let session_semantic: Rc<FunctionInvoker> = Rc::new(|_, _, _, _| unreachable!());
+    original.set_bound_function_invoker(Some(session_bound.clone()));
+    original.state().call.borrow_mut().semantic_invoker = Some(session_semantic.clone());
+    let selected = {
+        let _parent = original.enter();
+        let vm_bound: Rc<BoundFunctionInvoker> = Rc::new(|_, _, _, _, _| unreachable!());
+        let vm_semantic: Rc<FunctionInvoker> = Rc::new(|_, _, _, _| unreachable!());
+        let _bound =
+            user_functions::install_local_bound_function_invoker(vm_bound.clone()).unwrap();
+        let _semantic =
+            user_functions::install_local_semantic_function_invoker(vm_semantic.clone()).unwrap();
+        assert!(Rc::ptr_eq(
+            &user_functions::current_bound_function_invoker().unwrap(),
+            &vm_bound,
+        ));
+        assert!(Rc::ptr_eq(
+            &user_functions::current_semantic_function_invoker().unwrap(),
+            &vm_semantic,
+        ));
+        original.capture_background_callback(false).unwrap()
+    };
+    let masked = {
+        let _parent = original.enter();
+        let _mask = user_functions::clear_semantic_function_invoker().unwrap();
+        original.capture_background_callback(false).unwrap()
+    };
     let restricted = original
         .clone()
         .without_session_source_lookup()
@@ -202,6 +229,26 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
             RuntimeServicePorts::default().with_graphics_callback_queue(queue.downgrade()),
         );
     let restored = selected(&attachment).unwrap();
+    // Later session changes cannot replace the callable entry points that
+    // were available when the callback was selected.
+    original.set_bound_function_invoker(None);
+    original.state().call.borrow_mut().semantic_invoker = None;
+    {
+        let _callback = restored.enter();
+        assert!(Rc::ptr_eq(
+            &user_functions::current_bound_function_invoker().unwrap(),
+            &session_bound,
+        ));
+        assert!(Rc::ptr_eq(
+            &user_functions::current_semantic_function_invoker().unwrap(),
+            &session_semantic,
+        ));
+    }
+    {
+        let masked = masked(&attachment).unwrap();
+        let _callback = masked.enter();
+        assert!(user_functions::current_semantic_function_invoker().is_none());
+    }
     assert_eq!(
         restored.dense_evd_thread_limit(),
         NumericalThreadLimit::new(4)
@@ -297,6 +344,7 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
             _paths: Vec<std::path::PathBuf>,
             _search_paths: Vec<std::path::PathBuf>,
             _configuration: super::AnalyzerConfiguration,
+            _provider_identity: Option<std::sync::Weak<dyn Send + Sync>>,
         ) -> super::RuntimeServiceFuture<Result<Vec<super::AnalyzedSource>, crate::RuntimeError>>
         {
             panic!("caller analyzer must not run in worker isolation fixture")
@@ -305,6 +353,7 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
         fn apply_source_edits(
             &self,
             _runtime: RuntimeContext,
+            _original_provider: std::sync::Weak<dyn Send + Sync>,
             _request: super::AnalyzerSourceEdits,
         ) -> super::RuntimeServiceFuture<Result<(), crate::RuntimeError>> {
             panic!("caller edit authority must not run in worker isolation fixture")

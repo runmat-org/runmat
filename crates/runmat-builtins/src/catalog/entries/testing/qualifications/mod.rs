@@ -198,6 +198,7 @@ const fn entry(
                 | BuiltinAsyncBehavior::MaySuspendLocally
                 | BuiltinAsyncBehavior::RequiresAsyncRuntime => &[
                     EffectKind::EnvironmentWrite,
+                    EffectKind::HostCallback,
                     EffectKind::MaySuspend,
                     EffectKind::MayThrow,
                 ],
@@ -219,35 +220,35 @@ pub const ASSERT_EQUAL_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     documentation::ASSERT_EQUAL,
     &ASSERT_EQUAL_DESCRIPTOR,
     inference::assert_equal,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const ASSERT_THAT_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.assertThat",
     documentation::ASSERT_THAT,
     &ASSERT_THAT_DESCRIPTOR,
     inference::assert_that,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const ASSERT_TRUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.assertTrue",
     documentation::ASSERT_TRUE,
     &ASSERT_TRUE_DESCRIPTOR,
     inference::assert_true,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const ASSUME_EQUAL_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.assumeEqual",
     documentation::ASSUME_EQUAL,
     &ASSUME_EQUAL_DESCRIPTOR,
     inference::assume_equal,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 pub const ASSUME_TRUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     "matlab.unittest.TestCase.assumeTrue",
     documentation::ASSUME_TRUE,
     &ASSUME_TRUE_DESCRIPTOR,
     inference::assume_true,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[

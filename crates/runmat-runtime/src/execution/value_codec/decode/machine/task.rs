@@ -346,6 +346,12 @@ fn decode_task<'a>(
                 }))?;
         }
         InlineValue::DurablePlainObject(value) => {
+            if runmat_types::standard::is_runner_issued_build_result(&value.class_identity) {
+                return Err(ValueCodecError::unsupported(
+                    &path,
+                    "runner-issued build results require a typed durable codec",
+                ));
+            }
             machine
                 .tasks
                 .push(Task::Expand(expansion::Expansion::PlainObject {
@@ -376,6 +382,12 @@ fn decode_task<'a>(
                 }))?;
         }
         InlineValue::DurableObjectArray(value) => {
+            if runmat_types::standard::is_runner_issued_build_result(&value.class_identity) {
+                return Err(ValueCodecError::unsupported(
+                    &path,
+                    "runner-issued build results require a typed durable codec",
+                ));
+            }
             machine
                 .tasks
                 .push(Task::Expand(expansion::Expansion::ObjectArray {

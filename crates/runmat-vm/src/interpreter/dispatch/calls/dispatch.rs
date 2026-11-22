@@ -13,6 +13,8 @@ enum OutputPublication {
     Sequence,
 }
 
+#[path = "dispatch/authored.rs"]
+mod authored;
 #[path = "dispatch/builtin.rs"]
 mod builtin;
 #[path = "dispatch/expanded.rs"]
@@ -32,6 +34,7 @@ pub(in crate::interpreter::dispatch) struct CallDispatchContext<'a> {
     pub context: &'a crate::bytecode::program::ExecutionContext,
     pub imports: &'a Vec<(Vec<String>, bool)>,
     pub pc: usize,
+    pub span: Option<runmat_types::Span>,
     pub source_id: Option<runmat_hir::SourceId>,
     pub source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
     pub call_arg_spans: Option<runmat_runtime::callsite::CallsiteSpans>,
@@ -71,6 +74,7 @@ pub(in crate::interpreter::dispatch) fn dispatch_call<'a>(
         | Instr::CallSemanticFunctionExpandMultiOutput(..)
         | Instr::CallSemanticNestedFunctionExpandMultiOutput { .. } => suspend_expanded(ctx),
         Instr::CallAutomaticStatement { .. } => suspend_expanded(ctx),
+        Instr::CallAuthoredFree { .. } => suspend_authored(ctx),
         Instr::CallMethodOrMemberIndexMulti { .. }
         | Instr::CallMethodOrMemberIndexExpandMultiOutput { .. } => suspend_method(ctx),
         _ => unreachable!("call dispatcher received a non-call instruction"),
@@ -101,6 +105,12 @@ fn suspend_workspace(ctx: CallDispatchContext<'_>) -> CallFuture<'_> {
 fn suspend_expanded(ctx: CallDispatchContext<'_>) -> CallFuture<'_> {
     let context = ctx.context;
     control::admit(&context.runtime, move || expanded::dispatch(ctx))
+}
+
+#[inline(never)]
+fn suspend_authored(ctx: CallDispatchContext<'_>) -> CallFuture<'_> {
+    let context = ctx.context;
+    control::admit(&context.runtime, move || authored::dispatch(ctx))
 }
 
 #[inline(never)]

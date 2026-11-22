@@ -1,7 +1,11 @@
 use crate::{
-    build_runtime_error, call::BuiltinArguments, context::RuntimeContext, execution::RootedValue,
+    build_runtime_error,
+    call::BuiltinArguments,
+    context::{BuildPlanProjectProjection, RuntimeContext, StandaloneBuildPlanLocation},
+    execution::RootedValue,
     BuiltinResult,
 };
+use runmat_types::EffectKind;
 use runmat_value::Value;
 
 use crate::object::indexing::{
@@ -10,13 +14,15 @@ use crate::object::indexing::{
 };
 use crate::object::protocol::{self, ObjectAccessContext, SubscriptReadRequest};
 
+mod run_options;
+
 #[runmat_macros::runtime_builtin(
     name = "buildplan",
     binding_variant = "default",
     context = true,
     builtin_path = "crate::builtins::buildplan"
 )]
-fn buildplan_builtin(
+async fn buildplan_builtin(
     runtime: Option<RuntimeContext>,
     arguments: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
@@ -31,7 +37,8 @@ fn buildplan_builtin(
         ));
     }
     let context = runtime.as_ref().ok_or_else(required)?;
-    if let Ok(program) = context.service_ports().require_program("buildplan") {
+    let program = context.service_ports().require_program("buildplan").ok();
+    if let Some(program) = program {
         if let Some(plan) = program.author_build_plan(context, arguments.first())? {
             return Ok(plan);
         }
@@ -41,26 +48,157 @@ fn buildplan_builtin(
     }
     context
         .service_ports()
-        .require_selected_local_effect(runmat_types::EffectKind::EnvironmentRead)?;
-    let _scope = context.enter();
-    let root = runmat_filesystem::current_dir().map_err(|source| {
-        build_runtime_error(format!("cannot read the Plan root folder: {source}"))
-            .with_identifier("RunMat:buildplan:RootFolderUnavailable")
-            .with_builtin("buildplan")
-            .build()
-    })?;
-    context.empty_build_plan_at(root.to_str().ok_or_else(|| {
-        error(
-            "RunMat:buildplan:RootFolderUnavailable",
-            "the current folder is not valid UTF-8",
-        )
-    })?)
+        .require_selected_local_effect(EffectKind::EnvironmentRead)?;
+    let inspect = program
+        .filter(|_| {
+            context
+                .service_ports()
+                .require_selected_local_effect(EffectKind::FilesystemRead)
+                .is_ok()
+        })
+        .and_then(|program| program.inspect_standalone_build_plan(context.clone()));
+    let StandaloneBuildPlanLocation { root, project } = match inspect {
+        Some(inspect) => inspect.await?,
+        None => {
+            let _scope = context.enter();
+            let root = runmat_filesystem::current_dir().map_err(|source| {
+                build_runtime_error(format!("cannot read the Plan root folder: {source}"))
+                    .with_identifier("RunMat:buildplan:RootFolderUnavailable")
+                    .with_builtin("buildplan")
+                    .build()
+            })?;
+            StandaloneBuildPlanLocation {
+                root,
+                project: BuildPlanProjectProjection::Unavailable,
+            }
+        }
+    };
+    context.empty_build_plan_at(
+        root.to_str().ok_or_else(|| {
+            error(
+                "RunMat:buildplan:RootFolderUnavailable",
+                "the current folder is not valid UTF-8",
+            )
+        })?,
+        project,
+    )
 }
 
 fn required() -> crate::RuntimeError {
     error(
         "RunMat:buildplan:BuildFileRequired",
         "buildplan requires an active selected BuildFile",
+    )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Plan.load",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn plan_load(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let invalid = || error(
+        "RunMat:buildplan:InvalidLoadInput",
+        "Plan.load accepts no input or one nonempty string scalar or character vector",
+    );
+    let path = match arguments.len() {
+        0 => None,
+        1 => Some(std::path::PathBuf::from(
+            value_text_scalar_string(arguments.first().ok_or_else(invalid)?)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(invalid)?,
+        )),
+        _ => return Err(invalid()),
+    };
+    let service = runtime
+        .service_ports()
+        .require_program("Plan.load")
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    service.load_build_plan(runtime.clone(), path)?.await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Plan.run",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn plan_run(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let Some(plan @ Value::Object(object)) = arguments.first() else {
+        return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
+    };
+    if !object.is_class(runmat_types::standard::BUILD_PLAN) {
+        return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
+    }
+    let (selected, options) = run_options::parse(&arguments, &runtime)?;
+    let service = runtime
+        .service_ports()
+        .require_program("Plan.run")
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    service.run_build_plan(runtime.clone(), plan, selected, options)?.await
+}
+
+fn validate_plan_method_outputs(count: Option<usize>) -> BuiltinResult<()> {
+    if count.is_some_and(|count| count > 1) {
+        return Err(error("RunMat:buildplan:TooManyOutputs", "Plan methods return one value"));
+    }
+    Ok(())
+}
+
+fn plan_method_context(runtime: Option<RuntimeContext>) -> BuiltinResult<RuntimeContext> {
+    let runtime = runtime.ok_or_else(|| error(
+        "RunMat:BuildTool:ActiveInterpreter",
+        "Plan methods require a selected foreground interpreter",
+    ))?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&runtime),
+        "selected Plan methods",
+        "Plan methods require unrestricted workspace",
+    )?;
+    Ok(runtime)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.project.Project.isLoaded",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn matlab_project_is_loaded(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let required = || {
+        build_runtime_error("isLoaded requires a live selected Project inspection")
+            .with_identifier("RunMat:buildplan:ProjectUnavailable")
+            .with_builtin("matlab.project.Project.isLoaded")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build()
+    };
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    let Some(Value::HandleObject(receiver)) = arguments.first().filter(|_| arguments.len() == 1)
+    else {
+        return Err(required());
+    };
+    RootedValue::in_context(
+        Value::Bool(runtime.matlab_project_inspection_loaded(receiver)?),
+        runtime,
     )
 }
 
@@ -114,6 +252,10 @@ fn buildtool_task(
 
 fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Vec<RootedValue>> {
     let actions = crate::context::task_action_inputs(runtime, value)?;
+    admit_task_actions(runtime, &actions)
+}
+
+fn admit_task_actions(runtime: &RuntimeContext, actions: &[&Value]) -> BuiltinResult<Vec<RootedValue>> {
     if actions.is_empty() {
         return Ok(Vec::new());
     }
@@ -121,7 +263,7 @@ fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult
         .service_ports()
         .require_program("admit Task actions")
         .map_err(|_| required())?;
-    service.admit_build_task_actions(runtime, &actions)
+    service.admit_build_task_actions(runtime, actions)
 }
 
 fn invalid_task_options() -> crate::RuntimeError {
@@ -206,6 +348,11 @@ async fn plan_subsasgn(
             .await
         }
         ObjectIndexKind::Member => {
+            let original = if matches!(&plan, Value::Object(plan) if plan.loaded_build_plan_lease().is_some()) {
+                Some(RootedValue::in_context(plan.clone(), runtime)?)
+            } else {
+                None
+            };
             let proposal = protocol::assign_builtin_subscript_path(
                 Some(runtime),
                 plan,
@@ -214,7 +361,11 @@ async fn plan_subsasgn(
                 ObjectAccessContext::default(),
             )
             .await?;
-            crate::context::normalize_plan_default_tasks(runtime, proposal.value())
+            let proposal = crate::context::normalize_plan_default_tasks(runtime, proposal.value())?;
+            if let Some(original) = original {
+                validate_plan_proposal(runtime, original.value(), proposal.value())?;
+            }
+            Ok(proposal)
         }
         ObjectIndexKind::Brace => Err(invalid_key()),
     }
@@ -234,14 +385,23 @@ async fn write_named_task(
         ));
     };
     let proposal = crate::context::propose_named_task(runtime, &plan, key, rhs)?;
+    validate_plan_proposal(runtime, &plan, proposal.value())?;
+    Ok(proposal)
+}
+
+fn validate_plan_proposal(
+    runtime: &RuntimeContext,
+    plan: &Value,
+    proposal: &Value,
+) -> BuiltinResult<()> {
     let validated_by_build_file = match runtime.service_ports().require_program("edit build plan") {
-        Ok(service) => service.validate_build_plan_edit(runtime, &plan, proposal.value())?,
+        Ok(service) => service.validate_build_plan_edit(runtime, plan, proposal)?,
         Err(_) => false,
     };
     if !validated_by_build_file {
-        crate::context::validate_detached_build_plan_edit(runtime, &plan, proposal.value())?;
+        crate::context::validate_detached_build_plan_edit(runtime, plan, proposal)?;
     }
-    Ok(proposal)
+    Ok(())
 }
 
 #[runmat_macros::runtime_builtin(
@@ -271,14 +431,11 @@ async fn task_subsasgn(
     }
     if matches!(path.steps()[0].selector(), ObjectIndexSelector::Member(name) if name.as_str() == "Actions")
     {
-        if path.steps().len() != 1 {
-            return Err(error(
-                "RunMat:buildplan:IndexedActionAssignmentUnavailable",
-                "assign the complete Task action list",
-            ));
+        if path.steps().len() == 1 {
+            let actions = retain_task_actions(runtime, &rhs)?;
+            return crate::context::replace_task_actions(runtime, &task, &actions);
         }
-        let actions = retain_task_actions(runtime, &rhs)?;
-        return crate::context::replace_task_actions(runtime, &task, &actions);
+        return edit_indexed_task_action(runtime, &task, path.steps(), &rhs).await;
     }
     let proposal = protocol::assign_builtin_subscript_path(
         Some(runtime),
@@ -289,6 +446,61 @@ async fn task_subsasgn(
     )
     .await?;
     crate::context::normalize_task_edit(runtime, proposal.value(), None)
+}
+
+async fn edit_indexed_task_action(
+    runtime: &RuntimeContext,
+    task: &Value,
+    path: &[ObjectSubscript],
+    rhs: &Value,
+) -> BuiltinResult<RootedValue> {
+    use crate::indexing::selectors::{index_scalar_from_value_in_context, IndexScalar};
+
+    let invalid = || error(
+        "RunMat:buildplan:InvalidActionSubscript",
+        "replace one Task action or append at the next position using a positive integer scalar",
+    );
+    let [_, step] = path else {
+        return Err(invalid());
+    };
+    if step.kind() != ObjectIndexKind::Paren {
+        return Err(invalid());
+    }
+    let index = match step.selector() {
+        ObjectIndexSelector::ScalarIndices { indices } => {
+            let [index] = indices.as_slice() else {
+                return Err(invalid());
+            };
+            *index
+        }
+        ObjectIndexSelector::IndexValues { components } => {
+            let [ObjectIndexComponent::Value(value @ (Value::Num(_) | Value::Int(_) | Value::Tensor(_)))] =
+                components.as_slice()
+            else {
+                return Err(invalid());
+            };
+            index_scalar_from_value_in_context(Some(runtime), value)
+                .await?
+                .and_then(IndexScalar::positive_usize)
+                .ok_or_else(invalid)?
+        }
+        ObjectIndexSelector::Member(_) => return Err(invalid()),
+    };
+    let upper = crate::context::task_action_count(task)?
+        .checked_add(1)
+        .ok_or_else(invalid)?;
+    if !(1..=upper).contains(&index) {
+        return Err(invalid());
+    }
+    let inputs = crate::context::task_action_inputs(runtime, rhs)?;
+    if inputs.len() != 1 {
+        return Err(error("RunMat:buildplan:InvalidTaskActions", "indexed assignment requires one Task action"));
+    }
+    let actions = admit_task_actions(runtime, &inputs)?;
+    let [action] = actions.as_slice() else {
+        return Err(error("RunMat:buildplan:InvalidTaskActions", "expected one admitted local Task action"));
+    };
+    crate::context::replace_task_action_at(runtime, task, index, action)
 }
 
 fn plan_key(step: &ObjectSubscript) -> BuiltinResult<&str> {

@@ -53,16 +53,30 @@ fn descriptor_retains_exact_payloads_and_only_constructs_metadata() {
         Some(StaticClassIdentity::new("fileDatastore").owned())
     );
     assert!(object.properties_complete);
-    assert_eq!(object.properties.len(), 5);
+    assert_eq!(
+        object
+            .properties
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        [
+            "FileExtensions",
+            "Files",
+            "IncludeSubfolders",
+            "ReadFcn",
+            "ReadMode",
+            "UniformRead"
+        ]
+    );
     assert_eq!(object.handle_semantics, Some(false));
     for field in ["Files", "ReadFcn"] {
         assert_eq!(object.properties[field].kind, integer.kind);
         assert_eq!(object.properties[field].shape, integer.shape);
     }
-    assert_eq!(
-        object.properties["IncludeSubfolders"].kind,
-        ValueKindFact::Logical
-    );
+    for field in ["IncludeSubfolders", "UniformRead"] {
+        assert_eq!(object.properties[field].kind, ValueKindFact::Logical);
+        assert_eq!(object.properties[field].shape, ShapeFact::Scalar);
+    }
     assert_eq!(
         FILE_DATASTORE_ENTRY.contract.maturity,
         crate::BuiltinContractMaturity::Incomplete

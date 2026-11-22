@@ -92,16 +92,21 @@ pub use object::optimization_variable;
 pub use object::warm_start;
 pub use object::zoned_datetime;
 pub use object::LinearRowRole;
+pub use object::PortfolioCovarianceCertificate;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
+pub use object::BuildPlanSourceLease;
 pub use object::FeaMeshLocation;
+pub use object::{GraphicsAppEditorChange, GraphicsAppEditorCommit, GraphicsAppEditorOutcome};
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
-    DeferredFileDatastoreLocation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
-    DeferredTallStep, DeferredTallUnary, DynamicPropertyAdmissionError, DynamicPropertyDef,
+    DeferredFileDatastoreLocation, DeferredFileDatastoreOperation, DeferredTallEvaluation,
+    DeferredTallInput, DeferredTallPlan, DeferredTallStep, DeferredTallUnary,
+    DynamicPropertyAdmissionError, DynamicPropertyDef,
     ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
-    GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,
+    GraphicsCallbackRolePayload, GraphicsGridChild, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer,
+    GraphicsReceiverKind,
     GraphicsReceiverOwner, GraphicsReceiverRef, GraphicsSceneLease, HandleRef, Listener,
     MemmapElementType, MemmapFieldState, MemmapFormatPresentationState, MemmapReceiverAuthority,
     MemmapReceiverState, ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError,
@@ -112,6 +117,7 @@ pub use object::{
     SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
     SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder, ValidatedObjectArrayParts,
 };
+pub use object::{ContextInteractionCoordinates, ContextTableInteraction};
 pub use object::{
     DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,

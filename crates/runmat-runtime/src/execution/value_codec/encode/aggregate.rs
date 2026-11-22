@@ -70,6 +70,12 @@ pub(super) fn object_array(
     runtime: Option<&dyn super::InlineSourceAuthority>,
     workspace: Option<&super::super::ValidationWorkspaceOwner>,
 ) -> Result<DurableObjectArray, ValueCodecError> {
+    if runmat_types::standard::is_runner_issued_build_result(value.class_name()) {
+        return Err(ValueCodecError::unsupported(
+            path,
+            "runner-issued build results require a typed durable codec",
+        ));
+    }
     if value.builtin_family().is_some() {
         return Err(ValueCodecError::unsupported(
             path,
@@ -108,6 +114,12 @@ pub(super) fn plain_object(
     runtime: Option<&dyn super::InlineSourceAuthority>,
     workspace: Option<&super::super::ValidationWorkspaceOwner>,
 ) -> Result<DurablePlainObject, ValueCodecError> {
+    if runmat_types::standard::is_runner_issued_build_result(value.class_name()) {
+        return Err(ValueCodecError::unsupported(
+            path,
+            "runner-issued build results require a typed durable codec",
+        ));
+    }
     if runmat_value::zoned_datetime::ZonedArray::from_object(value)
         .map_err(|error| ValueCodecError::invalid(path, error))?
         .is_some()

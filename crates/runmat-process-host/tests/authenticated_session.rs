@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use runmat_process_host::ipc::{
     authenticate_driver, authenticate_host, HostHandshake, SessionSecret,
 };
@@ -19,13 +21,18 @@ async fn both_stdio_peers_authenticate_and_negotiate_limits() {
     let host = authenticate_host(
         &mut host_reader,
         &mut host_writer,
-        HostHandshake::new("runmat.extension", 1, 2048),
+        // Even the smallest valid authentication response cannot fit in a
+        // 32-byte workload frame. That limit applies after authentication.
+        HostHandshake::new("runmat.extension", 1, 32),
         &host_secret,
     );
-    let (driver, host) = tokio::join!(driver, host);
+    let (driver, host) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(driver, host) })
+            .await
+            .expect("both peers complete authentication independently of the workload limit");
 
-    assert_eq!(driver.unwrap().limits.max_message_bytes, 2048);
-    assert_eq!(host.unwrap().limits.max_message_bytes, 2048);
+    assert_eq!(driver.unwrap().limits.max_message_bytes, 32);
+    assert_eq!(host.unwrap().limits.max_message_bytes, 32);
 }
 
 #[tokio::test]

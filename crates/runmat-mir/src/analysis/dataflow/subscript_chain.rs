@@ -82,6 +82,7 @@ pub(crate) fn infer(
                 member,
                 arguments,
                 semantic_fallback,
+                ..
             } => {
                 if semantic_fallback.is_some() {
                     effects.0.insert(runmat_types::EffectKind::Unknown);
@@ -180,6 +181,7 @@ pub(crate) fn infer_sequence(
                     member,
                     arguments,
                     semantic_fallback,
+                    ..
                 } => {
                     if semantic_fallback.is_some() {
                         return runmat_types::SequenceFactInference {
@@ -257,6 +259,7 @@ pub(crate) fn infer_sequence(
                 member,
                 arguments,
                 semantic_fallback,
+                ..
             } => {
                 if semantic_fallback.is_some() {
                     return runmat_types::SequenceFactInference {

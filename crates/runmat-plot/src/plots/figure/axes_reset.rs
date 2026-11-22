@@ -22,6 +22,7 @@ impl Figure {
         reset.colorbar_enabled = previous.colorbar_enabled;
         reset.view_revision = previous.view_revision.wrapping_add(1);
         self.axes_metadata[axes_index] = reset;
+        self.refresh_prepared_tick_readback(axes_index);
         if axes_index == self.active_axes_index {
             self.sync_legacy_fields_from_active_axes();
         }

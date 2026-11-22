@@ -23,7 +23,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Behavior",
             paragraphs: &[
                 concat!(
-                    "RunMat registers class-qualified forms for `int8.empty`, ",
+                    "RunMat registers class-qualified forms for `half.empty`, `int8.empty`, ",
                     "`int16.empty`, `int32.empty`, `int64.empty`, `uint8.empty`, ",
                     "`uint16.empty`, `uint32.empty`, and `uint64.empty`.",
                 ),

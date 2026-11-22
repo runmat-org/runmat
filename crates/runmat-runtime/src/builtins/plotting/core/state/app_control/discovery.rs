@@ -21,6 +21,17 @@ impl HandleDiscovery {
         }
     }
 
+    fn for_read(guard: &PlotRegistry, _state: &FigureState, runtime: &RuntimeContext) -> Self {
+        let discovery = Self::selected(guard, runtime);
+        #[cfg(any(test, feature = "menu-qualification"))]
+        let discovery = Self {
+            in_callback: discovery.in_callback
+                || callbacks::lifecycle::can_discover(guard, _state, runtime),
+            ..discovery
+        };
+        discovery
+    }
+
     pub(super) fn includes(self, entry: &Entry) -> bool {
         entry
             .properties
@@ -29,7 +40,7 @@ impl HandleDiscovery {
     }
 }
 
-fn direct_children<'a>(
+pub(super) fn direct_children<'a>(
     state: &'a FigureState,
     parent: Option<&HierarchyControl<'a>>,
     owner: RuntimeContextLocalId,
@@ -63,7 +74,7 @@ fn require_app_figure(
     name: &'static str,
 ) -> BuiltinResult<()> {
     if state.figure.kind() != FigureKind::Ui
-        && (state.ordinary_control_owner != Some(runtime.local_identity())
+        && (state.control_owner != Some(runtime.local_identity())
             || state.figure.app_control_frames().is_empty())
     {
         return Err(failure(
@@ -77,17 +88,21 @@ fn require_app_figure(
 struct FigureChildren<'a> {
     controls: Vec<HierarchyControl<'a>>,
     tables: Vec<callbacks::GraphicsValueToken>,
-    axes: Vec<(usize, callbacks::GraphicsValueToken)>,
+    // Axes use retained tokens or exact receivers; only the controls borrow
+    // registry entries. Let callers carry the owned handles out of the lock.
+    axes: Vec<(usize, DiscoveryHandle<'static>)>,
 }
 
 fn direct_figure_children<'a>(
     guard: &PlotRegistry,
     state: &'a FigureState,
-    figure: FigureHandle,
+    selection: &GraphicsPropertySelection,
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     name: &'static str,
 ) -> BuiltinResult<Option<FigureChildren<'a>>> {
+    let figure = selection.figure_handle();
+    let visibility = HandleDiscovery::for_read(guard, state, runtime);
     let mut unsupported =
         state.figure.sg_title.is_some() || state.figure.geometry_source().is_some();
     let mut has_live_axes = false;
@@ -100,19 +115,27 @@ fn direct_figure_children<'a>(
             continue;
         };
         has_live_axes = true;
+        if metadata.app_grid_placement.is_some() {
+            continue;
+        }
         let value = state
             .axes_receivers
             .get(&index)
             .and_then(|entry| entry.value.as_ref());
         match (metadata.presentation, metadata.overlay_parent, value) {
             (AxesPresentation::Ui, None, Some(value)) if value.is_visible_to(Some(runtime)) => {
-                axes.push((index, value.clone()));
+                axes.push((index, DiscoveryHandle::Retained(value.clone())));
             }
             (AxesPresentation::Ui, None, Some(_)) => {
                 return Err(failure(
                     name,
                     "ui axes belong to another or retired Runtime",
                 ));
+            }
+            (AxesPresentation::Plot, None, _) if state.has_menu_discovery() => {
+                let receiver = state.axes_receivers.get(&index)
+                    .ok_or_else(|| failure(name, "ordinary Axes was not captured for discovery"))?;
+                axes.push((index, DiscoveryHandle::Exact(receiver.receiver.clone())));
             }
             _ => unsupported = true,
         }
@@ -124,7 +147,8 @@ fn direct_figure_children<'a>(
             matches!(child, PlotChildHandleState::ColorBar(bar) if bar.figure == figure)
         });
     if unsupported {
-        if state.figure.app_control_frames().is_empty()
+        if !state.has_menu_discovery()
+            && state.figure.app_control_frames().is_empty()
             && state.figure.ui_tables().is_empty()
             && axes.is_empty()
         {
@@ -148,14 +172,16 @@ fn direct_figure_children<'a>(
             .get(&frame.id())
             .filter(|entry| entry.receiver_value.is_visible_to(Some(runtime)))
             .ok_or_else(|| failure(name, "app table belongs to another or retired Runtime"))?;
-        tables.push(entry.receiver_value.clone());
+        if frame.grid_placement().is_none() {
+            tables.push(entry.receiver_value.clone());
+        }
     }
     Ok(Some(FigureChildren {
         controls: direct_children(
             state,
             None,
             runtime.local_identity(),
-            HandleDiscovery::selected(guard, runtime),
+            visibility,
             name,
         )?,
         tables,
@@ -175,7 +201,7 @@ fn direct_axes_children(
     let metadata = state
         .figure
         .axes_metadata(index)
-        .filter(|metadata| metadata.presentation == AxesPresentation::Ui)
+        .filter(|metadata| metadata.presentation == AxesPresentation::Ui || state.has_menu_discovery())
         .ok_or_else(|| failure(name, "ui axes retired during discovery"))?;
     // Rulers and title/label text are dedicated axes properties, not chart
     // children of a typed UIAxes. Legacy numeric findobj still visits them.
@@ -198,8 +224,26 @@ fn direct_axes_children(
         if entry.state.figure_axes() != (figure, index) {
             continue;
         }
-        let PlotChildHandleState::Surface(surface) = entry.state.as_ref() else {
-            return Err(unsupported());
+        let surface = match entry.state.as_ref() {
+            PlotChildHandleState::Surface(surface) => surface,
+            // A property snapshot can issue these metadata handles before
+            // Children is read. They aren't chart entries in the scene.
+            PlotChildHandleState::Decoration(decoration)
+                if matches!(
+                    decoration.kind,
+                    PlotObjectKind::Title
+                        | PlotObjectKind::Subtitle
+                        | PlotObjectKind::XLabel
+                        | PlotObjectKind::YLabel
+                        | PlotObjectKind::ZLabel
+                        | PlotObjectKind::XAxis
+                        | PlotObjectKind::YAxis
+                        | PlotObjectKind::SuperTitle
+                ) =>
+            {
+                continue;
+            }
+            _ => return Err(unsupported()),
         };
         let Some(value) = entry.value.as_ref() else {
             return Err(unsupported());
@@ -234,6 +278,96 @@ fn direct_axes_children(
 enum DiscoveryHandle<'a> {
     Original(&'a Value),
     Retained(callbacks::GraphicsValueToken),
+    Exact(GraphicsReceiverRef),
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+struct MenuDiscoveryRevision {
+    selection: GraphicsPropertySelection,
+    generation: super::super::app_menu::MenuDiscoveryGeneration,
+    show_hidden: bool,
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+impl MenuDiscoveryRevision {
+    fn capture(
+        guard: &PlotRegistry,
+        state: &FigureState,
+        selection: &GraphicsPropertySelection,
+    ) -> Self {
+        Self {
+            selection: selection.clone(),
+            generation: state.app_menus.discovery_generation(),
+            show_hidden: guard.root_show_hidden_handles,
+        }
+    }
+
+    fn ensure_current(
+        &self,
+        guard: &PlotRegistry,
+        runtime: &RuntimeContext,
+        name: &'static str,
+    ) -> BuiltinResult<()> {
+        let state = super::super::app_menu::owned_figure(guard, runtime, &self.selection, name)?;
+        if self.show_hidden != guard.root_show_hidden_handles
+            || !state.app_menus.matches_discovery_generation(&self.generation)
+        {
+            return Err(failure(name, "menu hierarchy changed during discovery"));
+        }
+        Ok(())
+    }
+}
+
+fn figure_menu_children<'a>(
+    guard: &PlotRegistry,
+    state: &FigureState,
+    selection: &GraphicsPropertySelection,
+    runtime: &RuntimeContext,
+    visibility: HandleDiscovery,
+    name: &'static str,
+) -> BuiltinResult<Vec<DiscoveryHandle<'a>>> {
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if state.has_menu_discovery() {
+        super::super::app_menu::owned_figure(guard, runtime, selection, name)?;
+        return Ok(state.app_menus.discovery_children(
+            selection.receiver(), runtime, visibility.in_callback, visibility.show_hidden,
+        ).map(|entry| DiscoveryHandle::Retained(entry.discovery_value())).collect());
+    }
+    let _ = (guard, state, selection, runtime, visibility, name);
+    Ok(Vec::new())
+}
+
+fn prepare_figure_discovery(
+    guard: &mut PlotRegistry,
+    selection: &GraphicsPropertySelection,
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let state = selection.validate(guard).map_err(|err| map_figure_error(name, err))?;
+    if !state.has_menu_discovery() {
+        return require_app_figure(state, runtime, name);
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    {
+        super::super::app_menu::owned_figure(guard, runtime, selection, name)?;
+        // Issue through the same ordinary Axes owner that already binds
+        // callbacks, never from an alias after the registry has been released.
+        let count = axes_count(state);
+        for index in 0..count {
+            work.check()?;
+            let state = selection.validate(guard).map_err(|err| map_figure_error(name, err))?;
+            if state.figure.axes_metadata(index).is_some_and(|metadata| {
+                metadata.presentation == AxesPresentation::Plot && metadata.overlay_parent.is_none()
+            }) {
+                super::super::graphics_receiver::axes_graphics_receiver_in_registry(
+                    guard, selection.figure_handle(), index,
+                ).map_err(|cause| map_figure_error(name, cause.into()))?;
+            }
+        }
+    }
+    let _ = work;
+    Ok(())
 }
 
 /// Return original live app and axes handles. A figure with only untyped
@@ -244,16 +378,22 @@ pub(crate) fn read_figure_children(
     name: &'static str,
 ) -> BuiltinResult<Option<RootedValue>> {
     let work = CoordinateWork::admit(Some(runtime), name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let mut read_revision = None;
     let children = {
-        let guard = registry();
+        let mut guard = registry();
+        prepare_figure_discovery(&mut guard, selection, runtime, &work, name)?;
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
-        require_app_figure(state, runtime, name)?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if state.has_menu_discovery() {
+            read_revision = Some(MenuDiscoveryRevision::capture(&guard, state, selection));
+        }
         let Some(children) = direct_figure_children(
             &guard,
             state,
-            selection.figure_handle(),
+            selection,
             runtime,
             &work,
             name,
@@ -261,16 +401,24 @@ pub(crate) fn read_figure_children(
         else {
             return Ok(None);
         };
-        children
-            .controls
+        let controls = children.controls
             .into_iter()
             .map(|child| child.entry.receiver_value.clone())
             .chain(children.tables)
+            .map(DiscoveryHandle::Retained);
+        let menus = figure_menu_children(
+            &guard, state, selection, runtime, HandleDiscovery::for_read(&guard, state, runtime), name,
+        )?;
+        menus.into_iter().chain(controls)
             .chain(children.axes.into_iter().map(|(_, value)| value))
-            .map(DiscoveryHandle::Retained)
             .collect()
     };
-    publish_handles(Some(runtime), &work, selection, children, name).map(Some)
+    let children = publish_handles(Some(runtime), &work, selection, children, name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(revision) = read_revision {
+        revision.ensure_current(&registry(), runtime, name)?;
+    }
+    Ok(Some(children))
 }
 
 pub(crate) fn read_axes_children(
@@ -333,18 +481,102 @@ pub(super) fn read_children(
         if !parent.frame.kind.accepts_children() {
             return Err(failure(name, "control has no Children property"));
         }
-        direct_children(
+        if parent.frame.grid.is_some() {
+            grid::visible_grid_children(
+                state, slot, runtime, HandleDiscovery::for_read(&guard, state, runtime), name,
+            )?.into_iter().rev()
+                .map(|child| DiscoveryHandle::Retained(child.value.clone()))
+                .collect()
+        } else {
+            direct_children(
             state,
             Some(&parent),
             owner,
-            HandleDiscovery::selected(&guard, runtime),
+            HandleDiscovery::for_read(&guard, state, runtime),
             name,
         )?
         .into_iter()
         .map(|child| DiscoveryHandle::Retained(child.entry.receiver_value.clone()))
-        .collect()
+            .collect()
+        }
     };
     Ok(publish_handles(Some(runtime), work, selection, children, name)?.with_owned(|value| value))
+}
+
+pub(crate) struct SubtreeTraversal {
+    pub(crate) max_depth: Option<usize>,
+    // An exact app-control Type predicate rules out the axes layer and tables.
+    pub(crate) controls_only: bool,
+    pub(crate) menus_only: bool,
+}
+
+type DiscoveryCandidate<'a> = (DiscoveryHandle<'a>, &'static str, Option<String>);
+
+enum AppFinding<'a> {
+    Control(HierarchyControl<'a>),
+    Table(callbacks::GraphicsValueToken),
+    Axes(usize, callbacks::GraphicsValueToken),
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(crate) fn select_menu_figure_alias(
+    figure: FigureHandle,
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<Option<GraphicsPropertySelection>> {
+    let guard = registry();
+    let Some(state) = guard.figures.get(&figure).filter(|state| state.has_menu_discovery()) else {
+        return Ok(None);
+    };
+    let receiver = state.figure_receiver.as_ref()
+        .ok_or_else(|| failure(name, "menu hierarchy has no exact Figure"))?;
+    let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard)
+        .map_err(|cause| map_figure_error(name, cause))?;
+    super::super::app_menu::owned_figure(&guard, runtime, &selection, name)?;
+    Ok(Some(selection))
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn menu_candidates<'a>(
+    guard: &PlotRegistry,
+    state: &FigureState,
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    max_depth: Option<usize>,
+    name: &'static str,
+) -> BuiltinResult<Vec<DiscoveryCandidate<'a>>> {
+    use super::super::app_menu;
+    if !state.has_menu_discovery() {
+        return Ok(Vec::new());
+    }
+    app_menu::owned_figure(guard, runtime, selection, name)?;
+    let visibility = HandleDiscovery::for_read(guard, state, runtime);
+    let mut pending = Vec::new();
+    let mut candidates = Vec::new();
+    if selection.receiver().kind() == GraphicsReceiverKind::Menu {
+        let entry = state.app_menus.entry(selection.receiver())
+            .ok_or_else(|| failure(name, "Menu search root retired"))?;
+        if entry.discoverable(runtime, visibility.in_callback, visibility.show_hidden) {
+            pending.push((entry, 0));
+        }
+    } else if max_depth != Some(0)
+        && matches!(selection.receiver().kind(), GraphicsReceiverKind::Figure { .. }) {
+        pending.extend(state.app_menus.discovery_children(
+            selection.receiver(), runtime, visibility.in_callback, visibility.show_hidden,
+        ).rev().map(|entry| (entry, 1)));
+    }
+    while let Some((entry, depth)) = pending.pop() {
+        work.check()?;
+        let (value, class, tag) = entry.discovery_candidate();
+        candidates.push((DiscoveryHandle::Retained(value), class, Some(tag)));
+        if max_depth.is_none_or(|max| depth < max) {
+            pending.extend(state.app_menus.discovery_children_of_entry(
+                entry, runtime, visibility.in_callback, visibility.show_hidden,
+            ).rev().map(|child| (child, depth + 1)));
+        }
+    }
+    Ok(candidates)
 }
 
 pub(crate) fn find_subtree(
@@ -352,78 +584,140 @@ pub(crate) fn find_subtree(
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     original: &Value,
-    max_depth: Option<usize>,
+    traversal: SubtreeTraversal,
     matches_properties: impl Fn(&str, Option<&str>) -> BuiltinResult<bool>,
     name: &'static str,
 ) -> BuiltinResult<Value> {
-    const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE;
+    const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_GRID_CHILDREN;
+    let SubtreeTraversal {
+        max_depth,
+        controls_only,
+        menus_only,
+    } = traversal;
     work.check()?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let mut read_revision = None;
     let candidates = {
-        let guard = registry();
+        let mut guard = registry();
+        let figure = matches!(selection.receiver().kind(), GraphicsReceiverKind::Figure { .. });
+        if figure && !controls_only && !menus_only && max_depth != Some(0) {
+            prepare_figure_discovery(&mut guard, selection, runtime, work, name)?;
+        }
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
         let owner = runtime.local_identity();
-        let visibility = HandleDiscovery::selected(&guard, runtime);
+        let visibility = HandleDiscovery::for_read(&guard, state, runtime);
         let mut stack = Vec::new();
-        let mut candidates = Vec::new();
+        let mut candidates: Vec<DiscoveryCandidate<'_>> = Vec::new();
         let mut axes = Vec::new();
         let mut tables = Vec::new();
-        let app_limit = if matches!(
-            selection.receiver().kind(),
-            GraphicsReceiverKind::Figure { .. }
-        ) {
-            require_app_figure(state, runtime, name)?;
+        let app_limit = if figure {
+            if !state.has_menu_discovery() && !menus_only {
+                require_app_figure(state, runtime, name)?;
+            }
             candidates.push((
                 DiscoveryHandle::Original(original),
                 "figure",
                 Some(state.tag.clone()),
             ));
-            if max_depth != Some(0) {
-                let children = direct_figure_children(
-                    &guard,
-                    state,
-                    selection.figure_handle(),
-                    runtime,
-                    work,
-                    name,
-                )?
-                .ok_or_else(|| {
-                    failure(
+            if max_depth != Some(0) && !menus_only {
+                let controls = if controls_only {
+                    direct_children(state, None, owner, visibility, name)?
+                } else {
+                    let children = direct_figure_children(
+                        &guard,
+                        state,
+                        selection,
+                        runtime,
+                        work,
                         name,
-                        "typed Figure search cannot include unowned plot children",
-                    )
-                })?;
-                axes = children.axes;
-                tables = children.tables;
-                for child in children.controls.into_iter().rev() {
-                    stack.push((child, 1));
+                    )?
+                    .ok_or_else(|| {
+                        failure(
+                            name,
+                            "typed Figure search cannot include unowned plot children",
+                        )
+                    })?;
+                    axes = children.axes;
+                    tables = children.tables;
+                    children.controls
+                };
+                for child in controls.into_iter().rev() {
+                    stack.push((AppFinding::Control(child), 1));
                 }
             }
-            LIMIT + 1
+            LIMIT
+        } else if selection.receiver().kind() == GraphicsReceiverKind::Menu || menus_only {
+            LIMIT
         } else {
             let slot = owned_slot(runtime, selection, state, name)?;
             let root = HierarchyControl::at(state, owner, slot, name)?;
             if visibility.includes(root.entry) {
-                stack.push((root, 0));
+                stack.push((AppFinding::Control(root), 0));
             }
             LIMIT
         };
-        while let Some((control, depth)) = stack.pop() {
-            if candidates.len() >= app_limit {
+        #[cfg(any(test, feature = "menu-qualification"))]
+        if !controls_only && (figure || selection.receiver().kind() == GraphicsReceiverKind::Menu) {
+            if state.has_menu_discovery() {
+                read_revision = Some(MenuDiscoveryRevision::capture(&guard, state, selection));
+            }
+            candidates.extend(menu_candidates(&guard, state, runtime, work, selection, max_depth, name)?);
+        }
+        let control_base = candidates.len();
+        while let Some((child, depth)) = stack.pop() {
+            if candidates.len() - control_base >= app_limit {
                 return Err(failure(name, "app subtree exceeds the live control limit"));
             }
+            let control = match child {
+                AppFinding::Control(control) => control,
+                AppFinding::Table(value) => {
+                    candidates.push((DiscoveryHandle::Retained(value), "uitable", None));
+                    continue;
+                }
+                AppFinding::Axes(index, value) => {
+                    candidates.push((DiscoveryHandle::Retained(value), "axes", None));
+                    if max_depth.is_none_or(|max| depth < max) {
+                        let charts = direct_axes_children(
+                            &guard, state, selection.figure_handle(), index, work, Some(runtime), name,
+                        )?;
+                        candidates.extend(charts.into_iter().map(|value| {
+                            (DiscoveryHandle::Retained(value), "surface", None)
+                        }));
+                    }
+                    continue;
+                }
+            };
             candidates.push((
                 DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
-                graphics_type(control.frame.kind),
+                graphics_type(control.entry.class),
                 Some(control.entry.properties.tag.clone().unwrap_or_default()),
             ));
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
-                for child in direct_children(state, Some(&control), owner, visibility, name)?
-                    .into_iter()
-                    .rev()
-                {
-                    stack.push((child, depth + 1));
+                if control.frame.grid.is_some() {
+                    for child in grid::visible_grid_children(
+                        state, control.frame.slot, runtime, visibility, name,
+                    )? {
+                        let child = match child.key {
+                            runmat_value::GraphicsGridChild::AppControl(slot) =>
+                                AppFinding::Control(HierarchyControl::at(state, owner, slot, name)?),
+                            runmat_value::GraphicsGridChild::UiTable(_) if !controls_only =>
+                                AppFinding::Table(child.value.clone()),
+                            runmat_value::GraphicsGridChild::UiTable(_) => continue,
+                            runmat_value::GraphicsGridChild::UiAxes(index) if !controls_only =>
+                                AppFinding::Axes(index, child.value.clone()),
+                            runmat_value::GraphicsGridChild::UiAxes(_) => continue,
+                        };
+                        stack.push((child, depth + 1));
+                    }
+                } else {
+                    for child in direct_children(state, Some(&control), owner, visibility, name)?
+                        .into_iter()
+                        .rev()
+                    {
+                        stack.push((AppFinding::Control(child), depth + 1));
+                    }
                 }
             }
         }
@@ -433,7 +727,7 @@ pub(crate) fn find_subtree(
                 .map(|value| (DiscoveryHandle::Retained(value), "uitable", None)),
         );
         for (index, value) in axes {
-            candidates.push((DiscoveryHandle::Retained(value), "axes", None));
+            candidates.push((value, "axes", None));
             if max_depth != Some(1) {
                 let charts = direct_axes_children(
                     &guard,
@@ -462,13 +756,108 @@ pub(crate) fn find_subtree(
             matched.push(value);
         }
     }
-    Ok(publish_handles(Some(runtime), work, selection, matched, name)?.with_owned(|value| value))
+    let matched = publish_handles(Some(runtime), work, selection, matched, name)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let Some(revision) = read_revision {
+        revision.ensure_current(&registry(), runtime, name)?;
+    }
+    Ok(matched.with_owned(|value| value))
+}
+
+/// Exact-Type menu search from a legacy Figure number or the graphics root.
+/// Uses the same walker as a typed root without converting menus to numbers.
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(crate) fn find_menu_roots(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    roots: &[Option<FigureHandle>],
+    max_depth: Option<usize>,
+    matches_properties: impl Fn(&str, Option<&str>) -> BuiltinResult<bool>,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let (candidates, revisions) = {
+        let guard = registry();
+        let mut candidates = Vec::new();
+        let mut revisions = Vec::new();
+        let mut capture_root = |state: &FigureState, depth| -> BuiltinResult<()> {
+            work.check()?;
+            if !state.has_menu_discovery() || depth == Some(0)
+                || state.control_owner != Some(runtime.local_identity())
+            {
+                return Ok(());
+            }
+            let receiver = state.figure_receiver.as_ref()
+                .ok_or_else(|| failure(name, "menu hierarchy has no exact Figure"))?;
+            if runtime.graphics_callback_mutation().is_some_and(|scope|
+                !scope.admits(receiver, &state.scene_lease)
+            ) {
+                return Ok(());
+            }
+            let selected = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard)
+                .map_err(|cause| map_figure_error(name, cause))?;
+            candidates.extend(menu_candidates(&guard, state, runtime, work, &selected, depth, name)?);
+            revisions.push(MenuDiscoveryRevision::capture(&guard, state, &selected));
+            Ok(())
+        };
+        for root in roots {
+            if let Some(figure) = root {
+                if let Some(state) = guard.figures.get(figure) {
+                    capture_root(state, max_depth)?;
+                }
+            } else if max_depth != Some(0) {
+                // Match the ordinary graphics-root Figure order.
+                let mut figures: Vec<_> = guard.figures.iter().collect();
+                figures.sort_unstable_by_key(|(handle, _)| handle.as_u32());
+                for (_, state) in figures {
+                    capture_root(state, max_depth.map(|depth| depth - 1))?;
+                }
+            }
+        }
+        (candidates, revisions)
+    };
+    let mut matched = Vec::new();
+    for (handle, class, tag) in candidates {
+        work.check()?;
+        if matches_properties(class, tag.as_deref())? {
+            matched.push(handle);
+        }
+    }
+    let matched = resolve_handles(Some(runtime), work, matched, name)?;
+    let guard = registry();
+    for revision in revisions {
+        revision.ensure_current(&guard, runtime, name)?;
+    }
+    drop(guard);
+    Ok(matched.with_owned(|value| value))
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(in super::super) fn publish_retained_graphics_handles(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    handles: Vec<callbacks::GraphicsValueToken>,
+    name: &'static str,
+) -> BuiltinResult<Value> {
+    let handles = handles.into_iter().map(DiscoveryHandle::Retained).collect();
+    Ok(publish_handles(Some(runtime), work, selection, handles, name)?.with_owned(|value| value))
 }
 
 fn publish_handles(
     runtime: Option<&RuntimeContext>,
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
+    handles: Vec<DiscoveryHandle<'_>>,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let value = resolve_handles(runtime, work, handles, name)?;
+    selection.ensure_current().map_err(|error| map_figure_error(name, error))?;
+    Ok(value)
+}
+
+fn resolve_handles(
+    runtime: Option<&RuntimeContext>,
+    work: &CoordinateWork<'_>,
     handles: Vec<DiscoveryHandle<'_>>,
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
@@ -487,6 +876,9 @@ fn publish_handles(
                 DiscoveryHandle::Retained(token) => token
                     .resolve_in_context(runtime)
                     .ok_or_else(|| failure(name, "app handle retired during discovery"))?,
+                DiscoveryHandle::Exact(receiver) => super::super::graphics_receiver::graphics_receiver_object(receiver)
+                    .map_err(|source| crate::builtins::plotting::plotting_error_with_source(name, source.to_string(), source))?
+                    .ok_or_else(|| failure(name, "graphics handle retired during discovery"))?,
             };
             values.push(RootedValue::in_optional_context(value, runtime)?);
         }
@@ -512,8 +904,5 @@ fn publish_handles(
         }
     };
     work.check()?;
-    selection
-        .ensure_current()
-        .map_err(|error| map_figure_error(name, error))?;
     Ok(value)
 }

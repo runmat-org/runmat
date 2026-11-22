@@ -18,15 +18,24 @@ const INDETERMINATE: u8 = 4;
 
 pub(super) struct HostReply {
     state: AtomicU8,
+    execution: Option<runmat_execution::CancellationToken>,
     sender:
         Mutex<Option<oneshot::Sender<Result<GraphicsCallbackResult, GraphicsCallbackHostFailure>>>>,
 }
 
 impl HostReply {
+    #[cfg(test)]
     pub(super) fn new() -> (Arc<Self>, GraphicsCallbackHostTicket) {
+        Self::for_execution(None)
+    }
+
+    pub(super) fn for_execution(
+        execution: Option<runmat_execution::CancellationToken>,
+    ) -> (Arc<Self>, GraphicsCallbackHostTicket) {
         let (sender, receiver) = oneshot::channel();
         let reply = Arc::new(Self {
             state: AtomicU8::new(QUEUED),
+            execution,
             sender: Mutex::new(Some(sender)),
         });
         let ticket = GraphicsCallbackHostTicket {
@@ -40,10 +49,26 @@ impl HostReply {
         self.state.load(Ordering::Acquire) == RETIRED
     }
 
+    pub(super) fn is_queued(&self) -> bool {
+        self.state.load(Ordering::Acquire) == QUEUED
+    }
+
     pub(super) fn begin(&self) -> bool {
+        if self
+            .execution
+            .as_ref()
+            .is_some_and(|token| token.is_cancelled())
+        {
+            self.reject_queued(GraphicsCallbackHostFailure::Retired);
+            return false;
+        }
         self.state
             .compare_exchange(QUEUED, DISPATCHED, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
+    }
+
+    pub(super) fn execution(&self) -> Option<&runmat_execution::CancellationToken> {
+        self.execution.as_ref()
     }
 
     pub(super) fn disposition(&self) -> GraphicsCallbackDisposition {
@@ -117,6 +142,15 @@ pub struct GraphicsCallbackHostTicket {
 }
 
 impl GraphicsCallbackHostTicket {
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(crate) fn queued_retirement(&self) -> impl FnOnce() + Send + 'static {
+        let reply = self.reply.clone();
+        move || reply.reject_queued(GraphicsCallbackHostFailure::Retired)
+    }
+
     pub fn disposition(&self) -> GraphicsCallbackDisposition {
         self.reply.disposition()
     }

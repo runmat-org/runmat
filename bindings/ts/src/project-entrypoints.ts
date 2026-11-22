@@ -1,5 +1,5 @@
 import type { ExecuteResult } from "./index.js";
-import type { RunInputSelection } from "./generated/collaboration-contracts.js";
+import type { InputSnapshotReference, RunInputSelection } from "./generated/collaboration-contracts.js";
 import type { FeaRunResult } from "./generated/fea-analysis-contracts.js";
 import type { PreparedClusterProgram } from "./settings.js";
 
@@ -8,6 +8,13 @@ export interface NamedProjectEntrypoint {
   projectPath: string;
   name: string;
   inputManifest?: RunInputSelection;
+}
+
+/** Prepare a direct cluster source from the selected provider's immutable snapshot. */
+export interface CapturedClusterProgramEntrypoint {
+  sourcePath: string;
+  functionName?: string;
+  inputManifest: InputSnapshotReference;
 }
 
 export interface ProjectEntrypointContext {
@@ -62,6 +69,7 @@ export interface ProjectEntrypointSessionExports {
 
 export interface ProjectEntrypointModuleExports {
   prepareNamedClusterProgram?: (projectPath: string, name: string, inputs?: RunInputSelection) => Promise<PreparedClusterProgram>;
+  prepareCapturedClusterProgram?: (sourcePath: string, functionName: string | undefined, inputs: InputSnapshotReference) => Promise<PreparedClusterProgram>;
 }
 
 export function listNativeProjectEntrypoints(native: ProjectEntrypointSessionExports, projectPath: string, context?: ProjectEntrypointContext): Promise<ProjectEntrypointDescription[]> {
@@ -84,4 +92,9 @@ export function runNativeProjectEntrypoint(native: ProjectEntrypointSessionExpor
 export function prepareNativeNamedClusterProgram(native: ProjectEntrypointModuleExports, selection: NamedProjectEntrypoint): Promise<PreparedClusterProgram> {
   if (!native.prepareNamedClusterProgram) throw new Error("Reload the current RunMat runtime to prepare named project entrypoints for the cluster.");
   return native.prepareNamedClusterProgram(selection.projectPath, selection.name, selection.inputManifest);
+}
+
+export function prepareNativeCapturedClusterProgram(native: ProjectEntrypointModuleExports, selection: CapturedClusterProgramEntrypoint): Promise<PreparedClusterProgram> {
+  if (!native.prepareCapturedClusterProgram) throw new Error("Reload the current RunMat runtime to prepare a cluster program from captured inputs.");
+  return native.prepareCapturedClusterProgram(selection.sourcePath, selection.functionName, selection.inputManifest);
 }

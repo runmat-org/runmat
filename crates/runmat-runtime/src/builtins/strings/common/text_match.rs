@@ -1,7 +1,9 @@
 //! Borrowed text inputs and a shared non-overlapping match stream.
 
 use crate::builtins::common::shape::effective_rank;
-use crate::builtins::strings::core::compat::{pattern_regex, pattern_source, PatternSource};
+use crate::builtins::strings::core::compat::{
+    pattern_regex_with_case, pattern_source, PatternSource,
+};
 use crate::context::host_allocation::{
     host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
@@ -70,14 +72,6 @@ impl<'a> TextArray<'a> {
             shape,
             len,
         })
-    }
-
-    pub(crate) fn at(
-        &self,
-        index: usize,
-        runtime: Option<&RuntimeContext>,
-    ) -> BuiltinResult<Option<TextInput<'a>>> {
-        self.at_with_owner(index, runtime, None)
     }
 
     pub(crate) fn at_selected(
@@ -191,11 +185,11 @@ impl<'a> Matcher<'a> {
             }
         } else if let Value::ObjectArray(array) = pattern {
             for value in array.data() {
-                append(&pattern_regex(value, name)?);
+                append(&pattern_regex_with_case(value, name, ignore_case)?);
                 work.checkpoint(1).await?;
             }
         } else {
-            append(&pattern_regex(pattern, name)?);
+            append(&pattern_regex_with_case(pattern, name, ignore_case)?);
         }
         if !any {
             work.check()?;
@@ -346,6 +340,13 @@ impl<'a> Work<'a> {
                 .map_err(|cause| self.allocation(cause)),
             _ => Ok(None),
         }
+    }
+
+    pub(crate) fn captured_host_allocation(
+        &self,
+    ) -> BuiltinResult<Option<&CapturedHostAllocation>> {
+        self.check()?;
+        Ok(self.owner.as_ref())
     }
 
     pub(crate) async fn checkpoint(&mut self, units: u64) -> BuiltinResult<()> {

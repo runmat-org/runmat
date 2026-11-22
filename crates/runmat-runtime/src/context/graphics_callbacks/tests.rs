@@ -118,6 +118,119 @@ fn queue(capacity: usize) -> RuntimeGraphicsCallbackQueue {
 
 #[cfg(feature = "plot-core")]
 #[test]
+fn editor_receipt_admission_preserves_selected_queue_and_receiver_fences() {
+    use runmat_plot::plots::app_geometry::{AppFrameGeometry, AppGeometrySurface};
+    use runmat_value::{GraphicsAppEditorChange, GraphicsAppEditorCommit, GraphicsSceneLease};
+
+    let runtime = selected();
+    let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
+        &runtime,
+        NonZeroUsize::new(2).unwrap(),
+        NonZeroUsize::new(2).unwrap(),
+    );
+    let surface = AppGeometrySurface::default();
+    let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
+    let receiver_kind = GraphicsReceiverKind::AppControl { figure: 7, slot: 1 };
+    let control = GraphicsReceiverRef::issued(receiver_kind, 2);
+    let stale = GraphicsReceiverRef::issued(receiver_kind, 2);
+    let scene = GraphicsSceneLease::candidate(7);
+    let mut geometry = AppFrameGeometry::default();
+    assert!(geometry.record_editor(control.clone(), [0.0, 0.0, 16.0, 32.0]));
+    assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+
+    // Inspect existing transport wiring; no selected EditField exists in
+    // the registry, so dispatch must refuse rather than run this responder.
+    let responder: Rc<GraphicsSelectedBoundCallbackResponder> =
+        Rc::new(|_, _, _| panic!("editor transport cannot authorize an unregistered control"));
+    let (_owner, ingress) = queue
+        .register_inner(
+            runtime.clone(),
+            7,
+            GraphicsCallbackKind::AppEditorDraft,
+            Some(control.clone()),
+            RegisteredCallback::Bound(responder.clone()),
+        )
+        .unwrap();
+    let (_stale_owner, stale_ingress) = queue
+        .register_inner(
+            runtime,
+            7,
+            GraphicsCallbackKind::AppEditorDraft,
+            Some(stale),
+            RegisteredCallback::Bound(responder),
+        )
+        .unwrap();
+    let forged = ingress.request_bound(
+        GraphicsCallbackHostEvent {
+            figure: 7,
+            kind: GraphicsCallbackKind::AppEditorDraft,
+            position: None,
+        },
+        GraphicsCallbackRolePayload::AppEditor {
+            figure: figure.clone(),
+            scene: scene.clone(),
+            control: control.clone(),
+            change: GraphicsAppEditorChange::Draft(Arc::from("draft")),
+        },
+    );
+    assert!(
+        matches!(forged, Err(error) if error.failure == GraphicsCallbackIngressFailure::MismatchedScope)
+    );
+    let wrong_phase = surface.focus_editor(&figure, &scene, &control).unwrap();
+    assert!(matches!(
+        ingress.request_app_editor(
+            wrong_phase.commit("not a draft", GraphicsAppEditorCommit::Enter).unwrap(),
+            &queue.0.closed,
+        ),
+        Err(error) if error.error.failure == GraphicsCallbackIngressFailure::MismatchedScope
+    ));
+    let focus = surface.focus_editor(&figure, &scene, &control).unwrap();
+    assert!(matches!(
+        stale_ingress.request_app_editor(focus.draft("draft").unwrap(), &queue.0.closed),
+        Err(error) if error.error.failure == GraphicsCallbackIngressFailure::MismatchedScope
+    ));
+    let wrong_queue = Arc::new(AtomicBool::new(false));
+    assert!(matches!(
+        ingress.request_app_editor(focus.draft("draft").unwrap(), &wrong_queue),
+        Err(error) if error.error.failure == GraphicsCallbackIngressFailure::MismatchedScope
+    ));
+    let ticket = ingress
+        .request_app_editor(focus.draft("draft").unwrap(), &queue.0.closed)
+        .unwrap();
+    let second = ingress
+        .request_app_editor(focus.draft("later draft").unwrap(), &queue.0.closed)
+        .unwrap();
+    let full =
+        match ingress.request_app_editor(focus.draft("retained draft").unwrap(), &queue.0.closed) {
+            Err(error) => error,
+            Ok(_) => panic!("a bounded queue must return the original draft when full"),
+        };
+    assert_eq!(full.error.failure, GraphicsCallbackIngressFailure::Full);
+    assert!(
+        matches!(full.input.change(), GraphicsAppEditorChange::Draft(text) if text.as_ref() == "retained draft")
+    );
+    surface.invalidate();
+    assert!(matches!(
+        ingress.request_app_editor(full.input, &queue.0.closed),
+        Err(error) if error.error.failure == GraphicsCallbackIngressFailure::Retired
+    ));
+    futures::executor::block_on(queue.process()).unwrap();
+    assert_eq!(
+        ticket.disposition(),
+        GraphicsCallbackDisposition::NotPublished
+    );
+    assert_eq!(
+        futures::executor::block_on(ticket),
+        Err(GraphicsCallbackHostFailure::Retired)
+    );
+    assert_eq!(
+        futures::executor::block_on(second),
+        Err(GraphicsCallbackHostFailure::Retired)
+    );
+}
+
+#[cfg(feature = "plot-core")]
+#[test]
 fn production_registration_requires_live_receiver_and_selected_queue_owner() {
     use crate::builtins::plotting::state::{
         close_figure, figure_graphics_receiver, reset_plot_state, select_figure, FigureHandle,
@@ -697,8 +810,8 @@ fn dropping_pending_callback_quarantines_exact_event_without_replay() {
     ingress
         .send(event(GraphicsCallbackKind::PanActionPre))
         .unwrap();
-    ingress
-        .send(GraphicsCallbackHostEvent {
+    let later = ingress
+        .request(GraphicsCallbackHostEvent {
             position: Some((9.0, 10.0)),
             ..event(GraphicsCallbackKind::PanActionPre)
         })
@@ -712,6 +825,15 @@ fn dropping_pending_callback_quarantines_exact_event_without_replay() {
     assert_eq!(invoked.get(), 1);
     drop(processing);
     assert_eq!(dropped.get(), 1, "pending callback future retires");
+    assert_eq!(
+        futures::FutureExt::now_or_never(later),
+        Some(Err(GraphicsCallbackHostFailure::Retired)),
+        "work behind the quarantined head cannot execute or stay pending"
+    );
+    let Err(error) = ingress.request(event(GraphicsCallbackKind::PanActionPre)) else {
+        panic!("new host input entered a quarantined queue");
+    };
+    assert_eq!(error.failure, GraphicsCallbackIngressFailure::Retired);
     let error = futures::executor::block_on(drain.dispatch_one())
         .expect_err("abandonment is fenced before an active drain may dispatch again")
         .into_runtime_error();
@@ -934,6 +1056,10 @@ fn finite_ingress_reports_backpressure_without_blocking_or_dropping_event() {
     };
     let error = ingress.send(second).expect_err("finite queue is full");
     assert_eq!(error.event, second);
+    assert_eq!(error.failure, GraphicsCallbackIngressFailure::Full);
+    let pending = queue.next_envelope(false).expect("claim the FIFO head");
+    *queue.0.in_flight.borrow_mut() = Some(InFlight::Ready(pending));
+    let error = ingress.send(second).expect_err("cooperation does not free a pending slot");
     assert_eq!(error.failure, GraphicsCallbackIngressFailure::Full);
     assert_eq!(calls.get(), 0, "backpressure cannot invoke on host lane");
     futures::executor::block_on(queue.process()).unwrap();

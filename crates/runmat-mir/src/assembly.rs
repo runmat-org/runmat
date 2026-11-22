@@ -167,6 +167,7 @@ pub enum MirClassDefaultLiteral {
     Int(IntegerLiteral),
     Bool(bool),
     String(String),
+    CharRow(String),
 }
 
 impl PartialEq for MirClassDefaultLiteral {
@@ -176,6 +177,7 @@ impl PartialEq for MirClassDefaultLiteral {
             (Self::Int(left), Self::Int(right)) => left == right,
             (Self::Bool(left), Self::Bool(right)) => left == right,
             (Self::String(left), Self::String(right)) => left == right,
+            (Self::CharRow(left), Self::CharRow(right)) => left == right,
             _ => false,
         }
     }

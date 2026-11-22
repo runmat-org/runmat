@@ -26,7 +26,13 @@ pub struct NativeClassDeclaration {
     )]
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub class: ClassIdentity,
-    pub parent: Option<ClassIdentity>,
+    pub direct_superclasses: Vec<ClassIdentity>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present_display_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub handle_compatible: Option<bool>,
     pub is_sealed: bool,
     pub is_abstract: bool,
     pub properties: Vec<NativeClassProperty>,

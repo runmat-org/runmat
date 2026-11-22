@@ -118,7 +118,15 @@ fn is_consumer(instruction: &Instr) -> bool {
 }
 
 fn is_automatic_producer(instruction: &Instr) -> bool {
-    matches!(instruction, Instr::CallAutomaticStatement { .. })
+    matches!(
+        instruction,
+        Instr::CallAutomaticStatement { .. }
+            | Instr::ReadSubscriptPath {
+                context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                to_sequence_register: true,
+                ..
+            }
+    )
 }
 
 fn is_output_slot_call(instruction: &Instr) -> bool {
@@ -133,5 +141,9 @@ fn is_output_slot_call(instruction: &Instr) -> bool {
             | Instr::CallSemanticFunctionMultiUsingOutputSlot(..)
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. }
             | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallAuthoredFree {
+                outputs: crate::bytecode::instr::AuthoredFreeCallOutputs::FromSlot(_),
+                ..
+            }
     )
 }

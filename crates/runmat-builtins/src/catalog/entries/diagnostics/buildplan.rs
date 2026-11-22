@@ -5,6 +5,9 @@ use runmat_types::{
     ObjectFact, ShapeFact, StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
 };
 
+mod loaded_plan;
+use loaded_plan::{PLAN_LOAD_ENTRY, PLAN_RUN_ENTRY};
+
 const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
 
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
@@ -98,14 +101,16 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         keywords: &["build plan", "BuildFile", "localfunctions"], related: &["localfunctions"],
         sections: &[
             BuiltinDocumentationSection { heading: "Collect tasks from a BuildFile", paragraphs: &[
-                "A local function named `checkTask` becomes a task named `check`. Give it a first input for the task context, or write `function checkTask(~)` if it does not need the context. The first help line becomes the task description. Local helper functions without the case-insensitive `Task` suffix are ignored.",
+                "A local function named `checkTask` becomes a task named `check`. Declare its first input, for example `function checkTask(context)`, to receive the task context. The first help line becomes the task description. Local helper functions without the case-insensitive `Task` suffix are ignored.",
                 "To choose the functions yourself, pass a row or column cell vector, for example `buildplan({@compileTask, @checkTask})`. RunMat keeps that order in `Plan.Tasks`. The plan's root is the BuildFile folder.",
                 "Set `plan.DefaultTasks = \"check\"` before returning the plan. In a native terminal, run the default tasks with `runmat buildtool` or list available tasks with `runmat buildtool --tasks`.",
+                "When the selected filesystem confirms that the BuildFile is outside a MATLAB project, `plan.Project` and `context.Plan.Project` return an empty `matlab.project.Project` array. With the native CLI's explicit `--matlab-project-file` inspection, both return its live read-only Project handle for the duration of the command. Read its `RootFolder`, `ReadOnly`, or captured `Name` properties, or call `isLoaded(proj)` to confirm that the inspected project is closed. Reading `Name` requires a verified authored name record. A detected project without that inspection, or an unavailable filesystem observation, returns an error when you read `Project`. Building a Plan does not open a project or run startup files.",
             ] },
             BuiltinDocumentationSection { heading: "Create or edit an empty plan", paragraphs: &[
                 "Use `plan = buildplan()`, then add a task with `plan(\"check\") = matlab.buildtool.Task(Description=\"Check the source\")`. Read a task with `task = plan(\"check\")`; edits to this copy affect the plan after you assign it back.",
                 "Set `DefaultTasks` with a string vector, a character vector, or a cell vector of character vectors. The plan stores those names as a string row in the order you supply them.",
                 "Outside a selected BuildFile, the plan captures the current folder. You can set task descriptions and dependencies. Executable actions require the selected BuildFile invocation; assign the complete `Actions` list there.",
+                "In the native interpreter, a standalone plan returns the same typed empty `Project` if its selected filesystem confirms that the current folder is outside a MATLAB project.",
             ] },
         ],
         example_exemption: Some("The standalone and selected-file constructor forms are exercised by the BuildFile interpreter fixture."),
@@ -115,9 +120,16 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     descriptor: &DESCRIPTOR,
     contract: BuiltinContractDeclaration {
         maturity: BuiltinContractMaturity::Incomplete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
-        compatibility: BuiltinCompatibility::Matlab, async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        compatibility: BuiltinCompatibility::Matlab, async_behavior: BuiltinAsyncBehavior::MaySuspend,
         purity: BuiltinPurity::Impure, semantic_kind: BuiltinSemanticKind::General, workspace_effect: None, environment_effect: None,
-        effects: &[EffectKind::EnvironmentRead, EffectKind::HostCallback, EffectKind::MayThrow], capabilities: &[CapabilityRequirement::HostRuntime],
+        effects: &[
+            EffectKind::EnvironmentRead,
+            EffectKind::FilesystemRead,
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+        capabilities: &[CapabilityRequirement::HostRuntime],
     },
     placement: BuiltinPlacementContract {
         preparation: BuiltinOperandPreparation::RuntimeOwned, portability: BuiltinPortability::NativeOnly,
@@ -200,10 +212,10 @@ const INDEX_ERRORS: &[BuiltinErrorDescriptor] = &[
         message: "Edit a selected Task through a writable property.",
     },
     BuiltinErrorDescriptor {
-        code: "RM.BUILDPLAN.TASK_INDEXED_ACTION_FILL",
-        identifier: Some("RunMat:buildplan:IndexedActionAssignmentUnavailable"),
-        when: "A write targets only part of the Actions property.",
-        message: "Assign the complete Task action list.",
+        code: "RM.BUILDPLAN.TASK_ACTION_SUBSCRIPT",
+        identifier: Some("RunMat:buildplan:InvalidActionSubscript"),
+        when: "An Actions write uses a selector other than a positive scalar position within the action row or immediately after it.",
+        message: "Replace one action or append it at the next position.",
     },
 ];
 const SUBSREF: BuiltinDescriptor = BuiltinDescriptor {
@@ -286,7 +298,7 @@ pub const PLAN_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
 pub const TASK_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "matlab.buildtool.Task.subsasgn",
     "matlab.buildtool.task.subsasgn",
-    "Edit a detached Task description, dependency list, or complete action list.",
+    "Edit a Task description or dependencies, replace its action list, or assign one action by position.",
     &SUBSASGN,
 );
 
@@ -343,12 +355,97 @@ pub const TASK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         description: "The no-input constructor creates an unnamed Task with an empty description, dependency list, and typed action row. In a selected BuildFile, set `Actions` to a local function handle or closure, a cell vector of those handles, or a TaskAction vector. Core runs the admitted actions in their listed order and stops the task on failure. The receiving Plan supplies the name and validates its graph.",
         keywords: &["Task", "buildplan", "local function"], related: &["buildplan"],
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
-            "Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. Nonempty actions require local functions or closures owned by the selected BuildFile. Indexed action assignment, standalone action admission, task I/O configuration, and incremental execution are unavailable.",
+            r#"Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. In the selected BuildFile, replace one action by position or append one with `plan("taskName").Actions(end+1) = @nextAction`. Actions run in property order and the row cannot have gaps. Nonempty actions require local functions or closures owned by the selected BuildFile. Standalone action admission, custom Task subclasses, task I/O configuration, and incremental execution are unavailable."#,
         ] }],
         example_exemption: Some("Action admission requires the selected BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
     },
-    contract: BuiltinContractDeclaration { inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_task)), effects: &[EffectKind::HostCallback, EffectKind::MayThrow], ..BUILDPLAN_CATALOG_ENTRY.contract },
+    contract: BuiltinContractDeclaration {
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_task)),
+        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        effects: &[EffectKind::HostCallback, EffectKind::MayThrow],
+        ..BUILDPLAN_CATALOG_ENTRY.contract
+    },
+    integer_audit: None,
+    ..BUILDPLAN_CATALOG_ENTRY
+};
+
+const PROJECT_IS_LOADED: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "tf = isLoaded(proj)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "proj",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Scalar Project handle from the native BuildTool inspection.",
+        }],
+        outputs: &[BuiltinParamDescriptor {
+            name: "tf",
+            ty: BuiltinParamType::LogicalArray,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Logical scalar indicating whether the selected project is loaded.",
+        }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::HiddenInternal,
+    errors: &[BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.PROJECT_UNAVAILABLE",
+        identifier: Some("RunMat:buildplan:ProjectUnavailable"),
+        when: "No live scalar inspection belongs to this invocation.",
+        message: "A live selected Project inspection is required.",
+    }],
+};
+
+fn infer_project_is_loaded(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if request.arguments.len() == 1 {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM.BUILDPLAN.PROJECT_UNAVAILABLE",
+            "isLoaded requires one selected Project handle",
+            0,
+        )]
+    };
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::scalar(ValueKindFact::Logical),
+        diagnostics,
+    )
+}
+
+const PROJECT_IS_LOADED_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity {
+        name: "matlab.project.Project.isLoaded",
+    },
+    descriptor: &PROJECT_IS_LOADED,
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("matlab.project.Project.isLoaded"),
+        slug: Some("matlab.project.project.isloaded"),
+        summary: "Check the load status of a live native BuildTool Project inspection.",
+        description: "`isLoaded(proj)` returns logical false for the Project retained by the native CLI's closed inspection. The method does not open a project, and cannot report a load status for a missing or retired inspection.",
+        keywords: &["project", "isLoaded", "load status", "BuildTool"],
+        related: &["buildplan"],
+        links: &[BuiltinDocumentationLink {
+            label: "MathWorks R2026a reference",
+            target: BuiltinDocumentationLinkTarget::External(
+                "https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.isloaded.html",
+            ),
+        }],
+        example_exemption: Some("The native BuildTool integration fixture exercises this method."),
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    contract: BuiltinContractDeclaration {
+        maturity: BuiltinContractMaturity::DynamicByDesign,
+        inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_project_is_loaded)),
+        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        effects: &[EffectKind::EnvironmentRead, EffectKind::MayThrow],
+        ..BUILDPLAN_CATALOG_ENTRY.contract
+    },
     integer_audit: None,
     ..BUILDPLAN_CATALOG_ENTRY
 };
@@ -359,4 +456,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PLAN_SUBSASGN_CATALOG_ENTRY,
     &TASK_SUBSASGN_CATALOG_ENTRY,
     &TASK_CATALOG_ENTRY,
+    &PROJECT_IS_LOADED_CATALOG_ENTRY,
+    &PLAN_LOAD_ENTRY,
+    &PLAN_RUN_ENTRY,
 ];

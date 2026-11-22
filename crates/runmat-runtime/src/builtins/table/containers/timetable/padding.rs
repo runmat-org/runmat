@@ -7,7 +7,7 @@ use crate::context::{
     },
     RuntimeContext,
 };
-use crate::execution::RootedValue;
+use crate::execution::{CpuCooperationBudget, RootedValue};
 
 pub(crate) async fn extend_regular_duration_row_times(
     runtime: Option<&RuntimeContext>,
@@ -66,12 +66,61 @@ pub(crate) async fn extend_regular_duration_row_times(
         &authority,
     )
     .await?;
-    let shape = [target, 1];
+    let tensor =
+        write_regular_row_times(runtime, owner, target, budget, "paddata", error, |index| {
+            Ok(if index < leading {
+                start - step * (leading - index) as f64
+            } else {
+                let source_index = index - leading;
+                if source_index < rows {
+                    at(source_index)
+                } else {
+                    start + step * source_index as f64
+                }
+            })
+        })
+        .await?;
+    let component = RootedValue::in_optional_context(Value::Tensor(tensor), runtime)?;
+    let mut output = object.clone();
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut output,
+        std::iter::once((runmat_builtins::DURATION_DAYS_PROPERTY, component.value())),
+        |_, cause| error(cause),
+        invalid_variable,
+    )?;
+    authority()?;
+    RootedValue::in_optional_context(Value::Object(output), runtime)
+}
+
+/// Stage one real, strictly increasing temporal column through the selected
+/// allocation owner. The caller supplies only its validated scalar schedule.
+pub(super) async fn write_regular_row_times(
+    runtime: Option<&RuntimeContext>,
+    owner: Option<&CapturedHostAllocation>,
+    count: usize,
+    mut budget: Option<CpuCooperationBudget>,
+    builtin: &'static str,
+    error: impl Fn(HostAllocationError) -> crate::RuntimeError,
+    value_at: impl Fn(usize) -> BuiltinResult<f64>,
+) -> BuiltinResult<Tensor> {
+    let authority = || match (runtime, owner) {
+        (Some(runtime), Some(owner)) => owner.check(runtime).map_err(&error),
+        (None, None) => Ok(()),
+        _ => Err(error(HostAllocationError::StaleAuthority)),
+    };
+    authority()?;
+    if count as u128 > (1_u128 << 53) {
+        return Err(invalid_argument(format!(
+            "{builtin}: row-time indices must be exactly representable as double"
+        )));
+    }
+    let shape = [count, 1];
     let bytes =
-        HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(error)?;
-    let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
+        HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(&error)?;
+    let plan = HostAllocationPlan::new(0, bytes).map_err(&error)?;
     let receipt = match runtime.zip(owner) {
-        Some((runtime, owner)) => owner.admit(runtime, plan).map_err(error)?,
+        Some((runtime, owner)) => owner.admit(runtime, plan).map_err(&error)?,
         None => None,
     };
     authority()?;
@@ -85,33 +134,24 @@ pub(crate) async fn extend_regular_duration_row_times(
             )
         })
         .transpose()
-        .map_err(error)?;
+        .map_err(&error)?;
     let mut ordinary = if exact.is_none() {
-        Some(runmat_value::exact_capacity_vec(target).map_err(|cause| error(cause.into()))?)
+        Some(runmat_value::exact_capacity_vec(count).map_err(|cause| error(cause.into()))?)
     } else {
         None
     };
     let mut previous = None;
-    for index in 0..target {
-        let value = if index < leading {
-            start - step * (leading - index) as f64
-        } else {
-            let source_index = index - leading;
-            if source_index < rows {
-                at(source_index)
-            } else {
-                start + step * source_index as f64
-            }
-        };
+    for index in 0..count {
+        let value = value_at(index)?;
         if !value.is_finite() {
-            return Err(invalid_argument(
-                "paddata: extended duration row times exceed finite range",
-            ));
+            return Err(invalid_argument(format!(
+                "{builtin}: generated row times exceed finite range"
+            )));
         }
         if previous.is_some_and(|time_before| value <= time_before) {
-            return Err(invalid_argument(
-                "paddata: extended duration row times must remain strictly increasing",
-            ));
+            return Err(invalid_argument(format!(
+                "{builtin}: generated row times must remain strictly increasing"
+            )));
         }
         previous = Some(value);
         if let Some(exact) = &mut exact {
@@ -130,24 +170,13 @@ pub(crate) async fn extend_regular_duration_row_times(
         if let Some(receipt) = &receipt {
             receipt
                 .checkpoint(runtime.expect("receipt has runtime"))
-                .map_err(error)?;
+                .map_err(&error)?;
         }
         authority()?;
     }
-    let tensor = match exact {
-        Some(exact) => exact.into_tensor().map_err(|cause| error(cause.into()))?,
+    match exact {
+        Some(exact) => exact.into_tensor().map_err(|cause| error(cause.into())),
         None => Tensor::new(ordinary.expect("ordinary output"), shape.to_vec())
-            .map_err(invalid_variable)?,
-    };
-    let component = RootedValue::in_optional_context(Value::Tensor(tensor), runtime)?;
-    let mut output = object.clone();
-    crate::execution::object::replacement::replace_properties(
-        runtime,
-        &mut output,
-        std::iter::once((runmat_builtins::DURATION_DAYS_PROPERTY, component.value())),
-        |_, cause| error(cause),
-        invalid_variable,
-    )?;
-    authority()?;
-    RootedValue::in_optional_context(Value::Object(output), runtime)
+            .map_err(invalid_variable),
+    }
 }

@@ -1,7 +1,7 @@
 // @ts-check
 
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { sha256 } from "./identity.mjs";
 import { readFileSync } from "node:fs";
 import { NOTICE_FILE_NAME, stageThirdPartyNotices } from "../../distribution/third-party-notices.cjs";
@@ -16,6 +16,7 @@ export function stageNativeProduct(fields) {
     const executableName = fields.executableName ?? basename(source);
     validateLeafName(executableName, "native executable name");
     if ([NOTICE_FILE_NAME, ...LICENSE_FILE_NAMES].some(name => executableName.toLowerCase() === name.toLowerCase())) throw new Error("Native executable name is reserved for distribution assets");
+    stageThirdPartyNotices(destination, join(dirname(source), NOTICE_FILE_NAME));
     const stagedExecutable = join(destination, executableName);
     copyFileSync(source, stagedExecutable);
     chmodSync(stagedExecutable, sourceStat.mode & 0o777);
@@ -66,7 +67,6 @@ export function stageNativeProduct(fields) {
             staged.set(key, identity);
         }
     }
-    stageThirdPartyNotices(destination);
     stageRuntimeLicenses(destination);
     return { destination, executableName, fileCount: staged.size + 1 + LICENSE_FILE_NAMES.length };
 }

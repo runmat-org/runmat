@@ -2922,6 +2922,7 @@ mod tests {
                 "parquetDatastore.reset",
                 "pathsep",
                 "pattern",
+                "pattern.or",
                 "pattern.plus",
                 "pcode",
                 "pyargs",

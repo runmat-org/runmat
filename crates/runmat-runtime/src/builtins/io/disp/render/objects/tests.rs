@@ -218,8 +218,10 @@ fn selected_receiver_with_handle_base(
                 display,
                 owner: owner.clone(),
                 is_abstract: false,
+                is_sealed: false,
                 access: MemberAccess::Public,
                 standard_substruct: name == "subsref",
+                host_builtin: None,
             }),
         );
         bindings.insert(owner, Some(bind(index + 1)));
@@ -245,8 +247,10 @@ fn selected_receiver_with_handle_base(
                     display: Some(ORDINARY),
                     owner: owner.clone(),
                     is_abstract: false,
+                    is_sealed: false,
                     access,
                     standard_substruct: false,
+                    host_builtin: None,
                 }),
             );
             bindings.insert(owner, Some(bind(index + 6)));
@@ -264,6 +268,7 @@ fn selected_receiver_with_handle_base(
         class.clone(),
         SelectedReceiverClassDeclaration {
             display: Some(ORDINARY),
+            is_sealed: false,
             constructor: SelectedReceiverConstructorDisplay::Declared(
                 SelectedReceiverMethodDeclaration {
                     display: Some(DisplayAttributeFacts {
@@ -277,17 +282,21 @@ fn selected_receiver_with_handle_base(
                         role: ClassMethodRole::Constructor,
                     },
                     is_abstract: false,
+                    is_sealed: false,
                     access: if inherited {
                         MemberAccess::Public
                     } else {
                         MemberAccess::Protected
                     },
                     standard_substruct: false,
+                    host_builtin: None,
                 },
             ),
-            parent: inherited
+            direct_superclasses: inherited
                 .then(|| ancestor.clone())
-                .or_else(|| builtin_parent.clone()),
+                .or_else(|| builtin_parent.clone())
+                .into_iter()
+                .collect(),
             properties,
             events: if inherited && is_handle {
                 event_declarations([
@@ -313,12 +322,13 @@ fn selected_receiver_with_handle_base(
         classes.insert(
             ancestor,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: known_visibility.then_some(false),
                     is_abstract: Some(true),
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: Some(hidden_ancestor.clone()),
+                direct_superclasses: vec![hidden_ancestor.clone()],
                 properties,
                 events: if is_handle {
                     event_declarations([
@@ -335,12 +345,13 @@ fn selected_receiver_with_handle_base(
         classes.insert(
             hidden_ancestor,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: Some(true),
                     ..ORDINARY
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: builtin_parent.clone(),
+                direct_superclasses: builtin_parent.iter().cloned().collect(),
                 properties: HashMap::new(),
                 events: HashMap::new(),
             },
@@ -351,9 +362,10 @@ fn selected_receiver_with_handle_base(
         classes.insert(
             base,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(ORDINARY),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: Some(runmat_types::standard::HANDLE.owned()),
+                direct_superclasses: vec![runmat_types::standard::HANDLE.owned()],
                 properties: HashMap::new(),
                 events: HashMap::new(),
             },
@@ -847,6 +859,8 @@ fn selected_scalar_property_section(is_handle: bool) {
             let work = super::report::prepare_report(&runtime, retired).unwrap();
             futures::executor::block_on(work).unwrap();
         }
+        let work = super::report::prepare_report(&runtime, issued_array(2)).unwrap();
+        futures::executor::block_on(work).unwrap();
         let foreign_report =
             super::report::prepare_report(&foreign, value.value().clone()).unwrap();
         let rejected = futures::executor::block_on(foreign_report).unwrap_err();
@@ -862,13 +876,16 @@ fn selected_scalar_property_section(is_handle: bool) {
         let work = super::report::prepare_report(&runtime, spoofed).unwrap();
         assert!(futures::executor::block_on(work).is_err());
         let entries = capture.finish_entries();
-        assert_eq!(entries.len(), 2);
-        for entry in entries {
+        assert_eq!(entries.len(), 3);
+        for entry in &entries[..2] {
             assert_eq!(
                 entry.text.as_str(),
                 "handle to deleted example.DetailedObject\n"
             );
         }
+        let names = entries[2].text.as_str();
+        assert!(names.starts_with("1x2 example.DetailedObject (handle) array with properties:\n"));
+        assert!(names.contains("    zeta\n    alpha\n"));
         assert_eq!(calls.get(), 3);
     }
 }
@@ -1304,6 +1321,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
         None,
     );
     let class_name = object.class_name().clone().into();
+    let peer_object = object.clone();
     let handle = HandleRef {
         class_name,
         target: runmat_gc::gc_allocate(Value::Object(object)).unwrap(),
@@ -1311,6 +1329,12 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
     };
     let _scope = runtime.enter();
     let receiver = RootedValue::in_context(Value::HandleObject(handle.clone()), &runtime).unwrap();
+    let peer = HandleRef {
+        class_name: handle.class_name.clone(),
+        target: runmat_gc::gc_allocate(Value::Object(peer_object)).unwrap(),
+        valid: true,
+    };
+    let peer_root = RootedValue::in_context(Value::HandleObject(peer.clone()), &runtime).unwrap();
     let add_property = |name: &str| {
         futures::executor::block_on(addprop_builtin(
             Some(runtime.clone()),
@@ -1378,6 +1402,57 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
         "{refusal}"
     );
     assert!(capture.finish_entries().is_empty());
+
+    let array = Value::ObjectArray(
+        runmat_value::ObjectArray::row(
+            handle.class_name.as_identity().clone(),
+            vec![receiver.value().clone(), peer_root.value().clone()],
+        )
+        .unwrap(),
+    );
+    let array_report = || {
+        let prepared = super::report::prepare_report(&runtime, array.clone()).unwrap();
+        futures::executor::block_on(prepared)
+    };
+    // A report over a class list reads no element's dynamic definitions or
+    // getters, even while the scalar observable property above is enabled.
+    let capture = crate::console::begin_capture().unwrap();
+    let false_alias = Value::HandleObject(HandleRef {
+        valid: false,
+        ..peer.clone()
+    });
+    let wrong_state = super::report::prepare_report(&runtime, false_alias).unwrap();
+    assert!(futures::executor::block_on(wrong_state)
+        .unwrap_err()
+        .to_string()
+        .contains("inconsistent validity"));
+    let expected = concat!(
+        "1x2 example.DetailedObject (handle) array with properties:\n",
+        "    zeta\n    alpha\n",
+        "  Verified public method declarations: display\n",
+        "  Superclasses: dynamicprops, handle\n",
+    );
+    array_report().unwrap();
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].text.as_str(), expected);
+    assert!(entries[0].text.has_managed_backing());
+
+    let capture = crate::console::begin_capture().unwrap();
+    preflight.0.set(Some(TargetChange::Retire(peer.clone())));
+    assert!(array_report().is_err());
+    assert!(!crate::is_handle_valid(&peer));
+    assert!(crate::is_handle_valid(&handle));
+    assert!(
+        capture.finish_entries().is_empty(),
+        "retiring the second receiver invalidates the entire names-only report",
+    );
+    let capture = crate::console::begin_capture().unwrap();
+    array_report().unwrap();
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].text.as_str(), expected);
+    assert!(entries[0].text.has_managed_backing());
     set_metadata(&dynamic, "GetObservable", Value::Bool(false));
 
     let capture = crate::console::begin_capture().unwrap();
@@ -1391,6 +1466,18 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
         capture.finish_entries().is_empty(),
         "retirement publishes no stale report"
     );
+
+    let capture = crate::console::begin_capture().unwrap();
+    report().unwrap();
+    array_report().unwrap();
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        entries[0].text.as_str(),
+        "handle to deleted example.DetailedObject\n"
+    );
+    assert_eq!(entries[1].text.as_str(), expected);
+    assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
 }
 
 #[test]

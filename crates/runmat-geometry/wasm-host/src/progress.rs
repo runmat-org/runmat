@@ -105,20 +105,14 @@ pub(crate) fn page_handler() -> Option<FeaProgressHandler> {
     {
         Some(Arc::new(|event: FeaProgressEvent| {
             unsafe extern "C" {
-                fn emscripten_run_script(script: *const std::ffi::c_char);
+                fn runmat_fea_emit_progress(payload: *const u8, len: usize);
             }
             let Ok(payload) = serde_json::to_string(&event) else {
                 return;
             };
-            // A JSON string literal is a valid JavaScript string literal.
-            let Ok(literal) = serde_json::to_string(&payload) else {
-                return;
-            };
-            if let Ok(script) =
-                std::ffi::CString::new(format!("globalThis.__runmatFeaProgress?.({literal})"))
-            {
-                unsafe { emscripten_run_script(script.as_ptr()) };
-            }
+            // SAFETY: the linked callback decodes this UTF-8 slice
+            // synchronously and retains no pointer into Wasm memory.
+            unsafe { runmat_fea_emit_progress(payload.as_ptr(), payload.len()) };
         }))
     }
     #[cfg(not(target_os = "emscripten"))]

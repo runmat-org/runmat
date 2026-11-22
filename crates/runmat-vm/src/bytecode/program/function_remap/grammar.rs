@@ -187,6 +187,7 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::Return
             | crate::bytecode::Instr::ReturnValue
             | crate::bytecode::Instr::CallBuiltinMulti(..)
+            | crate::bytecode::Instr::CallAuthoredFree { .. }
             | crate::bytecode::Instr::CallLocalScriptSecret(..)
             | crate::bytecode::Instr::CallBuiltinMultiUsingOutputSlot(..)
             | crate::bytecode::Instr::CallSuperConstructorMulti { .. }

@@ -2,6 +2,7 @@
 
 pub(crate) use super::decimal::DecimalRun;
 use super::decimal::{MAXIMUM, MINIMUM, PREFIX, SUFFIX};
+use super::regexp::{RegexpOptions, EXPRESSION, OPTIONS};
 use runmat_value::{IntValue, ObjectInstance, Value};
 
 pub(crate) mod whole;
@@ -10,6 +11,10 @@ pub(crate) mod whole;
 pub(crate) enum PatternSource<'a> {
     Literal(&'a str),
     Regex(&'a str),
+    Regexp {
+        expression: &'a str,
+        options: RegexpOptions,
+    },
     Decimal(DecimalRun<'a>),
 }
 
@@ -18,6 +23,18 @@ pub(crate) fn pattern_source(object: &ObjectInstance) -> Option<PatternSource<'_
         return None;
     }
     let fields = |name: &str| object.property(name);
+    if fields(EXPRESSION).is_some() || fields(OPTIONS).is_some() {
+        if fields("Literal").is_some() || fields("Regex").is_some() || has_decimal_field(fields) {
+            return None;
+        }
+        let Value::String(expression) = fields(EXPRESSION)? else {
+            return None;
+        };
+        return Some(PatternSource::Regexp {
+            expression: expression.as_str()?,
+            options: RegexpOptions::from_value(fields(OPTIONS)?)?,
+        });
+    }
     match (fields("Literal"), fields("Regex")) {
         (Some(Value::String(text)), None) if !has_decimal_field(fields) => {
             text.as_str().map(PatternSource::Literal)
@@ -69,21 +86,35 @@ fn parse_decimal<'a>(
 
 impl PatternSource<'_> {
     #[cfg(test)]
-    pub(crate) fn try_matches_whole<E>(
+    pub(crate) fn try_matches_whole(
         self,
         text: &str,
-        mut checkpoint: impl FnMut() -> Result<(), E>,
-    ) -> Result<Option<bool>, E> {
-        self.finite_whole(&mut checkpoint)?
-            .map(|pattern| pattern.matches(text, checkpoint))
-            .transpose()
+        check: impl Fn() -> crate::BuiltinResult<()>,
+    ) -> crate::BuiltinResult<Option<bool>> {
+        let mut work = whole::WholePatternWork::new(None, None, check);
+        futures::executor::block_on(async {
+            match self.finite_whole(&mut work).await? {
+                Some(pattern) => pattern.matches(text, &mut work).await.map(Some),
+                None => Ok(None),
+            }
+        })
     }
 
-    pub(crate) fn append_regex(self, output: &mut String) {
+    pub(crate) fn append_regex(
+        self,
+        output: &mut String,
+        builtin: &str,
+        consumer_ignore_case: bool,
+    ) -> crate::BuiltinResult<()> {
         match self {
             Self::Literal(text) => output.push_str(&regex::escape(text)),
             Self::Regex(text) => output.push_str(text),
+            Self::Regexp {
+                expression,
+                options,
+            } => options.append(expression, output, builtin, consumer_ignore_case)?,
             Self::Decimal(run) => run.append_regex(output),
         }
+        Ok(())
     }
 }

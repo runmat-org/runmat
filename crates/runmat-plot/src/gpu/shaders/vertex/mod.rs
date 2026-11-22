@@ -4,6 +4,7 @@ pub mod grid_plane;
 pub mod image_direct;
 pub mod line;
 pub mod line_direct;
+pub(crate) mod planar_fragment_sample;
 pub mod point;
 pub mod point_billboard;
 pub mod point_direct;

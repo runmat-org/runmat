@@ -283,41 +283,37 @@ impl PlotRenderer {
         } else {
             None
         };
-        let render_data_list = figure.render_data_with_axes_with_viewport_and_gpu(
+        let mut node_id_counter = 0u64;
+        figure.emit_series_draws(
             viewport_hint,
             axes_plot_sizes_px,
             Some(&view_bounds),
             Some(&gpu),
+            |source_axes, figure_series, render_data| {
+                let axes_index = source_axes.min(axes_count.saturating_sub(1));
+                // Create scene node for this plot element
+                let node = SceneNode {
+                    id: node_id_counter,
+                    name: format!("Plot {node_id_counter} @axes {axes_index}"),
+                    transform: Mat4::IDENTITY,
+                    visible: true,
+                    cast_shadows: false,
+                    receive_shadows: false,
+                    axes_index,
+                    figure_series: (source_axes == axes_index).then_some(figure_series),
+                    parent: None,
+                    children: Vec::new(),
+                    render_data: Some(render_data),
+                    bounds: crate::core::BoundingBox::default(),
+                    lod_levels: Vec::new(),
+                    current_lod: 0,
+                    instances: None,
+                };
+
+                self.scene.add_node(node);
+                node_id_counter += 1;
+            },
         );
-
-        for (node_id_counter, (axes_index, render_data)) in render_data_list.into_iter().enumerate()
-        {
-            let axes_index = axes_index.min(axes_count.saturating_sub(1));
-            // Create scene node for this plot element
-            let node = SceneNode {
-                id: node_id_counter as u64,
-                name: format!("Plot {node_id_counter} @axes {axes_index}"),
-                transform: Mat4::IDENTITY,
-                visible: true,
-                cast_shadows: false,
-                receive_shadows: false,
-                axes_index,
-                parent: None,
-                children: Vec::new(),
-                render_data: Some(render_data),
-                bounds: crate::core::BoundingBox::default(),
-                lod_levels: Vec::new(),
-                current_lod: 0,
-                instances: None,
-            };
-
-            let nid = self.scene.add_node(node);
-            // Tag node with axes index via a no-op mechanism for now (could extend SceneNode in future)
-            let _ = nid;
-            let _ = axes_index;
-            let _ = rows;
-            let _ = cols;
-        }
     }
 
     pub fn ensure_scene_viewport_dependent_geometry_for_axes(

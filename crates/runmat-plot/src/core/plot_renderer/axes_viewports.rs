@@ -47,8 +47,8 @@ impl PlotRenderer {
         let active_axes: Vec<usize> = axes_viewports
             .iter()
             .enumerate()
-            .filter_map(|(ax_idx, _)| {
-                if !self.figure_axes_is_live(ax_idx) {
+            .filter_map(|(ax_idx, viewport)| {
+                if !self.figure_axes_is_live(ax_idx) || viewport.2 == 0 || viewport.3 == 0 {
                     return None;
                 }
                 axes_to_nodes
@@ -70,7 +70,7 @@ impl PlotRenderer {
         };
 
         for (ax_idx, viewport) in axes_viewports.iter().enumerate() {
-            if !self.figure_axes_is_live(ax_idx) {
+            if !self.figure_axes_is_live(ax_idx) || viewport.2 == 0 || viewport.3 == 0 {
                 continue;
             }
             log::debug!(
@@ -143,11 +143,13 @@ impl PlotRenderer {
                 emission,
                 encoder,
                 render_target,
+                None,
                 *viewport,
                 &cfg,
                 &cam,
                 ax_idx,
                 is_first_axes,
+                None,
             )?;
             log::debug!(
                 "runmat-plot: renderer.axes_to_viewports.axes_render_ok axes_index={}",
@@ -163,6 +165,87 @@ impl PlotRenderer {
         }
         log::debug!("runmat-plot: renderer.axes_to_viewports.ok");
         Ok(())
+    }
+
+    /// Render one actual mounted UIAxes into the exact local viewport.
+    /// The ordered compositor determines where that image is finally read.
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn render_app_grid_axes_tile(
+        &mut self,
+        emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        encoder: &mut wgpu::CommandEncoder,
+        axes_index: usize,
+        view: &wgpu::TextureView,
+        extent @ (width, height): (u32, u32),
+        config: &PlotRenderConfig,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if width == 0
+            || height == 0
+            || !self
+                .last_figure
+                .as_ref()
+                .is_some_and(|figure| figure.axes_app_grid_placement(axes_index).is_some())
+        {
+            return Err("only a live measured grid axes can render a tile".into());
+        }
+        let hidden: Vec<_> = self
+            .scene
+            .get_visible_nodes()
+            .into_iter()
+            .filter_map(|node| (node.axes_index != axes_index).then_some(node.id))
+            .collect();
+        for &id in &hidden {
+            if let Some(node) = self.scene.get_node_mut(id) {
+                node.visible = false;
+            }
+        }
+        let camera = self
+            .axes_camera(axes_index)
+            .cloned()
+            .unwrap_or_else(Self::create_default_camera);
+        let mut config = config.clone();
+        config.width = width;
+        config.height = height;
+        config.background_color.w = 1.0;
+        self.wgpu_renderer
+            .ensure_axes_uniform_capacity(emission, self.axes_cameras.len().max(1));
+        self.wgpu_renderer.ensure_msaa(config.msaa_samples);
+        config.msaa_samples = self.wgpu_renderer.msaa_sample_count;
+        let multisampled = (config.msaa_samples > 1).then(|| {
+            self.wgpu_renderer
+                .ensure_msaa_color_view_at(emission, extent)
+        });
+        let target = match &multisampled {
+            Some(msaa) => RenderTarget {
+                view: msaa,
+                resolve_target: Some(view),
+            },
+            None => RenderTarget {
+                view,
+                resolve_target: None,
+            },
+        };
+        let original_bounds = self.data_bounds;
+        let _ = self.calculate_data_bounds();
+        let result = self.render_camera_to_target_viewport(
+            emission,
+            encoder,
+            target,
+            Some(extent),
+            (0, 0, width, height),
+            &config,
+            &camera,
+            axes_index,
+            true,
+            None,
+        );
+        for id in hidden {
+            if let Some(node) = self.scene.get_node_mut(id) {
+                node.visible = true;
+            }
+        }
+        self.data_bounds = original_bounds;
+        result.map(|_| ())
     }
 
     /// Create default 2D camera for plotting

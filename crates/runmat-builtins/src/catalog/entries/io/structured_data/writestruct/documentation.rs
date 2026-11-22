@@ -13,13 +13,15 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Set FileType to 'json' or 'xml' to override the extension. The file uses UTF-8. PrettyPrint defaults to true and indents by four spaces. Set it to false for compact output.",
         ] },
         BuiltinDocumentationSection { heading: "JSON", paragraphs: &[
-            "A scalar structure becomes a JSON object. A structure array becomes an array of objects. Missing values become null. Set PreserveInfAndNaN to false to write non-finite numbers as null for strict JSON readers. The default preserves NaN, Infinity, and -Infinity as bare literals.",
+            "A scalar structure becomes a JSON object. A row or column structure vector becomes a single list of objects, including when it is stored in a field. Structure matrices use nested arrays. Missing values become null. Set PreserveInfAndNaN to false to write non-finite numbers as null for strict JSON readers. The default preserves NaN, Infinity, and -Infinity as bare literals.",
         ] },
         BuiltinDocumentationSection { heading: "XML", paragraphs: &[
-            "Pass a scalar root structure. Fields become child elements; nested structures become branches. Set StructNodeName to rename the default struct root. A field such as revisionAttribute becomes a revision attribute. Set AttributeSuffix to select a different suffix. Missing scalar text and NaN produce empty element content.",
+            "Pass a scalar root structure. Fields become child elements. Nested structure arrays and nonempty row or column vectors of strings, logicals, integers, or real single- or double-precision values produce repeated elements with the field name. Repeated elements preserve order without encoding vector orientation. Integers retain their exact decimal value. Missing text and NaN produce empty content.",
+            "Set StructNodeName to rename the default struct root. A field such as revisionAttribute becomes a revision attribute. Set AttributeSuffix to use a different suffix. Attribute fields must contain scalar values. Tabs, newlines, and carriage returns in attribute values are written as character references so an XML reader can recover them.",
         ] },
         BuiltinDocumentationSection { heading: "Filesystem and limits", paragraphs: &[
-            "The writer uses the filesystem provider selected for the running session. Support depends on that provider; writestruct does not open a cloud connection. Serialization uses host memory and requires an unbounded workspace. XML root arrays and nonscalar primitive fields are not supported yet.",
+            "Use paths in the filesystem selected for the running session. Direct S3, Azure Blob Storage, and HDFS URLs are unsupported. Serialization uses host memory and requires an unbounded workspace.",
+            "XML does not support nonscalar roots, empty arrays or nonvector shapes of strings, numbers, or logicals, or typed complex, datetime, or duration values.",
         ] },
     ],
     examples: &[BuiltinExample {
@@ -36,6 +38,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     links: &[
         BuiltinDocumentationLink { label: "JSON encoding", target: BuiltinDocumentationLinkTarget::Builtin("jsonencode") },
         BuiltinDocumentationLink { label: "Read XML structure", target: BuiltinDocumentationLinkTarget::Builtin("readstruct") },
+        BuiltinDocumentationLink { label: "MathWorks writestruct reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2025a/matlab/ref/writestruct.html") },
     ],
     media: &[],
     evidence: BuiltinDocumentationEvidence {
@@ -51,5 +54,5 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         notes: &[],
     },
     introduced: None,
-    status: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
 };

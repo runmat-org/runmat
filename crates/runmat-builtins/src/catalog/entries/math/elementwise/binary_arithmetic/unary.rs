@@ -12,6 +12,10 @@ const OUTPUTS: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "C", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None,
     description: "Unary arithmetic result; numeric inputs preserve size and class, logical and character inputs promote to double.",
 }];
+
+fn is_elapsed_class(class: &ClassIdentity) -> bool {
+    class.is(standard::DURATION) || class.is(standard::CALENDAR_DURATION)
+}
 pub const UPLUS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "C = uplus(A)",
@@ -95,6 +99,14 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             };
             output.residency = ResidencyFact::Unknown;
         }
+        ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(is_elapsed_class) =>
+        {
+            // The elapsed methods preserve their typed array facts. Both a
+            // shared identity and a newly signed value have value semantics;
+            // the caller must not infer exclusive backing from either.
+            output.alias = AliasFact::Unknown;
+        }
         ValueKindFact::Object(_) => output = ValueFact::unknown(DynamicReason::RuntimeValue),
         ValueKindFact::Symbolic | ValueKindFact::Unknown => {}
         _ => diagnostics.push(crate::catalog::inference::argument_error(
@@ -121,7 +133,7 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
             BuiltinDocumentationSection {
                 heading: "Tables, time values, and deferred arrays",
                 paragraphs: &[
-                    "Duration and calendarDuration arrays keep their class, shape, and metadata. Unary minus negates the stored components. Unary plus returns the original value.",
+                    "Duration and calendarDuration arrays keep their class, shape, and metadata. Unary minus negates the elapsed components without converting them to date serials or changing their dimensions. Unary plus returns the original value. RunMat does not implement unary signs for datetime instants.",
                     "For a table or timetable, the operation acts on each variable. It keeps the variable order, row names, row times, and Properties. Every variable must support the operation and keep the same number of rows. A failed operation leaves the input unchanged.",
                     "Distributed numeric and logical arrays keep their partitioning. The operator and function forms both return a distributed array. Use `gather` to bring that result back to the host. This path covers numeric and logical arrays; it does not cover distributed tables, timetables, or time values.",
                     "With a tall host array, table, or timetable, the operation is recorded in the current session. Call `gather` to compute the value. This also works with a row-wise `arrayDatastore` that uses `OutputType='same'`. Tall plans require an unbounded host workspace.",
@@ -191,6 +203,10 @@ fn temporal_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
             object.properties.clear();
             object.properties_complete = false;
         }
+    } else if matches!(&output.kind, ValueKindFact::Object(object)
+        if object.runtime_class.as_ref().is_some_and(is_elapsed_class))
+    {
+        output.alias = AliasFact::Unknown;
     }
     let mut contract = CallContract::fixed(vec![output]);
     contract.effects = entry.contract.effect_set();
@@ -340,89 +356,4 @@ tabular_entry!(
 );
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn numeric_facts_and_logical_promotion_preserve_shape() {
-        for entry in [&UPLUS_CATALOG_ENTRY, &UMINUS_CATALOG_ENTRY] {
-            let mut input = ValueFact::proven(
-                ValueKindFact::Numeric(NumericFact {
-                    class: NumericClass::Int64,
-                    domain: NumericDomain::Real,
-                }),
-                ShapeFact::from(vec![Some(2), Some(3)]),
-                StorageFact::Dense,
-            );
-            for logical in [false, true] {
-                if logical {
-                    input.kind = ValueKindFact::Logical;
-                }
-                let request = CallRequest {
-                    arguments: vec![input.clone()],
-                    literals: LiteralContext::default(),
-                    outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
-                };
-                let result = infer(&request, entry);
-                assert!(result.diagnostics.is_empty());
-                assert_eq!(result.outputs[0].shape, input.shape);
-                assert_eq!(
-                    result.outputs[0].numeric().unwrap().class,
-                    if logical {
-                        NumericClass::Double
-                    } else {
-                        NumericClass::Int64
-                    }
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn distributed_unary_preserves_owner_and_partition_schema_through_existing_map_policy() {
-        for entry in [&UPLUS_CATALOG_ENTRY, &UMINUS_CATALOG_ENTRY] {
-            for logical in [false, true] {
-                let local = ValueFact::scalar(if logical {
-                    ValueKindFact::Logical
-                } else {
-                    ValueKindFact::Numeric(NumericFact {
-                        class: NumericClass::Int64,
-                        domain: NumericDomain::Real,
-                    })
-                });
-                let distributed = DistributedFact {
-                    id: DistributedValueId {
-                        function: ProgramFunctionId(11),
-                        ordinal: 0,
-                    },
-                    owner: DistributedOwner::Client(ProgramFunctionId(11)),
-                    scheme: Some(DistributionScheme::Replicated),
-                    value: Box::new(local),
-                    materializable: true,
-                };
-                let request = CallRequest {
-                    arguments: vec![ValueFact::scalar(ValueKindFact::Distributed(
-                        distributed.clone(),
-                    ))],
-                    literals: LiteralContext::default(),
-                    outputs: OutputSelection::new(RequestedOutputCount::One),
-                };
-                let result = infer_catalog_call(entry, &request);
-                assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
-                let ValueKindFact::Distributed(output) = &result.outputs[0].kind else {
-                    panic!("distributed output")
-                };
-                assert_eq!(output.id, distributed.id);
-                assert_eq!(output.owner, distributed.owner);
-                assert_eq!(output.scheme, distributed.scheme);
-                assert_eq!(
-                    output.value.numeric().unwrap().class,
-                    if logical {
-                        NumericClass::Double
-                    } else {
-                        NumericClass::Int64
-                    }
-                );
-            }
-        }
-    }
-}
+mod tests;

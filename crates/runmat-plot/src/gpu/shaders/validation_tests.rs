@@ -59,6 +59,13 @@ fn plotting_shader_sources_parse_and_validate_for_every_declared_variant() {
         validate(name, source, &mut failures);
         variants += 1;
     }
+    for (name, points) in [
+        ("vertex/line-or-triangle-direct-sample", false),
+        ("vertex/point-direct-sample", true),
+    ] {
+        validate(name, &vertex::planar_fragment_sample::source(points), &mut failures);
+        variants += 1;
+    }
     for (depth_tested, reversed_z) in [(true, true), (true, false), (false, true)] {
         validate(
             &format!("vertex/edge-stroke depth={depth_tested} reversed={reversed_z}"),
@@ -91,7 +98,7 @@ fn plotting_shader_sources_parse_and_validate_for_every_declared_variant() {
             }
         }
     }
-    assert_eq!(variants, 88, "the declared shader inventory changed");
+    assert_eq!(variants, 90, "the declared shader inventory changed");
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 

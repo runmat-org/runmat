@@ -1070,6 +1070,100 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
             assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         }
     }
+    // Reach the same managed row writer through the public constructor.
+    // Both named cadence forms keep the first positional value as data.
+    for (option, step, days) in [
+        (
+            "TimeStep",
+            crate::builtins::duration::duration_object_from_days_tensor(
+                None,
+                Tensor::new(vec![0.125], vec![1, 1]).unwrap(),
+                "hh:mm:ss",
+            )
+            .unwrap(),
+            0.125,
+        ),
+        ("SampleRate", Value::Num(1.), 1. / 86_400.),
+    ] {
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let source = {
+            let args = [
+                Value::Tensor(Tensor::new(vec![5., 7., 11.], vec![3, 1]).unwrap()),
+                Value::from(option),
+                step,
+                Value::from("VariableNames"),
+                Value::from("Data"),
+            ];
+            let args = crate::call::BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap();
+            block_on(crate::builtins::table::builtins::timetable_builtin(
+                Some(runtime.clone()),
+                args,
+            ))
+            .unwrap()
+        };
+        let options = [Value::from("Side"), Value::from("both")];
+        let result = block_on(evaluate(
+            Some(&runtime),
+            &source,
+            &Value::Num(6.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
+                .unwrap(),
+        ))
+        .unwrap();
+        let Value::Object(output) = result.value() else {
+            panic!("timetable")
+        };
+        let times_value = crate::builtins::table::timetable_row_times(output)
+            .unwrap()
+            .unwrap();
+        let times =
+            crate::builtins::duration::duration_tensor_from_duration_value(&times_value).unwrap();
+        assert_eq!(
+            times.materialize_f64(),
+            [-days, 0., days, 2. * days, 3. * days, 4. * days]
+        );
+        let columns = crate::builtins::table::table_variables_ref(output)
+            .unwrap()
+            .unwrap();
+        let Some(Value::Tensor(data)) = columns.fields.get("Data") else {
+            panic!("padded data")
+        };
+        assert_eq!(data.materialize_f64(), [0., 5., 7., 11., 0., 0.]);
+        drop(times);
+        drop(times_value);
+        drop(result);
+        drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+    {
+        let ledger = ManagedHostEffectLedger::new(8 * 1024);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
+        let input = [
+            Value::Tensor(Tensor::new(vec![1.; 8192], vec![8192, 1]).unwrap()),
+            Value::from("SampleRate"),
+            Value::Num(1.),
+        ];
+        let args = crate::call::BuiltinArguments::from_borrowed(&input, Some(&runtime)).unwrap();
+        let error = block_on(crate::builtins::table::builtins::timetable_builtin(
+            Some(runtime),
+            args,
+        ))
+        .expect_err("the named cadence must not create an unmetered row axis");
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:timetable:AllocationFailed")
+        );
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
     let stride_limit = (1_u64 << 53) as f64;
     for (times, shape) in [
         (vec![], vec![0, 1]),

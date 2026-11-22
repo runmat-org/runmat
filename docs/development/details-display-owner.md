@@ -270,9 +270,13 @@ leave hidden and nonpublic slots unread.
 The console checks the original allocation, object generation and retirement
 marker at its existing commit boundaries. It releases the GC read guard before
 consulting the host or publishing the entry. Replacement or retirement during
-host admission rejects a pending listing. A later report may use a fresh live
-generation. Deleted handles, nonscalar handle arrays, and native graphics or
-viewer objects remain outside the finite path. The
+host admission rejects a pending listing. A later report can describe a
+provably deleted scalar by class name without reading its properties.
+Nonscalar ordinary handle arrays list only class-declared names. An array can
+contain live and deleted elements of the same retained declaration; the writer
+checks each element's observed retirement against the original allocation
+before publishing. A false alias flag alone does not prove deletion. Native
+graphics and viewer objects remain outside this path. The
 [R2026a properties reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/properties.html)
 distinguishes scalar dynamic members from class-only arrays; the exact
 `details` display order still needs observation.
@@ -285,6 +289,13 @@ nor reads a column's values. The
 documents the Properties/variable distinction. Verify the exact MATLAB
 `details` output for non-scalar tables and for the TableProperties object
 before broadening table coverage.
+
+A staged `parallel.Job` report asks the same admitted issuing service as
+`job.State` for one current observation. It uses the ordinary State spelling,
+including `"finished"` for a cancelled Job. The finite writer formats that
+observation without another query or internal IDs. Refusal or invocation
+cancellation leaves the console unchanged. This path does not expose the
+full Job property inventory or register `details`.
 
 ## Dispatch a report without returning a value
 
@@ -486,17 +497,17 @@ the component. No new facts are emitted with the legacy pair.
 
 ### Preserve paired portable revisions
 
-The instruction wire owner admits exactly bytecode/function-registry pairs
-27/19, 28/20, and 32/24. The 27/19 pair requires all class/method display records and
-property Hidden/Abstract fields to be omitted. Even an explicit Unknown display
-record is a new field and is rejected under 27/19. The later pairs accept
-optional evidence, with omission still meaning Unknown. Only 32/24 carries
-automatic function-statement results. The experimental 30/22 and 31/23
-formats also describe capabilities outside this intake and are not admitted.
-Interpreter V2 scripts use bytecode 27, 28, or 32; programs require the
-corresponding exact registry pair.
+Interpreter V2 accepts four exact bytecode/function-registry pairs: 27/19,
+28/20, 33/25, and 34/26. The 27/19 pair requires absent class and method
+display records and absent property Hidden and Abstract fields. The later
+pairs can carry this evidence; omission means Unknown. The 33/25 and
+34/26 pairs carry automatic results for function and dotted statements.
+Only 34/26 carries ordered direct superclass lists. The earlier development
+pairs 30/22, 31/23, and 32/24 require recompilation. Scripts carry the
+bytecode revision; programs carry both revisions.
 
-Fresh compilation emits 32/24. The admitted revision is retained as nonserialized
+Fresh compilation normally emits 33/25. A staged class body with direct
+superclass lists uses 34/26. The admitted revision is retained as nonserialized
 transport provenance in Bytecode/FunctionRegistry and Core's existing imported
 contract. It supplies no definition or receiver authority and is excluded from
 semantic body fingerprints. Re-encoding preserves an admitted legacy pair or an
@@ -506,7 +517,7 @@ foreign projections are removed. Core imports each original dependency product
 under its own pair and preserves that pair through registry reconstruction and
 exact envelope re-emission. The outer executable protocol is unchanged.
 Executable worker requests also check the MIR revision; the function-statement
-form uses MIR 22 and Native IR 26. Reading an older interpreter artifact does
+form uses MIR 23 and Native IR 27. Reading an older interpreter artifact does
 not grant admission to an older executable-unit or Native IR envelope.
 
 Recompiling an original declaration can supply facts missing from a legacy

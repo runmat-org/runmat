@@ -81,7 +81,18 @@ impl RunMatSession {
         // a different body and cannot select an External static target.
         let inherited_registry = self.function_registry.clone();
         drop(source_span);
-        let mut prepared = self.compile_input(input)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let selected_script_vault = matches!(intent, Intent::VaultPreflight) || vault.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let selected_script_vault = false;
+        let mut prepared = if selected_script_vault {
+            self.compile_interactive_input(
+                input,
+                runmat_hir::ScriptVaultCallPolicy::SelectedPrimaryScript,
+            )?
+        } else {
+            self.compile_input(input)?
+        };
         let identity_span = tracing::info_span!("runtime.prepare_product.identity").entered();
         let revision = crate::ExecutableRevision::derive(
             &source,

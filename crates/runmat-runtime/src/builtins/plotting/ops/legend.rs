@@ -334,15 +334,14 @@ mod tests {
     #[test]
     fn legend_rejects_invalid_inputs() {
         let _guard = setup_plot_tests();
+        let retired_axes = super::super::op_common::text::retired_axes_alias_for_test();
         let mut figure = Figure::new();
         figure.add_line_plot(LinePlot::new(vec![0.0, 1.0], vec![1.0, 2.0]).unwrap());
         let figure = crate::builtins::plotting::state::import_figure(figure);
 
         let err = legend_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![
-                Value::Num(crate::builtins::plotting::state::encode_axes_handle(
-                    figure, 99,
-                )),
+                Value::Num(retired_axes),
                 Value::String("A".into()),
             ],
         ))

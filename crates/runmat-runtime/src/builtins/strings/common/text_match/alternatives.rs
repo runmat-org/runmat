@@ -40,7 +40,7 @@ impl<'a> Arm<'a> {
                     work.allocation(HostAllocationError::Overflow)
                 })?))
             }
-            PatternSource::Regex(_) => None,
+            PatternSource::Regex(_) | PatternSource::Regexp { .. } => None,
         })
     }
 
@@ -116,7 +116,10 @@ pub(super) async fn prepare<'a>(
             };
             let mut steps = Steps::default();
             for value in array.data() {
-                if matches!(object_source(value, work)?, PatternSource::Regex(_)) {
+                if matches!(
+                    object_source(value, work)?,
+                    PatternSource::Regex(_) | PatternSource::Regexp { .. }
+                ) {
                     return Ok(None);
                 }
                 steps.step(work).await?;

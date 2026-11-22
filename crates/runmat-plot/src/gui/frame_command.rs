@@ -4,11 +4,14 @@
 //! blocking window loop or treats command delivery as a presented frame.
 
 use crate::plots::{
-    app_geometry::{AppControlGeometry, AppControlGesture, AppGeometrySurface},
+    app_geometry::{AppControlGeometry, AppEditorEvent, AppGeometrySurface, AppSurfaceGesture},
     Figure,
 };
 use futures::channel::oneshot;
-use runmat_value::{GraphicsReceiverRef, GraphicsSceneLease};
+use runmat_value::{
+    GraphicsAppEditorOutcome, GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure,
+    GraphicsReceiverRef, GraphicsSceneLease,
+};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -20,6 +23,14 @@ use winit::window::WindowId;
 #[path = "frame_command/geometry.rs"]
 mod geometry;
 use geometry::WindowGeometryCommand;
+#[path = "frame_command/explicit_context.rs"]
+mod explicit_context;
+#[path = "frame_command/user_close.rs"]
+mod user_close;
+pub use user_close::{NativeFigureCloseRequest, NativeFigureCloseSink, NativeFigureCloseTicket};
+pub(super) use user_close::WindowCloseInput;
+use explicit_context::{ExplicitContextCommand, GridScrollCommand};
+pub use explicit_context::{ExplicitContextTicket, GridScrollTicket};
 pub use geometry::{
     AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
     NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket,
@@ -29,6 +40,7 @@ const QUEUED: u8 = 0;
 const RETIRED: u8 = 1;
 const DISPATCHED: u8 = 2;
 const PRESENTED: u8 = 3;
+const NOT_PRESENTED: u8 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameDisposition {
@@ -62,6 +74,11 @@ impl FrameState {
         debug_assert_eq!(prior, DISPATCHED);
     }
 
+    fn not_presented(&self) {
+        let prior = self.0.swap(NOT_PRESENTED, Ordering::AcqRel);
+        debug_assert_eq!(prior, DISPATCHED);
+    }
+
     fn abandon(&self) -> FrameDisposition {
         let state =
             match self
@@ -72,7 +89,7 @@ impl FrameState {
                 Err(state) => state,
             };
         match state {
-            QUEUED | RETIRED => FrameDisposition::NotPublished,
+            QUEUED | RETIRED | NOT_PRESENTED => FrameDisposition::NotPublished,
             DISPATCHED => FrameDisposition::Indeterminate,
             PRESENTED => FrameDisposition::Published,
             _ => unreachable!("closed frame state"),
@@ -81,7 +98,7 @@ impl FrameState {
 
     fn disposition(&self) -> FrameDisposition {
         match self.0.load(Ordering::Acquire) {
-            QUEUED | RETIRED => FrameDisposition::NotPublished,
+            QUEUED | RETIRED | NOT_PRESENTED => FrameDisposition::NotPublished,
             DISPATCHED => FrameDisposition::Indeterminate,
             PRESENTED => FrameDisposition::Published,
             _ => unreachable!("closed frame state"),
@@ -94,6 +111,9 @@ pub(super) struct FrameCommand {
     figure: Option<Box<Figure>>,
     scene: Option<SelectedFrameScene>,
     on_app_gesture: Option<NativeAppGestureSink>,
+    context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
+    selected_close: Option<NativeFigureCloseSink>,
+    editors: Arc<[NativeAppEditorBinding]>,
     result: Option<oneshot::Sender<Result<(), FrameError>>>,
     state: Arc<FrameState>,
 }
@@ -101,6 +121,8 @@ pub(super) struct FrameCommand {
 pub(super) enum NativeWindowRequest {
     Frame(FrameCommand),
     Geometry(WindowGeometryCommand),
+    ExplicitContext(ExplicitContextCommand),
+    GridScroll(GridScrollCommand),
 }
 
 /// The runtime's exact selected scene. Both leases are descriptive until
@@ -109,12 +131,33 @@ pub(super) enum NativeWindowRequest {
 pub(super) struct SelectedFrameScene {
     pub(super) figure: GraphicsReceiverRef,
     pub(super) scene: GraphicsSceneLease,
+    pub(super) grid_viewports: Option<crate::plots::app_geometry::GridViewportScene>,
 }
 
+/// Live bindings only. FigureScene replay contains no edit authority.
+pub struct NativeAppEditorBinding {
+    pub receiver: GraphicsReceiverRef,
+    pub committed: String,
+    pub placeholder: String,
+    pub submit: NativeAppEditorSink,
+}
+
+pub type NativeAppEditorTicket = Pin<
+    Box<dyn Future<Output = Result<GraphicsAppEditorOutcome, GraphicsCallbackHostFailure>> + Send>,
+>;
+pub type NativeAppEditorSink = Arc<
+    dyn Fn(AppEditorEvent) -> Result<NativeAppEditorTicket, GraphicsCallbackIngressFailure>
+        + Send
+        + Sync,
+>;
+
 /// Admitted native windows can submit only a renderer-issued exact gesture.
-pub type NativeAppGestureSink = Arc<dyn Fn(AppControlGesture) + Send + Sync>;
+pub type NativeAppGestureSink = Arc<dyn Fn(AppSurfaceGesture) + Send + Sync>;
 
 impl SelectedFrameScene {
+    pub(super) fn new(figure: GraphicsReceiverRef, scene: GraphicsSceneLease) -> Self {
+        Self { figure, scene, grid_viewports: None }
+    }
     pub(super) fn shares_selection(&self, other: &Self) -> bool {
         self.figure.shares_lease(&other.figure) && self.scene.shares_lease(&other.scene)
     }
@@ -149,6 +192,9 @@ impl FrameCommand {
             figure: self.figure.take(),
             scene: self.scene.take(),
             on_app_gesture: self.on_app_gesture.take(),
+            context_popup: self.context_popup.take(),
+            selected_close: self.selected_close.take(),
+            editors: std::mem::take(&mut self.editors),
             result: self.result.take().expect("queued command owns receipt"),
             state: Arc::clone(&self.state),
         })
@@ -190,13 +236,29 @@ pub(super) struct InFlightFrame {
     figure: Option<Box<Figure>>,
     scene: Option<SelectedFrameScene>,
     on_app_gesture: Option<NativeAppGestureSink>,
+    context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
+    selected_close: Option<NativeFigureCloseSink>,
+    editors: Arc<[NativeAppEditorBinding]>,
     result: oneshot::Sender<Result<(), FrameError>>,
     state: Arc<FrameState>,
 }
 
 impl InFlightFrame {
+    pub(super) fn take_selected_close(&mut self) -> Option<NativeFigureCloseSink> {
+        self.selected_close.take()
+    }
+    pub(super) fn take_context_popup(
+        &mut self,
+    ) -> Option<crate::plots::app_geometry::ContextPopupResolver> {
+        self.context_popup.take()
+    }
+
     pub(super) fn take_app_gesture_sink(&mut self) -> Option<NativeAppGestureSink> {
         self.on_app_gesture.take()
+    }
+
+    pub(super) fn take_editors(&mut self) -> Arc<[NativeAppEditorBinding]> {
+        std::mem::take(&mut self.editors)
     }
 
     pub(super) fn take_figure(&mut self) -> (Figure, Option<SelectedFrameScene>) {
@@ -271,7 +333,7 @@ impl FramePort {
     }
 
     pub fn present(&self, figure: Figure) -> FrameTicket {
-        self.prepare(figure, None, None)
+        self.prepare(figure, None, None, Arc::from([]))
     }
 
     pub fn present_selected(
@@ -280,11 +342,8 @@ impl FramePort {
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
     ) -> FrameTicket {
-        let selection = Some(SelectedFrameScene {
-            figure: receiver.clone(),
-            scene: scene.clone(),
-        });
-        self.prepare(figure, selection, None)
+        let selection = Some(SelectedFrameScene::new(receiver.clone(), scene.clone()));
+        self.prepare(figure, selection, None, Arc::from([]))
     }
 
     pub fn present_interactive(
@@ -294,13 +353,22 @@ impl FramePort {
         scene: &GraphicsSceneLease,
         on_app_gesture: NativeAppGestureSink,
     ) -> FrameTicket {
+        self.present_interactive_with_editors(figure, receiver, scene, on_app_gesture, Vec::new())
+    }
+
+    pub fn present_interactive_with_editors(
+        &self,
+        figure: Figure,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        on_app_gesture: NativeAppGestureSink,
+        editors: Vec<NativeAppEditorBinding>,
+    ) -> FrameTicket {
         self.prepare(
             figure,
-            Some(SelectedFrameScene {
-                figure: receiver.clone(),
-                scene: scene.clone(),
-            }),
+            Some(SelectedFrameScene::new(receiver.clone(), scene.clone())),
             Some(on_app_gesture),
+            editors.into(),
         )
     }
 
@@ -317,11 +385,104 @@ impl FramePort {
         (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
     }
 
+    pub fn presented_grid_axes_geometry(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        index: usize,
+    ) -> Option<crate::plots::app_geometry::GridAxesGeometry> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let geometry = self.app_geometry.read_axes_geometry(receiver, scene, index)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
+    }
+
+    #[doc(hidden)]
+    pub fn presented_grid_components_in_view(
+        &self,
+        request: crate::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Option<Vec<u8>> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let visibility = self.app_geometry.read_grid_components_in_view(request)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(visibility)
+    }
+
+    pub fn presented_table_position(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        id: u32,
+    ) -> Option<[f64; 4]> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let position = self.app_geometry.read_table_position(receiver, scene, id)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(position)
+    }
+
+    pub fn context_popup_readback(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        menu: &GraphicsReceiverRef,
+    ) -> Option<crate::plots::app_geometry::ContextPopupReadback> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let popup = self.app_geometry.context_popup_readback(receiver, scene, menu)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(popup)
+    }
+
+    pub fn menu_bar_presentation(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        revision: &GraphicsSceneLease,
+    ) -> Option<crate::plots::app_geometry::MenuBarPresentation> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let receipt = self
+            .app_geometry
+            .menu_bar_presentation(receiver, scene, revision)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(receipt)
+    }
+
+    pub fn take_secondary_click(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Option<crate::plots::app_geometry::PresentedContextTrigger> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let click = self.app_geometry.take_secondary_click(receiver, scene)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(click)
+    }
+
+    pub fn prepare_editor_successor(
+        &self,
+        original: &crate::plots::app_geometry::AppEditorReceipt,
+        successor: &GraphicsSceneLease,
+    ) -> Option<crate::plots::app_geometry::AppEditorSceneContinuation> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let continuation = self
+            .app_geometry
+            .prepare_editor_successor(original, successor)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(continuation)
+    }
+
     fn prepare(
         &self,
         figure: Figure,
         scene: Option<SelectedFrameScene>,
         on_app_gesture: Option<NativeAppGestureSink>,
+        editors: Arc<[NativeAppEditorBinding]>,
     ) -> FrameTicket {
         let (result, receiver) = oneshot::channel();
         let state = Arc::new(FrameState::default());
@@ -335,6 +496,9 @@ impl FramePort {
                 figure: Some(Box::new(figure)),
                 scene,
                 on_app_gesture,
+                context_popup: None,
+                selected_close: None,
+                editors,
                 result: Some(result),
                 state: Arc::clone(&state),
             }),
@@ -353,6 +517,37 @@ pub struct FrameTicket {
 }
 
 impl FrameTicket {
+    #[doc(hidden)]
+    pub fn with_grid_viewports(
+        mut self,
+        viewports: Option<crate::plots::app_geometry::GridViewportScene>,
+    ) -> Self {
+        if let Some(scene) = self.command.as_mut().and_then(|command| command.scene.as_mut()) {
+            scene.grid_viewports = viewports.filter(|viewports| viewports.admits(&scene.figure, &scene.scene));
+        }
+        self
+    }
+
+    pub fn with_selected_close(mut self, sink: Option<NativeFigureCloseSink>) -> Self {
+        if let Some(command) = self.command.as_mut().filter(|command| command.scene.is_some()) {
+            command.selected_close = sink;
+        }
+        self
+    }
+    pub fn with_context_popup_resolver(
+        mut self,
+        resolver: Option<crate::plots::app_geometry::ContextPopupResolver>,
+    ) -> Self {
+        if let Some(command) = self
+            .command
+            .as_mut()
+            .filter(|command| command.scene.is_some() && command.on_app_gesture.is_some())
+        {
+            command.context_popup = resolver;
+        }
+        self
+    }
+
     pub fn disposition(&self) -> FrameDisposition {
         self.state.disposition()
     }
@@ -435,6 +630,9 @@ mod tests {
             figure: Some(Box::new(Figure::new())),
             scene: None,
             on_app_gesture: None,
+            context_popup: None,
+            selected_close: None,
+            editors: Arc::from([]),
             result: Some(sender),
             state: Arc::clone(&state),
         };
@@ -453,11 +651,11 @@ mod tests {
         let command = FrameCommand {
             target: FrameTarget::Synthetic,
             figure: Some(Box::new(Figure::new())),
-            scene: Some(SelectedFrameScene {
-                figure: figure_receiver.clone(),
-                scene: scene.clone(),
-            }),
+            scene: Some(SelectedFrameScene::new(figure_receiver.clone(), scene.clone())),
             on_app_gesture: None,
+            context_popup: None,
+            selected_close: None,
+            editors: Arc::from([]),
             result: Some(sender),
             state: Arc::clone(&state),
         };
@@ -500,7 +698,51 @@ mod tests {
         projected.record(0, geometry);
         assert!(port.app_geometry.presented(attempt, projected));
         assert_eq!(read(), Some(geometry));
+
+        let mut close = WindowCloseInput::default();
+        assert!(!close.close_requested(), "ordinary windows keep ordinary handling");
+        close.begin_frame(true);
+        assert!(close.close_requested(), "unpainted selected frame refuses raw close");
+        let (requests, observed) = std::sync::mpsc::channel();
+        let (settle, receipt) = oneshot::channel();
+        let first_receipt = std::sync::Mutex::new(Some(receipt));
+        let sink: NativeFigureCloseSink = Arc::new(move |request| {
+            assert!(requests.send(request).is_ok());
+            if let Some(receipt) = first_receipt.lock().unwrap().take() {
+                Ok(Box::pin(async move { receipt.await.unwrap() }))
+            } else {
+                Ok(Box::pin(std::future::pending()))
+            }
+        });
+        let (window, lifetime) = port.window_target();
+        close.presented(window, lifetime.clone(), selection.clone(), sink.clone());
+        assert!(close.close_requested());
+        assert!(close.close_requested());
+        let old = observed.try_recv().unwrap();
+        assert!(old.belongs_to_window(&port));
+        assert!(old.figure().shares_lease(&figure_receiver) && old.scene().shares_lease(&scene));
+        assert!(observed.try_recv().is_err(), "the physical window has one pending ticket");
+        close.begin_frame(true);
+        let new_scene = SelectedFrameScene::new(figure_receiver.clone(), GraphicsSceneLease::candidate(17));
+        close.presented(window, lifetime, new_scene.clone(), sink);
+        assert!(!old.begin_dispatch(), "a replacement painted frame fences queued close");
+        assert!(close.close_requested());
+        assert!(observed.try_recv().is_err(), "redraw cannot replay a pending close");
+        settle.send(Err(GraphicsCallbackHostFailure::Retired)).unwrap();
+        close.poll(&mut Context::from_waker(std::task::Waker::noop()));
+        assert!(port.is_live(), "rejection does not close the physical window");
+        assert!(close.close_requested());
+        let current = observed.try_recv().unwrap();
+        assert!(current.scene().shares_lease(&new_scene.scene));
+        let other_port = FramePort {
+            close_signal: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            ..port.clone()
+        };
+        assert!(!current.belongs_to_window(&other_port));
+        assert!(current.begin_dispatch());
+        assert!(!current.begin_dispatch(), "one host request authorizes at most one dispatch");
         port.close();
+        assert!(!current.is_live());
         assert!(
             read().is_none(),
             "closed window ports cannot keep geometry live"

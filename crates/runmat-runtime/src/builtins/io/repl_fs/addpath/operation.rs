@@ -9,7 +9,13 @@ use runmat_filesystem as vfs;
 pub(super) async fn plan(
     request: super::arguments::Request,
 ) -> crate::BuiltinResult<Vec<PathEntry>> {
-    let mut existing = current_path_entries();
+    plan_from(request, current_path_entries()).await
+}
+
+pub(super) async fn plan_from(
+    request: super::arguments::Request,
+    mut existing: Vec<PathEntry>,
+) -> crate::BuiltinResult<Vec<PathEntry>> {
     let mut seen = HashSet::new();
     let mut additions = Vec::new();
 

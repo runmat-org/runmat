@@ -2,6 +2,21 @@
 
 use super::*;
 
+fn planar_shader(
+    paint: &'static str,
+    points: bool,
+    sample: Option<&wgpu::BindGroupLayout>,
+) -> (wgpu::ShaderSource<'static>, &'static str) {
+    if sample.is_some() {
+        (
+            wgpu::ShaderSource::Wgsl(shaders::vertex::planar_fragment_sample::source(points).into()),
+            "fs_sample",
+        )
+    } else {
+        (wgpu::ShaderSource::Wgsl(paint.into()), "fs_main")
+    }
+}
+
 impl WgpuRenderer {
     /// Create point rendering pipeline
     pub(super) fn create_point_pipeline(
@@ -219,23 +234,27 @@ impl WgpuRenderer {
     }
 
     /// Create optimized direct rendering pipeline for precise viewport mapping
-    pub(super) fn create_direct_line_pipeline(
+    pub(in crate::core) fn create_direct_line_pipeline(
         &self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        sample: Option<&wgpu::BindGroupLayout>,
     ) -> wgpu::RenderPipeline {
+        let (shader_source, fragment) = planar_shader(shaders::vertex::LINE_DIRECT, false, sample);
         let shader = emission
             .device()
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Direct Line Shader"),
-                source: wgpu::ShaderSource::Wgsl(shaders::vertex::LINE_DIRECT.into()),
+                source: shader_source,
             });
 
+        let mut bindings = [&self.direct_uniform_bind_group_layout; 2];
+        if let Some(sample) = sample { bindings[1] = sample; }
         let pipeline_layout =
             emission
                 .device()
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("Direct Line Pipeline Layout"),
-                    bind_group_layouts: &[&self.direct_uniform_bind_group_layout],
+                    bind_group_layouts: &bindings[..if sample.is_some() { 2 } else { 1 }],
                     push_constant_ranges: &[],
                 });
 
@@ -244,7 +263,7 @@ impl WgpuRenderer {
                 label: Some("Direct Line Pipeline"),
                 layout: Some(&pipeline_layout),
                 vertex: crate::wgpu_compat::wgpu_vertex_state!(&shader, "vs_main", &[Vertex::desc()]),
-                fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, "fs_main", &[Some(wgpu::ColorTargetState {
+                fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, fragment, &[Some(wgpu::ColorTargetState {
                         format: self.surface_config.format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
@@ -278,23 +297,27 @@ impl WgpuRenderer {
     }
 
     /// Create optimized direct triangle pipeline (2D fills) for precise viewport mapping
-    pub(super) fn create_direct_triangle_pipeline(
+    pub(in crate::core) fn create_direct_triangle_pipeline(
         &self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        sample: Option<&wgpu::BindGroupLayout>,
     ) -> wgpu::RenderPipeline {
+        let (shader_source, fragment) = planar_shader(shaders::vertex::LINE_DIRECT, false, sample);
         let shader = emission
             .device()
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Direct Triangle Shader"),
-                source: wgpu::ShaderSource::Wgsl(shaders::vertex::LINE_DIRECT.into()),
+                source: shader_source,
             });
 
+        let mut bindings = [&self.direct_uniform_bind_group_layout; 2];
+        if let Some(sample) = sample { bindings[1] = sample; }
         let pipeline_layout =
             emission
                 .device()
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("Direct Triangle Pipeline Layout"),
-                    bind_group_layouts: &[&self.direct_uniform_bind_group_layout],
+                    bind_group_layouts: &bindings[..if sample.is_some() { 2 } else { 1 }],
                     push_constant_ranges: &[],
                 });
 
@@ -303,7 +326,7 @@ impl WgpuRenderer {
                 label: Some("Direct Triangle Pipeline"),
                 layout: Some(&pipeline_layout),
                 vertex: crate::wgpu_compat::wgpu_vertex_state!(&shader, "vs_main", &[Vertex::desc()]),
-                fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, "fs_main", &[Some(wgpu::ColorTargetState {
+                fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, fragment, &[Some(wgpu::ColorTargetState {
                         format: self.surface_config.format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
@@ -334,26 +357,31 @@ impl WgpuRenderer {
     }
 
     /// Create optimized direct point pipeline (instanced quads per point)
-    pub(super) fn create_direct_point_pipeline(
+    pub(in crate::core) fn create_direct_point_pipeline(
         &self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
+        sample: Option<&wgpu::BindGroupLayout>,
     ) -> wgpu::RenderPipeline {
+        let (shader_source, fragment) = planar_shader(shaders::vertex::POINT_DIRECT, true, sample);
         let shader = emission
             .device()
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("Direct Point Shader"),
-                source: wgpu::ShaderSource::Wgsl(shaders::vertex::POINT_DIRECT.into()),
+                source: shader_source,
             });
 
+        let mut bindings = [
+            &self.direct_uniform_bind_group_layout,
+            &self.point_style_bind_group_layout,
+            &self.direct_uniform_bind_group_layout,
+        ];
+        if let Some(sample) = sample { bindings[2] = sample; }
         let pipeline_layout =
             emission
                 .device()
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("Direct Point Pipeline Layout"),
-                    bind_group_layouts: &[
-                        &self.direct_uniform_bind_group_layout,
-                        &self.point_style_bind_group_layout,
-                    ],
+                    bind_group_layouts: &bindings[..if sample.is_some() { 3 } else { 2 }],
                     push_constant_ranges: &[],
                 });
 
@@ -362,7 +390,7 @@ impl WgpuRenderer {
                 label: Some("Direct Point Pipeline"),
                 layout: Some(&pipeline_layout),
                 vertex: crate::wgpu_compat::wgpu_vertex_state!(&shader, "vs_main", &[Vertex::desc()]),
-                fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, "fs_main", &[Some(wgpu::ColorTargetState {
+                fragment: Some(crate::wgpu_compat::wgpu_fragment_state!(&shader, fragment, &[Some(wgpu::ColorTargetState {
                         format: self.surface_config.format,
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,

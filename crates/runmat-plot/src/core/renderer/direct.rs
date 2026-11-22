@@ -73,7 +73,7 @@ impl WgpuRenderer {
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) {
         if self.direct_line_pipeline.is_none() {
-            self.direct_line_pipeline = Some(self.create_direct_line_pipeline(emission));
+            self.direct_line_pipeline = Some(self.create_direct_line_pipeline(emission, None));
         }
     }
 
@@ -83,7 +83,7 @@ impl WgpuRenderer {
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) {
         if self.direct_triangle_pipeline.is_none() {
-            self.direct_triangle_pipeline = Some(self.create_direct_triangle_pipeline(emission));
+            self.direct_triangle_pipeline = Some(self.create_direct_triangle_pipeline(emission, None));
         }
     }
 
@@ -93,7 +93,7 @@ impl WgpuRenderer {
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) {
         if self.direct_point_pipeline.is_none() {
-            self.direct_point_pipeline = Some(self.create_direct_point_pipeline(emission));
+            self.direct_point_pipeline = Some(self.create_direct_point_pipeline(emission, None));
         }
     }
 

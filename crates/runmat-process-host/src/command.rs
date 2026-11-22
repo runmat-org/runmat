@@ -163,6 +163,27 @@ impl HostCommand {
         child::spawn_observed(self, evidence).await
     }
 
+    /// Spawn an owned child with file-backed stdout and stderr and a separate
+    /// private control channel. The OS writes application output straight to
+    /// the existing append-only log handles, so the parent need not drain pipes.
+    /// The caller still owns control authentication and its deadline.
+    #[cfg(any(unix, windows))]
+    pub async fn spawn_observed_with_file_control(
+        self,
+        evidence: &crate::ProcessSpawnEvidence,
+        endpoint: &crate::ipc::private_control::PrivateControlEndpoint,
+    ) -> ProcessHostResult<ChildProcess> {
+        if self.lifetime != ChildLifetime::Owned
+            || !matches!(&self.stdio, StdioPolicy::Files { .. })
+        {
+            return Err(ProcessHostError::Configuration(
+                "file-backed private control requires owned file stdio".into(),
+            ));
+        }
+        self.validate()?;
+        child::spawn_observed_with_file_control(self, evidence, endpoint).await
+    }
+
     /// Collect both pipes to EOF without truncation, retaining the owned child
     /// and its process-tree teardown authority until the final wait completes.
     pub async fn output_complete(self) -> ProcessHostResult<CompleteProcessOutput> {

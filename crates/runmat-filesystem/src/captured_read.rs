@@ -41,6 +41,14 @@ pub struct CapturedReadScope {
 }
 
 impl CapturedReadScope {
+    /// Issue a grant-free identity for reports about the exact selected
+    /// source provider. Pinning and editor/read overlays remain inspection
+    /// only: their analysis cannot later authorize an edit to a live file.
+    pub fn original_provider_identity(&self) -> Option<std::sync::Weak<dyn Send + Sync>> {
+        self.original_selection
+            .then(|| crate::provider_path::provider_identity(&self.original))
+    }
+
     /// Snapshot open editor sources in a virtual host filesystem. The resulting
     /// view can read the captured provider but cannot derive execution authority.
     /// A selected Runtime invocation must admit its sources through its own owner.
@@ -287,6 +295,95 @@ impl CapturedReadScope {
         .await
     }
 
+    /// Run code which needs relative resolution after an absolute-only
+    /// capture. Retain any admitted directory; otherwise accept the caller's
+    /// exact directory in this provider's namespace. The directory and
+    /// provider remain read-only, and no surrounding owner is replaced.
+    pub async fn run_with_default_directory<F: Future>(
+        &self,
+        directory: &Path,
+        future: F,
+    ) -> io::Result<F::Output> {
+        if self.selected.directory.is_some() {
+            return self.run(future).await;
+        }
+        self.run_in_read_directory(directory, future).await
+    }
+
+    /// Run relative reads from an explicitly admitted directory rather than
+    /// the caller's CWD. A different directory needs an original read capture
+    /// and an isolated entry, just like default-directory derivation.
+    pub async fn run_with_selected_read_directory<F: Future>(
+        &self,
+        directory: &Path,
+        future: F,
+    ) -> io::Result<F::Output> {
+        if self.selected.directory.as_ref().is_some_and(|current| {
+            current.captured_dir() == directory
+        }) {
+            return self.run(future).await;
+        }
+        self.run_in_read_directory(directory, future).await
+    }
+
+    async fn run_in_read_directory<F: Future>(
+        &self,
+        directory: &Path,
+        future: F,
+    ) -> io::Result<F::Output> {
+        if !self.original_selection
+            || !self.selected.readonly
+            || self.selected.invocation_owner.is_some()
+        {
+            return Err(derivation_denied());
+        }
+        require_isolated_entry()?;
+        let mut read = self.clone();
+        read.original_selection = false;
+        read.selected.directory = Some(crate::invocation::InvocationFilesystem::new(
+            self.selected.invocation_provider.clone(),
+            directory.to_owned(),
+            true,
+            false,
+        )?);
+        read.selected.isolated_directory = true;
+        let mut execution = std::pin::pin!(read.run(async {
+            if !crate::metadata_async(directory).await?.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "selected read scope root is not a directory",
+                ));
+            }
+            Ok(future.await)
+        }));
+        poll_fn(|cx| {
+            require_isolated_entry()?;
+            execution.as_mut().poll(cx)
+        })
+        .await?
+    }
+
+    /// Require this exact attenuated view before obtaining the active
+    /// provider. Callers must not fall back to the process provider.
+    pub fn check_active_read(&self) -> io::Result<()> {
+        self.check_invocation(crate::invocation::snapshot())?;
+        check_owner(&self.selected)?;
+        READ_SCOPE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|view| {
+                    view.readonly && Arc::ptr_eq(&view.provider, &self.selected.provider)
+                })
+                .map(|_| ())
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "captured read scope is not active",
+                    )
+                })
+        })
+    }
+
     fn check_invocation(
         &self,
         selected: Option<(Arc<dyn FsProvider>, Option<PathBuf>)>,
@@ -378,6 +475,26 @@ impl CapturedPinnedScope {
     }
     pub fn read_scope(&self) -> io::Result<CapturedReadScope> {
         self.scope.attenuated()
+    }
+
+    /// Select only the immutable inventory for tools that must not compile
+    /// against a previous invocation's owned outputs or auxiliary mounts.
+    pub fn immutable_input_read_scope(&self) -> io::Result<CapturedReadScope> {
+        let selected = self
+            .scope
+            .selected
+            .pinned_inputs
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?;
+        let provider = Arc::new(SelectedFsProvider::new(
+            Arc::new(selected.immutable_input_view()),
+            true,
+            false,
+        )?);
+        let mut read = self.scope.clone();
+        read.selected.provider = provider;
+        read.selected.readonly = true;
+        Ok(read)
     }
 }
 
@@ -736,16 +853,58 @@ mod tests {
         let _serial = provider_override_lock();
         let first = Arc::new(MemoryFsProvider::with_current_dir("/first"));
         first.write_project_path("/first/a.m", b"first").unwrap();
+        first.write_project_path("/first/sub/a.m", b"selected").unwrap();
         let first: Arc<dyn FsProvider> = first;
         let _restore = replace_provider(first.clone());
         let (scope, paths) = CapturedReadScope::capture(&[Path::new("a.m")], None).unwrap();
         assert_eq!(paths, vec![PathBuf::from("/first/a.m")]);
+        let (absolute, _) = CapturedReadScope::capture(&[Path::new("/first/a.m")], None).unwrap();
         let second: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::with_current_dir("/second"));
         crate::set_provider(second.clone());
         // Provider replacement retains an existing virtual CWD. The local
         // execution scope must preserve that exact ambient state, not install
         // the replacement provider's suggested default.
         let ambient_directory = crate::current_dir().unwrap();
+        futures::executor::block_on(absolute.run(async {
+            assert!(crate::current_dir().is_err());
+        }))
+        .unwrap();
+        futures::executor::block_on(absolute.run_with_default_directory(
+            Path::new("/first"),
+            async {
+                assert_eq!(crate::current_dir().unwrap(), Path::new("/first"));
+                assert_eq!(crate::read_async("a.m").await.unwrap(), b"first");
+                assert!(crate::write_async("a.m", b"denied").await.is_err());
+                assert!(crate::set_current_dir_async("/").await.is_err());
+            },
+        ))
+        .unwrap();
+        futures::executor::block_on(scope.run_with_selected_read_directory(
+            Path::new("/first/sub"),
+            async {
+                assert_eq!(crate::current_dir().unwrap(), Path::new("/first/sub"));
+                assert_eq!(crate::read_async("a.m").await.unwrap(), b"selected");
+                assert!(crate::write_async("a.m", b"denied").await.is_err());
+                assert!(crate::set_current_dir_async("/").await.is_err());
+            },
+        ))
+        .unwrap();
+        futures::executor::block_on(scope.run(async {
+            assert!(absolute
+                .run_with_default_directory(Path::new("/first"), async {
+                    panic!("a default directory displaced the active read selection");
+                })
+                .await
+                .is_err());
+            assert!(
+                scope.run_with_selected_read_directory(Path::new("/first/sub"), async {
+                    panic!("an explicit directory displaced the active read selection");
+                }).await.is_err()
+            );
+        }))
+        .unwrap();
+        assert_eq!(crate::current_dir().unwrap(), ambient_directory);
+        assert!(Arc::ptr_eq(&crate::current_provider(), &second));
         let mut ready = false;
         let mut future = std::pin::pin!(scope.run(poll_fn(|cx| {
             assert_eq!(crate::current_dir().unwrap(), PathBuf::from("/first"));

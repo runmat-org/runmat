@@ -2,7 +2,7 @@
 mod text_input;
 #[path = "properties/ui_style.rs"]
 pub(crate) mod ui_style;
-use runmat_plot::plots::figure::{AxesNextPlot, AxisLimitAxis};
+use runmat_plot::plots::figure::{AxesNextPlot, AxisTickDimension};
 use runmat_plot::plots::{
     ColorMap, LegendStyle, NumericPlotData, PolarHistogramDisplayStyle, ShadingMode, TextStyle,
 };
@@ -23,16 +23,33 @@ mod read_source;
 use read_source::PropertyReadSource;
 #[path = "properties/axes_read.rs"]
 mod axes_read;
+#[path = "properties/axes_stored.rs"]
+pub(crate) mod axes_stored;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+#[path = "properties/axes_wait_condition.rs"]
+pub(crate) mod axes_wait_condition;
 #[path = "properties/app_axes_plan.rs"]
 mod app_axes_plan;
 pub(crate) use app_axes_plan::{prepare_app_axes, AppAxesEdits};
 #[path = "properties/figure_plan.rs"]
 mod figure_plan;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 pub(crate) use figure_plan::figure_wait_condition;
 pub(crate) use figure_plan::prepare_app_figure;
 #[path = "properties/figure_read.rs"]
 mod figure_read;
+#[path = "properties/inspector.rs"]
+mod inspector;
+pub use inspector::{
+    FigureInspectorEdit, FigureInspectorSnapshot, GraphicsInspectorValue, SelectedFigureInspection,
+    SelectedFigureInspector, SelectedGraphicsInspection, SelectedGraphicsInspector,
+};
 #[path = "properties/receiver.rs"]
 mod receiver;
 #[path = "properties/set_target.rs"]
@@ -207,6 +224,7 @@ pub(crate) fn set_properties_with_runtime(
         handle,
         args,
         builtin,
+        runtime,
     )
 }
 
@@ -215,8 +233,9 @@ pub(crate) fn set_properties_with_authority(
     handle: PlotHandle,
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
+    runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
-    set_properties_for_target(authority, (&handle).into(), args, builtin)?
+    set_properties_for_target(authority, (&handle).into(), args, builtin, runtime)?
         .complete_compatibility(builtin)
 }
 
@@ -226,6 +245,7 @@ fn set_properties_for_target(
     handle: PropertySetHandle<'_>,
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
+    runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<PropertySetOutcome> {
     if args.is_empty() || !args.len().is_multiple_of(2) {
         return Err(plotting_error(
@@ -249,7 +269,9 @@ fn set_properties_for_target(
         PropertySetHandle::Axes(handle, axes_index) => {
             for pair in args.chunks_exact(2) {
                 let key = property_name(&pair[0], builtin)?;
-                apply_axes_property(authority, handle, axes_index, &key, &pair[1], builtin)?;
+                apply_axes_property_with_runtime(
+                    authority, handle, axes_index, &key, &pair[1], builtin, runtime,
+                )?;
             }
             Ok(PropertySetOutcome::Complete)
         }
@@ -330,7 +352,13 @@ fn set_properties_for_target(
                 let selection = receiver::select(&Value::Num(handle), builtin)?
                     .ok_or_else(|| receiver::property_unavailable(builtin))?;
                 let authority = authority.selecting(selection);
-                return set_properties_for_target(&authority, decoration_target(decoration), args, builtin);
+                return set_properties_for_target(
+                    &authority,
+                    decoration_target(decoration),
+                    args,
+                    builtin,
+                    runtime,
+                );
             }
             apply_plot_child_properties(authority, handle, state, args, builtin)
                 .map(|_| PropertySetOutcome::Complete)
@@ -1496,6 +1524,18 @@ fn apply_axes_property(
     value: &Value,
     builtin: &'static str,
 ) -> BuiltinResult<()> {
+    apply_axes_property_with_runtime(authority, handle, axes_index, key, value, builtin, None)
+}
+
+fn apply_axes_property_with_runtime(
+    authority: &super::state::PropertyMutationTarget,
+    handle: FigureHandle,
+    axes_index: usize,
+    key: &str,
+    value: &Value,
+    builtin: &'static str,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
     let text_input = ValidatedStyleValue::new(value, builtin)?;
     match key {
         "nextplot" => {
@@ -1563,24 +1603,13 @@ fn apply_axes_property(
             builtin,
         ),
         "view" => {
-            let tensor = runmat_value::Tensor::try_from(value)
-                .map_err(|e| plotting_error(builtin, format!("{builtin}: {e}")))?;
-            let data = tensor::tensor_values_f64(&tensor);
-            if data.len() != 2
-                || finite_camera_angle(data[0]).is_none()
-                || finite_camera_angle(data[1]).is_none()
-            {
-                return Err(plotting_error(
-                    builtin,
-                    format!("{builtin}: View must be a 2-element numeric vector finite in single-precision camera state"),
-                ));
-            }
+            let [azimuth, elevation] = axes_stored::view_angles(value, builtin)?;
             super::state::set_view_for_axes_for_property(
                 authority,
                 handle,
                 axes_index,
-                finite_camera_angle(data[0]).expect("validated camera angle"),
-                finite_camera_angle(data[1]).expect("validated camera angle"),
+                azimuth,
+                elevation,
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
@@ -1760,7 +1789,7 @@ fn apply_axes_property(
                 authority,
                 handle,
                 axes_index,
-                Some(ticks),
+                Some(ticks.into()),
                 meta.y_ticks,
             )
             .map_err(|err| map_figure_error(builtin, err))?;
@@ -1776,7 +1805,7 @@ fn apply_axes_property(
                 handle,
                 axes_index,
                 meta.x_ticks,
-                Some(ticks),
+                Some(ticks.into()),
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
@@ -1795,7 +1824,7 @@ fn apply_axes_property(
                 TickMode::Manual => Some(ticks_or_auto(
                     meta.x_ticks.as_deref(),
                     x_bounds(display_bounds),
-                )),
+                ).into()),
             };
             super::state::set_axis_ticks_for_axes_for_property(
                 authority,
@@ -1821,7 +1850,7 @@ fn apply_axes_property(
                 TickMode::Manual => Some(ticks_or_auto(
                     meta.y_ticks.as_deref(),
                     y_bounds(display_bounds),
-                )),
+                ).into()),
             };
             super::state::set_axis_ticks_for_axes_for_property(
                 authority,
@@ -1833,62 +1862,12 @@ fn apply_axes_property(
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
         }
-        "xticklabel" => {
-            let labels = tick_labels_from_value(value, builtin)?;
-            let meta =
-                super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
-                    .map_err(|err| map_figure_error(builtin, err))?;
-            let display_bounds = super::state::axis_display_bounds_snapshot_for_axes_for_property(
-                authority, handle, axes_index,
-            )
-            .map_err(|err| map_figure_error(builtin, err))?;
-            let ticks = ticks_or_auto(meta.x_ticks.as_deref(), x_bounds(display_bounds));
-            super::state::set_axis_ticks_for_axes_for_property(
-                authority,
-                handle,
-                axes_index,
-                Some(ticks.clone()),
-                meta.y_ticks,
-            )
-            .map_err(|err| map_figure_error(builtin, err))?;
-            super::state::set_axis_tick_labels_for_axes_for_property(
-                authority,
-                handle,
-                axes_index,
-                Some(labels_padded_to_ticks(labels, ticks.len())),
-                meta.y_tick_labels,
-            )
-            .map_err(|err| map_figure_error(builtin, err))?;
-            Ok(())
-        }
-        "yticklabel" => {
-            let labels = tick_labels_from_value(value, builtin)?;
-            let meta =
-                super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
-                    .map_err(|err| map_figure_error(builtin, err))?;
-            let display_bounds = super::state::axis_display_bounds_snapshot_for_axes_for_property(
-                authority, handle, axes_index,
-            )
-            .map_err(|err| map_figure_error(builtin, err))?;
-            let ticks = ticks_or_auto(meta.y_ticks.as_deref(), y_bounds(display_bounds));
-            super::state::set_axis_ticks_for_axes_for_property(
-                authority,
-                handle,
-                axes_index,
-                meta.x_ticks,
-                Some(ticks.clone()),
-            )
-            .map_err(|err| map_figure_error(builtin, err))?;
-            super::state::set_axis_tick_labels_for_axes_for_property(
-                authority,
-                handle,
-                axes_index,
-                meta.x_tick_labels,
-                Some(labels_padded_to_ticks(labels, ticks.len())),
-            )
-            .map_err(|err| map_figure_error(builtin, err))?;
-            Ok(())
-        }
+        "xticklabel" => set_manual_tick_labels(
+            authority, handle, axes_index, AxisTickDimension::X, value, builtin, runtime,
+        ),
+        "yticklabel" => set_manual_tick_labels(
+            authority, handle, axes_index, AxisTickDimension::Y, value, builtin, runtime,
+        ),
         "xticklabelmode" => {
             let mode = tick_mode_from_value(value, builtin, "XTickLabelMode")?;
             let meta =
@@ -1913,7 +1892,7 @@ fn apply_axes_property(
                     authority,
                     handle,
                     axes_index,
-                    Some(ticks),
+                    Some(ticks.into()),
                     meta.y_ticks,
                 )
                 .map_err(|err| map_figure_error(builtin, err))?;
@@ -1922,7 +1901,7 @@ fn apply_axes_property(
                 authority,
                 handle,
                 axes_index,
-                x_labels,
+                x_labels.map(Into::into),
                 meta.y_tick_labels,
             )
             .map_err(|err| map_figure_error(builtin, err))?;
@@ -1953,7 +1932,7 @@ fn apply_axes_property(
                     handle,
                     axes_index,
                     meta.x_ticks,
-                    Some(ticks),
+                    Some(ticks.into()),
                 )
                 .map_err(|err| map_figure_error(builtin, err))?;
             }
@@ -1962,7 +1941,7 @@ fn apply_axes_property(
                 handle,
                 axes_index,
                 meta.x_tick_labels,
-                y_labels,
+                y_labels.map(Into::into),
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
@@ -2058,39 +2037,14 @@ fn apply_axes_property(
             Ok(())
         }
         "ydir" => {
-            let direction = match text_input
-                .text()
-                .map(|text| text.trim().to_ascii_lowercase())
-                .as_deref()
-            {
-                Some("normal") => runmat_plot::plots::figure::YDirection::Normal,
-                Some("reverse") => runmat_plot::plots::figure::YDirection::Reverse,
-                _ => {
-                    return Err(plotting_error(
-                        builtin,
-                        format!("{builtin}: YDir must be 'normal' or 'reverse'"),
-                    ))
-                }
-            };
+            let direction = axes_stored::y_direction(text_input, builtin)?;
             super::state::set_y_direction_for_axes_for_property(
                 authority, handle, axes_index, direction,
             )
             .map_err(|err| map_figure_error(builtin, err))
         }
         "yaxislocation" => {
-            let location = text_input
-                .text()
-                .ok_or_else(|| {
-                    plotting_error(builtin, format!("{builtin}: YAxisLocation must be text"))
-                })?
-                .trim()
-                .to_ascii_lowercase();
-            if !matches!(location.as_str(), "left" | "right") {
-                return Err(plotting_error(
-                    builtin,
-                    format!("{builtin}: YAxisLocation must be 'left' or 'right'"),
-                ));
-            }
+            let location = axes_stored::y_axis_location(text_input, builtin)?;
             super::state::set_y_axis_location_for_axes_for_property(
                 authority, handle, axes_index, location,
             )
@@ -7643,30 +7597,99 @@ fn y_bounds(bounds: Option<(f64, f64, f64, f64)>) -> Option<(f64, f64)> {
 }
 
 fn ticks_or_auto(explicit: Option<&[f64]>, bounds: Option<(f64, f64)>) -> Vec<f64> {
-    if let Some(ticks) = explicit {
-        return ticks.to_vec();
-    }
-    let (lo, hi) = bounds.unwrap_or((-1.0, 1.0));
-    runmat_plot::core::plot_utils::generate_major_ticks(lo, hi)
+    runmat_plot::plots::figure::numeric_ticks_for_readback(explicit, bounds).into_owned()
 }
 
 fn tick_value(data: Vec<f64>) -> Value {
     tensor_from_vec(data)
 }
 
-fn tick_mode_value<T>(ticks: Option<&Vec<T>>) -> Value {
+fn tick_mode_value<T: ?Sized>(ticks: Option<&T>) -> Value {
     Value::String(if ticks.is_some() { "manual" } else { "auto" }.into())
 }
 
 fn tick_labels_from_value(value: &Value, builtin: &'static str) -> BuiltinResult<Vec<String>> {
+    parse_tick_label_values(value, builtin, false)
+}
+
+fn set_manual_tick_labels(
+    authority: &super::state::PropertyMutationTarget,
+    handle: FigureHandle,
+    axes_index: usize,
+    axis: AxisTickDimension,
+    value: &Value,
+    builtin: &'static str,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<()> {
+    let labels = tick_labels_from_value(value, builtin)?;
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    let labels = if let Some(runtime) = runtime {
+        match runtime.try_commit_axis_tick_label_property(authority, axis, labels)? {
+            None => return Ok(()),
+            Some(labels) => labels,
+        }
+    } else {
+        labels
+    };
+    #[cfg(not(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )))]
+    let _ = runtime;
+
+    let meta = super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
+        .map_err(|err| map_figure_error(builtin, err))?;
+    let display_bounds = super::state::axis_display_bounds_snapshot_for_axes_for_property(
+        authority, handle, axes_index,
+    )
+    .map_err(|err| map_figure_error(builtin, err))?;
+    let ticks = match axis {
+        AxisTickDimension::X => ticks_or_auto(meta.x_ticks.as_deref(), x_bounds(display_bounds)),
+        AxisTickDimension::Y => ticks_or_auto(meta.y_ticks.as_deref(), y_bounds(display_bounds)),
+    };
+    let count = ticks.len();
+    let (x_ticks, y_ticks) = match axis {
+        AxisTickDimension::X => (Some(ticks.into()), meta.y_ticks),
+        AxisTickDimension::Y => (meta.x_ticks, Some(ticks.into())),
+    };
+    super::state::set_axis_ticks_for_axes_for_property(authority, handle, axes_index, x_ticks, y_ticks)
+        .map_err(|err| map_figure_error(builtin, err))?;
+    let labels = Some(labels_padded_to_ticks(labels, count).into());
+    let (x_labels, y_labels) = match axis {
+        AxisTickDimension::X => (labels, meta.y_tick_labels),
+        AxisTickDimension::Y => (meta.x_tick_labels, labels),
+    };
+    super::state::set_axis_tick_labels_for_axes_for_property(
+        authority, handle, axes_index, x_labels, y_labels,
+    )
+    .map_err(|err| map_figure_error(builtin, err))
+}
+
+fn parse_tick_label_values(
+    value: &Value,
+    builtin: &'static str,
+    preserve_char_vectors: bool,
+) -> BuiltinResult<Vec<String>> {
     match value {
         Value::String(runmat_value::StringElement::Text(s)) => Ok(vec![s.as_str().to_owned()]),
         Value::StringArray(strings) => strings.data().iter().map(|s| s.as_str().map(str::to_owned).ok_or_else(|| plotting_error(builtin, "tick labels must be text"))).collect(),
-        Value::CharArray(chars) => Ok(char_array_rows(chars).map_err(|source|crate::builtins::plotting::plotting_error_with_source(builtin,source.to_string(),source))?),
+        Value::CharArray(chars) => {
+            // Canonical get returns a cell of char vectors. Unlike rows of
+            // a padded char matrix, their trailing spaces are authored data.
+            let labels = if preserve_char_vectors && chars.rows == 1 {
+                runmat_value::decode_utf16_code_units(chars.data()).map(|text| vec![text])
+            } else {
+                char_array_rows(chars)
+            };
+            labels.map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))
+        }
         Value::Cell(cell) => {
             let mut labels = Vec::with_capacity(cell.data().len());
             for entry in cell.data() {
-                labels.extend(tick_labels_from_value(entry, builtin)?);
+                labels.extend(parse_tick_label_values(entry, builtin, preserve_char_vectors)?);
             }
             Ok(labels)
         }

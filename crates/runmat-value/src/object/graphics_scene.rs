@@ -5,27 +5,51 @@
 //! pending host event retains a strong lease, so a successor cannot acquire
 //! the same identity through pointer reuse.
 
-use std::sync::Arc;
+use crate::{ExactHostAllocationClaim, ExactHostAllocationPermit, ExactHostNumericAllocationError};
+use runmat_execution::resource::ExactShared;
 
 #[derive(Debug)]
 struct SceneIdentity {
     figure: u32,
+    _claim: Option<ExactHostAllocationClaim>,
 }
 
 #[derive(Clone, Debug)]
-pub struct GraphicsSceneLease(Arc<SceneIdentity>);
+pub struct GraphicsSceneLease(ExactShared<SceneIdentity>);
 
 impl GraphicsSceneLease {
     pub fn candidate(figure: u32) -> Self {
-        Self(Arc::new(SceneIdentity { figure }))
+        Self(ExactShared::new(SceneIdentity {
+            figure,
+            _claim: None,
+        }))
+    }
+
+    pub const fn candidate_bytes() -> usize {
+        ExactShared::<SceneIdentity>::requested_bytes()
+    }
+
+    pub fn try_candidate_with_permit(
+        figure: u32,
+        permit: Option<&dyn ExactHostAllocationPermit>,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        let claim = permit
+            .map(|permit| permit.reserve_exact_claim(Self::candidate_bytes()))
+            .transpose()?;
+        ExactShared::try_new(SceneIdentity {
+            figure,
+            _claim: claim,
+        })
+        .map(Self)
+        .map_err(|_| ExactHostNumericAllocationError::AllocationFailed)
     }
 
     pub fn figure(&self) -> u32 {
-        self.0.figure
+        self.0.get().figure
     }
 
     pub fn shares_lease(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        self.0.ptr_eq(&other.0)
     }
 }
 

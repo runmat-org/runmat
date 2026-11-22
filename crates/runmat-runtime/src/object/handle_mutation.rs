@@ -103,9 +103,7 @@ impl<'a> SelectedHandleMutation<'a> {
     }
 
     /// The domain's metadata admission runs synchronously under the GC guard.
-    /// It cannot call user code or acquire/drop GC roots. A future commit
-    /// observer must inspect these same before/after objects before releasing
-    /// the guard, then wake after releasing it.
+    /// It cannot call user code or acquire/drop GC roots.
     pub(crate) fn publish(
         self,
         successor: RootedValue,
@@ -130,7 +128,7 @@ impl<'a> SelectedHandleMutation<'a> {
         let retired = std::mem::replace(&mut *target, Value::Object(after.clone()));
         // The managed write guard records the successor's write barrier before
         // releasing the borrow. Resource retirement stays outside that guard.
-        drop(target);
+        target.finish_observed_store(&retired);
         drop(retired);
         Ok(())
     }

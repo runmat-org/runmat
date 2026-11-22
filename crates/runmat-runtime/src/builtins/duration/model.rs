@@ -1,38 +1,5 @@
 use super::*;
 
-pub(super) fn ensure_duration_class_registered() {
-    DURATION_CLASS_REGISTERED.ensure(|| {
-        let mut properties = HashMap::new();
-        properties.insert(
-            FORMAT_FIELD.into(),
-            crate::class_registry::RuntimeProperty {
-                display: None,
-                name: FORMAT_FIELD.into(),
-                is_static: false,
-                is_constant: false,
-                is_dependent: false,
-                get_access: MemberAccess::Public,
-                set_access: MemberAccess::Public,
-                default_value: Some(Value::string(DEFAULT_DURATION_FORMAT.to_string())),
-            },
-        );
-
-        let methods = crate::class_registry::standard_runtime_methods(DURATION_CLASS);
-
-        crate::class_registry::register_builtin_class(
-            DURATION_CLASS,
-            crate::class_registry::RuntimeClass {
-                display: None,
-                events: Default::default(),
-                name: DURATION_CLASS.into(),
-                parent: None,
-                properties,
-                methods,
-            },
-        );
-    });
-}
-
 pub fn is_duration_object(value: &Value) -> bool {
     matches!(value, Value::Object(obj) if obj.is_class(DURATION_CLASS))
 }
@@ -385,7 +352,6 @@ pub(crate) fn duration_object_from_days_tensor(
     days: Tensor,
     format: impl Into<String>,
 ) -> BuiltinResult<Value> {
-    ensure_duration_class_registered();
     let fields = [
         (DAYS_FIELD, Value::Tensor(days)),
         (FORMAT_FIELD, Value::string(format.into())),
@@ -396,6 +362,50 @@ pub(crate) fn duration_object_from_days_tensor(
         fields.iter().map(|(name, value)| (*name, value)),
     )?;
     Ok(object.into_value_and_lease().0)
+}
+
+/// Publish an already admitted day column and its scalar Format on the same
+/// original owner. The optional start is the source of the Format only.
+pub(crate) fn duration_object_from_captured_days(
+    runtime: &crate::context::RuntimeContext,
+    captured: &crate::context::host_allocation::CapturedHostAllocation,
+    days: Tensor,
+    start: Option<&Value>,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let format = match start {
+        Some(Value::Object(start)) if start.is_class(DURATION_CLASS) => {
+            start.property(FORMAT_FIELD)
+        }
+        _ => None,
+    };
+    let format = match format {
+        Some(format @ Value::String(_)) => {
+            crate::call::argument_text::convert_staged_captured(format, runtime, captured)?
+        }
+        Some(format @ Value::StringArray(array)) if array.data().len() == 1 => {
+            crate::call::argument_text::convert_staged_captured(format, runtime, captured)?
+        }
+        Some(Value::CharArray(array)) if array.rows == 1 => {
+            crate::call::argument_text::copy_chars_captured(array.data(), runtime, captured)?
+        }
+        _ => crate::call::argument_text::copy_parts_captured(
+            &[DEFAULT_DURATION_FORMAT],
+            runtime,
+            captured,
+        )?,
+    };
+    let fields = [
+        (DAYS_FIELD, Value::Tensor(days)),
+        (FORMAT_FIELD, Value::String(format.into())),
+    ];
+    crate::execution::object::construct_object_with_metadata_in_captured_context(
+        runtime,
+        captured,
+        DURATION_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+        None,
+        None,
+    )
 }
 
 pub(super) fn duration_object_from_days(

@@ -51,10 +51,47 @@ pub(crate) async fn readback_bytes(
         .map_err(|error| error.to_string())
 }
 
+/// A presented input receipt is polled by the owning surface without waiting
+/// on the native window thread. Browser selected-render authority is checked
+/// for both map registration and decode, never delegated to arbitrary export.
+pub(crate) async fn readback_bytes_for_selected_input(
+    access: &WgpuDeviceAccess,
+    buffer: &wgpu::Buffer,
+    byte_len: usize,
+) -> Result<Vec<u8>, String> {
+    readback_mapped_inner(access, buffer, byte_len, true, |bytes| Ok(bytes.to_vec()))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 async fn readback_mapped<T>(
     access: &WgpuDeviceAccess,
     buffer: &wgpu::Buffer,
     byte_len: usize,
+    decode: impl FnOnce(&[u8]) -> Result<T, PlotReadbackError>,
+) -> Result<T, PlotReadbackError> {
+    readback_mapped_inner(access, buffer, byte_len, false, decode).await
+}
+
+fn mapping_access<T>(
+    access: &WgpuDeviceAccess,
+    _selected_input: bool,
+    apply: impl FnOnce() -> T,
+) -> Result<T, PlotReadbackError> {
+    #[cfg(target_arch = "wasm32")]
+    if _selected_input && !access.session_allows_device_access() {
+        return access
+            .with_selected_web_surface_render(|_| apply())
+            .map_err(PlotReadbackError::Access);
+    }
+    access.with_shared(|_| apply()).map_err(PlotReadbackError::Access)
+}
+
+async fn readback_mapped_inner<T>(
+    access: &WgpuDeviceAccess,
+    buffer: &wgpu::Buffer,
+    byte_len: usize,
+    selected_input: bool,
     decode: impl FnOnce(&[u8]) -> Result<T, PlotReadbackError>,
 ) -> Result<T, PlotReadbackError> {
     if byte_len == 0 {
@@ -76,23 +113,36 @@ async fn readback_mapped<T>(
         registered: false,
     };
     let result = async {
-        access
-            .with_shared(|_| {
+        mapping_access(access, selected_input, || {
                 mapping.registered = true;
                 slice.map_async(wgpu::MapMode::Read, move |result| {
                     let _ = tx.send(result);
                 });
-            })
-            .map_err(PlotReadbackError::Access)?;
+            })?;
         #[cfg(not(target_arch = "wasm32"))]
-        access.poll(wgpu::Maintain::Wait);
+        access.poll(if selected_input { wgpu::Maintain::Poll } else { wgpu::Maintain::Wait });
         #[cfg(target_arch = "wasm32")]
-        access.poll(wgpu::Maintain::Poll);
+        {
+            access.poll(wgpu::Maintain::Poll);
+            if selected_input {
+                // Map registration and decode each consume one selected
+                // surface admission. Even an inline completion must wait
+                // for the owning host to authorize a fresh poll.
+                let mut yielded = false;
+                std::future::poll_fn(|cx| {
+                    if std::mem::replace(&mut yielded, true) {
+                        std::task::Poll::Ready(())
+                    } else {
+                        cx.waker().wake_by_ref();
+                        std::task::Poll::Pending
+                    }
+                }).await;
+            }
+        }
         rx.await
             .map_err(|_| PlotReadbackError::MapCallbackDropped)?
             .map_err(PlotReadbackError::Map)?;
-        access
-            .with_shared(|_| {
+        mapping_access(access, selected_input, || {
                 let data = slice.get_mapped_range();
                 if data.len() < byte_len {
                     return Err(PlotReadbackError::BufferTooSmall {
@@ -101,8 +151,7 @@ async fn readback_mapped<T>(
                     });
                 }
                 decode(&data[..byte_len])
-            })
-            .map_err(PlotReadbackError::Access)?
+            })?
     }
     .await;
     // The mapped view and emission permit have both ended before cleanup.

@@ -5,10 +5,12 @@ use crate::builtins::plotting::state;
 use crate::context::{
     GraphicsCallbackDriveError, GraphicsCallbackPolicy, GraphicsCallbackReceipt,
     GraphicsFlushDisposition, GraphicsFlushRate, GraphicsFlushReceipt, GraphicsFlushRequest,
-    GraphicsPresentation, RuntimeGraphicsFlushOperation,
+    GraphicsPresentation, RuntimeContext, RuntimeGraphicsFlushOperation,
 };
 use crate::RuntimeError;
-use runmat_plot::gui::frame_command::{FrameDisposition, FrameTicket};
+use runmat_plot::gui::frame_command::{
+    FrameDisposition, FrameTicket, NativeAppEditorBinding, NativeAppEditorTicket,
+};
 use runmat_plot::gui::host_loop::{WindowOpenDisposition, WindowOpenTicket};
 use std::collections::VecDeque;
 use std::future::Future;
@@ -35,6 +37,7 @@ pub(super) struct Flush {
     presentation: GraphicsPresentation,
     owns_busy: bool,
     selected: bool,
+    runtime: Option<RuntimeContext>,
 }
 
 impl Flush {
@@ -48,7 +51,13 @@ impl Flush {
             presentation: GraphicsPresentation::NoFigure,
             owns_busy: false,
             selected: false,
+            runtime: None,
         }
+    }
+
+    pub(super) fn for_invocation(mut self, runtime: &RuntimeContext) -> Self {
+        self.runtime = Some(runtime.clone());
+        self
     }
 
     pub(super) fn selected(owner: Rc<Inner>, scene: Scene) -> Self {
@@ -106,7 +115,7 @@ impl Flush {
             // The previous frame's lease must stop authorizing placement
             // while this exact replacement is being rendered.
             window.last_presented_scene = None;
-            let frame = self.present_in(window.receipt.frame_port(), &scene);
+            let frame = self.present_in(window, &scene);
             return Ok(Phase::Presenting(scene, frame));
         }
         drop(windows);
@@ -122,14 +131,84 @@ impl Flush {
 
     fn present_in(
         &self,
-        window: &runmat_plot::gui::frame_command::FramePort,
+        owned: &mut OwnedWindow,
         scene: &Scene,
     ) -> runmat_plot::gui::frame_command::FrameTicket {
+        #[cfg(feature = "menu-qualification")]
+        let close = {
+            let runtime = self.runtime.clone().or_else(crate::context::legacy::active);
+            super::user_close::frame_close(&self.owner, owned, scene, runtime.as_ref())
+        };
+        #[cfg(not(feature = "menu-qualification"))]
+        let close = None;
+        let window = owned.receipt.frame_port();
         let figure = scene.snapshot.figure.as_ref().clone();
-        if !figure.app_control_frames().is_empty() {
+        if figure.kind() == runmat_plot::plots::figure::FigureKind::Ui
+            || !figure.app_control_frames().is_empty()
+            || figure.app_menu_bar().is_some()
+            || state::app_menu::needs_selected_context_input(&scene.receiver, &scene.snapshot.scene_lease)
+        {
             if let Some(queue) = self.owner.callbacks.upgrade() {
                 let host_queue = queue.host_admission_token();
-                return window.present_interactive(
+                let snapshot = crate::context::RuntimeGraphicsScene {
+                    receiver: scene.receiver.clone(),
+                    snapshot: scene.snapshot.clone(),
+                };
+                let editors = figure
+                    .app_control_frames()
+                    .iter()
+                    .filter(|frame| frame.kind.is_edit_field())
+                    .filter_map(|frame| {
+                        let state::app_control::AppEditorProjection {
+                            receiver,
+                            committed,
+                            placeholder,
+                            ..
+                        } = state::app_control::project_editor(&snapshot, frame.slot)?;
+                        let queue = host_queue.clone();
+                        let control = receiver.clone();
+                        let scene = scene.snapshot.scene_lease.clone();
+                        Some(NativeAppEditorBinding {
+                            receiver,
+                            committed,
+                            placeholder,
+                            submit: std::sync::Arc::new(move |event| {
+                                use runmat_value::{
+                                    GraphicsAppEditorChange, GraphicsCallbackHostFailure,
+                                    GraphicsCallbackIngressFailure, GraphicsCallbackResult,
+                                };
+                                if !event.receipt().control().shares_lease(&control)
+                                    || !event.receipt().scene().shares_lease(&scene)
+                                {
+                                    return Err(GraphicsCallbackIngressFailure::MismatchedScope);
+                                }
+                                let terminal = matches!(
+                                    event.change(),
+                                    GraphicsAppEditorChange::Commit { .. }
+                                );
+                                let ingress = state::app_control::presented_editor_ingress(&event)
+                                    .ok_or(GraphicsCallbackIngressFailure::Retired)?;
+                                let ticket = ingress
+                                    .request_app_editor(event, &queue)
+                                    .map_err(|error| error.error.failure)?;
+                                let ticket: NativeAppEditorTicket = Box::pin(async move {
+                                    match ticket.await? {
+                                        GraphicsCallbackResult::AppEditor(result)
+                                            if terminal != result.is_draft() =>
+                                        {
+                                            Ok(result)
+                                        }
+                                        _ => Err(GraphicsCallbackHostFailure::InvalidResult),
+                                    }
+                                });
+                                Ok(ticket)
+                            }),
+                        })
+                    })
+                    .collect();
+                let popup = state::app_menu::popup_resolver(&queue);
+                let grid_viewports = state::app_control::project_grid_viewports(&snapshot);
+                return window.present_interactive_with_editors(
                     figure,
                     &scene.receiver,
                     &scene.snapshot.scene_lease,
@@ -140,10 +219,12 @@ impl Flush {
                             log::warn!("native app control gesture refused: {error}");
                         }
                     }),
-                );
+                    editors,
+                ).with_grid_viewports(grid_viewports).with_context_popup_resolver(popup).with_selected_close(close);
             }
         }
         window.present_selected(figure, &scene.receiver, &scene.snapshot.scene_lease)
+            .with_selected_close(close)
     }
 
     fn callbacks(&mut self) -> Result<Phase, RuntimeError> {
@@ -161,8 +242,12 @@ impl Flush {
                     .callbacks
                     .upgrade()
                     .ok_or_else(|| error("graphics callback owner has retired"))?;
+                let runtime = self.runtime.clone();
                 Ok(Phase::Callbacks(Box::pin(async move {
-                    queue.process_classified().await
+                    match runtime {
+                        Some(runtime) => queue.process_selected_drawnow(&runtime).await,
+                        None => queue.process_classified().await,
+                    }
                 })))
             }
         }
@@ -251,14 +336,17 @@ impl Future for Flush {
                                 }
                                 Phase::Next
                             } else {
-                                let frame = self.present_in(receipt.frame_port(), &scene);
+                                let mut window = OwnedWindow {
+                                    receiver: scene.receiver.clone(),
+                                    receipt,
+                                    last_presented_scene: None,
+                                    #[cfg(feature = "menu-qualification")]
+                                    close_binding: None,
+                                };
+                                let frame = self.present_in(&mut window, &scene);
                                 self.owner.windows.borrow_mut().insert(
                                     scene.snapshot.handle.as_u32(),
-                                    OwnedWindow {
-                                        receiver: scene.receiver.clone(),
-                                        receipt,
-                                        last_presented_scene: None,
-                                    },
+                                    window,
                                 );
                                 Phase::Presenting(scene, frame)
                             }

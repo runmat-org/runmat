@@ -32,7 +32,7 @@ pub(in crate::builtins::math::linalg) use managed_lu::{
 pub(in crate::builtins::math::linalg) use managed_qr::{
     SparseCompleteQr, SparseCompleteQrError, SparseQrDecomposition, SparseQrScalar,
 };
-pub(in crate::builtins::math::linalg) use publication::{
+pub(in crate::builtins) use publication::{
     sparse_publication_bytes, SparsePublication, SparsePublicationError,
 };
 pub(in crate::builtins::math::linalg) use retained::{

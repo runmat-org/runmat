@@ -1,7 +1,26 @@
 //! Suspend only at provider capture/commit boundaries. The canonical artifact
 //! algorithms and file formats operate unchanged inside one private transaction.
 use super::*;
+use runmat_filesystem::workspace_access::{SealedWorkspaceCommitKey, WorkspaceTransaction};
 use std::cell::RefCell;
+use std::future::Future;
+use std::pin::Pin;
+
+/// The host owns this journal under the selected execution and project.
+/// A successful return means the exact key can be found after reconnecting,
+/// without relying on the current Worker or replaying any workspace edits.
+pub trait AnalysisArtifactSealJournal {
+    fn record_before_finish(
+        &self,
+        key: SealedWorkspaceCommitKey,
+    ) -> Pin<Box<dyn Future<Output = std::io::Result<()>> + '_>>;
+}
+
+#[derive(Clone, Copy)]
+enum WorkspaceArtifactMode<'a> {
+    Ordinary { writable: bool },
+    Sealed(&'a dyn AnalysisArtifactSealJournal),
+}
 
 thread_local! {
     static SCOPED_STORE: RefCell<Option<Arc<dyn AnalysisArtifactStore>>> = const { RefCell::new(None) };
@@ -30,18 +49,42 @@ pub async fn with_artifact_access<T, E>(
     writable: bool,
     operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
 ) -> Result<Result<T, E>, AnalysisPublicationError> {
+    access_with_mode(WorkspaceArtifactMode::Ordinary { writable }, operation).await
+}
+
+/// Publish one already-selected result operation through the host's durable
+/// reconnect journal. Local, memory-only, and legacy routes cannot stand in
+/// for this selection. The operation runs only after the selected capture.
+pub async fn with_selected_artifact_publication<T, E>(
+    journal: &dyn AnalysisArtifactSealJournal,
+    operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
+) -> Result<Result<T, E>, AnalysisPublicationError> {
+    access_with_mode(WorkspaceArtifactMode::Sealed(journal), operation).await
+}
+
+async fn access_with_mode<T, E>(
+    mode: WorkspaceArtifactMode<'_>,
+    operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
+) -> Result<Result<T, E>, AnalysisPublicationError> {
     let store = capture_artifact_store()?;
     let Some((root, provider)) = store.filesystem_scope() else {
+        if matches!(mode, WorkspaceArtifactMode::Sealed(_)) {
+            return Err(
+                "sealed simulation publication requires its selected streamed workspace".into(),
+            );
+        }
         return Ok(operation(store.as_ref()));
     };
     let maximum = crate::analysis::configuration::publication_staging_budget()?;
-    match provider.workspace_access(&root, writable, maximum) {
-        Ok(scope) => {
-            drop(scope);
-            return Ok(operation(store.as_ref()));
+    if let WorkspaceArtifactMode::Ordinary { writable } = mode {
+        match provider.workspace_access(&root, writable, maximum) {
+            Ok(scope) => {
+                drop(scope);
+                return Ok(operation(store.as_ref()));
+            }
+            Err(error) if error.kind() == ErrorKind::Unsupported => {}
+            Err(error) => return Err(AnalysisPublicationError::from_io(error)),
         }
-        Err(error) if error.kind() == ErrorKind::Unsupported => {}
-        Err(error) => return Err(AnalysisPublicationError::from_io(error)),
     }
     // Evidence is part of the same result tree and the same commit. A separately
     // configured root requires its own provider-coordinated multi-root contract.
@@ -50,8 +93,7 @@ pub async fn with_artifact_access<T, E>(
     {
         return Err("Simulation evidence must share the configured result storage root.".into());
     }
-    with_workspace_artifact_transaction(root, provider, writable, maximum, || Ok(()), operation)
-        .await
+    with_transaction_mode(root, provider, mode, maximum, || Ok(()), operation).await
 }
 
 /// Run the same owned transaction for a caller with a captured artifact
@@ -60,6 +102,25 @@ pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
     root: PathBuf,
     provider: Arc<dyn runmat_filesystem::FsProvider>,
     writable: bool,
+    maximum: u64,
+    check_owner: impl Fn() -> std::io::Result<()>,
+    operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
+) -> Result<Result<T, E>, AnalysisPublicationError> {
+    with_transaction_mode(
+        root,
+        provider,
+        WorkspaceArtifactMode::Ordinary { writable },
+        maximum,
+        check_owner,
+        operation,
+    )
+    .await
+}
+
+async fn with_transaction_mode<T, E>(
+    root: PathBuf,
+    provider: Arc<dyn runmat_filesystem::FsProvider>,
+    mode: WorkspaceArtifactMode<'_>,
     maximum: u64,
     check_owner: impl Fn() -> std::io::Result<()>,
     operation: impl FnOnce(&dyn AnalysisArtifactStore) -> Result<T, E>,
@@ -96,14 +157,27 @@ pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
         }
         check_owner()
     };
-    let transaction = runmat_filesystem::workspace_access::WorkspaceTransaction::capture(
-        provider,
-        root.clone(),
-        writable,
-        maximum,
-        &mut checkpoint,
-    )
-    .await
+    let transaction = match mode {
+        WorkspaceArtifactMode::Ordinary { writable } => {
+            WorkspaceTransaction::capture(
+                provider,
+                root.clone(),
+                writable,
+                maximum,
+                &mut checkpoint,
+            )
+            .await
+        }
+        WorkspaceArtifactMode::Sealed(_) => {
+            WorkspaceTransaction::capture_with_selected_seal(
+                provider,
+                root.clone(),
+                maximum,
+                &mut checkpoint,
+            )
+            .await
+        }
+    }
     .map_err(AnalysisPublicationError::from_io)?;
     let view = transaction.view();
     let scoped: Arc<dyn AnalysisArtifactStore> = Arc::new(FilesystemAnalysisArtifactStore {
@@ -119,11 +193,21 @@ pub(in crate::analysis) async fn with_workspace_artifact_transaction<T, E>(
         return Ok(output);
     }
     use runmat_filesystem::workspace::WorkspacePublicationOutcome::*;
-    match transaction
-        .commit_with_recovery_authority(&mut checkpoint, &mut recovery_authority)
-        .await
-        .map_err(AnalysisPublicationError::from_io)?
-    {
+    let result = match mode {
+        WorkspaceArtifactMode::Ordinary { .. } => {
+            transaction
+                .commit_with_recovery_authority(&mut checkpoint, &mut recovery_authority)
+                .await
+        }
+        WorkspaceArtifactMode::Sealed(journal) => {
+            transaction
+                .commit_with_selected_seal(&mut checkpoint, &mut recovery_authority, |key| {
+                    journal.record_before_finish(key)
+                })
+                .await
+        }
+    };
+    match result.map_err(AnalysisPublicationError::from_io)? {
         None | Some(Published { .. } | CommittedPendingRecovery { .. }) => Ok(output),
         Some(DurabilityIndeterminate { receipt }) => {
             Err(AnalysisPublicationError::DurabilityIndeterminate {

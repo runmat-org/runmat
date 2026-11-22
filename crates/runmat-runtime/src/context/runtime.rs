@@ -61,6 +61,58 @@ impl RuntimeContextLocalId {
     }
 }
 
+/// Read-only handle discovery from a synchronous graphics lifecycle body.
+/// A retained invocation context has only a weak reference to this permit.
+#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+pub(crate) struct GraphicsLifecycleDiscovery {
+    owner: RuntimeContextLocalId,
+    cancellation: CancellationToken,
+    figure: runmat_value::GraphicsReceiverRef,
+    source: runmat_value::GraphicsReceiverRef,
+    polling: Cell<bool>,
+}
+
+#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+impl GraphicsLifecycleDiscovery {
+    pub(crate) fn new(
+        runtime: &RuntimeContext,
+        figure: runmat_value::GraphicsReceiverRef,
+        source: runmat_value::GraphicsReceiverRef,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            owner: runtime.local_identity(),
+            cancellation: runtime.cancellation(),
+            figure,
+            source,
+            polling: Cell::new(false),
+        })
+    }
+
+    pub(crate) fn during_poll<T>(&self, poll: impl FnOnce() -> T) -> T {
+        struct RestorePolling<'a>(&'a Cell<bool>, bool);
+        impl Drop for RestorePolling<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.1);
+            }
+        }
+        let _restore = RestorePolling(&self.polling, self.polling.replace(true));
+        poll()
+    }
+
+    fn source_for(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+    ) -> Option<runmat_value::GraphicsReceiverRef> {
+        (self.polling.get()
+            && self.owner == runtime.local_identity()
+            && !self.cancellation.is_cancelled()
+            && self.cancellation.same_generation(&runtime.cancellation())
+            && self.figure.shares_lease(figure))
+        .then(|| self.source.clone())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeLanguageMode {
     Matlab,
@@ -147,6 +199,13 @@ pub struct RuntimeContext {
     acceleration_policy: Option<super::RuntimeAccelerationPolicy>,
     dense_evd_thread_limit: Option<super::NumericalThreadLimit>,
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    graphics_lifecycle_discovery: Option<std::rc::Weak<GraphicsLifecycleDiscovery>>,
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    foreground_graphics_lifecycle: Option<std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>>,
     execution: Rc<dyn RuntimeExecutionServices>,
     /// Call-local selected V3 graph authority. This carrier retains no
     /// execution port and snapshots Values only when a task is spawned.
@@ -216,6 +275,7 @@ pub struct RuntimeContext {
     selected_object_class: Option<Rc<runmat_value::SelectedObjectClassFacts>>,
     selected_method_body: Option<SelectedMethodBodyOwner>,
     selected_method_frame: Option<AdmittedSelectedMethodFrame>,
+    protected_run_test_hook: Option<Rc<crate::testing::ProtectedRunTestHook>>,
     retained_super_constructors: Option<Rc<[super::RetainedSuperConstructorBinding]>>,
     retained_super_caller_origin: Option<runmat_execution::FunctionBindingOrigin>,
     // One exact superclass-body dispatch, never an ambient constructor mode.
@@ -282,6 +342,48 @@ impl RuntimeContext {
         &self,
     ) -> Option<super::GraphicsCallbackMutationScope> {
         self.graphics_callback_mutation.clone()
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn with_graphics_lifecycle_discovery(
+        mut self,
+        discovery: &Rc<GraphicsLifecycleDiscovery>,
+    ) -> Self {
+        self.graphics_lifecycle_discovery = Some(Rc::downgrade(discovery));
+        self
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn graphics_lifecycle_discovery_source(
+        &self,
+        figure: &runmat_value::GraphicsReceiverRef,
+    ) -> Option<runmat_value::GraphicsReceiverRef> {
+        self.graphics_lifecycle_discovery
+            .as_ref()?
+            .upgrade()?
+            .source_for(self, figure)
+    }
+
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(crate) fn with_foreground_graphics_lifecycle(
+        mut self,
+        permit: std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>,
+    ) -> Self {
+        self.foreground_graphics_lifecycle = Some(permit);
+        self
+    }
+
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(crate) fn foreground_graphics_lifecycle(
+        &self,
+    ) -> Option<&std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>> {
+        self.foreground_graphics_lifecycle.as_ref()
     }
     pub fn new(execution: Rc<dyn RuntimeExecutionServices>) -> Self {
         Self::with_cancellation(execution, CancellationSource::new().token())
@@ -360,6 +462,13 @@ impl RuntimeContext {
             profiler_parent: None,
             cleanup_completion: None,
             graphics_callback_mutation: None,
+            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            graphics_lifecycle_discovery: None,
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            foreground_graphics_lifecycle: None,
             execution,
             environment: Rc::new(std::cell::RefCell::new(environment)),
             selected_graph_program: None,
@@ -405,6 +514,7 @@ impl RuntimeContext {
             selected_object_class: None,
             selected_method_body: None,
             selected_method_frame: None,
+            protected_run_test_hook: None,
             retained_super_constructors: None,
             retained_super_caller_origin: None,
             retained_super_body: None,
@@ -695,6 +805,7 @@ impl RuntimeContext {
         self.selected_object_class = None;
         self.selected_method_body = None;
         self.selected_method_frame = None;
+        self.protected_run_test_hook = None;
         self
     }
 
@@ -1039,8 +1150,9 @@ impl RuntimeContext {
     }
 
     /// Install the current build's supported session numerical policy once.
-    /// Selected OpenBLAS exposes its configured maximum; Accelerate lacks a
-    /// numeric automatic readback and remains unavailable.
+    /// Selected OpenBLAS exposes its configured maximum on sequential and
+    /// pthreads builds. Accelerate exposes a known maximum when initialized
+    /// in its single-thread model.
     /// This never changes the unconfigured numerical backend or grants.
     pub fn initialize_computational_thread_policy(&self) {
         let mut policy = self.state.computational_threads.get();
@@ -1052,16 +1164,16 @@ impl RuntimeContext {
         self.state
             .computational_threads
             .get()
-            .current()
-            .map(|preference| self.effective_computational_threads(preference).maximum())
+            .current_for_host(self.dense_evd_thread_limit)
+            .map(super::NumericalThreadLimit::maximum)
     }
 
-    fn effective_computational_threads(
-        &self,
-        preference: super::NumericalThreadLimit,
-    ) -> super::NumericalThreadLimit {
-        self.dense_evd_thread_limit
-            .map_or(preference, |host| host.restrict(preference))
+    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32"), target_os = "macos"))]
+    pub(crate) fn captured_single_threaded_blas_default(&self) -> bool {
+        self.state
+            .computational_threads
+            .get()
+            .captured_single_threaded_default()
     }
 
     /// `None` restores the supported automatic selection. A missing current
@@ -1076,9 +1188,9 @@ impl RuntimeContext {
             return None;
         }
         let mut policy = self.state.computational_threads.get();
-        let previous = policy.select(request)?;
+        let previous = policy.select(request, self.dense_evd_thread_limit)?;
         self.state.computational_threads.set(policy);
-        Some(self.effective_computational_threads(previous).maximum())
+        Some(previous.maximum())
     }
     pub(crate) fn gpu_device_session_key(&self) -> u64 {
         self.state.local_identity.0
@@ -1121,6 +1233,30 @@ impl RuntimeContext {
         binding: &runmat_value::BoundFunctionBinding,
     ) -> bool {
         binding.authority.admits_local(&self.session_lease())
+    }
+
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn app_control_receivers(&self) -> &runmat_value::GraphicsReceiverIssuer {
+        &self.state.app_control_receivers
+    }
+
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn figure_inspector_panel(&self) -> std::rc::Weak<()> {
+        self.state.figure_inspector_panel.borrow().clone()
+    }
+
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn replace_figure_inspector_panel(
+        &self,
+        expected: &std::rc::Weak<()>,
+        panel: &Rc<()>,
+    ) -> bool {
+        let mut current = self.state.figure_inspector_panel.borrow_mut();
+        if !current.ptr_eq(expected) {
+            return false;
+        }
+        *current = Rc::downgrade(panel);
+        true
     }
 
     #[cfg(feature = "plot-core")]
@@ -1253,6 +1389,43 @@ impl RuntimeContext {
             runmat_value::Value::CharArray(chars) => chars.try_row_string().unwrap_or_default(),
             _ => None,
         }
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn retain_prepared_plot_behavior_source(
+        &self,
+        slot: u64,
+        source: super::SessionSourceEvaluation,
+    ) -> crate::BuiltinResult<()> {
+        let mut values = self.state.graphics_values.borrow_mut();
+        let root = values.get_mut(&slot).filter(|root| {
+            root.live.load(std::sync::atomic::Ordering::Acquire)
+                && root.behavior_authority.is_some()
+                && root.behavior_source.is_none()
+                && source.session() == self.local_identity()
+        }).ok_or_else(|| {
+            crate::build_runtime_error("graphics callback cannot retain this source authority")
+                .with_identifier("RunMat:graphics:CallbackSource")
+                .build()
+        })?;
+        root.behavior_source = Some(Box::new(source));
+        Ok(())
+    }
+
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn prepared_plot_behavior_source(
+        &self,
+        slot: u64,
+    ) -> crate::BuiltinResult<Option<super::SessionSourceEvaluation>> {
+        let values = self.state.graphics_values.borrow();
+        let root = values.get(&slot)
+            .filter(|root| root.live.load(std::sync::atomic::Ordering::Acquire))
+            .ok_or_else(|| {
+                crate::build_runtime_error("graphics callback root has retired")
+                    .with_identifier("RunMat:graphics:CallbackSourceRetired")
+                    .build()
+            })?;
+        Ok(root.behavior_source.as_deref().cloned())
     }
 
     /// Invalidate only this session's staged host-effect invocations when its
@@ -2243,6 +2416,14 @@ impl RuntimeContext {
 
     pub fn execution_assignment(&self) -> Option<runmat_execution::ProgramExecutionAssignment> {
         self.state.execution_assignment.borrow().clone()
+    }
+
+    #[cfg(all(feature = "menu-qualification", any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )))]
+    pub(crate) fn has_execution_assignment(&self) -> bool {
+        self.state.execution_assignment.borrow().is_some()
     }
 
     /// Check scheduler authority without cloning the assigned resource lists.

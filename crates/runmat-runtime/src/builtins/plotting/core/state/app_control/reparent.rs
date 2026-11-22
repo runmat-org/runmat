@@ -1,8 +1,9 @@
-//! Move a live styled leaf inside its original selected app Figure.
+//! Move a live control within its original selected app Figure.
 
 use super::*;
+use runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE;
 
-pub(super) async fn styled_leaf(
+pub(super) async fn selected(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     child: &GraphicsPropertySelection,
@@ -10,22 +11,20 @@ pub(super) async fn styled_leaf(
     name: &'static str,
 ) -> BuiltinResult<()> {
     let (source, slot) = selected_control_source(runtime, child, name)?;
-    let original = source
-        .app_control_frames()
+    let original = source.app_control_frames();
+    let root = original
         .iter()
-        .position(|frame| frame.slot == slot && frame.kind.has_styled_text())
+        .find(|frame| {
+            frame.slot == slot
+                && (frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout)
+        })
         .ok_or_else(|| {
             failure(
                 name,
-                "Parent reassignment is only supported for a live Label or CheckBox",
+                "Parent reassignment requires a live Label, CheckBox or GridLayout",
             )
         })?;
-    let parent = select_control_parent(
-        runtime,
-        parent,
-        source.app_control_frames()[original].kind,
-        name,
-    )?;
+    let parent = select_control_parent(runtime, parent, root.kind, name)?;
     if !parent
         .selection()
         .figure_receiver()
@@ -36,30 +35,64 @@ pub(super) async fn styled_leaf(
             "Parent cannot move this control to another Figure",
         ));
     }
-    if source.app_control_frames()[original].parent_slot == parent.parent_slot() {
+    let destination = parent.parent_slot();
+    if root.parent_slot == destination {
         work.check()?;
         let guard = registry();
         parent.into_current(&guard, name)?;
         child
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
-        return Ok(());
+        return work.check_invocation();
     }
 
-    let mut frames = source.app_control_frames().to_vec();
-    let mut moved = frames.remove(original);
-    moved.parent_slot = parent.parent_slot();
+    // The admitted snapshot is bounded and stores parents before children.
+    // Find the subtree before copying any frame or asking the host to stage it.
+    let mut in_subtree = [false; MAX_APP_CONTROLS_PER_FIGURE];
+    let mut subtree_len = 0;
+    for frame in original {
+        let belongs = frame.slot == slot
+            || frame
+                .parent_slot
+                .is_some_and(|parent| in_subtree[parent as usize]);
+        in_subtree[frame.slot as usize] = belongs;
+        subtree_len += usize::from(belongs);
+    }
+    if destination.is_some_and(|destination| in_subtree[destination as usize]) {
+        return Err(failure(
+            name,
+            "Parent cannot be this control or its descendant",
+        ));
+    }
+    let mut frames = Vec::with_capacity(original.len());
+    let mut subtree = Vec::with_capacity(subtree_len);
+    for frame in original {
+        if in_subtree[frame.slot as usize] {
+            subtree.push(frame.clone());
+        } else {
+            frames.push(frame.clone());
+        }
+    }
+    let moved = subtree.first_mut().expect("exact selected subtree root");
+    moved.parent_slot = destination;
     moved.grid_cell = None;
-    grid::attach(&mut frames, &mut moved, false, name)?;
+    grid::attach(&source, &mut frames, moved, false, name)?;
     let has_grid = moved.grid_cell.is_some();
-    // The child is a leaf. Append it after its new parent while preserving
-    // the order of all other frames and the exact slot of the moved control.
-    frames.push(moved);
+    // Keep each descendant's slot, parent and cell. Only the root receives
+    // a cell and layout-options lease issued by its new direct parent.
+    frames.extend(subtree);
     let (service, candidate) = admit(runtime, work, child, &source, frames, name)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let layout = has_grid
-        .then(|| new_layout_entry(runtime, child.figure_handle(), slot, name))
+        .then(|| {
+            new_layout_entry(
+                runtime,
+                child.figure_handle(),
+                runmat_value::GraphicsGridChild::AppControl(slot),
+                name,
+            )
+        })
         .transpose()?;
     let defer = runtime.graphics_callback_mutation().is_some();
     if defer {
@@ -68,10 +101,32 @@ pub(super) async fn styled_leaf(
     work.check()?;
     let (scene, old_layout) = commit_control_update(
         runtime,
+        work,
         child,
         &source,
         candidate,
-        Some(parent),
+        |guard, state, _| {
+            parent.into_current(guard, name)?;
+            for frame in original
+                .iter()
+                .filter(|frame| in_subtree[frame.slot as usize])
+            {
+                if !state.app_controls.get(&frame.slot).is_some_and(|entry| {
+                    entry.owner == runtime.local_identity()
+                        && entry.is_live_receiver(&entry.receiver)
+                }) {
+                    return Err(failure(
+                        name,
+                        "control subtree contains a retired or foreign receiver",
+                    ));
+                }
+                #[cfg(any(test, feature = "menu-qualification"))]
+                if !lifecycle::admits_live_control_mutation(state, frame.slot) {
+                    return Err(failure(name, "cannot move a subtree reserved for deletion"));
+                }
+            }
+            Ok(())
+        },
         name,
         |entry| std::mem::replace(&mut entry.layout, layout),
     )?;

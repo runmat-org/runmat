@@ -6,6 +6,7 @@ use crate::context::host_allocation::{
     HostTypedWorkspace,
 };
 use crate::context::RuntimeContext;
+use crate::execution::object_array::{Class, ObjectArrayConstruction};
 use runmat_value::{ExactHostLogicalTensorAllocation, NumericScalar, Value};
 
 const CHECKPOINT_CHUNK: usize = 4096;
@@ -15,11 +16,13 @@ mod complex;
 mod layers;
 mod mapped;
 mod strings;
+mod testing_objects;
 pub(super) use character::character;
 pub(super) use complex::complex;
 pub(super) use layers::{is_layer_value, layers};
 pub(crate) use mapped::mapped_column_codes;
 pub(super) use strings::strings;
+pub(super) use testing_objects::{is_testing_object, testing_objects};
 
 pub(super) fn admission_error(
     context: &RuntimeContext,
@@ -43,7 +46,7 @@ fn source_shape(value: &Value) -> BuiltinResult<&[usize]> {
         Value::LogicalArray(array) => Ok(&array.shape),
         Value::StringArray(array) => Ok(array.shape()),
         Value::ObjectArray(array) => Ok(array.shape()),
-        Value::Object(_) => Ok(&[1, 1]),
+        Value::Object(_) | Value::HandleObject(_) => Ok(&[1, 1]),
         Value::Num(_)
         | Value::Int(_)
         | Value::Bool(_)
@@ -62,7 +65,7 @@ fn source_len(value: &Value) -> BuiltinResult<usize> {
         Value::LogicalArray(array) => Ok(array.data.len()),
         Value::StringArray(array) => Ok(array.data().len()),
         Value::ObjectArray(array) => Ok(array.len()),
-        Value::Object(_) => Ok(1),
+        Value::Object(_) | Value::HandleObject(_) => Ok(1),
         Value::Num(_)
         | Value::Int(_)
         | Value::Bool(_)
@@ -276,25 +279,89 @@ fn source_chunks<'a>(
     };
     let has_nonempty = geometry.has_nonempty;
     Ok((0..outer).flat_map(move |outer_index| {
-        values.iter().enumerate().filter_map(move |(ordinal, value)| {
-            let selected: BuiltinResult<Option<SourceChunk<'a>>> = (|| {
-                if !active(value, has_nonempty)? {
-                    return Ok(None);
-                }
-                let chunk = extent(value, dim_zero)?
-                    .checked_mul(inner)
-                    .ok_or_else(|| cat_err("cat: source chunk size overflow"))?;
-                let offset = outer_index
-                    .checked_mul(chunk)
-                    .ok_or_else(|| cat_err("cat: source offset overflow"))?;
-                let end = offset
-                    .checked_add(chunk)
-                    .ok_or_else(|| cat_err("cat: source range overflow"))?;
-                Ok(Some((ordinal, value, offset..end)))
-            })();
-            selected.transpose()
-        })
+        values
+            .iter()
+            .enumerate()
+            .filter_map(move |(ordinal, value)| {
+                let selected: BuiltinResult<Option<SourceChunk<'a>>> = (|| {
+                    if !active(value, has_nonempty)? {
+                        return Ok(None);
+                    }
+                    let chunk = extent(value, dim_zero)?
+                        .checked_mul(inner)
+                        .ok_or_else(|| cat_err("cat: source chunk size overflow"))?;
+                    let offset = outer_index
+                        .checked_mul(chunk)
+                        .ok_or_else(|| cat_err("cat: source offset overflow"))?;
+                    let end = offset
+                        .checked_add(chunk)
+                        .ok_or_else(|| cat_err("cat: source range overflow"))?;
+                    Ok(Some((ordinal, value, offset..end)))
+                })();
+                selected.transpose()
+            })
     }))
+}
+
+fn object_element(source: &Value, index: usize) -> BuiltinResult<&Value> {
+    match source {
+        Value::ObjectArray(array) => array.data().get(index),
+        Value::Object(_) | Value::HandleObject(_) if index == 0 => Some(source),
+        _ => None,
+    }
+    .ok_or_else(|| cat_err("cat: selected object array source element is missing"))
+}
+
+fn concatenate_objects(
+    runtime: Option<&RuntimeContext>,
+    dim_zero: usize,
+    values: FunctionArgumentView<'_>,
+    geometry: &CatGeometry,
+    class: Class<'_>,
+    mut element: impl FnMut(&Value, usize) -> BuiltinResult<&Value>,
+) -> BuiltinResult<Value> {
+    let allocation = |cause| match runtime {
+        Some(context) => admission_error(context, cause),
+        None => cat_err(format!("cat: host allocation: {cause}")),
+    };
+    let scratch = HostTypedWorkspace::<usize>::quoted_bytes(geometry.rank).map_err(allocation)?;
+    let receipt = HostAllocationReceipt::admit(
+        runtime,
+        HostAllocationPlan::new(scratch, 0).map_err(allocation)?,
+    )
+    .map_err(allocation)?;
+    let mut assemble = |shape: &mut [usize]| -> BuiltinResult<Value> {
+        for (axis, extent) in shape.iter_mut().enumerate() {
+            *extent = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+        }
+        let mut output = ObjectArrayConstruction::new(
+            runtime,
+            class,
+            geometry.len,
+            &shape[..geometry.output_rank],
+            std::iter::empty(),
+            matches!(class, Class::Name(_)),
+        )?;
+        fill_elements(
+            || Ok(()), // Each destination push checks the exact owner.
+            dim_zero,
+            values,
+            shape,
+            geometry,
+            |_, source, index| output.push(element(source, index)?.clone()),
+        )?;
+        output.finish_value()
+    };
+    match receipt {
+        Some(receipt) => {
+            let context = runtime.expect("managed concatenation context");
+            let mut scratch = receipt
+                .temporary_typed::<usize>(context, geometry.rank)
+                .map_err(allocation)?;
+            assemble(scratch.as_mut_slice())
+        }
+        None => assemble(&mut vec![0; geometry.rank]),
+    }
 }
 
 pub(super) fn numeric(
@@ -302,8 +369,8 @@ pub(super) fn numeric(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let captured =
-        CapturedHostAllocation::capture(context).map_err(|cause| admission_error(context, cause))?;
+    let captured = CapturedHostAllocation::capture(context)
+        .map_err(|cause| admission_error(context, cause))?;
     numeric_captured(context, &captured, dim_zero, values)
 }
 
@@ -356,7 +423,10 @@ pub(super) fn numeric_captured(
         &geometry,
         |destination, value, source_index| {
             output
-                .set_value(destination, convert_scalar(source_scalar(value, source_index)?, dtype, integer))
+                .set_value(
+                    destination,
+                    convert_scalar(source_scalar(value, source_index)?, dtype, integer),
+                )
                 .map_err(cat_err)
         },
     )?;
@@ -371,8 +441,8 @@ pub(super) fn logical(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let captured =
-        CapturedHostAllocation::capture(context).map_err(|cause| admission_error(context, cause))?;
+    let captured = CapturedHostAllocation::capture(context)
+        .map_err(|cause| admission_error(context, cause))?;
     logical_captured(context, &captured, dim_zero, values)
 }
 

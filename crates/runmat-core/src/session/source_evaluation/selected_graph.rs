@@ -392,7 +392,7 @@ impl SelectedGraphPrimary {
     /// A retained bound callback selects the exact indexed V3 bytes and
     /// definition/source owner that issued its handle. No current entrypoint
     /// or later name registry can replace either half of this pair.
-    pub(super) fn retained(
+    pub(in crate::session) fn retained(
         bytes: Arc<[u8]>,
         source_owner: SelectedProgramSourceOwner,
         selected_registry: FunctionRegistry,

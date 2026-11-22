@@ -20,6 +20,13 @@ pub const INITIAL_SESSION_LIMITS: FrameLimits = FrameLimits {
     max_message_bytes: 64 * 1024,
 };
 
+// Authentication exchanges fixed-size challenges and proofs independently of
+// the negotiated workload. A HostProof contains two 32-byte arrays whose JSON
+// representation can reach 281 bytes even on a tiny workload channel.
+const AUTHENTICATION_LIMITS: FrameLimits = FrameLimits {
+    max_message_bytes: 512,
+};
+
 const SECRET_BYTES: usize = 32;
 const CHALLENGE_BYTES: usize = 32;
 const PROOF_BYTES: usize = 32;
@@ -154,14 +161,19 @@ pub async fn authenticate_driver(
     let limits = negotiate_handshake(&local, &remote)?;
 
     let challenge = random_challenge();
-    write_message(writer, &DriverChallenge { challenge }, limits).await?;
-    let response: HostProof = read_message(reader, limits).await?;
+    write_message(
+        writer,
+        &DriverChallenge { challenge },
+        AUTHENTICATION_LIMITS,
+    )
+    .await?;
+    let response: HostProof = read_message(reader, AUTHENTICATION_LIMITS).await?;
     if let Err(error) = secret.verify(SessionRole::Host, &remote, &challenge, &response.proof) {
         let _ = writer.shutdown().await;
         return Err(error);
     }
     let proof = secret.proof(SessionRole::Driver, &local, &response.challenge);
-    write_message(writer, &DriverProof { proof }, limits).await?;
+    write_message(writer, &DriverProof { proof }, AUTHENTICATION_LIMITS).await?;
 
     Ok(AuthenticatedSession { remote, limits })
 }
@@ -176,11 +188,16 @@ pub async fn authenticate_host(
     write_message(writer, &local, INITIAL_SESSION_LIMITS).await?;
     let limits = negotiate_handshake(&local, &remote)?;
 
-    let request: DriverChallenge = read_message(reader, limits).await?;
+    let request: DriverChallenge = read_message(reader, AUTHENTICATION_LIMITS).await?;
     let challenge = random_challenge();
     let proof = secret.proof(SessionRole::Host, &local, &request.challenge);
-    write_message(writer, &HostProof { proof, challenge }, limits).await?;
-    let response: DriverProof = read_message(reader, limits).await?;
+    write_message(
+        writer,
+        &HostProof { proof, challenge },
+        AUTHENTICATION_LIMITS,
+    )
+    .await?;
+    let response: DriverProof = read_message(reader, AUTHENTICATION_LIMITS).await?;
     secret.verify(SessionRole::Driver, &remote, &challenge, &response.proof)?;
 
     Ok(AuthenticatedSession { remote, limits })
@@ -196,11 +213,15 @@ pub fn authenticate_host_blocking(
     write_message_blocking(writer, &local, INITIAL_SESSION_LIMITS)?;
     let limits = negotiate_handshake(&local, &remote)?;
 
-    let request: DriverChallenge = read_message_blocking(reader, limits)?;
+    let request: DriverChallenge = read_message_blocking(reader, AUTHENTICATION_LIMITS)?;
     let challenge = random_challenge();
     let proof = secret.proof(SessionRole::Host, &local, &request.challenge);
-    write_message_blocking(writer, &HostProof { proof, challenge }, limits)?;
-    let response: DriverProof = read_message_blocking(reader, limits)?;
+    write_message_blocking(
+        writer,
+        &HostProof { proof, challenge },
+        AUTHENTICATION_LIMITS,
+    )?;
+    let response: DriverProof = read_message_blocking(reader, AUTHENTICATION_LIMITS)?;
     secret.verify(SessionRole::Driver, &remote, &challenge, &response.proof)?;
 
     Ok(AuthenticatedSession { remote, limits })

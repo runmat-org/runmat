@@ -176,7 +176,7 @@ mod tests {
         let values = [runmat_value::Value::Num(2.0)];
         let invocation = ReadyInvocation {
             unit: &unit,
-            preferred_function: Some("borrowedFacts"),
+            procedure_origin: Some(unit.native_test_procedure("borrowedFacts")),
             arguments: runmat_runtime::call::FunctionArgumentView::from_slice(&values),
             requested_outputs: 1,
             profile: None,
@@ -186,9 +186,9 @@ mod tests {
             .map(runmat_runtime::value_fact::value_fact)
             .collect();
         let expected_facts = Digest::sha256_serialized(&(
-            "runmat.core.ready-facts.v1",
+            "runmat.core.ready-facts.v2",
             &unit.revision().source_digest,
-            invocation.preferred_function,
+            invocation.procedure_origin,
             invocation.requested_outputs,
             owned,
         ))

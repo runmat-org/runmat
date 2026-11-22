@@ -6,7 +6,8 @@ use std::sync::Arc;
 const RETIRED: usize = 1 << (usize::BITS - 1);
 const INDETERMINATE: usize = 1 << (usize::BITS - 2);
 const PUBLISHED: usize = 1 << (usize::BITS - 3);
-const ACTIVE_MASK: usize = PUBLISHED - 1;
+const SELECTED_FIGURE_CLOSED: usize = 1 << (usize::BITS - 4);
+const ACTIVE_MASK: usize = SELECTED_FIGURE_CLOSED - 1;
 
 #[derive(Default)]
 pub(super) struct CallbackClaim(AtomicUsize);
@@ -14,6 +15,23 @@ pub(super) struct CallbackClaim(AtomicUsize);
 impl CallbackClaim {
     pub(super) fn is_live(&self) -> bool {
         self.0.load(Ordering::Acquire) & RETIRED == 0
+    }
+
+    /// Retire the still-active claim as part of canonical Figure deletion.
+    /// A prior replacement or generic revoke wins the same atomic fence.
+    #[cfg(any(test, feature = "plot-core"))]
+    pub(super) fn retire_for_selected_figure_close(&self) -> bool {
+        self.0
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state & (RETIRED | INDETERMINATE) == 0 && state & ACTIVE_MASK == 1)
+                    .then_some(state | RETIRED | SELECTED_FIGURE_CLOSED)
+            })
+            .is_ok()
+    }
+
+    #[cfg(any(test, feature = "plot-core"))]
+    pub(super) fn selected_figure_closed(&self) -> bool {
+        self.0.load(Ordering::Acquire) & SELECTED_FIGURE_CLOSED != 0
     }
 
     pub(super) fn begin(self: &Arc<Self>) -> Option<ActiveCallbackClaim> {
@@ -110,5 +128,31 @@ mod tests {
         active.abort_before_invocation();
         drop(active);
         assert_eq!(claim.retire(), GraphicsCallbackDisposition::NotPublished);
+    }
+
+    #[test]
+    fn selected_close_and_ordinary_revoke_have_one_atomic_winner() {
+        let claim = Arc::new(CallbackClaim::default());
+        assert!(!claim.retire_for_selected_figure_close());
+        let mut active = claim.begin().unwrap();
+        assert!(claim.retire_for_selected_figure_close());
+        assert!(!claim.is_live());
+        assert!(claim.begin().is_none());
+        // Dropping the control still revokes the ingress. Until the callback
+        // returns that does not imply its remaining work succeeded.
+        assert_eq!(claim.retire(), GraphicsCallbackDisposition::Indeterminate);
+        assert!(claim.selected_figure_closed());
+        active.terminal();
+        drop(active);
+        assert_eq!(claim.retire(), GraphicsCallbackDisposition::Published);
+
+        let replaced = Arc::new(CallbackClaim::default());
+        let _active = replaced.begin().unwrap();
+        assert_eq!(
+            replaced.retire(),
+            GraphicsCallbackDisposition::Indeterminate
+        );
+        assert!(!replaced.retire_for_selected_figure_close());
+        assert!(!replaced.selected_figure_closed());
     }
 }

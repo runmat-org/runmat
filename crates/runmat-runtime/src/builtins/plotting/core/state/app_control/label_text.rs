@@ -1,4 +1,4 @@
-//! Project a typed live Label.Text value into bounded, plain renderer text.
+//! Validate typed control text and project it into bounded renderer text.
 
 use super::{failure, BuiltinResult};
 use crate::builtins::table::categorical_label_view;
@@ -9,11 +9,26 @@ use std::collections::HashSet;
 const MAX_ITEMS: usize = MAX_APP_CONTROL_TEXT_BYTES + 1;
 
 pub(super) fn display(value: &Value, name: &'static str) -> BuiltinResult<String> {
-    let mut text = String::new();
+    project(value, false, name)
+}
+
+/// Some classic button styles paint only the first element of a cell array
+/// or categorical vector. Validate the undisplayed values too: the language
+/// property retains the entire input, independent of the paint projection.
+pub(super) fn display_first(value: &Value, name: &'static str) -> BuiltinResult<String> {
+    project(value, true, name)
+}
+
+fn project(value: &Value, first_only: bool, name: &'static str) -> BuiltinResult<String> {
+    let mut projection = Projection {
+        painted: String::new(),
+        validated_bytes: 0,
+        first_only,
+    };
     match value {
-        Value::CharArray(chars) => append(&mut text, &character_row(chars, name)?, false, name)?,
+        Value::CharArray(chars) => projection.push(&character_row(chars, name)?, 0, name)?,
         Value::String(string) => {
-            append(&mut text, string.as_str().unwrap_or("<missing>"), false, name)?
+            projection.push(string.as_str().unwrap_or("<missing>"), 0, name)?
         }
         Value::StringArray(array) => {
             check_inventory(array.data().len(), array.shape(), name)?;
@@ -21,7 +36,7 @@ pub(super) fn display(value: &Value, name: &'static str) -> BuiltinResult<String
                 .validate_layout()
                 .map_err(|_| failure(name, "invalid label string-array layout"))?;
             for (index, item) in array.data().iter().enumerate() {
-                append(&mut text, item.as_str().unwrap_or("<missing>"), index != 0, name)?;
+                projection.push(item.as_str().unwrap_or("<missing>"), index, name)?;
             }
         }
         Value::Cell(cell) => {
@@ -32,7 +47,7 @@ pub(super) fn display(value: &Value, name: &'static str) -> BuiltinResult<String
                 let Value::CharArray(chars) = value else {
                     return Err(failure(name, "label text cells must contain character vectors"));
                 };
-                append(&mut text, &character_row(chars, name)?, index != 0, name)?;
+                projection.push(&character_row(chars, name)?, index, name)?;
             }
         }
         Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL) => {
@@ -73,7 +88,7 @@ pub(super) fn display(value: &Value, name: &'static str) -> BuiltinResult<String
             }
             for index in 0..labels.len() {
                 let line = labels.observation_label_at(index)?.unwrap_or("<undefined>");
-                append(&mut text, line, index != 0, name)?;
+                projection.push(line, index, name)?;
             }
         }
         _ => {
@@ -83,7 +98,7 @@ pub(super) fn display(value: &Value, name: &'static str) -> BuiltinResult<String
             ))
         }
     }
-    Ok(text)
+    Ok(projection.painted)
 }
 
 fn check_inventory(count: usize, shape: &[usize], name: &'static str) -> BuiltinResult<()> {
@@ -110,13 +125,29 @@ fn character_row(chars: &CharArray, name: &'static str) -> BuiltinResult<String>
     Ok(line)
 }
 
-fn append(text: &mut String, line: &str, separator: bool, name: &'static str) -> BuiltinResult<()> {
-    bounded_size(text.len(), line.len() + usize::from(separator), name)?;
-    if separator {
-        text.push('\n');
+struct Projection {
+    painted: String,
+    validated_bytes: usize,
+    first_only: bool,
+}
+
+impl Projection {
+    fn push(&mut self, item: &str, index: usize, name: &'static str) -> BuiltinResult<()> {
+        let separator = index != 0;
+        self.validated_bytes = bounded_size(
+            bounded_size(self.validated_bytes, usize::from(separator), name)?,
+            item.len(),
+            name,
+        )?;
+        if self.first_only && separator {
+            return Ok(());
+        }
+        if separator {
+            self.painted.push('\n');
+        }
+        self.painted.push_str(item);
+        Ok(())
     }
-    text.push_str(line);
-    Ok(())
 }
 
 fn bounded_size(left: usize, right: usize, name: &'static str) -> BuiltinResult<usize> {

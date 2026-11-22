@@ -22,9 +22,13 @@ cd "$runmat_root"
 # grow into and derives its meshing ceiling, run-data inventory and part cache
 # from that (crates/runmat-geometry/wasm-host/src/memory.rs). Above 2 GB, JS
 # callers read returned pointers unsigned (`>>> 0`).
-# This is a leaf-link constraint, so changing the foreign-kernel heap ceiling
-# does not invalidate every Rust dependency's compilation cache.
-cargo +1.93.0 rustc --locked -p runmat-geometry-wasm-host --bin runmat_geometry_wasm_host --target wasm32-unknown-emscripten --release -j "${RUNMAT_CAD_BUILD_JOBS:-4}" -- -C link-arg=-sMAXIMUM_MEMORY=4294967296
+# Keep these flags at the leaf link to retain the dependency cache. The
+# sidecar must work under browser and WebView policies that deny JavaScript eval.
+runmat_browser_callbacks="$runmat_root/crates/runmat-geometry/wasm-host/src/browser_callbacks.js"
+cargo +1.93.0 rustc --locked -p runmat-geometry-wasm-host --bin runmat_geometry_wasm_host --target wasm32-unknown-emscripten --release -j "${RUNMAT_CAD_BUILD_JOBS:-4}" -- \
+  -C link-arg=-sMAXIMUM_MEMORY=4294967296 \
+  -C link-arg=-sDYNAMIC_EXECUTION=0 \
+  -C "link-arg=--js-library=$runmat_browser_callbacks"
 runmat_output="$runmat_root/bindings/ts/dist/occt"
 mkdir -p "$runmat_output"
 cp "$CARGO_TARGET_DIR/wasm32-unknown-emscripten/release/runmat_geometry_wasm_host.js" "$runmat_output/"

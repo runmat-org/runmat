@@ -117,8 +117,7 @@ fn inside_hexagon(pt: vec2<f32>) -> bool {
     return max(da, max(db, dc)) <= 1.0;
 }
 
-@fragment
-fn fs_main(input: VSOut) -> @location(0) vec4<f32> {
+fn fragment_color(input: VSOut) -> vec4<f32> {
     let p = input.uv * 2.0 - vec2<f32>(1.0, 1.0);
     let r = length(p);
 
@@ -166,5 +165,10 @@ fn fs_main(input: VSOut) -> @location(0) vec4<f32> {
     }
 
     return vec4<f32>(face_rgb, input.color.a);
+}
+
+@fragment
+fn fs_main(input: VSOut) -> @location(0) vec4<f32> {
+    return fragment_color(input);
 }
 "#;

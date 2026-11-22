@@ -24,6 +24,8 @@ use std::task::Poll;
 use std::time::Instant;
 
 mod operation;
+#[cfg(feature = "menu-qualification")]
+mod user_close;
 pub(super) mod window_placement;
 
 pub(super) struct Scene {
@@ -37,6 +39,8 @@ pub(super) struct OwnedWindow {
     // A hint to avoid resubmitting a frame. The OS owner still verifies the
     // window, presented scene, and live Runtime lease before placement.
     last_presented_scene: Option<GraphicsSceneLease>,
+    #[cfg(feature = "menu-qualification")]
+    close_binding: Option<user_close::CloseBinding>,
 }
 
 pub(super) struct Inner {
@@ -57,6 +61,28 @@ pub(super) struct Inner {
 pub struct NativeGraphicsAttachment(Rc<Inner>);
 
 impl NativeGraphicsAttachment {
+    fn read_presented_window<T>(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        read: impl FnOnce(&FramePort) -> Option<T>,
+    ) -> Result<Option<T>, RuntimeError> {
+        if runtime.is_cancelled()
+            || self.0.is_closed()
+            || self.0.opener.is_closed()
+            || !self.0.callbacks.upgrade()
+                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+            || !state::figure_scene_is_current(receiver, scene)
+        {
+            return Ok(None);
+        }
+        let windows = self.0.windows.try_borrow()
+            .map_err(|_| error("native window owner is busy"))?;
+        Ok(windows.get(&scene.figure())
+            .filter(|window| window.receiver.shares_lease(receiver))
+            .and_then(|window| read(window.receipt.frame_port())))
+    }
     pub fn new(
         opener: WindowOpenPort,
         callbacks: WeakRuntimeGraphicsCallbackQueue,
@@ -170,9 +196,14 @@ impl NativeGraphicsAttachment {
         runtime: &super::RuntimeContext,
         request: super::OrdinaryHandleWaitRequest,
     ) -> Result<(), RuntimeError> {
-        let (receiver, scene) = runtime
+        let selection = runtime
             .graphics_callback_mutation()
-            .and_then(|scope| scope.live_selection())
+            .and_then(|scope| scope.live_selection());
+        #[cfg(feature = "menu-qualification")]
+        let selection = selection.or_else(|| {
+            runtime.foreground_graphics_lifecycle()?.upgrade()?.live_native_selection(runtime)
+        });
+        let (receiver, scene) = selection
             .ok_or_else(|| error("the ordinary handle's native callback selection retired"))?;
         let generation = request.generation().clone();
         self.drive_selected_wait(
@@ -248,7 +279,18 @@ impl NativeGraphicsAttachment {
         scene: &GraphicsSceneLease,
         generation: &CancellationToken,
     ) -> Result<FramePort, RuntimeError> {
-        self.check_selected_window_scope(runtime, receiver, scene, generation)?;
+        self.selected_window_port_for(runtime, receiver, scene, generation, "movegui")
+    }
+
+    fn selected_window_port_for(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        generation: &CancellationToken,
+        operation: &'static str,
+    ) -> Result<FramePort, RuntimeError> {
+        self.check_window_scope(runtime, receiver, scene, generation, operation)?;
         let windows = self
             .0
             .windows
@@ -268,10 +310,21 @@ impl NativeGraphicsAttachment {
         scene: &GraphicsSceneLease,
         generation: &CancellationToken,
     ) -> Result<(), RuntimeError> {
+        self.check_window_scope(runtime, receiver, scene, generation, "movegui")
+    }
+
+    fn check_window_scope(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        generation: &CancellationToken,
+        operation: &'static str,
+    ) -> Result<(), RuntimeError> {
         super::host_allocation::require_unbounded_workspace(
             Some(runtime),
-            "movegui",
-            "native window geometry and placement require an unbounded workspace",
+            operation,
+            "the selected native window requires an unbounded workspace",
         )?;
         if runtime.execution_assignment().is_some()
             || !generation.same_generation(&runtime.cancellation())
@@ -286,9 +339,7 @@ impl NativeGraphicsAttachment {
                 .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
             || !state::figure_scene_is_current(receiver, scene)
         {
-            return Err(error(
-                "native window geometry selection is no longer current",
-            ));
+            return Err(error("native window selection is no longer current"));
         }
         Ok(())
     }
@@ -341,6 +392,16 @@ impl Inner {
             return Err(error("native graphics attachment has retired"));
         }
         Ok(())
+    }
+
+    fn owns_selected_callback_queue(&self, runtime: &super::RuntimeContext) -> bool {
+        self.callbacks.upgrade().is_some_and(|queue| {
+            queue.belongs_to(runtime.local_identity())
+                && runtime
+                    .service_ports()
+                    .graphics_callback_queue()
+                    .is_some_and(|selected| selected.points_to(&queue))
+        })
     }
 
     fn admit_receiver(&self, receiver: &GraphicsReceiverRef) -> Result<u32, RuntimeError> {
@@ -451,6 +512,166 @@ impl Inner {
 }
 
 impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
+    #[cfg(any(test, feature = "menu-qualification"))]
+    fn context_popup_readback(
+        &self,
+        runtime: &super::RuntimeContext,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        menu: &GraphicsReceiverRef,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::ContextPopupReadback>, RuntimeError> {
+        let generation = runtime.cancellation();
+        let port = self.selected_window_port_for(runtime, figure, scene, &generation, "ContextMenu")?;
+        Ok(port.context_popup_readback(figure, scene, menu))
+    }
+
+    fn prepare_explicit_context_popup<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::ProgrammaticContextPopup,
+    ) -> Result<super::RuntimeContextPopupCompletion<'a>, RuntimeError> {
+        let generation = runtime.cancellation();
+        let receiver = request.figure().clone();
+        let scene = request.scene().clone();
+        use runmat_plot::gui::frame_command::FrameDisposition;
+        use runmat_plot::plots::app_geometry::ProgrammaticPopupReceipt;
+        let port =
+            self.selected_window_port_for(runtime, &receiver, &scene, &generation, "open")?;
+        if !request.is_current() || !port.is_live() {
+            return Err(error("context popup selection has retired"));
+        }
+        Ok(Box::pin(async move {
+            let check = || {
+                let current =
+                    self.selected_window_port_for(runtime, &receiver, &scene, &generation, "open")?;
+                if !port.shares_live_window(&current) {
+                    return Err(error("context popup window was replaced"));
+                }
+                Ok(())
+            };
+            check()?;
+            let mut ticket = std::pin::pin!(port.present_explicit_context_popup(request));
+            let observed = runtime
+                .cpu_cooperation()
+                .await_cancellable(runtime.scope(poll_fn(|cx| {
+                    if let Err(error) = check() {
+                        return Poll::Ready(Err(error));
+                    }
+                    ticket.as_mut().poll(cx).map(|result| {
+                        result.map_err(|cause| {
+                            source_error("native context popup operation failed", cause)
+                        })
+                    })
+                })))
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))
+                .and_then(|receipt| receipt);
+            let result = observed.and_then(|receipt| {
+                check()?;
+                if receipt == ProgrammaticPopupReceipt::Unavailable {
+                    return Err(error(
+                        "the selected native window did not acknowledge the context popup operation",
+                    ));
+                }
+                Ok(receipt)
+            });
+            result.map_err(|failure| {
+                super::attach_graphics_disposition(
+                    failure,
+                    match ticket.abandon() {
+                        FrameDisposition::NotPublished => {
+                            super::GraphicsFlushDisposition::NotPublished
+                        }
+                        FrameDisposition::Indeterminate => {
+                            super::GraphicsFlushDisposition::Indeterminate
+                        }
+                        FrameDisposition::Published => super::GraphicsFlushDisposition::Published,
+                    },
+                )
+            })
+        }))
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn admits_staged_menu_qualification(&self, runtime: &super::RuntimeContext) -> bool {
+        self.0.ensure_available().is_ok()
+            && self.is_selected_by(runtime)
+            && self.0.owns_selected_callback_queue(runtime)
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn mounts_explicit_app_figures(&self) -> bool {
+        // This installed explicit host owns the first frame. Let its
+        // admission report closure/budget errors; never fall back to an
+        // unpresented Figure after selecting it.
+        true
+    }
+
+    fn supports_app_editor_input(
+        &self,
+        _: runmat_plot::plots::app_control::AppEditorInputMode,
+    ) -> bool {
+        !self.0.opener.is_closed()
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn supports_app_grid_scroll(&self, runtime: &super::RuntimeContext) -> bool {
+        self.admits_staged_menu_qualification(runtime) && !self.0.opener.is_closed()
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn prepare_grid_scroll<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridScrollRequest,
+    ) -> Result<super::graphics_presentation::RuntimeGridScrollCompletion<'a>, RuntimeError> {
+        use runmat_plot::gui::frame_command::FrameDisposition;
+        let generation = runtime.cancellation();
+        let receiver = request.figure().clone();
+        let scene = request.scene().clone();
+        let port = self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
+        if !request.is_current() || !port.is_live() {
+            return Err(error("Grid scroll selection has retired"));
+        }
+        Ok(Box::pin(async move {
+            let check = || {
+                let current = self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
+                if !port.shares_live_window(&current) {
+                    return Err(error("Grid scroll window was replaced"));
+                }
+                Ok(())
+            };
+            check()?;
+            let mut ticket = std::pin::pin!(port.present_grid_scroll(request));
+            let result = runtime.cpu_cooperation()
+                .await_cancellable(runtime.scope(poll_fn(|cx| {
+                    if let Err(failure) = check() {
+                        return Poll::Ready(Err(failure));
+                    }
+                    ticket.as_mut().poll(cx).map(|result| {
+                        result.map_err(|cause| source_error("native Grid scroll failed", cause))
+                    })
+                })))
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))
+                .and_then(|result| result)
+                .and_then(|presented| {
+                    check()?;
+                    if !presented {
+                        return Err(error("the selected native window did not acknowledge the Grid scroll"));
+                    }
+                    Ok(true)
+                });
+            result.map_err(|failure| {
+                super::attach_graphics_disposition(failure, match ticket.abandon() {
+                    FrameDisposition::NotPublished => super::GraphicsFlushDisposition::NotPublished,
+                    FrameDisposition::Indeterminate => super::GraphicsFlushDisposition::Indeterminate,
+                    FrameDisposition::Published => super::GraphicsFlushDisposition::Published,
+                })
+            })
+        }))
+    }
+
     fn prepare_native_figure_wait<'a>(
         &'a self,
         runtime: &'a super::RuntimeContext,
@@ -469,7 +690,30 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         runtime: &'a super::RuntimeContext,
         request: super::NativeAppControlWaitRequest,
     ) -> Result<super::NativeFigureWaitCompletion<'a>, RuntimeError> {
-        Ok(Box::pin(self.wait_for_selected_app_control(runtime, request)))
+        Ok(Box::pin(
+            self.wait_for_selected_app_control(runtime, request),
+        ))
+    }
+
+    fn prepare_native_axes_wait<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: super::NativeAxesWaitRequest,
+    ) -> Result<super::NativeFigureWaitCompletion<'a>, RuntimeError> {
+        request.check(runtime)?;
+        let (receiver, scene) = request.parent_scene();
+        let (receiver, scene) = (receiver.clone(), scene.clone());
+        let generation = request.generation().clone();
+        Ok(Box::pin(async move {
+            self.drive_selected_wait(
+                runtime,
+                &receiver,
+                &scene,
+                generation,
+                move |invocation| async move { request.observe(&invocation).await },
+            )
+            .await
+        }))
     }
 
     fn prepare_native_nested_handle_wait<'a>(
@@ -477,7 +721,9 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         runtime: &'a super::RuntimeContext,
         request: super::OrdinaryHandleWaitRequest,
     ) -> Result<super::NativeOrdinaryHandleWaitCompletion<'a>, RuntimeError> {
-        Ok(Box::pin(self.wait_inside_selected_callback(runtime, request)))
+        Ok(Box::pin(
+            self.wait_inside_selected_callback(runtime, request),
+        ))
     }
 
     fn prepare_native_figure_placement<'a>(
@@ -502,6 +748,19 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
 
     fn flush(&self, request: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         Box::pin(operation::Flush::new(Rc::clone(&self.0), request))
+    }
+
+    fn prepare_flush_in_context(
+        &self,
+        runtime: &super::RuntimeContext,
+        request: GraphicsFlushRequest,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        if request.callbacks == super::GraphicsCallbackPolicy::Process
+            && !self.0.owns_selected_callback_queue(runtime)
+        {
+            return Err(error("native graphics callback owner has retired"));
+        }
+        Ok(Box::pin(operation::Flush::new(Rc::clone(&self.0), request).for_invocation(runtime)))
     }
 
     fn admit_scene_update(
@@ -531,11 +790,9 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
     ) -> Result<(), RuntimeError> {
         self.0.ensure_available()?;
         if runtime.is_cancelled()
-            || !self
-                .0
-                .callbacks
-                .upgrade()
-                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+            || runtime.execution_assignment().is_some()
+            || !self.is_selected_by(runtime)
+            || !self.0.owns_selected_callback_queue(runtime)
         {
             return Err(error("native graphics selection has retired"));
         }
@@ -544,6 +801,35 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         }
         self.0.admit_capacity(None)?;
         self.0.admit_snapshot_bytes(retained_bytes)
+    }
+
+    fn admit_property_inspection(
+        &self,
+        proposal: &super::RuntimeGraphicsSceneProposal,
+    ) -> Result<(), RuntimeError> {
+        let receiver = proposal.receiver();
+        let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+            return Err(error("inspection requires the exact attached Figure"));
+        };
+        let attached = self
+            .0
+            .windows
+            .borrow()
+            .get(&figure)
+            .is_some_and(|window| {
+                window.receiver.shares_lease(receiver)
+                    && window.receipt.frame_port().is_live()
+                    && window
+                        .last_presented_scene
+                        .as_ref()
+                        .is_some_and(|presented| presented.shares_lease(proposal.scene()))
+            });
+        if !attached {
+            return Err(error(
+                "the native inspector host has not presented the current Figure scene",
+            ));
+        }
+        self.admit_scene_update(proposal)
     }
 
     fn present_scene_update(
@@ -570,13 +856,12 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         )))
     }
 
-    fn presented_app_geometry(
+    fn prepare_app_editor_successor(
         &self,
         runtime: &super::RuntimeContext,
-        receiver: &GraphicsReceiverRef,
-        scene: &GraphicsSceneLease,
-        slot: u32,
-    ) -> Result<Option<AppControlGeometry>, RuntimeError> {
+        original: &runmat_plot::plots::app_geometry::AppEditorReceipt,
+        successor: &GraphicsSceneLease,
+    ) -> Option<runmat_plot::plots::app_geometry::AppEditorSceneContinuation> {
         if runtime.is_cancelled()
             || self.0.is_closed()
             || self.0.opener.is_closed()
@@ -585,24 +870,66 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
                 .callbacks
                 .upgrade()
                 .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
-            || !state::figure_scene_is_current(receiver, scene)
+            || !state::figure_scene_is_current(original.figure(), successor)
         {
-            return Ok(None);
+            return None;
         }
-        let windows = self
-            .0
+        self.0
             .windows
             .try_borrow()
-            .map_err(|_| error("native window owner is busy"))?;
-        Ok(windows
-            .get(&scene.figure())
-            .filter(|window| window.receiver.shares_lease(receiver))
-            .and_then(|window| {
-                window
-                    .receipt
-                    .frame_port()
-                    .presented_app_geometry(receiver, scene, slot)
-            }))
+            .ok()?
+            .get(&successor.figure())
+            .filter(|window| window.receiver.shares_lease(original.figure()))?
+            .receipt
+            .frame_port()
+            .prepare_editor_successor(original, successor)
+    }
+
+    fn presented_app_geometry(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        slot: u32,
+    ) -> Result<Option<AppControlGeometry>, RuntimeError> {
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_app_geometry(receiver, scene, slot)
+        })
+    }
+
+    fn presented_table_position(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        id: u32,
+    ) -> Result<Option<[f64; 4]>, RuntimeError> {
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_table_position(receiver, scene, id)
+        })
+    }
+
+    fn presented_grid_axes_geometry(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        index: usize,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>, RuntimeError> {
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_grid_axes_geometry(receiver, scene, index)
+        })
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn presented_grid_components_in_view(
+        &self,
+        runtime: &super::RuntimeContext,
+        request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
+    ) -> Result<Option<Vec<u8>>, RuntimeError> {
+        self.read_presented_window(runtime, request.figure, request.scene, |port| {
+            port.presented_grid_components_in_view(request)
+        })
     }
 
     fn stage_scene(

@@ -13,14 +13,14 @@ use crate::{
     IndexResultContext, IndexingSemantics, InheritanceDeclaration, LoweringContext, LoweringResult,
     MemberAccess, MemberName, MethodDeclaration, ModuleId, OperatorKind, PackageName,
     PlaceMutation, PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind,
-    ReferenceResolution, RequestedOutputCount, SourceUnitKind, Span, StmtId, StringLiteral,
-    SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
-    NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
+    ReferenceResolution, RequestedOutputCount, ScriptVaultCallPolicy, SourceUnitKind, Span, StmtId,
+    StringLiteral, SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
+    NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
 };
 use runmat_parser::{BinOp, Expr as AstExpr, Program as AstProgram, Stmt as AstStmt, UnOp};
 use runmat_types::{
     FunctionArgDefaultValue, FunctionArgDim, FunctionArgRangeInclusivity, FunctionArgSizeSpec,
-    FunctionArgValidationLiteral, FunctionArgValidator, ProgramSourceId,
+    FunctionArgValidationLiteral, FunctionArgValidator, ProgramSourceId, SCRIPT_SECRET_BUILTIN,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -51,6 +51,12 @@ const IDENT_FUNCTION_ARGUMENT_VALIDATION_UNKNOWN_VALIDATOR: &str =
     "RunMat:FunctionArgumentValidationUnknownValidator";
 const IDENT_FUNCTION_ARGUMENT_DEFAULT_UNSUPPORTED: &str =
     "RunMat:FunctionArgumentDefaultUnsupported";
+
+fn authored_call_arguments(args: &[AstExpr]) -> runmat_types::AuthoredCallLayout {
+    runmat_types::AuthoredCallLayout::from_syntax(
+        args.iter().map(|arg| matches!(arg, AstExpr::NameValueArg(..))),
+    )
+}
 
 fn class_method_role(
     class_name: &str,
@@ -86,8 +92,11 @@ struct LoweringCtx {
     top_level_await: Vec<bool>,
     runmat_extensions_enabled: bool,
     top_level_await_enabled: bool,
+    script_vault_entry: Option<FunctionId>,
     function_names: HashMap<String, FunctionId>,
+    module_function_names: HashMap<ModuleId, HashMap<String, FunctionId>>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
+    function_import_scopes: Vec<Vec<HirImport>>,
     class_names: HashMap<String, ClassId>,
     class_identities: HashMap<ClassId, ClassIdentity>,
     active_class_method: Option<(FunctionId, ClassIdentity)>,
@@ -101,6 +110,7 @@ struct LoweringCtx {
     external_function_output_arities: HashMap<FunctionId, FunctionOutputArity>,
     captures: HashMap<FunctionId, Vec<CapturedBinding>>,
     external_class_declarations: Vec<runmat_types::ExternalClassDeclaration>,
+    selected_bare_calls: Vec<runmat_builtins::BuiltinCatalogIdentity>,
 }
 
 struct LowerFunctionSpec<'a> {
@@ -266,32 +276,22 @@ impl LoweringCtx {
                 .copied()
                 .unwrap_or(primary_source)
         };
-        let mut source_units = BTreeMap::new();
+        let primary_unit = if context.repl_submission {
+            SourceUnitKind::ReplSubmission
+        } else if matches!(prog.body.first(), Some(AstStmt::Function { .. })) {
+            SourceUnitKind::FunctionFile
+        } else {
+            SourceUnitKind::ScriptFile
+        };
+        let mut source_units = BTreeMap::from([(primary_source, primary_unit)]);
         for (ordinal, stmt) in prog.body.iter().enumerate() {
             let source = source_for(ordinal);
-            source_units.entry(source).or_insert_with(|| {
-                if source == primary_source {
-                    if matches!(prog.body.first(), Some(AstStmt::Function { .. })) {
-                        SourceUnitKind::FunctionFile
-                    } else {
-                        SourceUnitKind::ScriptFile
-                    }
-                } else {
-                    match stmt {
-                        AstStmt::Function { .. } => SourceUnitKind::FunctionFile,
-                        AstStmt::ClassDef { .. } => SourceUnitKind::ClassFile,
-                        _ => SourceUnitKind::ScriptFile,
-                    }
-                }
+            source_units.entry(source).or_insert_with(|| match stmt {
+                AstStmt::Function { .. } => SourceUnitKind::FunctionFile,
+                AstStmt::ClassDef { .. } => SourceUnitKind::ClassFile,
+                _ => SourceUnitKind::ScriptFile,
             });
         }
-        source_units.entry(primary_source).or_insert_with(|| {
-            if matches!(prog.body.first(), Some(AstStmt::Function { .. })) {
-                SourceUnitKind::FunctionFile
-            } else {
-                SourceUnitKind::ScriptFile
-            }
-        });
         let mut ctx = Self {
             assembly: HirAssembly {
                 bound_function_modifiers: context
@@ -314,8 +314,11 @@ impl LoweringCtx {
             top_level_await: Vec::new(),
             runmat_extensions_enabled: context.runmat_extensions_enabled,
             top_level_await_enabled: context.top_level_await_enabled,
+            script_vault_entry: None,
             function_names: HashMap::new(),
+            module_function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
+            function_import_scopes: Vec::new(),
             class_names: HashMap::new(),
             class_identities: HashMap::new(),
             active_class_method: None,
@@ -329,6 +332,7 @@ impl LoweringCtx {
             external_function_output_arities: context.function_output_arities.clone(),
             captures: HashMap::new(),
             external_class_declarations: context.external_class_declarations.to_vec(),
+            selected_bare_calls: context.selected_bare_calls.to_vec(),
         };
 
         let mut modules_by_source = BTreeMap::new();
@@ -363,8 +367,14 @@ impl LoweringCtx {
 
         for (ordinal, stmt) in prog.body.iter().enumerate() {
             ctx.module = module_for(ordinal);
-            if let AstStmt::Function { name, outputs, .. } = stmt {
-                let id = ctx.reserve_function_name_with_outputs(name, outputs);
+            if let AstStmt::Function {
+                name,
+                outputs,
+                span,
+                ..
+            } = stmt
+            {
+                let id = ctx.reserve_module_function(name, outputs, *span)?;
                 ctx.assembly.modules[ctx.module.0]
                     .top_level_functions
                     .push(id);
@@ -419,7 +429,7 @@ impl LoweringCtx {
                     is_async,
                     span,
                 } => {
-                    let id = ctx.function_names[name];
+                    let id = ctx.module_function_names[&ctx.module][name];
                     let function = ctx.lower_function(LowerFunctionSpec {
                         id,
                         name,
@@ -443,11 +453,18 @@ impl LoweringCtx {
                     attributes,
                     name,
                     super_class,
+                    direct_superclasses,
                     members,
                     span,
                 } => {
-                    let class =
-                        ctx.lower_class(attributes, name, super_class.as_deref(), members, *span)?;
+                    let class = ctx.lower_class(
+                        attributes,
+                        name,
+                        super_class.as_deref(),
+                        direct_superclasses.as_ref(),
+                        members,
+                        *span,
+                    )?;
                     ctx.assembly.classes.push(class);
                 }
                 _ => {}
@@ -462,6 +479,16 @@ impl LoweringCtx {
         if !executable.is_empty() {
             ctx.module = modules_by_source[&primary_source];
             let entry_function = ctx.take_function_id();
+            if context.script_vault_calls == ScriptVaultCallPolicy::SelectedPrimaryScript
+                && context.primary_source.is_some()
+                && ctx.assembly.modules[ctx.module.0].source_unit == SourceUnitKind::ScriptFile
+                && prog.body.iter().enumerate().all(|(ordinal, stmt)| {
+                    source_for(ordinal) == primary_source
+                        || matches!(stmt, AstStmt::Function { .. } | AstStmt::ClassDef { .. })
+                })
+            {
+                ctx.script_vault_entry = Some(entry_function);
+            }
             ctx.assembly.modules[ctx.module.0].synthetic_entry_function = Some(entry_function);
             ctx.assembly.entrypoints.push(HirEntrypoint {
                 id: EntrypointId(ctx.assembly.entrypoints.len()),
@@ -512,20 +539,43 @@ impl LoweringCtx {
         Ok((ctx.assembly, ctx.hir_index))
     }
 
-    fn reserve_function_name(&mut self, name: &str) -> FunctionId {
-        if let Some(id) = self.function_names.get(name) {
-            return *id;
-        }
+    fn reserve_module_function(
+        &mut self,
+        name: &str,
+        outputs: &[String],
+        span: Span,
+    ) -> Result<FunctionId, HirError> {
+        let source = &self.assembly.modules[self.module.0];
+        // REPL names are published on command commit. During lowering they
+        // are visible through their own module, not to companion file bodies.
+        let primary = matches!(source.source_unit, SourceUnitKind::FunctionFile)
+            && source.top_level_functions.is_empty();
         let id = self.take_function_id();
-        self.function_names.insert(name.to_string(), id);
-        id
-    }
-
-    fn reserve_function_name_with_outputs(&mut self, name: &str, outputs: &[String]) -> FunctionId {
-        let id = self.reserve_function_name(name);
+        let names = self.module_function_names.entry(self.module).or_default();
+        if names.insert(name.to_owned(), id).is_some() {
+            return Err(HirError::new(format!(
+                "function '{name}' is declared twice in one source"
+            ))
+            .with_identifier("RunMat:DuplicateFunctionInSource")
+            .with_span(span));
+        }
+        if primary {
+            if self.function_names.insert(name.to_owned(), id).is_some() {
+                return Err(HirError::new(format!(
+                    "multiple selected source files publish function '{name}'"
+                ))
+                .with_identifier("RunMat:AmbiguousFunctionSource")
+                .with_span(span));
+            }
+            // The composer qualifies only the primary declaration. Retain
+            // its authored leaf spelling for recursive calls in that file.
+            if let Some((_, leaf)) = name.rsplit_once('.') {
+                names.insert(leaf.to_owned(), id);
+            }
+        }
         self.local_function_output_arities
             .insert(id, FunctionOutputArity::from_declared_outputs(outputs));
-        id
+        Ok(id)
     }
 
     fn reserve_local_function_name_with_outputs(
@@ -607,6 +657,14 @@ impl LoweringCtx {
             .iter()
             .rev()
             .find_map(|scope| scope.get(name).copied())
+        {
+            return Some(function);
+        }
+        if let Some(function) = self
+            .module_function_names
+            .get(&self.module)
+            .and_then(|names| names.get(name))
+            .copied()
         {
             return Some(function);
         }
@@ -1016,6 +1074,7 @@ impl LoweringCtx {
             HirExprKind::Call(HirCall {
                 callee: HirCallableRef::DynamicExpr(Box::new(base)),
                 args,
+                authored_arguments: None,
                 syntax: CallSyntax::Plain,
                 requested_outputs,
                 workspace_first_name: None,
@@ -1177,6 +1236,42 @@ impl LoweringCtx {
             parent,
             enclosing_class,
         } = spec;
+        let mut imports = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                AstStmt::Import { path, wildcard, .. } => Some(HirImport {
+                    path: qualified_name(path),
+                    wildcard: *wildcard,
+                    span: stmt.span(),
+                }),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        validate_semantic_imports(&imports)?;
+        self.hir_index.imports.extend(
+            imports
+                .iter()
+                .cloned()
+                .map(|import| ImportResolution { import }),
+        );
+        // A function's whole body can use its imports. Only a lexically
+        // nested function inherits the enclosing function's import list.
+        if let Some(outer) = parent.and(self.function_import_scopes.last()) {
+            let inherited = outer
+                .iter()
+                .filter(|candidate| {
+                    !imports
+                        .iter()
+                        .any(|local| match (candidate.wildcard, local.wildcard) {
+                            (true, true) => candidate.path == local.path,
+                            (false, false) => candidate.path.0.last() == local.path.0.last(),
+                            _ => false,
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            imports.extend(inherited);
+        }
         let active_class_method = if matches!(&kind, FunctionKind::ClassMethod { .. }) {
             let class = enclosing_class
                 .and_then(|class| self.class_identities.get(&class))
@@ -1188,6 +1283,7 @@ impl LoweringCtx {
         };
         let prior_class_method =
             std::mem::replace(&mut self.active_class_method, active_class_method);
+        self.function_import_scopes.push(imports);
         let result = self.with_private_alias_scope_for_function(name, |ctx| {
             ctx.local_function_name_scopes.push(HashMap::new());
             let result = ctx.with_scope(
@@ -1412,8 +1508,16 @@ impl LoweringCtx {
             ctx.local_function_name_scopes.pop();
             result
         });
+        self.function_import_scopes.pop();
         self.active_class_method = prior_class_method;
         result
+    }
+
+    fn scoped_imports(&self) -> &[HirImport] {
+        self.function_import_scopes.last().map_or(
+            self.assembly.modules[self.module.0].imports.as_slice(),
+            Vec::as_slice,
+        )
     }
 
     fn lower_class(
@@ -1421,13 +1525,22 @@ impl LoweringCtx {
         class_attributes: &[runmat_parser::Attr],
         name: &str,
         super_class: Option<&str>,
+        direct_superclasses: Option<&runmat_parser::ClassParentSyntax>,
         members: &[runmat_parser::ClassMember],
         span: Span,
     ) -> Result<HirClass, HirError> {
-        if super_class.is_some_and(|sup| sup == name) {
+        if super_class.is_some_and(|sup| sup == name)
+            || direct_superclasses
+                .is_some_and(|parents| parents.names.iter().any(|parent| parent == name))
+        {
             return Err(
                 HirError::new(format!("Class '{name}' cannot inherit from itself"))
                     .with_identifier(IDENT_CLASS_SELF_INHERITANCE_INVALID),
+            );
+        }
+        if super_class.is_some() && direct_superclasses.is_some() {
+            return Err(
+                HirError::new("class has competing superclass declarations").with_span(span)
             );
         }
         let class_id = self.reserve_class_name(name);
@@ -1737,8 +1850,8 @@ impl LoweringCtx {
             .filter(|super_name| self.external_class_declaration(super_name).is_some())
             .map(ToOwned::to_owned);
 
-        let resolved_super = super_class.and_then(|super_name| {
-            if builtin_super_class.is_some() {
+        let resolve_super = |super_name: &str| {
+            if self.external_class_declaration(super_name).is_some() {
                 None
             } else {
                 self.class_names.get(super_name).copied().or_else(|| {
@@ -1752,19 +1865,48 @@ impl LoweringCtx {
                         .map(|candidate| candidate.declaration.id)
                 })
             }
-        });
+        };
+        let resolved_super = super_class.and_then(&resolve_super);
+        let typed_direct = direct_superclasses
+            .map(|parents| {
+                let names = parents
+                    .names
+                    .iter()
+                    .map(|raw| {
+                        if let Some(known) =
+                            resolve_super(raw).and_then(|id| self.class_identities.get(&id))
+                        {
+                            return Ok(known.clone());
+                        }
+                        ClassIdentity::new(raw.clone())
+                            .map_err(|error| HirError::new(error.to_string()).with_span(span))
+                    })
+                    .collect::<Result<Vec<_>, HirError>>()?;
+                if names.iter().collect::<HashSet<_>>().len() != names.len() {
+                    return Err(HirError::new("class repeats a direct superclass").with_span(span));
+                }
+                Ok::<_, HirError>(runmat_types::DirectSuperclassDeclaration {
+                    names,
+                    handle_compatible: parents.handle_compatible,
+                })
+            })
+            .transpose()?;
 
-        let kind = if super_class.is_some_and(|name| {
+        let is_handle_parent = |name: &str| {
             self.external_class_declaration(name)
                 .is_some_and(|declaration| matches!(declaration.kind, ClassKind::Handle))
-        }) || resolved_super
-            .and_then(|id| {
-                self.assembly
-                    .classes
-                    .iter()
-                    .find(|class| class.declaration.id == id)
-            })
-            .is_some_and(|class| matches!(class.declaration.kind, ClassKind::Handle))
+                || resolve_super(name)
+                    .and_then(|id| {
+                        self.assembly
+                            .classes
+                            .iter()
+                            .find(|class| class.declaration.id == id)
+                    })
+                    .is_some_and(|class| matches!(class.declaration.kind, ClassKind::Handle))
+        };
+        let kind = if super_class.is_some_and(&is_handle_parent)
+            || direct_superclasses
+                .is_some_and(|parents| parents.names.iter().any(|name| is_handle_parent(name)))
         {
             ClassKind::Handle
         } else {
@@ -1788,6 +1930,7 @@ impl LoweringCtx {
                     declared_super_class: super_class.map(ToOwned::to_owned),
                     resolved_super_class: resolved_super,
                     builtin_super_class,
+                    direct_superclasses: typed_direct,
                 },
                 kind,
                 is_sealed,
@@ -2826,6 +2969,7 @@ impl LoweringCtx {
                 } else if is_builtin(name)
                     || self.resolve_scoped_function_name(name).is_some()
                     || self.external_function_names.contains_key(name)
+                    || self.selected_bare_calls.iter().any(|call| call.name == name)
                 {
                     let mut call = self.call_for_name(
                         name,
@@ -2848,11 +2992,11 @@ impl LoweringCtx {
                         .with_identifier(IDENT_UNDEFINED_VARIABLE));
                 }
             }
-            AstExpr::FuncCall(name, args, _) => {
-                let has_name_value_args = args
+            AstExpr::FuncCall(name, authored_args, _) => {
+                let has_name_value_args = authored_args
                     .iter()
                     .any(|arg| matches!(arg, AstExpr::NameValueArg(_, _, _)));
-                let args: Vec<HirExpr> = self.lower_call_arguments_for_name(name, args)?;
+                let args: Vec<HirExpr> = self.lower_call_arguments_for_name(name, authored_args)?;
                 if name == AWAIT_EXTENSION_NAME && args.len() == 1 {
                     if !self.runmat_extensions_enabled {
                         return Err(HirError::new(
@@ -2906,6 +3050,9 @@ impl LoweringCtx {
                 } else {
                     let mut call =
                         self.call_for_name(name, args, CallSyntax::Plain, requested_outputs, span)?;
+                    if matches!(&call.callee, HirCallableRef::Builtin(id) if id.0 == RUN_BUILTIN_NAME) {
+                        call.authored_arguments = Some(authored_call_arguments(authored_args));
+                    }
                     if self.current_scope().external_bindings_visible {
                         call.workspace_first_name = Some(SymbolName(name.clone()));
                     }
@@ -2941,6 +3088,7 @@ impl LoweringCtx {
                         ),
                     },
                     args: lowered_args,
+                    authored_arguments: None,
                     syntax: CallSyntax::Plain,
                     requested_outputs,
                     workspace_first_name: None,
@@ -2967,6 +3115,7 @@ impl LoweringCtx {
                         method: SymbolName(method.clone()),
                     },
                     args: lowered_args,
+                    authored_arguments: None,
                     syntax: CallSyntax::Method,
                     requested_outputs,
                     workspace_first_name: None,
@@ -2983,7 +3132,17 @@ impl LoweringCtx {
                         span,
                     )?
                     .callee,
-                args: args.iter().map(command_argument).collect(),
+                args: args
+                    .iter()
+                    .map(|arg| {
+                        if name == "buildtool" {
+                            if let Ok(word) = runmat_parser::build_tool::command_word(arg) {
+                                return CommandArgument::Word(SymbolName(word));
+                            }
+                        }
+                        command_argument(arg)
+                    })
+                    .collect(),
             }),
             AstExpr::FuncHandle(name, _) => {
                 let target = self.resolve_function_handle_target(name, span)?;
@@ -3607,6 +3766,18 @@ impl LoweringCtx {
                 HirCallableRef::Imported(def_path.clone()),
                 CallKind::PackageFunction(def_path),
             )
+        } else if name == SCRIPT_SECRET_BUILTIN
+            && syntax == CallSyntax::Plain
+            && self.script_vault_entry.is_some_and(|entry| {
+                let scope = self.current_scope();
+                scope.owner == BindingOwner::Function(entry) && !scope.external_bindings_visible
+            })
+        {
+            let builtin = BuiltinId(SCRIPT_SECRET_BUILTIN.to_owned());
+            (
+                HirCallableRef::Builtin(builtin.clone()),
+                CallKind::Builtin(builtin),
+            )
         } else {
             (
                 HirCallableRef::Unresolved(qualified_call_name.clone()),
@@ -3625,6 +3796,7 @@ impl LoweringCtx {
         Ok(HirCall {
             callee,
             args,
+            authored_arguments: None,
             syntax,
             requested_outputs,
             workspace_first_name: None,
@@ -3637,7 +3809,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<(String, ClassId)>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_candidates: Vec<String> = imports
             .iter()
             .filter(|import| {
@@ -3697,7 +3869,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<String>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_candidates: Vec<String> = imports
             .iter()
             .filter(|import| {
@@ -3758,7 +3930,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<DefPath>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_matches: Vec<&HirImport> = imports
             .iter()
             .filter(|import| {
@@ -3800,7 +3972,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<ClassIdentity>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_candidates: Vec<ClassIdentity> = imports
             .iter()
             .filter(|import| import.wildcard)
@@ -3885,7 +4057,7 @@ impl LoweringCtx {
                 name.to_string(),
             )));
         }
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_matches: Vec<&HirImport> = imports
             .iter()
             .filter(|import| {

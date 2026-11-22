@@ -43,6 +43,9 @@ pub(super) fn materialize(
     state: &mut HostState,
     arguments: &[MirDottedInvokeArgument],
     prepared: &runmat_runtime::object::protocol::PreparedSubscriptReceiver,
+    mut authored_widths: Option<
+        &mut runmat_runtime::context::host_allocation::PreparedHostArray<usize>,
+    >,
 ) -> NativeExecutorResult<runmat_value::ExactArrayStorage<ObjectIndexComponent>> {
     let runtime = state.runtime.clone();
     let mut chunks = runmat_runtime::context::host_allocation::prepare_host_array::<RootedValues>(
@@ -74,13 +77,19 @@ pub(super) fn materialize(
             }
             MirDottedInvokeArgument::Call(region) => materialize_call_region(state, region)?,
         };
+        let operand_width = if matches!(argument, MirDottedInvokeArgument::Colon) {
+            1
+        } else {
+            values.values().len()
+        };
         width = width
-            .checked_add(if matches!(argument, MirDottedInvokeArgument::Colon) {
-                1
-            } else {
-                values.values().len()
-            })
+            .checked_add(operand_width)
             .ok_or_else(|| NativeExecutorError::Host("dotted argument width overflow".into()))?;
+        if let Some(widths) = authored_widths.as_deref_mut() {
+            widths.try_push(operand_width).map_err(|_| {
+                NativeExecutorError::Host("dotted argument widths exceeded source arity".into())
+            })?;
+        }
         chunks.try_push(values).map_err(|_| {
             NativeExecutorError::Host("dotted chunks exceeded admitted source width".into())
         })?;

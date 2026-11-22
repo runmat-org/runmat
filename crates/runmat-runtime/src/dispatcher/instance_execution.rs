@@ -108,7 +108,9 @@ async fn invoke(
     output_use: OutputUse,
     context: Option<&RuntimeContext>,
 ) -> Result<MethodCompletion, RuntimeError> {
-    let receiver = args.first().expect("instance method has a receiver");
+    let receiver = args
+        .get(selected.receiver_index)
+        .expect("instance method has a receiver");
     let output_count = output_use.ordinary_count();
     for route in selected.routes {
         match route {
@@ -220,6 +222,7 @@ fn is_exact_void_method(
     if !matches!(
         &method.target,
         ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+        | ResolvedObjectMethodTarget::SelectedHost(_, id)
             if id.0 == selected_builtin
     ) {
         return Ok(false);

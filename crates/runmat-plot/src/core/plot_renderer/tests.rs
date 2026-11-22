@@ -3,6 +3,200 @@
 use super::*;
 use crate::core::DrawCall;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a real adapter with fragment-writable storage"]
+fn submitted_planar_line_sample_uses_painted_order_and_marker_discard() {
+    use crate::core::FigureSeriesPrimitiveKind::{LineMarker, LineStroke};
+    use crate::plots::scatter::MarkerStyle;
+    use crate::plots::{LineMarkerAppearance, LinePlot, LineStyle};
+    use pollster::FutureExt;
+
+    let instance = wgpu::Instance::default();
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions::default())
+        .block_on()
+        .expect("real renderer adapter");
+    let flags = adapter.get_downlevel_capabilities().flags;
+    assert!(flags.contains(wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE));
+    let (device, queue) = adapter
+        .request_device(&crate::wgpu_compat::default_device_descriptor(), None)
+        .block_on()
+        .unwrap();
+    let access = runmat_accelerate_api::WgpuDeviceAccess::new(device, queue);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut renderer = PlotRenderer::new(
+        access.clone(),
+        wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: 64,
+            height: 64,
+            present_mode: wgpu::PresentMode::Fifo,
+            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+            view_formats: vec![],
+            desired_maximum_frame_latency: 1,
+        },
+    )
+    .block_on()
+    .unwrap();
+    let mut figure = Figure::new().with_limits((-1.0, 1.0), (-1.0, 1.0));
+    figure.add_line_plot(
+        LinePlot::new(vec![-0.75, 0.75], vec![0.0, 0.0])
+            .unwrap()
+            .with_style(Vec4::ONE, 8.0, LineStyle::Solid),
+    );
+    let mut marker =
+        LinePlot::new(vec![0.0], vec![0.0])
+            .unwrap()
+            .with_style(Vec4::ONE, 1.0, LineStyle::None);
+    marker.set_marker(Some(LineMarkerAppearance {
+        kind: MarkerStyle::Circle,
+        size: 20.0,
+        edge_color: Vec4::ONE,
+        face_color: Vec4::ONE,
+        filled: true,
+    }));
+    figure.add_line_plot(marker);
+    let target = access
+        .with_shared(|emission| {
+            renderer.add_figure_to_scene(emission, figure);
+            emission
+                .device()
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("planar line sample test paint"),
+                    size: wgpu::Extent3d {
+                        width: 64,
+                        height: 64,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        })
+        .unwrap();
+    let config = PlotRenderConfig {
+        width: 64,
+        height: 64,
+        msaa_samples: 1,
+        ..Default::default()
+    };
+    let mut camera = renderer.camera().clone();
+    camera.projection = crate::core::ProjectionType::Orthographic {
+        left: -1.0,
+        right: 1.0,
+        bottom: -1.0,
+        top: 1.0,
+        near: -10.0,
+        far: 10.0,
+    };
+    let mut encode_sample = |pixel, send| {
+        access
+            .with_shared(|emission| {
+                let mut encoder = emission
+                    .device()
+                    .create_command_encoder(&Default::default());
+                let (_, receipt) = renderer
+                    .render_camera_to_viewport_with_line_sample(
+                        emission,
+                        flags,
+                        &mut encoder,
+                        &target,
+                        (0, 0, 64, 64),
+                        &config,
+                        &camera,
+                        0,
+                        true,
+                        pixel,
+                    )
+                    .unwrap();
+                if send {
+                    emission.queue().submit(Some(encoder.finish()));
+                }
+                receipt.expect("supports the exact ordinary direct draw")
+            })
+            .unwrap()
+    };
+    let mut painted = |pixel| {
+        encode_sample(pixel, true)
+            .read()
+            .block_on()
+            .unwrap()
+            .into_iter()
+            .map(|source| (source.plot_index, source.kind))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(painted([32, 32]), [(1, LineMarker), (0, LineStroke)]);
+    assert_eq!(painted([10, 32]), [(0, LineStroke)]);
+    assert!(painted([40, 24]).is_empty(), "circle corner is discarded");
+    assert!(matches!(
+        encode_sample([32, 32], false).read().block_on(),
+        Err(LineFragmentSampleError::NotSubmitted)
+    ));
+
+    #[cfg(feature = "gui")]
+    {
+        use crate::plots::app_geometry::{
+            AppFrameGeometry, AppGeometrySurface, LineContactCamera,
+            PendingLineContext, SecondaryContact, SecondaryContacts, SecondaryTarget,
+        };
+        use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
+        use std::task::Poll;
+        let surface = AppGeometrySurface::default();
+        let receiver = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 3 }, 1);
+        let scene = GraphicsSceneLease::candidate(3);
+        let screen = [0., 0., 64., 64.];
+        let geometry = |contact| {
+            let mut geometry = AppFrameGeometry::default();
+            geometry.secondary.set_viewport(screen);
+            geometry.secondary.push(screen, Some(SecondaryTarget::LineAxes(0)));
+            geometry.secondary.line_camera = LineContactCamera::new((0, 0, 64, 64), 1., &camera, config.depth_mode);
+            geometry.secondary_contacts = SecondaryContacts::selected();
+            if let Some(contact) = contact {
+                geometry.secondary_contacts.push(contact);
+            }
+            geometry
+        };
+        let frame = |contact| {
+            assert!(surface.presented(surface.begin(&receiver, &scene).unwrap(), geometry(contact)));
+        };
+        frame(None);
+        let mut continuation = || {
+            frame(Some(SecondaryContact::Press([32., 32.])));
+            let attempt = surface.begin(&receiver, &scene).unwrap();
+            let release = geometry(Some(SecondaryContact::Release { point: [32., 32.], clicked: true }));
+            let pixel = attempt.line_pixel(&release).expect("selected physical sample");
+            let sample = encode_sample(pixel, true);
+            assert!(surface.presented(attempt, release));
+            let trigger = surface.take_line_context_trigger(&receiver, &scene, sample.pixel()).unwrap();
+            PendingLineContext::new(trigger, sample).unwrap()
+        };
+        let mut current = continuation();
+        let trigger = std::future::poll_fn(|cx| match current.poll(cx) {
+            Poll::Pending => {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+            ready => ready,
+        }).block_on().expect("only the current receipt returns the exact Line trigger");
+        assert!(trigger.is_live());
+        assert_eq!(trigger.target(), SecondaryTarget::LineAxes(0));
+        assert_eq!(trigger.painted_lines().unwrap().iter().map(|d| (d.plot_index, d.kind)).collect::<Vec<_>>(),
+            [(1, LineMarker), (0, LineStroke)]);
+        let mut replaced = continuation();
+        frame(None);
+        assert!(matches!(
+            replaced.poll(&mut std::task::Context::from_waker(futures::task::noop_waker_ref())),
+            Poll::Ready(None)
+        ));
+    }
+}
+
 #[test]
 fn view_contract_tracks_independent_axes_limits_layout_and_retirement() {
     let mut figure = Figure::new();

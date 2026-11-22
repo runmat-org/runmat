@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 use crate::{BoundFunctionBinding, IntValue, StringElement, Value};
 
+mod lineage;
+use lineage::selected_lineage;
+
 /// Receiver-owned declaration facts. Ordinary methods pair these facts with
 /// separately issued call bindings. A constructor display record carries
 /// only the declaration, never an invocation capability.
@@ -17,8 +20,11 @@ pub struct SelectedReceiverMethodDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub owner: ClassMethodOwner,
     pub is_abstract: bool,
+    pub is_sealed: bool,
     pub access: MemberAccess,
     pub standard_substruct: bool,
+    /// An immutable framework method, not a name to resolve in the session.
+    pub host_builtin: Option<runmat_types::BuiltinId>,
 }
 
 /// What the selected product proves about its class's explicit language
@@ -91,10 +97,11 @@ impl SelectedReceiverConstant {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverClassDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
+    pub is_sealed: bool,
     /// The constructor declared by this class, if present in the selected
     /// product. This is metadata only; it carries no execution binding.
     pub constructor: SelectedReceiverConstructorDisplay,
-    pub parent: Option<ClassIdentity>,
+    pub direct_superclasses: Vec<ClassIdentity>,
     pub properties: HashMap<MemberName, SelectedReceiverPropertyDeclaration>,
     pub events: HashMap<MemberName, EventDeclaration>,
 }
@@ -106,6 +113,7 @@ pub struct SelectedReceiverClassDeclaration {
 pub struct SelectedReceiverDeclarations {
     class: ClassIdentity,
     is_handle_class: bool,
+    is_branching: bool,
     ancestry: Vec<ClassIdentity>,
     classes: HashMap<ClassIdentity, SelectedReceiverClassDeclaration>,
     methods: HashMap<MethodName, Arc<SelectedReceiverMethodDeclaration>>,
@@ -149,21 +157,28 @@ impl SelectedReceiverDeclarations {
                 return None;
             }
         }
-        let mut cursor = Some(&class);
-        for name in &ancestry {
-            if cursor != Some(name) {
-                return None;
-            }
-            cursor = classes.get(name)?.parent.as_ref();
-        }
-        let ends_at_handle = cursor.is_some_and(|name| name.is(runmat_types::standard::HANDLE));
+        let lineage = selected_lineage(&class, &classes)?;
+        let authored = lineage
+            .iter()
+            .copied()
+            .filter(|name| !name.is(runmat_types::standard::HANDLE));
         if ancestry.first() != Some(&class)
-            || (cursor.is_some() && !ends_at_handle)
-            || ends_at_handle != is_handle_class
+            || !authored.eq(ancestry.iter())
+            || lineage
+                .iter()
+                .any(|name| name.is(runmat_types::standard::HANDLE))
+                != is_handle_class
             || owner_methods.iter().any(|(owner, method)| {
                 owner != &method.owner
                     || method.owner.role != ClassMethodRole::Ordinary
                     || !ancestry.contains(&method.owner.declaring_class)
+                    || (method.host_builtin.is_some()
+                        && (method.owner.is_static
+                            || method.is_abstract
+                            || !method
+                                .owner
+                                .declaring_class
+                                .is(runmat_types::standard::UNIT_TEST_CASE)))
             })
         {
             return None;
@@ -175,19 +190,15 @@ impl SelectedReceiverDeclarations {
         {
             return None;
         }
-        let mut methods = HashMap::new();
-        for class in &ancestry {
-            for (owner, declaration) in &owner_methods {
-                if &owner.declaring_class == class {
-                    methods
-                        .entry(owner.method.clone())
-                        .or_insert_with(|| Arc::clone(declaration));
-                }
-            }
+        if !lineage::has_unambiguous_storage(&lineage, &classes) {
+            return None;
         }
+        let is_branching = lineage::has_branch_point(&lineage, &classes);
+        let methods = lineage::select_methods(&lineage, &classes, &owner_methods)?;
         Some(Self {
             class,
             is_handle_class,
+            is_branching,
             ancestry,
             classes,
             methods,
@@ -221,6 +232,58 @@ impl SelectedReceiverDeclarations {
     }
     pub fn class_declarations(&self) -> &HashMap<ClassIdentity, SelectedReceiverClassDeclaration> {
         &self.classes
+    }
+
+    /// Visit the actual branch above this owner, rather than a suffix of the
+    /// receiver-wide visit order. Shared definitions appear once. A legacy
+    /// single-parent walk does not allocate.
+    pub fn find_inheritance_branch<'a, T>(
+        &'a self,
+        class: &'a ClassIdentity,
+        mut find: impl FnMut(&'a ClassIdentity) -> Option<T>,
+    ) -> Option<T> {
+        use runmat_types::standard::HANDLE;
+        if !self.ancestry.contains(class) && !(self.is_handle_class && class.is(HANDLE)) {
+            return None;
+        }
+        if self.is_branching {
+            return selected_lineage(class, &self.classes)?
+                .into_iter()
+                .find_map(find);
+        }
+        let mut cursor = Some(class);
+        while let Some(name) = cursor {
+            if let Some(found) = find(name) {
+                return Some(found);
+            }
+            if name.is(HANDLE) {
+                break;
+            }
+            cursor = self.classes.get(name)?.direct_superclasses.first();
+        }
+        None
+    }
+
+    pub fn inherits_from(&self, class: &ClassIdentity, ancestor: &ClassIdentity) -> bool {
+        self.find_inheritance_branch(class, |name| (name == ancestor).then_some(()))
+            .is_some()
+    }
+
+    /// Resolve within the exact requested branch. A sibling's declaration
+    /// cannot be selected by changing the starting superclass.
+    fn method_in_branch(
+        &self,
+        class: &ClassIdentity,
+        name: &MethodName,
+    ) -> Option<&SelectedReceiverMethodDeclaration> {
+        lineage::select_method(
+            class,
+            &self.classes,
+            self.owner_methods
+                .values()
+                .filter(|declaration| &declaration.owner.method == name),
+        )
+        .ok()?
     }
 }
 
@@ -268,6 +331,8 @@ impl SelectedObjectClassFacts {
             || method_bindings.len() != declarations.owner_methods().len()
             || method_bindings.iter().any(|(owner, binding)| {
                 !declarations.owner_methods().contains_key(owner)
+                    || (binding.is_some()
+                        && declarations.owner_methods()[owner].host_builtin.is_some())
                     || binding.as_ref().is_some_and(|binding| {
                         binding.authority.local_lease(binding.function).is_none()
                             && binding.authority.portable_origin().is_none()
@@ -353,17 +418,14 @@ impl SelectedObjectClassFacts {
         superclass: &ClassIdentity,
         method: &MethodName,
     ) -> Option<&SelectedObjectMethod> {
-        let ancestry = self.ancestry();
-        let caller_position = ancestry.iter().position(|class| class == caller)?;
-        let super_position = ancestry.iter().position(|class| class == superclass)?;
-        if super_position <= caller_position {
+        if superclass == caller || !self.declarations.inherits_from(caller, superclass) {
             return None;
         }
-        ancestry[super_position..].iter().find_map(|class| {
-            self.methods.values().find(|entry| {
-                &entry.owner.declaring_class == class && &entry.owner.method == method
-            })
-        })
+        let owner = &self
+            .declarations
+            .method_in_branch(superclass, method)?
+            .owner;
+        self.methods.get(owner)
     }
 
     pub fn method_binding(&self, name: &MethodName) -> Option<BoundFunctionBinding> {
@@ -400,8 +462,10 @@ mod tests {
                 display: None,
                 owner,
                 is_abstract: false,
+                is_sealed: false,
                 access: MemberAccess::Public,
                 standard_substruct: false,
+                host_builtin: None,
             })
         };
         let declarations = Arc::new(
@@ -414,8 +478,9 @@ mod tests {
                         derived.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
+                            is_sealed: false,
                             constructor: Default::default(),
-                            parent: Some(base.clone()),
+                            direct_superclasses: vec![base.clone()],
                             properties: HashMap::new(),
                             events: HashMap::new(),
                         },
@@ -424,8 +489,9 @@ mod tests {
                         base.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
+                            is_sealed: false,
                             constructor: Default::default(),
-                            parent: None,
+                            direct_superclasses: Vec::new(),
                             properties: HashMap::new(),
                             events: HashMap::new(),
                         },
@@ -477,6 +543,153 @@ mod tests {
     }
 
     #[test]
+    fn selected_two_parent_receivers_keep_exact_methods_and_reject_ambiguous_graphs() {
+        let [child, left, right, common] = [
+            "Combined",
+            "LeftCapability",
+            "RightCapability",
+            "CommonBase",
+        ]
+        .map(ClassIdentity::from);
+        let handle = runmat_types::standard::HANDLE.owned();
+        let declaration = |direct_superclasses| SelectedReceiverClassDeclaration {
+            display: None,
+            is_sealed: false,
+            constructor: Default::default(),
+            direct_superclasses,
+            properties: HashMap::new(),
+            events: HashMap::new(),
+        };
+        let classes = HashMap::from([
+            (
+                child.clone(),
+                declaration(vec![left.clone(), right.clone()]),
+            ),
+            (left.clone(), declaration(vec![common.clone()])),
+            (right.clone(), declaration(vec![common.clone()])),
+            (common.clone(), declaration(vec![handle.clone()])),
+        ]);
+        let ancestry = vec![child.clone(), left.clone(), common.clone(), right.clone()];
+        let method = |class: &ClassIdentity, name| {
+            let owner = ClassMethodOwner {
+                declaring_class: class.clone(),
+                method: MethodName::from(name),
+                is_static: false,
+                role: ClassMethodRole::Ordinary,
+            };
+            (
+                owner.clone(),
+                Arc::new(SelectedReceiverMethodDeclaration {
+                    display: None,
+                    owner,
+                    is_abstract: false,
+                    is_sealed: false,
+                    access: MemberAccess::Public,
+                    standard_substruct: false,
+                    host_builtin: None,
+                }),
+            )
+        };
+        let (left_owner, left_method) = method(&left, "leftOnly");
+        let (right_owner, right_method) = method(&right, "rightOnly");
+        let (common_owner, common_method) = method(&common, "commonFeature");
+        let methods = HashMap::from([
+            (left_owner.clone(), left_method),
+            (right_owner.clone(), right_method),
+            (common_owner.clone(), common_method),
+        ]);
+        let admit = |classes, methods| {
+            SelectedReceiverDeclarations::new(
+                child.clone(),
+                true,
+                ancestry.clone(),
+                classes,
+                methods,
+            )
+        };
+        let declarations = Arc::new(admit(classes.clone(), methods.clone()).unwrap());
+        let (seal, key) = SelectedReceiverDeclarationSeal::issue();
+        let definition = Arc::new(FunctionDefinitionOwner::default());
+        let issuer = Arc::new(());
+        assert!(definition.admit_selected_receiver_seal(seal.clone()));
+        assert!(seal.fill(&key, declarations.clone()));
+        let binding = |function| {
+            BoundFunctionBinding::local(
+                function,
+                Arc::downgrade(&issuer),
+                FunctionDefinitionOwner::issue(&definition, function),
+                Vec::new(),
+                LocalExport::Ephemeral,
+            )
+        };
+        let facts = SelectedObjectClassFacts::new(
+            declarations.clone(),
+            binding(1),
+            HashMap::from([
+                (left_owner.clone(), Some(binding(2))),
+                (right_owner.clone(), Some(binding(3))),
+                (common_owner.clone(), Some(binding(4))),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(facts.ancestry(), ancestry.as_slice());
+        assert!(declarations.inherits_from(&child, &left));
+        assert!(declarations.inherits_from(&child, &right));
+        assert!(declarations.inherits_from(&right, &handle));
+        assert!(!declarations.inherits_from(&left, &right));
+        assert_eq!(facts.methods().count(), 3);
+        assert_eq!(facts.method(&left_owner.method).unwrap().owner, left_owner);
+        assert_eq!(
+            facts.method(&right_owner.method).unwrap().owner,
+            right_owner
+        );
+        assert_eq!(
+            facts
+                .super_method(&child, &right, &common_owner.method)
+                .unwrap()
+                .owner,
+            common_owner,
+        );
+        assert!(facts
+            .super_method(&left, &right, &right_owner.method)
+            .is_none());
+        assert!(facts
+            .super_method(&child, &common, &right_owner.method)
+            .is_none());
+
+        let mut ambiguous = methods.clone();
+        let (same_name, other_owner) = method(&right, "leftOnly");
+        ambiguous.insert(same_name, other_owner);
+        assert!(admit(classes.clone(), ambiguous.clone()).is_none());
+        Arc::make_mut(ambiguous.get_mut(&left_owner).unwrap()).is_sealed = true;
+        let sealed_method = admit(classes.clone(), ambiguous.clone()).unwrap();
+        assert_eq!(
+            sealed_method.method(&left_owner.method).unwrap().owner,
+            left_owner
+        );
+        let (override_owner, override_method) = method(&child, "leftOnly");
+        ambiguous.insert(override_owner, override_method);
+        assert!(admit(classes.clone(), ambiguous).is_none());
+        let mut sealed_class = classes.clone();
+        sealed_class.get_mut(&right).unwrap().is_sealed = true;
+        assert!(admit(sealed_class, methods.clone()).is_none());
+        let mut cyclic = classes.clone();
+        cyclic
+            .get_mut(&common)
+            .unwrap()
+            .direct_superclasses
+            .push(child.clone());
+        assert!(admit(cyclic, methods.clone()).is_none());
+        let mut duplicate = classes;
+        duplicate
+            .get_mut(&child)
+            .unwrap()
+            .direct_superclasses
+            .push(right);
+        assert!(admit(duplicate, methods).is_none());
+    }
+
+    #[test]
     fn selected_receiver_copies_share_facts_without_reclassifying_plain_objects() {
         let layout = crate::BootstrappedValueClass::MatlabRelease;
         let class = layout.identity().owned();
@@ -498,8 +711,9 @@ mod tests {
                     class.clone(),
                     SelectedReceiverClassDeclaration {
                         display: None,
+                        is_sealed: false,
                         constructor: Default::default(),
-                        parent: None,
+                        direct_superclasses: Vec::new(),
                         properties: HashMap::new(),
                         events: HashMap::new(),
                     },

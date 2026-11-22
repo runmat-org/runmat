@@ -131,10 +131,10 @@ impl Drop for ControlWaiters {
 }
 
 /// Root the exact original language handle while the selected host verifies
-/// its parent window and drives this invocation. This request is not a grant
-/// to enact callbacks on the app's numeric Figure or slot.
+/// its parent presentation and drives this invocation. This request is not a
+/// grant to enact callbacks on the app's numeric Figure or slot.
 #[doc(hidden)]
-pub struct NativeAppControlWaitRequest {
+pub struct AppControlWaitRequest {
     runtime: RuntimeContextLocalId,
     generation: CancellationToken,
     selection: GraphicsPropertySelection,
@@ -142,11 +142,33 @@ pub struct NativeAppControlWaitRequest {
     arguments: crate::call::BuiltinArguments,
 }
 
-impl NativeAppControlWaitRequest {
+enum Observation {
+    Settled(FigureWaitOutcome),
+    Pending(Arc<Watch>),
+}
+
+fn issued_control_retired(runtime: &RuntimeContext, value: &Value) -> bool {
+    let Value::HandleObject(handle) = value else {
+        return false;
+    };
+    runmat_gc::gc_with_value(&handle.target, |target| {
+        let Value::Object(object) = target else {
+            return false;
+        };
+        object.class_name() == handle.class_name.as_identity()
+            && object.graphics_receiver().is_some_and(|receiver| {
+                matches!(receiver.kind(), GraphicsReceiverKind::AppControl { .. })
+                    && runtime.app_control_receivers().is_retired(receiver)
+            })
+    })
+    .unwrap_or(false)
+}
+
+impl AppControlWaitRequest {
     pub(crate) fn prepare(
         runtime: &RuntimeContext,
         arguments: crate::call::BuiltinArguments,
-    ) -> BuiltinResult<Self> {
+    ) -> BuiltinResult<Option<Self>> {
         if !(1..=3).contains(&arguments.len()) {
             return Err(failure(
                 NAME,
@@ -154,6 +176,10 @@ impl NativeAppControlWaitRequest {
             ));
         }
         let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        if issued_control_retired(runtime, &arguments[0]) {
+            work.check()?;
+            return Ok(None);
+        }
         let generation = runtime.cancellation();
         let selection =
             crate::builtins::plotting::properties::select_graphics_property(&arguments[0], NAME)?
@@ -184,16 +210,19 @@ impl NativeAppControlWaitRequest {
             owned_slot(runtime, &selection, state, NAME)?;
             work.check()?;
         }
-        Ok(Self {
+        Ok(Some(Self {
             runtime: runtime.local_identity(),
             generation,
             selection,
             condition,
             arguments,
-        })
+        }))
     }
 
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(crate) fn parent_scene(&self) -> (&GraphicsReceiverRef, &GraphicsSceneLease) {
         (
             self.selection.figure_receiver(),
@@ -222,25 +251,28 @@ impl NativeAppControlWaitRequest {
         Ok(())
     }
 
-    pub(crate) async fn observe(
-        self,
+    fn subscribe(
+        &self,
         runtime: &RuntimeContext,
-    ) -> BuiltinResult<FigureWaitOutcome> {
-        self.check(runtime)?;
-        let work = CoordinateWork::admit(Some(runtime), NAME)?;
-        let Self {
-            arguments,
-            selection,
-            condition,
-            generation,
-            ..
-        } = self;
+        work: &CoordinateWork<'_>,
+    ) -> BuiltinResult<Observation> {
+        let selection = &self.selection;
+        let condition = self.condition;
         let watch = {
             let mut guard = registry();
-            let state = selection
-                .validate(&guard)
-                .map_err(|source| map_figure_error(NAME, source))?;
-            let slot = owned_slot(runtime, &selection, state, NAME)?;
+            let state = match selection.validate(&guard) {
+                Ok(state) => state,
+                Err(_)
+                    if runtime
+                        .app_control_receivers()
+                        .is_retired(selection.receiver()) =>
+                {
+                    work.check()?;
+                    return Ok(Observation::Settled(FigureWaitOutcome::Retired));
+                }
+                Err(source) => return Err(map_figure_error(NAME, source)),
+            };
+            let slot = owned_slot(runtime, selection, state, NAME)?;
             work.check()?;
             if let Some((property, expected)) = condition {
                 let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
@@ -248,7 +280,7 @@ impl NativeAppControlWaitRequest {
                     failure(NAME, "this control does not have the selected property")
                 })?;
                 if expected == Some(current) {
-                    return Ok(FigureWaitOutcome::PropertySatisfied);
+                    return Ok(Observation::Settled(FigureWaitOutcome::PropertySatisfied));
                 }
             }
             let entry = guard
@@ -270,7 +302,58 @@ impl NativeAppControlWaitRequest {
             entry.waiters.0.push(Arc::downgrade(&watch));
             watch
         };
+        Ok(Observation::Pending(watch))
+    }
 
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    pub(crate) async fn observe(
+        self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        self.check(runtime)?;
+        let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        let observation = self.subscribe(runtime, &work)?;
+        self.observe_prepared(runtime, work, observation).await
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    pub(crate) fn prepare_browser(
+        self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<(
+        impl std::future::Future<Output = BuiltinResult<FigureWaitOutcome>> + '_,
+        Box<dyn Fn() -> bool>,
+    )> {
+        self.check(runtime)?;
+        let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        let observation = self.subscribe(runtime, &work)?;
+        let complete: Box<dyn Fn() -> bool> = match &observation {
+            Observation::Settled(_) => Box::new(|| true),
+            Observation::Pending(watch) => {
+                let watch = watch.clone();
+                Box::new(move || watch.terminal.load(Ordering::Acquire) != Watch::PENDING)
+            }
+        };
+        Ok((self.observe_prepared(runtime, work, observation), complete))
+    }
+
+    async fn observe_prepared(
+        self,
+        runtime: &RuntimeContext,
+        work: CoordinateWork<'_>,
+        observation: Observation,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        self.check(runtime)?;
+        let watch = match observation {
+            Observation::Settled(outcome) => return Ok(outcome),
+            Observation::Pending(watch) => watch,
+        };
+        let Self {
+            arguments,
+            selection,
+            generation,
+            ..
+        } = self;
         // Leave the registry and admission scene behind. Only the control entry
         // can publish a result; normal scene successors do not cancel this wait.
         drop(selection);

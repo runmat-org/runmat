@@ -5,9 +5,10 @@ use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackHostFailure, GraphicsCallbackReceipt,
     GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsFlushDisposition,
     GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, GraphicsSceneStaging,
-    RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation,
+    ParallelCapability, RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation,
     RuntimeGraphicsCallbackQueue, RuntimeGraphicsFlushOperation, RuntimeServiceFuture,
-    RuntimeServicePorts, RuntimeSourceEvaluationService, SessionSourceEvaluation,
+    RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    RuntimeSourceEvaluationService, SessionSourceEvaluation,
     SourceEvaluationProvenance,
 };
 use std::{
@@ -24,21 +25,1110 @@ fn selected(value: &Value) -> GraphicsPropertySelection {
         .unwrap()
 }
 
+#[test]
+fn edit_field_candidates_normalize_values_without_committing_user_drafts() {
+    use super::edit_field::{EditFieldState, EditFieldValue};
+    let edit = |state: &EditFieldState, args: &[Value]| {
+        let args = crate::call::BuiltinArguments::from_borrowed(args, None).unwrap();
+        state.edited(args.view())
+    };
+    let limits = |minimum, maximum| {
+        Value::Tensor(runmat_value::Tensor::new(vec![minimum, maximum], vec![1, 2]).unwrap())
+    };
+    let number = EditFieldState::numeric();
+    assert_eq!(number.value(), EditFieldValue::Numeric(Some(0.0)));
+    assert_eq!(number.display().unwrap(), "          0");
+    let number = edit(&number, &[Value::string("Limits"), limits(1.0, 10.0)]).unwrap();
+    assert_eq!(number.value(), EditFieldValue::Numeric(Some(1.0)));
+    let number = edit(
+        &number,
+        &[
+            Value::string("Value"),
+            Value::Num(3.25),
+            Value::string("LowerLimitInclusive"),
+            Value::Bool(false),
+        ],
+    )
+    .unwrap();
+    assert_eq!(number.value(), EditFieldValue::Numeric(Some(3.25)));
+    assert_eq!(number.propose_user_commit("3.25").unwrap(), None);
+    assert_eq!(
+        number.propose_user_commit(" 7.5e0 ").unwrap(),
+        Some(EditFieldValue::Numeric(Some(7.5))),
+    );
+    for bad in ["1", "11", "NaN", "Inf", "2+3", "4i", "", "2\n3"] {
+        assert!(number.propose_user_commit(bad).is_err(), "accepted {bad:?}");
+    }
+    assert_eq!(number.value(), EditFieldValue::Numeric(Some(3.25)));
+    assert!(edit(&number, &[Value::string("Value"), Value::Num(11.0)]).is_err());
+    let formatted = edit(
+        &number,
+        &[
+            Value::string("Value"),
+            Value::Num(5.5556),
+            Value::string("ValueDisplayFormat"),
+            Value::string("%.2f Volts (100%%)"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(formatted.display().unwrap(), "5.56 Volts (100%)");
+    assert_eq!(formatted.presenter_buffer().0, "5.5556");
+    assert_eq!(formatted.value(), EditFieldValue::Numeric(Some(5.5556)));
+    for malformed in [
+        "Volts",
+        "%*f",
+        "%f%g",
+        "%4096.0fV",
+        "%99999999999999999999999999999999999999999999999999999f",
+        "%f\\n",
+    ] {
+        assert!(
+            edit(
+                &formatted,
+                &[Value::string("ValueDisplayFormat"), Value::string(malformed)]
+            )
+            .is_err(),
+            "accepted {malformed}"
+        );
+    }
+    let rounded = edit(
+        &formatted,
+        &[
+            Value::string("Limits"),
+            limits(1.0, 8.75),
+            Value::string("RoundFractionalValues"),
+            Value::Bool(true),
+        ],
+    )
+    .unwrap();
+    assert_eq!(rounded.value(), EditFieldValue::Numeric(Some(6.0)));
+    assert_eq!(rounded.propose_user_commit("6.2").unwrap(), None);
+    assert_eq!(
+        rounded.propose_user_commit("8.65").unwrap(),
+        Some(EditFieldValue::Numeric(Some(8.0)))
+    );
+    assert_eq!(
+        rounded.propose_user_commit("1.25").unwrap(),
+        Some(EditFieldValue::Numeric(Some(2.0)))
+    );
+    assert!(rounded.propose_user_commit("9").is_err());
+    assert!(rounded.propose_user_commit("8.9").is_err());
+    assert!(edit(&rounded, &[Value::string("Limits"), limits(2.1, 2.9)]).is_err());
+    assert_eq!(rounded.value(), EditFieldValue::Numeric(Some(6.0)));
+    assert!(edit(
+        &number,
+        &[
+            Value::string("Limits"),
+            limits(1.0, 1.0_f64.next_up()),
+            Value::string("UpperLimitInclusive"),
+            Value::Bool(false)
+        ],
+    )
+    .is_err());
+    let empty = edit(
+        &number,
+        &[
+            Value::string("Value"),
+            Value::Tensor(runmat_value::Tensor::new(Vec::new(), vec![0, 0]).unwrap()),
+            Value::string("AllowEmpty"),
+            Value::Bool(true),
+            Value::string("Placeholder"),
+            Value::string("Enter a number"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(empty.value(), EditFieldValue::Numeric(None));
+    assert_eq!(empty.propose_user_commit("").unwrap(), None);
+    assert_eq!(
+        empty.propose_user_commit("2").unwrap(),
+        Some(EditFieldValue::Numeric(Some(2.0))),
+    );
+    assert_eq!(
+        edit(&number, &[Value::string("AllowEmpty"), Value::Bool(true)],)
+            .unwrap()
+            .propose_user_commit("")
+            .unwrap(),
+        Some(EditFieldValue::Numeric(None)),
+    );
+
+    let text = EditFieldState::text();
+    assert_eq!(text.value(), EditFieldValue::Text(String::new()));
+    let text = edit(
+        &text,
+        &[
+            Value::string("Value"),
+            Value::CharArray(runmat_value::CharArray::new_row("Hello")),
+            Value::string("CharacterLimits"),
+            limits(0.0, 5.0),
+        ],
+    )
+    .unwrap();
+    assert_eq!(text.value(), EditFieldValue::Text("Hello".to_owned()));
+    let text = edit(
+        &text,
+        &[Value::string("CharacterLimits"), limits(6.0, f64::INFINITY)],
+    )
+    .unwrap();
+    assert_eq!(text.value(), EditFieldValue::Text(String::new()));
+    assert!(text.propose_user_commit("Hello").is_err());
+    assert_eq!(
+        text.propose_user_commit("Olá RunMat").unwrap(),
+        Some(EditFieldValue::Text("Olá RunMat".to_owned())),
+    );
+    assert!(text.propose_user_commit("a\nbcded").is_err());
+    assert!(text
+        .propose_user_commit(
+            &"a".repeat(runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES + 1)
+        )
+        .is_err());
+    assert!(edit(&text, &[Value::string("Value"), Value::Num(3.0)]).is_err());
+    assert_eq!(text.value(), EditFieldValue::Text(String::new()));
+    for (mode, accepted, rejected) in [
+        ("letters", "RunMaté", "RunMat1"),
+        ("digits", "012٣٤٥", "012٣٤²"),
+        ("alphanumerics", "RunMat٣", "RunMat!"),
+    ] {
+        let field = edit(&text, &[Value::string("InputType"), Value::string(mode)]).unwrap();
+        assert_eq!(
+            field.propose_user_commit(accepted).unwrap(),
+            Some(EditFieldValue::Text(accepted.to_owned()))
+        );
+        assert!(field.propose_user_commit(rejected).is_err());
+        assert!(edit(&field, &[Value::string("Value"), Value::string(rejected)]).is_err());
+    }
+}
+
+#[test]
+fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
+    use futures::executor::block_on;
+    use futures::FutureExt as _;
+    use runmat_plot::plots::app_geometry::{AppFrameGeometry, AppGeometrySurface};
+    use runmat_value::{GraphicsAppEditorCommit, GraphicsAppEditorOutcome};
+
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let surface = AppGeometrySurface::default();
+        let host = Rc::new(Host {
+            editor_surface: Some(surface.clone()),
+            ..Host::default()
+        });
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let pending = std::num::NonZeroUsize::new(8).unwrap();
+        // The fixture retains controls across several Figures to test their
+        // independent lifetimes. Registration-capacity checks have their own fixture.
+        let registrations = std::num::NonZeroUsize::new(32).unwrap();
+        let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, pending, registrations);
+        let classic_commands = Rc::new(Cell::new(0));
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default()
+                .with_graphics_presentation(host.clone())
+                .with_graphics_callback_queue(queue.downgrade())
+                .with_source_evaluation(Rc::new(EvaluateCallback {
+                    calls: classic_commands.clone(),
+                    close: Rc::new(RefCell::new(None)),
+                })),
+        );
+        let owner = runtime.local_identity();
+        let binding = crate::user_functions::test_support::exact_local_binding(&runtime, 7341);
+        let callback = crate::user_functions::test_support::exact_local_value(
+            "editFieldValueChanged",
+            binding.clone(),
+        );
+        let draft_binding =
+            crate::user_functions::test_support::exact_local_binding(&runtime, 7342);
+        let changing = crate::user_functions::test_support::exact_local_value(
+            "editFieldValueChanging",
+            draft_binding.clone(),
+        );
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let drafts = Rc::new(RefCell::new(Vec::new()));
+        let order = Rc::new(RefCell::new(Vec::new()));
+        let preview: Rc<RefCell<Option<Value>>> = Rc::new(RefCell::new(None));
+        runtime.set_bound_function_invoker(Some(Rc::new({
+            let calls = calls.clone();
+            let drafts = drafts.clone();
+            let order = order.clone();
+            let preview = preview.clone();
+            move |runtime, actual, args, outputs, _| {
+                assert_eq!(runtime.local_identity(), owner);
+                let (class, name) = if actual == draft_binding {
+                    ("matlab.ui.eventdata.ValueChangingData", "ValueChanging")
+                } else {
+                    assert_eq!(actual, binding);
+                    ("matlab.ui.eventdata.ValueChangedData", "ValueChanged")
+                };
+                assert_eq!(outputs, 0);
+                assert_eq!(args.len(), 2);
+                let source = args.get(0).unwrap();
+                let Some(Value::Object(event)) = args.get(1) else {
+                    panic!("expected the selected control's editor event data");
+                };
+                assert_eq!(event.class_name().display_name(), class);
+                assert_eq!(event.property("Source"), Some(source));
+                assert_eq!(
+                    event.property("EventName"),
+                    Some(&Value::CharArray(runmat_value::CharArray::new_row(name)))
+                );
+                let value = event.property("Value").unwrap().clone();
+                let selection = selected(source);
+                let current = read(Some(&runtime), &selection, Some("Value"), "test").unwrap();
+                order.borrow_mut().push(name);
+                let matches_text = |text| value == Value::CharArray(runmat_value::CharArray::new_row(text));
+                let redirect = actual == draft_binding && matches_text("redirect");
+                let delete = actual == draft_binding && matches_text("delete");
+                let preview = if actual == draft_binding && matches_text("n") {
+                    preview.borrow().clone()
+                } else {
+                    None
+                };
+                if actual == draft_binding {
+                    assert!(event.property("PreviousValue").is_none());
+                    assert_eq!(event.property_count(), 3);
+                    drafts
+                        .borrow_mut()
+                        .push((selection.receiver().clone(), current, value));
+                } else {
+                    let previous = event.property("PreviousValue").unwrap().clone();
+                    assert_eq!(current, value, "the callback observes the committed state");
+                    calls
+                        .borrow_mut()
+                        .push((selection.receiver().clone(), previous, value));
+                }
+                let execution = runtime.clone();
+                let source = source.clone();
+                crate::execution::admit_executable_sequence_with(&runtime, || async move {
+                    if redirect {
+                        let args = [Value::string("Value"), Value::string("callback chose this")];
+                        let args = crate::call::BuiltinArguments::from_borrowed(&args, Some(&execution))?;
+                        assert_eq!(
+                            crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                                Some(&execution), &source, args.view(), "set",
+                            ).await?,
+                            Some(())
+                        );
+                    }
+                    if delete {
+                        assert!(try_delete(Some(&execution), &source).await?);
+                    }
+                    if let Some(preview) = preview {
+                        let args = [Value::string("Value"), Value::string("preview while typing")];
+                        let args = crate::call::BuiltinArguments::from_borrowed(&args, Some(&execution))?;
+                        assert_eq!(crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                            Some(&execution), &preview, args.view(), "set",
+                        ).await?, Some(()));
+                    }
+                    Ok(crate::execution::RootedValueSequence::empty())
+                })
+            }
+        })));
+        let _scope = runtime.enter();
+        let parent = block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+            Some(runtime.clone()),
+            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+        ))
+        .unwrap();
+        let construct = |values: &[Value]| {
+            let args =
+                crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap();
+            block_on(create_edit_field(&runtime, args.view()))
+        };
+        let text = construct(&[
+            parent.value().clone(),
+            Value::string("Value"),
+            Value::string("old"),
+            Value::string("ValueChangedFcn"),
+            callback.clone(),
+            Value::string("ValueChangingFcn"),
+            changing.clone(),
+        ])
+        .unwrap();
+        let preview_control = construct(&[parent.value().clone()]).unwrap();
+        preview.replace(Some(preview_control.value().clone()));
+        let number = construct(&[
+            parent.value().clone(),
+            Value::string("numeric"),
+            Value::string("Limits"),
+            Value::Tensor(runmat_value::Tensor::new(vec![0.0, 10.0], vec![1, 2]).unwrap()),
+            Value::string("AllowEmpty"),
+            Value::Bool(true),
+            Value::string("ValueChangedFcn"),
+            callback.clone(),
+        ])
+        .unwrap();
+        let assign_result = |control: &Value, name, value| {
+            let args = [Value::string(name), value];
+            let args = crate::call::BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap();
+            block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    control,
+                    args.view(),
+                    "set",
+                ),
+            )
+        };
+        let assign =
+            |control: &Value, name, value| assign_result(control, name, value).unwrap().unwrap();
+        for control in [text.value(), number.value()] {
+            assert_eq!(
+                read(
+                    Some(&runtime),
+                    &selected(control),
+                    Some("ValueChangedFcn"),
+                    "get",
+                )
+                .unwrap(),
+                callback
+            );
+        }
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(text.value()),
+                Some("ValueChangingFcn"),
+                "get"
+            )
+            .unwrap(),
+            changing
+        );
+        assign(text.value(), "ValueChangingFcn", Value::string(""));
+        assign(text.value(), "Value", Value::string("programmatic"));
+        assert!(
+            calls.borrow().is_empty(),
+            "programmatic assignment is silent"
+        );
+        let figure = selected(parent.value()).receiver().clone();
+        let read_value =
+            |value: &Value| read(Some(&runtime), &selected(value), Some("Value"), "get").unwrap();
+        let focus_editor = |value: &Value| {
+            let control = selected(value);
+            let figure = control.figure_receiver().clone();
+            let scene = RuntimeGraphicsScene::capture_visible_figure(&figure).unwrap();
+            let GraphicsReceiverKind::AppControl { slot, .. } = control.receiver().kind() else {
+                panic!("expected exact app-control receiver");
+            };
+            let mut geometry = AppFrameGeometry::default();
+            let (projected, original_ingress) = scene
+                .record_app_editor_region(&mut geometry, slot, [0., 0., 100., 22.])
+                .unwrap();
+            assert!(projected.shares_lease(control.receiver()));
+            assert!(surface.presented(surface.begin(&figure, scene.scene()).unwrap(), geometry));
+            let focus = surface.focus_editor(&figure, scene.scene(), &projected);
+            (scene, focus, original_ingress)
+        };
+        let drive_sequence = |value: &Value,
+                              edits: &[(&str, Option<GraphicsAppEditorCommit>)],
+                              replacement: Option<Value>,
+                              before_dispatch: Option<&dyn Fn()>| {
+            let (scene, mut focus, original_ingress) = focus_editor(value);
+            if let Some(replacement) = replacement {
+                assign(value, "ValueChangedFcn", replacement);
+                assert!(
+                    !original_ingress.is_live(),
+                    "an already-published canvas frame does not own the replacement callback"
+                );
+            }
+            let mut outcomes = Vec::new();
+            for (draft, reason) in edits {
+                let before_redraw = (*draft == "n")
+                    .then(|| focus.as_ref().unwrap().draft("prior scene probe").unwrap());
+                let event = if let Some(reason) = reason {
+                    focus.take().unwrap().commit(draft, *reason)
+                } else {
+                    focus.as_ref().unwrap().draft(draft)
+                }
+                .unwrap();
+                let ticket = presented_editor_ingress(&event)
+                    .expect("the input's original scene and control are still live")
+                    .request_app_editor(event, &queue.host_admission_token())
+                    .unwrap();
+                if let Some(before_dispatch) = before_dispatch {
+                    before_dispatch();
+                }
+                let drive = block_on(queue.process());
+                if let Some(before_redraw) = before_redraw {
+                    let focus = focus.as_ref().unwrap();
+                    assert!(!before_redraw.receipt().is_admissible());
+                    assert!(surface.owns_editor_focus(focus));
+                    assert!(!focus.scene().shares_lease(before_redraw.receipt().scene()));
+                }
+                assert!(
+                    serde_json::to_vec(scene.figure().app_control_frames()).is_err(),
+                    "staged editors are not replayable"
+                );
+                let disposition = ticket.disposition();
+                let outcome = ticket.now_or_never().unwrap_or_else(|| {
+                    panic!(
+                        "editor input {draft:?} ({reason:?}) did not settle after the drain: \
+                         {disposition:?}, {drive:?}"
+                    )
+                });
+                outcomes.push((drive, outcome));
+            }
+            outcomes
+        };
+        let request_sequence = |value: &Value,
+                                edits: &[(&str, Option<GraphicsAppEditorCommit>)],
+                                replacement: Option<Value>| {
+            drive_sequence(value, edits, replacement, None)
+                .into_iter()
+                .map(|(drive, outcome)| {
+                    drive.unwrap();
+                    outcome.unwrap()
+                })
+                .collect::<Vec<_>>()
+        };
+        let request = |value: &Value, draft: &str, reason: Option<GraphicsAppEditorCommit>| {
+            request_sequence(value, &[(draft, reason)], None)
+                .pop()
+                .unwrap()
+        };
+        use GraphicsAppEditorOutcome::{
+            Committed, DraftObserved, DraftUnobserved, Rejected, Unchanged,
+        };
+        use GraphicsCallbackResult::AppEditor;
+        let chars = |text| Value::CharArray(runmat_value::CharArray::new_row(text));
+        assert_eq!(
+            request(text.value(), "new", None),
+            AppEditor(DraftUnobserved)
+        );
+        assert!(calls.borrow().is_empty(), "drafts are not committed events");
+        assert_eq!(read_value(text.value()), chars("programmatic"));
+        assert!(assign_result(number.value(), "ValueChangingFcn", changing.clone()).is_err());
+        assert!(read(
+            Some(&runtime),
+            &selected(number.value()),
+            Some("ValueChangingFcn"),
+            "test"
+        )
+        .is_err());
+        assign(text.value(), "ValueChangingFcn", changing.clone());
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selected(text.value()),
+                Some("ValueChangingFcn"),
+                "test"
+            )
+            .unwrap(),
+            changing
+        );
+        assign(text.value(), "Value", chars("beforeTyping"));
+        assert!(
+            drafts.borrow().is_empty(),
+            "setting Value doesn't generate a draft"
+        );
+        assert_eq!(
+            request(number.value(), "5", None),
+            AppEditor(DraftUnobserved)
+        );
+        assert_eq!(read_value(text.value()), chars("beforeTyping"));
+        assert!(calls.borrow().is_empty());
+        let before_paint = host.presented.get();
+        assert_eq!(
+            request_sequence(
+                text.value(),
+                &[
+                    ("n", None),
+                    ("new 🦀", None),
+                    ("new 🦀", Some(GraphicsAppEditorCommit::Enter))
+                ],
+                None,
+            ),
+            [
+                AppEditor(DraftObserved),
+                AppEditor(DraftObserved),
+                AppEditor(Committed)
+            ]
+        );
+        assert_eq!(
+            host.presented.get(),
+            before_paint + 2,
+            "preview and commit each paint once"
+        );
+        assert_eq!(
+            read_value(preview_control.value()),
+            chars("preview while typing")
+        );
+        {
+            let drafts = drafts.borrow();
+            assert_eq!(drafts.len(), 3);
+            for ((receiver, current, draft), expected) in
+                drafts.iter().zip(["n", "new 🦀", "new 🦀"])
+            {
+                assert!(receiver.shares_lease(selected(text.value()).receiver()));
+                assert_eq!(*current, chars("beforeTyping"));
+                assert_eq!(*draft, chars(expected));
+            }
+        }
+        assert_eq!(read_value(text.value()), chars("new 🦀"));
+        assert_eq!(
+            request(text.value(), "blurred", Some(GraphicsAppEditorCommit::Blur)),
+            AppEditor(Committed)
+        );
+        assert_eq!(read_value(text.value()), chars("blurred"));
+        assert_eq!(
+            request(
+                text.value(),
+                "blurred",
+                Some(GraphicsAppEditorCommit::Enter)
+            ),
+            AppEditor(Unchanged)
+        );
+        assert_eq!(
+            order.borrow().as_slice(),
+            [
+                "ValueChanging",
+                "ValueChanging",
+                "ValueChanging",
+                "ValueChanged",
+                "ValueChanging",
+                "ValueChanged",
+            ]
+        );
+        assert_eq!(drafts.borrow()[2].1, chars("beforeTyping"));
+        assert_eq!(drafts.borrow()[2].2, chars("new 🦀"));
+        assert_eq!(drafts.borrow()[3].1, chars("new 🦀"));
+        assert_eq!(drafts.borrow()[3].2, chars("blurred"));
+        let old_scene = RuntimeGraphicsScene::capture_visible_figure(&figure).unwrap();
+        let old_control = selected(number.value()).receiver().clone();
+        assert_eq!(
+            request(number.value(), "11", Some(GraphicsAppEditorCommit::Blur)),
+            AppEditor(Rejected)
+        );
+        assert_eq!(read_value(number.value()), Value::Num(0.0));
+        assert_eq!(
+            request(number.value(), "3.5", Some(GraphicsAppEditorCommit::Blur)),
+            AppEditor(Committed)
+        );
+        assert_eq!(read_value(number.value()), Value::Num(3.5));
+        assert_eq!(
+            request(number.value(), "", Some(GraphicsAppEditorCommit::Enter)),
+            AppEditor(Committed)
+        );
+        let empty = Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0]));
+        assert_eq!(read_value(number.value()), empty);
+        {
+            let calls = calls.borrow();
+            assert_eq!(
+                calls.len(),
+                4,
+                "unchanged and rejected edits fire no callback"
+            );
+            assert!(calls[0].0.shares_lease(selected(text.value()).receiver()));
+            assert_eq!(calls[0].1, chars("beforeTyping"));
+            assert_eq!(calls[0].2, chars("new 🦀"));
+            assert!(calls[1].0.shares_lease(selected(text.value()).receiver()));
+            assert_eq!(calls[1].1, chars("new 🦀"));
+            assert_eq!(calls[1].2, chars("blurred"));
+            assert!(calls[2].0.shares_lease(&old_control));
+            assert_eq!(calls[2].1, Value::Num(0.0));
+            assert_eq!(calls[2].2, Value::Num(3.5));
+            assert!(calls[3].0.shares_lease(&old_control));
+            assert_eq!(calls[3].1, Value::Num(3.5));
+            assert_eq!(calls[3].2, empty);
+        }
+        let mut redirected = drive_sequence(
+            text.value(),
+            &[("redirect", Some(GraphicsAppEditorCommit::Enter))],
+            None,
+            None,
+        );
+        let (drive, outcome) = redirected.pop().unwrap();
+        assert_eq!(
+            drive.unwrap_err().identifier(),
+            Some("RunMat:graphics:EditorCommitSuperseded")
+        );
+        assert_eq!(outcome, Err(GraphicsCallbackHostFailure::CallbackFailed));
+        assert_eq!(read_value(text.value()), chars("callback chose this"));
+        assert_eq!(calls.borrow().len(), 4);
+
+        let retire_changing = || assign(text.value(), "ValueChangingFcn", chars(""));
+        let mut retired = drive_sequence(
+            text.value(),
+            &[("never committed", Some(GraphicsAppEditorCommit::Blur))],
+            None,
+            Some(&retire_changing),
+        );
+        let (drive, outcome) = retired.pop().unwrap();
+        drive.unwrap();
+        assert_eq!(outcome, Err(GraphicsCallbackHostFailure::Retired));
+        assert_eq!(read_value(text.value()), chars("callback chose this"));
+        assert_eq!(calls.borrow().len(), 4);
+        assert_eq!(drafts.borrow().len(), 5);
+        assert_eq!(
+            request(text.value(), "ignored", None),
+            AppEditor(DraftUnobserved)
+        );
+
+        assert_eq!(
+            request_sequence(
+                text.value(),
+                &[("cleared", Some(GraphicsAppEditorCommit::Blur))],
+                Some(chars("")),
+            ),
+            [AppEditor(Committed)]
+        );
+        assert_eq!(read_value(text.value()), chars("cleared"));
+        assert_eq!(calls.borrow().len(), 4);
+        let GraphicsReceiverKind::AppControl { slot, .. } = old_control.kind() else {
+            unreachable!()
+        };
+        assert!(old_scene
+            .record_app_editor_region(&mut AppFrameGeometry::default(), slot, [0., 0., 100., 22.],)
+            .is_none());
+
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let ordinary_receiver = figure_graphics_receiver(current_figure_handle())
+            .unwrap()
+            .unwrap();
+        for (style, expected_type) in [("text", "uieditfield"), ("numeric", "uinumericeditfield")] {
+            let control = construct(&[ordinary.clone(), Value::string(style)]).unwrap();
+            let selection = selected(control.value());
+            assert!(selection.figure_receiver().shares_lease(&ordinary_receiver));
+            assert_eq!(
+                read(Some(&runtime), &selection, Some("Type"), "get").unwrap(),
+                chars(expected_type)
+            );
+        }
+        let authored = Value::string("old classic");
+        let args = [
+            ordinary,
+            Value::string("Style"),
+            Value::string("edit"),
+            Value::string("String"),
+            authored.clone(),
+            Value::string("Callback"),
+            chars("42"),
+        ];
+        let classic = block_on(create_classic_control(
+            &runtime,
+            FunctionArgumentView::from_slice(&args),
+        ))
+        .unwrap();
+        let classic = classic.value();
+        let receiver = selected(classic);
+        assert!(receiver.figure_receiver().shares_lease(&ordinary_receiver));
+        let get_classic = |name| read(Some(&runtime), &selected(classic), Some(name), "get");
+        assert_eq!(get_classic("Type").unwrap(), chars("uicontrol"));
+        assert_eq!(get_classic("Style").unwrap(), chars("edit"));
+        assert_eq!(get_classic("String").unwrap(), authored);
+        assert_eq!(get_classic("Callback").unwrap(), chars("42"));
+        assert!(get_classic("Value").is_err());
+        assert!(assign_result(classic, "ValueChangingFcn", changing.clone()).is_err());
+        assert!(assign_result(classic, "Callback", callback.clone()).is_err());
+        assert!(assign_result(classic, "Max", Value::Num(2.0)).is_err());
+        assert_eq!(get_classic("Max").unwrap(), Value::Num(1.0));
+        let assigned = Value::string("programmatic classic");
+        assign(classic, "String", assigned.clone());
+        assert_eq!(request(classic, "draft", None), AppEditor(DraftUnobserved));
+        assert_eq!(get_classic("String").unwrap(), assigned);
+        assert_eq!(classic_commands.get(), 0);
+        assert_eq!(
+            request(
+                classic,
+                "committed 🦀",
+                Some(GraphicsAppEditorCommit::Enter)
+            ),
+            AppEditor(Committed),
+        );
+        assert_eq!(get_classic("String").unwrap(), chars("committed 🦀"));
+        assert_eq!(classic_commands.get(), 1);
+        assign(classic, "Callback", chars(""));
+        assert_eq!(
+            request(classic, "after clear", Some(GraphicsAppEditorCommit::Blur)),
+            AppEditor(Committed),
+        );
+        assert_eq!(get_classic("String").unwrap(), chars("after clear"));
+        assert_eq!(classic_commands.get(), 1);
+
+        // The original handle survives mode changes; the old frame does not.
+        let single_line = selected(classic);
+        host.editor_multiline.set(true);
+        assign(classic, "Max", Value::Num(3.0));
+        assert!(single_line.ensure_current().is_err());
+        let authored_lines = Value::string("authored\r\nsecond");
+        assign(classic, "String", authored_lines.clone());
+        assert_eq!(get_classic("String").unwrap(), authored_lines);
+        assert_eq!(
+            request(classic, "draft\nsecond", None),
+            AppEditor(DraftUnobserved)
+        );
+        assert_eq!(get_classic("String").unwrap(), authored_lines);
+        assert_eq!(
+            request(
+                classic,
+                "committed\nsecond",
+                Some(GraphicsAppEditorCommit::Blur)
+            ),
+            AppEditor(Committed),
+        );
+        let multiline = selected(classic);
+        assert!(multiline.receiver().shares_lease(single_line.receiver()));
+        assert!(assign_result(classic, "Max", Value::Num(1.0)).is_err());
+        assert!(multiline.ensure_current().is_ok());
+        assert_eq!(get_classic("Max").unwrap(), Value::Num(3.0));
+        assert_eq!(get_classic("String").unwrap(), chars("committed\nsecond"));
+        let downgrade = [
+            Value::string("Max"),
+            Value::Num(1.0),
+            Value::string("String"),
+            chars("one line"),
+        ];
+        block_on(set(
+            Some(&runtime),
+            &multiline,
+            FunctionArgumentView::from_slice(&downgrade),
+            "set",
+        ))
+        .unwrap();
+        assert!(multiline.ensure_current().is_err());
+        assert_eq!(get_classic("String").unwrap(), chars("one line"));
+        assert_eq!(get_classic("Max").unwrap(), Value::Num(1.0));
+        assert_eq!(classic_commands.get(), 1);
+
+        let previous = current_figure_handle();
+        let figures = registry().figures.len();
+        let first_frames = host.first_app_frames.get();
+        assert!(construct(&[Value::string("unsupported")]).is_err());
+        assert!(
+            construct(&[
+                Value::string("numeric"),
+                Value::string("ValueChangingFcn"),
+                changing.clone()
+            ])
+            .is_err()
+        );
+        host.refuse.set(true);
+        assert!(construct(&[]).is_err());
+        host.refuse.set(false);
+        assert_eq!(registry().figures.len(), figures);
+        assert_eq!(current_figure_handle(), previous);
+        for (arguments, expected) in [
+            (vec![], chars("")),
+            (vec![Value::string("numeric")], Value::Num(0.0)),
+            (
+                vec![Value::string("Value"), Value::string("fresh")],
+                chars("fresh"),
+            ),
+        ] {
+            let predecessor = current_figure_handle();
+            let control = construct(&arguments).unwrap();
+            let selection = selected(control.value());
+            let figure = selection.figure_handle();
+            assert_ne!(
+                figure, predecessor,
+                "an omitted parent creates a new uifigure"
+            );
+            assert_eq!(current_figure_handle(), figure);
+            assert_eq!(clone_figure(figure).unwrap().kind(), FigureKind::Ui);
+            assert_eq!(read_value(control.value()), expected);
+        }
+        assert_eq!(host.first_app_frames.get(), first_frames + 3);
+
+        let group_args = [parent.value().clone()];
+        let group = block_on(create_button_group(
+            &runtime,
+            FunctionArgumentView::from_slice(&group_args),
+        ))
+        .unwrap();
+        let number = construct(&[
+            Value::string("numeric"),
+            Value::string("Value"),
+            Value::Num(4.0),
+            Value::string("Parent"),
+            group.value().clone(),
+            Value::string("Limits"),
+            Value::Tensor(Tensor::new(vec![1.0, 6.0], vec![1, 2]).unwrap()),
+        ])
+        .unwrap();
+        let active = selected(number.value());
+        assert_eq!(
+            read(Some(&runtime), &active, Some("Parent"), "get").unwrap(),
+            *group.value()
+        );
+        assert_eq!(read_value(number.value()), Value::Num(4.0));
+        let update = [
+            Value::string("Value"),
+            Value::Num(8.0),
+            Value::string("Limits"),
+            Value::Tensor(Tensor::new(vec![7.0, 9.0], vec![1, 2]).unwrap()),
+        ];
+        block_on(set(
+            Some(&runtime),
+            &active,
+            FunctionArgumentView::from_slice(&update),
+            "set",
+        ))
+        .unwrap();
+        let active = selected(number.value());
+        assert_eq!(read_value(number.value()), Value::Num(8.0));
+        assert_eq!(
+            read(Some(&runtime), &active, Some("Limits"), "get").unwrap(),
+            update[3]
+        );
+        let invalid = [
+            Value::string("Value"),
+            Value::Num(12.0),
+            Value::string("Limits"),
+            update[3].clone(),
+        ];
+        assert!(block_on(set(
+            Some(&runtime),
+            &active,
+            FunctionArgumentView::from_slice(&invalid),
+            "set",
+        ))
+        .is_err());
+        assert!(active.ensure_current().is_ok());
+        assert_eq!(read_value(number.value()), Value::Num(8.0));
+        let callback_count = calls.borrow().len();
+        assign(number.value(), "ValueChangedFcn", callback.clone());
+        assign(number.value(), "ValueDisplayFormat", Value::string("%.1f V"));
+        assign(number.value(), "RoundFractionalValues", Value::Bool(true));
+        assert_eq!(calls.borrow().len(), callback_count);
+        let active = selected(number.value());
+        assert_eq!(
+            read(Some(&runtime), &active, Some("ValueDisplayFormat"), "get").unwrap(),
+            chars("%.1f V")
+        );
+        let GraphicsReceiverKind::AppControl { slot, .. } = active.receiver().kind() else {
+            unreachable!()
+        };
+        let paint_text = || {
+            let scene = RuntimeGraphicsScene::capture_visible_figure(active.figure_receiver()).unwrap();
+            scene.figure().app_control_frames().iter().find(|frame| frame.slot == slot).unwrap().text.clone()
+        };
+        assert_eq!(paint_text(), "8.0 V");
+        assert_eq!(
+            request(number.value(), "8.4", Some(GraphicsAppEditorCommit::Enter)),
+            AppEditor(Unchanged)
+        );
+        assert_eq!(
+            request(number.value(), "8.6", Some(GraphicsAppEditorCommit::Blur)),
+            AppEditor(Committed)
+        );
+        assert_eq!(read_value(number.value()), Value::Num(9.0));
+        assert_eq!(paint_text(), "9.0 V");
+        let calls = calls.borrow();
+        assert_eq!(calls.len(), callback_count + 1);
+        assert_eq!(calls[callback_count].1, Value::Num(8.0));
+        assert_eq!(calls[callback_count].2, Value::Num(9.0));
+        assert!(
+            construct(&[
+                group.value().clone(),
+                Value::string("Parent"),
+                parent.value().clone()
+            ])
+            .is_err()
+        );
+
+        // An active editor uses the same control after the mode transition,
+        // but only its foreground execution can process the reply.
+        let cancellation = runmat_execution::CancellationSource::new();
+        let foreground_runtime = runtime
+            .clone()
+            .with_cancellation_token(cancellation.token());
+        let flight = RefCell::new(None);
+        let mut foreground = Box::pin(queue.drive_execution_with_host_input(
+            &foreground_runtime,
+            |selected| {
+                flight.replace(Some(selected));
+                futures::future::pending::<()>()
+            },
+        ));
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(foreground.as_mut().poll(&mut cx).is_pending());
+        let lease = flight.take().expect("the original foreground owns input");
+        let submit_active = |value| {
+            let (_, focus, _) = focus_editor(classic);
+            let event = focus
+                .unwrap()
+                .commit(value, GraphicsAppEditorCommit::Enter)
+                .unwrap();
+            presented_editor_ingress(&event)
+                .unwrap()
+                .request_app_editor_with_execution(
+                    event,
+                    &queue.host_admission_token(),
+                    Some(&lease),
+                )
+        };
+        let committed = submit_active("foreground edit").unwrap();
+        assert_eq!(get_classic("String").unwrap(), chars("one line"));
+        assert!(foreground.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(block_on(committed), Ok(AppEditor(Committed)));
+        assert_eq!(get_classic("String").unwrap(), chars("foreground edit"));
+
+        let abandoned = submit_active("never committed").unwrap();
+        drop(foreground);
+        assert_eq!(
+            block_on(abandoned),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
+        assert!(submit_active("cannot replay the old flight").is_err());
+        block_on(queue.process()).unwrap();
+        assert_eq!(get_classic("String").unwrap(), chars("foreground edit"));
+
+        // Deleting the selected receiver during its final draft retires
+        // the started event and quarantines the queue. It is the last turn.
+        let removed = construct(&[parent.value().clone()]).unwrap();
+        let original_removed = selected(removed.value()).receiver().clone();
+        assign(removed.value(), "ValueChangingFcn", changing.clone());
+        assign(removed.value(), "ValueChangedFcn", callback.clone());
+        let commit_count = calls.len();
+        let draft_count = drafts.borrow().len();
+        let mut deleted = drive_sequence(
+            removed.value(),
+            &[("delete", Some(GraphicsAppEditorCommit::Enter))],
+            None,
+            None,
+        );
+        let (drive, outcome) = deleted.pop().unwrap();
+        assert!(drive.is_err());
+        assert_eq!(outcome, Err(GraphicsCallbackHostFailure::Indeterminate));
+        assert!(!graphics_receiver_valid(&original_removed));
+        assert_eq!(calls.len(), commit_count);
+        assert_eq!(drafts.borrow().len(), draft_count + 1);
+        assert_eq!(
+            block_on(queue.process()).unwrap_err().identifier(),
+            Some("RunMat:graphics:CallbackIndeterminate")
+        );
+        reset_plot_state();
+    });
+}
+
 #[derive(Default)]
-struct Host {
+struct CancelReparentPolicy {
+    source: runmat_execution::cancellation::CancellationSource,
+    remaining: Cell<u8>,
+    fired: Cell<bool>,
+}
+
+impl RuntimeParallelService for CancelReparentPolicy {
+    fn supports(&self, _: ParallelCapability) -> bool {
+        false
+    }
+
+    fn placement_resources(&self) -> RuntimeParallelResources {
+        match self.remaining.get() {
+            0 => {}
+            1 => {
+                self.remaining.set(0);
+                self.fired.set(self.source.cancel(runmat_execution::CancellationReason::User));
+            }
+            prior => self.remaining.set(prior - 1),
+        }
+        RuntimeParallelResources::default()
+    }
+}
+
+#[derive(Default)]
+pub(in super::super) struct Host {
     refuse: Cell<bool>,
+    reparent_policy: RefCell<Option<Rc<CancelReparentPolicy>>>,
+    cancel_on_stage: RefCell<Option<runmat_execution::CancellationSource>>,
     presented: Cell<usize>,
+    editor_surface: Option<runmat_plot::plots::app_geometry::AppGeometrySurface>,
+    editor_multiline: Cell<bool>,
     fresh_admissions: Cell<usize>,
     first_app_frames: Cell<usize>,
     pending_frame: Rc<Cell<bool>>,
     mount_explicit: Cell<bool>,
+    #[cfg(feature = "menu-qualification")]
+    menu_owner: Cell<Option<RuntimeContextLocalId>>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    callback_flush: Cell<bool>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
     lazy_surface: Option<Rc<LazySurface>>,
     last_receiver: RefCell<Option<GraphicsReceiverRef>>,
+    explicit_popup_attempts: Cell<usize>,
     retired: RefCell<Option<GraphicsReceiverRef>>,
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     refuse_placement: Cell<bool>,
+}
+
+impl Host {
+    #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+    pub(in super::super) fn select_menu_owner(&self, runtime: &RuntimeContext) {
+        self.menu_owner.set(Some(runtime.local_identity()));
+    }
+
+    #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+    pub(in super::super) fn set_mount_explicit_figures(&self, mount: bool) {
+        self.mount_explicit.set(mount);
+    }
+
+    pub(in super::super) fn refuse_scene_updates(&self, refuse: bool) {
+        self.refuse.set(refuse);
+    }
+
+    pub(in super::super) fn presented_scene_count(&self) -> usize {
+        self.presented.get()
+    }
+
+    pub(in super::super) fn explicit_popup_attempts(&self) -> usize {
+        self.explicit_popup_attempts.get()
+    }
+
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(in super::super) fn enable_callback_flush(&self) {
+        self.callback_flush.set(true);
+    }
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+struct CallbackFlush {
+    completion: RuntimeServiceFuture<BuiltinResult<GraphicsFlushReceipt>>,
+    disposition: GraphicsFlushDisposition,
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+impl Future for CallbackFlush {
+    type Output = BuiltinResult<GraphicsFlushReceipt>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        self.disposition = GraphicsFlushDisposition::Indeterminate;
+        let outcome = self.completion.as_mut().poll(context);
+        if matches!(&outcome, Poll::Ready(Ok(_))) {
+            self.disposition = GraphicsFlushDisposition::Published;
+        }
+        outcome
+    }
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+impl RuntimeGraphicsFlushOperation for CallbackFlush {
+    fn disposition(&self) -> GraphicsFlushDisposition {
+        self.disposition
+    }
+    fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+        self.disposition
+    }
 }
 
 #[derive(Default)]
@@ -81,7 +1171,50 @@ impl Drop for SurfaceReservation {
 }
 
 impl RuntimeGraphicsPresentationService for Host {
-    fn mounts_first_explicit_app_figure(&self) -> bool {
+    #[cfg(feature = "menu-qualification")]
+    fn admits_staged_menu_qualification(&self, runtime: &RuntimeContext) -> bool {
+        self.menu_owner.get() == Some(runtime.local_identity())
+    }
+
+    fn prepare_explicit_context_popup<'a>(
+        &'a self,
+        _: &'a RuntimeContext,
+        request: runmat_plot::plots::app_geometry::ProgrammaticContextPopup,
+    ) -> BuiltinResult<crate::context::RuntimeContextPopupCompletion<'a>> {
+        use runmat_plot::plots::app_geometry::{
+            AppFrameGeometry, AppGeometrySurface, ProgrammaticPopupReceipt as Receipt,
+            ProgrammaticPopupResolution as Resolved,
+        };
+        if !self.last_receiver.borrow().as_ref().is_some_and(|figure| figure.shares_lease(request.figure()))
+            || !super::super::figure_scene_is_current(request.figure(), request.scene())
+        {
+            return Err(failure("open", "fixture received an unpresented or foreign Figure"));
+        }
+        Ok(Box::pin(async move {
+            let surface = AppGeometrySurface::default();
+            let mut geometry = AppFrameGeometry::default();
+            geometry.record_figure_viewport([0., 0., 100., 100.]);
+            assert!(surface.presented(surface.begin(request.figure(), request.scene()).unwrap(), geometry));
+            self.explicit_popup_attempts.set(self.explicit_popup_attempts.get() + 1);
+            Ok(match request.resolve(&surface) {
+                Resolved::OutsideFigure => Receipt::OutsideFigure,
+                Resolved::NoVisibleItems => Receipt::NoVisibleItems,
+                // This fixture owns exact bindings and geometry; it cannot
+                // report a real native or browser popup paint.
+                Resolved::Prepared(_) | Resolved::Withdraw(_) | Resolved::Retired => Receipt::Unavailable,
+            })
+        }))
+    }
+
+    fn supports_app_editor_input(
+        &self,
+        mode: runmat_plot::plots::app_control::AppEditorInputMode,
+    ) -> bool {
+        mode == runmat_plot::plots::app_control::AppEditorInputMode::SingleLine
+            || (self.editor_surface.is_some() && self.editor_multiline.get())
+    }
+
+    fn mounts_explicit_app_figures(&self) -> bool {
         self.mount_explicit.get()
     }
 
@@ -93,6 +1226,36 @@ impl RuntimeGraphicsPresentationService for Host {
 
     fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         panic!("control must use selected presentation");
+    }
+
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    fn prepare_flush_in_context(
+        &self,
+        runtime: &RuntimeContext,
+        request: GraphicsFlushRequest,
+    ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
+        use crate::context::GraphicsCallbackPolicy;
+        assert!(self.callback_flush.get(), "unexpected conventional Figure flush");
+        let runtime = runtime.clone();
+        let queue = runtime.service_ports().graphics_callback_queue().unwrap().upgrade().unwrap();
+        let completion = Box::pin(async move {
+            let callbacks = match request.callbacks {
+                GraphicsCallbackPolicy::Process => {
+                    queue.process_selected_drawnow(&runtime).await
+                        .map_err(crate::context::GraphicsCallbackDriveError::into_runtime_error)?;
+                    GraphicsCallbackReceipt::Processed
+                }
+                GraphicsCallbackPolicy::Defer => GraphicsCallbackReceipt::Deferred,
+            };
+            Ok(GraphicsFlushReceipt { presentation: GraphicsPresentation::NoFigure, callbacks })
+        });
+        Ok(Box::pin(CallbackFlush {
+            completion,
+            disposition: GraphicsFlushDisposition::NotPublished,
+        }))
     }
 
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -112,6 +1275,12 @@ impl RuntimeGraphicsPresentationService for Host {
         if self.refuse.get() {
             Err(failure("test", "selected host refused a prepared scene"))
         } else {
+            if let Some(policy) = self.reparent_policy.borrow_mut().take() {
+                // One post-admission check materializes the scene. A move out
+                // of a grid needs no new layout lease; the next check is the
+                // final precommit allocation policy query.
+                policy.remaining.set(2);
+            }
             Ok(())
         }
     }
@@ -159,10 +1328,36 @@ impl RuntimeGraphicsPresentationService for Host {
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         self.presented.set(self.presented.get() + 1);
         let _ = self.last_receiver.replace(Some(scene.receiver().clone()));
+        if let Some(surface) = &self.editor_surface {
+            if surface.preserves_editor_on(scene.receiver(), scene.scene()) {
+                let mut geometry = runmat_plot::plots::app_geometry::AppFrameGeometry::default();
+                for frame in scene.figure().app_control_frames() {
+                    let _ = scene.record_app_editor_region(
+                        &mut geometry,
+                        frame.slot,
+                        [0., 0., 100., 22.],
+                    );
+                }
+                let attempt = surface.begin(scene.receiver(), scene.scene()).unwrap();
+                assert!(surface.presented(attempt, geometry));
+            } else {
+                surface.invalidate();
+            }
+        }
         Ok(Box::pin(Paint {
             published: false,
             pending: self.pending_frame.clone(),
         }))
+    }
+    fn prepare_app_editor_successor(
+        &self,
+        _: &RuntimeContext,
+        original: &runmat_plot::plots::app_geometry::AppEditorReceipt,
+        successor: &runmat_value::GraphicsSceneLease,
+    ) -> Option<runmat_plot::plots::app_geometry::AppEditorSceneContinuation> {
+        self.editor_surface
+            .as_ref()?
+            .prepare_editor_successor(original, successor)
     }
     fn present_fresh_app_figure(
         &self,
@@ -181,6 +1376,9 @@ impl RuntimeGraphicsPresentationService for Host {
         self.present_scene_update(scene)
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
+        if let Some(source) = self.cancel_on_stage.borrow_mut().take() {
+            assert!(source.cancel(runmat_execution::CancellationReason::User));
+        }
         Ok(GraphicsSceneStaging::DeferredToFlush)
     }
     fn retire_scene(&self, receiver: &GraphicsReceiverRef) {
@@ -239,7 +1437,10 @@ impl SourceEvaluationProvenance for CallbackSource {
 }
 
 #[derive(Clone)]
-struct EvaluateCallback(Rc<std::cell::Cell<usize>>);
+struct EvaluateCallback {
+    calls: Rc<Cell<usize>>,
+    close: Rc<RefCell<Option<GraphicsReceiverRef>>>,
+}
 
 impl RuntimeSourceEvaluationService for EvaluateCallback {
     fn bind_background_authority(&self) -> BuiltinResult<Rc<dyn RuntimeSourceEvaluationService>> {
@@ -264,12 +1465,68 @@ impl RuntimeSourceEvaluationService for EvaluateCallback {
 
     fn evaluate_session_source(
         &self,
-        _: RuntimeContext,
+        runtime: RuntimeContext,
         request: SessionSourceEvaluation,
     ) -> RuntimeServiceFuture<BuiltinResult<crate::execution::RootedValueSequence>> {
-        assert_eq!(request.source(), "42");
-        self.0.set(self.0.get() + 1);
-        Box::pin(async { Ok(crate::execution::RootedValueSequence::empty()) })
+        self.calls.set(self.calls.get() + 1);
+        use runmat_types::standard::{UI_GRID_LAYOUT, UI_LABEL, UI_TAB, UI_TAB_GROUP};
+        let selected = match request.source() {
+            "clear_visible_label" => Some((UI_LABEL, "clear_visible_label", "<label DeleteFcn>", true)),
+            "clear_protected_label" => Some((UI_LABEL, "clear_protected_label", "<label DeleteFcn>", true)),
+            "clear_visible_grid" => Some((UI_GRID_LAYOUT, "clear_visible_grid", "<grid DeleteFcn>", true)),
+            "clear_protected_grid" => Some((UI_GRID_LAYOUT, "clear_protected_grid", "<grid DeleteFcn>", true)),
+            "group_create" => Some((UI_TAB_GROUP, "lifecycle_group", "<tabgroup CreateFcn>", false)),
+            "group_delete" => Some((UI_TAB_GROUP, "lifecycle_group", "<tabgroup DeleteFcn>", true)),
+            "first_tab_create" => Some((UI_TAB, "lifecycle_first", "<tab CreateFcn>", false)),
+            "first_tab_delete" => Some((UI_TAB, "lifecycle_first", "<tab DeleteFcn>", true)),
+            "second_tab_delete" => Some((UI_TAB, "lifecycle_second", "<tab DeleteFcn>", true)),
+            _ => None,
+        };
+        if let Some((class, tag, origin, deleting)) = selected {
+            assert_eq!(request.source_label(), origin);
+            return Box::pin(async move {
+                let selection = {
+                    let guard = registry();
+                    let receiver = guard.figures.values().flat_map(|state| state.app_controls.values())
+                        .find(|entry| {
+                            entry.class == class
+                                && entry.owner == runtime.local_identity()
+                                && entry.properties.tag.as_deref() == Some(tag)
+                        }).expect("the exact control is live throughout its lifecycle callback");
+                    GraphicsPropertySelection::capture_in_registry(receiver.receiver.clone(), &guard).unwrap()
+                };
+                assert_eq!(
+                    read(Some(&runtime), &selection, Some("BeingDeleted"), "get")?,
+                    Value::Bool(deleting),
+                );
+                if deleting {
+                    let value = graphics_receiver::graphics_receiver_object(selection.receiver().clone())
+                        .unwrap().unwrap();
+                    // A deletion callback must not be able to re-enter its reservation.
+                    assert!(try_delete(Some(&runtime), &value).await?);
+                }
+                assert!(graphics_receiver_valid(selection.receiver()));
+                Ok(crate::execution::RootedValueSequence::empty())
+            });
+        }
+        let close = match request.source() {
+            "42" => None,
+            "close(gcf)" => Some(
+                self.close
+                    .borrow_mut()
+                    .take()
+                    .expect("selected callback Figure"),
+            ),
+            source => panic!("unexpected callback source: {source}"),
+        };
+        Box::pin(async move {
+            if let Some(receiver) = close {
+                runtime
+                    .scope(async { close_figure_receiver("close", &receiver) })
+                    .await?;
+            }
+            Ok(crate::execution::RootedValueSequence::empty())
+        })
     }
 }
 
@@ -375,6 +1632,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let limit = std::num::NonZeroUsize::new(8).unwrap();
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
         let executions = Rc::new(std::cell::Cell::new(0));
+        let close_on_callback = Rc::new(RefCell::new(None));
         let lazy_surface = Rc::new(LazySurface::default());
         let host = Rc::new(Host {
             lazy_surface: Some(lazy_surface.clone()),
@@ -384,7 +1642,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             RuntimeServicePorts::default()
                 .with_graphics_presentation(host.clone())
                 .with_graphics_callback_queue(queue.downgrade())
-                .with_source_evaluation(Rc::new(EvaluateCallback(executions.clone()))),
+                .with_source_evaluation(Rc::new(EvaluateCallback {
+                    calls: executions.clone(),
+                    close: close_on_callback.clone(),
+                })),
         );
         let _scope = runtime.enter();
         let parent =
@@ -402,13 +1663,70 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .unwrap()
         };
         let control = build();
+        use super::super::app_menu::{self, Role};
+        let context = futures::executor::block_on(app_menu::construct(
+            &runtime,
+            Role::Context,
+            FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+        ))
+        .unwrap();
+        let _row = futures::executor::block_on(app_menu::construct(
+            &runtime,
+            Role::Item,
+            FunctionArgumentView::from_slice(&[
+                context.value().clone(),
+                Value::from("Text"),
+                Value::from("Control action"),
+            ]),
+        ))
+        .unwrap();
+        let set_attachment = |target: &Value, value: &Value| {
+            let args = [Value::from("ContextMenu"), value.clone()];
+            futures::executor::block_on(
+                super::super::super::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime), target, FunctionArgumentView::from_slice(&args), "set",
+                ),
+            )
+        };
+        let attach = |target: &Value| set_attachment(target, context.value());
+        let read_attachment = |target: &Value| {
+            futures::executor::block_on(super::super::super::properties::get_receiver_properties(
+                target, Some("ContextMenu"), "get",
+            )).unwrap().unwrap()
+        };
+        let empty = read_attachment(control.value());
+        let Value::ObjectArray(array) = &empty else {
+            panic!("an unattached control has a graphics placeholder");
+        };
+        assert!(array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER));
+        assert_eq!(array.shape(), &[0, 0]);
+        attach(parent.value()).unwrap();
+        attach(control.value()).unwrap();
+        assert_eq!(read_attachment(control.value()), context.value().clone());
+        assert_eq!(read_attachment(parent.value()), context.value().clone());
+        set_attachment(control.value(), &empty).unwrap();
+        assert_eq!(read_attachment(control.value()), empty);
+        assert_eq!(read_attachment(parent.value()), context.value().clone());
+        attach(control.value()).unwrap();
+        let root = selected(context.value()).receiver().clone();
         let original = selected(control.value());
+        assert_eq!(
+            app_menu::selected_context(&runtime, &original).unwrap(),
+            Some(root.clone())
+        );
+        let popup = app_menu::project_context(&runtime, &original)
+            .unwrap()
+            .unwrap();
+        assert_eq!(popup.rows()[0].text, "Control action");
+        assert!(popup.is_current(&runtime));
         let args = crate::call::BuiltinArguments::from_borrowed(
             std::slice::from_ref(control.value()),
             Some(&runtime),
         )
         .unwrap();
-        let old_request = wait::NativeAppControlWaitRequest::prepare(&runtime, args).unwrap();
+        let old_request = wait::AppControlWaitRequest::prepare(&runtime, args)
+            .unwrap()
+            .unwrap();
         let successor_invocation = runtime.clone().with_cancellation_token(
             runmat_execution::cancellation::CancellationSource::new().token(),
         );
@@ -424,9 +1742,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 }
                 #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
                 {
-                    wait::NativeAppControlWaitRequest::prepare(runtime, args)?
-                        .observe(runtime)
-                        .await
+                    match wait::AppControlWaitRequest::prepare(runtime, args)? {
+                        Some(request) => request.observe(runtime).await,
+                        None => Ok(FigureWaitOutcome::Retired),
+                    }
                 }
             })
         };
@@ -459,28 +1778,34 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             "test",
         ))
         .unwrap();
-        assert!(matches!(
-            read_figure_children(&runtime, &selected(parent.value()), "test").unwrap().unwrap().value(),
-            Value::ObjectArray(array) if array.is_empty()
-        ));
+        // The callback-only control drops out of discovery, while the Figure's
+        // independently owned ContextMenu keeps its default handle visibility.
+        assert_eq!(
+            read_figure_children(&runtime, &selected(parent.value()), "test")
+                .unwrap()
+                .unwrap()
+                .value(),
+            context.value(),
+        );
         let received = Rc::new(std::cell::Cell::new(0_u32));
         let ingress = attach_button_response(&runtime, control.value(), {
             let received = received.clone();
             let parent = parent.value().clone();
             let control = control.value().clone();
+            let context = context.value().clone();
             Rc::new(move |callback, event, payload| {
                 assert_eq!(event.kind, GraphicsCallbackKind::AppButtonValueChanged);
                 assert!(matches!(
                     payload,
                     GraphicsCallbackRolePayload::AppButton { .. }
                 ));
-                assert_eq!(
-                    read_figure_children(&callback, &selected(&parent), "test")
-                        .unwrap()
-                        .unwrap()
-                        .value(),
-                    &control,
-                );
+                let children = read_figure_children(&callback, &selected(&parent), "test")
+                    .unwrap()
+                    .unwrap();
+                let Value::ObjectArray(children) = children.value() else {
+                    panic!("the callback sees both the menu and its control sibling");
+                };
+                assert_eq!(children.data(), &[context.clone(), control.clone()]);
                 received.set(received.get() + 1);
                 Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
             })
@@ -509,21 +1834,45 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(received.get(), 1);
         let retired_receipt = ingress.request_bound(event, payload).unwrap();
         let alias = control.value().clone();
+        let before_delete = app_menu::project_context(&runtime, &selected(&alias))
+            .unwrap()
+            .unwrap();
         assert!(futures::executor::block_on(try_delete(Some(&runtime), &alias)).unwrap());
+        assert!(!before_delete.is_current(&runtime));
         assert!(!graphics_receiver_valid(original.receiver()));
+        assert!(attach(&alias).is_err());
         let successor = build();
         let successor = selected(successor.value());
         assert_eq!(successor.receiver().kind(), original.receiver().kind());
         assert!(!successor.receiver().shares_lease(original.receiver()));
+        assert!(app_menu::selected_context(&runtime, &successor)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            app_menu::selected_context(&runtime, &selected(parent.value())).unwrap(),
+            Some(root)
+        );
         assert_eq!(count_wakes(), 1);
         assert!(matches!(
             poll_wait(retired_wait.as_mut()),
             Poll::Ready(Ok(FigureWaitOutcome::Retired))
         ));
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let admissions = host.control_wait_admissions.get();
         assert!(matches!(
             poll_wait(wait(std::slice::from_ref(&alias)).as_mut()),
-            Poll::Ready(Err(_))
+            Poll::Ready(Ok(FigureWaitOutcome::Retired))
         ));
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        assert_eq!(host.control_wait_admissions.get(), admissions);
+        let foreign =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let foreign_args = crate::call::BuiltinArguments::from_borrowed(
+            std::slice::from_ref(&alias),
+            Some(&foreign),
+        )
+        .unwrap();
+        assert!(wait::AppControlWaitRequest::prepare(&foreign, foreign_args).is_err());
         futures::executor::block_on(queue.process()).unwrap();
         assert_eq!(
             futures::executor::block_on(retired_receipt),
@@ -740,7 +2089,300 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .unwrap(),
         );
         let ordinary_handle = current_figure_handle();
+        // These controls reuse the same push-button paint kind. Only their
+        // issued class controls property Type, nominal class and discovery.
+        let modern = futures::executor::block_on(create_button(
+            &runtime,
+            FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+        ))
+        .unwrap();
+        let make_classic = |args: &[Value]| {
+            futures::executor::block_on(create_classic_control(
+                &runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
+        };
+        let classic = make_classic(std::slice::from_ref(&ordinary)).unwrap();
+        for (value, class, kind) in [
+            (
+                modern.value(),
+                runmat_types::standard::UI_PUSH_BUTTON,
+                "uibutton",
+            ),
+            (
+                classic.value(),
+                runmat_types::standard::UI_CONTROL,
+                "uicontrol",
+            ),
+        ] {
+            let control = selected(value);
+            assert_eq!(
+                graphics_receiver::graphics_receiver_class(control.receiver()),
+                Some(class)
+            );
+            let ancestor = find_ancestor(
+                &runtime,
+                &control,
+                true,
+                |candidate| candidate == class,
+                false,
+                "test",
+            )
+            .unwrap()
+            .expect("the search starts at the exact live control");
+            assert!(ancestor.shares_lease(control.receiver()));
+            assert_eq!(
+                read(Some(&runtime), &control, Some("Type"), "test").unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row(kind))
+            );
+            let parent =
+                graphics_receiver::graphics_receiver_object(control.figure_receiver().clone())
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(
+                crate::builtins::plotting::findobj::findobj_builtin(vec![
+                    parent.clone(),
+                    Value::string("tYpE"),
+                    Value::string(kind.to_ascii_uppercase()),
+                ])
+                .unwrap(),
+                *value
+            );
+            assert!(crate::builtins::plotting::findobj::findobj_builtin(vec![parent]).is_err());
+        }
+        for value in [modern.value(), classic.value()] {
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), value)).unwrap());
+        }
         let ordinary_receiver = figure_graphics_receiver(ordinary_handle).unwrap().unwrap();
+        let char_row = |text: &str| Value::CharArray(runmat_value::CharArray::new_row(text));
+        let cells = Value::Cell(
+            runmat_value::CellArray::new(
+                vec![char_row("First\ncontinued"), char_row("Second")],
+                1,
+                2,
+            )
+            .unwrap(),
+        );
+        let strings = Value::StringArray(
+            StringArray::new(vec!["One".into(), "Two".into()], vec![1, 2]).unwrap(),
+        );
+        let categorical =
+            crate::builtins::table::categorical_from_args(FunctionArgumentView::from_slice(&[
+                Value::StringArray(
+                    StringArray::new(vec!["Zulu".into(), "Alpha".into()], vec![1, 2]).unwrap(),
+                ),
+            ]))
+            .unwrap();
+        let painted = |control: &Value, expected: &str| {
+            let selection = selected(control);
+            let guard = registry();
+            let state = selection.validate(&guard).unwrap();
+            let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+            let frame = state
+                .figure
+                .app_control_frames()
+                .iter()
+                .find(|frame| frame.slot == slot)
+                .unwrap();
+            assert_eq!(frame.text, expected);
+        };
+        for (style, value) in [
+            ("pushbutton", None),
+            ("togglebutton", Some(1.0)),
+            ("checkbox", Some(1.0)),
+            ("text", None),
+        ] {
+            let (typed, display) = match style {
+                "pushbutton" => (&cells, "First\ncontinued"),
+                "togglebutton" => (&categorical, "Zulu"),
+                "checkbox" => (&strings, "One\nTwo"),
+                "text" => (&cells, "First\ncontinued\nSecond"),
+                _ => unreachable!(),
+            };
+            let string = if style == "text" {
+                typed.clone()
+            } else {
+                Value::string("Calibrate")
+            };
+            let mut properties = vec![
+                Value::from("String"),
+                string.clone(),
+                Value::from("Style"),
+                Value::from(style),
+            ];
+            if let Some(value) = value {
+                properties.extend([Value::from("Value"), Value::Num(value)]);
+            }
+            let control = make_classic(&properties).unwrap();
+            let receiver = selected(control.value());
+            assert!(receiver.figure_receiver().shares_lease(&ordinary_receiver));
+            let property = |name| read(Some(&runtime), &receiver, Some(name), "test").unwrap();
+            assert_eq!(
+                property("Style"),
+                Value::CharArray(runmat_value::CharArray::new_row(style))
+            );
+            assert_eq!(property("String"), string);
+            assert_eq!(
+                property("Position"),
+                Value::Tensor(Tensor::new(vec![20.0, 20.0, 60.0, 20.0], vec![1, 4]).unwrap())
+            );
+            if let Some(value) = value {
+                assert_eq!(property("Value"), Value::Num(value));
+            }
+            if style != "text" {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &receiver,
+                    FunctionArgumentView::from_slice(&[Value::from("String"), typed.clone()]),
+                    "test",
+                ))
+                .unwrap();
+            }
+            assert_eq!(
+                read(
+                    Some(&runtime),
+                    &selected(control.value()),
+                    Some("String"),
+                    "test"
+                )
+                .unwrap(),
+                *typed
+            );
+            painted(control.value(), display);
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
+            );
+        }
+        let before = current_figure_revision(ordinary_handle).unwrap();
+        assert!(make_classic(&[Value::from("Style"), Value::from("slider")]).is_err());
+        assert!(make_classic(&[
+            Value::from("Style"),
+            Value::from("pushbutton"),
+            Value::from("Style"),
+            Value::from("text")
+        ])
+        .is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), Some(before));
+        let classic_toggle = make_classic(&[
+            Value::from("Value"),
+            Value::Num(7.0),
+            Value::from("Max"),
+            Value::Num(7.0),
+            Value::from("Style"),
+            Value::from("togglebutton"),
+            Value::from("Min"),
+            Value::Num(-2.0),
+        ])
+        .unwrap();
+        let focus_args = |value: &Value| {
+            crate::call::BuiltinArguments::from_borrowed(
+                std::slice::from_ref(value),
+                Some(&runtime),
+            )
+            .unwrap()
+        };
+        let presenter = runtime.service_ports().graphics_presentation().unwrap();
+        let focus = AppControlFocusRequest::prepare(
+            &runtime,
+            focus_args(classic_toggle.value()),
+            presenter,
+        )
+        .unwrap();
+        assert!(focus
+            .original_control()
+            .shares_lease(selected(classic_toggle.value()).receiver()));
+        assert!(focus.check(&runtime).is_ok());
+        assert!(focus.check(&successor_invocation).is_err());
+        assert!(focus
+            .check(&runtime.clone().with_service_ports(
+                RuntimeServicePorts::default().with_graphics_presentation(Rc::new(Host::default())),
+            ))
+            .is_err());
+        assert!(
+            AppControlFocusRequest::prepare(&runtime, focus_args(&ordinary), presenter).is_err()
+        );
+        let no_result = futures::executor::block_on(
+            runtime.focus_selected_classic_control_arguments(focus_args(classic_toggle.value()), 1),
+        )
+        .unwrap_err();
+        assert!(no_result.to_string().contains("returns no output"));
+        let unavailable = futures::executor::block_on(
+            runtime.focus_selected_classic_control_arguments(focus_args(classic_toggle.value()), 0),
+        )
+        .unwrap_err();
+        assert!(unavailable
+            .to_string()
+            .contains("cannot acknowledge control keyboard focus"));
+        // The fixture host can present figures; that is not a keyboard grant.
+
+        let property = |name| {
+            read(
+                Some(&runtime),
+                &selected(classic_toggle.value()),
+                Some(name),
+                "test",
+            )
+            .unwrap()
+        };
+        assert_eq!(property("Value"), Value::Num(7.0));
+        let set_classic = |args: &[Value]| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(classic_toggle.value()),
+                FunctionArgumentView::from_slice(args),
+                "test",
+            ))
+        };
+        let string = Value::CharArray(runmat_value::CharArray::new_row("New string"));
+        set_classic(&[
+            Value::from("String"),
+            string.clone(),
+            Value::from("Value"),
+            Value::Num(-4.0),
+            Value::from("Min"),
+            Value::Num(-4.0),
+        ])
+        .unwrap();
+        assert!(
+            focus.check(&runtime).is_err(),
+            "a replaced scene cannot complete pending focus"
+        );
+        assert_eq!(property("Min"), Value::Num(-4.0));
+        assert_eq!(property("Max"), Value::Num(7.0));
+        assert_eq!(property("Value"), Value::Num(-4.0));
+        assert_eq!(property("String"), string);
+        assert!(set_classic(&[
+            Value::from("Max"),
+            Value::Num(-5.0),
+            Value::from("String"),
+            Value::from("Rejected edit"),
+        ])
+        .is_err());
+        assert_eq!(property("Max"), Value::Num(7.0));
+        assert_eq!(property("String"), string);
+        let hidden_text = "x".repeat(runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES);
+        let invalid_hidden_text =
+            runmat_value::CellArray::new(vec![char_row("Short"), char_row(&hidden_text)], 1, 2)
+                .unwrap();
+        let invalid_hidden_type =
+            runmat_value::CellArray::new(vec![char_row("Short"), Value::Num(2.0)], 1, 2).unwrap();
+        let before_hidden = current_figure_revision(ordinary_handle);
+        for cells in [invalid_hidden_text, invalid_hidden_type] {
+            assert!(set_classic(&[Value::from("String"), Value::Cell(cells)]).is_err());
+            assert_eq!(current_figure_revision(ordinary_handle), before_hidden);
+            assert_eq!(property("String"), string);
+            painted(classic_toggle.value(), "New string");
+        }
+        assert!(
+            futures::executor::block_on(try_delete(Some(&runtime), classic_toggle.value()))
+                .unwrap()
+        );
+        assert!(AppControlFocusRequest::prepare(
+            &runtime,
+            focus_args(classic_toggle.value()),
+            presenter
+        )
+        .is_err());
         let foreign =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(runtime.service_ports().clone());
@@ -900,6 +2542,52 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(selected(&child)
             .receiver()
             .shares_lease(grouped_receiver.receiver()));
+        let make_group_label = |runtime: &RuntimeContext, args: &[Value]| {
+            futures::executor::block_on(create_label(
+                runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
+        };
+        let grouped_label_args = [
+            group.value().clone(),
+            Value::from("Text"),
+            Value::from("Group label"),
+        ];
+        assert!(make_group_label(&foreign, &grouped_label_args).is_err());
+        let positional_label = make_group_label(&runtime, &grouped_label_args).unwrap();
+        let named_label = make_group_label(
+            &runtime,
+            &[
+                Value::from("Text"),
+                Value::from("Named group label"),
+                Value::from("Parent"),
+                group.value().clone(),
+            ],
+        )
+        .unwrap();
+        let label_identity = |label: &RootedValue, parent| {
+            let current = selected(label.value());
+            assert_eq!(current.figure_handle(), ordinary_handle);
+            let actual_parent = read(Some(&runtime), &current, Some("Parent"), "get").unwrap();
+            assert!(selected(&actual_parent).receiver().shares_lease(parent));
+            current.receiver().clone()
+        };
+        let positional_identity = label_identity(&positional_label, group_selection.receiver());
+        let named_identity = label_identity(&named_label, group_selection.receiver());
+        for (parent, parent_receiver) in [
+            (&ordinary, &ordinary_receiver),
+            (group.value(), group_selection.receiver()),
+        ] {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(named_label.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Parent"), parent.clone()]),
+                "set",
+            ))
+            .unwrap();
+            assert!(label_identity(&named_label, parent_receiver).shares_lease(&named_identity));
+        }
+        assert_eq!(clone_figure(ordinary_handle).unwrap().kind(), FigureKind::Plot);
         let start = |selection: &GraphicsPropertySelection| {
             let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
                 panic!("expected a check box");
@@ -912,7 +2600,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 .unwrap()
                 .unwrap()
         };
-        let pending = start(&grouped_receiver);
+        let pending = start(&selected(grouped.value()));
         assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
         futures::executor::block_on(queue.process()).unwrap();
         assert_eq!(
@@ -920,6 +2608,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Err(GraphicsCallbackHostFailure::Retired)
         );
         assert!(!graphics_receiver_valid(grouped_receiver.receiver()));
+        assert!(!graphics_receiver_valid(&positional_identity));
+        assert!(!graphics_receiver_valid(&named_identity));
         let direct = selected(direct.value());
         let pending = start(&direct);
         clear_figure(Some(ordinary_handle)).unwrap();
@@ -1101,6 +2791,9 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         assert!(take_recent_figures().is_empty());
         let named_position = rect([10.0, 20.0, 140.0, 28.0]);
+        let rgb =
+            |channels: [f64; 3]| Value::Tensor(Tensor::new(channels.to_vec(), vec![1, 3]).unwrap());
+        let orange = [1.0, 136.0 / 255.0, 0.0];
         let named_label = futures::executor::block_on(create_label(
             &runtime,
             FunctionArgumentView::from_slice(&[
@@ -1118,6 +2811,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("bold"),
                 Value::from("FontName"),
                 Value::from("Fixture Mono"),
+                Value::from("FontColor"),
+                char_row("#F80"),
+                Value::from("BackgroundColor"),
+                Value::string("g"),
             ]),
         ))
         .unwrap();
@@ -1161,6 +2858,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
             char_row("Fixture Mono")
         );
+        let current_colors = |selection: &GraphicsPropertySelection| {
+            ["FontColor", "BackgroundColor"]
+                .map(|key| read(Some(&runtime), selection, Some(key), "get").unwrap())
+        };
+        assert_eq!(current_colors(&selection), [rgb(orange), rgb([0.0, 1.0, 0.0])]);
         let attempts = host.presented.get();
         assert!(futures::executor::block_on(set(
             Some(&runtime),
@@ -1169,6 +2871,25 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             "test",
         ))
         .is_err());
+        for invalid in [
+            Value::string("#+01234"),
+            rgb([1.0, 0.0, 1.1]),
+            Value::Tensor(Tensor::new(vec![1.0, 0.0, 1.0], vec![3, 1]).unwrap()),
+        ] {
+            assert!(futures::executor::block_on(set(
+                Some(&runtime),
+                &selection,
+                FunctionArgumentView::from_slice(&[
+                    Value::from("BackgroundColor"),
+                    Value::string("none"),
+                    Value::from("FontColor"),
+                    invalid,
+                ]),
+                "set",
+            ))
+            .is_err());
+        }
+        assert_eq!(current_colors(&selection), [rgb(orange), rgb([0.0, 1.0, 0.0])]);
         assert_eq!(host.presented.get(), attempts);
         let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
         futures::executor::block_on(set(
@@ -1187,11 +2908,40 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("normal"),
                 Value::from("FontName"),
                 Value::from("monospace"),
+                Value::from("BackgroundColor"),
+                Value::string("none"),
+                Value::from("FontColor"),
+                Value::string("#ff8800"),
             ]),
             "test",
         ))
         .unwrap();
         let selection = selected(named_label.value());
+        assert_eq!(current_colors(&selection), [rgb(orange), char_row("none")]);
+        let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+            unreachable!("selected Label is an app control")
+        };
+        let snapshot = clone_figure(selection.figure_handle()).unwrap();
+        let painted = snapshot
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot)
+            .unwrap();
+        assert_eq!(painted.font_color, Some(orange));
+        assert_eq!(painted.background_color, None);
+        let attempts = host.presented.get();
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selection,
+            FunctionArgumentView::from_slice(&[Value::from("FontColor"), rgb(orange)]),
+            "set",
+        ))
+        .unwrap();
+        assert_eq!(
+            host.presented.get(),
+            attempts,
+            "the equivalent RGB row leaves the same scene current"
+        );
         assert_eq!(
             read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
             char_row("monospace")
@@ -1704,6 +3454,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Err(GraphicsCallbackHostFailure::Retired)
         );
 
+        let before_tab_lifecycle = executions.get();
         let group = futures::executor::block_on(create_tab_group(
             &runtime,
             FunctionArgumentView::from_slice(&[
@@ -1712,9 +3463,24 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("left"),
                 Value::from("SelectionChangedFcn"),
                 Value::from("42"),
+                Value::from("Tag"),
+                Value::from("lifecycle_group"),
+                Value::from("CreateFcn"),
+                Value::from("group_create"),
+                Value::from("DeleteFcn"),
+                Value::from("group_delete"),
             ]),
         ))
         .unwrap();
+        assert_eq!(executions.get(), before_tab_lifecycle + 1);
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(group.value()),
+            FunctionArgumentView::from_slice(&[Value::from("CreateFcn"), Value::from("42")]),
+            "set",
+        ))
+        .unwrap();
+        assert_eq!(executions.get(), before_tab_lifecycle + 1, "setting CreateFcn is silent");
         let selected_tab = || {
             read(
                 Some(&runtime),
@@ -1725,19 +3491,30 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .unwrap()
         };
         assert!(matches!(selected_tab(), Value::Tensor(value) if value.is_empty()));
-        let tab = |parent: &Value, title: &str| {
+        let tab = |title: &str, tag: &str, create: &str, delete: &str| {
             futures::executor::block_on(create_tab(
                 &runtime,
                 FunctionArgumentView::from_slice(&[
-                    parent.clone(),
+                    group.value().clone(),
                     Value::from("Title"),
                     Value::from(title),
+                    Value::from("Tag"),
+                    Value::from(tag),
+                    Value::from("CreateFcn"),
+                    Value::from(create),
+                    Value::from("DeleteFcn"),
+                    Value::from(delete),
                 ]),
             ))
             .unwrap()
         };
-        let first = tab(group.value(), "Overview");
-        let second = tab(group.value(), "Settings");
+        let first = tab("Overview", "lifecycle_first", "first_tab_create", "first_tab_delete");
+        let second = tab("Settings", "lifecycle_second", "", "second_tab_delete");
+        assert_eq!(executions.get(), before_tab_lifecycle + 2);
+        assert_eq!(read(Some(&runtime), &selected(first.value()), Some("CreateFcn"), "get").unwrap(),
+            Value::from("first_tab_create"));
+        assert_eq!(read(Some(&runtime), &selected(group.value()), Some("DeleteFcn"), "get").unwrap(),
+            Value::from("group_delete"));
         let tab_children = RootedValue::in_context(children(group.value()), &runtime).unwrap();
         let Value::ObjectArray(tab_children) = tab_children.value() else {
             panic!("tab group with two tabs must return both Children");
@@ -1811,21 +3588,85 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .shares_lease(selected(second.value()).receiver()));
         assert_eq!(
             executions.get(),
-            before_tab_callback + 1,
-            "deleting a selected tab does not simulate user input"
+            before_tab_callback + 2,
+            "only DeleteFcn runs; selecting the fallback tab does not simulate input"
         );
+        let group_receiver = selected(group.value()).receiver().clone();
+        let second_receiver = selected(second.value()).receiver().clone();
+        let child_receiver = selected(inactive.value()).receiver().clone();
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        assert_eq!(executions.get(), before_tab_callback + 4);
+        assert!(!graphics_receiver_valid(&group_receiver));
+        assert!(!graphics_receiver_valid(&second_receiver));
+        assert!(!graphics_receiver_valid(&child_receiver));
+        assert!(graphics_receiver_valid(selected(parent.value()).receiver()));
 
-        let grid = futures::executor::block_on(create_grid_layout(
-            &runtime,
-            FunctionArgumentView::from_slice(&[
-                Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
-                Value::from("Parent"),
-                parent.value().clone(),
-                Value::from("RowHeight"),
-                Value::Num(22.0),
-            ]),
+        #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+        let make_grid = {
+            for name in ["uigridlayout", "uipanel", "uibuttongroup", "uitabgroup", "uitab"] {
+                assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
+                assert!(runtime.selected_graphics_language_binding(name).is_none());
+            }
+            host.select_menu_owner(&runtime);
+            assert!(runtime.selected_graphics_language_binding("uigridlayout").is_some());
+            let before = host.presented_scene_count();
+            assert!(futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime, "uigridlayout", std::slice::from_ref(parent.value()), 2,
+            )).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+            |args: &[Value]| futures::executor::block_on(
+                crate::call_builtin_async_with_outputs_in_context(&runtime, "uigridlayout", args, 1),
+            )
+        };
+        #[cfg(not(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+        let make_grid = |args: &[Value]| {
+            futures::executor::block_on(create_grid_layout(&runtime, FunctionArgumentView::from_slice(args)))
+        };
+        let grid = make_grid(&[
+            Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
+            Value::from("Parent"),
+            parent.value().clone(),
+            Value::from("RowHeight"),
+            Value::Num(22.0),
+        ])
+        .unwrap();
+        let grid_background = || {
+            read(Some(&runtime), &selected(grid.value()), Some("BackgroundColor"), "test")
+                .unwrap()
+        };
+        let set_theme = |mode: &str| {
+            futures::executor::block_on(
+                super::super::super::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    parent.value(),
+                    FunctionArgumentView::from_slice(&[Value::from("Theme"), Value::from(mode)]),
+                    "set",
+                ),
+            )
+            .unwrap();
+        };
+        for (name, mode) in [
+            ("light", runmat_plot::styling::FigureThemeMode::Light),
+            ("dark", runmat_plot::styling::FigureThemeMode::Dark),
+        ] {
+            set_theme(name);
+            let expected = current_plot_theme_config()
+                .for_figure(mode)
+                .container_background_srgb()
+                .map(|channel| f64::from(channel) / 255.0);
+            assert_eq!(grid_background(), color(Some(expected), "test").unwrap());
+        }
+        let explicit = Value::Tensor(Tensor::new(vec![0.25, 0.5, 0.75], vec![1, 3]).unwrap());
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(grid.value()),
+            FunctionArgumentView::from_slice(&[Value::from("BackgroundColor"), explicit.clone()]),
+            "test",
         ))
         .unwrap();
+        set_theme("light");
+        assert_eq!(grid_background(), explicit);
+
         let next_label = || {
             futures::executor::block_on(create_label(
                 &runtime,
@@ -1836,6 +3677,32 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let left = next_label();
         let right = next_label();
         let below = next_label();
+        let label_color = |label: &RootedValue| {
+            read(Some(&runtime), &selected(label.value()), Some("FontColor"), "get").unwrap()
+        };
+        let literal_label_color = color(Some([0.25, 0.5, 0.75]), "test").unwrap();
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(right.value()),
+            FunctionArgumentView::from_slice(&[
+                Value::from("FontColor"),
+                literal_label_color.clone(),
+            ]),
+            "set",
+        ))
+        .unwrap();
+        for (name, mode) in [
+            ("dark", runmat_plot::styling::FigureThemeMode::Dark),
+            ("light", runmat_plot::styling::FigureThemeMode::Light),
+        ] {
+            set_theme(name);
+            let expected = current_plot_theme_config()
+                .for_figure(mode)
+                .text_srgb()
+                .map(|channel| f64::from(channel) / 255.0);
+            assert_eq!(label_color(&left), color(Some(expected), "test").unwrap());
+            assert_eq!(label_color(&right), literal_label_color);
+        }
         let fake_position = Value::Tensor(Tensor::new(vec![1.0; 4], vec![1, 4]).unwrap());
         assert!(futures::executor::block_on(set(
             Some(&runtime),
@@ -1929,11 +3796,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             fitted.data(),
             &[Value::CharArray(runmat_value::CharArray::new_row("fit"))]
         );
-        let nested_grid = futures::executor::block_on(create_grid_layout(
-            &runtime,
-            FunctionArgumentView::from_slice(std::slice::from_ref(grid.value())),
-        ))
-        .unwrap();
+        let nested_grid = make_grid(std::slice::from_ref(grid.value())).unwrap();
         assert_eq!(cell(&nested_grid).row, [2, 2]);
         futures::executor::block_on(assign_grid_layout_axes(
             &runtime,
@@ -1956,6 +3819,216 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 None,
             ))
         };
+        // A GridLayout Children permutation changes stack order, not cell
+        // assignments. Nested descendants and hidden children retain their
+        // exact ownership; host refusal leaves the original scene in place.
+        {
+            use crate::execution::object_array::{Class, ObjectArrayConstruction};
+            let descendant = futures::executor::block_on(create_label(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(nested_grid.value())),
+            ))
+            .unwrap();
+            let assign = |children: &Value| {
+                futures::executor::block_on(store_member_traced_in_context(
+                    &runtime,
+                    grid.value().clone(),
+                    "Children".into(),
+                    children.clone(),
+                    None,
+                ))
+            };
+            let make_children = |values: [&Value; 3]| {
+                let family = runmat_value::BuiltinObjectArrayFamily::GraphicsHandle;
+                let class = family
+                    .common_class(values.iter().copied().map(Some))
+                    .unwrap();
+                let mut builder = ObjectArrayConstruction::with_capacity(
+                    Some(&runtime),
+                    Class::BuiltinFamily(family, class),
+                    values.len(),
+                    &[values.len(), 1],
+                    0,
+                    false,
+                )
+                .unwrap();
+                for value in values {
+                    builder.push(value.clone()).unwrap();
+                }
+                builder.finish().unwrap()
+            };
+            let hidden = |visibility: &str| {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &selected(below.value()),
+                    FunctionArgumentView::from_slice(&[
+                        Value::from("HandleVisibility"),
+                        Value::from(visibility),
+                    ]),
+                    "set",
+                ))
+                .unwrap();
+            };
+            hidden("off");
+            let before = member(grid.value(), "Children").unwrap();
+            let good = make_children([left.value(), nested_grid.value(), right.value()]);
+            let duplicate = make_children([left.value(), nested_grid.value(), left.value()]);
+            let unrelated = make_children([left.value(), nested_grid.value(), descendant.value()]);
+            let hidden_input = make_children([left.value(), nested_grid.value(), below.value()]);
+            let presented = host.presented_scene_count();
+            assign(before.value()).unwrap();
+            assert!(assign(duplicate.value()).is_err());
+            assert!(assign(unrelated.value()).is_err());
+            assert!(assign(hidden_input.value()).is_err());
+            host.refuse_scene_updates(true);
+            assert!(assign(good.value()).is_err());
+            host.refuse_scene_updates(false);
+            assert_eq!(host.presented_scene_count(), presented);
+            assert_eq!(
+                member(grid.value(), "Children").unwrap().value(),
+                before.value()
+            );
+            let cells = [
+                cell(&left),
+                cell(&right),
+                cell(&below),
+                cell(&nested_grid),
+                cell(&descendant),
+            ];
+            assign(good.value()).unwrap();
+            assert_eq!(host.presented_scene_count(), presented + 1);
+            assert_eq!(
+                member(grid.value(), "Children").unwrap().value(),
+                good.value()
+            );
+            assert_eq!(
+                [
+                    cell(&left),
+                    cell(&right),
+                    cell(&below),
+                    cell(&nested_grid),
+                    cell(&descendant),
+                ],
+                cells
+            );
+            assert_eq!(
+                member(nested_grid.value(), "Children").unwrap().value(),
+                descendant.value()
+            );
+            hidden("on");
+            assert!(
+                matches!(member(grid.value(), "Children").unwrap().value(), Value::ObjectArray(array)
+                if array.data() == &[
+                    left.value().clone(), below.value().clone(), nested_grid.value().clone(),
+                    right.value().clone()
+                ])
+            );
+
+            let group = futures::executor::block_on(create_button_group(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+            ))
+            .unwrap();
+            let before_lifecycle = executions.get();
+            let callback = || Value::CharArray(runmat_value::CharArray::new_row("42"));
+            let grouped = make_grid(&[
+                group.value().clone(),
+                Value::Tensor(Tensor::new(vec![1.0, 3.0], vec![1, 2]).unwrap()),
+                Value::from("UserData"),
+                Value::Num(53.0),
+                Value::from("CreateFcn"),
+                callback(),
+                Value::from("DeleteFcn"),
+                callback(),
+                Value::from("Scrollable"),
+                Value::from("off"),
+            ])
+            .unwrap();
+            assert_eq!(executions.get(), before_lifecycle + 1);
+            assert_eq!(member(grouped.value(), "BeingDeleted").unwrap().value(), &Value::Bool(false));
+            assert_eq!(member(grouped.value(), "Parent").unwrap().value(), group.value());
+            assert_eq!(member(grouped.value(), "UserData").unwrap().value(), &Value::Num(53.0));
+            assert_eq!(member(grouped.value(), "Scrollable").unwrap().value(), &Value::Bool(false));
+            assert!(futures::executor::block_on(store_member_traced_in_context(
+                &runtime, grouped.value().clone(), "Scrollable".into(), Value::Bool(true), None,
+            )).is_err());
+            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+            {
+                let scroll = |location: &[Value]| {
+                    let args = [std::slice::from_ref(grouped.value()), location].concat();
+                    futures::executor::block_on(grid_scroll::dispatch(
+                        &runtime, FunctionArgumentView::from_slice(&args),
+                    )).unwrap_err().to_string()
+                };
+                for location in [
+                    vec![Value::from("left")],
+                    vec![Value::from("right"), Value::from("bottom")],
+                    vec![Value::from("bottom"), Value::from("right")],
+                    vec![Value::Num(100.0), Value::Num(-30.0)],
+                    vec![Value::Tensor(Tensor::new(vec![100.0, -30.0], vec![1, 2]).unwrap())],
+                ] {
+                    assert!(scroll(&location).contains("Scrollable on"));
+                }
+                assert!(scroll(&[Value::from("top"), Value::from("bottom")]).contains("one horizontal"));
+                assert!(scroll(&[Value::Num(-5.0), Value::Num(2.0)]).contains("nonnegative x"));
+                assert!(scroll(&[Value::Tensor(Tensor::new(vec![100.0, -30.0], vec![2, 1]).unwrap())])
+                    .contains("vector shape"));
+            }
+            let move_parent = |control: &Value, to: &Value| {
+                futures::executor::block_on(store_member_traced_in_context(
+                    &runtime,
+                    control.clone(),
+                    "Parent".into(),
+                    to.clone(),
+                    None,
+                ))
+            };
+            let nested = selected(nested_grid.value());
+            let nested_options = member(nested_grid.value(), "Layout").unwrap();
+            assert!(move_parent(grid.value(), nested_grid.value()).is_err());
+            assert!(move_parent(nested_grid.value(), nested_grid.value()).is_err());
+            host.refuse_scene_updates(true);
+            assert!(move_parent(nested_grid.value(), grouped.value()).is_err());
+            host.refuse_scene_updates(false);
+            assert!(nested.ensure_current().is_ok());
+
+            let policy = Rc::new(CancelReparentPolicy::default());
+            let invocation = runtime
+                .clone()
+                .with_cancellation_token(policy.source.token())
+                .with_service_ports(runtime.service_ports().clone().with_parallel(policy.clone()));
+            let before_cancel = host.presented_scene_count();
+            host.reparent_policy.replace(Some(policy.clone()));
+            let error = futures::executor::block_on(store_member_traced_in_context(
+                &invocation,
+                nested_grid.value().clone(),
+                "Parent".into(),
+                group.value().clone(),
+                None,
+            ))
+            .err()
+            .expect("the last host policy check cannot publish after cancelling");
+            assert!(policy.fired.get(), "the final allocation policy callback ran");
+            assert!(error.identifier().is_some_and(|id| id.contains("Cancelled")));
+            assert_eq!(host.presented_scene_count(), before_cancel);
+            assert!(nested.ensure_current().is_ok());
+            assert_eq!(member(nested_grid.value(), "Parent").unwrap().value(), grid.value());
+            assert_eq!(member(nested_grid.value(), "Layout").unwrap().value(), nested_options.value());
+            assert_eq!(cell(&descendant), cells[4]);
+
+            move_parent(nested_grid.value(), grouped.value()).unwrap();
+            assert_eq!(member(nested_grid.value(), "Parent").unwrap().value(), grouped.value());
+            assert!(selected(nested_grid.value()).receiver().shares_lease(nested.receiver()));
+            assert!(member(nested_options.value(), "Row").is_err());
+            assert_eq!(member(descendant.value(), "Parent").unwrap().value(), nested_grid.value());
+            assert_eq!(cell(&descendant), cells[4]);
+            move_parent(nested_grid.value(), grid.value()).unwrap();
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+            assert_eq!(executions.get(), before_lifecycle + 2);
+            assert!(graphics_receiver_valid(selected(nested_grid.value()).receiver()));
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), descendant.value()))
+                .unwrap());
+        }
         let options = member(left.value(), "Layout").unwrap();
         let Value::HandleObject(handle) = options.value() else {
             panic!("expected live grid layout options");
@@ -2124,10 +4197,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("RowSpacing"),
                 Value::Num(7.0),
             ];
-            futures::executor::block_on(create_grid_layout(
-                &runtime,
-                FunctionArgumentView::from_slice(&args),
-            ))
+            make_grid(&args)
         };
         assert!(create_fresh_grid([0.0, 3.0]).is_err());
         assert_eq!(host.fresh_admissions.get(), admissions);
@@ -2151,6 +4221,29 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(spec.row_spacing, 7.0);
         assert!(frames[0].parent_slot.is_none());
         close_figure_receiver("test", fresh.figure_receiver()).unwrap();
+
+        let default_grid = make_grid(&[]).unwrap();
+        let default = selected(default_grid.value());
+        let default_figure = clone_figure(default.figure_handle()).unwrap();
+        let spec = default_figure.app_control_frames()[0].grid.as_ref().unwrap();
+        assert_eq!(spec.rows, vec![runmat_plot::plots::app_grid::GridTrack::Weighted(1.0); 2]);
+        assert_eq!(spec.rows, spec.columns);
+        assert_eq!(default_figure.kind(), FigureKind::Ui);
+        close_figure_receiver("test", default.figure_receiver()).unwrap();
+
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let ordinary_handle = current_figure_handle();
+        let ordinary_grid = make_grid(std::slice::from_ref(&ordinary)).unwrap();
+        let ordinary_grid = selected(ordinary_grid.value());
+        assert_eq!(ordinary_grid.figure_handle(), ordinary_handle);
+        assert_eq!(clone_figure(ordinary_handle).unwrap().kind(), FigureKind::Plot);
+        close_figure(Some(ordinary_handle)).unwrap();
 
         // With no available parent, present a complete ordinary Figure once.
         reset_plot_state();
@@ -2288,15 +4381,115 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(!graphics_receiver_valid(&receiver));
         assert_eq!(lazy_surface.committed.get(), committed);
         host.pending_frame.set(false);
-        let visible =
+        let visible_value =
             futures::executor::block_on(explicit(&[Value::from("Name"), Value::from("Owned")]))
                 .unwrap();
-        let visible = selected(visible.value());
+        let visible = selected(visible_value.value());
         assert_eq!(current_figure_handle(), visible.figure_handle());
         assert_eq!(take_recent_figures(), vec![visible.figure_handle()]);
         assert_eq!(lazy_surface.requests.get(), requests + 2);
         assert_eq!(lazy_surface.committed.get(), committed + 1);
+        let context_menu = futures::executor::block_on(super::super::app_menu::construct(
+            &runtime,
+            super::super::app_menu::Role::Context,
+            FunctionArgumentView::from_slice(std::slice::from_ref(visible_value.value())),
+        ))
+        .expect("a mounted explicit app Figure retains its foreground menu owner");
+        let menu = selected(context_menu.value());
+        assert!(menu
+            .figure_receiver()
+            .shares_lease(visible.figure_receiver()));
+        let other = RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let guard = registry();
+        assert!(
+            super::super::app_menu::owned_figure(&guard, &other, &menu, "uicontextmenu").is_err()
+        );
+        drop(guard);
         close_figure_receiver("test", visible.figure_receiver()).unwrap();
+
+        // The real app activation path toggles its value before running the
+        // callback. If the callback closes the Figure, no renderer successor
+        // may be published, but its original input receipt must still settle.
+        let figure = futures::executor::block_on(explicit(&[])).unwrap();
+        let button = button(&[
+            Value::from("state"),
+            Value::from("Parent"),
+            figure.value().clone(),
+            Value::from("ValueChangedFcn"),
+            Value::from("close(gcf)"),
+        ])
+        .unwrap();
+        let button = selected(button.value());
+        let GraphicsReceiverKind::AppControl { slot, .. } = button.receiver().kind() else {
+            panic!("expected selected state button");
+        };
+        let figure_receiver = button.figure_receiver().clone();
+        *close_on_callback.borrow_mut() = Some(figure_receiver.clone());
+        let frame_count = host.presented.get();
+        let figure_wait = super::super::receiver_wait::wait_for_captured_figure(
+            &runtime,
+            figure_receiver.clone(),
+            super::super::receiver_wait::FigureWaitCondition::Close,
+        );
+        let mut ticket = None;
+        let outcome =
+            futures::executor::block_on(queue.drive_execution_with_host_input(&runtime, |_| {
+                ticket = Some(
+                    request_activation(&figure_receiver, button.scene_lease(), slot)
+                        .unwrap()
+                        .unwrap(),
+                );
+                figure_wait
+            }))
+            .unwrap();
+        assert_eq!(outcome.unwrap(), FigureWaitOutcome::Retired);
+        assert_eq!(
+            futures::executor::block_on(ticket.unwrap()),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(host.presented.get(), frame_count);
+        assert!(!graphics_receiver_valid(&figure_receiver));
+        assert!(!graphics_receiver_valid(button.receiver()));
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        assert!(host
+            .retired
+            .borrow()
+            .as_ref()
+            .is_some_and(|retired| retired.shares_lease(&figure_receiver)));
+
+        #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+        {
+            let figure = futures::executor::block_on(explicit(&[])).unwrap();
+            let call = |name: &str, args: &[Value]| {
+                futures::executor::block_on(
+                    crate::call_builtin_async_with_outputs_in_context(&runtime, name, args, 1),
+                )
+            };
+            let panel = call("uipanel", &[Value::from("Parent"), figure.value().clone()]).unwrap();
+            let group = call("uibuttongroup", std::slice::from_ref(figure.value())).unwrap();
+            let tab_group = call("uitabgroup", std::slice::from_ref(figure.value())).unwrap();
+            let tab = call("uitab", std::slice::from_ref(tab_group.value())).unwrap();
+            let outer = call("uigridlayout", std::slice::from_ref(figure.value())).unwrap();
+            let owner = selected(figure.value());
+            for parent in [panel.value(), group.value(), tab.value(), outer.value()] {
+                let grid = call("uigridlayout", std::slice::from_ref(parent)).unwrap();
+                let selection = selected(grid.value());
+                assert!(selection.figure_receiver().shares_lease(owner.figure_receiver()));
+                let exact_parent = read(Some(&runtime), &selection, Some("Parent"), "test").unwrap();
+                assert!(selected(&exact_parent).receiver().shares_lease(selected(parent).receiver()));
+            }
+            let before = host.presented_scene_count();
+            assert!(call("uigridlayout", std::slice::from_ref(tab_group.value())).is_err());
+            assert!(call("uipanel", &[
+                figure.value().clone(), Value::from("Parent"), figure.value().clone(),
+            ]).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+            close_figure_receiver("test", owner.figure_receiver()).unwrap();
+            assert!(call("uigridlayout", std::slice::from_ref(panel.value())).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+        }
     });
 }
 
@@ -2306,10 +4499,16 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let host = Rc::new(Host::default());
+        let deletions = Rc::new(Cell::new(0));
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_service_ports(
-                    RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+                    RuntimeServicePorts::default()
+                        .with_graphics_presentation(host.clone())
+                        .with_source_evaluation(Rc::new(EvaluateCallback {
+                            calls: deletions.clone(),
+                            close: Rc::new(RefCell::new(None)),
+                        })),
                 );
         let _scope = runtime.enter();
         let args = |values: &[Value]| {
@@ -2339,15 +4538,21 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             FunctionArgumentView::from_slice(std::slice::from_ref(figure.value())),
         ))
         .unwrap();
-        let label = |parent: &Value| {
+        let label = |parent: &Value, callback: &str| {
             futures::executor::block_on(create_label(
                 &runtime,
-                FunctionArgumentView::from_slice(std::slice::from_ref(parent)),
+                FunctionArgumentView::from_slice(&[
+                    parent.clone(),
+                    Value::from("Tag"),
+                    Value::from(callback),
+                    Value::from("DeleteFcn"),
+                    Value::from(callback),
+                ]),
             ))
             .unwrap()
         };
-        let kept_label = label(grid.value());
-        let removed_label = label(panel.value());
+        let kept_label = label(grid.value(), "clear_protected_label");
+        let removed_label = label(panel.value(), "clear_visible_label");
         let children = |value: &Value| {
             futures::executor::block_on(crate::builtins::plotting::get::get_builtin_async(args(&[
                 value.clone(),
@@ -2574,7 +4779,9 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             if reset {
                 call.push(Value::from("reset"));
             }
-            crate::builtins::plotting::clf::clf_builtin(Some(runtime.clone()), args(&call))
+            futures::executor::block_on(crate::builtins::plotting::clf::clf_builtin(
+                Some(runtime.clone()), args(&call),
+            ))
         };
         host.refuse.set(true);
         assert!(clear(false).is_err());
@@ -2582,10 +4789,16 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(app_receivers.iter().all(graphics_receiver_valid));
         assert!(graphics_receiver_valid(&axes_receiver));
         assert!(graphics_receiver_valid(&table_receiver));
+        assert_eq!(deletions.get(), 0, "refused clear cannot run Label deletion");
         host.refuse.set(false);
 
         assert_eq!(clear(false).unwrap(), *figure.value());
+        assert_eq!(deletions.get(), 1, "ordinary clear deletes only the visible subtree's Label");
         assert!(original.ensure_current().is_err());
+        assert_eq!(
+            graphics_receiver::graphics_receiver_object(original.receiver().clone()).unwrap(),
+            Some(figure.value().clone()),
+        );
         assert!(graphics_receiver_valid(&app_receivers[0]));
         assert!(!graphics_receiver_valid(&app_receivers[1]));
         assert!(graphics_receiver_valid(&app_receivers[2]));
@@ -2622,6 +4835,11 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         }
 
         assert_eq!(clear(true).unwrap(), *figure.value());
+        assert_eq!(deletions.get(), 2, "reset also invokes the protected Label callback");
+        assert_eq!(
+            graphics_receiver::graphics_receiver_object(original.receiver().clone()).unwrap(),
+            Some(figure.value().clone()),
+        );
         assert!(app_receivers
             .iter()
             .all(|receiver| !graphics_receiver_valid(receiver)));
@@ -2637,5 +4855,130 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(state.figure.name.is_none());
         assert!(state.tag.is_empty());
         assert_eq!(state.figure.position, position);
+        drop(guard);
+
+        // Grid-backed and direct axes are separate selected scene paths.
+        // Use the reset Figure for the Grid phase, with the losing axes
+        // plotted first so protected charts have to change dense indices.
+        let before_grid_callbacks = deletions.get();
+        let new_grid = |callback: &str| futures::executor::block_on(create_grid_layout(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                figure.value().clone(),
+                Value::from("Tag"), Value::from(callback),
+                Value::from("DeleteFcn"), Value::from(callback),
+            ]),
+        )).unwrap();
+        let visible_grid = new_grid("clear_visible_grid");
+        let protected_grid = new_grid("clear_protected_grid");
+        let new_axes = |parent: &Value| crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            Some(runtime.clone()), args(std::slice::from_ref(parent)),
+        ).unwrap();
+        let visible_axes = new_axes(visible_grid.value());
+        let first = new_axes(protected_grid.value());
+        let second = new_axes(protected_grid.value());
+        let axis = |value: &Value| {
+            let selected = selected(value);
+            let GraphicsReceiverKind::Axes { index, .. } = selected.receiver().kind() else {
+                panic!("expected exact grid axes");
+            };
+            (index, selected.receiver().clone())
+        };
+        let (visible_index, visible_receiver) = axis(visible_axes.value());
+        let (first_index, first_receiver) = axis(first.value());
+        let (second_index, second_receiver) = axis(second.value());
+        let line = |axes: &Value, sample: f64| {
+            let values = Value::Tensor(Tensor::new(vec![sample, sample + 1.0], vec![1, 2]).unwrap());
+            futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin_registered(
+                Some(runtime.clone()), args(&[axes.clone(), values]),
+            )).unwrap() as u64
+        };
+        let ids = [
+            line(visible_axes.value(), 10.0),
+            line(first.value(), 30.0),
+            line(second.value(), 50.0),
+        ];
+        let charts = ids.map(|id| plot_child_graphics_receiver(id).unwrap().unwrap());
+        let title = crate::builtins::plotting::title::title_builtin(
+            args(&[first.value().clone(), Value::from("Retained grid chart")]),
+        ).unwrap();
+        let title_receiver = plot_child_graphics_receiver(title as u64).unwrap().unwrap();
+        let handle = current.figure_handle();
+        link_axes(
+            vec![(handle, visible_index), (handle, first_index), (handle, second_index)],
+            Some(LinkAxesMode::X),
+        ).unwrap();
+        select_axes_for_figure(handle, second_index).unwrap();
+        let first_layout = super::super::app_axes::read_grid_property(
+            Some(&runtime), &selected(first.value()), "layout", "get",
+        ).unwrap();
+        let first_layout_receiver = selected(&first_layout).receiver().clone();
+        let first_alias = encode_axes_handle(handle, first_index);
+        let visible_alias = encode_axes_handle(handle, visible_index);
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(protected_grid.value()),
+            FunctionArgumentView::from_slice(&[Value::from("HandleVisibility"), Value::from("off")]),
+            "test",
+        )).unwrap();
+        let before = selected(figure.value());
+        let data_indices = |expected: [Option<usize>; 3], active: usize, linked: &[usize]| {
+            let guard = registry();
+            assert_eq!(ids.map(|id| guard.plot_children.get(&id).and_then(PlotChildHandleState::plot_index)), expected);
+            let state = &guard.figures[&handle];
+            assert_eq!(state.active_axes, active);
+            assert_eq!(state.figure.active_axes_index, active);
+            assert_eq!(guard.link_axes_groups.len(), 1);
+            assert_eq!(
+                guard.link_axes_groups[0].targets,
+                linked.iter().map(|&index| (handle, index)).collect::<Vec<_>>(),
+            );
+        };
+        data_indices([Some(0), Some(1), Some(2)], second_index, &[visible_index, first_index, second_index]);
+        host.refuse.set(true);
+        assert!(clear(false).is_err());
+        host.refuse.set(false);
+        let cancellation = runmat_execution::CancellationSource::new();
+        let cancellable = runtime.clone().with_cancellation_token(cancellation.token());
+        host.cancel_on_stage.replace(Some(cancellation));
+        assert!(futures::executor::block_on(crate::builtins::plotting::clf::clf_builtin(
+            Some(cancellable.clone()),
+            crate::call::BuiltinArguments::from_borrowed(std::slice::from_ref(figure.value()), Some(&cancellable)).unwrap(),
+        )).is_err());
+        assert!(before.ensure_current().is_ok());
+        assert_eq!(deletions.get(), before_grid_callbacks);
+        assert!(charts.iter().all(graphics_receiver_valid));
+        assert!(graphics_receiver_valid(&title_receiver));
+        data_indices([Some(0), Some(1), Some(2)], second_index, &[visible_index, first_index, second_index]);
+
+        assert_eq!(clear(false).unwrap(), *figure.value());
+        assert_eq!(deletions.get(), before_grid_callbacks + 1, "ordinary clear invokes only the visible Grid callback");
+        assert_eq!(
+            read(Some(&runtime), &selected(protected_grid.value()), Some("BeingDeleted"), "get").unwrap(),
+            Value::Bool(false),
+        );
+        assert!(!graphics_receiver_valid(&visible_receiver));
+        assert!(!graphics_receiver_valid(&charts[0]));
+        assert!(decode_axes_handle(visible_alias).is_err());
+        assert_eq!(decode_axes_handle(first_alias).unwrap(), (handle, first_index));
+        for retained in [&first_receiver, &second_receiver, &charts[1], &charts[2], &title_receiver, &first_layout_receiver] {
+            assert!(graphics_receiver_valid(retained));
+        }
+        data_indices([None, Some(0), Some(1)], second_index, &[first_index, second_index]);
+        let snapshot = clone_figure(handle).unwrap();
+        assert_eq!(snapshot.plot_axes_indices(), &[first_index, second_index]);
+        assert_eq!(snapshot.axes_metadata(first_index).unwrap().title.as_deref(), Some("Retained grid chart"));
+
+        assert_eq!(clear(true).unwrap(), *figure.value());
+        assert_eq!(deletions.get(), before_grid_callbacks + 2, "reset invokes the retained Grid callback exactly once");
+        assert!(charts.iter().all(|receiver| !graphics_receiver_valid(receiver)));
+        for retired in [&first_receiver, &second_receiver, &title_receiver, &first_layout_receiver] {
+            assert!(!graphics_receiver_valid(retired));
+        }
+        let retired = crate::builtins::plotting::title::title_builtin(
+            args(&[first.value().clone(), Value::from("Must not retarget")]),
+        ).unwrap_err();
+        assert_eq!(retired.identifier(), Some("RunMat:graphics:ReceiverRetired"));
+        assert!(registry().link_axes_groups.is_empty());
     });
 }

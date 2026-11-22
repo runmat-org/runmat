@@ -1,5 +1,15 @@
 //! Runner-issued class snapshots for one original selected build task.
 
+mod arguments;
+mod project;
+mod result;
+
+pub use arguments::{
+    prepare_build_task_invocation_arguments, RuntimeBuildTaskArgumentGroup,
+    RuntimeBuildTaskArguments,
+};
+pub use result::{BuildTaskResultState, BuildTaskResultView};
+
 use super::RuntimeContext;
 use crate::class_registry::{ClassRegistration, RuntimeClass, RuntimeProperty};
 use crate::execution::{object, object_array, RootedValue};
@@ -8,16 +18,17 @@ use runmat_types::{ClassIdentity, MemberAccess, StaticClassIdentity};
 use runmat_value::{HandleRef, StringArray, Value};
 
 const CONTEXT: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskContext");
-const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
+const PLAN: StaticClassIdentity = runmat_types::standard::BUILD_PLAN;
 const TASK: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Task");
 const ACTION: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskAction");
 const CALLBACK: &str = "__runmat_callback";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
 
 pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> bool {
-    [CONTEXT, PLAN, TASK, ACTION]
+    ([CONTEXT, PLAN, TASK, ACTION, project::PROJECT]
         .into_iter()
         .any(|identity| class.is(identity))
+        || runmat_types::standard::is_runner_issued_build_result(class))
         && crate::class_registry::is_registered_builtin_class(class)
 }
 
@@ -32,9 +43,74 @@ pub struct BuildPlanSnapshot<'a> {
     pub root_folder: &'a str,
     pub defaults: &'a [&'a str],
     pub tasks: &'a [BuildTaskSnapshot<'a>],
+    pub project: BuildPlanProjectProjection,
+}
+
+/// The language value that the original BuildFile observation can issue.
+/// A descriptor alone does not grant a live Project handle.
+pub enum BuildPlanProjectProjection {
+    Unavailable,
+    ConfirmedAbsent,
+    #[cfg(not(target_arch = "wasm32"))]
+    SelectedLocalProject(super::SelectedMatlabProject),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub struct StandaloneBuildPlanLocation {
+    pub root: std::path::PathBuf,
+    pub project: BuildPlanProjectProjection,
 }
 
 impl RuntimeContext {
+    /// Install the original host retention on a validated authored Plan.
+    /// This never changes its public class, properties, or value semantics.
+    #[doc(hidden)]
+    pub fn attach_loaded_build_plan(
+        &self,
+        authored: &Value,
+        lease: runmat_value::BuildPlanSourceLease,
+    ) -> BuiltinResult<RootedValue> {
+        check_cancellation(self)?;
+        super::host_allocation::require_unbounded_workspace(
+            Some(self),
+            "selected loaded Plan",
+            "loaded Plan values require unrestricted workspace",
+        )?;
+        if !lease.is_issued_in(&self.session_lease()) {
+            return Err(invalid("loaded Plan belongs to another or ended session"));
+        }
+        let plan = plan_object(authored)?;
+        if plan.selected_class().is_some() || plan.has_native_payload()
+            || crate::class_registry::issue_builtin_class_in_context(self, &PLAN.owned()).is_none()
+        {
+            return Err(invalid("expected the original unbound authored Plan"));
+        }
+        let mut object = plan.clone().into_unbounded_builder()
+            .map_err(|_| invalid("loaded Plan requires an ordinary value generation"))?
+            .finish();
+        if !object.attach_loaded_build_plan_unbounded(lease) {
+            return Err(invalid("could not retain the loaded Plan source"));
+        }
+        RootedValue::in_context(Value::Object(object), self)
+    }
+
+    /// Recover only the exact typed Rust owner already carried by this Plan.
+    /// Absence is a detached Plan, not permission to find a file by RootFolder.
+    #[doc(hidden)]
+    pub fn retained_loaded_build_plan<T: 'static>(
+        &self,
+        plan: &Value,
+    ) -> BuiltinResult<Option<std::rc::Rc<T>>> {
+        check_cancellation(self)?;
+        let object = plan_object(plan)?;
+        let Some(lease) = object.loaded_build_plan_lease() else {
+            return Ok(None);
+        };
+        lease.retained_owner(&self.session_lease()).map(Some)
+            .ok_or_else(|| invalid("loaded Plan lost its exact issuing session or source owner"))
+    }
+
     /// Construct a real TaskContext handle with detached Plan and Task values.
     /// Core independently admits the actual retained callbacks for this task.
     pub fn prepare_build_task_context(
@@ -90,11 +166,16 @@ impl RuntimeContext {
 
     /// Construct an empty Plan value without granting BuildFile execution.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn empty_build_plan_at(&self, root: &str) -> BuiltinResult<RootedValue> {
+    pub(crate) fn empty_build_plan_at(
+        &self,
+        root: &str,
+        project: BuildPlanProjectProjection,
+    ) -> BuiltinResult<RootedValue> {
         self.materialize_build_plan(BuildPlanSnapshot {
             root_folder: root,
             defaults: &[],
             tasks: &[],
+            project,
         })
     }
 
@@ -124,14 +205,20 @@ impl RuntimeContext {
         }
         let tasks = tasks.finish()?;
         check_cancellation(self)?;
-        fields(
+        let project = match plan.project {
+            BuildPlanProjectProjection::Unavailable => None,
+            BuildPlanProjectProjection::ConfirmedAbsent => project::empty(self)?,
+            #[cfg(not(target_arch = "wasm32"))]
+            BuildPlanProjectProjection::SelectedLocalProject(inspection) => {
+                Some(project::inspected(self, &inspection)?)
+            }
+        };
+        plan_fields(
             self,
-            PLAN,
-            &[
-                ("RootFolder", Value::string(plan.root_folder)),
-                ("DefaultTasks", string_row(plan.defaults)?),
-                ("Tasks", tasks.value().clone()),
-            ],
+            Value::string(plan.root_folder),
+            string_row(plan.defaults)?,
+            tasks.value().clone(),
+            project.as_ref().map(RootedValue::value),
         )
     }
 
@@ -262,7 +349,8 @@ impl RuntimeContext {
         // copy keeps that owner, while another Plan at the same path does not.
         Ok(plan_root_text(authored)
             .and_then(runmat_value::Utf8Text::shared_storage_identity)
-            .is_some_and(|candidate| candidate == origin))
+            .is_some_and(|candidate| candidate == origin)
+            && project::same_projection(initial.property("Project"), authored.property("Project")))
     }
 }
 
@@ -504,6 +592,39 @@ pub(crate) fn replace_task_actions(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn task_action_count(value: &Value) -> BuiltinResult<usize> {
+    Ok(task_actions_array(task_property(task_object(value)?, "Actions")?)?.len())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn replace_task_action_at(
+    runtime: &RuntimeContext,
+    task: &Value,
+    index: usize,
+    action: &RootedValue,
+) -> BuiltinResult<RootedValue> {
+    let source = task_property(task_object(task)?, "Actions")?;
+    let count = task_actions_array(source)?.len();
+    // A singleton action property is still stored as a typed row. Generic
+    // object indexing uses a scalar object carrier for that geometry.
+    if index == 1 && count <= 1 {
+        return replace_task_actions(runtime, task, std::slice::from_ref(action));
+    }
+    let replacement = runtime.materialize_task_actions(&[action.value()])?;
+    let assigned = crate::indexing::object::assign_scalar_indices_in_context(
+        Some(runtime),
+        source.clone(),
+        &[index],
+        replacement.value().clone(),
+    )?;
+    if !matches!(task_actions_array(&assigned)?.shape(), [1, _]) {
+        return Err(invalid("Actions must remain a TaskAction row"));
+    }
+    let assigned = RootedValue::in_context(assigned, runtime)?;
+    normalize_task_with_actions(runtime, task, None, Some(assigned.value()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn normalize_task_with_actions(
     runtime: &RuntimeContext,
     value: &Value,
@@ -605,15 +726,17 @@ fn rebuild_plan(
     tasks: Value,
 ) -> BuiltinResult<RootedValue> {
     check_cancellation(runtime)?;
-    fields(
+    let plan = plan_fields(
         runtime,
-        PLAN,
-        &[
-            ("RootFolder", task_property(source, "RootFolder")?.clone()),
-            ("DefaultTasks", defaults),
-            ("Tasks", tasks),
-        ],
-    )
+        task_property(source, "RootFolder")?.clone(),
+        defaults,
+        tasks,
+        source.property("Project"),
+    )?;
+    match source.loaded_build_plan_lease() {
+        Some(lease) => runtime.attach_loaded_build_plan(plan.value(), lease.clone()),
+        None => Ok(plan),
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -623,6 +746,9 @@ pub(crate) fn validate_detached_build_plan_edit(
     proposal: &Value,
 ) -> BuiltinResult<()> {
     for plan in [original, proposal] {
+        if plan_object(plan)?.loaded_build_plan_lease().is_some() {
+            return Err(invalid("editing a loaded Plan requires its issuing program service"));
+        }
         for task in task_array(plan)?.data() {
             check_cancellation(runtime)?;
             let actions = task_actions_array(task_property(task_object(task)?, "Actions")?)?;
@@ -638,7 +764,7 @@ pub(crate) fn validate_detached_build_plan_edit(
     check_cancellation(runtime)
 }
 
-fn decode_task_names(value: &Value, property: &str) -> BuiltinResult<Vec<String>> {
+pub(crate) fn decode_task_names(value: &Value, property: &str) -> BuiltinResult<Vec<String>> {
     let error = || {
         invalid(format!("{property} must be a string vector, character vector, or cell vector of character vectors"))
     };
@@ -680,6 +806,43 @@ fn fields(
     )
 }
 
+fn plan_fields(
+    runtime: &RuntimeContext,
+    root: Value,
+    defaults: Value,
+    tasks: Value,
+    project: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
+    let fields = [
+        ("RootFolder", root),
+        ("DefaultTasks", defaults),
+        ("Tasks", tasks),
+    ];
+    object::construct_object_from_borrowed_fields(
+        Some(runtime),
+        PLAN.display_name(),
+        fields
+            .iter()
+            .map(|(name, value)| (*name, value))
+            .chain(project.map(|value| ("Project", value))),
+    )
+}
+
+pub(crate) fn missing_build_plan_project(
+    class: &ClassIdentity,
+    field: &str,
+) -> Option<RuntimeError> {
+    (class.is(PLAN)
+        && field == "Project"
+        && crate::class_registry::is_registered_builtin_class(class))
+    .then(|| {
+        crate::build_runtime_error("the selected Plan has no available MATLAB Project value")
+            .with_identifier("RunMat:buildplan:ProjectUnavailable")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build()
+    })
+}
+
 fn string_row(names: &[&str]) -> BuiltinResult<Value> {
     let names = names
         .iter()
@@ -711,13 +874,23 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                 None,
                 &["Name", "Description", "Dependencies", "Actions"][..],
             ),
-            (PLAN, None, &["RootFolder", "DefaultTasks", "Tasks"][..]),
+            (
+                PLAN,
+                None,
+                &["RootFolder", "DefaultTasks", "Tasks", "Project"][..],
+            ),
             (
                 CONTEXT,
                 Some(runmat_types::standard::HANDLE.owned()),
                 &["Task", "Plan"][..],
             ),
         ] {
+            // Native Plan methods must be resolvable before Plan.load can
+            // invoke the BuildFile and construct its first authored value.
+            #[cfg(not(target_arch = "wasm32"))]
+            if identity == PLAN {
+                continue;
+            }
             register_builtin_class(
                 identity,
                 RuntimeClass {
@@ -770,14 +943,39 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn builtin_build_plan_definition() -> RuntimeClass {
+    let class = runmat_builtins::standard_class_declaration(&PLAN.owned())
+        .expect("native Plan has a class declaration");
+    RuntimeClass {
+        name: PLAN.owned(),
+        display: None,
+        parent: None,
+        events: Default::default(),
+        properties: class.properties.into_iter().map(|property| {
+            let name = property.name;
+            (name.clone(), RuntimeProperty {
+                name,
+                display: None,
+                is_static: false,
+                is_constant: false,
+                is_dependent: false,
+                get_access: property.attributes.get_access,
+                set_access: property.attributes.set_access,
+                default_value: None,
+            })
+        }).collect(),
+        methods: crate::class_registry::standard_runtime_methods(PLAN),
+    }
+}
+
 fn plan_index_methods(
     class: StaticClassIdentity,
 ) -> std::collections::HashMap<runmat_types::MethodName, crate::class_registry::RuntimeMethod> {
     #[cfg(not(target_arch = "wasm32"))]
-    if class == PLAN || class == TASK {
-        return [crate::OBJECT_SUBSREF_METHOD, crate::OBJECT_SUBSASGN_METHOD]
+    if class == TASK {
+        return [crate::OBJECT_SUBSASGN_METHOD]
             .into_iter()
-            .filter(|method| class == PLAN || *method == crate::OBJECT_SUBSASGN_METHOD)
             .map(|method| {
                 let name = method.owned();
                 let declaration = crate::class_registry::RuntimeMethod {

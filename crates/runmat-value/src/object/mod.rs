@@ -3,6 +3,7 @@ mod fea_mesh_location;
 pub use fea_mesh_location::FeaMeshLocation;
 mod array;
 mod builder;
+mod build_plan_lease;
 mod containers_map;
 mod dynamic_property;
 mod graphics_callback;
@@ -35,17 +36,21 @@ pub use builder::{
     ExactObjectBuilder, ExactObjectQuote, ObjectClassPreparationError, ObjectEditInput,
     ObjectEditPreparationError, PreparedObjectClassName, UnboundedObjectBuilder,
 };
+pub use build_plan_lease::BuildPlanSourceLease;
 pub use containers_map::{
     ContainersMapEntry, ContainersMapKey, ContainersMapKeyType, ContainersMapStorage,
     ContainersMapValueClass, ContainersMapValueType,
 };
 pub use dynamic_property::{DynamicPropertyAdmissionError, DynamicPropertyDef};
 pub use graphics_callback::{
-    GraphicsCallbackDisposition, GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure,
-    GraphicsCallbackKind, GraphicsCallbackResult, GraphicsCallbackRolePayload,
+    ContextInteractionCoordinates, ContextTableInteraction, GraphicsAppEditorChange,
+    GraphicsAppEditorCommit, GraphicsAppEditorOutcome, GraphicsCallbackDisposition,
+    GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure, GraphicsCallbackKind,
+    GraphicsCallbackResult, GraphicsCallbackRolePayload,
 };
 pub use graphics_receiver::{
-    GraphicsReceiverIssuer, GraphicsReceiverKind, GraphicsReceiverOwner, GraphicsReceiverRef,
+    GraphicsGridChild, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer, GraphicsReceiverKind,
+    GraphicsReceiverOwner, GraphicsReceiverRef,
 };
 pub use graphics_scene::GraphicsSceneLease;
 pub use handle::HandleRef;
@@ -57,7 +62,7 @@ pub use memmap::{
     MemmapReceiverState,
 };
 use native::NativeObjectPayload;
-pub use native::ObjectPersistencePayloadKind;
+pub use native::{ObjectPersistencePayloadKind, PortfolioCovarianceCertificate};
 pub use numeric_factor::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,
@@ -79,8 +84,8 @@ pub use selected_class::{
     SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
 };
 pub use tall::{
-    DeferredFileDatastoreLocation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
-    DeferredTallStep, DeferredTallUnary,
+    DeferredFileDatastoreLocation, DeferredFileDatastoreOperation, DeferredTallEvaluation,
+    DeferredTallInput, DeferredTallPlan, DeferredTallStep, DeferredTallUnary,
 };
 
 #[cfg(test)]

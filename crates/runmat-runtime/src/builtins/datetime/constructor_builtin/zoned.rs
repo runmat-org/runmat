@@ -1,3 +1,4 @@
+use super::super::capabilities::DEFAULT_DATE_FORMAT;
 use super::*;
 use crate::context::{
     host_allocation::{
@@ -223,7 +224,92 @@ pub(super) async fn from_now(
     let instant = super::super::conversion::wall_calendar_instant(sample)?;
     let value = PosixInstant::new(instant.unix_seconds(), instant.nanosecond())
         .ok_or_else(|| datetime_error("current clock cannot be represented as a POSIX instant"))?;
-    from_instants(work, zone, &[1, 1], 1, options, |_| Ok(Some(value))).await
+    from_instants(
+        work,
+        zone,
+        &[1, 1],
+        1,
+        options,
+        DEFAULT_DATETIME_FORMAT,
+        |_| Ok(Some(value)),
+    )
+    .await
+}
+
+pub(super) async fn from_fixed_civil_scalar(
+    work: &mut ZonedWork<'_>,
+    components: crate::call::FunctionArgumentView<'_>,
+    options: &DatetimeOptions<'_>,
+) -> BuiltinResult<Value> {
+    let zone = explicit_zone(options)?;
+    let offset = zone.fixed_offset().ok_or_else(|| datetime_argument_error(
+        "datetime: scalar civil components require UTC or a fixed offset; named-zone wall-time resolution is not supported",
+    ))?;
+    let mut values = [0.0; 7];
+    for (slot, component) in values.iter_mut().zip(components.iter()) {
+        work.check()?;
+        let numeric = match component {
+            Value::Num(value) => Some(NumericScalar::F64(*value)),
+            Value::Int(value) => Some(value.clone().into()),
+            Value::Tensor(tensor) if tensor.len() == 1 && tensor.validate_shape().is_ok() => {
+                tensor.numeric_value_at(0)
+            }
+            _ => None,
+        };
+        *slot = numeric
+            .and_then(|value| match value {
+                NumericScalar::F64(value) => Some(value),
+                NumericScalar::F32(value) => Some(f64::from(value)),
+                integer => integer.into_int_value()?.to_exact_f64(),
+            })
+            .ok_or_else(|| {
+                datetime_argument_error(
+                    "datetime: fixed-zone civil components must be exact real host scalars",
+                )
+            })?;
+    }
+    let [year, month, day, hour, minute, seconds, millis] = values;
+    let instant = if values.iter().any(|value| value.is_nan()) {
+        None
+    } else {
+        if values.iter().any(|value| !value.is_finite()) {
+            return Err(datetime_argument_error(
+                "datetime: fixed-zone civil components must be finite or missing",
+            ));
+        }
+        if components.len() == 7 && seconds.fract() != 0.0 {
+            return Err(datetime_error(
+                "datetime: second must be integral when a millisecond component is supplied",
+            ));
+        }
+        let seconds = seconds + millis / 1000.0;
+        if !seconds.is_finite() {
+            return Err(datetime_error(
+                "datetime: combined second is outside the supported range",
+            ));
+        }
+        // Interpret the normalized civil clock under the requested constant
+        // offset. Avoid a floating serial-date or fractional POSIX round trip.
+        let civil =
+            civil_from_finite_components(year, month, day, hour, minute, seconds)?.and_utc();
+        let seconds = civil
+            .timestamp()
+            .checked_sub(i64::from(offset))
+            .ok_or_else(|| datetime_error("datetime: civil time is outside the supported range"))?;
+        Some(
+            PosixInstant::new(seconds, civil.timestamp_subsec_nanos())
+                .ok_or_else(|| datetime_error("datetime: invalid civil fractional second"))?,
+        )
+    };
+    let default_format = if components.len() == 3 {
+        DEFAULT_DATE_FORMAT
+    } else {
+        DEFAULT_DATETIME_FORMAT
+    };
+    from_instants(work, zone, &[1, 1], 1, options, default_format, |_| {
+        Ok(instant)
+    })
+    .await
 }
 
 pub(super) async fn from_posix(
@@ -258,17 +344,25 @@ pub(super) async fn from_posix(
         ));
     }
     let shape = if shape.is_empty() { &[1, 1] } else { shape };
-    from_instants(work, zone, shape, len, options, |index| {
-        let numeric = match input {
-            Value::Num(value) => NumericScalar::F64(*value),
-            Value::Int(value) => value.clone().into(),
-            Value::Tensor(tensor) => tensor
-                .numeric_value_at(index)
-                .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
-            _ => unreachable!("validated POSIX input"),
-        };
-        convert(numeric)
-    })
+    from_instants(
+        work,
+        zone,
+        shape,
+        len,
+        options,
+        DEFAULT_DATETIME_FORMAT,
+        |index| {
+            let numeric = match input {
+                Value::Num(value) => NumericScalar::F64(*value),
+                Value::Int(value) => value.clone().into(),
+                Value::Tensor(tensor) => tensor
+                    .numeric_value_at(index)
+                    .ok_or_else(|| datetime_error("invalid numeric POSIX input storage"))?,
+                _ => unreachable!("validated POSIX input"),
+            };
+            convert(numeric)
+        },
+    )
     .await
 }
 
@@ -289,6 +383,7 @@ pub(crate) async fn datetime_object_from_zoned_instants(
         &[instants.len(), 1],
         instants.len(),
         &DatetimeOptions::default(),
+        DEFAULT_DATETIME_FORMAT,
         |row| Ok(instants[row]),
     )
     .await
@@ -300,6 +395,7 @@ async fn from_instants(
     shape: &[usize],
     len: usize,
     options: &DatetimeOptions<'_>,
+    default_format: &str,
     mut instant_at: impl FnMut(usize) -> BuiltinResult<Option<PosixInstant>>,
 ) -> BuiltinResult<Value> {
     let runtime = work.runtime;
@@ -345,7 +441,7 @@ async fn from_instants(
         begin = end;
     }
     work.check()?;
-    let format = work.option_value(options.format.as_ref(), DEFAULT_DATETIME_FORMAT)?;
+    let format = work.option_value(options.format.as_ref(), default_format)?;
     let zone = work.option_value(options.time_zone.as_ref(), zone.label())?;
     let fields = output.finish(shape).map_err(datetime_error)?;
     let metadata = [

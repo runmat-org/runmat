@@ -263,6 +263,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         && now_input != Some(false);
     let supported_zone = timezone_literal
         .map(|zone| runmat_value::zoned_datetime::DatetimeZone::parse(zone).is_some());
+    let fixed_zone = timezone_literal
+        .is_some_and(|zone| runmat_value::zoned_datetime::fixed_offset_seconds(zone).is_some());
+    let zoned_civil = !explicit_conversion
+        && timezone_seen
+        && timezone_literal != Some("")
+        && matches!(positional.len(), 3 | 6 | 7)
+        && positional.iter().all(|input| {
+            input.shape.element_count().is_none_or(|count| count == 1)
+                && (matches!(input.kind, ValueKindFact::Unknown)
+                    || input
+                        .numeric()
+                        .is_some_and(|number| number.domain == runmat_types::NumericDomain::Real))
+        });
     if posix_conversion && (!timezone_seen || supported_zone == Some(false)) {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
@@ -271,11 +284,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     } else if !explicit_conversion
         && timezone_literal.is_some_and(|zone| !zone.is_empty())
-        && (!zoned_now || supported_zone != Some(true))
+        && !((zoned_now && supported_zone == Some(true)) || (zoned_civil && fixed_zone))
     {
         diagnostics.push(argument_error(
             "RM-DATETIME-CONVERSION-TIMEZONE",
-            "a nonempty TimeZone requires POSIX-time construction or 'now' with a supported zone",
+            "a nonempty TimeZone requires POSIX time, 'now', or scalar civil components with UTC or a fixed offset",
             0,
         ));
     }
@@ -304,7 +317,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     }
     let shape = if unresolved_options {
         ShapeFact::Unknown
-    } else if zoned_now && now_input == Some(true) {
+    } else if (zoned_now && now_input == Some(true)) || (zoned_civil && fixed_zone) {
         ShapeFact::Scalar
     } else if explicit_conversion {
         if positional.len() != 1 {
@@ -409,6 +422,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         let exact_zoned = diagnostics.is_empty()
             && supported_zone == Some(true)
             && ((zoned_now && now_input == Some(true))
+                || (zoned_civil && fixed_zone
+                    && positional.iter().all(|input|
+                        input.residency == ResidencyFact::Host
+                            && input.certainty == runmat_types::CertaintyFact::Proven
+                            && matches!(input.storage, StorageFact::Dense | StorageFact::Scalar)
+                            && matches!(input.numeric(), Some(number) if number.domain == NumericDomain::Real)
+                            && input.shape.element_count() == Some(1)))
                 || (posix_conversion
                     && matches!(positional, [input]
                         if input.residency == ResidencyFact::Host

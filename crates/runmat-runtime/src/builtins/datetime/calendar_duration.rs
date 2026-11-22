@@ -52,7 +52,6 @@ pub(crate) fn calendar_duration_object_from_tensors(
     months: Tensor,
     days: Tensor,
 ) -> BuiltinResult<Value> {
-    ensure_calendar_duration_class_registered();
     let fields = [
         (CALENDAR_MONTHS_FIELD, Value::Tensor(months)),
         (CALENDAR_DAYS_FIELD, Value::Tensor(days)),

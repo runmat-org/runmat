@@ -28,6 +28,10 @@ pub(crate) async fn dispatch_with_graphics(
     let command = cli.command.clone();
     let mut script_path = cli.script.clone();
     let mut emit_bytecode = cli.emit_bytecode.clone();
+    #[cfg(target_os = "macos")]
+    if command.is_some() && cli.has_shorthand_script_vault_options() {
+        anyhow::bail!("place vault options after run, or use the filename shorthand");
+    }
     if command.is_some()
         && (cli.execution != crate::cli::ExecutionTargetArgs::default()
             || cli.script_json
@@ -74,6 +78,10 @@ pub(crate) async fn dispatch_with_graphics(
                         function: cli.script_function.clone(),
                         emit_bytecode_path: emit_bytecode,
                         json: cli.script_json,
+                        #[cfg(target_os = "macos")]
+                        secret_names: cli.script_secret_names.clone(),
+                        #[cfg(target_os = "macos")]
+                        vault_keychain: cli.script_vault_keychain.clone(),
                         fea_root: crate::cli::FeaRootArgs::default(),
                         execution: cli.execution.clone(),
                     },
@@ -108,6 +116,17 @@ async fn execute_command(
 ) -> Result<()> {
     // Bound this dispatcher independently of the largest unrelated subcommand.
     match command {
+        #[cfg(target_os = "macos")]
+        Commands::ScriptVaultAdd {
+            name,
+            keychain,
+            stdin,
+        } => {
+            if !stdin {
+                anyhow::bail!("Script vault import requires --stdin");
+            }
+            script::provision_script_vault_entry(keychain, name, cli, config).await
+        }
         Commands::Repl { verbose } => {
             let mut repl_config = config.clone();
             repl_config.runtime.verbose = verbose || config.runtime.verbose;
@@ -119,6 +138,10 @@ async fn execute_command(
             execution,
             function,
             json,
+            #[cfg(target_os = "macos")]
+            secret_names,
+            #[cfg(target_os = "macos")]
+            vault_keychain,
             args,
         } => {
             boxed_command(|| {
@@ -129,6 +152,10 @@ async fn execute_command(
                         function,
                         emit_bytecode_path: cli.emit_bytecode.clone(),
                         json,
+                        #[cfg(target_os = "macos")]
+                        secret_names,
+                        #[cfg(target_os = "macos")]
+                        vault_keychain,
                         fea_root: root,
                         execution,
                     },
@@ -383,10 +410,25 @@ async fn execute_command(
         Commands::BuildTool {
             list,
             build_file,
+            matlab_project_file,
+            skip,
+            continue_on_failure,
             task_names,
         } => {
+            use runmat_core::build_tool::BuildToolAction;
+            let action = if list {
+                BuildToolAction::List
+            } else {
+                BuildToolAction::run_with_failure_policy(task_names, skip, continue_on_failure)
+            };
             boxed_command(|| {
-                buildtool::execute(build_file.as_deref(), list, task_names, cli, config)
+                buildtool::execute(
+                    build_file.as_deref(),
+                    matlab_project_file.as_deref(),
+                    action,
+                    cli,
+                    config,
+                )
             })
             .await
         }

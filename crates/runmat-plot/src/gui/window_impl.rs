@@ -9,7 +9,7 @@ use super::{PlotWindow, WindowConfig};
 #[cfg(feature = "gui")]
 use crate::core::PipelineType;
 #[cfg(feature = "gui")]
-use crate::plots::app_geometry::AppFrameGeometry;
+use crate::plots::app_geometry::{AppFrameGeometry, ContextPopupRequest, LineContactCamera, PendingLineContext};
 #[cfg(feature = "gui")]
 use egui_winit::State as EguiState;
 #[cfg(feature = "gui")]
@@ -36,6 +36,130 @@ struct WindowBootstrap {
     attributes: Option<WindowAttributes>,
     window: Option<Arc<Window>>,
     error: Option<winit::error::OsError>,
+}
+
+#[cfg(feature = "gui")]
+struct ContextOpeningRedraw(Arc<Window>);
+
+#[cfg(feature = "gui")]
+impl std::task::Wake for ContextOpeningRedraw {
+    fn wake(self: Arc<Self>) {
+        self.0.request_redraw();
+    }
+}
+
+#[cfg(feature = "gui")]
+#[derive(Clone, PartialEq)]
+struct NativeContextSpace {
+    window_origin: [i32; 2],
+    window_size: [u32; 2],
+    primary_origin: [i32; 2],
+    primary_size: [u32; 2],
+    primary: winit::monitor::MonitorHandle,
+}
+
+#[cfg(feature = "gui")]
+pub(super) struct NativeContextRelease {
+    point: [f32; 2],
+    space: NativeContextSpace,
+}
+
+#[cfg(feature = "gui")]
+pub(super) enum NativeMenuKey {
+    MenuBar(MenuKey, crate::plots::app_geometry::MenuBarPresentation),
+    FocusedContext(crate::plots::app_geometry::FocusedContextPresentation),
+}
+
+#[cfg(feature = "gui")]
+use crate::plots::menu_bar::MenuKey;
+
+#[cfg(feature = "gui")]
+fn menu_key(
+    event: &winit::event::KeyEvent,
+    modifiers: winit::keyboard::ModifiersState,
+) -> Option<MenuKey> {
+    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+    if event.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::F10)
+        && modifiers.shift_key()
+        && !modifiers.control_key()
+        && !modifiers.alt_key()
+        && !modifiers.super_key()
+    {
+        return Some(MenuKey::OpenContext);
+    }
+    let command = if cfg!(target_os = "macos") {
+        modifiers.super_key() && !modifiers.control_key()
+    } else {
+        modifiers.control_key() && !modifiers.super_key()
+    };
+    let is_mnemonic = modifiers.alt_key() && !modifiers.control_key() && !modifiers.super_key();
+    let key = if is_mnemonic {
+        // On platforms where Alt modifies the printable character, compare
+        // the actual current-layout base key as the menu mnemonic.
+        event.key_without_modifiers()
+    } else if command && !modifiers.alt_key() {
+        event.logical_key.clone()
+    } else {
+        return None;
+    };
+    let character = match key {
+        winit::keyboard::Key::Character(text) => {
+            let mut characters = text.chars();
+            let key = characters.next()?;
+            (!key.is_control() && characters.next().is_none()).then_some(key)
+        }
+        winit::keyboard::Key::Named(winit::keyboard::NamedKey::Space) => Some(' '),
+        _ => None,
+    }?;
+    Some(if is_mnemonic {
+        MenuKey::Mnemonic(character)
+    } else {
+        MenuKey::Accelerator(character)
+    })
+}
+
+#[cfg(feature = "gui")]
+impl NativeContextSpace {
+    fn capture(window: &Window, egui: &egui::Context) -> Option<Self> {
+        let primary = window.primary_monitor()?;
+        // In this supported subset Winit desktop pixels, egui points, and
+        // the selected primary display have the same units. Wayland and
+        // mixed-DPI layouts must not infer an origin or conversion.
+        if window.scale_factor() != 1.0
+            || egui.zoom_factor() != 1.0
+            || primary.scale_factor() != 1.0
+            || window.current_monitor()? != primary
+            || window.available_monitors().count() != 1
+        {
+            return None;
+        }
+        let window_origin = window.inner_position().ok()?;
+        let window_size = window.inner_size();
+        let primary_origin = primary.position();
+        let primary_size = primary.size();
+        Some(Self {
+            window_origin: [window_origin.x, window_origin.y],
+            window_size: [window_size.width, window_size.height],
+            primary_origin: [primary_origin.x, primary_origin.y],
+            primary_size: [primary_size.width, primary_size.height],
+            primary,
+        })
+    }
+
+    fn screen_location(&self, point: [f32; 2]) -> Option<[f64; 2]> {
+        let [x, y] = point.map(f64::from);
+        if !(x >= 0.
+            && x < f64::from(self.window_size[0])
+            && y >= 0.
+            && y < f64::from(self.window_size[1]))
+        {
+            return None;
+        }
+        let x = f64::from(self.window_origin[0]) - f64::from(self.primary_origin[0]) + x;
+        let top_y = f64::from(self.window_origin[1]) - f64::from(self.primary_origin[1]) + y;
+        let [width, height] = self.primary_size.map(f64::from);
+        (x >= 0. && x < width && top_y >= 0. && top_y < height).then_some([x, height - top_y])
+    }
 }
 #[cfg(feature = "gui")]
 impl ApplicationHandler for WindowBootstrap {
@@ -91,9 +215,27 @@ pub(in crate::gui) enum WindowRenderError {
     Access(#[from] runmat_accelerate_api::WgpuAccessError),
     #[error("surface rendering failed: {0}")]
     Surface(#[from] wgpu::SurfaceError),
+    #[error("ordered axes composition failed: {0}")]
+    AxisComposition(String),
+    #[error("the selected Grid scroll was cancelled or its scene was replaced")]
+    GridScrollRetired,
 }
 #[cfg(feature = "gui")]
 impl<'window> PlotWindow<'window> {
+    fn axes_interaction_rects(&self, plot_rect: egui::Rect) -> Vec<egui::Rect> {
+        if self.plot_renderer.figure_has_app_grid_axes() {
+            return self.plot_overlay.axes_plot_rects().to_vec();
+        }
+        self.plot_overlay.compute_subplot_plot_rects(plot_rect, &self.plot_renderer, 1.0)
+    }
+
+    fn grid_axes_at_mouse(&self) -> Option<usize> {
+        let ppp = self.pixels_per_point.max(0.5);
+        self.app_geometry.as_ref()?.grid_axes_at([
+            self.mouse_position.x / ppp, self.mouse_position.y / ppp,
+        ])
+    }
+
     fn update_subplot_camera_aspects_for_rect(&mut self, plot_rect: egui::Rect) {
         let expected_axes = self.plot_renderer.figure_axes_count().max(1);
         if !self.plot_renderer.figure_requires_axes_layout() {
@@ -278,6 +420,7 @@ impl<'window> PlotWindow<'window> {
             )
         })?;
 
+        let app_editor_waker = super::app_editor::AppEditors::redraw_waker(Arc::clone(&window));
         Ok(Self {
             window,
             event_loop: None,
@@ -300,7 +443,17 @@ impl<'window> PlotWindow<'window> {
             presentation_count: Default::default(),
             app_geometry: None,
             app_geometry_scene: None,
+            app_wheel_pointer: None,
             on_app_gesture: None,
+            context_popup: None,
+            context_opening: None,
+            context_line: None,
+            adapter_flags: adapter.get_downlevel_capabilities().flags,
+            native_context_release: None,
+            native_menu_key: None,
+            app_editor_bindings: Arc::from([]),
+            app_editors: super::app_editor::AppEditors::default(),
+            app_editor_waker,
         })
     }
 
@@ -345,6 +498,7 @@ impl<'window> PlotWindow<'window> {
             cast_shadows: false,
             receive_shadows: false,
             axes_index: 0,
+            figure_series: None,
             parent: None,
             children: Vec::new(),
             render_data: Some(render_data),
@@ -375,7 +529,7 @@ impl<'window> PlotWindow<'window> {
         &mut self,
         figure: crate::plots::Figure,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
-        self.set_frame_figure(figure, None, None)
+        self.set_frame_figure(figure, None, None, Arc::from([]), None)
     }
 
     pub(super) fn set_frame_figure(
@@ -383,25 +537,122 @@ impl<'window> PlotWindow<'window> {
         figure: crate::plots::Figure,
         scene: Option<SelectedFrameScene>,
         on_app_gesture: Option<super::frame_command::NativeAppGestureSink>,
+        editors: Arc<[super::frame_command::NativeAppEditorBinding]>,
+        context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
-        self.invalidate_app_geometry();
+        self.context_line = None;
+        let continues_figure = self.app_geometry_scene.as_ref().zip(scene.as_ref())
+            .is_some_and(|(old, new)| old.figure.shares_lease(&new.figure));
+        let keeps_surface = self.context_opening.is_some()
+            && context_popup.is_some()
+            && continues_figure;
+        let keep_editor = self.app_geometry.as_ref().zip(scene.as_ref()).is_some_and(|(surface, scene)| {
+            surface.preserves_editor_on(&scene.figure, &scene.scene)
+        });
+        if keep_editor {
+            // The editor's prepared successor preserves its exact scene lease.
+        } else if keeps_surface {
+            if let Some((surface, old)) = self.app_geometry.as_ref().zip(self.app_geometry_scene.as_ref()) {
+                surface.invalidate_grid_reflow(&old.figure, &old.scene, false);
+            }
+        } else {
+            self.reset_app_geometry(continues_figure);
+        }
         self.app_geometry_scene = None;
+        self.native_context_release = None;
+        self.native_menu_key = None;
         self.on_app_gesture = None;
+        self.context_popup = None;
+        self.plot_overlay.dismiss_context_popup(&self.egui_ctx);
+        self.app_editor_bindings = Arc::from([]);
         // Use the unified plot renderer
         let access = self.plot_renderer.wgpu_renderer.access.clone();
-        access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
+        if let Err(error) =
+            access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))
+        {
+            self.context_opening = None;
+            return Err(error);
+        }
         self.plot_overlay
             .set_theme_config(self.plot_renderer.theme.clone());
         self.plot_overlay.apply_theme(&self.egui_ctx);
         self.app_geometry_scene = scene;
         self.on_app_gesture = on_app_gesture;
+        self.context_popup = context_popup;
+        self.app_editor_bindings = editors;
         Ok(())
     }
 
-    pub(super) fn invalidate_app_geometry(&self) {
-        if let Some(surface) = &self.app_geometry {
-            surface.invalidate();
+    pub(super) fn invalidate_app_geometry(&mut self) {
+        self.reset_app_geometry(false);
+    }
+
+    fn reset_app_geometry(&mut self, carry_grid_offsets: bool) {
+        self.app_wheel_pointer = None;
+        self.context_opening = None;
+        self.context_line = None;
+        self.native_context_release = None;
+        self.native_menu_key = None;
+        if self.plot_renderer.figure_has_app_grid_axes() {
+            self.active_drag_axes = None;
+            self.is_mouse_over_plot = false;
         }
+        if let Some(surface) = &self.app_geometry {
+            match self.app_geometry_scene.as_ref().filter(|_| carry_grid_offsets) {
+                Some(scene) => surface.invalidate_grid_reflow(&scene.figure, &scene.scene, true),
+                None => surface.invalidate(),
+            }
+        }
+    }
+
+    fn capture_menu_key(&mut self, shortcut: MenuKey) {
+        if self.native_menu_key.is_some()
+            || self.on_app_gesture.is_none()
+            || !self.window.has_focus()
+            || (shortcut != MenuKey::OpenContext
+                && self
+                    .plot_overlay
+                    .has_non_menu_keyboard_focus(&self.egui_ctx))
+            || self.plot_overlay.has_context_popup()
+            || self.context_opening.is_some()
+        {
+            return;
+        }
+        self.native_menu_key = (|| {
+            let scene = self.app_geometry_scene.as_ref()?;
+            let surface = self.app_geometry.as_ref()?;
+            if shortcut == MenuKey::OpenContext {
+                return surface
+                    .focused_context_presentation(&scene.figure, &scene.scene)
+                    .map(NativeMenuKey::FocusedContext);
+            }
+            let bar = self.plot_renderer.last_figure.as_ref()?.app_menu_bar()?;
+            match shortcut {
+                MenuKey::Accelerator(key) => {
+                    bar.active_accelerator(key)?;
+                }
+                MenuKey::Mnemonic(key) => {
+                    if !bar
+                        .items()
+                        .iter()
+                        .any(|item| bar.admits_mnemonic(item.slot, key))
+                    {
+                        return None;
+                    }
+                }
+                MenuKey::Hints(_) | MenuKey::Dismiss | MenuKey::OpenContext => return None,
+            }
+            let presented =
+                surface.menu_bar_presentation(&scene.figure, &scene.scene, bar.revision())?;
+            Some(NativeMenuKey::MenuBar(shortcut, presented))
+        })();
+    }
+
+    pub(super) fn dismiss_context_popup_and_redraw(&mut self) {
+        self.context_opening = None;
+        self.context_line = None;
+        self.plot_overlay.dismiss_context_popup(&self.egui_ctx);
+        self.window.request_redraw();
     }
 
     fn active_app_viewport(&self) -> Option<(PhysicalSize<u32>, f64)> {
@@ -421,6 +672,138 @@ impl<'window> PlotWindow<'window> {
             && scale.is_finite()
             && scale > 0.0)
             .then_some((size, scale))
+    }
+
+    fn queue_app_grid_wheel(&self, delta: &winit::event::MouseScrollDelta) -> bool {
+        let queue = || {
+            if self.plot_overlay.app_grid_wheel_is_priority_blocked()
+                || self.context_opening.is_some()
+                || self.active_drag_axes.is_some()
+            {
+                return None;
+            }
+            self.active_app_viewport()?;
+            let scene = self.app_geometry_scene.as_ref()?;
+            let surface = self.app_geometry.as_ref()?;
+            let ppp = self.pixels_per_point.max(0.5);
+            let point = self.app_wheel_pointer?.map(|coordinate| coordinate / ppp);
+            let delta = match delta {
+                winit::event::MouseScrollDelta::LineDelta(x, y) => {
+                    let unit = f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
+                    [-f64::from(*x) * unit, -f64::from(*y) * unit]
+                }
+                winit::event::MouseScrollDelta::PixelDelta(delta) => {
+                    [-delta.x / f64::from(ppp), -delta.y / f64::from(ppp)]
+                }
+            };
+            Some(surface.queue_grid_wheel(&scene.figure, &scene.scene, point, delta))
+        };
+        queue().unwrap_or(false)
+    }
+
+    pub(super) fn present_explicit_context_popup(
+        &mut self,
+        request: crate::plots::app_geometry::ProgrammaticContextPopup,
+    ) -> Result<
+        crate::plots::app_geometry::ProgrammaticPopupReceipt,
+        super::frame_command::FrameError,
+    > {
+        use super::frame_command::FrameError;
+        use crate::plots::app_geometry::{
+            ProgrammaticPopupReceipt as Receipt, ProgrammaticPopupResolution as Resolved,
+        };
+        let Some(viewport) = self.active_app_viewport() else {
+            return Ok(Receipt::Unavailable);
+        };
+        let Some(surface) = self.app_geometry.clone() else {
+            return Ok(Receipt::Unavailable);
+        };
+        if !self.app_geometry_scene.as_ref().is_some_and(|scene| {
+            scene.figure.shares_lease(request.figure()) && scene.scene.shares_lease(request.scene())
+        }) {
+            return Ok(Receipt::Unavailable);
+        }
+        let popup = match request.resolve(&surface) {
+            Resolved::Prepared(popup) => popup,
+            Resolved::Withdraw(posted) => {
+                if !self.plot_overlay.withdraw_context_popup(&self.egui_ctx, &posted) {
+                    return Ok(Receipt::Unavailable);
+                }
+                // Withdraw only the matched painted opening. Another
+                // pending opening (even for this menu) is not ours to cancel.
+                self.render(std::time::Duration::ZERO)
+                    .map_err(|error| FrameError::Render(error.to_string()))?;
+                return Ok(if self.active_app_viewport() == Some(viewport)
+                    && surface.did_withdraw_popup(&posted)
+                {
+                    Receipt::Withdrawn
+                } else {
+                    Receipt::Unavailable
+                });
+            }
+            Resolved::OutsideFigure => return Ok(Receipt::OutsideFigure),
+            Resolved::NoVisibleItems => return Ok(Receipt::NoVisibleItems),
+            Resolved::Retired => return Ok(Receipt::Unavailable),
+        };
+        let proof = popup.presentation();
+        if !self
+            .plot_overlay
+            .mount_context_popup(&self.egui_ctx, &surface, popup)
+        {
+            return Ok(Receipt::Unavailable);
+        }
+        // A committed explicit popup takes over the same renderer slot.
+        self.context_opening = None;
+        let paint = (|| {
+            for _ in 0..2 {
+                if self.active_app_viewport() != Some(viewport) {
+                    return Ok(Receipt::Unavailable);
+                }
+                self.render(std::time::Duration::ZERO)
+                    .map_err(|error| FrameError::Render(error.to_string()))?;
+                if self.active_app_viewport() == Some(viewport)
+                    && surface.did_present_popup(&proof)
+                    && self.plot_overlay.context_popup_is_current()
+                {
+                    return Ok(Receipt::Presented);
+                }
+            }
+            Ok(Receipt::Unavailable)
+        })();
+        if !matches!(&paint, Ok(Receipt::Presented)) {
+            self.dismiss_context_popup_and_redraw();
+        }
+        paint
+    }
+
+    pub(super) fn present_grid_scroll(
+        &mut self,
+        request: crate::plots::app_geometry::GridScrollRequest,
+    ) -> Result<bool, super::frame_command::FrameError> {
+        use super::frame_command::FrameError;
+        let Some(viewport) = self.active_app_viewport() else { return Ok(false) };
+        let Some(surface) = self.app_geometry.clone() else { return Ok(false) };
+        if !self.app_geometry_scene.as_ref().is_some_and(|scene| {
+            scene.figure.shares_lease(request.figure()) && scene.scene.shares_lease(request.scene())
+        }) || !surface.queue_programmatic_grid_scroll(&request)
+        {
+            return Ok(false);
+        }
+        let access = self.plot_renderer.wgpu_renderer.access.clone();
+        match access.with_shared(|emission| self.render_with_emission(emission))
+            .map_err(|error| FrameError::Render(error.to_string()))?
+        {
+            Err(WindowRenderError::GridScrollRetired) => return Ok(false),
+            Err(error) => return Err(FrameError::Render(error.to_string())),
+            Ok(()) => {}
+        }
+        if self.active_app_viewport() == Some(viewport)
+            && surface.did_present_programmatic_grid_scroll(&request)
+        {
+            Ok(true)
+        } else {
+            Err(FrameError::Render("the exact Grid scroll frame was not acknowledged".into()))
+        }
     }
 
     /// Attach a signal that lets external callers request the window to close.
@@ -499,10 +882,101 @@ impl<'window> PlotWindow<'window> {
                         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
                     )
                 {
-                    self.invalidate_app_geometry();
+                    self.reset_app_geometry(true);
                 }
+                if window_id == window.id()
+                    && matches!(
+                        event,
+                        WindowEvent::MouseInput {
+                            state: winit::event::ElementState::Pressed,
+                            ..
+                        } | WindowEvent::Focused(false)
+                            | WindowEvent::CursorLeft { .. }
+                            | WindowEvent::Moved(_)
+                    )
+                {
+                    self.context_opening = None;
+                    self.context_line = None;
+                }
+                if window_id == window.id()
+                    && matches!(event, WindowEvent::MouseWheel { .. })
+                {
+                    self.context_line = None;
+                }
+                if window_id == window.id()
+                    && matches!(
+                        event,
+                        WindowEvent::Focused(false)
+                            | WindowEvent::CursorLeft { .. }
+                            | WindowEvent::Moved(_)
+                    )
+                {
+                    self.native_context_release = None;
+                }
+                if window_id == window.id() {
+                    match event {
+                        WindowEvent::CursorMoved { position, .. } => {
+                            self.app_wheel_pointer = Some([position.x as f32, position.y as f32]);
+                        }
+                        WindowEvent::CursorLeft { .. } | WindowEvent::Moved(_) => {
+                            self.app_wheel_pointer = None;
+                        }
+                        WindowEvent::Focused(false) => {
+                            self.app_wheel_pointer = None;
+                            self.native_menu_key = None;
+                        }
+                        WindowEvent::MouseWheel { delta, .. }
+                            if !modifiers.control_key()
+                                && !modifiers.super_key()
+                                && self.queue_app_grid_wheel(delta) =>
+                        {
+                            window.request_redraw();
+                            return;
+                        }
+                        WindowEvent::KeyboardInput {
+                            event: key,
+                            is_synthetic: false,
+                            ..
+                        } if key.state == winit::event::ElementState::Pressed && !key.repeat => {
+                            if let Some(key) = menu_key(key, *modifiers) {
+                                self.capture_menu_key(key);
+                                repaint |= self.native_menu_key.is_some();
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let capture_release = window_id == window.id()
+                    && self.app_geometry_scene.is_some()
+                    && matches!(
+                        event,
+                        WindowEvent::MouseInput {
+                            button: winit::event::MouseButton::Right,
+                            state: winit::event::ElementState::Released,
+                            ..
+                        }
+                    );
+                let first_event = self.egui_state.egui_input().events.len();
                 let response = self.egui_state.on_window_event(&window, event);
-                repaint = response.repaint;
+                if capture_release {
+                    let translate = || {
+                        let [egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Secondary,
+                            pressed: false,
+                            ..
+                        }] = self.egui_state.egui_input().events.get(first_event..)?
+                        else {
+                            return None;
+                        };
+                        Some(NativeContextRelease {
+                            point: [pos.x, pos.y],
+                            space: NativeContextSpace::capture(&window, &self.egui_ctx)?,
+                        })
+                    };
+                    self.native_context_release = translate();
+                }
+                repaint |= response.repaint;
                 egui_consumed = response.consumed;
             }
             if repaint {
@@ -565,12 +1039,16 @@ impl<'window> PlotWindow<'window> {
                             event: key_event, ..
                         },
                 } if window_id == window.id() => {
-                    if key_event.state == winit::event::ElementState::Pressed {
+                    if key_event.state == winit::event::ElementState::Pressed && !key_event.repeat {
                         if let winit::keyboard::PhysicalKey::Code(
                             winit::keyboard::KeyCode::Escape,
                         ) = key_event.physical_key
                         {
-                            target.exit();
+                            if self.plot_overlay.dismiss_menu_bar(&self.egui_ctx) {
+                                window.request_redraw();
+                            } else if !self.app_editors.captures_escape() {
+                                target.exit();
+                            }
                         }
                         // macOS-like Command+Q (and Ctrl+Q on other platforms) to quit
                         if let Some(text) = key_event.text {
@@ -703,7 +1181,7 @@ impl<'window> PlotWindow<'window> {
 
     /// Handle window resize
     fn resize(&mut self, width: u32, height: u32) {
-        self.invalidate_app_geometry();
+        self.reset_app_geometry(true);
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         if let Err(error) =
             access.with_shared(|emission| self.resize_with_emission(emission, width, height))
@@ -781,8 +1259,46 @@ impl<'window> PlotWindow<'window> {
         &mut self,
         _dt: std::time::Duration,
     ) -> Result<(), WindowRenderError> {
+        // Do not start another frame while this exact presentation is being
+        // inspected. Poll outside WGPU's lexical emission; the window's
+        // existing redraw path supplies native progress and the map waker.
+        if self.active_app_viewport().is_none() {
+            self.context_line = None;
+        }
+        if let Some(mut line) = self.context_line.take() {
+            let wake = std::task::Waker::from(Arc::new(ContextOpeningRedraw(self.window.clone())));
+            match line.poll(&mut std::task::Context::from_waker(&wake)) {
+                std::task::Poll::Pending => {
+                    self.context_line = Some(line);
+                    self.window.request_redraw();
+                    return Ok(());
+                }
+                std::task::Poll::Ready(Some(trigger)) => {
+                    if let Some((surface, request)) = self.app_geometry.clone().zip(
+                        self.context_popup.as_ref().and_then(|resolve| resolve(trigger)),
+                    ) {
+                        self.activate_context_request(&surface, request);
+                    }
+                }
+                std::task::Poll::Ready(None) => {}
+            }
+        }
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         access.with_shared(|emission| self.render_with_emission(emission))?
+    }
+
+    fn activate_context_request(
+        &mut self,
+        surface: &crate::plots::app_geometry::AppGeometrySurface,
+        request: ContextPopupRequest,
+    ) {
+        self.dismiss_context_popup_and_redraw();
+        match request {
+            ContextPopupRequest::Ready(popup) => {
+                self.plot_overlay.mount_context_popup(&self.egui_ctx, surface, popup);
+            }
+            ContextPopupRequest::Opening(opening) => self.context_opening = Some(opening),
+        }
     }
 
     fn render_with_emission(
@@ -798,20 +1314,48 @@ impl<'window> PlotWindow<'window> {
                 && size.height > 0
                 && (size.width, size.height) != (self.config.width, self.config.height)
             {
-                self.invalidate_app_geometry();
+                self.reset_app_geometry(true);
                 self.resize_with_emission(emission, size.width, size.height);
             }
         }
+        let menu_key = self.native_menu_key.take().and_then(|request| {
+            if !self.window.has_focus()
+                || self.plot_overlay.has_context_popup()
+                || self.context_opening.is_some()
+            {
+                return None;
+            }
+            let scene = self.app_geometry_scene.as_ref()?;
+            match request {
+                NativeMenuKey::MenuBar(key, presented) => {
+                    if self
+                        .plot_overlay
+                        .has_non_menu_keyboard_focus(&self.egui_ctx)
+                    {
+                        return None;
+                    }
+                    let bar = self.plot_renderer.last_figure.as_ref()?.app_menu_bar()?;
+                    presented
+                        .admits(&scene.figure, &scene.scene, bar.revision())
+                        .then_some(key)
+                }
+                NativeMenuKey::FocusedContext(presented) => presented
+                    .admits(&scene.figure, &scene.scene)
+                    .then_some(MenuKey::OpenContext),
+            }
+        });
         let app_frame = self
             .app_geometry
             .as_ref()
             .zip(self.app_geometry_scene.as_ref())
             .and_then(|(surface, scene)| {
                 let Some(viewport) = self.active_app_viewport() else {
-                    surface.invalidate();
+                    surface.invalidate_grid_reflow(&scene.figure, &scene.scene, true);
                     return None;
                 };
-                let attempt = surface.begin(&scene.figure, &scene.scene)?;
+                let attempt = surface.begin_with_grid_viewports(
+                    &scene.figure, &scene.scene, scene.grid_viewports.as_ref(),
+                )?;
                 Some((
                     surface.clone(),
                     attempt,
@@ -837,6 +1381,13 @@ impl<'window> PlotWindow<'window> {
 
         // Render egui
         let raw_input = self.egui_state.take_egui_input(&self.window);
+        let native_context_release = self.native_context_release.take().and_then(|release| {
+            let space = NativeContextSpace::capture(&self.window, &self.egui_ctx)?;
+            if space != release.space {
+                return None;
+            }
+            Some((release.point, space.screen_location(release.point)?))
+        });
 
         // Get UI data before borrowing
         let scene_stats = self.plot_renderer.scene.statistics();
@@ -849,7 +1400,16 @@ impl<'window> PlotWindow<'window> {
         // Track the plot area for WGPU rendering
         let mut plot_area: Option<egui::Rect> = None;
         let mut app_geometry = AppFrameGeometry::default();
+        let mut ordered_axes = Vec::new();
         let mut app_activation = None;
+        let mut menu_activation = None;
+        let mut sampled_line = None;
+        let popup_was_open = self.plot_overlay.has_context_popup();
+        let editor_epoch = app_frame
+            .as_ref()
+            .and_then(|(_, attempt, _, _)| attempt.editor_epoch());
+        self.app_editors
+            .begin_frame(editor_epoch, &self.app_editor_waker, &self.egui_ctx);
 
         // Ensure data bounds are current before drawing overlay (keeps axes in sync with render)
         let _ = self.plot_renderer.calculate_data_bounds();
@@ -885,18 +1445,38 @@ impl<'window> PlotWindow<'window> {
             let app_input = app_frame
                 .as_ref()
                 .and_then(|(_, attempt, _, sink)| sink.as_ref().map(|_| (attempt, true)));
-            let frame_info = self.plot_overlay.render_app_frame(
+            let frame_info = self.plot_overlay.render_app_frame_with_editors(
                 ctx,
                 &mut self.plot_renderer,
                 &overlay_config,
                 overlay_metrics,
                 app_input,
+                menu_key,
+                |ui, frame, bounds, clip, layer, geometry| {
+                    self.app_editors.paint(
+                        ui,
+                        frame,
+                        bounds,
+                        clip,
+                        layer,
+                        geometry,
+                        &self.app_editor_bindings,
+                    );
+                },
             );
             plot_area = frame_info.plot_area;
             app_geometry = frame_info.app_geometry;
+            ordered_axes = frame_info.ordered_axes;
             app_activation = frame_info.app_activation;
+            menu_activation = frame_info.menu_activation;
         });
-
+        if let Some((point, screen)) =
+            native_context_release.filter(|_| full_output.pixels_per_point == 1.0)
+        {
+            app_geometry
+                .secondary_contacts
+                .record_native_release(point, screen);
+        }
         // Update pixels-per-point for input mapping and calculate data bounds
         let ppp_now = full_output.pixels_per_point;
         if ppp_now > 0.0 {
@@ -994,9 +1574,19 @@ impl<'window> PlotWindow<'window> {
         self.egui_state
             .handle_platform_output(&self.window, full_output.platform_output);
 
-        let tris = self
-            .egui_ctx
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
+        let composed_axes = self.plot_renderer.figure_has_app_grid_axes();
+        let grid_config = crate::core::plot_renderer::PlotRenderConfig {
+            theme: self.plot_renderer.theme.clone(),
+            background_color: self.plot_renderer.theme.build_theme().get_background_color(),
+            msaa_samples: 4,
+            ..Default::default()
+        };
+        let shapes = crate::overlay::ordered_axes::prepare(
+            emission, &mut encoder, &mut self.plot_renderer, &mut self.egui_renderer,
+            &grid_config, full_output.pixels_per_point, [self.config.width, self.config.height],
+            full_output.shapes, ordered_axes,
+        ).map_err(|error| WindowRenderError::AxisComposition(error.to_string()))?;
+        let tris = self.egui_ctx.tessellate(shapes, full_output.pixels_per_point);
         for (id, image_delta) in &full_output.textures_delta.set {
             self.egui_renderer.update_texture(
                 emission.device(),
@@ -1045,8 +1635,10 @@ impl<'window> PlotWindow<'window> {
                     )
                 })
                 .collect();
-            self.plot_renderer
-                .ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+            if !composed_axes {
+                self.plot_renderer
+                    .ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+            }
             let primary_rect = axes_plot_rects.first().copied().unwrap_or(plot_rect);
             let vx = (primary_rect.min.x * ppp).round();
             let vy = (primary_rect.min.y * ppp).round();
@@ -1099,12 +1691,18 @@ impl<'window> PlotWindow<'window> {
             }
 
             // If this figure has multiple displayed axes, render each through its viewport.
-            if axes_plot_rects.len() > 1 {
+            if composed_axes {
+                // Mounted axes are already encoded as ordered egui tiles.
+            } else if axes_plot_rects.len() > 1 {
                 let mut viewports: Vec<(u32, u32, u32, u32)> = Vec::new();
                 let mut hovered_axes: Option<usize> = None;
                 // Detect hovered subplot for camera interaction
                 let mouse_pos = self.mouse_position;
                 for (i, r) in axes_plot_rects.iter().enumerate() {
+                    if !r.is_positive() {
+                        viewports.push((0, 0, 0, 0));
+                        continue;
+                    }
                     let rx = (r.min.x * ppp).round();
                     let ry = (r.min.y * ppp).round();
                     let rw = (r.width() * ppp).round().max(1.0);
@@ -1203,16 +1801,21 @@ impl<'window> PlotWindow<'window> {
                     ..Default::default()
                 };
                 let cam = self.plot_renderer.camera().clone();
-                let _ = self.plot_renderer.render_camera_to_viewport(
-                    emission,
-                    &mut encoder,
-                    &view,
-                    scissor,
-                    &cfg,
-                    &cam,
-                    0,
-                    true,
-                );
+                if ppp == full_output.pixels_per_point {
+                    app_geometry.secondary.line_camera = LineContactCamera::new(scissor, ppp, &cam, cfg.depth_mode);
+                }
+                let pixel = self.context_popup.as_ref().and_then(|_| {
+                    app_frame.as_ref()?.1.line_pixel(&app_geometry)
+                });
+                if let Some(pixel) = pixel {
+                    sampled_line = self.plot_renderer.render_camera_to_viewport_with_line_sample(
+                        emission, self.adapter_flags, &mut encoder, &view, scissor, &cfg, &cam, 0, true, pixel,
+                    ).ok().and_then(|(_, capture)| capture);
+                } else {
+                    let _ = self.plot_renderer.render_camera_to_viewport(
+                        emission, &mut encoder, &view, scissor, &cfg, &cam, 0, true,
+                    );
+                }
             }
         }
 
@@ -1248,6 +1851,11 @@ impl<'window> PlotWindow<'window> {
             self.egui_renderer.free_texture(id);
         }
 
+        if app_frame.as_ref().is_some_and(|(_, attempt, viewport, _)| {
+            !attempt.grid_request_admits_paint(|| self.active_app_viewport() == Some(*viewport))
+        }) {
+            return Err(WindowRenderError::GridScrollRetired);
+        }
         // Submit commands
         emission.queue().submit(
             egui_prepare_commands
@@ -1258,14 +1866,68 @@ impl<'window> PlotWindow<'window> {
         if let Some((surface, attempt, viewport, input)) = app_frame {
             if self.active_app_viewport() == Some(viewport) {
                 let prime = attempt.input_epoch().is_none() && input.is_some();
-                let gesture = surface.presented_with_gesture(attempt, app_geometry, app_activation);
-                if let Some((input, gesture)) = input.zip(gesture) {
-                    input(gesture);
+                if let Some(gesture) = surface.acknowledge_frame(
+                    attempt, app_geometry, app_activation, menu_activation,
+                ) {
+                    if let Some((input, gesture)) = input.zip(gesture) {
+                        self.plot_overlay.settle_menu_selection(&self.egui_ctx, &gesture);
+                        input(gesture);
+                    }
+                    if let Some(scene) = &self.app_geometry_scene {
+                        if self.app_editors.after_present(
+                            &self.egui_ctx,
+                            &surface,
+                            scene,
+                            &self.app_editor_bindings,
+                        ) {
+                            self.window.request_redraw();
+                        }
+                    }
+                }
+                if let Some(sample) = sampled_line {
+                    if let Some(selected) = self.app_geometry_scene.as_ref() {
+                        if let Some(trigger) = surface.take_line_context_trigger(&selected.figure, &selected.scene, sample.pixel()) {
+                            self.context_line = PendingLineContext::new(trigger, sample);
+                            self.window.request_redraw();
+                        }
+                    }
+                }
+                if let Some(request) = self
+                    .app_geometry_scene
+                    .as_ref()
+                    .zip(self.context_popup.as_ref())
+                    .and_then(|(selected, resolve)| {
+                        resolve(surface.take_context_trigger(&selected.figure, &selected.scene)?)
+                    })
+                {
+                    self.activate_context_request(&surface, request);
+                }
+                if let Some(opening) = self.context_opening.as_mut() {
+                    let wake =
+                        std::task::Waker::from(Arc::new(ContextOpeningRedraw(self.window.clone())));
+                    let mut cx = std::task::Context::from_waker(&wake);
+                    if let std::task::Poll::Ready(popup) = opening.poll(&surface, &mut cx) {
+                        self.context_opening = None;
+                        if let Some(popup) = popup {
+                            if self.plot_overlay.mount_context_popup(
+                                &self.egui_ctx,
+                                &surface,
+                                popup,
+                            ) {
+                                self.window.request_redraw();
+                            }
+                        }
+                    }
                 }
                 if prime {
                     self.window.request_redraw();
                 }
+            } else {
+                surface.invalidate();
             }
+        }
+        if popup_was_open && !self.plot_overlay.has_context_popup() {
+            self.window.request_redraw();
         }
         self.presentation_count.record();
 
@@ -1289,13 +1951,12 @@ impl<'window> PlotWindow<'window> {
                     let mx = self.mouse_position.x;
                     let my = self.mouse_position.y;
                     if self.plot_renderer.figure_requires_axes_layout() {
-                        let rects = self.plot_overlay.compute_subplot_plot_rects(
-                            plot_rect,
-                            &self.plot_renderer,
-                            1.0,
-                        );
+                        let rects = self.axes_interaction_rects(plot_rect);
+                        let ordered = self.plot_renderer.figure_has_app_grid_axes();
+                        let exact_hit = self.grid_axes_at_mouse();
                         for (i, r) in rects.into_iter().enumerate() {
-                            if !self.plot_renderer.figure_axes_is_live(i) {
+                            if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive()
+                                || (ordered && exact_hit != Some(i)) {
                                 continue;
                             }
                             let rx = r.min.x * self.pixels_per_point;
@@ -1348,12 +2009,8 @@ impl<'window> PlotWindow<'window> {
                 if self.plot_renderer.figure_requires_axes_layout() {
                     // Pan only the subplot captured on mouse-down.
                     if let Some(i) = self.active_drag_axes {
-                        let rects = self.plot_overlay.compute_subplot_plot_rects(
-                            plot_rect,
-                            &self.plot_renderer,
-                            1.0,
-                        );
-                        if let Some(r) = rects.get(i) {
+                        let rects = self.axes_interaction_rects(plot_rect);
+                        if let Some(r) = rects.get(i).filter(|rect| rect.is_positive()) {
                             let rw = r.width() * self.pixels_per_point;
                             let rh = r.height() * self.pixels_per_point;
                             if let Some(cam) = self.plot_renderer.axes_camera_mut(i) {
@@ -1424,13 +2081,12 @@ impl<'window> PlotWindow<'window> {
         // Zoom in/out by scaling the orthographic projection. Anchor zoom at cursor when inside plot area.
         if let Some(plot_rect) = self.plot_overlay.plot_area() {
             if self.plot_renderer.figure_requires_axes_layout() {
-                let rects = self.plot_overlay.compute_subplot_plot_rects(
-                    plot_rect,
-                    &self.plot_renderer,
-                    1.0,
-                );
+                let rects = self.axes_interaction_rects(plot_rect);
+                let ordered = self.plot_renderer.figure_has_app_grid_axes();
+                let exact_hit = self.grid_axes_at_mouse();
                 for (i, r) in rects.iter().enumerate() {
-                    if !self.plot_renderer.figure_axes_is_live(i) {
+                    if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive()
+                        || (ordered && exact_hit != Some(i)) {
                         continue;
                     }
                     let rx = r.min.x * self.pixels_per_point;

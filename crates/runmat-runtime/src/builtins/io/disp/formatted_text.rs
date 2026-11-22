@@ -143,7 +143,7 @@ fn admits_default_preview(value: &Value) -> BuiltinResult<bool> {
     match value {
         Value::Object(object) => Ok(
             !crate::object::protocol::selected_receiver_has_authority(value)?
-                && !crate::class_registry::has_named_instance_method(object.class_name(), "disp"),
+                && !crate::class_registry::may_have_named_instance_method(object.class_name(), "disp"),
         ),
         Value::HandleObject(_) => Ok(false),
         _ => Ok(true),

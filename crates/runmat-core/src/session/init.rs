@@ -307,9 +307,12 @@ impl RunMatSession {
             function_registry: runmat_vm::FunctionRegistry::default(),
             next_semantic_function_id: 0,
             dynamic_function_cache: Rc::new(dynamic_cache::DynamicFunctionCache::default()),
+            selected_parallel_plugin_source: None,
             startup_user_path_authority,
             startup_environment_path,
             user_path_hydrated: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            native_build_project: None,
             #[cfg(not(target_arch = "wasm32"))]
             mex_runtime,
             #[cfg(not(target_arch = "wasm32"))]

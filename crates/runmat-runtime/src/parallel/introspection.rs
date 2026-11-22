@@ -12,23 +12,27 @@ pub async fn load_member_in_context(
     if let Value::Job(handle) = value {
         if property.eq_ignore_ascii_case("state") {
             return Some(
-                match context.execution().inspect_job_in_context(handle, context) {
-                    Ok(pending) => pending
-                        .await
-                        .map(|snapshot| {
-                            Value::string(if snapshot.state == ExecutionHandleState::Cancelled {
-                                "finished"
-                            } else {
-                                state_name(snapshot.state)
-                            })
-                        })
-                        .map_err(|error| service_error("job", error)),
-                    Err(error) => Err(service_error("job", error)),
-                },
+                job_state_name_in_context(context, handle)
+                    .await
+                    .map(Value::string),
             );
         }
     }
     load_member(context, value, property)
+}
+
+/// Resolve the ordinary Job State spelling from exactly one admitted snapshot.
+pub(crate) async fn job_state_name_in_context(
+    context: &RuntimeContext,
+    handle: &runmat_value::SharedJobHandle,
+) -> Result<&'static str, RuntimeError> {
+    context
+        .execution()
+        .inspect_job_in_context(handle, context)
+        .map_err(|error| service_error("job", error))?
+        .await
+        .map(|snapshot| job_state_name(snapshot.state))
+        .map_err(|error| service_error("job", error))
 }
 
 /// Resolve a property on an execution handle.
@@ -72,13 +76,7 @@ pub fn load_member(
             "state" => context
                 .execution()
                 .inspect_job(handle)
-                .map(|snapshot| {
-                    Value::string(if snapshot.state == ExecutionHandleState::Cancelled {
-                        "finished"
-                    } else {
-                        state_name(snapshot.state)
-                    })
-                })
+                .map(|snapshot| Value::string(job_state_name(snapshot.state)))
                 .map_err(|error| service_error("job", error)),
             "id" => Ok(Value::string(handle.id.to_string())),
             "runid" => context
@@ -214,6 +212,13 @@ pub(crate) fn selected_pool_display_properties(
         .map_err(|error| service_error("pool", error))?;
     Ok([PoolProperty::Connected, PoolProperty::NumWorkers]
         .map(|field| (field.name(), field.read(&snapshot))))
+}
+
+fn job_state_name(state: ExecutionHandleState) -> &'static str {
+    match state {
+        ExecutionHandleState::Cancelled => "finished",
+        state => state_name(state),
+    }
 }
 
 fn state_name(state: ExecutionHandleState) -> &'static str {

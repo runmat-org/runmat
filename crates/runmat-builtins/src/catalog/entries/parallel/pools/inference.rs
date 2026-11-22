@@ -1,6 +1,6 @@
 //! Session-pool facts are owned by the pool identities, not the parallel-data router.
 
-use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::catalog::inference::{argument_error, finish_fixed, literal_text};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, ExecutionFact, ValueFact, ValueKindFact,
@@ -12,10 +12,14 @@ fn pool() -> ValueFact {
 
 pub(super) fn infer_parpool(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let count = request.arguments.len();
+    // The runtime matches AttachedFiles exactly. The normalized literal
+    // accessor would erase the spelling needed for that distinction.
     let bad_option = count > 2
         && request
             .literals
-            .literal_string_at(count - 2)
+            .literal_args
+            .get(count - 2)
+            .and_then(literal_text)
             .is_some_and(|name| name != "AttachedFiles");
     let diagnostics = if count > 4 || bad_option {
         vec![argument_error(
@@ -103,30 +107,38 @@ mod tests {
     #[test]
     fn known_invalid_pool_forms_are_diagnosed() {
         let unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
-        assert!(!infer_parpool(
-            &request(
-                vec![unknown.clone(), unknown.clone(), unknown.clone()],
-                vec![
-                    LiteralValue::Unknown,
-                    LiteralValue::String("NotARealOption".into())
-                ]
-            ),
-            &PARPOOL_CATALOG_ENTRY,
-        )
-        .diagnostics
-        .is_empty());
-        assert!(infer_parpool(
-            &request(
-                vec![ValueFact::unknown(DynamicReason::RuntimeValue); 3],
-                vec![
-                    LiteralValue::Unknown,
-                    LiteralValue::String("AttachedFiles".into())
-                ],
-            ),
-            &PARPOOL_CATALOG_ENTRY,
-        )
-        .diagnostics
-        .is_empty());
+        for name in ["NotARealOption", "attachedfiles", "AttachedFiles "] {
+            let inferred = infer_parpool(
+                &request(
+                    vec![unknown.clone(); 3],
+                    vec![LiteralValue::Unknown, LiteralValue::String(name.into())],
+                ),
+                &PARPOOL_CATALOG_ENTRY,
+            );
+            let [diagnostic] = inferred.diagnostics.as_slice() else {
+                panic!("expected one diagnostic for {name:?}");
+            };
+            assert_eq!(diagnostic.code, "RM-CATALOG-PARPOOL-ARITY");
+        }
+        for attached in [
+            LiteralValue::String("AttachedFiles".into()),
+            LiteralValue::Character("AttachedFiles".into()),
+            LiteralValue::Keyword("AttachedFiles".into()),
+        ] {
+            for arity in [2, 3, 4] {
+                let mut literals = vec![LiteralValue::Unknown; arity];
+                literals[arity - 2] = attached.clone();
+                let inferred = infer_parpool(
+                    &request(vec![unknown.clone(); arity], literals),
+                    &PARPOOL_CATALOG_ENTRY,
+                );
+                assert!(
+                    inferred.diagnostics.is_empty(),
+                    "{:?}",
+                    inferred.diagnostics
+                );
+            }
+        }
         assert!(!infer_gcp(
             &request(vec![unknown], vec![LiteralValue::String("create".into())]),
             &GCP_CATALOG_ENTRY,

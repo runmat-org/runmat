@@ -33,6 +33,49 @@ mod mapped;
 #[derive(Default)]
 pub struct NativeFsProvider;
 
+fn unique_native_directory_entry(
+    directory: &Path,
+    extension: &str,
+    maximum_entries: usize,
+) -> io::Result<Option<DirEntry>> {
+    if !directory.is_absolute()
+        || extension.is_empty()
+        || !extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        || maximum_entries == 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "directory lookup requires an absolute directory, extension, and positive entry limit",
+        ));
+    }
+    let mut found = None;
+    for (index, entry) in fs::read_dir(directory)?.enumerate() {
+        if index >= maximum_entries {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "directory lookup exceeded its entry limit",
+            ));
+        }
+        let entry = entry?;
+        let name = entry.file_name();
+        if !Path::new(&name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|candidate| candidate.eq_ignore_ascii_case(extension))
+        {
+            continue;
+        }
+        if found.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "directory contains more than one matching name",
+            ));
+        }
+        found = Some(DirEntry::new(entry.path(), name, entry.file_type()?.into()));
+    }
+    Ok(found)
+}
+
 impl NativeFsProvider {
     /// Flush directory-entry changes without creating the directory or changing
     /// its permissions. Unsupported platforms/filesystems return an error;
@@ -141,6 +184,45 @@ impl FsProvider for NativeFsProvider {
     }
     fn path_namespace(&self) -> crate::FsPathNamespace {
         crate::FsPathNamespace::NativeOs
+    }
+
+    async fn unique_directory_entry_with_extension(
+        &self,
+        directory: &Path,
+        extension: &str,
+        maximum_entries: usize,
+    ) -> io::Result<Option<DirEntry>> {
+        unique_native_directory_entry(directory, extension, maximum_entries)
+    }
+
+    async fn read_dir_bounded(
+        &self,
+        directory: &Path,
+        maximum_entries: usize,
+    ) -> io::Result<Vec<DirEntry>> {
+        if !directory.is_absolute() || maximum_entries == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "bounded listing requires an absolute directory and positive entry limit",
+            ));
+        }
+        let mut entries = Vec::new();
+        for (index, entry) in fs::read_dir(directory)?.enumerate() {
+            if index >= maximum_entries {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "directory listing exceeded its entry limit",
+                ));
+            }
+            let entry = entry?;
+            entries.try_reserve(1).map_err(io::Error::other)?;
+            entries.push(DirEntry::new(
+                entry.path(),
+                entry.file_name(),
+                entry.file_type()?.into(),
+            ));
+        }
+        Ok(entries)
     }
 
     async fn open_mapped_backing(

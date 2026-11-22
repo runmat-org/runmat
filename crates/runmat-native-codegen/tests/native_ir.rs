@@ -385,6 +385,86 @@ fn lower(mir: &MirAssembly) -> runmat_native_codegen::NativeAssembly {
 }
 
 #[test]
+fn native_ir_retains_authored_free_call_roles_and_rejects_malformed_layout() {
+    let span = Span { start: 0, end: 8 };
+    let call = runmat_mir::MirCall {
+        callee: runmat_mir::MirCallee::Static(runmat_types::CallableIdentity::Builtin(
+            runmat_types::BuiltinId("run".into()),
+        )),
+        args: [
+            MirConstant::Number("1".into()),
+            MirConstant::String(runmat_types::StringLiteral("Skip".into())),
+            MirConstant::Bool(true),
+        ]
+        .into_iter()
+        .map(|constant| runmat_mir::MirCallArg::Single(MirOperand::Constant(constant)))
+        .collect(),
+        arg_spans: vec![span; 3],
+        syntax: runmat_types::CallSyntax::Plain,
+        requested_outputs: runmat_types::RequestedOutputCount::One,
+        fallback_policy: runmat_types::CallableFallbackPolicy::None,
+        workspace_first_name: None,
+        bare_identifier: false,
+        local_script_secret: None,
+        authored_arguments: Some(std::sync::Arc::new(
+            runmat_types::AuthoredCallLayout::from_syntax([false, true]),
+        )),
+        async_behavior: runmat_mir::AsyncBehaviorFact::MaySuspend,
+        effects: runmat_builtins::BuiltinEffects::none(),
+        workspace_effect: None,
+        environment_effect: None,
+        purity: runmat_builtins::BuiltinPurity::Impure,
+        semantic_kind: runmat_builtins::BuiltinSemanticKind::General,
+    };
+    let mir = function(vec![MirStmt {
+        kind: MirStmtKind::Assign {
+            place: MirPlace::Local(MirLocalId(0)),
+            value: MirRvalue::Call(call.clone()),
+        },
+        span,
+    }]);
+    let analysis = runmat_mir::analysis::analyze_assembly(&mir);
+    let mut executable = manifest(&analysis);
+    assert_eq!(
+        lower_with(&mir, &analysis, &executable).unwrap_err().code,
+        "native.ir.function_capabilities"
+    );
+    for function in &analysis.functions {
+        executable
+            .capabilities
+            .0
+            .extend(function.capabilities.0.iter().copied());
+    }
+    let native = lower_with(&mir, &analysis, &executable).unwrap();
+    let mut recovered = runmat_native_codegen::NativeAssembly::from_canonical_bytes(
+        &native.canonical_bytes().unwrap(),
+    )
+    .unwrap();
+    let retained = recovered.functions[0].blocks[0]
+        .instructions
+        .iter_mut()
+        .find_map(|instruction| match &mut instruction.operation {
+            runmat_native_codegen::NativeOperation::Rvalue {
+                value: MirRvalue::Call(call),
+                ..
+            } => Some(call),
+            _ => None,
+        })
+        .expect("ordinary Native IR rvalue owns the selected call");
+    assert_eq!(&*retained, &call);
+    retained.authored_arguments = Some(std::sync::Arc::new(
+        runmat_types::AuthoredCallLayout::from_syntax([false, true, false]),
+    ));
+    let error = recovered.verify().unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("invalid authored free-call argument positions"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn dotted_statement_discard_has_no_ssa_result_while_expression_keeps_one() {
     let span = Span { start: 0, end: 8 };
     for (sequence_use, expected_outputs) in
@@ -405,6 +485,7 @@ fn dotted_statement_discard_has_no_ssa_result_while_expression_keeps_one() {
                         member: runmat_types::MemberName("method".into()),
                         arguments: Vec::new(),
                         semantic_fallback: None,
+                        authored_arguments: None,
                     }],
                     sequence_use,
                     context: runmat_types::ObjectIndexingContext::Statement,
@@ -1004,7 +1085,8 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         .push(runmat_native_codegen::NativeClassDeclaration {
             display: None,
             class: identity.clone(),
-            parent: Some(identity.clone()),
+            direct_superclasses: vec![identity.clone()],
+            handle_compatible: None,
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),
@@ -1017,7 +1099,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         forged.verify().unwrap_err().code,
         "native.ir.super_constructor"
     );
-    forged.class_declarations[0].parent = None;
+    forged.class_declarations[0].direct_superclasses.clear();
     forged.class_declarations[0]
         .properties
         .push(runmat_native_codegen::NativeClassProperty {
@@ -1079,16 +1161,43 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         "native.ir.mir_class_declarations"
     );
     let parent = runmat_types::ClassIdentity::new("AotParent").expect("parent");
-    forged.class_declarations[0].parent = Some(parent.clone());
+    let first = runmat_types::ClassIdentity::from("OtherParent");
+    forged.class_declarations[0].direct_superclasses = vec![first.clone(), parent.clone()];
+    forged.class_declarations[0].handle_compatible = Some(false);
     forged
         .verify()
         .expect("unused open companion is structurally valid in generic native");
+    let encoded = forged.canonical_bytes().unwrap();
+    let recovered = runmat_native_codegen::NativeAssembly::from_canonical_bytes(&encoded).unwrap();
+    assert_eq!(
+        recovered.class_declarations[0].direct_superclasses,
+        vec![first, parent.clone()]
+    );
+    assert_eq!(
+        recovered.class_declarations[0].handle_compatible,
+        Some(false)
+    );
+    let mut duplicate = recovered;
+    duplicate.class_declarations[0]
+        .direct_superclasses
+        .push(parent.clone());
+    assert_eq!(
+        duplicate.verify().unwrap_err().code,
+        "native.ir.super_constructor"
+    );
+    let mut old = forged.clone();
+    old.schema_version = 24;
+    assert!(
+        old.verify().is_err(),
+        "legacy single-parent schema must not carry a parent list"
+    );
     forged
         .class_declarations
         .push(runmat_native_codegen::NativeClassDeclaration {
             display: None,
             class: parent,
-            parent: Some(identity),
+            direct_superclasses: vec![identity],
+            handle_compatible: None,
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),
@@ -1127,6 +1236,7 @@ fn generic_native_retains_unused_super_call_without_closing_external_parent() {
             workspace_first_name: None,
             bare_identifier: false,
             local_script_secret: None,
+            authored_arguments: None,
             async_behavior: runmat_mir::AsyncBehaviorFact::NeverSuspends,
             effects: runmat_builtins::BuiltinEffects::none(),
             workspace_effect: None,
@@ -1587,6 +1697,7 @@ fn expression_continuation_geometry_counts_nested_dotted_argument_cursors() {
                         member: runmat_types::MemberName("method".into()),
                         arguments: vec![call_argument; 3],
                         semantic_fallback: None,
+                        authored_arguments: None,
                     }],
                     sequence_use: SequenceUse::RequireSingle,
                     context: runmat_types::ObjectIndexingContext::Expression,
@@ -2487,6 +2598,7 @@ fn executor_builtin_call(name: &str) -> MirRvalue {
         workspace_first_name: None,
         bare_identifier: false,
         local_script_secret: None,
+        authored_arguments: None,
         async_behavior: match semantics.async_behavior {
             runmat_builtins::BuiltinAsyncBehavior::NeverSuspends => {
                 runmat_mir::AsyncBehaviorFact::NeverSuspends

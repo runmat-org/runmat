@@ -14,6 +14,7 @@ enum Rejection {
     PublishedSourceOrdinal,
     DuplicateOrigin,
     MissingOrigin,
+    OmittedSelectedBody,
     PriorProduct,
 }
 
@@ -148,7 +149,7 @@ fn private_selected_product_publication_checks_complete_graph_and_is_failure_ato
         );
         durable_ids.sort_by_key(|id| (*id == package_entry, id.0));
         executing
-            .attach_current_selected_executable_product(selected_ids, Rc::clone(&product))
+            .attach_current_selected_executable_product(selected_ids.iter().copied(), Rc::clone(&product))
             .expect("complete executing graph");
 
         let foreign_runtime = runmat_runtime::source_context::bind_portable_source_map_v2(
@@ -165,12 +166,33 @@ fn private_selected_product_publication_checks_complete_graph_and_is_failure_ato
         )
         .expect("independent authentic product");
 
+        // The executing registry may carry a prior issuance of the same
+        // portable definition. Its numeric ID and source/product owner
+        // differ, so it is not part of the current compilation's selection.
+        let prior_id = runmat_hir::FunctionId(
+            executing.functions.keys().map(|id| id.0).max().unwrap() + 1,
+        );
+        let prior_registry = unit
+            .runtime_bytecode(&foreign_runtime)
+            .expect("independent issued execution view")
+            .function_registry();
+        let mut prior = prior_registry.get_current(package_other).unwrap().clone();
+        let source = prior.source_id;
+        runmat_vm::remap_session_function(
+            &mut prior, prior_id, source, &std::collections::HashMap::new(),
+        ).expect("remap prior self-contained body into a distinct session slot");
+        prior.selected_executable_product = Some(Rc::clone(&foreign_product));
+        assert_eq!(prior.binding_origin, executing.get_current(package_other).unwrap().binding_origin);
+        assert_ne!(prior.source_id, executing.get_current(package_other).unwrap().source_id);
+        assert!(executing.functions.insert(prior_id, prior).is_none());
+
         for rejection in [
             Rejection::PublishedOwner,
             Rejection::PrivateBody,
             Rejection::PublishedSourceOrdinal,
             Rejection::DuplicateOrigin,
             Rejection::MissingOrigin,
+            Rejection::OmittedSelectedBody,
             Rejection::PriorProduct,
         ] {
             let mut active = executing.clone();
@@ -233,6 +255,7 @@ fn private_selected_product_publication_checks_complete_graph_and_is_failure_ato
                         .expect("private callee")
                         .binding_origin = Some(foreign);
                 }
+                Rejection::OmittedSelectedBody => {}
                 Rejection::PriorProduct => {
                     published
                         .functions
@@ -244,6 +267,9 @@ fn private_selected_product_publication_checks_complete_graph_and_is_failure_ato
             let error = published
                 .attach_published_selected_executable_product(
                     durable_ids.iter().copied(),
+                    selected_ids.iter().copied().filter(|id| {
+                        !matches!(rejection, Rejection::OmittedSelectedBody) || *id != package_private
+                    }),
                     &active,
                     Rc::clone(&product),
                 )
@@ -256,7 +282,7 @@ fn private_selected_product_publication_checks_complete_graph_and_is_failure_ato
                         &error,
                         runmat_vm::SelectedExecutableAttachmentError::AuthorityMismatch(_)
                     ),
-                    Rejection::DuplicateOrigin | Rejection::MissingOrigin => matches!(
+                    Rejection::DuplicateOrigin | Rejection::MissingOrigin | Rejection::OmittedSelectedBody => matches!(
                         &error,
                         runmat_vm::SelectedExecutableAttachmentError::Fingerprints(_)
                     ),
@@ -285,6 +311,7 @@ fn private_selected_product_publication_checks_complete_graph_and_is_failure_ato
         durable
             .attach_published_selected_executable_product(
                 durable_ids.iter().copied(),
+                selected_ids.iter().copied(),
                 &executing,
                 Rc::clone(&product),
             )

@@ -110,6 +110,7 @@ fn captured_argument_specs(instruction: &Instr) -> Option<&[ArgumentSpec]> {
         | Instr::CallBuiltinExpandMultiOutputUsingOutputSlot(_, specs, _)
         | Instr::CallFunctionExpandMultiOutput { specs, .. }
         | Instr::CallAutomaticStatement { specs, .. }
+        | Instr::CallAuthoredFree { specs, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutput { specs, .. }
         | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { specs, .. }
         | Instr::CallSemanticNestedFunctionExpandMultiOutput { specs, .. }

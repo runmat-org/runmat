@@ -50,6 +50,7 @@ pub(super) async fn pop_selector_components(
             .chain(expand_all.then_some(super::super::object::PreparedSelectorSource::Colon)),
         &mut roots,
         state,
+        None,
     )
     .await?;
     if arguments.next().is_some() {

@@ -18,6 +18,7 @@ enum PropertyBinding {
     Axes,
     UiTable,
     AppControl,
+    Menu,
     GridLayoutOptions,
     Child(Arc<PlotChildHandleState>),
 }
@@ -46,6 +47,10 @@ impl GraphicsPropertySelection {
             | GraphicsReceiverKind::UiTable { figure, .. }
             | GraphicsReceiverKind::AppControl { figure, .. }
             | GraphicsReceiverKind::GridLayoutOptions { figure, .. } => FigureHandle::from(figure),
+            GraphicsReceiverKind::Menu => receiver
+                .menu_figure()
+                .map(FigureHandle::from)
+                .ok_or(FigureError::InvalidPlotObjectHandle)?,
             GraphicsReceiverKind::PlotChild { id } => {
                 registry
                     .plot_children
@@ -66,6 +71,7 @@ impl GraphicsPropertySelection {
             GraphicsReceiverKind::Axes { .. } => PropertyBinding::Axes,
             GraphicsReceiverKind::UiTable { .. } => PropertyBinding::UiTable,
             GraphicsReceiverKind::AppControl { .. } => PropertyBinding::AppControl,
+            GraphicsReceiverKind::Menu => PropertyBinding::Menu,
             GraphicsReceiverKind::GridLayoutOptions { .. } => PropertyBinding::GridLayoutOptions,
             GraphicsReceiverKind::PlotChild { id } => PropertyBinding::Child(
                 registry
@@ -126,12 +132,16 @@ impl GraphicsPropertySelection {
                         }
                         PropertyBinding::UiTable
                         | PropertyBinding::AppControl
+                        | PropertyBinding::Menu
                         | PropertyBinding::GridLayoutOptions => false,
                     }
             }
             PropertyLocation::Figure(figure) => {
                 figure == self.figure
-                    && !matches!(&self.binding, PropertyBinding::GridLayoutOptions)
+                    && !matches!(
+                        &self.binding,
+                        PropertyBinding::GridLayoutOptions | PropertyBinding::Menu
+                    )
             }
             PropertyLocation::Axes(figure, index) => {
                 figure == self.figure
@@ -162,6 +172,14 @@ impl GraphicsPropertySelection {
 
     pub(crate) fn ensure_current(&self) -> Result<(), FigureError> {
         self.validate(&registry()).map(|_| ())
+    }
+
+    pub(crate) fn ensure_all_current(selections: &[Self]) -> Result<(), FigureError> {
+        let registry = registry();
+        for selection in selections {
+            selection.validate(&registry)?;
+        }
+        Ok(())
     }
 
     pub(super) fn successor(&self, registry: &PlotRegistry) -> Result<Self, FigureError> {
@@ -234,9 +252,12 @@ impl GraphicsPropertySelection {
                         .any(|frame| frame.slot == slot)
             }
             (
-                GraphicsReceiverKind::GridLayoutOptions { slot, .. },
+                GraphicsReceiverKind::GridLayoutOptions { child, .. },
                 PropertyBinding::GridLayoutOptions,
-            ) => super::app_control::layout_cell_in_state(state, slot, &self.receiver).is_some(),
+            ) => super::app_control::layout_cell_in_state(state, child, &self.receiver).is_some(),
+            (GraphicsReceiverKind::Menu, PropertyBinding::Menu) => {
+                state.app_menus.entry(&self.receiver).is_some()
+            }
             (GraphicsReceiverKind::PlotChild { id }, PropertyBinding::Child(selected)) => registry
                 .plot_children
                 .entries

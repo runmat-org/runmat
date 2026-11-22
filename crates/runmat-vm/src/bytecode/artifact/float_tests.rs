@@ -119,6 +119,7 @@ fn registry_capture_preserves_defaults_validation_bounds_and_class_defaults() {
             display: None,
             name: runmat_types::ClassIdentity::new("FloatDefaults").unwrap(),
             super_class: None,
+            direct_superclasses: None,
             is_sealed: false,
             is_abstract: false,
             methods: vec![],

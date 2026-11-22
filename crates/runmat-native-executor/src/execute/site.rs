@@ -417,6 +417,9 @@ fn execute_instruction(
             result: runmat_native_codegen::NativeRvalueResult::AutomaticStatement,
         } => {
             let result = match value {
+                runmat_mir::MirRvalue::SubscriptChain(chain) => {
+                    super::subscript_path::read_automatic_statement(state, chain)?
+                }
                 runmat_mir::MirRvalue::Call(call) => {
                     super::call::evaluate_automatic_statement(state, call)?
                 }

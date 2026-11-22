@@ -20,7 +20,9 @@ selectors and append. It does not settle the following questions:
 - Which suffix resolves an appended-name collision? Does explicitly reordered
   DataVariables reorder appended columns or preserve source order?
 - Is sparse input accepted, and does output remain sparse when the clipping
-  interval excludes zero? What classes and implicit-zero values result?
+  interval excludes zero? Does output storage depend on the bounds being dense
+  or sparse, or on a single broadcast column excluding zero? Which sparse bound
+  forms and classes are accepted for dense input?
 
 ## Store native outputs and exact errors
 
@@ -72,6 +74,13 @@ receipt.sparseZeroInside = capture(@() clip(S,-1,2));
 receipt.sparseZeroOutside = capture(@() clip(S,1,2));
 receipt.sparseLogical = capture(@() clip(logical(S),false,true));
 receipt.sparseSingle = capture(@() clip(single(S),single(-1),single(2)));
+receipt.sparseRowZeroInside = capture(@() clip(S,[-1 -2 -3],2));
+receipt.sparseRowZeroOutside = capture(@() clip(S,[-1 1 -3],2));
+receipt.sparseInputAndBounds = capture(@() clip(S,sparse([-1 0 -3]),sparse([2;2])));
+D = [-3 -3;1 NaN;9 9];
+receipt.denseWithSparseBounds = capture(@() clip(D,sparse([0 2]),sparse([5;4;6])));
+receipt.denseWithSparseLogicalScalar = capture(@() clip(D,-Inf,logical(sparse(1))));
+receipt.pagedWithSparsePlane = capture(@() clip(cat(3,D,D),-Inf,sparse([0 2;5 3;6 4])));
 save('clip-r2026a-receipt.mat','receipt');
 
 function record = capture(call)

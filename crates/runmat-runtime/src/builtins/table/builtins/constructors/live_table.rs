@@ -2,10 +2,7 @@
 
 use super::*;
 use crate::builtins::common::arg_tokens::scalar_keyword_eq;
-use crate::builtins::plotting::{
-    properties::select_graphics_property,
-    state::{app_table, SelectedAppFigure},
-};
+use crate::builtins::plotting::{properties::select_graphics_property, state::app_table};
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::RuntimeError;
@@ -31,22 +28,15 @@ pub(super) async fn try_create(
         return Ok(None);
     };
     let selection = match select_graphics_property(parent_value, BUILTIN)? {
-        Some(selection)
-            if matches!(
-                selection.receiver().kind(),
-                runmat_value::GraphicsReceiverKind::Figure { .. }
-            ) =>
-        {
-            selection
-        }
+        Some(selection) if app_table::accepts_parent_kind(selection.receiver().kind()) => selection,
         _ if positional => return Ok(None),
         _ => {
             return Err(invalid_argument(
-                "uitable: Parent must be a live app figure",
+                "uitable: Parent must be a live app figure or selected grid",
             ))
         }
     };
-    let Some(parent) = SelectedAppFigure::try_capture(selection, BUILTIN)? else {
+    let Some(parent) = app_table::capture_parent(runtime, selection)? else {
         return Ok(None);
     };
     let runtime = runtime.ok_or_else(|| {
@@ -95,6 +85,11 @@ pub(super) async fn try_create(
                 "uitable: unsupported or duplicate live table property",
             ));
         }
+    }
+    if seen_position && app_table::is_grid_parent(&parent) {
+        return Err(invalid_argument(
+            "uitable: GridLayout controls the child's Position",
+        ));
     }
     work.check()?;
     let data = data.cloned().unwrap_or_else(|| {

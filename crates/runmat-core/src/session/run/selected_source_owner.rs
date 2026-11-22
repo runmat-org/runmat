@@ -215,6 +215,7 @@ pub(super) fn attach_selected_executable_product(
                 .copied()
                 .filter(|id| durable.get_current(*id).is_some())
                 .collect::<Vec<_>>(),
+            ids.iter().copied(),
             executing,
             product.clone(),
         )

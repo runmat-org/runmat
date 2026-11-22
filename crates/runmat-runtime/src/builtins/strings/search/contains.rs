@@ -17,7 +17,7 @@ use crate::{build_runtime_error, gather_if_needed_async, BuiltinResult, RuntimeE
 use crate::builtins::common::broadcast::{broadcast_index, broadcast_shapes, compute_strides};
 
 use super::text_utils::{logical_result, parse_ignore_case, TextCollection, TextElement};
-use crate::builtins::strings::core::compat::pattern_regex;
+use crate::builtins::strings::core::compat::pattern_regex_with_case;
 
 const BUILTIN_NAME: &str = "contains";
 
@@ -59,9 +59,13 @@ async fn contains_builtin(
         contains_error_with_message(err.message().to_string(), &CONTAINS_ERROR_INVALID_INPUT)
     })?;
     if matches!(pattern, Value::Object(_)) {
-        let regex = pattern_regex(&pattern, BUILTIN_NAME).map_err(|err| {
-            contains_error_with_message(err.message().to_string(), &CONTAINS_ERROR_INVALID_INPUT)
-        })?;
+        let regex =
+            pattern_regex_with_case(&pattern, BUILTIN_NAME, ignore_case).map_err(|err| {
+                contains_error_with_message(
+                    err.message().to_string(),
+                    &CONTAINS_ERROR_INVALID_INPUT,
+                )
+            })?;
         return evaluate_contains_regex(&subject, &regex, ignore_case);
     }
     let patterns = TextCollection::from_pattern(BUILTIN_NAME, pattern).map_err(|err| {

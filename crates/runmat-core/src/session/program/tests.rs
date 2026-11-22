@@ -163,6 +163,16 @@ end
             std::fs::write(&path, before).unwrap();
 
             let service = &session.program_service;
+            assert!(
+                service
+                    .enter_native_foreground_build_tool(
+                        &original,
+                        &runtime,
+                        original.functions().resolve_name("entry").unwrap(),
+                    )
+                    .is_none(),
+                "an ordinary procedure cannot issue a foreground script frame"
+            );
             let guard = service
                 .enter_foreground_build_tool(&original, &runtime)
                 .unwrap();
@@ -201,7 +211,7 @@ end
                     assert!(!output.exists(), "authoring ran a task");
                     let caller_cwd = runmat_filesystem::current_dir().unwrap();
                     authored
-                        .run(runtime.clone(), Vec::new())
+                        .run(runtime.clone(), Vec::new(), Vec::new())
                         .unwrap()
                         .await
                         .unwrap();
@@ -237,5 +247,85 @@ end
                 })
                 .await;
         })
+    });
+}
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
+#[test]
+fn warm_native_foreground_plan_runs_exact_tasks_without_replaying() {
+    use runmat_value::Value;
+    crate::tests::with_filesystem_and_gc(|| {
+        let _provider = runmat_filesystem::replace_provider(std::sync::Arc::new(
+            runmat_filesystem::NativeFsProvider,
+        ));
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().canonicalize().unwrap().join("buildfile.m");
+        std::fs::write(
+            &path,
+            r#"
+function plan = buildfile()
+plan = buildplan(localfunctions);
+plan.DefaultTasks = "stamp";
+end
+function stampTask(context)
+assert(strcmp(context.Task.Name,'stamp'));
+fid = fopen('stamp.txt','a');
+assert(fid >= 0);
+fprintf(fid,'x');
+fclose(fid);
+end
+"#,
+        )
+        .unwrap();
+        let receipt = path.with_file_name("stamp.txt");
+        let path = path.to_str().unwrap().replace('\'', "''");
+        let source = format!(
+            r#"
+plan = matlab.buildtool.Plan.load('{path}');
+skipped = run(plan, Skip={{'stamp'}});
+ran = plan.run(ContinueOnFailure=true);
+"#
+        );
+        let mut session = RunMatSession::with_options(true, false).unwrap();
+        session.set_native_tiering_config_for_testing(runmat_jit::tiering::TieringConfig {
+            generic_hot_threshold: 1,
+            specialized_hot_threshold: 100,
+            deterministic: true,
+            ..Default::default()
+        });
+        let mut ran_native = false;
+        for attempt in 1..=6 {
+            let outcome = crate::execute_text_request_for_testing(&mut session, &source)
+                .unwrap_or_else(|error| panic!("attempt {attempt}: {error}"));
+            assert!(
+                outcome.error.is_none(),
+                "attempt {attempt}: {:?}",
+                outcome.error
+            );
+            ran_native |= outcome.used_jit;
+            let values = session.get_variables().unwrap();
+            for (name, skipped) in [("skipped", true), ("ran", false)] {
+                let Some(Value::Object(result)) = values.get(name) else {
+                    panic!("{name} is not a scalar BuildResult");
+                };
+                assert!(result.is_class(runmat_types::standard::BUILD_RESULT));
+                assert_eq!(result.property("Failed"), Some(&Value::Bool(false)));
+                let Some(Value::ObjectArray(tasks)) = result.property("TaskResults") else {
+                    panic!("{name} does not own its TaskResults");
+                };
+                let [Value::Object(task)] = tasks.data() else {
+                    panic!("{name} has an unexpected task count");
+                };
+                assert_eq!(task.property("Skipped"), Some(&Value::Bool(skipped)));
+            }
+            assert_eq!(
+                std::fs::read_to_string(&receipt).unwrap(),
+                "x".repeat(attempt)
+            );
+        }
+        assert!(
+            ran_native,
+            "the foreground Plan fixture must enter native code"
+        );
     });
 }

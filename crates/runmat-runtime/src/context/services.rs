@@ -557,6 +557,17 @@ pub trait RuntimeHostService {
         Ok(())
     }
 
+    /// Bind an already-retained project whose lifecycle the host can attest
+    /// for this exact discovery receipt. This lookup must not open a project,
+    /// execute startup files, re-read the descriptor, or search by CWD.
+    /// The host retains the strong owner until it retires its observation.
+    fn select_captured_matlab_project(
+        &self,
+        _descriptor: &super::MatlabProjectDescriptor,
+    ) -> Result<Option<super::MatlabProjectLifecycleOwner>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Portable hosts reject interaction even when an ambient response is queued.
     fn accepts_queued_interaction(&self) -> bool {
         true
@@ -1840,6 +1851,10 @@ pub trait RuntimeCompiledBuildFile {
     fn path(&self) -> &std::path::Path;
     fn revision(&self) -> &runmat_execution::ProgramRevision;
     fn check_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError>;
+    fn load_plan(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError>;
     fn author(
         self: Box<Self>,
         runtime: RuntimeContext,
@@ -1859,6 +1874,8 @@ pub trait RuntimeAuthoredBuildPlan {
         self: Box<Self>,
         runtime: RuntimeContext,
         requested: Vec<String>,
+        skip: Vec<String>,
+        continue_on_failure: bool,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError>;
 }
 
@@ -1872,6 +1889,15 @@ pub enum RuntimeBuildToolIntent {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
+#[derive(Default)]
+pub struct RuntimeBuildPlanRunOptions {
+    pub skip: Vec<String>,
+    pub continue_on_failure: bool,
+    pub task_arguments: Option<super::RuntimeBuildTaskArguments>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
 pub struct RuntimeBuildToolTask {
     pub name: String,
     pub description: String,
@@ -1879,6 +1905,59 @@ pub struct RuntimeBuildToolTask {
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
+    /// Static Plan.load after normal class resolution; requires a live
+    /// foreground program and owns the exact resulting loaded value.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn load_build_plan(
+        &self,
+        _runtime: RuntimeContext,
+        _file_or_folder: Option<std::path::PathBuf>,
+    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
+        Err(unavailable_build_plan_method())
+    }
+
+    /// Instance Plan.run receives a live value rather than a request path.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn run_build_plan(
+        &self,
+        _runtime: RuntimeContext,
+        _plan: &Value,
+        _requested: Vec<String>,
+        _options: RuntimeBuildPlanRunOptions,
+    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
+        Err(unavailable_build_plan_method())
+    }
+
+    /// Identify the exact compiler-projected BuildTool command in the live
+    /// foreground caller, independently of ordinary function resolution.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn is_selected_build_tool_command(
+        &self,
+        _runtime: &RuntimeContext,
+        _source: crate::source_context::RuntimeSourceRef,
+        _span: runmat_types::Span,
+        _word_count: usize,
+    ) -> bool {
+        false
+    }
+
+    /// Invoke only after the ordinary callable resolver declined this name.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn invoke_selected_build_tool_command(
+        &self,
+        _runtime: RuntimeContext,
+        _source: crate::source_context::RuntimeSourceRef,
+        _span: runmat_types::Span,
+        _word_count: usize,
+    ) -> Option<RuntimeServiceFuture<Result<crate::execution::RootedValueSequence, RuntimeError>>>
+    {
+        None
+    }
+
     /// Capture the source for an already-resolved BuildTool command. Leaving
     /// the selected interpreter frame must retire a pending capture.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1926,6 +2005,17 @@ pub trait RuntimeProgramService {
             .build())
     }
 
+    /// Inspect the original selected current folder for a standalone Plan.
+    /// Hosts that cannot certify an observation leave Project unavailable.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn inspect_standalone_build_plan(
+        &self,
+        _runtime: RuntimeContext,
+    ) -> Option<RuntimeServiceFuture<crate::BuiltinResult<super::StandaloneBuildPlanLocation>>> {
+        None
+    }
+
     /// Freeze this function's original product after validating its active caller.
     fn freeze_executable(
         &self,
@@ -1938,6 +2028,13 @@ pub trait RuntimeProgramService {
         origin: runmat_execution::FunctionBindingOrigin,
         display_name: &str,
     ) -> Result<RuntimeProgramCallable, crate::RuntimeError>;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn unavailable_build_plan_method() -> RuntimeError {
+    crate::build_runtime_error("Plan methods require a selected foreground interpreter")
+        .with_identifier("RunMat:BuildTool:ActiveInterpreter")
+        .build()
 }
 
 /// Narrow, typed ports composed by the host. An absent port is meaningful and
@@ -1986,6 +2083,8 @@ impl RuntimeServicePorts {
                 deny_ambient_local: false,
                 call: None,
                 builtin: None,
+                #[cfg(feature = "portfolio-qualification")]
+                portfolio_qualification: None,
                 base_workspace: None,
                 object: None,
                 host: None,
@@ -2286,6 +2385,22 @@ impl RuntimeServicePorts {
             .or(self.shared.builtin.as_ref())
     }
 
+    #[cfg(feature = "portfolio-qualification")]
+    pub(crate) fn with_portfolio_qualification(
+        mut self,
+        qualification: Rc<crate::builtin::PortfolioQualification>,
+    ) -> Self {
+        Rc::make_mut(&mut self.shared).portfolio_qualification = Some(qualification);
+        self
+    }
+
+    #[cfg(feature = "portfolio-qualification")]
+    pub(crate) fn portfolio_qualification(
+        &self,
+    ) -> Option<&Rc<crate::builtin::PortfolioQualification>> {
+        self.shared.portfolio_qualification.as_ref()
+    }
+
     pub fn require_builtin(
         &self,
         operation: impl Into<String>,
@@ -2456,6 +2571,23 @@ impl RuntimeServicePorts {
             self.shared.graphics_callbacks.as_ref()
         }
     }
+
+    /// Restore only the selected graphics capabilities of an already
+    /// validated foreground caller after selecting its retained callback body.
+    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    pub(crate) fn with_selected_foreground_graphics(mut self, caller: &Self) -> Self {
+        let graphics = caller.graphics_presentation().cloned();
+        let callbacks = caller.graphics_callback_queue().cloned();
+        let shared = Rc::make_mut(&mut self.shared);
+        if let Some(selected) = &mut shared.selected_ui {
+            selected.graphics = graphics;
+            selected.callbacks = callbacks;
+        } else {
+            shared.graphics_presentation = graphics;
+            shared.graphics_callbacks = callbacks;
+        }
+        self
+    }
     port_accessors!(
         with_object,
         object,
@@ -2527,6 +2659,24 @@ impl RuntimeServicePorts {
             .or(self.shared.host.as_ref())
     }
 
+    pub(super) fn matlab_project_host(&self) -> Option<&Rc<dyn RuntimeHostService>> {
+        // Restricted products have no selected project lifecycle capability.
+        // A session presenter must not supply that missing authority.
+        if self.shared.deny_ambient_local || self.shared.selected_local.is_some() {
+            return None;
+        }
+        self.host()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn allows_explicit_local_matlab_project_inspection(&self) -> bool {
+        // The standalone native caller owns this observation. An application
+        // host or restricted product must use its own selected lifecycle.
+        !self.shared.deny_ambient_local
+            && self.shared.selected_local.is_none()
+            && self.host().is_none()
+    }
+
     pub fn require_host(
         &self,
         operation: impl Into<String>,
@@ -2558,12 +2708,37 @@ impl RuntimeServicePorts {
             .filter(|service| service.is_selected_for_presentation())
     }
 
+    /// Check dormant lazy app ownership without granting access to a surface.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn supports_web_app_execution_input(&self) -> bool {
+        self.installed_graphics_presentation()
+            .is_some_and(|service| service.supports_web_app_execution_input())
+    }
+
+    /// Bind the foreground callback flight to this exact installed host.
+    /// A dormant lazy host can admit the flight before opening any surface.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub fn select_web_app_execution_input(
+        &self,
+        runtime: &RuntimeContext,
+        execution: &super::GraphicsCallbackExecutionIngress,
+    ) -> Result<Rc<dyn RuntimeGraphicsPresentationService>, RuntimeError> {
+        let presentation = self.installed_graphics_presentation().ok_or_else(|| {
+            RuntimeCapabilityError::new(RuntimeCapability::GraphicsPresentation, "selected app input")
+                .into_runtime_error()
+        })?;
+        presentation.select_web_app_execution_input(runtime, execution)?;
+        Ok(presentation.clone())
+    }
+
     #[cfg(feature = "plot-core")]
     pub(crate) fn explicit_app_figure_presentation(
         &self,
     ) -> Option<&Rc<dyn RuntimeGraphicsPresentationService>> {
         self.installed_graphics_presentation()
-            .filter(|service| service.mounts_first_explicit_app_figure())
+            .filter(|service| service.mounts_explicit_app_figures())
     }
 
     /// Retire the same selected scope's host even if it is still dormant.
@@ -2574,7 +2749,7 @@ impl RuntimeServicePorts {
         }
     }
 
-    #[cfg(all(test, feature = "plot-core"))]
+    #[cfg(feature = "plot-core")]
     pub(crate) fn require_fresh_app_figure_presentation(
         &self,
         operation: &'static str,

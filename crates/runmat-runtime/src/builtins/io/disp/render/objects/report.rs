@@ -62,7 +62,7 @@ fn admit_report(
         && !matches!(value, Value::Object(object) if object.selected_class().is_some())
         && !matches!(
             value,
-            Value::HandleObject(_) | Value::ObjectArray(_) | Value::MException(_)
+            Value::HandleObject(_) | Value::ObjectArray(_) | Value::MException(_) | Value::Job(_)
         )
     {
         require_unbounded_workspace(
@@ -122,6 +122,11 @@ async fn publish_value(
                 crate::parallel::introspection::selected_pool_display_properties(runtime, handle)?;
             publish_supported_properties(runtime, allocation, value, members)
         }
+        Value::Job(handle) => {
+            let state =
+                crate::parallel::introspection::job_state_name_in_context(runtime, handle).await?;
+            publish_job_state(runtime, allocation, state)
+        }
         Value::Num(_)
         | Value::Int(_)
         | Value::Tensor(_)
@@ -159,7 +164,6 @@ async fn publish_value(
         | Value::ClassRef(_)
         | Value::Future(_)
         | Value::Task(_)
-        | Value::Job(_)
         | Value::Distributed(_)
         | Value::Composite(_)
         | Value::Foreign(_)
@@ -167,6 +171,27 @@ async fn publish_value(
             "other value representations require their display owner",
         )),
     }
+}
+
+fn publish_job_state(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    state: &'static str,
+) -> Result<(), RuntimeError> {
+    let render = |out: &mut dyn fmt::Write| {
+        writeln!(
+            out,
+            "parallel.Job with supported properties:\n  State: \"{state}\""
+        )
+    };
+    if allocation.is_managed() {
+        return record_measured_output(runtime, allocation, ConsoleStream::Stdout, render);
+    }
+    check_allocation(runtime, allocation)?;
+    let mut text = String::new();
+    render(&mut text).expect("writing selected Job State to a String");
+    let _scope = runtime.enter();
+    record_console_line_guarded(ConsoleStream::Stdout, text, &|| allocation.check(runtime))
 }
 
 fn supports_managed_intrinsic(value: &Value) -> bool {
@@ -298,6 +323,16 @@ fn publish_managed_object(
     value: &Value,
     subject: &Subject<'_>,
 ) -> Result<(), RuntimeError> {
+    if subject.deleted {
+        let class = subject.selected.declarations().class().display_name();
+        return record_measured_output_guarded(
+            runtime,
+            allocation,
+            ConsoleStream::Stdout,
+            || check_object_receiver(runtime, allocation, || subject.check()),
+            |out| writeln!(out, "handle to deleted {class}"),
+        );
+    }
     let handle_snapshot = if let Some(Value::HandleObject(handle)) = subject.scalar {
         let snapshot =
             SelectedHandleMutation::capture(Some(runtime), handle).map_err(
@@ -415,16 +450,14 @@ fn publish_managed_object(
     let class = layout.class().display_name();
     let presentation = runmat_value::get_display_presentation();
     let check_receiver = || {
-        if handle_snapshot
-            .as_ref()
-            .is_some_and(|snapshot| snapshot.check_current().is_err())
-        {
-            // Preserve a concurrent invocation cancellation before mapping a
-            // changed receiver to the console's stale-admission diagnostic.
-            allocation.check(runtime)?;
-            return Err(HostAllocationError::StaleAuthority);
-        }
-        Ok(())
+        check_object_receiver(runtime, allocation, || {
+            if let Some(snapshot) = &handle_snapshot {
+                return snapshot
+                    .check_current()
+                    .map_err(|_| unavailable("the selected handle changed before the report"));
+            }
+            subject.check_handle_elements()
+        })
     };
     record_measured_output_guarded(
         runtime,
@@ -439,10 +472,11 @@ fn publish_managed_object(
                 }
             }
             out.write_str(class)?;
+            if subject.selected.declarations().is_handle_class() {
+                out.write_str(" (handle)")?;
+            }
             if object.is_none() {
                 out.write_str(" array")?;
-            } else if handle_snapshot.is_some() {
-                out.write_str(" (handle)")?;
             }
             if !members.is_empty() {
                 out.write_str(" with properties:")?;
@@ -471,6 +505,19 @@ fn publish_managed_object(
             write_names(out, "Superclasses", &parents)
         },
     )
+}
+
+fn check_object_receiver(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    check: impl FnOnce() -> Result<(), RuntimeError>,
+) -> Result<(), HostAllocationError> {
+    if check().is_err() {
+        // Preserve cancellation before classifying a changed receiver.
+        allocation.check(runtime)?;
+        return Err(HostAllocationError::StaleAuthority);
+    }
+    Ok(())
 }
 
 fn write_member(

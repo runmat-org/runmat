@@ -91,7 +91,7 @@ fn text_and_attributes_reject_invalid_xml_characters_without_filtering() {
     object.insert("TextContent".into(), Value::String("a\tb\nc\rd😀".into()));
     assert_eq!(
         serialize(Value::Object(object.finish())).unwrap(),
-        "<root>a\tb\nc\rd😀</root>"
+        "<root>a\tb\nc&#xD;d😀</root>"
     );
 }
 

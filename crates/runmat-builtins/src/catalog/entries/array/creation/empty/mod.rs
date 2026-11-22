@@ -1,5 +1,6 @@
 mod contract;
 mod documentation;
+mod half;
 mod inference;
 mod int8;
 mod int16;
@@ -11,6 +12,7 @@ mod uint32;
 mod uint64;
 use crate::*;
 pub use contract::*;
+pub use half::*;
 pub use int16::*;
 pub use int32::*;
 pub use int64::*;
@@ -65,6 +67,7 @@ pub const EMPTY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 };
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &EMPTY_CATALOG_ENTRY,
+    &HALF_EMPTY_CATALOG_ENTRY,
     &INT8_EMPTY_CATALOG_ENTRY,
     &INT16_EMPTY_CATALOG_ENTRY,
     &INT32_EMPTY_CATALOG_ENTRY,

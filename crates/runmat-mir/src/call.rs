@@ -23,6 +23,14 @@ pub struct MirCall {
     pub bare_identifier: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_script_secret: Option<LocalScriptSecretUse>,
+    /// Only a resolved free call has this layout. Dotted subscript paths
+    /// have separate receiver/argument admission.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::indexing::retained_metadata"
+    )]
+    pub authored_arguments: Option<std::sync::Arc<runmat_types::AuthoredCallLayout>>,
     pub async_behavior: AsyncBehaviorFact,
     pub effects: BuiltinEffects,
     pub workspace_effect: Option<BuiltinWorkspaceEffect>,
@@ -31,7 +39,7 @@ pub struct MirCall {
     pub semantic_kind: BuiltinSemanticKind,
 }
 
-pub const SCRIPT_SECRET_BUILTIN: &str = "getSecret";
+pub use runmat_types::SCRIPT_SECRET_BUILTIN;
 
 /// Classification issued only for a direct, resolved local builtin call.
 /// Value use and visibility are determined before implicit output lowering.
@@ -53,6 +61,44 @@ impl LocalScriptSecretUse {
 }
 
 impl MirCall {
+    /// Only statically resolved, plain free calls with an admitted owner may
+    /// carry authored roles. Other source forms use their own dispatch.
+    pub fn validate_authored_free_arguments(&self) -> Result<(), &'static str> {
+        let Some(layout) = &self.authored_arguments else {
+            return Ok(());
+        };
+        let MirCallee::Static(CallableIdentity::Builtin(id)) = &self.callee else {
+            return Err("authored free-call arguments lack a selected builtin");
+        };
+        if id.0 != "run"
+            || self.syntax != CallSyntax::Plain
+            || self.bare_identifier
+            || self.local_script_secret.is_some()
+            || self.fallback_policy != CallableFallbackPolicy::None
+            || self
+                .workspace_first_name
+                .as_ref()
+                .is_some_and(|name| name.0 != id.0)
+        {
+            return Err("authored free-call argument roles do not match the selected builtin call");
+        }
+        layout
+            .validate(self.args.len())
+            .map_err(|_| "invalid authored free-call argument positions")?;
+        if self
+            .args
+            .iter()
+            .any(|arg| matches!(arg, MirCallArg::Expansion(_)))
+            || layout
+                .named_pair_starts()
+                .iter()
+                .any(|&slot| !matches!(self.args[slot], MirCallArg::Single(_)))
+        {
+            return Err("authored free-call key and capture roles do not match their operands");
+        }
+        Ok(())
+    }
+
     pub fn requires_local_script_secret(&self) -> bool {
         self.local_script_secret.is_some()
             || matches!(&self.callee, MirCallee::Static(CallableIdentity::Builtin(id))

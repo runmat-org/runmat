@@ -725,6 +725,74 @@ fn native_graphics_auto_survives_redirected_stdout() {
     );
 }
 
+// Select the same product CLI owner as the virtual-display smoke above.
+// Run explicitly with runmat-runtime/menu-qualification on an X11 display.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires an X11 display and the selected Grid qualification feature"]
+fn selected_native_grid_scroll_uses_presented_viewport() {
+    let directory = TempDir::new().unwrap();
+    let configuration = write_test_config(directory.path());
+    let script = directory.path().join("selected_grid_viewport.m");
+    fs::write(
+        &script,
+        concat!(
+            "selectedGridBrowser = false;\n",
+            include_str!("fixtures/selected_grid_viewport.m"),
+            "\nclose(fig);\n",
+            "implicitGrid = uigridlayout;\n",
+            "implicitFigure = get(implicitGrid, 'Parent');\n",
+            "assert(isvalid(implicitFigure));\n",
+            "assert(isequal(get(implicitGrid, 'RowHeight'), {'1x', '1x'}));\n",
+            "assert(isequal(get(implicitGrid, 'ColumnWidth'), {'1x', '1x'}));\n",
+            "close(implicitFigure);\n",
+            "disp('selected-grid-bare-constructor-ok');\n",
+        ),
+    )
+    .unwrap();
+    let output = Command::new(get_binary_path())
+        .args(["--plot-mode", "auto"])
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", configuration)
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("HEADLESS")
+        .env_remove("NO_GUI")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("RUNMAT_DISABLE_INTERACTIVE_PLOTS")
+        .env_remove("RUNMAT_HOST_MANAGED_PLOTS")
+        .env("RUNMAT_TELEMETRY_ENABLED", "false")
+        .env("RUNMAT_OTEL_ENABLED", "false")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    let checkpoints: Vec<_> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("selected-grid-"))
+        .collect();
+    assert_eq!(
+        checkpoints,
+        [
+            "selected-grid-before-scroll",
+            "selected-grid-after-scroll",
+            "selected-grid-viewport-ok",
+            "selected-grid-bare-constructor-ok",
+        ],
+        "{stdout}\n{stderr}"
+    );
+    assert!(!directory.path().join("plot.png").exists());
+}
+
 #[test]
 fn explicit_headless_does_not_open_an_advertised_display() {
     let directory = TempDir::new().unwrap();

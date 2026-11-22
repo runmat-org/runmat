@@ -97,16 +97,24 @@ fn resident_owner_rejects_overflowing_shape_before_publication() {
 
 #[test]
 fn invalid_context_has_stable_identifier() {
+    let automatic = indexing_context_value(IndexingContext::AutomaticStatement);
+    assert_eq!(
+        parse_indexing_context(&automatic)
+            .expect("automatic statement projects to the public enum"),
+        IndexingContext::Statement
+    );
     let target = cell(vec![Value::Num(1.0)]);
     let descriptor = substruct(crate::OBJECT_INDEX_PAREN, cell(vec![Value::Num(1.0)]));
-    let err = block_on(num_arguments_from_subscript_builtin(
-        target,
-        descriptor,
-        Value::String("Loop".to_string().into()),
-    ))
-    .expect_err("invalid context should fail");
-    assert_eq!(
-        err.identifier(),
-        Some("RunMat:numArgumentsFromSubscript:InvalidContext")
-    );
+    for invalid in ["Loop", "AutomaticStatement"] {
+        let err = block_on(num_arguments_from_subscript_builtin(
+            target.clone(),
+            descriptor.clone(),
+            Value::string(invalid),
+        ))
+        .expect_err("invalid context should fail");
+        assert_eq!(
+            err.identifier(),
+            Some("RunMat:numArgumentsFromSubscript:InvalidContext")
+        );
+    }
 }

@@ -4802,6 +4802,12 @@ classdef A
       v = 3;
     end
   end
+  methods (Access=protected)
+    function mark(obj, inputs)
+      assert(nargout == 0);
+      assert(inputs == 17);
+    end
+  end
 end
 "#,
     )
@@ -4814,12 +4820,35 @@ classdef B < A
     function v = f(obj)
       v = f@A(obj) + 4;
     end
+    function mark(obj, inputs)
+      if inputs == 17
+        mark@A(obj, inputs);
+      else
+        args = {inputs};
+        mark@A(obj, args{:});
+      end
+    end
   end
 end
 "#,
     )
     .expect("write class source");
-    std::fs::write(tmp.path().join("main.m"), "b = B(); v = b.f();").expect("write script source");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        r#"
+b = B();
+v = b.f();
+b.mark(17);
+caught = false;
+try
+    b.mark(18);
+catch err
+    caught = strcmp(err.identifier, 'RunMat:assertion:failed');
+end
+assert(caught);
+"#,
+    )
+    .expect("write script source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");
@@ -4842,12 +4871,20 @@ classdef A
     function y = f(obj, x)
       y = x + 1;
     end
+    function mark(obj, x)
+      assert(nargout == 0);
+    end
   end
 end
 classdef B < A
   methods
     function y = f(obj, x)
       y = f@A(obj, x) + 2;
+    end
+    function mark(obj, x)
+      mark@A(obj, x);
+      args = {x};
+      mark@A(obj, args{:});
     end
   end
 end
@@ -4869,6 +4906,33 @@ y = B().f(4);
             )),
         "super method syntax should lower to dedicated semantic super-method bytecode"
     );
+    let statement_method = function_registry
+        .functions
+        .values()
+        .find(|body| body.display_name == "B.mark")
+        .expect("selected ordinary B.mark method");
+    assert!(statement_method
+        .instructions
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            runmat_vm::Instr::CallSuperMethodMulti { out_count: 0, .. }
+        )));
+    assert!(statement_method
+        .instructions
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            runmat_vm::Instr::CallSuperMethodExpandMultiOutput { out_count: 0, .. }
+        )));
+    assert!(!statement_method
+        .instructions
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            runmat_vm::Instr::CallSuperConstructorMulti { .. }
+                | runmat_vm::Instr::CallSuperConstructorExpandMultiOutput { .. }
+        )));
     assert!(
         !function_registry
             .functions
@@ -10556,8 +10620,15 @@ fn runtests_records_failing_script_test_as_result() {
     std::fs::write(tmp.path().join("testFailure.m"), "assert(false, 'boom');").expect("write test");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let outcome = execute_text_request(&mut session, "results = runtests('testFailure.m');")
-        .expect("exec succeeds");
+    let outcome = execute_text_request(
+        &mut session,
+        r#"
+        results = runtests('testFailure.m');
+        records = results.Details.DiagnosticRecord;
+        assert(numel(records) == 1 && contains(records(1).Report, 'boom'));
+        "#,
+    )
+    .expect("exec succeeds");
     assert!(
         outcome.diagnostics.is_empty(),
         "runtests should convert test failure into a result, got {:?}",
@@ -10577,12 +10648,12 @@ fn runtests_records_failing_script_test_as_result() {
         obj.properties().get("Failed"),
         Some(&runmat_value::Value::Bool(true))
     );
-    let details = obj
-        .properties()
-        .get("Details")
-        .expect("details")
-        .to_string();
-    assert!(details.contains("boom"), "details were {details:?}");
+    let text: String = outcome
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(text.contains("boom") && text.contains("1 failed"), "{text:?}");
 }
 
 #[test]
@@ -10764,25 +10835,44 @@ end
 function testAlpha(testCase)
   testCase.log('Terse', 'record-this');
   testCase.log('Detailed', 'record-only-when-requested');
+  testCase.onFailure(["alpha-failure-context", "alpha-second-context"]);
+  testCase.onFailure(@() disp('alpha-callback-context'));
   testCase.verifyEqual(1, 2, 'alpha-failed');
+  testCase.onFailure("registered after failure");
 end
 
 function testBeta(testCase)
   testCase.log(matlab.automation.Verbosity.Detailed, 'runner-visible-log');
+  assert(contains(path(), 'prebuilt-parent-path'));
+  rmpath('prebuilt-parent-path');
+  assert(~contains(path(), 'prebuilt-parent-path'));
   testCase.verifyTrue(true);
 end
 
 function testZeta(testCase)
+  testCase.onFailure('uncaught-failure-context');
+  testCase.onFailure(@() disp('uncaught-callback-context'));
   error('RunMat:Fixture:OriginalError', 'original test exception');
+end
+
+function testSkip(testCase)
+  testCase.onFailure('assumption ignored by default');
+  testCase.onFailure('assumption requested', IncludingAssumptionFailures=true);
+  testCase.assumeTrue(false);
+end
+
+function setup(testCase)
+  testCase.onFailure(@() disp('setup-callback-context'));
 end
 "#,
     )
     .expect("write function test file");
+    std::fs::create_dir(tmp.path().join("prebuilt-parent-path")).expect("caller path directory");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
-        "suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite);",
+        "addpath('prebuilt-parent-path'); suite = testsuite('selectionTests.m', 'Name', 'selectionTests/testBet?', 'ProcedureName', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite); assert(contains(path(), 'prebuilt-parent-path'));",
     )
     .expect("exec succeeds");
     assert!(
@@ -10826,6 +10916,29 @@ end
         "{text:?}"
     );
     assert!(text.contains("runner-visible-log"), "{text:?}");
+    let explicit = execute_text_request(
+        &mut session,
+        r#"
+        import matlab.unittest.plugins.DiagnosticsRecordingPlugin
+        recorder = DiagnosticsRecordingPlugin(IncludingPassingDiagnostics=true, ...
+            LoggingLevel="Detailed", OutputDetail="None");
+        assert(recorder.IncludePassingDiagnostics);
+        assert(isa(recorder.LoggingLevel, 'matlab.automation.Verbosity'));
+        runner = testrunner("minimal");
+        runner.addPlugin(recorder);
+        results = runner.run(suite);
+        assert(results.Passed);
+        records = results.Details.DiagnosticRecord;
+        assert(numel(records) == 2);
+        assert(strcmp(records(1).Event, 'DiagnosticLogged'));
+        assert(strcmp(records(2).Event, 'VerificationPassed'));
+        passing = records.selectPassed();
+        assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(explicit.diagnostics.is_empty(), "{:?}", explicit.diagnostics);
+    assert!(explicit.streams.iter().next().is_none());
     let quiet = execute_text_request(
         &mut session,
         "runner = testrunner('textoutput', 'OutputDetail', 0, 'LoggingLevel', 4); results = runner.run(suite);",
@@ -10852,10 +10965,180 @@ end
         result.properties().get("Details"),
         Some(runmat_value::Value::Struct(details)) if details.fields.is_empty()
     ));
+    std::fs::write(
+        tmp.path().join("otherSelectionTests.m"),
+        r#"function tests = otherSelectionTests()
+    tests = functiontests(localfunctions);
+end
+function testAlpha(testCase)
+    error('RunMat:Fixture:UnexpectedSelection', 'do not run the other testAlpha');
+end
+function testBeta(testCase)
+    testCase.log('Terse', 'exact-ordered-repeat');
+    assert(contains(path(), 'prebuilt-parent-path'), 'The prior test must restore the inherited path');
+    fixture = matlab.unittest.fixtures.PathFixture('prebuilt-parent-path');
+    fixture = testCase.applyFixture(fixture);
+    rmpath('prebuilt-parent-path');
+    testCase.verifyFalse(contains(path(), 'prebuilt-parent-path'));
+end
+"#,
+    )
+    .expect("write second test file with overlapping procedure names");
+    let exact = execute_text_request(
+        &mut session,
+        r#"
+        first = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
+        second = testsuite('otherSelectionTests.m', 'ProcedureName', 'testBeta');
+        selected = [second first second];
+        assert(isa(selected, 'matlab.unittest.TestSuite') && isequal(size(selected), [1 3]));
+        column = [selected([]); second; first];
+        assert(isa(column, 'matlab.unittest.TestSuite') && isequal(size(column), [2 1]));
+        assert(strcmp(column(1).Name, second.Name) && strcmp(column(2).Name, first.Name));
+        runner = testrunner('textoutput', LoggingLevel="Terse");
+        ordered = run(runner, selected);
+        assert(numel(ordered) == 3);
+        assert(strcmp(ordered(1).Name, second.Name) && ordered(1).Passed);
+        assert(strcmp(ordered(2).Name, first.Name) && ordered(2).Failed);
+        assert(strcmp(ordered(3).Name, second.Name) && ordered(3).Passed);
+        assert(isempty(run(runner, selected([]))), 'An empty suite must not run the current folder.');
+        direct = otherSelectionTests();
+        ranDirect = false;
+        for k = 1:numel(direct)
+            if strcmp(direct(k).ProcedureName, 'testBeta')
+                one = run(testrunner('minimal'), direct(k));
+                assert(isscalar(one) && one.Passed);
+                ranDirect = true;
+            end
+        end
+        assert(ranDirect, 'The saved functiontests factory must supply its selected test.');
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(exact.diagnostics.is_empty(), "{:?}", exact.diagnostics);
+    let text: String = exact.streams.iter().map(|entry| entry.text.as_str()).collect();
+    assert_eq!(text.matches("exact-ordered-repeat").count(), 2, "{text:?}");
+    assert!(!text.contains("UnexpectedSelection"), "{text:?}");
+    let default_run = execute_text_request(
+        &mut session,
+        r#"
+        chosen = testsuite('selectionTests.m', ProcedureName="testAlpha");
+        direct = run(chosen);
+        dotted = chosen.run();
+        assert(direct.Failed && dotted.Failed && ~direct.Incomplete && ~dotted.Incomplete);
+        assert(numel(direct.Details.DiagnosticRecord) > 0);
+        assert(numel(direct.Details.DiagnosticRecord) == numel(dotted.Details.DiagnosticRecord));
+        empty = chosen([]);
+        assert(isempty(run(empty)) && isempty(empty.run()));
+        "#,
+    )
+    .expect("execute the default suite methods");
+    assert!(
+        default_run.diagnostics.is_empty(),
+        "{:?}",
+        default_run.diagnostics
+    );
+    let report_path = tmp.path().join("selection-results.xml");
+    std::fs::write(&report_path, "replace this report").expect("old report");
+    std::fs::write(
+        tmp.path().join("OrdinaryPluginMethod.m"),
+        r#"classdef OrdinaryPluginMethod
+    properties
+        Bias = 5
+    end
+    methods
+        function value = addPlugin(obj, amount)
+            value = amount + obj.Bias;
+        end
+    end
+end
+"#,
+    )
+    .expect("write ordinary method with the same name");
+    let junit = execute_text_request(
+        &mut session,
+        r#"
+        import matlab.unittest.plugins.XMLPlugin
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
+        runner = testrunner("minimal");
+        plugin = XMLPlugin.producingJUnitFormat('selection-results.xml', 'OutputDetail', 0);
+        assert(isa(plugin, 'matlab.unittest.plugins.XMLPlugin'));
+        ans = 73;
+        runner.addPlugin(plugin)
+        assert(ans == 73 && numel(runner.Plugins) == 1);
+        secondRunner = testrunner("minimal");
+        addPlugin(secondRunner, plugin)
+        assert(ans == 73 && numel(secondRunner.Plugins) == 1);
+        try
+            unexpected = addPlugin(secondRunner, plugin);
+            error('RunMat:Fixture:UnexpectedOutput', 'addPlugin unexpectedly returned a value');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:Testing:AddPluginOutputs'));
+        end
+        assert(numel(secondRunner.Plugins) == 1);
+        results = runner.run(suite);
+        assert(results.Failed && isempty(fieldnames(results.Details)));
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(junit.diagnostics.is_empty(), "{:?}", junit.diagnostics);
+    assert!(junit.streams.iter().next().is_none());
+    let xml = std::fs::read_to_string(&report_path).expect("selected report");
+    assert!(
+        xml.starts_with("<?xml") && xml.contains("name=\"testAlpha\"") && xml.contains("<failure "),
+        "{xml}"
+    );
+    assert!(!xml.contains("alpha-failed") && !xml.contains("replace this report"), "{xml}");
+    let ordinary = execute_text_request(
+        &mut session,
+        r#"
+        receiver = OrdinaryPluginMethod();
+        assert(isa(receiver, 'OrdinaryPluginMethod') && receiver.Bias == 5);
+        receiver.addPlugin(41)
+        assert(ans == 46);
+        addPlugin(receiver, 44)
+        assert(ans == 49);
+        explicit = receiver.addPlugin(10);
+        assert(explicit == 15);
+        "#,
+    )
+    .expect("ordinary selected scalar methods still execute");
+    assert!(
+        ordinary.diagnostics.is_empty(),
+        "{:?}",
+        ordinary.diagnostics
+    );
+    #[cfg(all(feature = "jit", not(target_arch = "wasm32")))]
+    {
+        let mut native = RunMatSession::with_options(true, false).expect("native session");
+        native.set_native_tiering_config_for_testing(runmat_jit::tiering::TieringConfig {
+            generic_hot_threshold: 1,
+            specialized_hot_threshold: u64::MAX,
+            deterministic: true,
+            ..Default::default()
+        });
+        native.use_generic_ready_route_for_testing();
+        let registration = r#"
+            plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('native-results.xml');
+            first = testrunner("minimal");
+            second = testrunner("minimal");
+            ans = 79;
+            first.addPlugin(plugin)
+            addPlugin(second, plugin)
+            assert(ans == 79 && numel(first.Plugins) == 1 && numel(second.Plugins) == 1);
+        "#;
+        let mut used_native = false;
+        for _ in 0..3 {
+            let result = crate::execute_text_request_for_testing(&mut native, registration)
+                .expect("qualify native plugin registration");
+            assert!(result.error.is_none(), "{:?}", result.error);
+            used_native |= result.used_jit;
+        }
+        assert!(used_native, "plugin statement qualification must reach generic native execution");
+    }
     let recorded = execute_text_request(
         &mut session,
         r#"
-        suite = testsuite('selectionTests.m', 'Name', 'testAlpha');
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
         runner = testrunner('OutputDetail', 0);
         results = runner.run(suite);
         records = results.Details.DiagnosticRecord;
@@ -10876,20 +11159,61 @@ end
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
-        assert(records(2).Stack.line == 9);
+        assert(records(2).Stack.line == 11);
+        extra = records(2).AdditionalDiagnosticResults;
+        assert(numel(extra) == 4);
+        assert(contains(extra(1).DiagnosticText, 'setup-callback-context'));
+        assert(strcmp(extra(2).DiagnosticText, 'alpha-failure-context'));
+        assert(strcmp(extra(3).DiagnosticText, 'alpha-second-context'));
+        assert(contains(extra(4).DiagnosticText, 'alpha-callback-context'));
+        logged = records.selectLogged();
+        failures = selectFailed(records);
+        assert(strcmp(logged.Event, 'DiagnosticLogged'));
+        assert(strcmp(failures.Event, 'VerificationFailed'));
+        loggedFunction = selectLogged(records);
+        failedMethod = records.selectFailed();
+        assert(strcmp(loggedFunction.Event, logged.Event));
+        assert(strcmp(failedMethod.Event, failures.Event));
+        assert(isempty(records.selectIncomplete()) && isempty(selectIncomplete(records)));
+        passing = records.selectPassed();
+        assert(isempty(passing) && isa(passing, ...
+            'matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord'));
+        assert(isempty(selectPassed(records)) && isempty(selectFailed(passing)));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 
-        suite = testsuite('selectionTests.m', 'Name', 'testZeta');
+        direct = runtests('selectionTests.m', ProcedureName='testAlpha', OutputDetail=0, ...
+                         LoggingLevel=matlab.automation.Verbosity.None);
+        kept = direct.Details.DiagnosticRecord;
+        assert(direct.Failed && numel(kept) == 1);
+        assert(strcmp(kept.Event, 'VerificationFailed'));
+        assert(strcmp(kept.TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
+
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testZeta');
         faultResult = runner.run(suite);
         fault = faultResult.Details.DiagnosticRecord;
         assert(faultResult.Failed && faultResult.Incomplete);
         assert(strcmp(fault.Event, 'ExceptionThrown'));
         assert(strcmp(fault.Exception.identifier, 'RunMat:Fixture:OriginalError'));
         assert(strcmp(fault.Exception.message, 'original test exception'));
+        incomplete = fault.selectIncomplete();
+        assert(strcmp(incomplete.Event, 'ExceptionThrown'));
         assert(isa(fault.AdditionalDiagnosticResults, 'matlab.automation.diagnostics.DiagnosticResult'));
-        assert(isequal(size(fault.AdditionalDiagnosticResults), [1 0]));
+        extra = fault.AdditionalDiagnosticResults;
+        assert(numel(extra) == 3);
+        assert(contains(extra(1).DiagnosticText, 'setup-callback-context'));
+        assert(strcmp(extra(2).DiagnosticText, 'uncaught-failure-context'));
+        assert(contains(extra(3).DiagnosticText, 'uncaught-callback-context'));
         assert(~isempty(fault.Stack));
         assert(any([fault.Stack.line] > 0));
+
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testSkip');
+        filtered = runner.run(suite);
+        skipped = filtered.Details.DiagnosticRecord;
+        assert(~filtered.Failed && filtered.Incomplete);
+        assert(strcmp(skipped.Event, 'AssumptionFailed'));
+        assert(isempty(skipped.selectFailed()));
+        assert(isscalar(skipped.AdditionalDiagnosticResults));
+        assert(strcmp(skipped.AdditionalDiagnosticResults.DiagnosticText, 'assumption requested'));
         "#,
     )
     .expect("exec succeeds");
@@ -10899,6 +11223,32 @@ end
         recorded.diagnostics
     );
     assert!(recorded.streams.iter().next().is_none());
+    let defaults = execute_text_request(
+        &mut session,
+        r#"
+        import matlab.unittest.TestRunner
+        suite = testsuite('selectionTests.m', ProcedureName='testAlpha');
+        bare = testrunner;
+        assert(isa(bare, 'matlab.unittest.TestRunner'));
+        implicitResult = run(bare, suite);
+        implicitRecords = implicitResult.Details.DiagnosticRecord;
+        assert(implicitResult.Failed && ~implicitResult.Incomplete && numel(implicitRecords) == 2);
+        assert(strcmp(implicitRecords(1).LoggedDiagnosticResult.DiagnosticText, 'record-this'));
+        classRunner = TestRunner.withDefaultPlugins(OutputDetail=matlab.automation.Verbosity.None, ...
+                                                     LoggingLevel="Detailed");
+        explicitResult = classRunner.run(suite);
+        explicitRecords = explicitResult.Details.DiagnosticRecord;
+        assert(explicitResult.Failed && ~explicitResult.Incomplete && numel(explicitRecords) == 3);
+        assert(strcmp(explicitRecords(2).LoggedDiagnosticResult.DiagnosticText, ...
+                      'record-only-when-requested'));
+        assert(strcmp(explicitRecords(3).Event, 'VerificationFailed'));
+        "#,
+    )
+    .expect("execute the bare default and equivalent static factory");
+    assert!(defaults.diagnostics.is_empty(), "{:?}", defaults.diagnostics);
+    let visible: String = defaults.streams.iter().map(|event| event.text.as_str()).collect();
+    assert!(visible.contains("record-this"), "{visible:?}");
+    assert!(!visible.contains("record-only-when-requested"), "{visible:?}");
     #[cfg(not(target_arch = "wasm32"))]
     assert!(
         outcome_named_upsert_value(&recorded, "loggedYear").is_some_and(|year| match year {
@@ -10910,6 +11260,121 @@ end
             _ => false,
         })
     );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn testrunner_captures_selected_figure_diagnostics_before_teardown() {
+    let temp = tempfile::tempdir().expect("isolated artifact root");
+    let source = temp.path().join("figureDiagnosticsTest.m");
+    let artifacts = temp.path().join("artifacts");
+    std::fs::create_dir(&artifacts).expect("writable artifact root");
+    std::fs::write(
+        &source,
+        r#"function tests = figureDiagnosticsTest()
+    tests = functiontests(localfunctions);
+end
+
+function testQualification(testCase)
+    import matlab.unittest.diagnostics.FigureDiagnostic
+    f = figure('Visible', 'off', 'Name', 'Selected artifact Figure');
+    testCase.addTeardown(@close, f);
+    defaults = FigureDiagnostic(f);
+    assert(isequal(defaults.Formats, ["fig" "png"]), 'Default FigureDiagnostic Formats');
+    assert(strcmp(defaults.Prefix, 'Figure_'), 'Default FigureDiagnostic Prefix');
+    assert(isa(defaults.Figure, 'matlab.ui.Figure'), 'FigureDiagnostic retains its typed Figure');
+    defaults.diagnose();
+    assert(numel(defaults.Artifacts) == 2, 'Direct diagnose must publish the default FIG and PNG');
+    d = FigureDiagnostic(f, Formats={'fig'}, Prefix="Selected_");
+    assert(isempty(d.Artifacts), 'New diagnostic must not report artifacts before capture');
+    testCase.log('Terse', d);
+    first = d.Artifacts.Name;
+    testCase.onFailure([d d]);
+    testCase.verifyEqual(1, 2, d);
+    assert(~strcmp(first, d.Artifacts.Name), 'On-failure callbacks must publish distinct artifacts');
+    assert(contains(d.DiagnosticText, d.Artifacts.FullPath), 'Latest diagnostic must describe its saved path');
+end
+
+function testUncaught(testCase)
+    f = uifigure('Visible', 'off');
+    testCase.addTeardown(@close, f);
+    d = matlab.unittest.diagnostics.FigureDiagnostic(f, 'Formats', 'fig', 'Prefix', 'Uncaught_');
+    testCase.onFailure(d);
+    error('RunMat:ArtifactFixture:Original', 'real original exception');
+end
+"#,
+    )
+    .expect("save real test source");
+    let matlab_path = |path: &std::path::Path| path.to_str().unwrap().replace('\'', "''");
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    let outcome = execute_text_request(
+        &mut session,
+        &format!(
+            r#"
+suite = testsuite('{}', ProcedureName='testQualification');
+runner = testrunner(OutputDetail=0);
+runner.ArtifactsRootFolder = '{}';
+results = runner.run(suite);
+records = results.Details.DiagnosticRecord;
+if ~results.Failed || results.Incomplete
+    for k = 1:numel(records)
+        disp(records(k).Report);
+        if strcmp(records(k).Event, 'ExceptionThrown')
+            disp(records(k).Exception.identifier);
+            disp(records(k).Exception.message);
+        end
+    end
+end
+assert(results.Failed && ~results.Incomplete, 'Expected a completed verification failure in FigureDiagnostic suite');
+assert(numel(records) == 2);
+logged = records(1).LoggedDiagnosticResult.Artifacts;
+user = records(2).TestDiagnosticResults.Artifacts;
+additionalRecords = records(2).AdditionalDiagnosticResults;
+assert(numel(additionalRecords) == 2);
+additional = additionalRecords(1).Artifacts;
+secondAdditional = additionalRecords(2).Artifacts;
+assert(isa(user, 'matlab.automation.diagnostics.FileArtifact'));
+assert(contains(records(2).TestDiagnosticResults.DiagnosticText, user.FullPath));
+assert(strcmp(logged.Location, user.Location) && strcmp(user.Location, additional.Location));
+assert(~strcmp(logged.Name, user.Name) && ~strcmp(user.Name, additional.Name));
+assert(~strcmp(additional.Name, secondAdditional.Name));
+assert(startsWith(user.Name, 'Selected_') && endsWith(user.Name, '.fig'));
+suite = testsuite('{}', ProcedureName='testUncaught');
+results = runner.run(suite);
+assert(results.Failed && results.Incomplete);
+record = results.Details.DiagnosticRecord;
+assert(strcmp(record.Exception.identifier, 'RunMat:ArtifactFixture:Original'));
+assert(strcmp(record.Exception.message, 'real original exception'));
+uncaught = record.AdditionalDiagnosticResults.Artifacts;
+assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user.Location));
+"#,
+            matlab_path(&source),
+            matlab_path(&artifacts),
+            matlab_path(&source),
+        ),
+    )
+    .expect("execute the native suite");
+    let nested: Vec<_> = outcome.streams.iter().map(|entry| entry.text.as_str()).collect();
+    assert!(outcome.diagnostics.is_empty(), "{:?}; nested result: {nested:?}", outcome.diagnostics);
+    let mut counts = std::fs::read_dir(&artifacts)
+        .unwrap()
+        .map(|folder| {
+            std::fs::read_dir(folder.unwrap().path())
+                .unwrap()
+                .fold(0, |count, artifact| {
+                    let artifact = artifact.unwrap().path();
+                    let bytes = std::fs::read(&artifact).unwrap();
+                    match artifact.extension().and_then(std::ffi::OsStr::to_str) {
+                        Some("fig") => assert!(bytes.starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n")),
+                        Some("png") => assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n")),
+                        other => panic!("unexpected figure artifact extension {other:?}"),
+                    }
+                    count + 1
+                })
+        })
+        .collect::<Vec<_>>();
+    counts.sort_unstable();
+    assert_eq!(counts, [1, 6], "one directory per selected runner call");
 }
 
 #[test]
@@ -14742,6 +15207,9 @@ fn session_semantic_registry_retires_replaced_source_group() {
         "seed = 0;\nfunction z = inc(x)\n  z = x + 1;\nend\nfunction z = dec(x)\n  z = x - 1;\nend",
     )
     .expect("define source function group");
+    let published = session.published_function_registry_for_testing();
+    assert!(published.resolve_name("inc").is_some());
+    assert!(published.resolve_name("dec").is_some());
     execute_text_request(
         &mut session,
         "seed = 0;\nfunction z = inc(x)\n  z = x + 10;\nend",
@@ -14767,6 +15235,12 @@ fn session_semantic_registry_retires_replaced_source_group() {
             .is_none(),
         "other functions from the replaced source should be retired"
     );
+    let outcome =
+        execute_text_request(&mut session, "y = inc(2);").expect("call the replacement body");
+    assert!(outcome.workspace_delta.upserts.iter().any(|upsert| {
+        matches!(&upsert.key, abi::WorkspaceBindingKey::Interactive { name, .. } if name.0 == "y")
+            && upsert.value.to_string() == "12"
+    }));
 }
 
 #[test]
@@ -18043,6 +18517,32 @@ fn forced_generic_native_executable_lane_preserves_error_identity_and_source_spa
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn native_exception_fixture_local_target(unit: &ExecutableUnit, name: &str) -> ProcedureTarget {
+    let registry = unit.functions();
+    assert_eq!(
+        registry.resolve_name(name),
+        None,
+        "file-local procedure {name}"
+    );
+    let source = unit.primary_source_id().expect("compiled fixture source");
+    let mut matching = registry
+        .functions_for_source_ref(runmat_vm::BytecodeSourceRef::Program(source))
+        .iter()
+        .filter_map(|id| registry.get(*id))
+        .filter(|body| {
+            body.source_role == runmat_types::FunctionSourceRole::Local && body.display_name == name
+        });
+    let body = matching
+        .next()
+        .expect("compiled file-local fixture procedure");
+    assert!(
+        matching.next().is_none(),
+        "ambiguous fixture procedure {name}"
+    );
+    ProcedureTarget::SemanticFunction(body.portable_function)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -18065,7 +18565,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     );
     let unit = block_on(session.compile_executable_unit(source, None)).expect("compile unit");
     let bare_throw = ProcedureInvocation {
-        target: ProcedureTarget::Function("nativeBareThrow".into()),
+        target: native_exception_fixture_local_target(&unit, "nativeBareThrow"),
         arguments: crate::ProcedureArguments::Source(Vec::new()),
         requested_outputs: 2,
     };
@@ -18092,7 +18592,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
         ],
     );
     let no_error = ProcedureInvocation {
-        target: ProcedureTarget::Function("nativeTryOk".into()),
+        target: native_exception_fixture_local_target(&unit, "nativeTryOk"),
         arguments: crate::ProcedureArguments::Source(vec![runmat_value::Value::Num(4.0)]),
         requested_outputs: 1,
     };
@@ -18137,7 +18637,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     );
 
     let nested = ProcedureInvocation {
-        target: ProcedureTarget::Function("nativeNestedTry".into()),
+        target: native_exception_fixture_local_target(&unit, "nativeNestedTry"),
         arguments: crate::ProcedureArguments::Source(Vec::new()),
         requested_outputs: 3,
     };
@@ -18191,7 +18691,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
         ),
     ] {
         let nested_control = ProcedureInvocation {
-            target: ProcedureTarget::Function("nativeNestedControl".into()),
+            target: native_exception_fixture_local_target(&unit, "nativeNestedControl"),
             arguments: crate::ProcedureArguments::Source(vec![runmat_value::Value::Num(argument)]),
             requested_outputs: 2,
         };
@@ -18252,7 +18752,7 @@ fn forced_generic_native_rethrow_shorthand_preserves_lexical_catch() {
         let error = block_on(session.invoke_executable(
             &unit,
             ProcedureInvocation {
-                target: ProcedureTarget::Function("callbackRethrow".into()),
+                target: native_exception_fixture_local_target(&unit, "callbackRethrow"),
                 arguments: crate::ProcedureArguments::Source(Vec::new()),
                 requested_outputs: 1,
             },

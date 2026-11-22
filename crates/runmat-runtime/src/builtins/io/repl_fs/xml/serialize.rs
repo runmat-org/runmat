@@ -1,5 +1,6 @@
 use super::names::XmlName;
 use super::*;
+use runmat_value::NumericScalar;
 
 #[async_recursion::async_recursion(?Send)]
 pub(super) async fn serialize_xml_value(
@@ -159,6 +160,14 @@ impl StructXmlStyle<'_> {
                 {
                     return Ok(String::new());
                 }
+                Value::LogicalArray(array) if array.data.len() == 1 => {
+                    return Ok((array.data[0] != 0).to_string());
+                }
+                Value::Tensor(tensor) if tensor.len() == 1 => {
+                    return Ok(numeric_xml_text(
+                        tensor.numeric_value_at(0).expect("scalar tensor"),
+                    ));
+                }
                 _ => {}
             }
         }
@@ -214,7 +223,6 @@ impl StructXmlStyle<'_> {
         out: &mut String,
         cooperation: &mut XmlCooperation,
     ) -> BuiltinResult<()> {
-        use std::fmt::Write as _;
         cooperation.completed(name.len()).await?;
         let name = XmlName::parse(name)?;
         match value {
@@ -235,6 +243,43 @@ impl StructXmlStyle<'_> {
                 }
                 Ok(())
             }
+            Value::StringArray(array)
+                if self.attribute_suffix.is_some()
+                    && repeated_xml_vector(array.data().len(), &array.shape) =>
+            {
+                for element in array.data() {
+                    let text = match element {
+                        runmat_value::StringElement::Text(text) => text.as_str(),
+                        runmat_value::StringElement::Missing => "",
+                    };
+                    self.write_text_field(&name, text, depth, out, cooperation)
+                        .await?;
+                }
+                Ok(())
+            }
+            Value::Tensor(tensor)
+                if self.attribute_suffix.is_some()
+                    && repeated_xml_vector(tensor.len(), tensor.shape()) =>
+            {
+                for index in 0..tensor.len() {
+                    let value = tensor.numeric_value_at(index).expect("tensor element");
+                    let text = numeric_xml_text(value);
+                    self.write_text_field(&name, &text, depth, out, cooperation)
+                        .await?;
+                }
+                Ok(())
+            }
+            Value::LogicalArray(array)
+                if self.attribute_suffix.is_some()
+                    && repeated_xml_vector(array.len(), &array.shape) =>
+            {
+                for &value in array.data.iter() {
+                    let text = if value == 0 { "false" } else { "true" };
+                    self.write_text_field(&name, text, depth, out, cooperation)
+                        .await?;
+                }
+                Ok(())
+            }
             Value::Cell(cell) => {
                 for value in cell.data() {
                     self.write_field(name.as_str(), value, depth, out, cooperation)
@@ -243,13 +288,50 @@ impl StructXmlStyle<'_> {
                 Ok(())
             }
             _ => {
-                let text = xml_text_escape(&self.field_text(value)?, cooperation).await?;
-                self.indent(out, depth);
-                let _ = write!(out, "<{name}>{text}</{name}>");
-                self.newline(out);
-                Ok(())
+                let text = self.field_text(value)?;
+                self.write_text_field(&name, &text, depth, out, cooperation)
+                    .await
             }
         }
+    }
+
+    async fn write_text_field(
+        &self,
+        name: &XmlName<'_>,
+        text: &str,
+        depth: usize,
+        out: &mut String,
+        cooperation: &mut XmlCooperation,
+    ) -> BuiltinResult<()> {
+        use std::fmt::Write as _;
+        // Account for repeated empty/missing strings as well as long leaves.
+        cooperation.completed(name.as_str().len()).await?;
+        let text = xml_text_escape(text, cooperation).await?;
+        self.indent(out, depth);
+        let _ = write!(out, "<{name}>{text}</{name}>");
+        self.newline(out);
+        Ok(())
+    }
+}
+
+// XML siblings preserve sequence order, but do not describe a matrix or
+// page layout. Only a nonempty nonscalar MATLAB row/column is repeated here.
+fn repeated_xml_vector(len: usize, shape: &[usize]) -> bool {
+    len > 1
+        && shape.iter().skip(2).all(|&extent| extent == 1)
+        && shape.iter().take(2).any(|&extent| extent == 1)
+}
+
+fn numeric_xml_text(value: NumericScalar) -> String {
+    match value {
+        NumericScalar::F32(n) if n.is_nan() => String::new(),
+        NumericScalar::F64(n) if n.is_nan() => String::new(),
+        NumericScalar::F32(n) => n.to_string(),
+        NumericScalar::F64(n) => n.to_string(),
+        integer => integer
+            .into_int_value()
+            .expect("integer scalar")
+            .decimal_string(),
     }
 }
 
@@ -278,6 +360,9 @@ async fn xml_text_escape(value: &str, cooperation: &mut XmlCooperation) -> Built
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            // XML 1.0 EOL handling changes a literal CR to LF. A character
+            // reference preserves the original code point.
+            '\r' => out.push_str("&#xD;"),
             _ => out.push(ch),
         }
         if completed >= 4096 {
@@ -301,6 +386,11 @@ async fn xml_attr_escape(value: &str, cooperation: &mut XmlCooperation) -> Built
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            // Attribute-value normalization maps literal whitespace to
+            // spaces, but does not rewrite a referenced code point.
+            '\t' => out.push_str("&#x9;"),
+            '\n' => out.push_str("&#xA;"),
+            '\r' => out.push_str("&#xD;"),
             _ => out.push(ch),
         }
         if completed >= 4096 {

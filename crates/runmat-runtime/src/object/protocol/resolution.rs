@@ -44,6 +44,9 @@ pub enum ResolvedObjectMethodTarget {
         runmat_types::ClassMethodOwner,
         runmat_value::BoundFunctionBinding,
     ),
+    SelectedHost(Rc<SelectedObjectClassFacts>, runmat_types::BuiltinId),
+    #[cfg(feature = "portfolio-qualification")]
+    PortfolioQualification(crate::builtin::SelectedPortfolioMethod),
 }
 
 /// A use of the receiver's immutable declaration, without constructing a
@@ -70,24 +73,27 @@ pub(crate) fn select_retained_instance_method<'a>(
         return Ok(RetainedInstanceSelection::Unselected);
     };
     let projection = crate::class_registry::checked_receiver_facts(&facts)?;
-    let declaration = crate::dispatcher::with_selected_class_access(runtime, |caller| {
-        resolve_retained_method(
+    let method = crate::dispatcher::with_selected_class_access(runtime, |caller| {
+        resolve_receiver_method(
             &facts,
             &projection,
             name,
             caller,
             DeclaredMethodKind::Instance,
         )
-        .map(|method| method.map(|method| Arc::clone(&method.declaration)))
     })?;
-    Ok(match declaration {
-        Some(declaration) => RetainedInstanceSelection::Selected(RetainedObjectMethod {
-            receiver: value,
-            facts,
-            declaration,
-        }),
-        None => RetainedInstanceSelection::Absent,
-    })
+    let Some(method) = method else {
+        return Ok(RetainedInstanceSelection::Absent);
+    };
+    if method.binding.is_none() || method.host_builtin.is_some() {
+        return Err(missing_selected_body());
+    }
+    let declaration = Arc::clone(&method.declaration);
+    Ok(RetainedInstanceSelection::Selected(RetainedObjectMethod {
+        receiver: value,
+        facts,
+        declaration,
+    }))
 }
 
 /// A resolved object override, or default indexing when no override applies.
@@ -95,7 +101,14 @@ pub(crate) fn select_retained_instance_method<'a>(
 pub type ProtocolResolution = Option<ResolvedObjectMethod>;
 
 pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
-    if matches!(method.target, ResolvedObjectMethodTarget::Selected(..)) {
+    #[cfg(feature = "portfolio-qualification")]
+    if let ResolvedObjectMethodTarget::PortfolioQualification(selected) = &method.target {
+        return crate::context::legacy::active().is_some_and(|runtime| selected.is_current(&runtime));
+    }
+    if matches!(
+        method.target,
+        ResolvedObjectMethodTarget::Selected(..) | ResolvedObjectMethodTarget::SelectedHost(..)
+    ) {
         return true;
     }
     if method.registry_generation.is_none() && method.class.is(runmat_types::standard::MEXCEPTION) {
@@ -217,7 +230,13 @@ pub(crate) fn selected_receiver_facts(
 /// An issued receiver's absent method cannot be filled by a later ambient
 /// same-named class publication. Stored properties remain a separate route.
 pub fn selected_receiver_has_authority(base: &Value) -> Result<bool, RuntimeError> {
-    Ok(is_deferred_tall_receiver(base) || selected_receiver_facts(base)?.is_some())
+    Ok(is_deferred_tall_receiver(base)
+        || is_authored_portfolio_receiver(base)
+        || selected_receiver_facts(base)?.is_some())
+}
+
+fn is_authored_portfolio_receiver(base: &Value) -> bool {
+    matches!(base, Value::Object(object) if object.is_authored_portfolio())
 }
 
 pub(crate) fn is_deferred_tall_receiver(value: &Value) -> bool {
@@ -277,7 +296,7 @@ fn selected_method_kind(
         return Ok(None);
     }
     let projection = crate::class_registry::checked_receiver_facts(facts)?;
-    let Some(method) = resolve_retained_method(
+    let Some(method) = resolve_receiver_method(
         facts,
         &projection,
         method_name.display_name(),
@@ -287,21 +306,18 @@ fn selected_method_kind(
     else {
         return Ok(None);
     };
-    let binding = method
-        .binding
-        .as_ref()
-        .cloned()
-        .ok_or_else(missing_selected_body)?;
+    let target = if let Some(builtin) = method.host_builtin.as_ref() {
+        ResolvedObjectMethodTarget::SelectedHost(Rc::clone(facts), builtin.clone())
+    } else {
+        let binding = method.binding.as_ref().cloned().ok_or_else(missing_selected_body)?;
+        ResolvedObjectMethodTarget::Selected(Rc::clone(facts), method.owner.clone(), binding)
+    };
     Ok(Some(ResolvedObjectMethod {
         registry_generation: None,
         class: facts.class().clone(),
         declaring_class: method.owner.declaring_class.clone(),
         method: method_name.clone(),
-        target: ResolvedObjectMethodTarget::Selected(
-            Rc::clone(facts),
-            method.owner.clone(),
-            binding,
-        ),
+        target,
         fallback: CallableFallbackPolicy::None,
         convention: if method.standard_substruct {
             ObjectProtocolCallingConvention::StandardSubstruct
@@ -312,7 +328,7 @@ fn selected_method_kind(
     }))
 }
 
-fn resolve_retained_method<'a>(
+fn resolve_receiver_method<'a>(
     facts: &'a SelectedObjectClassFacts,
     projection: &crate::class_registry::SelectedReceiverView,
     name: &str,
@@ -343,9 +359,6 @@ fn resolve_retained_method<'a>(
             format!("Method '{name}' is {visibility}"),
         ));
     }
-    if method.binding.is_none() {
-        return Err(missing_selected_body());
-    }
     Ok(Some(method))
 }
 
@@ -363,6 +376,11 @@ pub fn resolve_object_protocol(
 ) -> Result<ProtocolResolution, RuntimeError> {
     if is_deferred_tall_receiver(base) {
         return Err(deferred_tall_member_error());
+    }
+    if is_authored_portfolio_receiver(base) {
+        // The staged standard value uses ordinary stored indexing only.
+        // A same-named source class supplies no override for this receiver.
+        return Ok(None);
     }
     // The issued half intrinsic owns its numeric geometry. A same-named
     // loaded class does not acquire its indexing or end protocol.
@@ -518,7 +536,14 @@ fn resolve_declared_object_method_kind(
         }
         return Ok(method);
     }
-    if is_deferred_tall_receiver(base) || crate::indexing::object::half::payload(base).is_some() {
+    #[cfg(feature = "portfolio-qualification")]
+    if is_authored_portfolio_receiver(base) && matches!(kind, DeclaredMethodKind::Instance) {
+        return crate::builtin::SelectedPortfolioMethod::resolve(base, method_name);
+    }
+    if is_deferred_tall_receiver(base)
+        || is_authored_portfolio_receiver(base)
+        || crate::indexing::object::half::payload(base).is_some()
+    {
         return Ok(None);
     }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {

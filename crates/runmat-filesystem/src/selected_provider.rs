@@ -187,6 +187,10 @@ impl FsProvider for SelectedFsProvider {
         self.read && self.write && self.inner.supports_workspace_transactions()
     }
 
+    fn supports_local_async_workspace(&self) -> bool {
+        self.read && self.write && self.inner.supports_local_async_workspace()
+    }
+
     fn path_namespace(&self) -> FsPathNamespace {
         self.inner.path_namespace()
     }
@@ -446,6 +450,27 @@ impl FsProvider for SelectedFsProvider {
         self.require_read()?;
         self.require_absolute(path)?;
         self.inner.read_dir(path).await
+    }
+    async fn unique_directory_entry_with_extension(
+        &self,
+        directory: &Path,
+        extension: &str,
+        maximum_entries: usize,
+    ) -> io::Result<Option<DirEntry>> {
+        self.require_read()?;
+        self.require_absolute(directory)?;
+        self.inner
+            .unique_directory_entry_with_extension(directory, extension, maximum_entries)
+            .await
+    }
+    async fn read_dir_bounded(
+        &self,
+        directory: &Path,
+        maximum_entries: usize,
+    ) -> io::Result<Vec<DirEntry>> {
+        self.require_read()?;
+        self.require_absolute(directory)?;
+        self.inner.read_dir_bounded(directory, maximum_entries).await
     }
     async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         self.require_read()?;

@@ -36,8 +36,12 @@ pub(crate) fn lower_stmt_with_replacements(
                 stmts.extend(target_steps);
                 (place, None)
             };
+            let rhs_start = stmts.len();
             let mut value = lower_expr_with_replacements(ctx, expr, &mut stmts, await_replacements)?;
             let secret = bind_local_script_secret_use(stmt, &mut value)?;
+            if *suppressed {
+                bind_suppressed_script_secret_arguments(expr, &mut stmts[rhs_start..], &value);
+            }
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
             let deletion = is_empty_array_deletion_place(&place, expr);
             if preparation.is_none() && (!matches!(place, crate::MirPlace::Local(_)) || deletion) {
@@ -162,6 +166,9 @@ pub(crate) fn lower_stmt_with_replacements(
             let mut stmts = Vec::new();
             let mut value = lower_expr_with_replacements(ctx, expr, &mut stmts, await_replacements)?;
             let secret = bind_local_script_secret_use(stmt, &mut value)?;
+            if *suppressed {
+                bind_suppressed_script_secret_arguments(expr, &mut stmts, &value);
+            }
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
             let mut output_source = MirStatementOutputSource::Expression;
             if !secret && !*suppressed
@@ -314,6 +321,60 @@ fn bind_local_script_secret_use(stmt: &HirStmt, value: &mut MirRvalue) -> Result
             LocalScriptSecretUse::ReadWithMaskedEcho
         }
     };
+    select_script_secret_use(call, mode);
+    Ok(true)
+}
+
+/// Admit only an explicit one-value argument of a suppressed call. Never
+/// select a producer used for an assignment target or implicit output.
+fn bind_suppressed_script_secret_arguments(
+    expression: &HirExpr,
+    steps: &mut [MirStmt],
+    value: &MirRvalue,
+) {
+    let HirExprKind::Call(source_call) = &expression.kind else {
+        return;
+    };
+    if !source_call.args.iter().any(|argument| {
+        matches!(&argument.kind, HirExprKind::Call(call)
+            if matches!(&call.callee, runmat_hir::HirCallableRef::Builtin(id)
+                if id.0 == crate::SCRIPT_SECRET_BUILTIN))
+    }) {
+        return;
+    }
+    let MirRvalue::Call(consumer) = value else {
+        return;
+    };
+    for argument in &consumer.args {
+        let crate::MirCallArg::Single(crate::MirOperand::Local(argument)) = argument else {
+            continue;
+        };
+        let producer = steps
+            .iter_mut()
+            .rev()
+            .find_map(|step| match &mut step.kind {
+                MirStmtKind::Assign {
+                    place: MirPlace::Local(local),
+                    value,
+                } if *local == *argument => Some(value),
+                _ => None,
+            });
+        let Some(MirRvalue::Call(producer)) = producer else {
+            continue;
+        };
+        if matches!(&producer.callee, crate::MirCallee::Static(runmat_types::CallableIdentity::Builtin(id))
+            if id.0 == crate::SCRIPT_SECRET_BUILTIN)
+            && producer.syntax == runmat_hir::CallSyntax::Plain
+            && producer.requested_outputs.known_count() == Some(1)
+            && producer.workspace_first_name.is_none()
+            && !producer.bare_identifier
+        {
+            select_script_secret_use(producer, LocalScriptSecretUse::ReadWithoutEcho);
+        }
+    }
+}
+
+fn select_script_secret_use(call: &mut crate::MirCall, mode: LocalScriptSecretUse) {
     call.local_script_secret = Some(mode);
     call.requested_outputs = if mode.requested_outputs() == 0 {
         RequestedOutputCount::Zero
@@ -325,7 +386,6 @@ fn bind_local_script_secret_use(stmt: &HirStmt, value: &mut MirRvalue) -> Result
     call.effects.host_callback = true;
     call.async_behavior = crate::AsyncBehaviorFact::MaySuspend;
     call.purity = runmat_builtins::BuiltinPurity::Impure;
-    Ok(true)
 }
 
 fn output_for_place(ctx: &MirLoweringContext, place: &MirPlace) -> Option<MirStatementOutput> {

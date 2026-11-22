@@ -1366,6 +1366,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. }
             | Instr::CallFunctionMulti { .. }
             | Instr::CallAutomaticStatement { .. }
+            | Instr::CallAuthoredFree { .. }
             | Instr::CallFunctionMultiUsingOutputSlot { .. }
             | Instr::CallFunctionExpandMultiOutput { .. }
             | Instr::CallWorkspaceFirstMulti { .. }

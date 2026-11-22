@@ -43,7 +43,9 @@ fn base_plugin_is_a_scalar_host_object_without_arguments() {
             .collect::<Vec<_>>(),
         [
             "matlab.unittest.plugins.TestRunnerPlugin",
-            "matlab.unittest.plugins.CodeCoveragePlugin.forFolder"
+            "matlab.unittest.plugins.CodeCoveragePlugin.forFolder",
+            "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
+            "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
         ]
     );
     assert_plugin_class(

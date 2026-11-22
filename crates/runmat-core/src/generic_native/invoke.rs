@@ -50,7 +50,7 @@ pub(crate) struct NativeInvocation<'a> {
         runmat_jit::entry::PublishedEntry,
         runmat_types::ProgramPointId,
     )>,
-    pub preferred_function: Option<&'a str>,
+    pub procedure_origin: Option<runmat_execution::FunctionBindingOrigin>,
     pub arguments: runmat_runtime::call::BuiltinArguments,
     pub lexical_environment: Option<runmat_value::LexicalEnvironment>,
     pub requested_outputs: usize,
@@ -67,7 +67,7 @@ pub(crate) async fn invoke(
     let NativeInvocation {
         published,
         osr,
-        preferred_function,
+        procedure_origin,
         arguments,
         lexical_environment,
         requested_outputs,
@@ -80,15 +80,22 @@ pub(crate) async fn invoke(
         .validate_selected_source_owners(&runtime)
         .map_err(|message| super::error::stage("NativeSourceOwner", message))?;
     runmat_vm::prepare_native_execution_metadata(unit.bytecode())?;
-    let function = preferred_function
-        .map(|name| {
-            unit.native_function_id(name)
-                .ok_or_else(|| super::error::stage("NativeProcedure", name))
-        })
-        .transpose()?
-        .unwrap_or(published.entrypoint);
+    let function = published.entrypoint;
     let selected_function = function;
-    let selected_body = runtime_functions.get_current(function);
+    let selected_body = if let Some(origin) = procedure_origin {
+        let body = runtime_functions.get(function);
+        if unit.native_entrypoint_function(Some(origin))? != function
+            || body.is_none_or(|body| body.binding_origin != Some(origin))
+        {
+            return Err(super::error::stage(
+                "NativeOrigin",
+                "published native procedure differs from its exact invocation origin",
+            ));
+        }
+        body
+    } else {
+        runtime_functions.get_current(function)
+    };
     let runtime = if selected_body.is_some_and(|body| {
         body.class_method_owner.as_ref().is_some_and(|owner| {
             owner.role == runmat_types::ClassMethodRole::Constructor && !owner.is_static

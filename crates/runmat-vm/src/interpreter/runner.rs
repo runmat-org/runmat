@@ -178,6 +178,48 @@ pub(crate) fn invoke_selected_graph_bound_in_context(
     )
 }
 
+/// Enter an already admitted local definition graph with its selected root
+/// binding. A session host keeping a live receiver can reuse the same graph
+/// for several method turns without remapping or republishing the receiver.
+#[doc(hidden)]
+pub async fn invoke_local_retained_bound_in_context(
+    runtime: runmat_runtime::context::RuntimeContext,
+    binding: runmat_value::BoundFunctionBinding,
+    arguments: runmat_runtime::call::RootedFunctionArguments,
+    requested_outputs: usize,
+    registry: &FunctionRegistry,
+    dynamic_admission: DynamicEvalAdmissionPort,
+    lexical_environment: Option<runmat_value::LexicalEnvironment>,
+) -> VmResult<runmat_runtime::execution::RootedValueSequence> {
+    let function = runmat_hir::FunctionId(binding.function);
+    let registry = registry
+        .owned_view(function, &binding.authority)
+        .ok_or_else(|| {
+            mex(
+                "UnavailableBoundFunction",
+                "retained class procedure has no live definition graph",
+            )
+        })?;
+    let driver = ProcessContinuationDriver::new_with_dynamic_admission_in_context(
+        &runtime,
+        Some(dynamic_admission),
+    )?;
+    let handle = driver.handle();
+    driver
+        .drive_in_context(&runtime, || {
+            invoke_selected_graph_bound_in_context(
+                runtime.clone(),
+                binding,
+                arguments,
+                requested_outputs,
+                registry,
+                lexical_environment,
+                Some(handle),
+            )
+        })?
+        .await
+}
+
 /// Host-selected source admission remains invocation-local across queued
 /// semantic calls. Imported pure selected products may have no local source
 /// capability; that absence must remain explicit until source is demanded.
@@ -479,14 +521,25 @@ async fn invoke_semantic_function_with_captures_inner(
     // The entered body, not a numeric caller ID or ambient name, selects the
     // instruction-site namespace for this invocation's static imports.
     let runtime = if func.selected_executable_product.is_some() {
+        // An owned view already carries the admitted call's exact graph.
+        // Reissuing a binding can fail for a body retained only by that view.
         let binding = function_registry
-            .exact_bound_binding(function_id)
-            .ok_or_else(|| {
-                mex(
-                    "StaticImportUnavailable",
-                    "selected frame has no exact definition graph",
-                )
-            })?;
+            .static_binding(function_id)
+            .or_else(|| runtime.admitted_selected_method_binding(function_id));
+        let binding = match binding {
+            Some(binding) => binding,
+            None => function_registry
+                .try_exact_bound_binding(function_id)
+                .map_err(|reason| {
+                    mex(
+                        "StaticImportUnavailable",
+                        &format!(
+                            "selected frame '{}' has no exact definition graph: {reason}",
+                            func.display_name
+                        ),
+                    )
+                })?,
+        };
         let runtime = function_registry.bind_selected_body_sites(runtime, &binding, func)?;
         if let Some(owner) = func
             .class_method_owner

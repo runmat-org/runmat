@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { listNativeProjectEntrypoints, prepareNativeNamedClusterProgram, runNativeProjectEntrypoint } from "./project-entrypoints.js";
+import { listNativeProjectEntrypoints, prepareNativeCapturedClusterProgram, prepareNativeNamedClusterProgram, runNativeProjectEntrypoint } from "./project-entrypoints.js";
 
 describe("named project entrypoint owner delegation", () => {
   it("keeps project/name, exact byte arguments, existing session and bundle owners", async () => {
@@ -30,5 +30,24 @@ describe("named project entrypoint owner delegation", () => {
     await runNativeProjectEntrypoint(native, { ...selection, inputManifest }, options);
     expect(native.runProjectEntrypoint).toHaveBeenLastCalledWith(selection.projectPath, selection.name, { ...options, inputManifest });
     expect(() => runNativeProjectEntrypoint(native, { ...selection, inputManifest }, { inputManifest })).toThrow(TypeError);
+  });
+
+  it("requires captured cluster support without calling the unpinned compiler", async () => {
+    const selection = {
+      sourcePath: "/workspace/src/main.m",
+      functionName: "main",
+      inputManifest: { snapshotId: "committed-inputs" },
+    };
+    const prepared = { bundleArchive: new Uint8Array([1]), descriptor: new Uint8Array([2]) };
+    const olderRuntime = {
+      prepareClusterProgram: vi.fn(async () => prepared),
+      prepareNamedClusterProgram: vi.fn(async () => prepared),
+    };
+    expect(() => prepareNativeCapturedClusterProgram(olderRuntime, selection)).toThrow("Reload");
+    const prepareCapturedClusterProgram = vi.fn(async () => prepared);
+    expect(await prepareNativeCapturedClusterProgram({ ...olderRuntime, prepareCapturedClusterProgram }, selection)).toBe(prepared);
+    expect(prepareCapturedClusterProgram).toHaveBeenCalledWith(selection.sourcePath, selection.functionName, selection.inputManifest);
+    expect(olderRuntime.prepareClusterProgram).not.toHaveBeenCalled();
+    expect(olderRuntime.prepareNamedClusterProgram).not.toHaveBeenCalled();
   });
 });

@@ -410,15 +410,22 @@ Run an existing BuildFile from a native terminal:
 runmat buildtool
 runmat buildtool compile package
 runmat buildtool --tasks
+runmat buildtool package --skip check
 runmat buildtool --build-file tools package
 runmat buildtool --help
 ```
 
 Without `--build-file`, RunMat selects the nearest `buildfile.m` in the current directory or its parents. Pass a `.m` file or a directory containing `buildfile.m` to select it explicitly. RunMat evaluates the primary function to obtain its Plan. `--tasks` prints the authored names and descriptions without running any actions.
 
+To inspect a MATLAB project while running its BuildFile, pass the absolute canonical `.prj` marker with `--matlab-project-file`. It must match the project descriptor captured for the BuildFile. During the command, the BuildFile and its tasks can read `plan.Project.RootFolder`, `plan.Project.ReadOnly`, and `plan.Project.Name` if the captured store supplies a verified name. Call `isLoaded(plan.Project)` to confirm the project is closed. The inspection does not open the project, run startup files, or change task filesystem permissions.
+
 With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run first, and each task runs at most once per invocation. Each task starts at the BuildFile directory. A failed task stops execution and returns a nonzero exit status; it does not undo completed actions or writes. Use Ctrl+C to cancel the run.
 
-This command runs tasks serially in the local CLI session. It does not implement the MATLAB-language `buildtool` command, task arguments, or BuildTool initialization, parallel execution, and GUI modes.
+Pass `--skip TASK` to omit that task's actions from this run. Repeat the option to skip more than one task. The Plan and its dependency order stay the same: prerequisites and dependents still run unless explicitly skipped. RunMat rejects unknown task names before it starts any task action. Use `--skip` with a run, not with `--tasks`.
+
+This command runs local tasks serially. It does not support task arguments or groups, incremental builds, continuing after a failure, configurable verbosity, starter BuildFile generation, parallel execution, or Test Browser output.
+
+An ordinary native foreground script can use MATLAB command syntax with a task name or an option: `buildtool package -skip check`, `buildtool -tasks`, or `buildtool -buildFile 'tools'`. The last form runs the selected file's defaults. These statements preserve `ans` and ordinary function resolution. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. A bare `buildtool` statement, function-call syntax, and `matlab.buildtool.Plan.load` or `Plan.run` are unavailable.
 
 ## Color and Terminal Output
 
@@ -606,6 +613,25 @@ runmat project fs --help
 runmat project retention --help
 runmat fs --help
 ```
+
+### Restore a project snapshot
+
+List snapshots in the selected project, then pass the ID you want to restore.
+The restore replaces the project's active file tree with the saved one.
+
+```bash
+runmat fs snapshot-list
+runmat fs snapshot-restore SNAPSHOT_ID
+```
+
+Use `--project PROJECT_ID` to list or restore snapshots in a different
+project. Your server must support prepared snapshot restore.
+
+The server prepares the restore before applying it. Pressing Ctrl+C before
+the final step starts leaves the active files unchanged. If the project
+changes during preparation, review those changes before trying again. If the
+CLI says the restore may have completed, check the active files and project
+history before retrying.
 
 ## Command Help
 

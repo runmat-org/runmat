@@ -1,63 +1,142 @@
 # Native Figure placement
 
-The Windows, macOS and X11 graphics hosts share one Figure placement command.
-Runtime first presents the exact selected Figure if its native window has
-not opened or its current scene has not reached that window. This does not
-flush other Figures or run callbacks. Runtime then captures the host's
-window lease and queues a bounded request on the OS main thread. The host
-checks that the same window still presents that scene. Runtime admits
-dispatch while holding the scene registry lock, then releases the lock
-before the OS call. The host reads the actual outer bounds before returning
-a receipt. On X11 the main loop observes the window over subsequent ticks,
-without blocking the window manager's configuration events. The MATLAB-syntax
-builtin is not registered.
+Use `movegui(fig, 'northwest')` to move an open, restored Figure to the
+upper-left corner of the usable desktop. Use `movegui(fig)` to bring it
+onscreen. The native binding accepts all four call forms:
 
-The staged `RuntimeContext::place_native_figure_call` entry uses the session's
-selected graphics service. Pass an explicit live Figure, or omit the Figure
-to use an ordinary callback Figure or the current ordinary Figure. A retired
-callback cannot redirect a move to another Figure. Outside a callback, if
-there is no current ordinary Figure, Runtime presents a provisional Figure.
-It selects that Figure after the native host confirms placement. If the
-request fails, Runtime closes that candidate and keeps the previous
-selection. Pass a compass name, `center`, `onscreen`, or a finite real
-two-element offset vector. Omit the location to keep the Figure onscreen.
+```matlab
+fig = figure;
+movegui(fig, 'northwest');
+movegui(fig);
+movegui('center');
+movegui;
+```
 
-RunMat's `figure` and `gcf` currently return double coordinates. The staged bridge accepts that representation for an ordinary Figure, resolves it once to its current live receiver, and still requires the selected graphics host to own that receiver's open window. It does not open a missing Figure or treat its coordinate as a window lease. Closing and recreating the Figure invalidates any pending request, even when the number is reused. MATLAB documents an explicit Figure object; this bridge handles RunMat's representation.
+Pass a compass direction, `center`, `onscreen`, or a finite real
+two-element offset vector. In `[120 -40]`, the window's left edge is
+120 pixels from the left and its top edge is 40 pixels below the top.
+Positive offsets start at the left or bottom; negative offsets start at
+the right or top. Without a location, `onscreen` picks the nearest point
+at which the whole window fits.
 
-The Windows adapter uses the nearest monitor's working area and the window's scale for offsets. It returns the observed Win32 outer rectangle. The macOS adapter uses the work area from the selected NSWindow's own NSScreen, which excludes the Dock and menu bar. It converts MATLAB's nominal 96-per-inch offsets to AppKit points at 72 per inch, independent of the display's backing scale. The receipt reports the observed bottom-left origin and outer size in AppKit screen points.
+Without a Figure argument, the call uses the ordinary Figure selected by
+the current callback or session. Outside a callback it opens a Figure
+when none is selected. A callback cannot fall through to another window
+after losing its original Figure. RunMat also accepts the numeric handle
+that its `figure` and `gcf` return. An explicit handle must refer to a live
+ordinary Figure.
 
-Placement does not request a resize, activation, or Z-order change. The
-adapters refuse hidden, minimized, and maximized windows. AppKit also
-refuses full-screen windows, windows outside the active Space, and windows
-without an associated screen. X11 refuses full-screen windows and windows
-on another virtual desktop. The OS thread checks the original cancellation
-token before submitting a move. Cancellation after a submission can leave
-the effect uncertain.
+## How the host confirms a move
 
-Before exposing `movegui`, qualify opening and moving Figures on both hosts,
-with multiple display scales and an off-center secondary monitor. Check
-Windows invisible resize borders and AppKit rounding of fractional origins.
-Both adapters check the observed position and size before confirming a move.
-The placement receipt includes the window's content rectangle when it can
-be expressed in the Figure's nominal pixels relative to the primary display.
-The Runtime uses that observation for `Position` on the same selected Figure;
-a later explicit `Position` write supersedes it. AppKit converts the native
-content rect from screen points. The Windows adapter currently reports
-content pixels only when the selected and primary displays share the same
-effective DPI. Mixed-DPI Position behavior, oversized and maximized
-windows, and app callbacks without an ordinary Figure still need work.
+The Runtime presents the selected Figure if the window has not opened or
+does not yet show its current scene. It does not flush other Figures or
+run callbacks. The OS main thread receives a request for that exact window
+and scene. The dispatch check runs under the Figure registry lock; the OS
+call runs after releasing it. Closing and recreating a Figure invalidates
+the old request, even if both Figures have the same number.
 
-The staged X11 adapter borrows Winit's display and window handles. For a
-single monitor it intersects that monitor with the current EWMH desktop
-work area. For multiple monitors it applies the active panels'
-[edge reservations](https://specifications.freedesktop.org/wm/latest/ar01s05.html)
-to the sides of the selected monitor they intersect. It refuses to assign a
-desktop-wide reservation to an arbitrary monitor when the window manager
-reports no struts. Offsets and the content rectangle use actual X11 pixels.
-The event loop waits up to 750 ms for the exact requested outer rectangle.
-It cannot confirm a move redirected or ignored by the window manager.
-Qualify the adapter on a real EWMH window manager, including decorations,
-secondary monitors and a refused move, before enabling the builtin.
-Wayland and the browser do not expose absolute top-level placement.
+The host observes the outer frame before confirming placement. If it can
+also express the observed content rectangle in Figure coordinates, the
+Runtime updates that Figure's `Position`. A later explicit `Position`
+write supersedes the observation. Cancellation before dispatch prevents
+the move. If cancellation or host loss happens after dispatch, the
+error can report that the move may already have taken effect.
 
-References: [MATLAB R2026a `movegui`](https://www.mathworks.com/help/releases/R2026a/matlab/ref/movegui.html); [Win32 working bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmonitorinfow), [position changes](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos), and [window bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect); [AppKit work area](https://developer.apple.com/documentation/appkit/nsscreen/visibleframe), [frame origin](https://developer.apple.com/documentation/appkit/nswindow/setframeorigin(_:)), and [coordinate units](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/CocoaDrawingGuide/Transforms/Transforms.html).
+## Platform behavior and remaining checks
+
+Windows uses the selected monitor's work area and its window's effective
+DPI to apply nominal 96-per-inch offsets. The owner thread samples the
+native outer rectangle and client area in the same per-monitor-aware
+desktop coordinate space. It confirms the requested origin only after
+those bounds and DPI agree across two host turns, within 750 ms. At
+unchanged DPI, both sizes must stay the same. If Windows changes the
+DPI during the move, Winit can rescale the physical client area and
+reapply different window borders; the host verifies the original
+logical client size instead. If Windows moves the window somewhere
+else, the request remains unconfirmed and the host does not move it again.
+
+The receipt supplies Figure `Position` only when the observed monitor
+and primary monitor use the same scale. The OS outer rectangle can be
+confirmed without that conversion. Live Win32 acceptance still needs
+secondary monitors with unequal DPI, work-area edge and invisible-border
+checks, and verification of the primary-relative coordinate conversion.
+
+A maximized Win32 window accepts `onscreen` or the omitted location. The
+host fits the complete outer frame, including invisible borders, into the
+same monitor's work area. It reserves one nominal 96-DPI pixel at the left
+and top, rounding each up to a physical pixel. It submits one frame without
+requesting a restore or a change in activation or Z order. Success requires
+the exact fitted outer frame, original monitor, DPI and work area to agree
+across two host turns. If Windows redirects or ignores that frame, the
+move remains unconfirmed. A confirmed frame does not promise whether
+Windows retains the maximized state.
+
+To qualify these host changes through the language, first pair them with
+the existing `movegui` dispatch candidate in an isolated build. On a
+Windows qualification desktop, maximize the selected Figure without
+entering fullscreen. Call `movegui(fig, 'onscreen')` and repeat with
+`movegui(fig)`. Compare the
+observed outer frame with its monitor's work area and check both clearances.
+Repeat on a nonprimary monitor with a different DPI; the move can be
+confirmed without changing the language `Position` when its coordinate
+conversion is unavailable. Confirm that an ordinary restored window keeps
+its size and that fullscreen or maximized named/vector moves stay gated.
+
+On macOS, the window's own screen supplies the visible frame, which excludes
+the Dock and menu bar. The host converts the offsets to 72-per-inch AppKit
+points, independent of backing scale. It records the observed outer frame
+and converts the content rectangle back to Figure coordinates.
+
+When an AppKit window is zoomed, `onscreen` (including the omitted location)
+fits the largest part of its current size in that same screen's visible
+frame with at least one AppKit point of clearance at the top and left. It
+keeps the nearest position that fits. The host submits the whole frame
+to the same window in one call, then checks the observed frame and content
+before returning a receipt. It does not request a separate restore or
+promise a resulting zoom state. MATLAB R2026a specifies the visible
+top-left corner but does not specify the gap in pixels or the resulting
+zoom state.
+
+Live macOS acceptance must distinguish zoom from fullscreen: zoom the
+selected window without entering a fullscreen Space, call
+`movegui(fig, 'onscreen')`, and compare the observed frame against that
+screen's visible frame. Check both clearances, the fitted size, and the
+Figure's observed content `Position`. Repeat on a secondary display and
+record any compositor rounding. A fullscreen window must refuse without
+moving, even if its bounds resemble a zoomed frame.
+
+X11 places the window in physical pixels. With one monitor, the host
+intersects it with the current desktop work area. With multiple monitors,
+it applies only panel edge reservations that intersect the selected monitor.
+If the window manager reports a desktop-wide reservation without its edges,
+the host cannot assign it to a particular monitor. It watches for the
+requested outer frame for up to 750 ms so the window manager can process
+the change. Before acknowledging an `onscreen` move, it rechecks the window,
+active desktop, and whole-frame fit in the current usable area. It does not
+resubmit a move if a panel reservation changes during the request. A
+redirected or ignored move cannot produce a success receipt.
+
+The hosts move visible, restored windows without requesting a resize,
+activating them or raising them. For `onscreen`, they confirm that the
+observed whole frame still fits the selected window's current usable area.
+If a reservation changes and the frame no longer fits, the host does not
+confirm or repeat the move. Named and vector moves keep their requested
+geometry rules. The hosts refuse hidden, minimized or
+fullscreen windows and windows outside the active macOS Space or X11
+desktop. AppKit and Win32 implement zoomed `onscreen`. X11 `onscreen`
+and other maximized calls remain gated. The
+MATLAB description does not specify how named and numeric locations
+combine with taskbar-relative displacement. Check MATLAB R2026a with
+named, vector and `onscreen` requests, including final `WindowState`,
+before implementing those transitions. The browser, a headless session
+and Wayland cannot place a top-level window through this host. Oversized
+restored windows that cannot fit, mixed-DPI Windows readback, explicit
+`uifigure` placement on the installed hosts, and live macOS and Windows
+acceptance remain open.
+
+See the [MATLAB R2026a reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/movegui.html),
+[Win32 work area](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmonitorinfow)
+and [bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect),
+[Win32 DPI changes](https://learn.microsoft.com/en-us/windows/win32/hidpi/wm-dpichanged),
+[AppKit visible frame](https://developer.apple.com/documentation/appkit/nsscreen/visibleframe),
+and [X11 edge reservations](https://specifications.freedesktop.org/wm/latest/ar01s05.html).

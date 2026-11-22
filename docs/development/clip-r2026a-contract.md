@@ -19,10 +19,20 @@ Name, index, short logical, vartype and predicate selections support this manage
 route. Both allocation policies accept row and column character vectors, string
 arrays, and cell arrays of variable names. Numeric and logical selectors still
 require vectors. The existing callback owner invokes each selected predicate
-once. Append uses those results. Finite sessions can match full names with literals,
-literal alternatives, and patterns containing one decimal run. General regex
-compilation and matching require unrestricted workspace. Sparse and
-provider-resident clipping remain unavailable.
+once. Append uses those results.
+
+The shared Pattern matcher selects whole variable names. Finite sessions can
+use literal patterns, escaped literal alternatives, composed decimal runs,
+and one wildcard run with a literal prefix or suffix. It charges work within
+long patterns and variable names and checks the original selection after
+cooperative turns. Other regexes use the existing unrestricted compiler.
+Its outer text anchors stay fixed when an authored expression uses line
+anchors. Scalar `regexpPattern` options retain their scope when combined
+with `|`, and saved legacy patterns retain their existing behavior.
+Finite compilation of general regexes still requires a compiler and
+executor that admit their scratch storage. Lookaround, atomic groups,
+possessive quantifiers, and expression arrays remain outside this intake.
+Sparse and provider-resident clipping remain unavailable.
 
 ## Use the R2026a bound forms
 
@@ -73,6 +83,11 @@ Extend the existing clip fixtures rather than introduce a second harness:
   RowTimes retention and final zero ledger after retiring input aliases.
 - `managed_clip_capacity_and_turn_cancellation_release_partial_storage` exercises
   denied/cancelled append through the same owner.
+- `finite_clip_uses_the_documented_composed_decimal_selector` checks the
+  documented decimal run, ordered alternatives, wildcard newline modes,
+  exact whole-name selection, and refusal to compile an unrestricted regex
+  under finite allocation. The existing compiled Pattern fixture also covers
+  both OR operand orders and preserves the shared count and extract routes.
 - The existing catalog inference fixture retains class identity and drops stale
   object property/schema facts after clipping.
 

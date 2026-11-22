@@ -84,6 +84,25 @@ pub(super) fn get_state_mut(registry: &mut PlotRegistry, handle: FigureHandle) -
     }
 }
 
+/// Install an already-admitted successor for the only mutation in a fresh
+/// exact registry transaction. The caller validated the current receiver and
+/// the preallocated replacement before transferring it here.
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(super) fn install_prepared_successor(
+    registry: &mut PlotRegistry,
+    handle: FigureHandle,
+    successor: GraphicsSceneLease,
+) -> &mut FigureState {
+    debug_assert!(registry.scene_transaction_lease.is_none());
+    debug_assert!(registry.extra_scene_transaction_leases.is_empty());
+    let state = registry.figures.get_mut(&handle).expect("validated Figure");
+    registry.scene_transaction_lease = Some(state.replace_scene_lease(successor));
+    state
+}
+
 pub(super) fn existing_state_mut(
     registry: &mut PlotRegistry,
     handle: FigureHandle,

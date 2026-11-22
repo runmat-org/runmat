@@ -57,6 +57,7 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
                 workspace,
                 start_time,
                 stdin_events,
+                return_original_error,
                 ..
             },
     } = state;
@@ -305,7 +306,8 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
         .map(|guard| guard.clone())
         .unwrap_or_default();
 
-    let diagnostics = session.command_diagnostics(&execution_runtime, error);
+    let diagnostics =
+        session.command_diagnostics(&execution_runtime, error, return_original_error)?;
 
     let suppress_public_value = console_only
         || (is_expression_stmt && matches!(final_stmt_emit, FinalStmtEmitDisposition::Suppressed));

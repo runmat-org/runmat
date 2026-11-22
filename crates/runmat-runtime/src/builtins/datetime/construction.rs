@@ -198,14 +198,24 @@ pub(super) fn serial_from_normalized_components(
     if let Some(infinite) = components.iter().find(|value| value.is_infinite()) {
         return Ok(*infinite);
     }
+    civil_from_finite_components(year, month, day, hour, minute, second).map(datenum_from_naive)
+}
+
+/// Normalize the civil fields before choosing a serial or absolute carrier.
+/// Callers handle nonfinite components before invoking this routine.
+pub(super) fn civil_from_finite_components(
+    year: f64,
+    month: f64,
+    day: f64,
+    hour: f64,
+    minute: f64,
+    second: f64,
+) -> BuiltinResult<NaiveDateTime> {
     let year = round_integral_component(year, "year")?;
     let month = round_integral_component(month, "month")?;
     let day = round_integral_component(day, "day")?;
     let hour = round_integral_component(hour, "hour")?;
     let minute = round_integral_component(minute, "minute")?;
-    if !second.is_finite() {
-        return Ok(second);
-    }
     if year < i64::from(i32::MIN) || year > i64::from(i32::MAX) {
         return Err(datetime_error(
             "datetime: year is outside the supported range",
@@ -247,16 +257,15 @@ pub(super) fn serial_from_normalized_components(
     let day_offset = day.checked_sub(1).ok_or_else(|| {
         datetime_error("datetime: calendar components are outside the supported range")
     })?;
-    let normalized = base
-        .checked_add_signed(Duration::days(day_offset))
-        .and_then(|value| value.checked_add_signed(Duration::hours(hour)))
-        .and_then(|value| value.checked_add_signed(Duration::minutes(minute)))
-        .and_then(|value| value.checked_add_signed(Duration::seconds(whole_seconds as i64)))
+    Duration::try_days(day_offset)
+        .and_then(|delta| base.checked_add_signed(delta))
+        .and_then(|value| value.checked_add_signed(Duration::try_hours(hour)?))
+        .and_then(|value| value.checked_add_signed(Duration::try_minutes(minute)?))
+        .and_then(|value| value.checked_add_signed(Duration::try_seconds(whole_seconds as i64)?))
         .and_then(|value| value.checked_add_signed(Duration::nanoseconds(nanos as i64)))
         .ok_or_else(|| {
             datetime_error("datetime: normalized components are outside the supported range")
-        })?;
-    Ok(datenum_from_naive(normalized))
+        })
 }
 
 pub(super) fn round_integral_component(value: f64, label: &str) -> BuiltinResult<i64> {

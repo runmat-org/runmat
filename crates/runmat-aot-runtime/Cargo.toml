@@ -35,6 +35,11 @@ tokio = { workspace = true, features = ["rt", "time"] }
 tempfile = "3.12"
 tracing = "0.1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Match the CLI's explicit distribution feature selection for this separately
+# built archive. Runtime's default system linkage remains unchanged.
+release-hdf5 = { package = "hdf5-metno", version = "=0.13.0", default-features = false }
+
 [features]
 default = ["wgpu", "cuda", "stock-hosted-factories"]
 wgpu = ["runmat-accelerate/wgpu", "runmat-runtime/wgpu"]

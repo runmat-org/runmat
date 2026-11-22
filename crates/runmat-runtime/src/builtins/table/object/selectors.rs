@@ -1,6 +1,6 @@
 use super::*;
 use crate::builtins::common::tensor as tensor_utils;
-use crate::builtins::strings::core::compat::{pattern_source, PatternSource};
+use crate::builtins::strings::core::compat::{pattern_source, WholePatternWork};
 use crate::call::descriptor::RepeatableCallable;
 use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
 use crate::context::RuntimeContext;
@@ -153,46 +153,21 @@ pub(super) async fn parse_data_variable_selector_checked(
     } {
         let source = pattern_source(pattern)
             .ok_or_else(|| invalid_variable("DataVariables: invalid pattern object"))?;
-        let (regex, typed) = match source {
-            PatternSource::Regex(source) => {
-                check()?;
-                (
-                    Some(
-                        regex::Regex::new(&format!("^(?:{source})$")).map_err(|error| {
-                            invalid_variable(format!("DataVariables: invalid pattern: {error}"))
-                        })?,
-                    ),
-                    None,
-                )
-            }
-            _ => (None, source.finite_whole(check)?),
-        };
-        let mut selected = Vec::new();
         let mut cooperation = runtime.zip(captured.as_ref()).map(|(runtime, captured)| {
             crate::execution::CpuCooperationBudget::new(
                 runtime.execution().clone(),
                 captured.cancellation_token(),
             )
         });
+        let mut work = WholePatternWork::new(runtime, cooperation.as_mut(), &check);
+        let matcher = source
+            .whole_in_unbounded_workspace("DataVariables", &mut work)
+            .await?;
+        let mut selected = Vec::new();
         for name in names {
-            check()?;
-            let matched = match &regex {
-                Some(regex) => regex.is_match(name),
-                None => typed
-                    .as_ref()
-                    .expect("typed pattern")
-                    .matches(name, check)?,
-            };
-            if matched {
+            if matcher.matches(name, &mut work).await? {
                 selected.push(name.clone());
             }
-            if let Some(cooperation) = &mut cooperation {
-                cooperation
-                    .checkpoint(1)
-                    .await
-                    .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-            }
-            check()?;
         }
         return Ok(selected);
     }
@@ -548,6 +523,7 @@ pub(in crate::builtins::table) fn vartype_matches(value: &Value, kind: &str) -> 
             crate::builtins::introspection::class_identity::class_name_view(value),
             "double" | "single"
         ),
+        "integer" => crate::builtins::introspection::isa::matches_integer_category(value),
         "logical" => matches!(value, Value::LogicalArray(_) | Value::Bool(_)),
         "string" | "text" => matches!(
             value,

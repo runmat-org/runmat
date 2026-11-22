@@ -1,44 +1,13 @@
 use super::*;
 use crate::*;
 use runmat_types::{
-    CallRequest, CellFact, DimensionFact, EffectKind, LiteralContext, LiteralValue, NumericClass,
-    NumericDomain, NumericFact, ObjectFact, OutputSelection, RequestedOutputCount, ShapeFact,
-    ValueFact, ValueKindFact,
+    CellFact, DimensionFact, EffectKind, LiteralValue, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ShapeFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
-fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>, outputs: usize) -> CallRequest {
-    CallRequest {
-        arguments,
-        literals: LiteralContext::new(literals),
-        outputs: OutputSelection::new(RequestedOutputCount::Exactly(outputs)),
-    }
-}
-
-fn number(shape: ShapeFact) -> ValueFact {
-    ValueFact::proven(
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }),
-        shape,
-        runmat_types::StorageFact::Dense,
-    )
-}
-
-fn text(shape: ShapeFact) -> ValueFact {
-    ValueFact::proven(
-        ValueKindFact::String,
-        shape,
-        runmat_types::StorageFact::Dense,
-    )
-}
-
-fn shape(rows: usize, cols: usize) -> ShapeFact {
-    ShapeFact::Shaped {
-        dims: vec![DimensionFact::Known(rows), DimensionFact::Known(cols)],
-    }
-}
+mod fixtures;
+use fixtures::{number, request, shape, text};
 
 #[test]
 fn datetime_is_one_canonical_identity_with_clock_and_host_contract() {
@@ -289,6 +258,43 @@ fn datetime_infers_explicit_zoned_posix_input_shape() {
             .diagnostics
             .is_empty()
     );
+
+    let civil = |year_shape, zone: &str| {
+        inference::infer(
+            &request(
+                vec![
+                    number(year_shape),
+                    number(ShapeFact::Scalar),
+                    number(ShapeFact::Scalar),
+                    text(),
+                    text(),
+                ],
+                vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::Unknown,
+                    LiteralValue::Unknown,
+                    LiteralValue::String("TimeZone".into()),
+                    LiteralValue::String(zone.into()),
+                ],
+                1,
+            ),
+            &DATETIME_CATALOG_ENTRY,
+        )
+    };
+    let selected = civil(ShapeFact::Scalar, "+05:30");
+    assert!(selected.diagnostics.is_empty());
+    assert_eq!(selected.outputs[0].shape, ShapeFact::Scalar);
+    let ValueKindFact::Object(selected) = &selected.outputs[0].kind else {
+        panic!("fixed-offset civil datetime");
+    };
+    assert!(selected.properties_complete);
+    assert!(selected
+        .properties
+        .contains_key(runmat_types::standard::DATETIME_INSTANT_SECONDS_PROPERTY));
+    assert!(!civil(ShapeFact::Scalar, "America/New_York")
+        .diagnostics
+        .is_empty());
+    assert!(!civil(shape(2, 1), "UTC").diagnostics.is_empty());
 }
 
 #[test]

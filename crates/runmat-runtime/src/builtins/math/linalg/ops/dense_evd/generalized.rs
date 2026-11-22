@@ -59,7 +59,7 @@ mod portable {
     ) -> Result<u64, HostAllocationError> {
         let mut bytes = HostTypedWorkspace::<Complex64>::quoted_bytes(n)?;
         #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-        if control.native_automatic() {
+        if control.uses_native() {
             bytes = super::super::add(bytes, super::native::bytes(n, left)?)?;
         }
         let _ = control;
@@ -84,7 +84,7 @@ mod portable {
             let _ = control;
             Ok(Self {
                 #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-                native: if control.native_automatic() {
+                native: if control.uses_native() {
                     Some(super::native::Workspace::new(n, left, runtime, receipt).await?)
                 } else {
                     None
@@ -113,7 +113,7 @@ pub(super) fn requirement(n: usize, left: bool, control: super::threading::Contr
     if n == 0 {
         return StackReq::EMPTY;
     }
-    if control.native_automatic() {
+    if control.uses_native() {
         StackReq::EMPTY
     } else {
         super::generalized_kernel::requirement(n, left)
@@ -125,7 +125,7 @@ fn zggev(
     owner: &mut super::workspace::Workspace,
     query: bool,
 ) -> Result<usize, super::NumericalFailure> {
-    if !owner.threading.native_automatic() {
+    if !owner.threading.uses_native() {
         return Err(super::NumericalFailure::Dimension);
     }
     let n = owner.order;
@@ -154,10 +154,12 @@ fn zggev(
         i32::try_from(work.len()).map_err(|_| super::NumericalFailure::Dimension)?
     };
     let mut info = 0;
+    #[cfg(target_os = "macos")]
+    let single = owner.threading.native_single();
     // SAFETY: exact n*n coefficient/right/optional-left arrays, n-element
     // alpha/beta and 8*n real scratch are admitted and initialized. All leading
     // dimensions and work lengths are checked before entering the same ZGGEV.
-    unsafe {
+    let mut call = || unsafe {
         lapack::zggev(
             if require_left { b'V' } else { b'N' },
             b'V',
@@ -177,7 +179,16 @@ fn zggev(
             native.real.get_mut(),
             &mut info,
         );
+    };
+    #[cfg(target_os = "macos")]
+    if single {
+        crate::lapack::accelerate_threading::with_single_thread(call)
+            .map_err(super::NumericalFailure::NativeThreading)?;
+    } else {
+        call();
     }
+    #[cfg(not(target_os = "macos"))]
+    call();
     if info != 0 {
         return Err(if query {
             super::NumericalFailure::LapackQuery(info)
@@ -223,7 +234,7 @@ pub(super) fn compute_homogeneous(
     owner: &mut super::workspace::Workspace,
 ) -> Result<(), super::NumericalFailure> {
     #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32")))]
-    if owner.threading.native_automatic() {
+    if owner.threading.uses_native() {
         zggev(owner, false)?;
         return Ok(());
     }

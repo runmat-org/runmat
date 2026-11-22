@@ -5,6 +5,7 @@ use runmat_execution::Digest;
 use std::{
     mem::size_of,
     path::{Path, PathBuf},
+    sync::Weak,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -13,11 +14,26 @@ pub struct AnalyzerSourceRevision {
     pub digest: Digest,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct AnalyzerReportEvidence {
     revisions: Vec<AnalyzerSourceRevision>,
     configuration_file: Option<PathBuf>,
+    live_origin: Option<LiveAnalyzerOrigin>,
 }
+
+#[derive(Debug)]
+struct LiveAnalyzerOrigin {
+    session: Weak<()>,
+    provider: Weak<dyn Send + Sync>,
+}
+
+impl PartialEq for AnalyzerReportEvidence {
+    fn eq(&self, other: &Self) -> bool {
+        self.revisions == other.revisions && self.configuration_file == other.configuration_file
+    }
+}
+
+impl Eq for AnalyzerReportEvidence {}
 
 impl AnalyzerReportEvidence {
     pub fn new(
@@ -27,7 +43,20 @@ impl AnalyzerReportEvidence {
         Self {
             revisions,
             configuration_file,
+            live_origin: None,
         }
+    }
+
+    /// Attach comparison-only provenance for a live analyzed source. The
+    /// object gains no I/O authority, and persistence never retains this.
+    pub fn with_live_origin(mut self, session: Weak<()>, provider: Weak<dyn Send + Sync>) -> Self {
+        self.live_origin = Some(LiveAnalyzerOrigin { session, provider });
+        self
+    }
+
+    pub fn live_provider_identity(&self, session: &Weak<()>) -> Option<&Weak<dyn Send + Sync>> {
+        let origin = self.live_origin.as_ref()?;
+        origin.session.ptr_eq(session).then_some(&origin.provider)
     }
 
     pub fn sources(&self) -> &[AnalyzerSourceRevision] {
@@ -69,6 +98,9 @@ mod tests {
     fn analyzer_revisions_stay_with_the_object_without_public_fields() {
         let path = PathBuf::from("/project/input.m");
         let digest = Digest::sha256(b"x = 1");
+        let session = std::sync::Arc::new(());
+        let other_session = std::sync::Arc::new(());
+        let provider: std::sync::Arc<dyn Send + Sync> = std::sync::Arc::new(());
         let report = ObjectInstance::new("codeIssues").with_analyzer_report_evidence(
             AnalyzerReportEvidence::new(
                 vec![AnalyzerSourceRevision {
@@ -76,6 +108,10 @@ mod tests {
                     digest,
                 }],
                 Some("/project/rules.json".into()),
+            )
+            .with_live_origin(
+                std::sync::Arc::downgrade(&session),
+                std::sync::Arc::downgrade(&provider),
             ),
         );
         let copy = report.clone();
@@ -89,6 +125,16 @@ mod tests {
             facts.configuration_file(),
             Some(Path::new("/project/rules.json"))
         );
+        let live = facts
+            .live_provider_identity(&std::sync::Arc::downgrade(&session))
+            .unwrap();
+        assert!(live.ptr_eq(&std::sync::Arc::downgrade(&provider)));
+        assert!(facts
+            .live_provider_identity(&std::sync::Arc::downgrade(&other_session))
+            .is_none());
+        assert!(ObjectInstance::new("codeIssues")
+            .analyzer_report_evidence()
+            .is_none());
         assert_eq!(report.property_count(), 0);
         assert_eq!(
             report.persistence_payload_kind(),

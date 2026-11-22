@@ -8,9 +8,18 @@ use super::{
 };
 use crate::ExecutableSource;
 use runmat_test::descriptor::{SourceDescriptor, SourceSpan};
-use runmat_test::discovery::{FrozenTestRunSnapshot, RunSourceOrigin};
+use runmat_test::discovery::{
+    FrozenTestRunSnapshot, MaterializationKind, MaterializationRequest, RunSourceOrigin,
+};
+use runmat_types::{ClassIdentity, ProgramSourceId};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+
+#[path = "test_source_authority/authored_constructor.rs"]
+mod authored_constructor;
+#[path = "test_source_authority/default_constructor.rs"]
+mod default_constructor;
 
 pub(in crate::session) struct CapturedTestSourceAuthority<'a> {
     snapshot: &'a FrozenTestRunSnapshot,
@@ -20,7 +29,29 @@ pub(in crate::session) struct CapturedTestSourceAuthority<'a> {
     project_paths: HashSet<String>,
     owner_roots: BTreeMap<String, PathBuf>,
     captured_access: HashMap<String, usize>,
-    selected_section: Option<SourceSpan>,
+    selection: TestSourceSelection<'a>,
+    generated_class_default: RefCell<Option<default_constructor::Plan>>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum TestSourceSelection<'a> {
+    Whole,
+    Class {
+        class: &'a ClassIdentity,
+        span: SourceSpan,
+    },
+    Section(SourceSpan),
+    SharedFixture(&'a MaterializationRequest),
+}
+
+impl TestSourceSelection<'_> {
+    fn span(self) -> Option<SourceSpan> {
+        match self {
+            Self::Whole => None,
+            Self::Section(span) | Self::Class { span, .. } => Some(span),
+            Self::SharedFixture(request) => Some(request.source.span),
+        }
+    }
 }
 
 impl<'a> CapturedTestSourceAuthority<'a> {
@@ -28,7 +59,7 @@ impl<'a> CapturedTestSourceAuthority<'a> {
         snapshot: &'a FrozenTestRunSnapshot,
         descriptor: &'a SourceDescriptor,
         selected: &ExecutableSource,
-        span_only: bool,
+        selection: TestSourceSelection<'a>,
         handoff: Option<&runmat_package::FrozenProjectHandoff>,
     ) -> Result<Self, String> {
         snapshot.validate().map_err(|error| error.to_string())?;
@@ -56,13 +87,22 @@ impl<'a> CapturedTestSourceAuthority<'a> {
         if source.content != selected.text {
             return Err("selected test bytes differ from their frozen source".into());
         }
-        if span_only
-            && source
+        if selection.span().is_some_and(|span| {
+            source
                 .content
-                .get(descriptor.span.start_byte as usize..descriptor.span.end_byte as usize)
+                .get(span.start_byte as usize..span.end_byte as usize)
                 .is_none()
-        {
+        }) {
             return Err("selected test span is not a frozen UTF-8 source range".into());
+        }
+        if let TestSourceSelection::SharedFixture(request) = selection {
+            if request.kind != MaterializationKind::FixtureExpression
+                || request.program_revision != snapshot.program_revision
+                || &request.source != descriptor
+                || request.semantic_path != descriptor.semantic_path
+            {
+                return Err("shared fixture request differs from its frozen declaration".into());
+            }
         }
         let workspace_root = handoff
             .map(|handoff| handoff.project.workspace_root.clone())
@@ -146,7 +186,8 @@ impl<'a> CapturedTestSourceAuthority<'a> {
             project_paths,
             owner_roots,
             captured_access,
-            selected_section: span_only.then_some(descriptor.span),
+            selection,
+            generated_class_default: RefCell::new(None),
         })
     }
 
@@ -155,15 +196,20 @@ impl<'a> CapturedTestSourceAuthority<'a> {
     pub(super) fn select_program(
         &self,
         program: &mut runmat_parser::Program,
-        source_len: usize,
+        source: &str,
+        compatibility: runmat_parser::CompatMode,
     ) -> Result<(), String> {
-        let Some(selected) = &self.selected_section else {
-            return Ok(());
+        let selected = match self.selection {
+            TestSourceSelection::Whole | TestSourceSelection::Class { .. } => return Ok(()),
+            TestSourceSelection::Section(span) => span,
+            TestSourceSelection::SharedFixture(request) => {
+                return select_shared_fixture(program, source, request, compatibility);
+            }
         };
         let start = selected.start_byte as usize;
         let end = selected.end_byte as usize;
         let authentic = if program.sections.is_empty() {
-            start == 0 && end == source_len
+            start == 0 && end == source.len()
         } else {
             program
                 .sections
@@ -188,15 +234,73 @@ impl<'a> CapturedTestSourceAuthority<'a> {
         self.primary_access.as_deref()
     }
 
+    pub(super) fn lower_class_default(
+        &self,
+        primary: &mut [runmat_parser::Stmt],
+        companions: &mut CompanionSourceDiscovery,
+    ) -> Result<(), String> {
+        let TestSourceSelection::Class { class, span } = self.selection else {
+            return Ok(());
+        };
+        let generated = default_constructor::Plan::lower(
+            self,
+            class,
+            runmat_types::Span {
+                start: span.start_byte as usize,
+                end: span.end_byte as usize,
+            },
+            primary,
+            companions,
+        )?;
+        *self.generated_class_default.borrow_mut() = generated;
+        Ok(())
+    }
+
+    pub(super) fn check_generated_class_default(
+        &self,
+        mir: &runmat_mir::MirAssembly,
+        primary_source: Option<ProgramSourceId>,
+    ) -> Result<bool, String> {
+        let generated = self.generated_class_default.borrow();
+        let Some(plan) = generated.as_ref() else {
+            return Ok(false);
+        };
+        plan.verify(mir, primary_source)?;
+        Ok(true)
+    }
+
+    pub(super) fn compiler_initializers(
+        &self,
+        primary_statements: usize,
+        statement_sources: &[ProgramSourceId],
+    ) -> Result<Vec<runmat_vm::FrozenTestSuperclassInitialization>, String> {
+        self.generated_class_default.borrow().as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |plan| plan.compiler_initializers(primary_statements, statement_sources),
+        )
+    }
+
     pub(super) fn executable_selection(
         &self,
     ) -> Option<crate::executable::ExecutableSourceSelection> {
-        self.selected_section.map(|span| {
-            crate::executable::ExecutableSourceSelection::ScriptSection {
+        use crate::executable::ExecutableSourceSelection;
+        match self.selection {
+            TestSourceSelection::Whole | TestSourceSelection::Class { .. } => None,
+            TestSourceSelection::Section(span) => Some(ExecutableSourceSelection::ScriptSection {
                 start_byte: span.start_byte,
                 end_byte: span.end_byte,
+            }),
+            TestSourceSelection::SharedFixture(request) => {
+                Some(ExecutableSourceSelection::TestFixtureDeclaration {
+                    start_byte: request.source.span.start_byte,
+                    end_byte: request.source.span.end_byte,
+                })
             }
-        })
+        }
+    }
+
+    pub(super) fn selects_shared_fixture(&self) -> bool {
+        matches!(self.selection, TestSourceSelection::SharedFixture(_))
     }
 
     pub(super) fn captured_text_for(&self, path: &std::path::Path) -> Option<&str> {
@@ -297,6 +401,83 @@ impl<'a> CapturedTestSourceAuthority<'a> {
         }
         Ok(())
     }
+}
+
+fn select_shared_fixture(
+    program: &mut runmat_parser::Program,
+    source: &str,
+    request: &MaterializationRequest,
+    compatibility: runmat_parser::CompatMode,
+) -> Result<(), String> {
+    use runmat_parser::{ParserOptions, Stmt};
+    let span = request.source.span;
+    let start = span.start_byte as usize;
+    let end = span.end_byte as usize;
+    let owner = request
+        .semantic_path
+        .strip_suffix("/shared-fixtures")
+        .ok_or("selected request is not a class-declared shared fixture")?;
+    let owner = owner.rsplit('.').next().unwrap_or(owner);
+    let mut selected = program
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            Stmt::ClassDef {
+                name, attributes, ..
+            } if name == owner => Some(attributes),
+            _ => None,
+        })
+        .flatten()
+        .filter(|attribute| {
+            attribute.name.eq_ignore_ascii_case("SharedTestFixtures")
+                && attribute.span.start == start
+                && attribute.span.end == end
+                && attribute.value.as_deref() == Some(request.expression.as_str())
+        });
+    if selected.next().is_none() || selected.next().is_some() {
+        return Err(
+            "shared fixture request does not uniquely identify its parsed declaration".into(),
+        );
+    }
+    let declaration = source
+        .get(start..end)
+        .ok_or("invalid shared fixture source span")?;
+    let prefix = declaration
+        .strip_suffix(&request.expression)
+        .ok_or("shared fixture expression differs from its authored source bytes")?;
+    let expression_start = start + prefix.len();
+    // Reparse only the admitted expression with its original byte offsets.
+    // The full original class source remains the executable source record.
+    let mut expression_source = source.as_bytes()[..expression_start]
+        .iter()
+        .map(|&byte| match byte {
+            b'\n' | b'\r' => char::from(byte),
+            _ => ' ',
+        })
+        .collect::<String>();
+    expression_source.push_str(&request.expression);
+    let mut initializer =
+        runmat_parser::parse_with_options(&expression_source, ParserOptions::new(compatibility))
+            .map_err(|error| format!("invalid shared fixture expression: {error}"))?;
+    let [Stmt::ExprStmt(_, _, _)] = initializer.body.as_slice() else {
+        return Err("a shared fixture initializer must be one expression".into());
+    };
+    let Some(Stmt::ExprStmt(expression, _, span)) = initializer.body.pop() else {
+        unreachable!("one fixture expression checked above")
+    };
+    // The entrypoint return is explicit; it cannot depend on an ambient ans
+    // or echo the retained object into the test console.
+    program.body.retain(|statement| {
+        matches!(
+            statement,
+            Stmt::ClassDef { .. } | Stmt::Import { .. } | Stmt::Function { .. }
+        )
+    });
+    program
+        .body
+        .insert(0, Stmt::Assign("ans".into(), expression, true, span));
+    program.sections.clear();
+    Ok(())
 }
 
 /// A frozen buffer can be outside the installed source graph, but its

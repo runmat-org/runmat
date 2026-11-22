@@ -10,6 +10,7 @@ repository = "https://github.com/runmat-org/runmat"
 
 [features]
 desktop-portal = ["dep:futures", "dep:uuid", "dep:zbus"]
+private-session-bus-fixture = ["dep:zbus"]
 
 [dependencies]
 serde = { workspace = true }

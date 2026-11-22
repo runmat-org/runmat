@@ -181,6 +181,24 @@ impl ExecutionOutcome {
             .iter()
             .any(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
     }
+
+    /// Recover the delivered language error for callers that cannot continue
+    /// after a failed script. A delivered outcome can still retain effects.
+    pub(crate) fn language_error(&self) -> Option<runmat_runtime::RuntimeError> {
+        let diagnostic = self
+            .diagnostics
+            .iter()
+            .find(|item| item.severity == DiagnosticSeverity::Error)?;
+        let mut error = runmat_runtime::build_runtime_error(diagnostic.message.clone())
+            .with_identifier(diagnostic.code.clone())
+            .with_call_stack(diagnostic.callstack.clone())
+            .with_call_frames_elided(diagnostic.callstack_elided);
+        if let Some(span) = diagnostic.span {
+            let width = span.end.saturating_sub(span.start).max(1);
+            error = error.with_span((span.start, width).into());
+        }
+        Some(error.build())
+    }
 }
 
 impl Default for ExecutionOutcome {

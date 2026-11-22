@@ -67,13 +67,13 @@ pub(crate) fn set_axis_ticks_for_axes_for_property(
 
     handle: FigureHandle,
     axes_index: usize,
-    x: Option<Vec<f64>>,
-    y: Option<Vec<f64>>,
+    x: Option<runmat_plot::plots::figure::AxisTickValues>,
+    y: Option<runmat_plot::plots::figure::AxisTickValues>,
 ) -> Result<(), FigureError> {
     let figure_clone = {
         let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
         let state = existing_axes_state_mut(&mut reg, handle, axes_index)?;
-        state.figure.set_axes_ticks(axes_index, x, y);
+        state.figure.set_axes_tick_values(axes_index, x, y);
         state.revision = state.revision.wrapping_add(1);
         state.figure.clone()
     };
@@ -86,16 +86,17 @@ pub(crate) fn set_axis_tick_labels_for_axes_for_property(
 
     handle: FigureHandle,
     axes_index: usize,
-    x: Option<Vec<String>>,
-    y: Option<Vec<String>>,
+    x: Option<runmat_plot::plots::figure::AxisTickLabels>,
+    y: Option<runmat_plot::plots::figure::AxisTickLabels>,
 ) -> Result<(), FigureError> {
-    let figure_clone = {
+    let (figure_clone, retired) = {
         let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
         let state = existing_axes_state_mut(&mut reg, handle, axes_index)?;
-        state.figure.set_axes_tick_labels(axes_index, x, y);
+        let retired = state.figure.set_axes_tick_label_values(axes_index, x, y);
         state.revision = state.revision.wrapping_add(1);
-        state.figure.clone()
+        (state.figure.clone(), retired)
     };
+    drop(retired);
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())
 }

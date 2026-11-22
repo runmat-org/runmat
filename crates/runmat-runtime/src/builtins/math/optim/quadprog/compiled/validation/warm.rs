@@ -37,7 +37,7 @@ impl Validation for WarmSupplied<'_> {
         point: &[f64],
         c: &mut ScalarCooperation,
     ) -> BuiltinResult<bool> {
-        SuppliedModel.stopped_candidate(point, c).await
+        SuppliedModel::default().stopped_candidate(point, c).await
     }
     async fn objective_limit(
         &mut self,
@@ -47,7 +47,7 @@ impl Validation for WarmSupplied<'_> {
         tolerance: f64,
         c: &mut ScalarCooperation,
     ) -> BuiltinResult<Option<bool>> {
-        SuppliedModel
+        SuppliedModel::default()
             .objective_limit(point, cost, limit, tolerance, c)
             .await
     }
@@ -60,7 +60,7 @@ impl Validation for WarmSupplied<'_> {
         optimality: f64,
         c: &mut ScalarCooperation,
     ) -> BuiltinResult<bool> {
-        SuppliedModel
+        SuppliedModel::default()
             .solution(point, roles, duals, feasibility, optimality, c)
             .await
     }
@@ -70,13 +70,15 @@ impl Validation for WarmSupplied<'_> {
         feasibility: f64,
         c: &mut ScalarCooperation,
     ) -> BuiltinResult<bool> {
-        SuppliedModel.incumbent(point, feasibility, c).await
+        SuppliedModel::default()
+            .incumbent(point, feasibility, c)
+            .await
     }
     async fn certificate(
         &mut self,
         candidate: CertificateCandidate<'_>,
         c: &mut ScalarCooperation,
     ) -> BuiltinResult<bool> {
-        SuppliedModel.certificate(candidate, c).await
+        SuppliedModel::default().certificate(candidate, c).await
     }
 }

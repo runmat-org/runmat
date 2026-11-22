@@ -46,4 +46,21 @@ fn retained_timetable_partitions_preserve_pair_order_and_original_payload_owners
     .unwrap();
     assert_eq!(times, Some(Value::Num(5.)));
     assert!(columns.iter().eq([Value::Num(3.), Value::Num(4.)].iter()));
+
+    // A name-value payload is not another timing selector.
+    let source: crate::call::BuiltinArguments = crate::execution::RootedValues::new(vec![
+        Value::Num(3.),
+        Value::Num(4.),
+        Value::from("VariableNames"),
+        Value::from("RowTimes"),
+    ])
+    .unwrap()
+    .into();
+    let (times, columns, options) = futures::executor::block_on(
+        crate::builtins::table::containers::split_timetable_constructor_args(&source, None),
+    )
+    .unwrap();
+    assert_eq!(times, Some(Value::Num(3.)));
+    assert!(columns.iter().eq([Value::Num(4.)].iter()));
+    assert_eq!(options.table.variable_names, Some(vec!["RowTimes".into()]));
 }

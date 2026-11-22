@@ -149,6 +149,38 @@ fn prepare_survivor_remap(
         PlotChildEdit::Remove
     }
 }
+
+/// A prepared Figure clear already compacted its dense plot storage. Retire
+/// only children outside the retained axes and apply the very same remap as
+/// an in-place axes clear, without replacing any surviving receiver.
+pub(super) fn retain_registered_axes_children(
+    children: &mut PlotChildRegistry,
+    handle: FigureHandle,
+    retained: &[usize],
+    mapping: &[Option<usize>],
+) {
+    use super::plot_child_registry::PlotChildEdit;
+    let prepared = children.prepare_edits(|child| {
+        let (figure, axes) = child.figure_axes();
+        let edit = if figure != handle {
+            PlotChildEdit::Keep
+        } else if !retained.contains(&axes)
+            || matches!(child, PlotChildHandleState::Decoration(dec)
+                if dec.kind == PlotObjectKind::SuperTitle)
+            || matches!(child, PlotChildHandleState::StackedPlot(stacked)
+                if stacked.axes_indices.iter().any(|axes| !retained.contains(axes)))
+        {
+            PlotChildEdit::Remove
+        } else {
+            prepare_survivor_remap(child, mapping)
+        };
+        Ok::<_, std::convert::Infallible>(edit)
+    });
+    match prepared {
+        Ok(prepared) => prepared.commit(),
+        Err(never) => match never {},
+    }
+}
 /// Remove the already-selected chart payload, preserving unrelated charts on
 /// the same axes. The caller retires its exact optimization slot first.
 pub(super) fn clear_registered_plot(

@@ -9,19 +9,32 @@ use crate::environment::apply_environment;
 use crate::{ProcessHostError, ProcessHostResult};
 
 pub async fn spawn(spec: HostCommand) -> ProcessHostResult<ChildProcess> {
-    spawn_internal(spec, None).await
+    spawn_internal(spec, None, |_| Ok(())).await
 }
 
 pub async fn spawn_observed(
     spec: HostCommand,
     evidence: &ProcessSpawnEvidence,
 ) -> ProcessHostResult<ChildProcess> {
-    spawn_internal(spec, Some(evidence)).await
+    spawn_internal(spec, Some(evidence), |_| Ok(())).await
+}
+
+#[cfg(any(unix, windows))]
+pub(crate) async fn spawn_observed_with_file_control(
+    spec: HostCommand,
+    evidence: &ProcessSpawnEvidence,
+    endpoint: &crate::ipc::private_control::PrivateControlEndpoint,
+) -> ProcessHostResult<ChildProcess> {
+    spawn_internal(spec, Some(evidence), |command| {
+        install_private_control(command, endpoint)
+    })
+    .await
 }
 
 async fn spawn_internal(
     spec: HostCommand,
     evidence: Option<&ProcessSpawnEvidence>,
+    install_file_control: impl FnOnce(&mut Command) -> ProcessHostResult<()>,
 ) -> ProcessHostResult<ChildProcess> {
     super::process_tree::validate_join_parent(spec.process_group_placement)?;
     let mut command = Command::new(&spec.executable);
@@ -95,11 +108,9 @@ async fn spawn_internal(
     apply_environment(&mut command, &spec.environment_policy, &spec.environment);
     #[cfg(any(unix, windows))]
     if let StdioPolicy::PrivateControl(endpoint) = &spec.stdio {
-        command.env(
-            crate::ipc::private_control::BOOTSTRAP_ENV,
-            endpoint.encode()?,
-        );
+        install_private_control(&mut command, endpoint)?;
     }
+    install_file_control(&mut command)?;
     super::process_tree::configure(&mut command, spec.process_group_placement);
     super::limits::configure(&mut command, spec.resource_limits);
     let child = command.spawn()?;
@@ -141,6 +152,18 @@ async fn spawn_internal(
         process.captured_stderr().drain(stderr_reader)?;
     }
     Ok(process)
+}
+
+#[cfg(any(unix, windows))]
+fn install_private_control(
+    command: &mut Command,
+    endpoint: &crate::ipc::private_control::PrivateControlEndpoint,
+) -> ProcessHostResult<()> {
+    command.env(
+        crate::ipc::private_control::BOOTSTRAP_ENV,
+        endpoint.encode()?,
+    );
+    Ok(())
 }
 
 fn append_file(path: &std::path::Path) -> ProcessHostResult<std::fs::File> {

@@ -18,6 +18,7 @@ pub(super) struct Data<'a> {
     pub start_time: Instant,
     pub debug_trace: bool,
     pub stdin_events: Arc<std::sync::Mutex<Vec<StdinEvent>>>,
+    pub return_original_error: bool,
     // Metadata/workspace owners retire before restoring scope guards.
     pub guards: Guards,
 }
@@ -35,6 +36,7 @@ impl RunMatSession {
         &'a mut self,
         input: &'a str,
         preserve_layout_var_names: bool,
+        return_original_error: bool,
         #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
     ) -> std::result::Result<Prepared<'a>, RunError> {
         let _active = ActiveExecutionGuard::new(self).map_err(|err| {
@@ -234,6 +236,7 @@ impl RunMatSession {
                 start_time,
                 debug_trace,
                 stdin_events,
+                return_original_error,
                 guards: Guards {
                     #[cfg(not(target_arch = "wasm32"))]
                     _script_vault: script_vault,

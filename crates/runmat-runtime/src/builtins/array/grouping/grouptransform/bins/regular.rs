@@ -47,7 +47,7 @@ pub(super) async fn observe<T>(
 pub(super) async fn observe_indices<T>(
     runtime: Option<&RuntimeContext>,
     count: usize,
-    locate: impl Fn(usize) -> BuiltinResult<T>,
+    mut locate: impl FnMut(usize) -> BuiltinResult<T>,
 ) -> BuiltinResult<Vec<T>> {
     let mut observations = Vec::with_capacity(count);
     let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
@@ -64,6 +64,15 @@ pub(super) async fn observe_indices<T>(
         }
     }
     Ok(observations)
+}
+
+pub(super) fn bounds(observations: &[Option<Observation>]) -> Option<(i64, i64)> {
+    observations.iter().flatten().fold(None, |limits, row| {
+        Some(match limits {
+            None => (row.period, row.period),
+            Some((first, last)) => (i64::min(first, row.period), i64::max(last, row.period)),
+        })
+    })
 }
 
 pub(super) fn publish(
@@ -84,13 +93,7 @@ pub(super) fn bins(
     label: impl Fn(i64, i64, i64) -> BuiltinResult<String>,
     preceding: impl Fn(i64) -> BuiltinResult<i64>,
 ) -> BuiltinResult<(Vec<Option<usize>>, Vec<String>)> {
-    let limits = observations.iter().flatten().fold(None, |limits, row| {
-        Some(match limits {
-            None => (row.period, row.period),
-            Some((first, last)) => (i64::min(first, row.period), i64::max(last, row.period)),
-        })
-    });
-    let Some((first, last)) = limits else {
+    let Some((first, last)) = bounds(observations) else {
         return Ok((vec![None; observations.len()], Vec::new()));
     };
     last.checked_sub(first)

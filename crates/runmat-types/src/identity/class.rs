@@ -291,6 +291,7 @@ pub mod standard {
     pub const SERIES_NETWORK: StaticClassIdentity = StaticClassIdentity::new("SeriesNetwork");
     pub const DAG_NETWORK: StaticClassIdentity = StaticClassIdentity::new("DAGNetwork");
     pub const LINEAR_MODEL: StaticClassIdentity = StaticClassIdentity::new("LinearModel");
+    pub const PORTFOLIO: StaticClassIdentity = StaticClassIdentity::new("Portfolio");
     pub const OPTIMIZABLE_VARIABLE: StaticClassIdentity =
         StaticClassIdentity::new("optimizableVariable");
     pub const OPTIMIZATION_EXPRESSION: StaticClassIdentity =
@@ -322,6 +323,24 @@ pub mod standard {
     pub const TRANSFER_FUNCTION: StaticClassIdentity = StaticClassIdentity::new("tf");
     pub const STATE_SPACE: StaticClassIdentity = StaticClassIdentity::new("ss");
     pub const HANDLE: StaticClassIdentity = StaticClassIdentity::new("handle");
+    pub const MATLAB_PROJECT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.project.Project");
+    pub const BUILD_PLAN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.Plan");
+    pub const BUILD_RESULT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.BuildResult");
+    pub const BUILD_TASK_RESULT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.TaskResult");
+    pub const BUILD_TASK_SKIP_REASON: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.diagnostics.TaskSkipReason");
+    pub const BUILD_TASK_SKIP_REASON_MEMBERS: [&str; 3] =
+        ["UpToDate", "DependencyFailed", "UserRequested"];
+
+    pub fn is_runner_issued_build_result(class: &ClassIdentity) -> bool {
+        [BUILD_RESULT, BUILD_TASK_RESULT, BUILD_TASK_SKIP_REASON]
+            .into_iter()
+            .any(|kind| class.is(kind))
+    }
     pub const DYNAMIC_PROPERTIES: StaticClassIdentity = StaticClassIdentity::new("dynamicprops");
     pub const EVENT_DATA: StaticClassIdentity = StaticClassIdentity::new("event.EventData");
     pub const FIGURE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.Figure");
@@ -331,7 +350,12 @@ pub mod standard {
     pub const UI_AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.UIAxes");
     pub const UI_TABLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Table");
     pub const UI_STYLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.style.Style");
+    pub const UI_MENU: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Menu");
+    pub const UI_CONTEXT_MENU: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.container.ContextMenu");
     pub const UI_LABEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Label");
+    pub const UI_CONTROL: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.UIControl");
     pub const UI_PANEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Panel");
     pub const UI_BUTTON_GROUP: StaticClassIdentity =
         StaticClassIdentity::new("matlab.ui.container.ButtonGroup");
@@ -350,6 +374,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.ui.control.StateButton");
     pub const UI_CHECK_BOX: StaticClassIdentity =
         StaticClassIdentity::new("matlab.ui.control.CheckBox");
+    pub const UI_EDIT_FIELD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.EditField");
+    pub const UI_NUMERIC_EDIT_FIELD: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.NumericEditField");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =
@@ -384,6 +412,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.diagnostics.Diagnostic");
     pub const UNIT_TEST_STRING_DIAGNOSTIC: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.diagnostics.StringDiagnostic");
+    pub const AUTOMATION_DIAGNOSTIC: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.Diagnostic");
+    pub const UNIT_TEST_FIGURE_DIAGNOSTIC: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.diagnostics.FigureDiagnostic");
     pub const UNIT_TEST_DIAGNOSTIC_RECORD: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord");
     pub const UNIT_TEST_QUALIFICATION_RECORD: StaticClassIdentity = StaticClassIdentity::new(
@@ -396,6 +428,8 @@ pub mod standard {
     );
     pub const UNIT_TEST_DIAGNOSTIC_RESULT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.automation.diagnostics.DiagnosticResult");
+    pub const UNIT_TEST_FILE_ARTIFACT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.FileArtifact");
     pub const UNIT_TEST_SCOPE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.Scope");
     pub const UNIT_TEST_SCOPE_MEMBERS: [&str; 3] = ["TestMethod", "TestClass", "SharedTestFixture"];
@@ -403,8 +437,16 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.constraints.Constraint");
     pub const UNIT_TEST_RUNNER: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.TestRunner");
+    pub const UNIT_TEST_SUITE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.TestSuite");
     pub const UNIT_TEST_RUNNER_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
+    pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
+    pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
+    pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.DiagnosticsRecordingPlugin");
     pub const UNIT_TEST_CODE_COVERAGE_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.CodeCoveragePlugin");
     pub const UNIT_TEST_IS_EQUAL_TO: StaticClassIdentity =

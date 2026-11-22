@@ -27,6 +27,7 @@ pub(crate) mod global_hybrid;
 pub(crate) mod global_time;
 pub(crate) mod output_callback;
 pub(crate) mod population;
+pub(in crate::builtins::math::optim) mod point_projection;
 pub(crate) mod quasi_newton_controls;
 pub(crate) mod retained_control;
 mod scalar_options;

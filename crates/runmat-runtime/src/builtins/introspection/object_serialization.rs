@@ -361,6 +361,13 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
             if object.deferred_tall().is_some() {
                 return Err(mat_deferred::refuse());
             }
+            if object.is_authored_portfolio() {
+                return Err(serialization_error(
+                    SAVEOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_ARGUMENT,
+                    "authored Portfolio values require a typed MAT serializer",
+                ));
+            }
             if object.half_array().is_some() {
                 return Err(serialization_error(
                     SAVEOBJ_METHOD.display_name(),
@@ -581,6 +588,13 @@ pub(crate) async fn resolve_mat_object_class(
             format!("invalid serialized class identity: {error}"),
         )
     })?;
+    if runmat_types::standard::is_runner_issued_build_result(&class) {
+        return Err(serialization_error(
+            LOADOBJ_METHOD.display_name(),
+            &SERIALIZATION_ERROR_ARGUMENT,
+            "runner-issued build results require a typed MAT codec",
+        ));
+    }
     if class.is(runmat_types::standard::INTEGER_CONSTRAINT) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();
@@ -788,13 +802,11 @@ pub(crate) async fn restore_mat_object_element(
             product,
             crate::context::CurrentClassProductResolution::RegisteredBuiltin(_)
         )
-        && crate::builtins::strings::core::pattern::persistence::is_decimal_pattern_payload(
-            payload.value(),
-        )
+        && crate::builtins::strings::core::pattern::persistence::is_pattern_payload(payload.value())
     {
         return payload.with_owned(|payload| {
             let Value::Struct(fields) = payload else {
-                unreachable!("decimal Pattern payload has validated struct envelope")
+                unreachable!("Pattern payload has validated struct envelope")
             };
             if handle {
                 return Err(serialization_error(
@@ -803,7 +815,7 @@ pub(crate) async fn restore_mat_object_element(
                     "pattern is a value class",
                 ));
             }
-            crate::builtins::strings::core::pattern::persistence::restore_decimal_pattern_mat(
+            crate::builtins::strings::core::pattern::persistence::restore_pattern_mat(
                 runtime, &fields,
             )
         });

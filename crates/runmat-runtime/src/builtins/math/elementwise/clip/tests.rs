@@ -1,6 +1,6 @@
 use super::*;
 use futures::executor::block_on;
-use runmat_value::{IntValue, IntegerStorage, NumericDType, Tensor};
+use runmat_value::{IntValue, IntegerStorage, NumericDType, SparseTensor, Tensor};
 
 fn unclaimed_object_metadata_bytes(value: &Value) -> u64 {
     let Value::Object(object) = value else {
@@ -795,6 +795,147 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
 }
 
 #[test]
+fn integer_vartype_clips_only_integer_columns_in_table_and_timetable() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+    };
+    use runmat_value::{LogicalArray, StringArray};
+    use std::rc::Rc;
+
+    let ordinary = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let managed = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let names = ["Signed", "Count", "Measure", "Flag"];
+    let times = crate::builtins::duration::duration_object_from_days_tensor(
+        None,
+        Tensor::new(vec![0., 1.], vec![2, 1]).unwrap(),
+        "hh:mm:ss",
+    )
+    .unwrap();
+    let bound = |signed, count| {
+        crate::builtins::table::table_from_columns(
+            vec!["Signed".into(), "Count".into()],
+            vec![
+                Value::Int(IntValue::I16(signed)),
+                Value::Int(IntValue::U64(count)),
+            ],
+        )
+        .unwrap()
+    };
+    for runtime in [&ordinary, &managed] {
+        let selector = block_on(crate::builtins::table::builtins::vartype_builtin(
+            Some(runtime.clone()),
+            Value::from("integer"),
+        ))
+        .unwrap();
+        for timetable in [false, true] {
+            // Give each policy independent storage; managed execution may
+            // adopt backing still owned by the source and its metadata.
+            let columns = vec![
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::I16(vec![-9, 9]), vec![2, 1]).unwrap(),
+                ),
+                Value::Tensor(
+                    Tensor::new_integer(
+                        IntegerStorage::U64(vec![u64::MAX - 3, u64::MAX]),
+                        vec![2, 1],
+                    )
+                    .unwrap(),
+                ),
+                Value::Tensor(Tensor::from_f32(vec![-9., 9.], vec![2, 1]).unwrap()),
+                Value::LogicalArray(LogicalArray::new(vec![0, 1], vec![2, 1]).unwrap()),
+            ];
+            let input = if timetable {
+                let args = std::iter::once(times.clone())
+                    .chain(columns)
+                    .chain([
+                        Value::from("VariableNames"),
+                        Value::StringArray(
+                            StringArray::new(
+                                names.into_iter().map(Into::into).collect(),
+                                vec![1, names.len()],
+                            )
+                            .unwrap(),
+                        ),
+                    ])
+                    .collect();
+                block_on(crate::builtins::table::builtins::timetable_builtin(
+                    None,
+                    crate::builtins::common::test_support::builtin_arguments(args),
+                ))
+                .unwrap()
+            } else {
+                crate::builtins::table::table_from_columns(
+                    names.into_iter().map(str::to_owned).collect(),
+                    columns,
+                )
+                .unwrap()
+            };
+            let Value::Object(source) = &input else {
+                panic!("tabular source");
+            };
+            let source_columns = crate::builtins::table::table_variables_ref(source)
+                .unwrap()
+                .unwrap();
+            for replace in [true, false] {
+                let args = [
+                    input.clone(),
+                    bound(-3, u64::MAX - 2),
+                    bound(4, u64::MAX - 1),
+                    Value::from("DataVariables"),
+                    selector.clone(),
+                    Value::from("ReplaceValues"),
+                    Value::Bool(replace),
+                ];
+                let result = block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                    runtime, "clip", &args, 1,
+                ))
+                .unwrap();
+                let [Value::Object(output)] = result.as_slice() else {
+                    panic!("one tabular clip result");
+                };
+                assert_eq!(output.class_name(), source.class_name());
+                let columns = crate::builtins::table::table_variables_ref(output)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(columns.fields.len(), if replace { 4 } else { 6 });
+                for name in names {
+                    if !replace || matches!(name, "Measure" | "Flag") {
+                        assert_eq!(columns.fields[name], source_columns.fields[name], "{name}");
+                    }
+                }
+                for (name, expected) in [
+                    (
+                        if replace { "Signed" } else { "Signed_clipped" },
+                        IntegerStorage::I16(vec![-3, 4]),
+                    ),
+                    (
+                        if replace { "Count" } else { "Count_clipped" },
+                        IntegerStorage::U64(vec![u64::MAX - 2, u64::MAX - 1]),
+                    ),
+                ] {
+                    let Some(Value::Tensor(column)) = columns.fields.get(name) else {
+                        panic!("missing selected column {name}");
+                    };
+                    assert_eq!(column.integer_storage(), Some(&expected), "{name}");
+                }
+                if timetable {
+                    let Some(Value::Struct(properties)) = output.property("Properties") else {
+                        panic!("timetable properties");
+                    };
+                    assert_eq!(properties.fields.get("RowTimes"), Some(&times));
+                }
+            }
+        }
+    }
+    drop(times);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn finite_clip_uses_the_documented_composed_decimal_selector() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
@@ -824,9 +965,34 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
     let alternatives = block_on(crate::call_builtin_async_in_context(
         &runtime,
         "regexpPattern",
-        &[Value::string("Var1|Var٢|Var12")],
+        &[Value::string(r"Var1|Var٢|Var12|Mean\|SD|Rate\.1")],
     ))
     .expect("managed regex-backed Pattern value");
+    let authored_alternation = block_on(
+        crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
+            &runtime,
+            Value::from("RateX1"),
+            alternatives.value().clone(),
+            "or",
+        ),
+    )
+    .expect("managed Pattern alternation with typed regexpPattern");
+    let wildcard = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "regexpPattern",
+        &[Value::string("Var.??suffix")],
+    ))
+    .unwrap();
+    let no_newline = block_on(crate::call_builtin_async_in_context(
+        &runtime,
+        "regexpPattern",
+        &[
+            Value::string("Var.??suffix"),
+            Value::from("DotExceptNewline"),
+            Value::Bool(true),
+        ],
+    ))
+    .unwrap();
 
     let names = [
         "Var1",
@@ -836,27 +1002,52 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
         "Var12",
         "XVar3",
         "Var1suffix",
+        "Var\nsuffix",
+        "Varsuffix",
+        "Mean|SD",
+        "Rate.1",
+        "RateX1",
+        "var7",
+        "prefix\nvar7\nsuffix",
     ];
-    let input_table = crate::builtins::table::table_from_columns(
-        names.iter().map(|name| (*name).to_owned()).collect(),
-        names
-            .iter()
-            .map(|_| Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()))
-            .collect(),
-    )
-    .unwrap();
+    let make_input = || {
+        crate::builtins::table::table_from_columns(
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            names
+                .iter()
+                .map(|_| Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()))
+                .collect(),
+        )
+        .unwrap()
+    };
+    let input_table = make_input();
     let input_metadata = unclaimed_object_metadata_bytes(&input_table);
     for (pattern, selected) in [
-        (pattern.value(), ["Var1", "Var٢", "Var𝟞"]),
-        (alternatives.value(), ["Var1", "Var٢", "Var12"]),
+        (pattern.value(), &["Var1", "Var٢", "Var𝟞"][..]),
+        (
+            alternatives.value(),
+            &["Var1", "Var٢", "Var12", "Mean|SD", "Rate.1"][..],
+        ),
+        (
+            authored_alternation.value(),
+            &["Var1", "Var٢", "Var12", "Mean|SD", "Rate.1", "RateX1"][..],
+        ),
+        (
+            wildcard.value(),
+            &["Var1suffix", "Var\nsuffix", "Varsuffix"][..],
+        ),
+        (no_newline.value(), &["Var1suffix", "Varsuffix"][..]),
     ] {
-        let options = [Value::from("DataVariables"), pattern.clone()];
-        let result = block_on(crate::builtins::table::clip_tabular(
-            Some(&runtime),
-            &input_table,
-            &Value::Num(0.),
-            &Value::Num(5.),
-            crate::call::FunctionArgumentView::from_slice(&options),
+        let result = block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "clip",
+            &[
+                input_table.clone(),
+                Value::Num(0.),
+                Value::Num(5.),
+                Value::from("DataVariables"),
+                pattern.clone(),
+            ],
         ))
         .expect("managed clip using a finite whole-name Pattern");
         let Value::Object(table) = result.value() else {
@@ -880,12 +1071,105 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
             );
         }
     }
-    let general = block_on(crate::call_builtin_async_in_context(
-        &runtime,
-        "regexpPattern",
-        &[Value::string("Var[0-9]+")],
-    ))
-    .unwrap();
+    let make_general = |runtime: &RuntimeContext| {
+        block_on(crate::call_builtin_async_in_context(
+            runtime,
+            "regexpPattern",
+            &[Value::string("Var[0-9]+")],
+        ))
+        .unwrap()
+    };
+    {
+        // The general form uses the ordinary regex owner. Test through the
+        // registered builtin and ensure it matches an entire variable name.
+        let ordinary =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let general = make_general(&ordinary);
+        let result = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "clip",
+            &[
+                make_input(),
+                Value::Num(0.),
+                Value::Num(5.),
+                Value::from("ReplaceValues"),
+                Value::Num(0.),
+                Value::from("DataVariables"),
+                general.value().clone(),
+            ],
+        ))
+        .unwrap();
+        let Value::Object(table) = result.value() else {
+            panic!("ordinary clip table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        assert_eq!(columns.fields.len(), names.len() + 2);
+        for suffix_name in ["Var1_clipped", "Var12_clipped"] {
+            let Some(Value::Tensor(column)) = columns.fields.get(suffix_name) else {
+                panic!("missing clipped column {suffix_name}")
+            };
+            assert_eq!(column.materialize_f64(), [0., 5.]);
+        }
+
+        let options = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "regexpPattern",
+            &[
+                Value::from("^ var [0-9] + $ # trailing free-spacing comment"),
+                Value::from("IgnoreCase"),
+                Value::Bool(true),
+                Value::from("FreeSpacing"),
+                Value::Bool(true),
+                Value::from("Anchors"),
+                Value::from("line"),
+            ],
+        ))
+        .unwrap();
+        let options = block_on(
+            crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
+                &ordinary,
+                Value::from("Mean|SD"),
+                options.value().clone(),
+                "or",
+            ),
+        )
+        .expect("ordinary Pattern alternation keeps authored regex options scoped");
+        let result = block_on(crate::call_builtin_async_in_context(
+            &ordinary,
+            "clip",
+            &[
+                make_input(),
+                Value::Num(0.),
+                Value::Num(5.),
+                Value::from("ReplaceValues"),
+                Value::Bool(false),
+                Value::from("DataVariables"),
+                options.value().clone(),
+            ],
+        ))
+        .unwrap();
+        let Value::Object(table) = result.value() else {
+            panic!("ordinary clip table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        assert_eq!(columns.fields.len(), names.len() + 4);
+        for name in [
+            "Var1_clipped",
+            "Var12_clipped",
+            "Mean|SD_clipped",
+            "var7_clipped",
+        ] {
+            let Some(Value::Tensor(value)) = columns.fields.get(name) else {
+                panic!("missing whole-name match {name}")
+            };
+            assert_eq!(value.materialize_f64(), [0., 5.]);
+        }
+    }
+    let general = make_general(&runtime);
     let options = [Value::from("DataVariables"), general.value().clone()];
     let error = block_on(crate::builtins::table::clip_tabular(
         Some(&runtime),
@@ -902,6 +1186,9 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
     );
     drop(options);
     drop(general);
+    drop(no_newline);
+    drop(wildcard);
+    drop(authored_alternation);
     drop(alternatives);
     drop(pattern);
     drop(digits);
@@ -1172,6 +1459,66 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
     .unwrap_err();
     assert!(error.message().contains("open lower bound"));
 
+    // Construct ordinary civil bounds through the public datetime builtin.
+    // The fixed offset crosses the epoch without a serial-date round trip.
+    let before_civil = ledger.snapshot().live_reserved_bytes;
+    {
+        let civil = |fields: &[f64], zone: &str| {
+            let mut arguments = fields.iter().copied().map(Value::Num).collect::<Vec<_>>();
+            arguments.extend([Value::from("TimeZone"), Value::from(zone)]);
+            block_on(crate::call_builtin_async_in_context(
+                &runtime, "datetime", &arguments,
+            ))
+        };
+        let midnight = civil(&[1970., 1., 1.], "+05:30").unwrap();
+        let Value::Object(midnight) = midnight.value() else {
+            panic!("fixed-offset civil datetime");
+        };
+        assert_eq!(
+            midnight.property("Format"),
+            Some(&Value::from("dd-MMM-yyyy"))
+        );
+        assert_eq!(
+            ZonedArray::from_object(midnight)
+                .unwrap()
+                .unwrap()
+                .at(0)
+                .unwrap()
+                .unwrap()
+                .parts(),
+            (-19_800, 0),
+        );
+        let civil_lower = civil(&[1970., 1., 1., 1., 0., 0., 0.000001], "+01:00").unwrap();
+        let civil_upper = civil(&[1970., 1., 1., 0., 0., 0.5], "UTC").unwrap();
+        let clipped = block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "clip",
+            &[
+                x.value().clone(),
+                civil_lower.value().clone(),
+                civil_upper.value().clone(),
+            ],
+        ))
+        .unwrap();
+        let Value::Object(clipped) = clipped.value() else {
+            panic!("zoned result");
+        };
+        let values = ZonedArray::from_object(clipped).unwrap().unwrap();
+        assert_eq!(values.shape(), &shape);
+        assert_eq!(values.zone(), "-08:00");
+        assert_eq!(clipped.property("Format"), input.property("Format"));
+        assert_eq!(
+            (0..4)
+                .map(|index| values.at(index).unwrap().map(|instant| instant.parts()))
+                .collect::<Vec<_>>(),
+            [Some((0, 1)), None, Some((0, 1)), Some((0, 500_000_000))],
+        );
+        assert!(civil(&[2024., 11., 3., 1., 30., 0.], "America/New_York").is_err());
+        assert!(civil(&[1970., 1., 1., 0., 0., 0.5, 0.], "UTC").is_err());
+        assert!(civil(&[1970., 1., 1., 1e16, 0., 0.], "UTC").is_err());
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before_civil);
+
     // These two New York timestamps share the same local 01:30 label. Only
     // the earlier instant needs to move up to the UTC lower bound.
     let before_fold = ledger.snapshot().live_reserved_bytes;
@@ -1319,8 +1666,36 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
                 Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
             ],
         ))
-        .unwrap_err();
-        assert!(error.message().contains("zoned datetime"));
+        .expect_err("a datetime matrix cannot supply one row time per row");
+        assert!(
+            error.message().contains("RowTimes must be a 2-by-1 vector"),
+            "unexpected RowTimes diagnostic: {error:?}"
+        );
+
+        // Row times need one instant per row; the matrix above remains a
+        // data variable. Use the two distinct instants of the New York fold.
+        let zoned_row_times = make(
+            &ordinary,
+            vec![1_730_611_800.25, 1_730_615_400.5],
+            vec![2, 1],
+            "America/New_York",
+            format,
+        );
+        let zoned_axis = make_table(
+            "timetable",
+            vec![
+                zoned_row_times.value().clone(),
+                Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
+            ],
+        );
+        let Value::Object(zoned_axis) = zoned_axis.value() else {
+            panic!("expected a timetable with zoned row times");
+        };
+        assert_eq!(table_height(zoned_axis).unwrap(), 2);
+        assert_eq!(
+            timetable_row_times(zoned_axis).unwrap().as_ref(),
+            Some(zoned_row_times.value())
+        );
     }
     drop(open);
     drop(output);
@@ -1470,6 +1845,105 @@ fn host_clip_preserves_missing_values_and_broadcasts_bounds_without_expansion() 
             drop(output);
             assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         }
+
+        let matrix = Value::Tensor(
+            Tensor::new(vec![-3.0, 1.0, 9.0, -3.0, f64::NAN, 9.0], vec![3, 2]).unwrap(),
+        );
+        let sparse_row = Value::SparseTensor(
+            SparseTensor::new_f32(1, 2, vec![0, 0, 1], vec![0], vec![2.0]).unwrap(),
+        );
+        let sparse_column = Value::SparseTensor(
+            SparseTensor::new(3, 1, vec![0, 3], vec![0, 1, 2], vec![5.0, 4.0, 6.0]).unwrap(),
+        );
+        let result = block_on(evaluate(runtime, &matrix, &sparse_row, &sparse_column)).unwrap();
+        let Value::Tensor(output) = result.value() else {
+            panic!("dense bounded matrix")
+        };
+        assert_eq!(output.shape(), &[3, 2]);
+        assert_eq!(output.numeric_dtype(), NumericDType::F64);
+        let values = output.materialize_f64();
+        assert_eq!(&values[..4], &[0.0, 1.0, 6.0, 2.0]);
+        assert!(values[4].is_nan());
+        assert_eq!(values[5], 6.0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes > 0, managed);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        let base = (1u64 << 53) + 1;
+        let pages = Value::Tensor(
+            Tensor::new_integer(
+                IntegerStorage::U64(vec![base + 3, 1, base + 5, 4, base, base + 3, 1, base]),
+                vec![2, 2, 2],
+            )
+            .unwrap(),
+        );
+        let sparse_plane = Value::SparseTensor(
+            SparseTensor::new_integer(
+                2,
+                2,
+                vec![0, 1, 2],
+                vec![1, 0],
+                IntegerStorage::U64(vec![base + 1, base + 2]),
+            )
+            .unwrap(),
+        );
+        let result = block_on(evaluate(runtime, &pages, &Value::Num(0.0), &sparse_plane)).unwrap();
+        let Value::Tensor(output) = result.value() else {
+            panic!("dense bounded integer pages")
+        };
+        assert_eq!(output.shape(), &[2, 2, 2]);
+        assert_eq!(
+            output.integer_storage(),
+            Some(&IntegerStorage::U64(vec![
+                0,
+                1,
+                base + 2,
+                0,
+                0,
+                base + 1,
+                1,
+                0
+            ]))
+        );
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        for (column_end, rows, expected) in [(0, vec![], 0.0), (1, vec![0], 1.0)] {
+            let bound = Value::SparseTensor(
+                SparseTensor::new_logical(1, 1, vec![0, column_end], rows).unwrap(),
+            );
+            let result = block_on(evaluate(
+                runtime,
+                &Value::Num(7.0),
+                &Value::Num(f64::NEG_INFINITY),
+                &bound,
+            ))
+            .unwrap();
+            assert_eq!(result.value(), &Value::Num(expected));
+        }
+        let empty = Value::Tensor(Tensor::from_f32(vec![], vec![0, 2]).unwrap());
+        let no_rows = Value::SparseTensor(
+            SparseTensor::new(0, 2, vec![0, 0, 0], Vec::<usize>::new(), vec![]).unwrap(),
+        );
+        let result = block_on(evaluate(runtime, &empty, &no_rows, &Value::Num(1.0))).unwrap();
+        let Value::Tensor(output) = result.value() else {
+            panic!("dense empty tensor")
+        };
+        assert_eq!(output.shape(), &[0, 2]);
+        assert_eq!(output.numeric_dtype(), NumericDType::F32);
+        drop(result);
+
+        let nan_bound = Value::SparseTensor(
+            SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![f64::NAN]).unwrap(),
+        );
+        for (lower, upper) in [
+            (&Value::Num(1.0), &sparse_row),
+            (&nan_bound, &sparse_column),
+        ] {
+            let error = block_on(evaluate(runtime, &matrix, lower, upper)).unwrap_err();
+            assert_eq!(error.identifier(), Some("RunMat:clip:InvalidInput"));
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }
 

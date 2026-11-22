@@ -73,9 +73,12 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return out;
 }
 
+fn fragment_color(input: VertexOutput) -> vec4<f32> {
+    return input.color;
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    // Simple line rendering
-    return input.color;
+    return fragment_color(input);
 }
 "#;

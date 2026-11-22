@@ -334,6 +334,15 @@ fn local_state_with(
     workspace: Option<crate::execute::workspace::NativeWorkspaceInput>,
     fixed_inputs: Vec<NativeLocalId>,
 ) -> HostState {
+    named_local_state_with(runtime, workspace, fixed_inputs, "x")
+}
+
+fn named_local_state_with(
+    runtime: RuntimeContext,
+    workspace: Option<crate::execute::workspace::NativeWorkspaceInput>,
+    fixed_inputs: Vec<NativeLocalId>,
+    name: &str,
+) -> HostState {
     let point = ProgramPointId {
         function: ProgramFunctionId(0),
         block: 0,
@@ -374,7 +383,7 @@ fn local_state_with(
         locals: vec![NativeLocalMetadata {
             id: NativeLocalId(0),
             binding: Some(BindingId(0)),
-            name: Some("x".into()),
+            name: Some(name.into()),
             kind: NativeLocalKind::Binding,
         }],
         entry: NativeBlockId(0),
@@ -433,6 +442,49 @@ fn local_state_with(
     })
     .unwrap()
     .0
+}
+
+#[test]
+fn native_named_workspace_read_prefers_the_slot_then_its_registered_constant() {
+    use crate::execute::operand::materialize_operand;
+    use runmat_mir::{MirLocalId, MirOperand};
+
+    runmat_gc::gc_test_context(|| {
+        let runtime = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let workspace = crate::execute::workspace::NativeWorkspaceInput::from_test_values(
+            Default::default(),
+            std::collections::BTreeMap::from([(BindingId(0), "true".into())]),
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut state = named_local_state_with(runtime, Some(workspace), Vec::new(), "true");
+        let runtime = state.runtime.clone();
+        let _scope = runtime.enter();
+        let operand = MirOperand::Local(MirLocalId(0));
+        let workspace = state.workspace.as_ref().unwrap().service();
+
+        assert_eq!(materialize_operand(&mut state, &operand).unwrap(), Value::Bool(true));
+        assert!(state.local_reference(0).unwrap().is_null());
+        assert!(workspace.try_lookup_with_context(&runtime, "true").unwrap().is_none());
+
+        workspace.assign_with_context(&runtime, "true", Value::Bool(false)).unwrap();
+        state.reconcile_external_workspace().unwrap();
+        assert_eq!(materialize_operand(&mut state, &operand).unwrap(), Value::Bool(false));
+
+        workspace.remove_with_context(&runtime, "true").unwrap();
+        state.reconcile_external_workspace().unwrap();
+        assert_eq!(materialize_operand(&mut state, &operand).unwrap(), Value::Bool(true));
+        assert!(state.local_reference(0).unwrap().is_null());
+
+        let mut omitted = named_local_state_with(runtime.clone(), None, vec![NativeLocalId(0)], "true");
+        assert!(matches!(materialize_operand(&mut omitted, &operand), Err(NativeExecutorError::Runtime(error))
+            if error.identifier() == Some("RunMat:NotEnoughInputs")));
+        let mut unknown = named_local_state_with(runtime, None, Vec::new(), "unassigned_name");
+        assert!(matches!(materialize_operand(&mut unknown, &operand), Err(NativeExecutorError::Runtime(error))
+            if error.identifier() == Some("RunMat:UndefinedVariable")));
+    });
 }
 
 #[test]

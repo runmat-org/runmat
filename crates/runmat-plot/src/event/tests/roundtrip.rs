@@ -326,7 +326,65 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     replayed.replace_ui_table_styles(7, vec![]).unwrap();
     assert_eq!(replayed.ui_tables(), &[preview.clone()]);
     reopened.replace_ui_table_styles(7, vec![]).unwrap();
-    assert_eq!(reopened.ui_tables(), &[preview]);
+    assert_eq!(reopened.ui_tables(), &[preview.clone()]);
+
+    use crate::plots::app_grid::GridCell;
+    use crate::plots::figure::UiTableGridPlacement;
+    use runmat_value::GraphicsGridChild;
+    let mut grid = AppControlFrame::defaults(0, AppControlKind::GridLayout);
+    grid.grid_child_order
+        .push(GraphicsGridChild::UiTable(preview.id()));
+    let mut table = preview;
+    table.place_in_grid(UiTableGridPlacement {
+        parent_slot: 0,
+        cell: GridCell {
+            row: [1, 2],
+            column: [2, 2],
+        },
+    });
+    let figure = Figure::new_with_kind(FigureKind::Ui);
+    let edit = figure
+        .prepare_grid_ui_table_insertion(table.clone(), vec![grid])
+        .unwrap();
+    let figure = figure.clone_with_ui_table_projection(edit);
+    let mut scene = FigureScene::capture(&figure);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::GRID_CHILD_STACKING_SCHEMA_VERSION
+    );
+    let wire = serde_json::to_vec(&scene).unwrap();
+    let restored = serde_json::from_slice::<FigureScene>(&wire)
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.ui_tables(), &[table]);
+    assert_eq!(restored.app_control_frames(), figure.app_control_frames());
+    scene.schema_version = FigureScene::MIXED_APP_COMPONENT_SCHEMA_VERSION;
+    assert!(scene.into_figure().is_err());
+
+    let mut figure = figure;
+    let axes = figure.add_ui_axes();
+    let placement = crate::plots::app_grid::AppGridPlacement {
+        parent_slot: 0,
+        cell: GridCell {
+            row: [1, 2],
+            column: [1, 1],
+        },
+    };
+    figure.place_ui_axes_in_app_grid(axes, placement).unwrap();
+    let mut scene = FigureScene::capture(&figure);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::GRID_UI_AXES_SCHEMA_VERSION
+    );
+    let wire = serde_json::to_vec(&scene).unwrap();
+    let restored = serde_json::from_slice::<FigureScene>(&wire)
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.axes_app_grid_placement(axes), Some(placement));
+    scene.schema_version = FigureScene::GRID_CHILD_STACKING_SCHEMA_VERSION;
+    assert!(scene.into_figure().is_err());
 }
 
 #[test]
@@ -403,6 +461,43 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         saved.schema_version,
         FigureScene::APP_CONTROL_SCHEMA_VERSION
     );
+    assert!(!serde_json::to_string(&saved).unwrap().contains("\"scrollable\""));
+    let mut scrollable = saved.clone();
+    scrollable.app_controls.iter_mut().find(|control| control.slot == grid.slot)
+        .unwrap().grid.as_mut().unwrap().scrollable = true;
+    assert!(scrollable.clone().into_figure().unwrap_err().contains("schema version 25"));
+    scrollable.schema_version = FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION;
+    let scrollable = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scrollable).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    let recaptured = FigureScene::capture(&scrollable);
+    assert_eq!(recaptured.schema_version, FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION);
+    assert!(recaptured.app_controls.iter().find(|control| control.slot == grid.slot)
+        .unwrap().grid.as_ref().unwrap().scrollable);
+    let legacy_wire = serde_json::to_vec(&saved).unwrap();
+    assert!(!std::str::from_utf8(&legacy_wire).unwrap().contains("gridBackgroundFromTheme"));
+    let legacy = serde_json::from_slice::<FigureScene>(&legacy_wire)
+        .unwrap().into_figure().unwrap();
+    let legacy_grid = legacy.app_control_frames().iter().find(|control| control.slot == grid.slot).unwrap();
+    assert_eq!(legacy_grid.grid_background(|| [255, 0, 0]), None);
+
+    let mut themed = recaptured;
+    let grid_index = themed.app_controls.iter().position(|control| control.slot == grid.slot).unwrap();
+    themed.app_controls[grid_index].grid_background_from_theme = true;
+    assert!(themed.clone().into_figure().unwrap_err().contains("schema version 26"));
+    themed.schema_version = FigureScene::THEMED_GRID_SCHEMA_VERSION;
+    let mut ambiguous = themed.clone();
+    ambiguous.app_controls[grid_index].background_color = Some([0.0; 3]);
+    assert!(ambiguous.into_figure().is_err());
+    let restored_theme = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&themed).unwrap())
+        .unwrap().into_figure().unwrap();
+    let saved_theme = FigureScene::capture(&restored_theme);
+    assert_eq!(saved_theme.schema_version, FigureScene::THEMED_GRID_SCHEMA_VERSION);
+    let restored_grid = &saved_theme.app_controls[grid_index];
+    assert_eq!(restored_grid.slot, grid.slot);
+    assert_eq!(restored_grid.grid_background(|| [255, 0, 0]), Some([1.0, 0.0, 0.0]));
+    assert_eq!(restored_grid.grid_background(|| [0, 0, 255]), Some([0.0, 0.0, 1.0]));
     let mut styled = saved.clone();
     styled.app_controls[0].label_text_style.vertical_alignment = AppVerticalAlignment::Top;
     styled.app_controls[0].label_text_style.italic = true;
@@ -501,12 +596,8 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     let button_group = AppControlFrame::defaults(0, AppControlKind::ButtonGroup);
     let mut check_box = AppControlFrame::defaults(1, AppControlKind::CheckBox { value: true });
     check_box.parent_slot = Some(0);
-    let label = AppControlFrame::defaults(2, AppControlKind::Label);
-    let mut grouped_label = label.clone();
+    let mut grouped_label = AppControlFrame::defaults(2, AppControlKind::Label);
     grouped_label.parent_slot = Some(0);
-    assert!(ordinary
-        .replace_app_control_frames(vec![button_group.clone(), grouped_label])
-        .is_err());
     assert!(ordinary
         .replace_app_control_frames(vec![
             button_group.clone(),
@@ -517,7 +608,11 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         ])
         .is_err());
     ordinary
-        .replace_app_control_frames(vec![button_group.clone(), check_box.clone(), label.clone()])
+        .replace_app_control_frames(vec![
+            button_group.clone(),
+            check_box.clone(),
+            grouped_label.clone(),
+        ])
         .unwrap();
     let mut scene = FigureScene::capture(&ordinary);
     assert_eq!(
@@ -532,7 +627,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     assert!(restored.axes_is_live(0));
     assert_eq!(
         restored.app_control_frames(),
-        &[button_group, check_box, label]
+        &[button_group, check_box, grouped_label]
     );
     scene.schema_version = FigureScene::APP_CHECK_BOX_SCHEMA_VERSION;
     assert!(scene.into_figure().unwrap_err().contains("button group"));

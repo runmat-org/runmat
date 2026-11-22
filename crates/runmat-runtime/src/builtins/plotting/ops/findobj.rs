@@ -46,6 +46,66 @@ pub async fn findobj_builtin_async(
         }
     }
     let request = FindRequest::parse(args)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if request.expr.is_exact_menu_type()? {
+        if let Some(runtime) = crate::context::legacy::active() {
+            request.expr.validate_app_predicates()?;
+            let work =
+                super::coordinate_admission::CoordinateWork::admit(Some(&runtime), BUILTIN_NAME)?;
+            let mut roots = Vec::new();
+            for root in request.roots {
+                match resolve_plot_handle(&Value::Num(root), BUILTIN_NAME)? {
+                    PlotHandle::Root => roots.push(None),
+                    PlotHandle::Figure(figure) => roots.push(Some(figure)),
+                    _ => {}
+                }
+            }
+            return state::app_control::find_menu_roots(
+                &runtime,
+                &work,
+                &roots,
+                request.max_depth,
+                |class, tag| request.expr.matches_app_properties(class, tag),
+                BUILTIN_NAME,
+            ).map_err(super::coordinate_admission::terminal);
+        }
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if let [raw] = request.roots.as_slice() {
+        if request.expr.validate_app_predicates().is_ok() {
+            if let (Some(runtime), Ok(PlotHandle::Figure(figure))) = (
+                crate::context::legacy::active(),
+                resolve_plot_handle(&Value::Num(*raw), BUILTIN_NAME),
+            ) {
+                if let Some(selected) =
+                    state::app_control::select_menu_figure_alias(figure, &runtime, BUILTIN_NAME)?
+                {
+                    let work = super::coordinate_admission::CoordinateWork::admit(
+                        Some(&runtime), BUILTIN_NAME,
+                    )?;
+                    let root = state::graphics_receiver_object(selected.receiver().clone())
+                        .map_err(|source| super::plotting_error_with_source(
+                            BUILTIN_NAME, source.to_string(), source,
+                        ))?
+                        .ok_or_else(|| invalid_argument("Figure retired during menu search"))?;
+                    let root = crate::execution::RootedValue::in_context(root, &runtime)?;
+                    return state::app_control::find_subtree(
+                        &runtime,
+                        &work,
+                        &selected,
+                        root.value(),
+                        state::app_control::SubtreeTraversal {
+                            max_depth: request.max_depth,
+                            controls_only: request.expr.is_exact_app_control_type()?,
+                            menus_only: false,
+                        },
+                        |class, tag| request.expr.matches_app_properties(class, tag),
+                        BUILTIN_NAME,
+                    ).map_err(super::coordinate_admission::terminal);
+                }
+            }
+        }
+    }
     let mut matches = Vec::new();
     for root in request.roots {
         collect_matches(root, request.max_depth, &request.expr, &mut matches).await?;
@@ -120,19 +180,28 @@ fn find_app_subtree(
                 matches!(
                     selection.receiver().kind(),
                     GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::Figure { .. }
-                )
+                ) || (cfg!(any(test, feature = "menu-qualification"))
+                    && selection.receiver().kind() == GraphicsReceiverKind::Menu)
             })
             .ok_or_else(|| {
-                invalid_argument("typed search requires a live app control or uifigure as its root")
+                invalid_argument("typed search requires a live Figure, app control or Menu root")
             })?;
         let (max_depth, expr) = parse_search_tail(controls)?;
         expr.validate_app_predicates()?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        let menus_only = expr.is_exact_menu_type()?;
+        #[cfg(not(any(test, feature = "menu-qualification")))]
+        let menus_only = false;
         state::app_control::find_subtree(
             &runtime,
             &work,
             &selection,
             root,
-            max_depth,
+            state::app_control::SubtreeTraversal {
+                max_depth,
+                controls_only: expr.is_exact_app_control_type()?,
+                menus_only,
+            },
             |graphics_type, tag| expr.matches_app_properties(graphics_type, tag),
             BUILTIN_NAME,
         )
@@ -243,6 +312,34 @@ enum Expr {
 }
 
 impl Expr {
+    #[cfg(any(test, feature = "menu-qualification"))]
+    fn is_exact_menu_type(&self) -> crate::BuiltinResult<bool> {
+        match self {
+            Self::Equals(name, value) if name.eq_ignore_ascii_case("type") => {
+                Ok(single_text(value)?.is_some_and(|value|
+                    value.eq_ignore_ascii_case("uimenu") || value.eq_ignore_ascii_case("uicontextmenu")
+                ))
+            }
+            Self::And(left, right) => Ok(left.is_exact_menu_type()? || right.is_exact_menu_type()?),
+            Self::Or(left, right) | Self::Xor(left, right) => {
+                Ok(left.is_exact_menu_type()? && right.is_exact_menu_type()?)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    fn is_exact_app_control_type(&self) -> crate::BuiltinResult<bool> {
+        match self {
+            Self::Equals(name, value) if name.eq_ignore_ascii_case("type") => {
+                Ok(single_text(value)?.is_some_and(|value| {
+                    runmat_types::standard::app_control_graphics_class(&value.to_ascii_lowercase())
+                        .is_some()
+                }))
+            }
+            _ => Ok(false),
+        }
+    }
+
     fn validate_app_predicates(&self) -> crate::BuiltinResult<()> {
         match self {
             Self::True => Ok(()),

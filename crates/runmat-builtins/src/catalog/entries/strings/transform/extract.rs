@@ -11,14 +11,14 @@ const TEXT: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "String array, character vector, or cell array of character vectors.",
+    description: "String array, character vector, cell array of character vectors, or a supported tall text value.",
 };
 const OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "newStr",
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors.",
+    description: "Selected text. A string input produces strings; character and cell inputs produce a cell array of character vectors. A tall input returns a deferred tall result.",
 }];
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
@@ -65,15 +65,23 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection {
             heading: "Select characters by position",
-            paragraphs: &["Use one position for all text elements or supply one per element in a numeric array the same size as the text. Positions must be positive integers within the corresponding text."],
+            paragraphs: &["Use one position for all text elements or supply one per element in a numeric array the same size as the text. For a single character vector, you can also pass an array of positions; the result is a cell array shaped like that array. Each position must be a positive integer within the corresponding text."],
         },
         BuiltinDocumentationSection {
             heading: "Extract pattern matches",
-            paragraphs: &["Pass a substring, a pattern object, or an array of alternatives. For a column of strings that each contain two matches, the result has two columns: one for the first match and one for the second."],
+            paragraphs: &["Pass a substring, a pattern object, or an array of alternatives. For a column of strings that each contain two matches, the result has two columns: one for the first match and one for the second. A character vector or cell array of character vectors returns its matches as a cell array."],
+        },
+        BuiltinDocumentationSection {
+            heading: "Extract text from tall values",
+            paragraphs: &[
+                "In an unrestricted session, pass retained host text or a row-wise arrayDatastore with OutputType='same' to tall, then call extract. Use gather to evaluate the result. The datastore's ReadSize sets the row batches; the extracted result keeps the same shape and order regardless of batch size.",
+                "A selected pinned FileDatastore can also supply the input. Use its default UniformRead=false and a ReadFcn that returns one character vector per file, such as @fileread. Call extract directly on the tall datastore. Gather runs the captured reader for each file and returns a cell array in file order. Use a scalar position, a column of positions with one row per file, or a pattern.",
+                "A Pattern array must have first dimension 1. Pass positions and patterns as ordinary arrays.",
+            ],
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction currently requires the same number of matches in each element and accepts nonmissing text. String results for a single literal selector, including a literal pattern object, use admitted exact storage in finite host contexts. Every match shares one matched-text owner. Cell results, regular expressions and pattern alternatives still require unrestricted workspace. Distributed and tall inputs are not supported."],
+            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element, including across tall batches. A memory-limited host workspace supports ordinary numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions and tall extraction require an unrestricted host workspace. FileDatastore extraction does not compose with other deferred transforms. UniformRead=true, Parquet columns, distributed inputs and tall selectors are unavailable."],
         },
     ],
     examples: &[BuiltinExample {
@@ -88,6 +96,18 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         verification: BuiltinExampleVerification::Assertions {
             source: "assert(isequal(initial, \"R\"));",
         },
+    }, BuiltinExample {
+        id: "extract-character-matches",
+        title: "Find matches in a character vector",
+        program: "separators = extract('a:b:c', ':');",
+        display_output: None,
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Native,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(iscell(separators) && numel(separators) == 2 && isequal(separators{1}, ':') && isequal(separators{2}, ':'));",
+        },
     }],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[BuiltinDocumentationLink {
@@ -100,8 +120,16 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs",
         }, BuiltinEvidenceReference {
             kind: BuiltinEvidenceKind::UnitTest,
-            label: "Finite literal results, shape and exact claim retirement",
+            label: "Finite literal and numeric results, shape and exact claim retirement",
             location: "crates/runmat-runtime/src/builtins/strings/transform/compat/tests.rs::extract_literal_patterns_keep_exact_shared_text_shape_and_retirement",
+        }, BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::IntegrationTest,
+            label: "Deferred numeric and pattern extraction across retained row partitions",
+            location: "crates/runmat-vm/tests/tables_timetables.rs::tall_extract_preserves_positions_and_global_match_lanes_across_row_chunks",
+        }, BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::UnitTest,
+            label: "Pinned file reads, text extraction, and stale input refusal",
+            location: "crates/runmat-runtime/src/builtins/table/builtins/tall/file_datastore/tests.rs::pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells",
         }],
         notes: &[],
     },
@@ -156,6 +184,15 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             }),
             ShapeFact::Unknown,
         ),
+        Some(ValueKindFact::Object(object))
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(runmat_types::standard::TALL)) =>
+        {
+            ValueFact::proven(
+                ValueKindFact::Object(object.clone()),
+                ShapeFact::Unknown,
+                runmat_types::StorageFact::Opaque,
+            )
+        }
         _ => ValueFact::unknown(DynamicReason::RuntimeValue),
     };
     finish_fixed(entry, request, output, diagnostics)

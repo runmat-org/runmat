@@ -12,8 +12,8 @@ use crate::commands::{package::install_project_for_source, session::create_sessi
 
 pub(crate) async fn execute(
     path: Option<&Path>,
-    list: bool,
-    task_names: Vec<String>,
+    matlab_project_file: Option<&Path>,
+    action: BuildToolAction,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
 ) -> Result<()> {
@@ -36,14 +36,19 @@ pub(crate) async fn execute(
     let result = driver
         .drive_until(async {
             let selected = session.select_build_file_source(path, &control).await?;
-            let _project = install_project_for_source(&mut session, selected.path(), cli).await?;
-            let action = if list {
-                BuildToolAction::List
-            } else {
-                BuildToolAction::Run(task_names)
+            let inspection = match matlab_project_file {
+                Some(marker) => Some(
+                    session
+                        .inspect_captured_build_tool_project(&selected, marker, &control)
+                        .await?,
+                ),
+                None => None,
             };
+            let _project = install_project_for_source(&mut session, selected.path(), cli).await?;
             if let BuildToolOutcome::Listed(tasks) = session
-                .execute_captured_build_tool(selected, action, &control)
+                .execute_captured_build_tool_with_project_inspection(
+                    selected, action, inspection, &control,
+                )
                 .await?
             {
                 let mut stdout = std::io::stdout().lock();

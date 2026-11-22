@@ -37,6 +37,8 @@ pub use execution::*;
 pub use foreign_unit_host::{ForeignUnitHost, ForeignUnitRetirement};
 pub use fusion::*;
 pub use runmat_parser::CompatMode;
+#[cfg(target_arch = "wasm32")]
+pub use session::{WebAppExecutionInput, WebAppInputEffect};
 #[cfg(not(target_arch = "wasm32"))]
 pub use session::{
     ApprovedForegroundScriptVault, ForegroundScriptVaultChallenge, PreparedWorkerTaskHook,
@@ -89,17 +91,7 @@ pub fn execute_text_request_for_testing(
             message: diag.message.clone(),
         })
         .collect();
-    let error = outcome
-        .diagnostics
-        .iter()
-        .find(|diag| diag.severity == abi::DiagnosticSeverity::Error)
-        .map(|diag| {
-            runmat_runtime::build_runtime_error(diag.message.clone())
-                .with_identifier(diag.code.clone())
-                .with_call_stack(diag.callstack.clone())
-                .with_call_frames_elided(diag.callstack_elided)
-                .build()
-        });
+    let error = outcome.language_error();
     outcome.try_map_owned(
         |outcome| {
             Ok(SessionExecutionResult {

@@ -1,30 +1,51 @@
 //! High-level plotting utilities that use the unified renderer.
 
-pub fn generate_major_ticks(min: f64, max: f64) -> Vec<f64> {
+// The existing tick algorithm caps output at 65 positions. Keep that finite
+// result inline so exact scene metadata can retain it without heap work.
+const MAX_MAJOR_TICKS: usize = 65;
+
+#[derive(Clone, Copy, Debug)]
+pub struct MajorTicks {
+    values: [f64; MAX_MAJOR_TICKS],
+    len: usize,
+}
+
+impl MajorTicks {
+    pub fn as_slice(&self) -> &[f64] {
+        &self.values[..self.len]
+    }
+}
+
+pub fn resolve_major_ticks(min: f64, max: f64) -> MajorTicks {
+    let mut ticks = MajorTicks {
+        values: [0.0; MAX_MAJOR_TICKS],
+        len: 0,
+    };
     if !(min.is_finite() && max.is_finite()) || max <= min {
-        return Vec::new();
+        return ticks;
     }
     let range = (max - min).max(1e-9);
     let step = calculate_tick_interval(range);
     if !(step.is_finite() && step > 0.0) {
-        return Vec::new();
+        return ticks;
     }
 
-    let mut ticks = Vec::new();
     let mut value = (min / step).ceil() * step;
     let epsilon = range * 1e-6 + step * 1e-6;
-    while value <= max + epsilon {
+    while value <= max + epsilon && ticks.len < MAX_MAJOR_TICKS {
         let snapped = if value.abs() < epsilon { 0.0 } else { value };
-        ticks.push(snapped);
+        ticks.values[ticks.len] = snapped;
+        ticks.len += 1;
         value += step;
-        if ticks.len() > 64 {
-            break;
-        }
     }
 
     // Only the nice values are ticks; MATLAB does not label an axis limit that falls
     // between them.
     ticks
+}
+
+pub fn generate_major_ticks(min: f64, max: f64) -> Vec<f64> {
+    resolve_major_ticks(min, max).as_slice().to_vec()
 }
 
 /// Calculate nice tick intervals for axis labeling
@@ -98,6 +119,110 @@ pub struct TickLabelFormatter {
     spec: Option<NumericTickFormat>,
 }
 
+/// Work and output ceilings for preparing a whole label sequence before a
+/// scene mutation. Byte ceilings describe UTF-8 payloads, not allocator
+/// charges. A finite caller must separately admit scratch and retained storage.
+#[derive(Debug, Clone, Copy)]
+pub struct TickLabelSequenceLimits {
+    pub max_labels: usize,
+    pub max_format_bytes: u16,
+    pub max_precision: u16,
+    pub max_label_bytes: u16,
+    pub max_total_bytes: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum TickLabelPreparationError {
+    #[error("the tick label count exceeds the preparation limit")]
+    Count,
+    #[error("the tick label format exceeds the preparation byte limit")]
+    FormatBytes,
+    #[error("the tick label precision exceeds the preparation work limit")]
+    Precision,
+    #[error("a complete tick label exceeds the per-label byte limit")]
+    LabelBytes,
+    #[error("the complete tick label sequence exceeds its byte limit")]
+    SequenceBytes,
+    #[error("could not reserve storage for the tick label sequence")]
+    Capacity,
+}
+
+/// A complete sequence, ready for admission and scene publication. Its
+/// labels are immutable until the caller explicitly consumes the sequence.
+#[derive(Debug)]
+pub struct PreparedTickLabels {
+    labels: Vec<String>,
+}
+
+impl PreparedTickLabels {
+    /// Validate an already authored manual sequence without copying its
+    /// labels or changing their contents, order, or empty entries.
+    pub fn from_manual(
+        labels: Vec<String>,
+        limits: TickLabelSequenceLimits,
+    ) -> Result<Self, TickLabelPreparationError> {
+        Self::try_adopt_manual(labels, limits).map_err(|(error, _)| error)
+    }
+
+    /// Preserve the input on failure when existing authoring supports values
+    /// beyond the limits of a retained observation.
+    pub fn try_adopt_manual(
+        labels: Vec<String>,
+        limits: TickLabelSequenceLimits,
+    ) -> Result<Self, (TickLabelPreparationError, Vec<String>)> {
+        match Self::validate_manual(&labels, limits) {
+            Ok(()) => Ok(Self { labels }),
+            Err(error) => Err((error, labels)),
+        }
+    }
+
+    fn validate_manual(
+        labels: &[String],
+        limits: TickLabelSequenceLimits,
+    ) -> Result<(), TickLabelPreparationError> {
+        if labels.len() > limits.max_labels {
+            return Err(TickLabelPreparationError::Count);
+        }
+        let mut remaining = limits.max_total_bytes;
+        for label in labels {
+            remaining = subtract_label_bytes(label, limits, remaining)?;
+        }
+        Ok(())
+    }
+
+    pub fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
+    pub fn into_labels(self) -> Vec<String> {
+        self.labels
+    }
+
+    /// Physical payload retained by this owned vector and its strings,
+    /// including spare capacity that will remain live after publication.
+    pub fn backing_bytes(&self) -> Option<usize> {
+        let entries = std::alloc::Layout::array::<String>(self.labels.capacity())
+            .ok()?
+            .size();
+        self.labels
+            .iter()
+            .try_fold(entries, |bytes, label| bytes.checked_add(label.capacity()))
+    }
+}
+
+fn subtract_label_bytes(
+    label: &str,
+    limits: TickLabelSequenceLimits,
+    remaining: usize,
+) -> Result<usize, TickLabelPreparationError> {
+    if label.len() > usize::from(limits.max_label_bytes) {
+        return Err(TickLabelPreparationError::LabelBytes);
+    }
+    remaining
+        .checked_sub(label.len())
+        .ok_or(TickLabelPreparationError::SequenceBytes)
+}
+
 impl TickLabelFormatter {
     pub fn new(format: Option<&str>) -> Self {
         let spec = format
@@ -111,6 +236,67 @@ impl TickLabelFormatter {
             return format_tick_label(value);
         };
         spec.format(value)
+    }
+
+    /// Prepare an exact canonical sequence or return an error without
+    /// exposing any partial labels. Call before committing the selected
+    /// scene: the existing formatter may allocate bounded scratch here.
+    pub fn prepare_sequence(
+        ticks: &[f64],
+        format: Option<&str>,
+        limits: TickLabelSequenceLimits,
+    ) -> Result<PreparedTickLabels, TickLabelPreparationError> {
+        use TickLabelPreparationError::*;
+        if ticks.len() > limits.max_labels {
+            return Err(Count);
+        }
+        if format.is_some_and(|text| text.len() > usize::from(limits.max_format_bytes)) {
+            return Err(FormatBytes);
+        }
+        if ticks.is_empty() {
+            return Ok(PreparedTickLabels { labels: Vec::new() });
+        }
+
+        let formatter = Self::new(format);
+        let max_label_bytes = usize::from(limits.max_label_bytes);
+        if let Some(spec) = &formatter.spec {
+            // Do not invoke format! with a user-controlled precision that
+            // exceeds the work budget: %g can trim a much larger intermediate.
+            if spec
+                .precision
+                .is_some_and(|value| value > usize::from(limits.max_precision))
+            {
+                return Err(Precision);
+            }
+            // Width applies to the body in characters, each requiring at
+            // least one byte. Literal prefix/suffix bytes cannot be trimmed.
+            let minimum = spec
+                .prefix
+                .len()
+                .saturating_add(spec.suffix.len())
+                .saturating_add(spec.width.unwrap_or(0));
+            if minimum > max_label_bytes {
+                return Err(LabelBytes);
+            }
+            if minimum
+                .checked_mul(ticks.len())
+                .is_none_or(|bytes| bytes > limits.max_total_bytes)
+            {
+                return Err(SequenceBytes);
+            }
+        }
+
+        let mut prepared = Vec::new();
+        prepared
+            .try_reserve_exact(ticks.len())
+            .map_err(|_| Capacity)?;
+        let mut remaining = limits.max_total_bytes;
+        for &tick in ticks {
+            let label = formatter.format(tick);
+            remaining = subtract_label_bytes(&label, limits, remaining)?;
+            prepared.push(label);
+        }
+        Ok(PreparedTickLabels { labels: prepared })
     }
 }
 

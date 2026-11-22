@@ -3136,6 +3136,90 @@
       ]
     },
     {
+      "name": "MException",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "exception = MException(errID, msg)",
+          "inputs": [
+            {
+              "name": "errID",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "A qualified error identifier such as 'Project:InvalidInput'."
+            },
+            {
+              "name": "msg",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar text with the exception message or format specification."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "exception",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A scalar MException."
+            }
+          ]
+        },
+        {
+          "label": "exception = MException(errID, msg, A1, ..., An)",
+          "inputs": [
+            {
+              "name": "errID",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "A qualified error identifier such as 'Project:InvalidInput'."
+            },
+            {
+              "name": "msg",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar text with the exception message or format specification."
+            },
+            {
+              "name": "A1,...,An",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Text or numeric scalars that fill the message's conversion specifiers."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "exception",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A scalar MException."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.MEXCEPTION.CONSTRUCTOR_INPUT",
+          "identifier": "RunMat:MException:InvalidInput",
+          "when": "The identifier, message, or a replacement does not meet the constructor's input contract.",
+          "message": "MException requires a qualified identifier and a scalar text message"
+        },
+        {
+          "code": "RM.MEXCEPTION.CONSTRUCTOR_OUTPUT",
+          "identifier": "RunMat:MException:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "MException returns at most one exception"
+        }
+      ]
+    },
+    {
       "name": "QuadprogWarmStart.subsasgn",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -12461,6 +12545,48 @@
               "description": "Cluster selector or durable job handle."
             }
           ]
+        },
+        {
+          "label": "job = batch(script, 'AttachedFiles', paths)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Arguments for the documented local-job calling form."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "value",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cluster selector or durable job handle."
+            }
+          ]
+        },
+        {
+          "label": "job = batch(cluster, script, 'AttachedFiles', paths)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Arguments for the documented local-job calling form."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "value",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cluster selector or durable job handle."
+            }
+          ]
         }
       ],
       "errors": [
@@ -12473,8 +12599,8 @@
         {
           "code": "RM.BATCH.UNSUPPORTED_SIGNATURE",
           "identifier": "RunMat:batch:UnsupportedSignature",
-          "when": "An expression, unsupported or repeated option, explicit cluster combined with Profile, or nonlocal hook attachment is requested.",
-          "message": "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths"
+          "when": "An expression, unsupported or repeated option, explicit cluster combined with Profile, or an attachment outside the local retained function route is requested.",
+          "message": "batch accepts one Profile and one AttachedFiles option within supported local execution paths"
         },
         {
           "code": "RM.BATCH.PROFILE",
@@ -12485,8 +12611,8 @@
         {
           "code": "RM.BATCH.ATTACHED_FILES",
           "identifier": "RunMat:batch:InvalidAttachedFiles",
-          "when": "AttachedFiles is not scalar text or a text vector of at most two project paths.",
-          "message": "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks"
+          "when": "AttachedFiles is not scalar text or a text vector of up to 64 nonmissing project paths.",
+          "message": "batch AttachedFiles accepts scalar text or a vector of up to 64 nonmissing project paths"
         }
       ]
     },
@@ -17734,6 +17860,44 @@
           "notes": "Integer values remain exact through scalar extraction and uniform result collection; the callback's canonical contract determines the result."
         }
       ]
+    },
+    {
+      "name": "builddocsearchdb",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "builddocsearchdb(folder)",
+          "inputs": [
+            {
+              "name": "folder",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Selected documentation folder, as a string scalar or character row vector."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.BUILDDOCSEARCHDB.FOLDER",
+          "identifier": "RunMat:documentationSearch:LocalIndex",
+          "when": "The folder is not selected, a source is invalid, or the selected filesystem cannot publish the index.",
+          "message": "Could not build the selected documentation index."
+        },
+        {
+          "code": "RM.BUILDDOCSEARCHDB.CONTEXT",
+          "identifier": "RunMat:builddocsearchdb:RuntimeContextUnavailable",
+          "when": "The call has no active Runtime session.",
+          "message": "builddocsearchdb requires a selected Runtime session."
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The sole input is folder text. The statement returns no value."
+      }
     },
     {
       "name": "builtin",
@@ -24822,6 +24986,34 @@
               "arity": "Required",
               "default": null,
               "description": "Cleared handle for single-target calls or count for multi/all clears."
+            }
+          ]
+        },
+        {
+          "label": "figure = clf(appFigure [, 'reset'])",
+          "inputs": [
+            {
+              "name": "appFigure",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One exact live app Figure."
+            },
+            {
+              "name": "mode",
+              "ty": "StringScalar",
+              "arity": "Optional",
+              "default": null,
+              "description": "Pass 'reset' to reset app Figure properties as well as its contents."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "figure",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The original live app Figure."
             }
           ]
         }
@@ -49564,6 +49756,81 @@
       ]
     },
     {
+      "name": "demo",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "demo",
+          "inputs": [],
+          "outputs": []
+        },
+        {
+          "label": "demo(type)",
+          "inputs": [
+            {
+              "name": "type",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Product family: matlab, simulink, toolbox, or blockset."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "demo(type, name)",
+          "inputs": [
+            {
+              "name": "type",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Product family: matlab, simulink, toolbox, or blockset."
+            },
+            {
+              "name": "name",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The product short name, such as stats for Statistics and Machine Learning Toolbox."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DEMO.ARGUMENT",
+          "identifier": "RunMat:demo:InvalidArgument",
+          "when": "An input, argument count, or requested output is invalid.",
+          "message": "invalid demo arguments"
+        },
+        {
+          "code": "RM.DEMO.DESTINATION",
+          "identifier": "RunMat:demo:ExamplesUnavailable",
+          "when": "The product selection has no configured examples page.",
+          "message": "no examples destination"
+        },
+        {
+          "code": "RM.DEMO.NO_BROWSER",
+          "identifier": "RunMat:demo:BrowserUnavailable",
+          "when": "The selected host has no external browser launcher.",
+          "message": "browser unavailable"
+        },
+        {
+          "code": "RM.DEMO.LAUNCH",
+          "identifier": "RunMat:demo:BrowserLaunchFailed",
+          "when": "The selected launcher refused or could not confirm submission.",
+          "message": "browser launch failed"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The browser destination is selected only from text arguments."
+      }
+    },
+    {
       "name": "det",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -57688,7 +57955,7 @@
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Single- or double-precision real or complex input array."
+              "description": "Half-, single-, or double-precision real or complex input array."
             }
           ],
           "outputs": [
@@ -61192,7 +61459,7 @@
               "ty": "StringScalar",
               "arity": "Optional",
               "default": "\"double\"",
-              "description": "Class name override (double|single|logical|int8|int16|int32|int64|uint8|uint16|uint32|uint64)."
+              "description": "Class name override (double|single|half|logical|int8|int16|int32|int64|uint8|uint16|uint32|uint64)."
             }
           ],
           "outputs": [
@@ -108061,7 +108328,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "ReadFcn (required function handle in MATLAB mode), FileExtensions (default empty string array), IncludeSubfolders (default false), ReadMode ('file' or 'partialfile', default 'file'). Duplicate options use the last value."
+              "description": "ReadFcn (required function handle in MATLAB mode), FileExtensions (default empty string array), IncludeSubfolders and UniformRead (both default false), ReadMode ('file' or 'partialfile', default 'file'). Duplicate options use the last value."
             }
           ],
           "outputs": [
@@ -108070,7 +108337,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Scalar host fileDatastore value descriptor with Files, ReadFcn, FileExtensions, IncludeSubfolders, and ReadMode properties. Not a live file iterator."
+              "description": "Scalar host fileDatastore descriptor with Files, ReadFcn, FileExtensions, IncludeSubfolders, ReadMode, and UniformRead. The descriptor is not a live cursor."
             }
           ]
         }
@@ -111518,6 +111785,34 @@
           ]
         },
         {
+          "label": "h = findobj(appRoot, controls...)",
+          "inputs": [
+            {
+              "name": "objhandles",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Search root handle or handle array."
+            },
+            {
+              "name": "filters",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional flat/depth controls and property predicates."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "h",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Typed graphics handles for an app control, or numeric aliases for numeric roots."
+            }
+          ]
+        },
+        {
           "label": "h = findobj(objhandles, '-depth', d, filters...)",
           "inputs": [
             {
@@ -111538,10 +111833,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericArray",
+              "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Matching graphics handles in search order."
+              "description": "Typed graphics handles for an app control, or numeric aliases for numeric roots."
             }
           ]
         },
@@ -111566,10 +111861,10 @@
           "outputs": [
             {
               "name": "h",
-              "ty": "NumericArray",
+              "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Matching graphics handles in search order."
+              "description": "Typed graphics handles for an app control, or numeric aliases for numeric roots."
             }
           ]
         },
@@ -118298,7 +118593,7 @@
           ]
         },
         {
-          "label": "str = formattedDisplayText(X, Name, Value, ...)",
+          "label": "str = formattedDisplayText(X, Name=Value, ...)",
           "inputs": [
             {
               "name": "X",
@@ -118312,7 +118607,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Choose NumericFormat, LineSpacing, SuppressMarkup, or UseTrueFalseforLogical."
+              "description": "Choose NumericFormat, LineSpacing, SuppressMarkup, or UseTrueFalseForLogical."
             }
           ],
           "outputs": [
@@ -118332,6 +118627,12 @@
           "identifier": "RunMat:formattedDisplayText:InvalidArgument",
           "when": "The call uses an unsupported option, invalid option value, or too many outputs.",
           "message": "formattedDisplayText: invalid display arguments"
+        },
+        {
+          "code": "RM-FORMATTED-DISPLAY-TEXT-RECURSION",
+          "identifier": "RunMat:formattedDisplayText:RecursionLimit",
+          "when": "Authored display methods nest more than 32 capture calls.",
+          "message": "formattedDisplayText: authored display capture nesting limit exceeded"
         }
       ]
     },
@@ -129739,6 +130040,12 @@
           "identifier": "RunMat:getAttachedFilesFolder:UnrepresentablePath",
           "when": "A returned worker-local path cannot be represented as MATLAB text.",
           "message": "captured worker attachment path cannot be represented as text"
+        },
+        {
+          "code": "RM.PARALLEL.ATTACHMENTS_OUTPUT",
+          "identifier": "RunMat:getAttachedFilesFolder:Output",
+          "when": "The selected worker's allocation budget cannot fund the returned character vector or cell array.",
+          "message": "getAttachedFilesFolder attachment path output"
         }
       ]
     },
@@ -135257,6 +135564,208 @@
       ]
     },
     {
+      "name": "half",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "Y = half(X)",
+          "inputs": [
+            {
+              "name": "X",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense host numeric or logical scalar or array, including complex data."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Y",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A half object with the original array dimensions and complexity."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.HALF.INVALID_INPUT",
+          "identifier": "RunMat:half:InvalidInput",
+          "when": "The input is not an admitted dense host value or the call has invalid arity.",
+          "message": "Expected one dense logical, single, double, integer or issued half value."
+        },
+        {
+          "code": "RM.HALF.ALLOCATION",
+          "identifier": "RunMat:half:HostAllocation",
+          "when": "The selected host cannot admit the result's binary16 storage.",
+          "message": "Cannot allocate the half value."
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "Y = half(integer_X)",
+          "inputs": [
+            {
+              "name": "X",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "NotApplicable",
+              "notes": "Use the exact original integer value to classify binary16 overflow."
+            }
+          ],
+          "computation_domain": "FloatingPoint",
+          "output_class": "FunctionSpecific",
+          "overflow": "NotApplicable",
+          "backend": "HostOnly",
+          "overload": "ElementwiseShapePreserving",
+          "notes": "Round finite integer values to binary16 and return signed infinity on binary16 overflow."
+        }
+      ]
+    },
+    {
+      "name": "half.empty",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "A = ClassName.empty",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sz1, ..., szN)",
+          "inputs": [
+            {
+              "name": "dimensions",
+              "ty": "SizeArg",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Integer scalar dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        },
+        {
+          "label": "A = ClassName.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "sizeVector",
+              "ty": "SizeArg",
+              "arity": "Required",
+              "default": null,
+              "description": "Row vector of integer dimensions; at least one dimension must be zero."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty array preserving the receiver class."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.EMPTY.INVALID_DIMS",
+          "identifier": "RunMat:empty:InvalidSize",
+          "when": "Size arguments are not integer-valued numeric scalars or one row size vector.",
+          "message": "empty: invalid size arguments"
+        },
+        {
+          "code": "RM.EMPTY.NON_EMPTY_SHAPE",
+          "identifier": "RunMat:empty:NonEmptyShape",
+          "when": "Every normalized dimension is nonzero.",
+          "message": "empty: at least one dimension must be zero"
+        },
+        {
+          "code": "RM.EMPTY.UNSUPPORTED_CLASS",
+          "identifier": "RunMat:empty:UnsupportedClass",
+          "when": "The selected shorthand class cannot be represented as a shaped empty value.",
+          "message": "empty: unsupported output class"
+        },
+        {
+          "code": "RM.EMPTY.INTERNAL",
+          "identifier": "RunMat:empty:Internal",
+          "when": "The empty value cannot be assembled.",
+          "message": "empty: internal error"
+        },
+        {
+          "code": "RM.EMPTY.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:empty:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "empty: too many output arguments"
+        }
+      ],
+      "extensions": [
+        {
+          "id": "empty-resident-size",
+          "mode": "RunMatOnly",
+          "description": "empty with a resident size control is a RunMat extension",
+          "error_identifier": "RunMat:compatibility:EmptyResidentSizeExtension"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "A = half.empty(sz1, ..., szN) or half.empty(sizeVector)",
+          "inputs": [
+            {
+              "name": "size dimensions",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "Allowed",
+              "notes": "Integer scalar dimensions and row size vectors are decoded from authoritative storage; signed negatives clamp to zero."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "FunctionSpecific",
+          "overflow": "Error",
+          "backend": "GatherFallback",
+          "overload": "StructuralParameter",
+          "notes": "Integer sizes define the shape, not the output class. The result is empty half storage, and at least one normalized dimension must be zero. Resident size controls use the separate RunMat extension."
+        }
+      ]
+    },
+    {
       "name": "hamming",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -137533,8 +138042,14 @@
         {
           "code": "RM.HESS.NUMERICAL",
           "identifier": "RunMat:hess:Numerical",
-          "when": "Coefficients or factors are nonfinite, or the numerical workspace cannot be constructed.",
+          "when": "Coefficients are nonfinite, a requested factor overflows the result precision, or the numerical workspace cannot be constructed.",
           "message": "hess: Hessenberg reduction failed"
+        },
+        {
+          "code": "RM.HESS.HOST_ALLOCATION",
+          "identifier": "RunMat:hess:HostAllocation",
+          "when": "The selected host cannot admit the reduction workspace and requested factors.",
+          "message": "hess: host allocation failed"
         }
       ]
     },
@@ -147918,7 +148433,7 @@
               "ty": "StringScalar",
               "arity": "Optional",
               "default": "\"double\"",
-              "description": "Class name override (double|single|gpuArray)."
+              "description": "Class name override (double|single|half|gpuArray)."
             }
           ],
           "outputs": [
@@ -155140,6 +155655,61 @@
         "kind": "NotApplicable",
         "notes": "Only host string scalars and character arrays are classified. Integer and resident numeric inputs return scalar false without reading numeric payloads or contacting a provider."
       }
+    },
+    {
+      "name": "islevel",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tf = islevel(levels, A)",
+          "inputs": [
+            {
+              "name": "levels",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Character, string or cell array of character-vector level labels."
+            },
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A legacy nominal array."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "tf",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "True for each label in the dictionary, including unused levels."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TABLE.INVALID_ARGUMENT",
+          "identifier": "RunMat:table:InvalidArgument",
+          "when": "Arguments or table metadata are invalid.",
+          "message": "table: invalid argument"
+        },
+        {
+          "code": "RM.TABLE.INVALID_INDEX",
+          "identifier": "RunMat:table:InvalidIndex",
+          "when": "Table indexing is invalid.",
+          "message": "table: invalid index"
+        },
+        {
+          "code": "RM.TABLE.INVALID_VARIABLE",
+          "identifier": "RunMat:table:InvalidVariable",
+          "when": "A table variable name or value is invalid.",
+          "message": "table: invalid variable"
+        }
+      ]
     },
     {
       "name": "islogical",
@@ -163390,6 +163960,62 @@
       "integer_audit": {
         "kind": "NotApplicable",
         "notes": "Scalar integer aliases/options are converted to text and the result contains strings; no C ABI integer payload is accepted."
+      }
+    },
+    {
+      "name": "libfunctionsview",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "libfunctionsview(alias)",
+          "inputs": [
+            {
+              "name": "alias",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Nonempty character vector naming a loaded library."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.NATIVE_FFI.INVALID_CALL",
+          "identifier": "RunMat:Foreign:InvalidCall",
+          "when": "The argument count is wrong, a result is requested, or the alias is not loaded in this session.",
+          "message": "Invalid shared-library operation."
+        },
+        {
+          "code": "RM.NATIVE_FFI.HOST_UNAVAILABLE",
+          "identifier": "RunMat:Foreign:HostUnavailable",
+          "when": "A native shared-library operation is invoked without an active runtime context.",
+          "message": "Native shared-library operation has no active runtime context."
+        },
+        {
+          "code": "RM.NATIVE_FFI.UNAVAILABLE",
+          "identifier": "RunMat:Foreign:UnsupportedOnWasm",
+          "when": "The current host cannot load a native shared library.",
+          "message": "Native shared libraries are unavailable on this host."
+        },
+        {
+          "code": "RM.LIBFUNCTIONSVIEW.ALIAS",
+          "identifier": "RunMat:libfunctionsview:InvalidAlias",
+          "when": "The input is not a nonempty character vector naming the library.",
+          "message": "Expected a loaded library alias."
+        },
+        {
+          "code": "RM.LIBFUNCTIONSVIEW.VIEWER",
+          "identifier": "RunMat:libfunctionsview:ViewerUnavailable",
+          "when": "The selected native session does not provide an application viewer.",
+          "message": "No application viewer is selected."
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The alias is character data. The statement publishes no language result."
       }
     },
     {
@@ -174559,6 +175185,39 @@
       ]
     },
     {
+      "name": "matlab.io.datastore.FileSet",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "fs = matlab.io.datastore.FileSet(location)",
+          "inputs": [
+            {
+              "name": "location",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "One explicit pinned file path or an ordered list of file paths."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "fs",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A fresh scalar FileSet handle in the selected session."
+            }
+          ]
+        }
+      ],
+      "errors": [],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The constructor resolves text paths only."
+      }
+    },
+    {
       "name": "matlab.metadata.DynamicProperty.delete",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -174723,6 +175382,61 @@
       ]
     },
     {
+      "name": "matlab.unittest.diagnostics.FigureDiagnostic",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure, ...)",
+          "inputs": [
+            {
+              "name": "figure",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A live Figure from figure or uifigure."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional Formats and Prefix name-value pairs. Defaults to FIG and PNG with prefix Figure_."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "object",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Testing object with its concrete runtime class."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.FIGURE_DIAGNOSTIC_INPUT",
+          "identifier": "RunMat:Testing:InvalidFigureDiagnostic",
+          "when": "The input is not a live Figure, options are invalid, or no invocation owns the diagnostic.",
+          "message": "FigureDiagnostic requires one live Figure and valid format and prefix options"
+        },
+        {
+          "code": "RM.TESTING.FIGURE_DIAGNOSTIC_OUTPUT",
+          "identifier": "RunMat:Testing:TooManyFigureDiagnosticOutputs",
+          "when": "The caller requests more than one output.",
+          "message": "FigureDiagnostic returns at most one diagnostic handle"
+        },
+        {
+          "code": "RM.TESTING.FIGURE_DIAGNOSTIC_UNAVAILABLE",
+          "identifier": "RunMat:Testing:FigureDiagnosticUnavailable",
+          "when": "The Runtime was built without plotting support.",
+          "message": "FigureDiagnostic requires the plot-core runtime feature"
+        }
+      ]
+    },
+    {
       "name": "matlab.unittest.diagnostics.StringDiagnostic",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -174764,14 +175478,21 @@
       "completion_policy": "Public",
       "signatures": [
         {
-          "label": "fixture = matlab.unittest.fixtures.PathFixture(folder)",
+          "label": "fixture = matlab.unittest.fixtures.PathFixture(folders, Name, Value)",
           "inputs": [
             {
-              "name": "folder",
-              "ty": "StringScalar",
+              "name": "folders",
+              "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "One host path. Multiple folders and name-value options are not yet supported."
+              "description": "Existing folders as a character vector, string array or cell array of character vectors."
+            },
+            {
+              "name": "Name,Value",
+              "ty": "PropertyValue",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional IncludingSubfolders and Position controls."
             }
           ],
           "outputs": [
@@ -174819,6 +175540,48 @@
           "identifier": "RunMat:Testing:InvalidFixture",
           "when": "The fixture form, receiver, handle or lifecycle is invalid, or setup fails.",
           "message": "A supported fixture and an active test lifecycle are required"
+        }
+      ]
+    },
+    {
+      "name": "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin(nameValue...)",
+          "inputs": [
+            {
+              "name": "nameValue",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "plugin",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A scalar plugin object of the declared concrete class."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.RECORDING_PLUGIN_INPUT",
+          "identifier": "RunMat:Testing:InvalidRecordingPlugin",
+          "when": "The diagnostic recording options are invalid.",
+          "message": "expected supported name-value diagnostics recording options"
+        },
+        {
+          "code": "RM.TESTING.RUNNER_OUTPUTS",
+          "identifier": "RunMat:Testing:TooManyRunnerOutputs",
+          "when": "More than one output is requested from a TestRunner constructor.",
+          "message": "a TestRunner constructor returns at most one output"
         }
       ]
     },
@@ -191179,7 +191942,7 @@
               "ty": "StringScalar",
               "arity": "Optional",
               "default": "\"double\"",
-              "description": "Class name override (double|single|gpuArray)."
+              "description": "Class name override (double|single|half|gpuArray)."
             }
           ],
           "outputs": [
@@ -197694,7 +198457,7 @@
               "ty": "NumericArray",
               "arity": "Required",
               "default": null,
-              "description": "Calendar year."
+              "description": "Calendar year from 0 to 9999."
             },
             {
               "name": "month",
@@ -199843,7 +200606,7 @@
               "ty": "StringScalar",
               "arity": "Optional",
               "default": "\"double\"",
-              "description": "Class name override (double|single|logical|int8|int16|int32|int64|uint8|uint16|uint32|uint64)."
+              "description": "Class name override (double, single, half, logical, or a fixed-width integer class)."
             }
           ],
           "outputs": [
@@ -207728,8 +208491,8 @@
         {
           "code": "RM.BATCH.UNSUPPORTED_SIGNATURE",
           "identifier": "RunMat:batch:UnsupportedSignature",
-          "when": "An expression, unsupported or repeated option, explicit cluster combined with Profile, or nonlocal hook attachment is requested.",
-          "message": "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths"
+          "when": "An expression, unsupported or repeated option, explicit cluster combined with Profile, or an attachment outside the local retained function route is requested.",
+          "message": "batch accepts one Profile and one AttachedFiles option within supported local execution paths"
         },
         {
           "code": "RM.BATCH.PROFILE",
@@ -207740,8 +208503,8 @@
         {
           "code": "RM.BATCH.ATTACHED_FILES",
           "identifier": "RunMat:batch:InvalidAttachedFiles",
-          "when": "AttachedFiles is not scalar text or a text vector of at most two project paths.",
-          "message": "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks"
+          "when": "AttachedFiles is not scalar text or a text vector of up to 64 nonmissing project paths.",
+          "message": "batch AttachedFiles accepts scalar text or a vector of up to 64 nonmissing project paths"
         }
       ]
     },
@@ -207942,7 +208705,28 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Optional pool kind and positive worker count or inclusive two-element worker range."
+              "description": "Optional pool kind, positive count or inclusive range, and pinned local AttachedFiles."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "pool",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Execution pool owned by the current RunMat session."
+            }
+          ]
+        },
+        {
+          "label": "pool = parpool(___, 'AttachedFiles', paths)",
+          "inputs": [
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional pool kind, positive count or inclusive range, and pinned local AttachedFiles."
             }
           ],
           "outputs": [
@@ -207971,30 +208755,51 @@
       "completion_policy": "Public",
       "signatures": [
         {
-          "label": "ds = parquetDatastore(files, Name, Value...)",
+          "label": "ds = parquetDatastore(location)",
           "inputs": [
             {
-              "name": "files",
+              "name": "location",
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "File specification retained without reading, expanding, or validating its location."
+              "description": "File or folder specification, or a fresh selected FileSet."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "ds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Scalar Parquet datastore handle; aliases share one session-local cursor."
+            }
+          ]
+        },
+        {
+          "label": "ds = parquetDatastore(location, Name, Value...)",
+          "inputs": [
+            {
+              "name": "location",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "File or folder specification, or a fresh selected FileSet."
             },
             {
               "name": "Name,Value",
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "ReadSize is 'rowgroup' (default), 'file', or a positive double integer; BlockSize is a positive double integer (default 128000000)."
+              "description": "ReadSize, PartitionMethod, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders."
             }
           ],
           "outputs": [
             {
-              "name": "descriptor",
+              "name": "ds",
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Scalar host value descriptor; not a live iterator or UI handle."
+              "description": "Scalar Parquet datastore handle; aliases share one session-local cursor."
             }
           ]
         }
@@ -208005,6 +208810,18 @@
           "identifier": "RunMat:table:InvalidArgument",
           "when": "Arguments or table metadata are invalid.",
           "message": "table: invalid argument"
+        },
+        {
+          "code": "RM.PARQUET_DATASTORE.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:parquetDatastore:TooManyOutputs",
+          "when": "The caller requests more outputs than the operation returns.",
+          "message": "too many output arguments"
+        },
+        {
+          "code": "RM.PARQUET_DATASTORE.LOCATION",
+          "identifier": "RunMat:parquetDatastore:Location",
+          "when": "The location is not a supported nonempty text specification or a native FileSet.",
+          "message": "use nonempty text paths, a cell array of character vectors, or a fresh selected FileSet"
         }
       ],
       "integer_capabilities": [
@@ -227381,6 +228198,74 @@
       }
     },
     {
+      "name": "readall",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "data = readall(ds)",
+          "inputs": [
+            {
+              "name": "ds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Selected Parquet datastore over immutable files or folders."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "data",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "All selected rows as a table or timetable."
+            }
+          ]
+        },
+        {
+          "label": "data = readall(ds, 'UseParallel', useParallel)",
+          "inputs": [
+            {
+              "name": "ds",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Selected Parquet datastore over immutable files or folders."
+            },
+            {
+              "name": "name,value",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Logical scalar: false for serial or true for an admitted local process pool."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "data",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "All selected rows as a table or timetable."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.READALL.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:readall:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "readall: too many output arguments"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The input is an immutable datastore descriptor. Integer columns retain the exact physical class selected by the Parquet decoder."
+      }
+    },
+    {
       "name": "readcell",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -236160,6 +237045,55 @@
             }
           ],
           "outputs": []
+        },
+        {
+          "label": "results = run(runner, suite)",
+          "inputs": [
+            {
+              "name": "runner",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "TestRunner handle object."
+            },
+            {
+              "name": "suite",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "TestSuite selection resolved by the active Core test executor."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "results",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structured TestResult scalar or row array, one element per executed test."
+            }
+          ]
+        },
+        {
+          "label": "results = run(suite)",
+          "inputs": [
+            {
+              "name": "suite",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "TestSuite selection resolved by the active Core test executor."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "results",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structured TestResult scalar or row array, one element per executed test."
+            }
+          ]
         }
       ],
       "errors": [
@@ -236202,8 +237136,20 @@
         {
           "code": "RM.RUN.TOO_MANY_OUTPUTS",
           "identifier": "RunMat:run:TooManyOutputs",
-          "when": "`run` is called with one or more requested output arguments.",
+          "when": "`run(script)` is called with one or more requested output arguments.",
           "message": "run: too many output arguments"
+        },
+        {
+          "code": "RM.TESTING.RUN_RESULT_OUTPUTS",
+          "identifier": "RunMat:Testing:TooManyRunOutputs",
+          "when": "More than one output is requested from TestRunner.run.",
+          "message": "TestRunner.run returns at most one result array"
+        },
+        {
+          "code": "RM.TESTING.SUITE_RESULT_OUTPUTS",
+          "identifier": "RunMat:Testing:TooManyRunOutputs",
+          "when": "More than one output is requested from TestSuite.run.",
+          "message": "TestSuite.run returns at most one result array"
         }
       ],
       "integer_audit": {
@@ -249622,7 +250568,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Single or double real/complex, logical, or character input; typed integer inputs require RunMat mode."
+              "description": "Real or complex half, single, or double input; logical and character input are also supported. Typed integer input requires RunMat mode."
             }
           ],
           "outputs": [
@@ -260997,7 +261943,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Dense host numeric or logical array, table, timetable, or row-wise arrayDatastore over one of these sources with OutputType='same'."
+              "description": "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', a fileDatastore over selected immutable locations, or a parquetDatastore over selected immutable files."
             }
           ],
           "outputs": [
@@ -262528,7 +263474,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "TestRunner handle; addPlugin returns the same handle."
+              "description": "TestRunner handle for the selected test configuration."
             }
           ]
         },
@@ -262556,12 +263502,18 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "TestRunner handle; addPlugin returns the same handle."
+              "description": "TestRunner handle for the selected test configuration."
             }
           ]
         }
       ],
       "errors": [
+        {
+          "code": "RM.TESTING.RUNNER_OUTPUTS",
+          "identifier": "RunMat:Testing:TooManyRunnerOutputs",
+          "when": "More than one output is requested from a TestRunner constructor.",
+          "message": "a TestRunner constructor returns at most one output"
+        },
         {
           "code": "RM.TESTING.RUNNER_OPTIONS",
           "identifier": "RunMat:Testing:InvalidRunner",
@@ -286994,7 +287946,7 @@
               "ty": "StringScalar",
               "arity": "Optional",
               "default": "\"double\"",
-              "description": "Class name override."
+              "description": "Class name override, including host half precision."
             }
           ],
           "outputs": [

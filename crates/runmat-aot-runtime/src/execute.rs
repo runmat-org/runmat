@@ -753,6 +753,9 @@ fn standalone_runtime(
     };
     runtime.set_language_mode(mode);
     runtime.set_runmat_extensions_enabled(matches!(mode, RuntimeLanguageMode::RunMat));
+    // A linked executable owns a fresh invocation session. Establish its
+    // actual numerical default without inheriting mutable compiler settings.
+    runtime.initialize_computational_thread_policy();
     let ports = runtime
         .service_ports()
         .clone()

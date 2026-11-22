@@ -26,6 +26,17 @@ impl RuntimeContext {
             .with_language_policy(captured.policy)
             .with_service_ports(captured.services);
         runtime.script_secret_vault = None;
+        #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+        {
+            runtime.graphics_lifecycle_discovery = None;
+        }
+        #[cfg(all(feature = "menu-qualification", any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )))]
+        {
+            runtime.foreground_graphics_lifecycle = None;
+        }
         Ok(runtime)
     }
 
@@ -96,6 +107,10 @@ impl RuntimeContext {
     ) -> Result<BackgroundCallbackAuthority, crate::RuntimeError> {
         let captured =
             self.background_callback_services(requires_source_evaluation, "graphics callback")?;
+        let calls = self
+            .selected_call_projection()
+            .borrow()
+            .snapshot_for_background_callback(&self.state.call.borrow());
         // Do not clone a caller's constructor/Value payload merely to clear it.
         let mut selected = RuntimeContext {
             profiler_parent: None,
@@ -103,6 +118,13 @@ impl RuntimeContext {
             acceleration_policy: self.acceleration_policy,
             dense_evd_thread_limit: self.dense_evd_thread_limit,
             graphics_callback_mutation: None,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            graphics_lifecycle_discovery: None,
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            foreground_graphics_lifecycle: None,
             execution: self.execution.clone(),
             // Callbacks run in the session's own environment.
             environment: self.environment.clone(),
@@ -127,9 +149,7 @@ impl RuntimeContext {
             output_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
-            call_projection: super::super::poll_projection::PollProjection::legacy(
-                self.selected_call_projection().borrow().snapshot(),
-            ),
+            call_projection: super::super::poll_projection::PollProjection::legacy(calls),
             call_projection_lineage: Rc::new(()),
             formatted_display_scope: None,
             console_capture_projection: super::super::poll_projection::PollProjection::legacy(
@@ -153,6 +173,7 @@ impl RuntimeContext {
             selected_object_class: None,
             selected_method_body: None,
             selected_method_frame: None,
+            protected_run_test_hook: None,
             retained_super_constructors: None,
             retained_super_caller_origin: None,
             retained_super_body: None,
@@ -184,6 +205,13 @@ impl RuntimeContext {
             acceleration_policy,
             dense_evd_thread_limit,
             graphics_callback_mutation: _,
+            #[cfg(any(test, feature = "menu-qualification"))]
+            graphics_lifecycle_discovery: _,
+            #[cfg(all(feature = "menu-qualification", any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )))]
+            foreground_graphics_lifecycle: _,
             execution,
             environment,
             selected_graph_program,
@@ -225,6 +253,7 @@ impl RuntimeContext {
             selected_object_class,
             selected_method_body,
             selected_method_frame,
+            protected_run_test_hook: _,
             retained_super_constructors,
             retained_super_caller_origin,
             retained_super_body,
@@ -277,6 +306,13 @@ impl RuntimeContext {
                     acceleration_policy,
                     dense_evd_thread_limit,
                     graphics_callback_mutation: None,
+                    #[cfg(any(test, feature = "menu-qualification"))]
+                    graphics_lifecycle_discovery: None,
+                    #[cfg(all(feature = "menu-qualification", any(
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32"),
+                    )))]
+                    foreground_graphics_lifecycle: None,
                     execution,
                     environment: environment.clone(),
                     selected_graph_program: selected_graph_program.clone(),
@@ -321,6 +357,7 @@ impl RuntimeContext {
                     selected_object_class: selected_object_class.clone(),
                     selected_method_body: selected_method_body.clone(),
                     selected_method_frame: selected_method_frame.clone(),
+                    protected_run_test_hook: None,
                     retained_super_constructors: retained_super_constructors.clone(),
                     retained_super_caller_origin,
                     retained_super_body: retained_super_body.clone(),

@@ -155,6 +155,49 @@ where
         + AsMut<[MaterializedArgument]>
         + IntoIterator<Item = MaterializedArgument>,
 {
+    expand_arguments_inner(runtime, arguments, None).await
+}
+
+/// Collect positional widths while the same materializer still owns every
+/// retained segment. The final argument collection owns the proof and values.
+pub async fn expand_authored_arguments<A>(
+    runtime: &RuntimeContext,
+    arguments: A,
+    layout: &runmat_types::AuthoredCallLayout,
+) -> Result<super::BuiltinArguments, RuntimeError>
+where
+    A: AsRef<[MaterializedArgument]>
+        + AsMut<[MaterializedArgument]>
+        + IntoIterator<Item = MaterializedArgument>,
+{
+    layout
+        .validate(arguments.as_ref().len())
+        .map_err(authored_layout_error)?;
+    let mut widths =
+        crate::context::host_allocation::prepare_host_array(runtime, arguments.as_ref().len())?;
+    let values = expand_arguments_inner(runtime, arguments, Some(&mut widths)).await?;
+    let expanded = layout
+        .expand(widths.initialized())
+        .map_err(authored_layout_error)?;
+    Ok(super::RootedFunctionArguments::ordinary(values)
+        .with_authored_arguments(expanded, 0, Some(runtime))?
+        .into())
+}
+
+pub fn authored_layout_error(error: runmat_types::AuthoredCallLayoutError) -> RuntimeError {
+    semantic_error("RunMat:Call:AuthoredArguments", error.to_string())
+}
+
+async fn expand_arguments_inner<A>(
+    runtime: &RuntimeContext,
+    arguments: A,
+    mut authored_widths: Option<&mut crate::context::host_allocation::PreparedHostArray<usize>>,
+) -> Result<RootedValues, RuntimeError>
+where
+    A: AsRef<[MaterializedArgument]>
+        + AsMut<[MaterializedArgument]>
+        + IntoIterator<Item = MaterializedArgument>,
+{
     let _input_roots = retain_materialized_arguments_in_context(runtime, arguments.as_ref())?;
     let mut sequence_roots = prepare_root_leases(runtime, arguments.as_ref().len())?;
     // Reuse the input descriptor vector as the segment ledger. Each source
@@ -198,6 +241,11 @@ where
                 MaterializedArgument::Sequence(sequence) => sequence.len(),
                 MaterializedArgument::Expansion(_) => unreachable!("expansions are materialized"),
             };
+            if let Some(widths) = authored_widths.as_deref_mut() {
+                widths.try_push(next).map_err(|_| {
+                    semantic_error("RunMat:Call:Arguments", "argument width capacity changed")
+                })?;
+            }
             width.checked_add(next).ok_or_else(|| {
                 semantic_error("RunMat:Call:Arguments", "expanded argument count overflows")
             })

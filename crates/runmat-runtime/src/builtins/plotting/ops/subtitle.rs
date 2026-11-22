@@ -5,8 +5,8 @@ use runmat_builtins::{
 };
 use runmat_macros::runtime_builtin;
 
-use super::op_common::{annotation_error, map_figure_error, parse_text_command};
-use super::state::set_figure_subtitle_for_axes;
+use super::op_common::{annotation_error, parse_text_command};
+use super::state::{set_figure_subtitle_for_axes, PlotObjectKind};
 
 #[runtime_builtin(
     name = "subtitle",
@@ -31,14 +31,13 @@ pub fn subtitle_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinRe
     }
     let command = parse_text_command("subtitle", args.view())
         .map_err(|error| annotation_error("subtitle", &SUBTITLE_ERROR_INVALID_ARGUMENT, error))?;
-    let target = command.resolve_target();
-    set_figure_subtitle_for_axes(target.0, target.1, &command.text, command.style).map_err(|err| {
-        annotation_error(
+    command
+        .apply(
             "subtitle",
-            &SUBTITLE_ERROR_INTERNAL,
-            map_figure_error("subtitle", err),
+            PlotObjectKind::Subtitle,
+            set_figure_subtitle_for_axes,
         )
-    })
+        .map_err(|error| annotation_error("subtitle", &SUBTITLE_ERROR_INTERNAL, error))
 }
 
 #[cfg(test)]
@@ -50,6 +49,7 @@ mod tests {
     use crate::builtins::plotting::{
         clear_figure, clone_figure, current_figure_handle, reset_hold_state_for_run,
     };
+    use runmat_plot::plots::Figure;
     use runmat_value::IntValue;
     use runmat_value::{CellArray, Value};
 
@@ -98,12 +98,12 @@ mod tests {
     #[test]
     fn subtitle_accepts_axes_target_multiline_text_and_properties() {
         let _guard = setup_plot_tests();
-        let ax = crate::builtins::plotting::subplot::subplot_builtin(
-            Value::Num(1.0),
-            Value::Num(2.0),
-            Value::Num(2.0),
-        )
-        .unwrap();
+        let mut figure = Figure::new();
+        figure.set_subplot_grid(1, 2);
+        let handle = crate::builtins::plotting::state::import_figure(figure);
+        let ax = Value::Num(crate::builtins::plotting::state::encode_axes_handle(
+            handle, 1,
+        ));
         let lines = Value::Cell(
             CellArray::new(
                 vec![Value::String("left".into()), Value::String("right".into())],
@@ -114,7 +114,7 @@ mod tests {
         );
         subtitle_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![
-                Value::Num(ax),
+                ax,
                 lines,
                 Value::String("FontSize".into()),
                 Value::Num(13.0),
@@ -126,7 +126,11 @@ mod tests {
         ))
         .unwrap();
 
-        let fig = clone_figure(current_figure_handle()).unwrap();
+        let fig = clone_figure(handle).unwrap();
+        assert_eq!(
+            fig.axes_metadata(0).and_then(|m| m.subtitle.as_deref()),
+            None
+        );
         let meta = fig.axes_metadata(1).unwrap();
         assert_eq!(meta.subtitle.as_deref(), Some("left\nright"));
         assert_eq!(meta.subtitle_style.font_size, Some(13.0));

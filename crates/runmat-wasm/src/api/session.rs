@@ -71,6 +71,10 @@ pub struct RunMatWasm {
     pub(crate) session: RefCell<RunMatSession>,
     in_flight_session: Cell<bool>,
     #[cfg(target_arch = "wasm32")]
+    active_app_input: std::rc::Rc<RefCell<Option<ActiveAppInput>>>,
+    #[cfg(target_arch = "wasm32")]
+    next_app_input_generation: Cell<u32>,
+    #[cfg(target_arch = "wasm32")]
     input_handler: RefCell<Option<JsInputHandler>>,
     pub(crate) fea_selection: RefCell<Option<super::fea_execution::BrowserFeaSelection>>,
     pub(crate) fea_admission: std::rc::Rc<RefCell<Option<JsValue>>>,
@@ -98,6 +102,20 @@ pub struct RunMatWasm {
 pub(crate) struct InFlightSession<'a> {
     host: &'a RunMatWasm,
     session: Option<RunMatSession>,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct ActiveAppInput {
+    generation: u32,
+    selected: Option<runmat_core::WebAppExecutionInput>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActiveAppPointerSelection {
+    run_generation: u32,
+    surface_epoch: u32,
 }
 
 /// An authorization call and its draft operation share the selected broker
@@ -153,6 +171,8 @@ impl std::ops::DerefMut for InFlightSession<'_> {
 
 impl Drop for InFlightSession<'_> {
     fn drop(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        self.host.active_app_input.borrow_mut().take();
         if let Some(mut session) = self.session.take() {
             if self.host.disposed.get() {
                 session.revoke_selected_fea_draft_authority();
@@ -323,6 +343,10 @@ impl RunMatWasm {
             session: RefCell::new(session),
             in_flight_session: Cell::new(false),
             #[cfg(target_arch = "wasm32")]
+            active_app_input: Default::default(),
+            #[cfg(target_arch = "wasm32")]
+            next_app_input_generation: Cell::new(1),
+            #[cfg(target_arch = "wasm32")]
             input_handler: RefCell::new(None),
             fea_selection: RefCell::new(None),
             fea_admission,
@@ -463,15 +487,191 @@ impl RunMatWasm {
 
     pub(crate) fn take_session(&self) -> Result<InFlightSession<'_>, JsValue> {
         self.ensure_not_disposed()?;
+        let mut slot = self
+            .session
+            .try_borrow_mut()
+            .map_err(|_| js_error("RunMat session already has an in-flight request"))?;
         if self.in_flight_session.replace(true) {
             return Err(js_error("RunMat session already has an in-flight request"));
         }
-        let session = std::mem::take(&mut *self.session.borrow_mut());
+        let session = std::mem::take(&mut *slot);
         Ok(InFlightSession {
             host: self,
             session: Some(session),
         })
     }
+
+    #[cfg(target_arch = "wasm32")]
+    fn selected_active_app_input(
+        &self,
+        required_generation: Option<u32>,
+    ) -> Result<(u32, runmat_core::WebAppExecutionInput), JsValue> {
+        if self.disposed.get() || !self.in_flight_session.get() {
+            return Err(js_error("No live Browser app input execution"));
+        }
+        self.active_app_input
+            .borrow()
+            .as_ref()
+            .filter(|active| {
+                required_generation.is_none_or(|generation| generation == active.generation)
+            })
+            .and_then(|active| {
+                active
+                    .selected
+                    .clone()
+                    .map(|selected| (active.generation, selected))
+            })
+            .ok_or_else(|| {
+                js_error("The selected Browser app input execution is unavailable or retired")
+            })
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn web_app_editor_input(
+    payload: JsValue,
+) -> Result<runmat_runtime::context::WebAppEditorInput, JsValue> {
+    use runmat_runtime::context::{WebAppEditorCommit, WebAppEditorInput};
+    use wasm_bindgen::JsCast;
+
+    const MAX: usize = runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES;
+    let string = |name: &str, maximum: usize| -> Result<String, JsValue> {
+        let value = js_sys::Reflect::get(&payload, &JsValue::from_str(name))?
+            .dyn_into::<js_sys::JsString>()
+            .map_err(|_| js_error("Selected editor fields must be strings"))?;
+        // Read and bound one exact JS string before UTF-8 materialization.
+        // Avoid lossy conversion of isolated UTF-16 surrogates.
+        if value.length() as usize > maximum {
+            return Err(js_error("Selected editor text exceeds the bounded input"));
+        }
+        let units = (0..value.length())
+            .map(|index| value.char_code_at(index) as u16)
+            .collect::<Vec<_>>();
+        let text = String::from_utf16(&units)
+            .map_err(|_| js_error("Selected editor text contains invalid UTF-16"))?;
+        if text.len() > maximum {
+            return Err(js_error("Selected editor text exceeds the bounded input"));
+        }
+        Ok(text)
+    };
+    let line = || {
+        let text = string("text", MAX)?;
+        if text.contains(['\r', '\n', '\0']) {
+            return Err(js_error("Selected editor requires a single line of text"));
+        }
+        Ok(text)
+    };
+    Ok(match string("kind", 24)?.as_str() {
+        "draft" => WebAppEditorInput::Draft { text: line()? },
+        "compositionStarted" => WebAppEditorInput::CompositionStarted,
+        "compositionCancelled" => WebAppEditorInput::CompositionCancelled,
+        "compositionCommitted" => WebAppEditorInput::CompositionCommitted { text: line()? },
+        "cancel" => WebAppEditorInput::Cancel,
+        "commit" => {
+            let reason = match string("reason", 5)?.as_str() {
+                "enter" => WebAppEditorCommit::Enter,
+                "blur" => WebAppEditorCommit::Blur,
+                _ => return Err(js_error("Selected editor commit requires enter or blur")),
+            };
+            WebAppEditorInput::Commit {
+                text: line()?,
+                reason,
+            }
+        }
+        _ => return Err(js_error("Unsupported selected editor event")),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn web_editor_context_trigger(
+    focus_generation: u32,
+    payload: JsValue,
+) -> Result<runmat_runtime::context::WebGraphicsInputEvent, JsValue> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Contacts {
+        press: [f32; 2],
+        release: [f32; 2],
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    enum KeyKind { Keyboard }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Key { kind: KeyKind }
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Trigger {
+        Contacts(Contacts),
+        Key(Key),
+    }
+    use runmat_runtime::context::WebGraphicsInputEvent;
+    if focus_generation == 0 {
+        return Err(js_error("Invalid selected editor focus generation"));
+    }
+    match serde_wasm_bindgen::from_value(payload) {
+        Ok(Trigger::Contacts(Contacts { press, release }))
+            if press.into_iter().chain(release).all(f32::is_finite) =>
+        {
+            Ok(WebGraphicsInputEvent::EditorContext { focus_generation, press, release })
+        }
+        Ok(Trigger::Key(Key { kind: KeyKind::Keyboard })) => {
+            Ok(WebGraphicsInputEvent::EditorContextKey { focus_generation })
+        }
+        _ => Err(js_error("Invalid focused editor context trigger")),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn encode_web_editor_context_popup(
+    effect: runmat_core::WebAppInputEffect,
+    retirement: impl std::future::Future<Output = ()> + 'static,
+) -> Result<JsValue, JsValue> {
+    use futures::future::{select, Either};
+    use runmat_plot::plots::app_geometry::ContextPopupClosure;
+
+    let runmat_core::WebAppInputEffect::Context(popup) = effect else {
+        return Ok(JsValue::NULL);
+    };
+    let Some(closed) = popup.observe_closed() else {
+        return Ok(JsValue::NULL);
+    };
+    let closed = wasm_bindgen_futures::future_to_promise(async move {
+        futures::pin_mut!(closed, retirement);
+        let disposition = match select(closed, retirement).await {
+            Either::Left((ContextPopupClosure::Hidden, _)) => "hidden",
+            Either::Left((ContextPopupClosure::Retired, _)) | Either::Right(_) => "retired",
+        };
+        Ok(JsValue::from_str(disposition))
+    });
+    let result = js_sys::Object::new();
+    js_sys::Reflect::set(&result, &JsValue::from_str("closed"), closed.as_ref())?;
+    Ok(result.into())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn encode_web_app_editor_focus(
+    view: Option<runmat_runtime::context::WebAppEditorFocus>,
+) -> Result<JsValue, JsValue> {
+    match view {
+        Some(view) => serde_wasm_bindgen::to_value(&view)
+            .map_err(|_| js_error("Could not encode selected editor focus")),
+        None => Ok(JsValue::NULL),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn web_app_editor_status(outcome: Option<runmat_value::GraphicsAppEditorOutcome>) -> String {
+    use runmat_value::GraphicsAppEditorOutcome;
+    match outcome {
+        None => "focusStateChanged",
+        Some(GraphicsAppEditorOutcome::DraftUnobserved) => "draftUnobserved",
+        Some(GraphicsAppEditorOutcome::DraftObserved) => "draftObserved",
+        Some(GraphicsAppEditorOutcome::Unchanged) => "unchanged",
+        Some(GraphicsAppEditorOutcome::Rejected) => "rejected",
+        Some(GraphicsAppEditorOutcome::Committed) => "committed",
+    }
+    .to_owned()
 }
 
 async fn inspect_geometry_path_with_asset(
@@ -927,6 +1127,8 @@ struct ExecuteRequestPayload {
     host_policy: Option<ExecuteHostPolicyPayload>,
     requested_outputs: Option<u32>,
     retain_figures: Option<bool>,
+    #[cfg(target_arch = "wasm32")]
+    allow_active_app_graphics_input: Option<bool>,
 }
 
 #[wasm_bindgen]
@@ -1054,6 +1256,39 @@ impl RunMatWasm {
         if let Some(namespace) = error_namespace_override.as_deref() {
             session.set_error_namespace(namespace);
         }
+        #[cfg(target_arch = "wasm32")]
+        let exec_response = if request_payload.allow_active_app_graphics_input == Some(true) {
+            let generation = self.next_app_input_generation.get();
+            let next = generation
+                .checked_add(1)
+                .ok_or_else(|| js_error("Browser app input generation space exhausted"))?;
+            self.next_app_input_generation.set(next);
+            self.active_app_input.replace(Some(ActiveAppInput {
+                generation,
+                selected: None,
+            }));
+            let slot = self.active_app_input.clone();
+            session
+                .execute_request_with_browser_app_input(
+                    request,
+                    request_payload.input_manifest,
+                    move |selected| {
+                        if let Some(active) = slot
+                            .borrow_mut()
+                            .as_mut()
+                            .filter(|active| active.generation == generation)
+                        {
+                            active.selected = Some(selected);
+                        }
+                    },
+                )
+                .await
+        } else {
+            session
+                .execute_request_with_selected_inputs(request, request_payload.input_manifest)
+                .await
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let exec_response = session
             .execute_request_with_selected_inputs(request, request_payload.input_manifest)
             .await;
@@ -1289,12 +1524,12 @@ impl RunMatWasm {
         self.ensure_not_disposed()?;
         let id: runmat_fea_source::FeaChangeSetId =
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
-        let mut session = {
-            let mut slot = self.session.borrow_mut();
-            std::mem::take(&mut *slot)
-        };
+        let mut session = self.take_session()?;
+        let _authority = self.prepare_browser_draft_selection(&mut session).await?;
+        let _interrupt = session
+            .selected_fea_draft_interrupt_handle()
+            .map(|handle| install_wasm_interrupt(&self.active_interrupt, handle));
         let result = session.inspect_fea_changes(id).await;
-        *self.session.borrow_mut() = session;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
     }
@@ -1525,12 +1760,59 @@ impl RunMatWasm {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = setAppGraphicsSurfaceOpener)]
     pub fn set_app_graphics_surface_opener(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.install_app_graphics_surface_opener(
+            handler,
+            runmat_runtime::context::WebAppSurfaceMode::Single,
+            false,
+        )
+    }
+
+    /// Select a host that mounts and retires multiple app canvases independently.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = setMultiAppGraphicsSurfaceOpener)]
+    pub fn set_multi_app_graphics_surface_opener(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.install_app_graphics_surface_opener(
+            handler,
+            runmat_runtime::context::WebAppSurfaceMode::Multiple,
+            false,
+        )
+    }
+
+    /// Opt in to the internal paired qualification host whose mounted app
+    /// surfaces support the selected idle and active DOM editor.
+    #[cfg(all(target_arch = "wasm32", feature = "menu-qualification"))]
+    #[wasm_bindgen(js_name = setStagedAppEditorSurfaceOpener)]
+    pub fn set_staged_app_editor_surface_opener(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.install_app_graphics_surface_opener(
+            handler,
+            runmat_runtime::context::WebAppSurfaceMode::Multiple,
+            true,
+        )
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn install_app_graphics_surface_opener(
+        &self,
+        handler: JsValue,
+        mode: runmat_runtime::context::WebAppSurfaceMode,
+        staged_edit_fields: bool,
+    ) -> Result<(), JsValue> {
         self.ensure_not_disposed()?;
-        let handler = handler.dyn_into::<js_sys::Function>()
+        let handler = handler
+            .dyn_into::<js_sys::Function>()
             .map_err(|_| js_error("setAppGraphicsSurfaceOpener expects a Function"))?;
-        let gui = self.config.borrow().runtime.plotting.gui.clone().unwrap_or_default();
+        let gui = self
+            .config
+            .borrow()
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
         self.take_session()?
-            .install_lazy_web_app_surface_opener(super::plot::app_surface_opener(handler), &gui)
+            .install_lazy_web_app_surface_opener(
+                super::plot::app_surface_opener(handler), mode, staged_edit_fields, &gui,
+            )
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
@@ -1550,6 +1832,19 @@ impl RunMatWasm {
     }
 
     #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = retireAppGraphicsSurface)]
+    pub fn retire_app_graphics_surface(
+        &self,
+        surface: u32,
+        attachment_epoch: u32,
+    ) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        self.take_session()?
+            .retire_web_app_surface(surface, attachment_epoch)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = captureAppGraphicsPointerEpoch)]
     pub fn capture_app_graphics_pointer_epoch(&self, surface: u32) -> Result<u32, JsValue> {
         self.ensure_not_disposed()?;
@@ -1558,8 +1853,25 @@ impl RunMatWasm {
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
+    /// Read the current fields of the exact attached Figure while the session
+    /// is idle. No panel or edit authority is returned to the browser.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = readAppFigureInspector)]
+    pub fn read_app_figure_inspector(
+        &self,
+        surface: u32,
+        attachment_epoch: u32,
+    ) -> Result<JsValue, JsValue> {
+        let snapshot = self
+            .take_session()?
+            .read_web_figure_inspector(surface, attachment_epoch)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        serde_wasm_bindgen::to_value(&snapshot)
+            .map_err(|_| js_error("Could not serialize the selected Figure inspection"))
+    }
+
     /// An exact, applied app-control activation returns true only after the
-    /// callback's successor has presented. Other accepted pointer events
+    /// callback's successor has presented. Other accepted input events
     /// return false; old replay surfaces never enter this session lane.
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = handleAppGraphicsPointer)]
@@ -1570,11 +1882,167 @@ impl RunMatWasm {
         payload: JsValue,
     ) -> Result<bool, JsValue> {
         self.ensure_not_disposed()?;
-        let event = super::plot::selected_app_pointer_event(payload)?;
+        let event = super::plot::selected_app_input_event(payload)?;
         self.take_session()?
             .handle_web_app_input(surface, epoch, event)
             .await
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    /// Capture the opted-in running command and the current surface epoch.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = captureActiveAppGraphicsPointerSelection)]
+    pub fn capture_active_app_graphics_pointer_selection(
+        &self,
+        surface: u32,
+    ) -> Result<JsValue, JsValue> {
+        let (run_generation, selected) = self.selected_active_app_input(None)?;
+        let surface_epoch = selected
+            .surface_epoch(surface)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        serde_wasm_bindgen::to_value(&ActiveAppPointerSelection {
+            run_generation,
+            surface_epoch,
+        })
+        .map_err(|error| js_error(&error.to_string()))
+    }
+
+    /// Input-only sideband for the exact running command. The command still
+    /// owns the only session borrow and drains its own callback queue.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = handleActiveAppGraphicsPointer)]
+    pub async fn handle_active_app_graphics_pointer(
+        &self,
+        surface: u32,
+        run_generation: u32,
+        surface_epoch: u32,
+        payload: JsValue,
+    ) -> Result<bool, JsValue> {
+        let (_, selected) = self.selected_active_app_input(Some(run_generation))?;
+        let event = super::plot::selected_app_input_event(payload)?;
+        selected
+            .handle(surface, surface_epoch, event)
+            .await
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    /// A close promise exists only after this exact focused editor's popup
+    /// painted. The outer object settles immediately so the input queue
+    /// remains free for menu selections and Escape.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = openActiveAppEditorContext)]
+    pub async fn open_active_app_editor_context(
+        &self,
+        surface: u32,
+        run_generation: u32,
+        epoch: u32,
+        focus_generation: u32,
+        payload: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let (_, selected) = self.selected_active_app_input(Some(run_generation))?;
+        let retirement = selected.retirement()
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        let event = web_editor_context_trigger(focus_generation, payload)?;
+        let effect = selected.handle_with_presentation(surface, epoch, event).await
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        encode_web_editor_context_popup(effect, retirement)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = openAppEditorContext)]
+    pub async fn open_app_editor_context(
+        &self,
+        surface: u32,
+        epoch: u32,
+        focus_generation: u32,
+        payload: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        self.ensure_not_disposed()?;
+        let event = web_editor_context_trigger(focus_generation, payload)?;
+        let effect = self.take_session()?
+            .handle_web_app_input_with_presentation(surface, epoch, event).await
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        encode_web_editor_context_popup(effect, std::future::pending())
+    }
+
+    /// Begin real DOM editor focus on the opted-in command and attachment
+    /// captured by captureActiveAppGraphicsPointerSelection.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = beginActiveAppGraphicsEditor)]
+    pub fn begin_active_app_graphics_editor(
+        &self,
+        surface: u32,
+        run_generation: u32,
+        surface_epoch: u32,
+        x: f32,
+        y: f32,
+    ) -> Result<JsValue, JsValue> {
+        let (_, selected) = self.selected_active_app_input(Some(run_generation))?;
+        let view = selected
+            .begin_editor(surface, surface_epoch, [x, y])
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        encode_web_app_editor_focus(view)
+    }
+
+    /// Route a single-line editor event to the original running command's
+    /// queue. No session borrow or idle drain can satisfy this request.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = handleActiveAppGraphicsEditor)]
+    pub async fn handle_active_app_graphics_editor(
+        &self,
+        surface: u32,
+        run_generation: u32,
+        surface_epoch: u32,
+        focus_generation: u32,
+        payload: JsValue,
+    ) -> Result<String, JsValue> {
+        let (_, selected) = self.selected_active_app_input(Some(run_generation))?;
+        let event = web_app_editor_input(payload)?;
+        let outcome = selected
+            .handle_editor(surface, surface_epoch, focus_generation, event)
+            .await
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        Ok(web_app_editor_status(outcome))
+    }
+
+    /// A Desktop host requests this after a real input focus gesture. The
+    /// selected canvas supplies both the clipped bounds and focus generation.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = beginAppGraphicsEditor)]
+    pub fn begin_app_graphics_editor(
+        &self,
+        surface: u32,
+        epoch: u32,
+        x: f32,
+        y: f32,
+    ) -> Result<JsValue, JsValue> {
+        self.ensure_not_disposed()?;
+        let view = self
+            .take_session()?
+            .begin_web_app_editor(surface, epoch, [x, y])
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        encode_web_app_editor_focus(view)
+    }
+
+    /// Events belong to the exact focused DOM input and same-worker session.
+    /// A committed receipt is returned only after selected Value publication.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = handleAppGraphicsEditor)]
+    pub async fn handle_app_graphics_editor(
+        &self,
+        surface: u32,
+        epoch: u32,
+        generation: u32,
+        payload: JsValue,
+    ) -> Result<String, JsValue> {
+        self.ensure_not_disposed()?;
+        let event = web_app_editor_input(payload)?;
+        let outcome = self
+            .take_session()?
+            .handle_web_app_editor(surface, epoch, generation, event)
+            .await
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
+        Ok(web_app_editor_status(outcome))
     }
 
     #[wasm_bindgen(js_name = installProjectHandoff)]
@@ -2330,6 +2798,8 @@ impl RunMatWasm {
         if self.disposed.replace(true) {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        self.active_app_input.borrow_mut().take();
         self.revoke_fea_draft_selection();
         self.execution_service
             .drain_scope(runmat_execution::CancellationReason::Shutdown);
@@ -2424,5 +2894,37 @@ mod data_array_preview_tests {
             preview,
             vec![JsonValue::from(1.25_f32), JsonValue::from(-3.5_f32)]
         );
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod browser_editor_tests {
+    use super::*;
+    use runmat_runtime::context::{WebAppEditorCommit, WebAppEditorInput};
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    fn browser_editor_admits_only_bounded_exact_dom_text_and_terminal_reasons() {
+        let payload = js_sys::Object::new();
+        let set = |key, value: &JsValue| {
+            assert!(js_sys::Reflect::set(&payload, &JsValue::from_str(key), value).unwrap());
+        };
+        set("kind", &JsValue::from_str("compositionCommitted"));
+        set("text", &JsValue::from_str("確定 🦀"));
+        assert!(matches!(web_app_editor_input(payload.clone().into()),
+            Ok(WebAppEditorInput::CompositionCommitted { text }) if text == "確定 🦀"));
+        set("text", js_sys::JsString::from_char_code(&[0xD800]).as_ref());
+        assert!(web_app_editor_input(payload.clone().into()).is_err());
+        set("text", &JsValue::from_str(&"é".repeat(2050)));
+        assert!(web_app_editor_input(payload.clone().into()).is_err());
+        set("text", &JsValue::from_str("two\nlines"));
+        assert!(web_app_editor_input(payload.clone().into()).is_err());
+        set("kind", &JsValue::from_str("commit"));
+        set("text", &JsValue::from_str("2.5"));
+        set("reason", &JsValue::from_str("blur"));
+        assert!(matches!(web_app_editor_input(payload.clone().into()),
+            Ok(WebAppEditorInput::Commit { text, reason: WebAppEditorCommit::Blur }) if text == "2.5"));
+        set("reason", &JsValue::from_str("other"));
+        assert!(web_app_editor_input(payload.into()).is_err());
     }
 }

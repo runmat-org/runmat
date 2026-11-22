@@ -14,7 +14,7 @@ const defaultRegistryPath = join(
   "builtins",
   "generated_wasm_registry.rs",
 );
-const registryPath = outputPath(process.argv.slice(2), defaultRegistryPath);
+const { registryPath, features } = parseArgs(process.argv.slice(2));
 const tmpDir = mkdtempSync(join(dirname(registryPath), ".runmat-wasm-registry-"));
 const tmpRegistry = join(tmpDir, "generated_wasm_registry.rs");
 
@@ -25,16 +25,26 @@ class GenerationFailure extends Error {
   }
 }
 
-function outputPath(args, fallback) {
-  if (args.length === 0) return fallback;
-  if (args.length !== 2 || args[0] !== "--output" || !args[1]) {
-    throw new Error("usage: regenerate-wasm-registry.mjs [--output PATH]");
+function parseArgs(args) {
+  const usage = "usage: regenerate-wasm-registry.mjs [--output PATH] [--feature NAME]...";
+  let output;
+  const features = new Set(["plot-web"]);
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = [args[i], args[i + 1]];
+    if (!value || value.startsWith("--")) throw new Error(usage);
+    if (flag === "--output" && output === undefined) {
+      output = resolve(value);
+    } else if (flag === "--feature" && /^[a-zA-Z0-9_+][a-zA-Z0-9_+.-]*$/.test(value)) {
+      features.add(value);
+    } else {
+      throw new Error(usage);
+    }
   }
-  return resolve(args[1]);
+  return { registryPath: output ?? defaultRegistryPath, features: [...features].sort().join(",") };
 }
 
 try {
-  console.log("==> generating wasm builtin registry for runmat-runtime/plot-web");
+  console.log(`==> generating wasm builtin registry for runmat-runtime (${features})`);
   const result = spawnSync(
     "cargo",
     [
@@ -46,7 +56,7 @@ try {
       "wasm32-unknown-unknown",
       "--no-default-features",
       "--features",
-      "plot-web",
+      features,
     ],
     {
       cwd: repoRoot,

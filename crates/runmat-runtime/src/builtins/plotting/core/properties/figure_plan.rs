@@ -108,7 +108,10 @@ impl PreparedFigureProperties {
 
 /// Build a wait only for the properties observed in the Figure commit path.
 /// Equality uses the same scalar normalization as the canonical setter.
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 pub(crate) fn figure_wait_condition(
     property: &Value,
     expected: Option<&Value>,
@@ -120,6 +123,7 @@ pub(crate) fn figure_wait_condition(
         "tag" => FigureWaitCondition::Tag(None),
         "numbertitle" => FigureWaitCondition::NumberTitle(None),
         "visible" => FigureWaitCondition::Visible(None),
+        "position" => FigureWaitCondition::Position(None),
         _ => return Err(wait_property_unavailable(&key)),
     };
     let Some(expected) = expected else {
@@ -131,12 +135,16 @@ pub(crate) fn figure_wait_condition(
             FigurePropertyEdit::Tag(tag) => FigureWaitCondition::Tag(Some(tag)),
             FigurePropertyEdit::NumberTitle(title) => FigureWaitCondition::NumberTitle(Some(title)),
             FigurePropertyEdit::Visible(visible) => FigureWaitCondition::Visible(Some(visible)),
+            FigurePropertyEdit::Position(position) => FigureWaitCondition::Position(Some(position)),
             _ => return Err(wait_property_unavailable(&key)),
         },
     )
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 fn wait_property_unavailable(property: &str) -> crate::RuntimeError {
     crate::build_runtime_error(format!(
         "waitfor: no commit-time observer for Figure property `{property}`"

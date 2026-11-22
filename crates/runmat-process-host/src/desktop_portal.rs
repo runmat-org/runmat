@@ -1,4 +1,5 @@
 //! Acknowledged XDG OpenURI submission over the selected local desktop bus.
+use crate::local_bus_identity::{owned_runtime_directory, owned_socket_identity, selected_guid};
 use crate::LaunchOutcome;
 use futures::StreamExt;
 use std::{
@@ -6,7 +7,7 @@ use std::{
     ffi::OsStr,
     fs,
     future::poll_fn,
-    os::unix::fs::{FileTypeExt, MetadataExt},
+    os::fd::AsFd,
     path::{Path, PathBuf},
     task::Poll,
     time::Duration,
@@ -17,7 +18,7 @@ use zbus::{
         Transport,
     },
     names::{BusName, WellKnownName},
-    zvariant::{OwnedObjectPath, OwnedValue, Value},
+    zvariant::{Fd, OwnedObjectPath, OwnedValue, Value},
     AuthMechanism, Proxy,
 };
 
@@ -94,6 +95,29 @@ impl LocalPortal {
             "mailto" if target.cannot_be_a_base() => {}
             _ => return Ok(LaunchOutcome::Rejected),
         }
+        self.open_request(PortalTarget::Uri(target), authorize)
+            .await
+    }
+
+    /// Ask the desktop for a handler for the already opened local document.
+    /// The caller supplies the original file and invocation authorization.
+    pub async fn open_file<E>(
+        &self,
+        file: &fs::File,
+        authorize: impl Fn() -> Result<(), E>,
+    ) -> Result<LaunchOutcome, PortalError<E>> {
+        authorize().map_err(PortalError::Authorization)?;
+        if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+            return Ok(LaunchOutcome::Rejected);
+        }
+        self.open_request(PortalTarget::File(file), authorize).await
+    }
+
+    async fn open_request<E>(
+        &self,
+        target: PortalTarget<'_>,
+        authorize: impl Fn() -> Result<(), E>,
+    ) -> Result<LaunchOutcome, PortalError<E>> {
         if !self.is_current() {
             return Err(PortalError::Unavailable);
         }
@@ -106,7 +130,7 @@ impl LocalPortal {
         };
         let operation = tokio::time::timeout(
             RESPONSE_DEADLINE,
-            open_uri(&self.bus, target, &authorize_effect),
+            submit_to_portal(&self.bus, target, &authorize_effect),
         );
         let mut operation = std::pin::pin!(operation);
         // The host's original guard surrounds every poll. Keep the actual
@@ -144,29 +168,25 @@ enum OpenFailure<E> {
     Authorization(E),
 }
 
-fn owned_runtime_directory(path: &Path, uid: u32) -> Option<(u64, u64)> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    (metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0)
-        .then(|| (metadata.dev(), metadata.ino()))
+#[derive(Clone, Copy)]
+enum PortalTarget<'a> {
+    Uri(&'a url::Url),
+    File(&'a fs::File),
 }
 
-fn owned_socket_identity(path: &Path, uid: Option<u32>) -> Option<(u64, u64)> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    (metadata.file_type().is_socket() && uid.is_none_or(|uid| metadata.uid() == uid))
-        .then(|| (metadata.dev(), metadata.ino()))
+impl PortalTarget<'_> {
+    fn minimum_version(self) -> u32 {
+        match self {
+            Self::Uri(_) => 1,
+            // OpenFile arrived in v2; v3 adds the chooser. Do not send a
+            // `web -browser` file automatically to an arbitrary association.
+            Self::File(_) => 3,
+        }
+    }
 }
+
 fn uses_local_session_bus(advertised: Option<&OsStr>, expected: &str) -> bool {
-    advertised.is_none_or(|value| {
-        value.to_str().is_some_and(|value| {
-            value == expected
-                || value
-                    .strip_prefix(expected)
-                    .and_then(|suffix| suffix.strip_prefix(",guid="))
-                    .is_some_and(|guid| {
-                        guid.len() == 32 && guid.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    })
-        })
-    })
+    selected_guid(advertised, expected).is_some()
 }
 
 fn owned_socket(path: &Path, uid: Option<u32>) -> bool {
@@ -192,9 +212,9 @@ fn decimal(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-async fn open_uri<E>(
+async fn submit_to_portal<E>(
     bus: &Path,
-    target: &url::Url,
+    target: PortalTarget<'_>,
     authorize: &impl Fn() -> Result<(), OpenFailure<E>>,
 ) -> Result<LaunchOutcome, OpenFailure<E>> {
     // The dedicated connection owns this request. Drop it on cancellation
@@ -232,15 +252,19 @@ async fn open_uri<E>(
         .get_property::<u32>("version")
         .await
         .map_err(|_| OpenFailure::Unavailable)?;
-    if version >= 5 {
-        let scheme = target.scheme();
-        let options = HashMap::<&str, Value<'_>>::new();
-        let supported = portal
-            .call::<_, _, bool>("SchemeSupported", &(scheme, options))
-            .await
-            .map_err(|_| OpenFailure::RequestFailed)?;
-        if !supported {
-            return Ok(LaunchOutcome::NoHandler);
+    if version < target.minimum_version() {
+        return Err(OpenFailure::Unavailable);
+    }
+    if let PortalTarget::Uri(uri) = target {
+        if version >= 5 {
+            let options = HashMap::<&str, Value<'_>>::new();
+            let supported = portal
+                .call::<_, _, bool>("SchemeSupported", &(uri.scheme(), options))
+                .await
+                .map_err(|_| OpenFailure::RequestFailed)?;
+            if !supported {
+                return Ok(LaunchOutcome::NoHandler);
+            }
         }
     }
     let token = format!("runmat_{}", uuid::Uuid::new_v4().simple());
@@ -259,12 +283,20 @@ async fn open_uri<E>(
         .map_err(|_| OpenFailure::RequestFailed)?;
     let options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
     submit(authorize, || async {
-        // OpenURI's method reply is only the handle. Response is the desktop's
+        // The method reply is only the handle. Response is the desktop's
         // acknowledgement. Subscribe first so an immediate response cannot race.
-        let handle: OwnedObjectPath = portal
-            .call("OpenURI", &("", target.as_str(), options))
-            .await
-            .map_err(|_| OpenFailure::RequestFailed)?;
+        let result: zbus::Result<OwnedObjectPath> = match target {
+            PortalTarget::Uri(uri) => portal.call("OpenURI", &("", uri.as_str(), options)).await,
+            PortalTarget::File(file) => {
+                let mut options = options;
+                options.insert("ask", Value::from(true));
+                options.insert("writable", Value::from(false));
+                portal
+                    .call("OpenFile", &("", Fd::from(file.as_fd()), options))
+                    .await
+            }
+        };
+        let handle = result.map_err(|_| OpenFailure::RequestFailed)?;
         if handle.as_str() != request_path {
             return Err(OpenFailure::RequestFailed);
         }

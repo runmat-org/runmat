@@ -1,7 +1,8 @@
 //! Host pattern construction and ordered composition.
 
 use runmat_builtins::{
-    PATTERN_DESCRIPTOR, PATTERN_ERROR_TOO_MANY_OUTPUTS, PATTERN_PLUS_DESCRIPTOR,
+    PATTERN_DESCRIPTOR, PATTERN_ERROR_TOO_MANY_OUTPUTS, PATTERN_OR_DESCRIPTOR,
+    PATTERN_OR_ERROR_INVALID_INPUT, PATTERN_OR_ERROR_TOO_MANY_OUTPUTS, PATTERN_PLUS_DESCRIPTOR,
     PATTERN_PLUS_ERROR_INVALID_INPUT, PATTERN_PLUS_ERROR_TOO_MANY_OUTPUTS,
 };
 use runmat_macros::runtime_builtin;
@@ -15,12 +16,15 @@ use crate::builtins::strings::core::compat::{compat_error, literal_pattern_in_co
 use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
 use crate::BuiltinResult;
 
+mod alternation;
 mod decimal;
 pub(crate) mod persistence;
 mod publication;
+mod regexp;
 pub(crate) mod source;
 use decimal::DecimalRun;
 use publication::PatternPublication;
+pub(super) use regexp::RegexpOptions;
 use source::{pattern_source, PatternSource};
 
 #[cfg(test)]
@@ -58,6 +62,26 @@ const ADDITION: &str = "pattern.plus";
 const ADDITION_WORKSPACE: &str = "pattern composition requires an unbounded regex workspace";
 
 #[runtime_builtin(
+    name = "pattern.or",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::strings::core::pattern"
+)]
+pub(crate) async fn pattern_or_builtin(
+    runtime: Option<RuntimeContext>,
+    lhs: Value,
+    rhs: Value,
+) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &PATTERN_OR_DESCRIPTOR,
+        &PATTERN_OR_ERROR_TOO_MANY_OUTPUTS,
+        "pattern.or",
+        runtime.as_ref(),
+    )?;
+    alternation::alternate(runtime.as_ref(), &lhs, &rhs).await
+}
+
+#[runtime_builtin(
     name = "pattern.plus",
     binding_variant = "default",
     context = true,
@@ -89,14 +113,14 @@ fn concatenate(runtime: Option<&RuntimeContext>, lhs: &Value, rhs: &Value) -> Bu
         if let Value::Object(object) = argument {
             if matches!(
                 pattern_source(object).ok_or_else(invalid_addition)?,
-                PatternSource::Regex(_)
+                PatternSource::Regex(_) | PatternSource::Regexp { .. }
             ) {
                 require_unbounded_workspace(runtime, ADDITION, ADDITION_WORKSPACE)?;
             }
         }
     }
-    let left = addition_operand(lhs, &publication)?;
-    let right = addition_operand(rhs, &publication)?;
+    let left = composition_operand(lhs, &publication, ADDITION)?;
+    let right = composition_operand(rhs, &publication, ADDITION)?;
     let result = match (&left, &right) {
         (Operand::Literal(a), Operand::Literal(b)) => {
             publication.single("Literal", publication.parts(&[a.as_str(), b.as_str()])?)?
@@ -136,18 +160,24 @@ fn concatenate(runtime: Option<&RuntimeContext>, lhs: &Value, rhs: &Value) -> Bu
     result.with_owned(Ok)
 }
 
-fn addition_operand<'a>(
+fn composition_operand<'a>(
     value: &'a Value,
     publication: &PatternPublication<'_>,
+    builtin: &'static str,
 ) -> BuiltinResult<Operand<'a>> {
+    let invalid = || invalid_composition(builtin);
     match value {
-        Value::Object(object) => match pattern_source(object).ok_or_else(invalid_addition)? {
+        Value::Object(object) => match pattern_source(object).ok_or_else(invalid)? {
             PatternSource::Literal(text) => Ok(Operand::Literal(TextInput::Borrowed(text))),
             PatternSource::Regex(regex) => Ok(Operand::Regex(regex)),
+            PatternSource::Regexp {
+                expression,
+                options,
+            } => Ok(Operand::Regexp(expression, options)),
             PatternSource::Decimal(run) => Ok(Operand::Decimal(run)),
         },
         Value::CharArray(array) if !has_unsupported_character_pages(value) && array.rows <= 1 => {
-            array.validate_layout().map_err(|_| invalid_addition())?;
+            array.validate_layout().map_err(|_| invalid())?;
             Ok(Operand::Literal(TextInput::Owned(
                 publication.characters(array.data())?,
             )))
@@ -156,13 +186,13 @@ fn addition_operand<'a>(
             .as_str()
             .map(TextInput::Borrowed)
             .map(Operand::Literal)
-            .ok_or_else(invalid_addition),
+            .ok_or_else(invalid),
         Value::StringArray(text) if text.data().len() == 1 => text.data()[0]
             .as_str()
             .map(TextInput::Borrowed)
             .map(Operand::Literal)
-            .ok_or_else(invalid_addition),
-        _ => Err(invalid_addition()),
+            .ok_or_else(invalid),
+        _ => Err(invalid()),
     }
 }
 
@@ -182,6 +212,9 @@ fn regex_concatenation(
                 append_fragment(publication, &mut expression, text.as_str(), true)?
             }
             Operand::Regex(regex) => append_fragment(publication, &mut expression, regex, false)?,
+            Operand::Regexp(source, options) => {
+                options.append(source, &mut expression, ADDITION, false)?
+            }
             Operand::Decimal(run) => {
                 append_fragment(publication, &mut expression, run.prefix, true)?;
                 run.append_quantifier(&mut expression);
@@ -196,6 +229,7 @@ fn regex_concatenation(
 enum Operand<'a> {
     Literal(TextInput<'a>),
     Regex(&'a str),
+    Regexp(&'a str, RegexpOptions),
     Decimal(DecimalRun<'a>),
 }
 
@@ -239,13 +273,45 @@ pub(super) fn decimal_pattern_in_context(
         .with_owned(Ok)
 }
 
-fn invalid_addition() -> crate::RuntimeError {
-    crate::build_runtime_error(PATTERN_PLUS_ERROR_INVALID_INPUT.message)
-        .with_builtin(ADDITION)
-        .with_identifier(
-            PATTERN_PLUS_ERROR_INVALID_INPUT
-                .identifier
-                .expect("catalog identifier"),
+pub(super) fn regexp_pattern_in_context(
+    runtime: Option<&RuntimeContext>,
+    expression: &Value,
+    options: RegexpOptions,
+) -> BuiltinResult<Value> {
+    let invalid = || {
+        compat_error(
+            "regexpPattern",
+            "regexpPattern: expected a host text scalar",
         )
+    };
+    let publication = PatternPublication::capture(runtime)?;
+    let expression = match expression {
+        Value::String(text) => publication.parts(&[text.as_str().ok_or_else(invalid)?])?,
+        Value::StringArray(text) if text.data().len() == 1 => {
+            publication.parts(&[text.data()[0].as_str().ok_or_else(invalid)?])?
+        }
+        Value::CharArray(text)
+            if text.rows <= 1 && !has_unsupported_character_pages(expression) =>
+        {
+            text.validate_layout().map_err(|_| invalid())?;
+            publication.characters(text.data())?
+        }
+        _ => return Err(invalid()),
+    };
+    publication.regexp(expression, options)?.with_owned(Ok)
+}
+
+fn invalid_addition() -> crate::RuntimeError {
+    invalid_composition(ADDITION)
+}
+
+fn invalid_composition(builtin: &'static str) -> crate::RuntimeError {
+    let error = match builtin {
+        ADDITION => PATTERN_PLUS_ERROR_INVALID_INPUT,
+        _ => PATTERN_OR_ERROR_INVALID_INPUT,
+    };
+    crate::build_runtime_error(error.message)
+        .with_builtin(builtin)
+        .with_identifier(error.identifier.expect("catalog identifier"))
         .build()
 }

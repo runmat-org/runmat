@@ -1479,28 +1479,11 @@ fn dispatch_immediate(
                 DispatchDecision::FallThrough,
             )))
         }
-        Instr::RegisterClass {
-            display,
-            name,
-            super_class,
-            is_sealed,
-            is_abstract,
-            properties,
-            methods,
-            events,
-            enumerations,
-        } => {
-            handle_register_class(crate::object::class_def::ClassRegistration {
-                display: *display,
-                name: name.clone(),
-                super_class: super_class.clone(),
-                is_sealed: *is_sealed,
-                is_abstract: *is_abstract,
-                properties: properties.clone(),
-                methods: methods.clone(),
-                events: events.clone(),
-                enumerations: enumerations.clone(),
-            })?;
+        Instr::RegisterClass { .. } => {
+            handle_register_class(
+                crate::object::class_def::ClassRegistration::from_instruction(instr)?
+                    .expect("matched class instruction"),
+            )?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))

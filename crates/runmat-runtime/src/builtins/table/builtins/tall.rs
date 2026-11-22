@@ -5,8 +5,8 @@ use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
 use runmat_value::{
-    DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan, DeferredTallStep,
-    DeferredTallUnary, ObjectInstance, Value,
+    DeferredFileDatastoreOperation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
+    DeferredTallStep, DeferredTallUnary, ObjectInstance, Value,
 };
 
 use crate::context::{
@@ -189,13 +189,14 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     }
     let datastore =
         matches!(&source, Value::Object(object) if object.is_class(ARRAY_DATASTORE_CLASS));
-    let data = if datastore {
+    let (data, partition_rows) = if datastore {
         let Value::Object(descriptor) = &source else {
             unreachable!("checked ArrayDatastore receiver");
         };
-        datastore_data(runtime, descriptor)?
+        let (data, read_size) = datastore_data(runtime, descriptor)?;
+        (data, Some(read_size))
     } else {
-        &source
+        (&source, None)
     };
     let class = source_class(data).ok_or_else(|| {
         error(
@@ -219,8 +220,8 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     captured
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "tall", source))?;
-    let plan = if datastore {
-        DeferredTallPlan::whole_row_array_datastore(runtime.session_lease(), source, class)
+    let plan = if let Some(read_size) = partition_rows {
+        DeferredTallPlan::whole_row_array_datastore(runtime.session_lease(), source, class, read_size)
     } else {
         DeferredTallPlan::in_memory(runtime.session_lease(), source, class)
     };
@@ -244,7 +245,7 @@ fn publish_plan(
 fn datastore_data<'a>(
     runtime: &RuntimeContext,
     descriptor: &'a ObjectInstance,
-) -> BuiltinResult<&'a Value> {
+) -> BuiltinResult<(&'a Value, std::num::NonZeroUsize)> {
     let unsupported = || {
         error(
             "tall",
@@ -269,8 +270,9 @@ fn datastore_data<'a>(
     let dimension = descriptor
         .property("IterationDimension")
         .ok_or_else(unsupported)?;
-    super::constructors::array_datastore_positive_double_integer(read_size, "ReadSize")
-        .map_err(|_| unsupported())?;
+    let read_size = super::constructors::array_datastore_positive_double_integer(read_size, "ReadSize")
+        .map_err(|_| unsupported())
+        .and_then(|size| std::num::NonZeroUsize::new(size).ok_or_else(unsupported))?;
     if super::constructors::array_datastore_positive_double_integer(dimension, "IterationDimension")
         .map_err(|_| unsupported())?
         != 1
@@ -282,7 +284,7 @@ fn datastore_data<'a>(
     if matches!(data, Value::Object(object) if object.selected_class().is_some()) {
         return Err(unsupported());
     }
-    Ok(data)
+    Ok((data, read_size))
 }
 
 fn source_class(source: &Value) -> Option<StaticClassIdentity> {
@@ -305,6 +307,9 @@ fn source_class(source: &Value) -> Option<StaticClassIdentity> {
         | Value::ComplexTensor(_)
         | Value::Bool(_)
         | Value::LogicalArray(_) => {}
+        Value::String(_) | Value::StringArray(_) => return Some(standard::STRING),
+        Value::CharArray(_) => return Some(standard::CHAR),
+        Value::Cell(_) => return Some(standard::CELL),
         _ => return None,
     }
     let actual = crate::builtins::introspection::class_identity::class_name_view(source);
@@ -380,7 +385,7 @@ pub(crate) async fn gather_tall(
             input_generation,
             locations,
             builtin_reader,
-            suffix_rows,
+            operation,
         } => {
             runtime
                 .scope(file_datastore::evaluate(
@@ -390,11 +395,11 @@ pub(crate) async fn gather_tall(
                     input_generation,
                     locations,
                     builtin_reader,
-                    suffix_rows,
+                    operation,
                 ))
                 .await?
         }
-        DeferredTallEvaluation::Pipeline { input, steps } => {
+        DeferredTallEvaluation::Pipeline { input, steps, extract_selectors, partition_rows } => {
             use crate::unary_arithmetic::{evaluate_in_context, UnaryArithmeticOperation};
             use std::{future::Future, task::Poll};
 
@@ -437,6 +442,25 @@ pub(crate) async fn gather_tall(
                         })
                         .await?
                     }
+                    DeferredTallStep::ExtractText(index) => {
+                        let selector = extract_selectors.get(*index).ok_or_else(|| {
+                            error("gather", "RunMat:tall:MissingPlan", "the extraction step has no retained selector")
+                        })?;
+                        let extraction = crate::builtins::strings::transform::extract::extract_retained_rows(
+                            runtime,
+                            result.value(),
+                            selector,
+                            partition_rows,
+                        );
+                        let selected = crate::execution::await_fenced_operation(
+                            runtime,
+                            captured.cancellation_token(),
+                            check,
+                            extraction,
+                        )
+                        .await?;
+                        RootedValue::in_captured_context(selected, runtime, &captured)?
+                    }
                 };
             }
             check()?;
@@ -473,6 +497,43 @@ pub(crate) async fn gather_tall(
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
     Ok(Some(materialized))
+}
+
+pub(crate) fn extract_tall(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    selector: Value,
+) -> BuiltinResult<Value> {
+    let (runtime, captured) = require_unbounded_session(runtime, "extract")?;
+    let plan = object.deferred_tall().ok_or_else(|| {
+        error("extract", "RunMat:tall:MissingPlan", "the tall value has no deferred execution plan")
+    })?;
+    let session = runtime.session_lease();
+    if plan.evaluation_in(&session).is_none() {
+        return Err(error(
+            "extract",
+            "RunMat:tall:WrongSession",
+            "the tall value belongs to a different or ended execution session",
+        ));
+    }
+    runmat_value::validate_no_transient_sequence(&selector).map_err(|source| {
+        crate::runtime_error::semantic_error_with_source(
+            "RunMat:extract:InvalidArgument",
+            "extract: the deferred selector cannot retain a transient value",
+            source,
+        )
+    })?;
+    let plan = plan.extract_text_in(&session, selector).ok_or_else(|| {
+        error(
+            "extract",
+            "RunMat:tall:UnsupportedSource",
+            "tall extraction requires retained host text, a row-wise arrayDatastore over retained text, or an untransformed nonuniform FileDatastore",
+        )
+    })?;
+    captured
+        .check(runtime)
+        .map_err(|source| allocation_error(runtime, "extract", source))?;
+    publish_plan(runtime, &captured, plan)
 }
 
 pub(crate) fn unary_tall(
@@ -528,6 +589,19 @@ pub(super) fn tail_tall(
             "the tall value has no deferred execution plan",
         )
     })?;
+    if matches!(
+        plan.evaluation_in(&runtime.session_lease()),
+        Some(DeferredTallEvaluation::FileDatastore {
+            operation: DeferredFileDatastoreOperation::ExtractText(_),
+            ..
+        })
+    ) {
+        return Err(error(
+            "tail",
+            "RunMat:tall:UnsupportedSource",
+            "tail cannot follow extraction from a tall file datastore",
+        ));
+    }
     let suffix = plan
         .row_suffix_in(&runtime.session_lease(), count)
         .ok_or_else(|| {

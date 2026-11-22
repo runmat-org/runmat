@@ -319,22 +319,24 @@ pub async fn handle_user_function_call(
     ctx: UserCallContext<'_>,
     stack: &mut crate::interpreter::stack::InterpreterStack,
     arg_count: usize,
+    span: Option<runmat_types::Span>,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let args = crate::call::builtins::collect_call_args(stack, arg_count)?;
-    handle_prepared_user_function_call(ctx, args).await
+    handle_prepared_user_call_with_output_use(ctx, args, false, span).await
 }
 
 pub async fn handle_prepared_user_function_call(
     ctx: UserCallContext<'_>,
     args: Vec<Value>,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
-    handle_prepared_user_call_with_output_use(ctx, args, false).await
+    handle_prepared_user_call_with_output_use(ctx, args, false, None).await
 }
 
 async fn handle_prepared_user_call_with_output_use(
     ctx: UserCallContext<'_>,
     args: Vec<Value>,
     automatic_statement: bool,
+    span: Option<runmat_types::Span>,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let UserCallContext {
@@ -350,6 +352,9 @@ async fn handle_prepared_user_call_with_output_use(
         current_function_name,
         imports,
     } = ctx;
+    #[cfg(not(target_arch = "wasm32"))]
+    let foreground_command = span.is_some()
+        && matches!(&identity, CallableIdentity::DynamicName(name) if name.0 == "buildtool");
     let current_class_context =
         runmat_runtime::class_registry::class_context_for_function(current_function_name);
     let preparation_callsite_guard = runmat_runtime::callsite::push_function_input_callsite_spans(
@@ -367,6 +372,7 @@ async fn handle_prepared_user_call_with_output_use(
     )?;
     prepared.descriptor.metadata.source_id = source_id;
     prepared.descriptor.metadata.source_ref = source_ref;
+    prepared.descriptor.metadata.span = span;
     prepared.descriptor.metadata.source_invocation = Some(
         runtime
             .invocation_arity()
@@ -433,6 +439,11 @@ async fn handle_prepared_user_call_with_output_use(
         if automatic_statement {
             execute_automatic_descriptor(runtime, prepared.descriptor).await
         } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            if foreground_command {
+                return execute_callable_descriptor_owned(runtime.clone(), prepared.descriptor)
+                    .await;
+            }
             execute_callable_descriptor(runtime, prepared.descriptor).await
         }
     }
@@ -545,6 +556,7 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         },
         args,
         automatic_statement,
+        None,
     )
     .await
 }
@@ -711,13 +723,18 @@ pub fn handle_register_class(
 
 pub(crate) fn checked_class_registration(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
-) -> runmat_runtime::class_registry::CheckedClassRegistration {
+) -> runmat_runtime::class_registry::CheckedClassRegistration<
+    runmat_runtime::class_registry::DirectSuperclasses,
+> {
     let registration = registration.map_properties(|property| {
         let default_value = property.default_literal.map(|literal| match literal {
             PropertyDefaultLiteral::Num(value) => Value::Num(value),
             PropertyDefaultLiteral::Int(value) => Value::Int(value),
             PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
             PropertyDefaultLiteral::String(value) => Value::String(value.into()),
+            PropertyDefaultLiteral::CharRow(value) => {
+                Value::CharArray(runmat_value::CharArray::new_row(&value))
+            }
         });
         crate::object::class_def::RuntimeClassPropertyRegistration {
             is_hidden: property.is_hidden,

@@ -68,11 +68,47 @@ fn retired_recipe_prices_without_retaining_code_and_stale_evidence_restores_expl
         crate::ExecutableSource::new(
             "preparation-quote@1",
             "quote.m",
-            "function y = quote(x)\ny=x+1;\nend\n",
+            "function y = quote(x)\ny=x+1;\nend\nfunction y = quotePrivate(x)\ny=x-1;\nend\n",
         ),
         None,
     ))
     .unwrap();
+    let procedure_origin = Some(unit.native_test_procedure("quote"));
+    let private = unit
+        .mir()
+        .functions
+        .iter()
+        .find_map(|(id, function)| (function.name.0 == "quotePrivate").then_some(*id))
+        .expect("local procedure");
+    let private_origin = unit
+        .functions()
+        .get(private)
+        .unwrap()
+        .binding_origin
+        .unwrap();
+    assert_eq!(unit.functions().resolve_name("quotePrivate"), None);
+    assert!(unit
+        .prepare_native_compilation_for(Some("quotePrivate"))
+        .is_err());
+    assert_eq!(
+        unit.native_entrypoint_function(Some(private_origin))
+            .unwrap(),
+        private
+    );
+    assert!(unit
+        .native_entrypoint_function(Some(FunctionBindingOrigin {
+            program: Digest::sha256(b"other program"),
+            ..private_origin
+        }))
+        .is_err());
+    let private_key = entry_key(&unit, Some(private_origin)).unwrap();
+    assert_ne!(private_key, entry_key(&unit, procedure_origin).unwrap());
+    assert_eq!(
+        ready_entry_key(&unit, Some(private_origin))
+            .unwrap()
+            .as_str(),
+        private_key.0
+    );
     let mut cache = GenericNativeCache::with_tiering_config(runmat_jit::tiering::TieringConfig {
         generic_hot_threshold: 1,
         specialized_hot_threshold: 2,
@@ -85,17 +121,17 @@ fn retired_recipe_prices_without_retaining_code_and_stale_evidence_restores_expl
     cache
         .resolve_or_compile(
             &unit,
-            Some("quote"),
+            procedure_origin,
             runmat_native_codegen::NativeLivenessAdmission::AuthorizedUnbounded,
         )
         .unwrap();
     for _ in 0..3 {
         cache
-            .observe_invocation(&unit, Some("quote"), Some(&profile), 100)
+            .observe_invocation(&unit, procedure_origin, Some(&profile), 100)
             .unwrap();
     }
     let specialized = cache
-        .resolve_or_schedule(&unit, Some("quote"), Some(&profile))
+        .resolve_or_schedule(&unit, procedure_origin, Some(&profile))
         .unwrap()
         .unwrap();
     assert!(matches!(
@@ -112,7 +148,7 @@ fn retired_recipe_prices_without_retaining_code_and_stale_evidence_restores_expl
         weak_code.upgrade().is_none(),
         "quote metadata must not retain code"
     );
-    let key = entry_key(&unit, Some("quote")).unwrap();
+    let key = entry_key(&unit, procedure_origin).unwrap();
     let quote = cache
         .entries
         .preparation_quote(&key, profile.digest, &current)
@@ -133,7 +169,7 @@ fn retired_recipe_prices_without_retaining_code_and_stale_evidence_restores_expl
     let arguments = [runmat_value::Value::Num(1.0)];
     let invocation = crate::generic_native::placement::ReadyInvocation {
         unit: &unit,
-        preferred_function: Some("quote"),
+        procedure_origin,
         arguments: runmat_runtime::call::FunctionArgumentView::from_slice(&arguments),
         requested_outputs: 1,
         profile: Some(profile.digest),

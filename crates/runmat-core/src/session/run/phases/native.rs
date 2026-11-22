@@ -13,6 +13,7 @@ pub(super) async fn run<'a>(
         start_time,
         debug_trace,
         stdin_events,
+        return_original_error,
         ..
     } = data;
     let preparation::workspace::PreparedInteractiveWorkspace {
@@ -258,6 +259,7 @@ pub(super) async fn run<'a>(
                 start_time,
                 debug_trace,
                 stdin_events,
+                return_original_error,
                 guards: _guards,
             },
         },

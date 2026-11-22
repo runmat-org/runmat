@@ -91,12 +91,28 @@ pub struct LoweringContext<'a> {
     pub runmat_extensions_enabled: bool,
     pub top_level_await_enabled: bool,
     pub external_class_declarations: &'a [ExternalClassDeclaration],
+    /// Callable names supplied by the selected frontend. A name is only a
+    /// zero-argument syntax hint; execution still selects its normal binding.
+    pub selected_bare_calls: &'a [runmat_builtins::BuiltinCatalogIdentity],
     /// Deterministic source ordinal for each top-level statement. Empty uses
     /// the ordinary single-source lowering contract.
     pub top_level_sources: &'a [ProgramSourceId],
     /// Explicit primary source for a compiler-owned program. Generic
     /// source-less embedding retains the historical None contract.
     pub primary_source: Option<ProgramSourceId>,
+    /// The caller admitted the primary source as interactive text, with
+    /// session-visible root declarations rather than file-local helpers.
+    pub repl_submission: bool,
+    pub(crate) script_vault_calls: ScriptVaultCallPolicy,
+}
+
+/// Whether the admitted primary script may resolve its private vault call.
+/// This does not register a builtin for ordinary or portable execution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScriptVaultCallPolicy {
+    #[default]
+    Denied,
+    SelectedPrimaryScript,
 }
 
 impl<'a> LoweringContext<'a> {
@@ -113,8 +129,11 @@ impl<'a> LoweringContext<'a> {
             runmat_extensions_enabled: true,
             top_level_await_enabled: true,
             external_class_declarations: &[],
+            selected_bare_calls: &[],
             top_level_sources: &[],
             primary_source: None,
+            repl_submission: false,
+            script_vault_calls: ScriptVaultCallPolicy::Denied,
         }
     }
 
@@ -180,6 +199,14 @@ impl<'a> LoweringContext<'a> {
         self
     }
 
+    pub fn with_selected_bare_calls(
+        mut self,
+        names: &'a [runmat_builtins::BuiltinCatalogIdentity],
+    ) -> Self {
+        self.selected_bare_calls = names;
+        self
+    }
+
     pub fn with_top_level_sources(mut self, sources: &'a [ProgramSourceId]) -> Self {
         self.top_level_sources = sources;
         self
@@ -187,6 +214,16 @@ impl<'a> LoweringContext<'a> {
 
     pub fn with_primary_source(mut self, source: ProgramSourceId) -> Self {
         self.primary_source = Some(source);
+        self
+    }
+
+    pub fn with_repl_submission(mut self, enabled: bool) -> Self {
+        self.repl_submission = enabled;
+        self
+    }
+
+    pub fn with_script_vault_calls(mut self, policy: ScriptVaultCallPolicy) -> Self {
+        self.script_vault_calls = policy;
         self
     }
 
@@ -204,8 +241,11 @@ impl<'a> LoweringContext<'a> {
             runmat_extensions_enabled: true,
             top_level_await_enabled: true,
             external_class_declarations: &[],
+            selected_bare_calls: &[],
             top_level_sources: &[],
             primary_source: None,
+            repl_submission: false,
+            script_vault_calls: ScriptVaultCallPolicy::Denied,
         }
     }
 }

@@ -88,14 +88,11 @@ pub async fn prepare_named_cluster_program(
                     FEA_CLUSTER_LIMITATION,
                 ));
             }
-            let source_path = path(&target)?;
-            super::cluster_program::prepare_project_program(
-                project.handoff,
-                source_path,
-                target.function,
-                policy,
-            )
-            .await
+            path(&target)?;
+            let program = runmat_core::cluster_settings::prepare_named_program(&scope, &project, &target)
+                .await
+                .map_err(|error| JsValue::from_str(&error))?;
+            super::cluster_program::encode_project_program(program)
         })
         .await
         .map_err(|error| failure("project.entrypoint.filesystem", error))?

@@ -4,8 +4,8 @@ use runmat_builtins::{
 };
 use runmat_macros::runtime_builtin;
 
-use super::op_common::{annotation_error, map_figure_error, parse_numeric_text_command};
-use super::state::set_figure_title_for_axes;
+use super::op_common::{annotation_error, parse_numeric_text_command};
+use super::state::{set_figure_title_for_axes, PlotObjectKind};
 
 #[runtime_builtin(
     name = "title",
@@ -20,14 +20,8 @@ pub fn title_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResul
     )?;
     let command = parse_numeric_text_command("title", args.view())
         .map_err(|error| annotation_error("title", &TITLE_ERROR_INVALID_ARGUMENT, error))?;
-    let target = command.resolve_target();
-    set_figure_title_for_axes(target.0, target.1, &command.text, command.style).map_err(|err| {
-        annotation_error(
-            "title",
-            &TITLE_ERROR_INTERNAL,
-            map_figure_error("title", err),
-        )
-    })
+    command.apply("title", PlotObjectKind::Title, set_figure_title_for_axes)
+        .map_err(|error| annotation_error("title", &TITLE_ERROR_INTERNAL, error))
 }
 
 #[cfg(test)]
@@ -142,10 +136,8 @@ mod tests {
     fn title_rejects_invalid_axes_handle_and_bad_properties() {
         let _guard = setup_plot_tests();
 
-        let invalid_handle = Value::Num(crate::builtins::plotting::state::encode_axes_handle(
-            current_figure_handle(),
-            99,
-        ));
+        let invalid_handle =
+            Value::Num(super::super::op_common::text::retired_axes_alias_for_test());
         let err = title_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![invalid_handle, Value::String("Oops".into())],
         ))

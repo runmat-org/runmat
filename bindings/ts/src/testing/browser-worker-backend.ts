@@ -1,8 +1,11 @@
 import type {
   BrowserWorkerBackendPort,
   BrowserWorkerHandle,
+  ClassGroupExecution,
   RunMatTestSession,
   WorkerCancellationInput,
+  WorkerClassGroupCancellation,
+  WorkerClassGroupInput,
   WorkerExecution,
   WorkerExecutionInput,
   WorkerSpawnInput
@@ -22,7 +25,7 @@ export interface BrowserWorkerBackendOptions {
 }
 
 type InternalHandle =
-  | { id: string; kind: "worker"; client: WorkerClient }
+  | { id: string; kind: "worker"; client: WorkerClient; runId?: string }
   | {
       id: string;
       kind: "session" | "none";
@@ -91,7 +94,8 @@ export class BrowserWorkerBackend implements BrowserWorkerBackendPort {
         client.terminate();
         throw error;
       }
-      handle = { id, kind: "worker", client };
+      const runId = typeof submission.plan.run_id === "string" ? submission.plan.run_id : undefined;
+      handle = { id, kind: "worker", client, runId };
     } else {
       const session =
         input.isolation === "none"
@@ -151,6 +155,31 @@ export class BrowserWorkerBackend implements BrowserWorkerBackendPort {
     return handle.active ? await handle.active : null;
   }
 
+  /** Explicit host transport for a group-owning scheduler. Ordinary attempt
+   * selection cannot substitute for the required dedicated worker lease. */
+  async executeClassGroup(
+    external: BrowserWorkerHandle,
+    input: WorkerClassGroupInput
+  ): Promise<ClassGroupExecution> {
+    const handle = this.handle(external);
+    if (handle.kind !== "worker" || handle.runId === undefined) {
+      throw new Error("class fixture groups require a dedicated test worker");
+    }
+    return readClassGroupExecution(await handle.client.request("executeClassGroup", input), handle.runId, input);
+  }
+
+  async cancelClassGroup(
+    external: BrowserWorkerHandle,
+    input: WorkerClassGroupCancellation
+  ): Promise<ClassGroupExecution | null> {
+    const handle = this.handle(external);
+    if (handle.kind !== "worker" || input.runId !== handle.runId) {
+      throw new Error("class fixture cancellation targeted a different worker run");
+    }
+    const value = await handle.client.request("cancelClassGroup", input);
+    return value === null ? null : readClassGroupExecution(value, input.runId, input);
+  }
+
   async terminate(external: BrowserWorkerHandle): Promise<void> {
     const handle = this.handle(external);
     this.handles.delete(handle.id);
@@ -206,6 +235,47 @@ export class BrowserWorkerBackend implements BrowserWorkerBackendPort {
     this.sharedSession ??= await this.options.sessionFactory(input);
     return this.sharedSession;
   }
+}
+
+function readClassGroupExecution(
+  value: unknown,
+  runId: string,
+  input: WorkerClassGroupInput
+): ClassGroupExecution {
+  if (!isRecord(value) || value.runId !== runId || value.groupId !== input.groupId ||
+      value.attempt !== input.attempt || !Array.isArray(value.results) ||
+      !Array.isArray(value.events) || !value.events.every(isRecord) ||
+      !Array.isArray(value.coverage)) {
+    throw new Error("class fixture worker returned an invalid or foreign receipt");
+  }
+  const results: ClassGroupExecution["results"] = [];
+  const tests = new Set<string>();
+  for (const result of value.results) {
+    if (!isRecord(result) || typeof result.test_id !== "string" || tests.has(result.test_id) ||
+        result.attempt !== input.attempt || !isRecord(result.state) ||
+        typeof result.state.disposition !== "string" || typeof result.state.failed !== "boolean" ||
+        typeof result.state.incomplete !== "boolean") {
+      throw new Error("class fixture worker returned an invalid test attempt");
+    }
+    tests.add(result.test_id);
+    // Preserve the canonical attempt's diagnostics, output and artifacts.
+    results.push({
+      ...result,
+      test_id: result.test_id,
+      attempt: input.attempt,
+      state: {
+        ...result.state,
+        disposition: result.state.disposition,
+        failed: result.state.failed,
+        incomplete: result.state.incomplete
+      }
+    });
+  }
+  return { runId, groupId: input.groupId, attempt: input.attempt, results, events: value.events, coverage: value.coverage };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 class WorkerClient {

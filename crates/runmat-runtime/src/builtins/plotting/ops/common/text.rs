@@ -5,26 +5,50 @@ use runmat_value::Value;
 
 use crate::builtins::plotting::properties::{parse_text_style_pairs, split_legend_style_pairs};
 use crate::builtins::plotting::state::{
-    axes_handle_exists, current_axes_state, decode_axes_handle, FigureError, FigureHandle, LegendEdit,
+    axes_handle_exists, current_axes_state, decode_axes_handle, is_axes_handle_alias_number,
+    set_text_properties_for_axes_for_property, FigureError, FigureHandle, LegendEdit, PlotObjectKind,
 };
 use crate::builtins::plotting::style::value_as_string;
 use crate::builtins::plotting::{plotting_error, plotting_error_with_source};
 use crate::BuiltinResult;
 
 use super::handles::numeric_handle_scalar;
+use super::{prepare_graphics_target, PreparedAxesTarget};
 
-#[derive(Clone, Debug)]
 pub struct TextCommand {
-    target: Option<(FigureHandle, usize)>,
-    pub text: String,
-    pub style: TextStyle,
+    target: AnnotationAxes,
+    text: String,
+    style: TextStyle,
+}
+
+enum AnnotationAxes {
+    Legacy(Option<(FigureHandle, usize)>),
+    Selected(PreparedAxesTarget),
 }
 
 impl TextCommand {
-    /// The implicit current axes is selected only after text and style
-    /// validation has completed without an error.
-    pub fn resolve_target(&self) -> (FigureHandle, usize) {
-        self.target.unwrap_or_else(current_axes_target)
+    /// Resolve the active axes only after checking text and style. Exact
+    /// handle forms carry their selected lease through the state mutation.
+    pub(crate) fn apply(
+        self,
+        builtin: &'static str,
+        kind: PlotObjectKind,
+        apply_legacy: impl FnOnce(FigureHandle, usize, &str, TextStyle) -> Result<f64, FigureError>,
+    ) -> BuiltinResult<f64> {
+        match self.target {
+            AnnotationAxes::Legacy(target) => {
+                let (figure, axes) = target.unwrap_or_else(current_axes_target);
+                apply_legacy(figure, axes, &self.text, self.style)
+            }
+            AnnotationAxes::Selected(target) => {
+                let target = target.resolve(builtin)?;
+                let (figure, axes) = target.coordinates();
+                set_text_properties_for_axes_for_property(
+                    target.authority(), figure, axes, kind, Some(self.text), Some(self.style),
+                )
+            }
+        }
+        .map_err(|error| map_figure_error(builtin, error))
     }
 }
 
@@ -109,7 +133,7 @@ pub fn parse_text_command(
             format!("{builtin}: expected text input"),
         ));
     }
-    let DeferredAxesArguments { target, rest } = split_axes_target_deferred(builtin, args)?;
+    let (target, rest) = split_annotation_axes(builtin, args)?;
     if rest.is_empty() {
         return Err(plotting_error(
             builtin,
@@ -147,13 +171,12 @@ pub fn parse_numeric_text_command(
         && args
             .first()
             .is_some_and(|value| format_numeric_text(value).is_some());
-    let DeferredAxesArguments { target, rest } = if args.len() == 1 || numeric_text_form {
-        DeferredAxesArguments {
-            target: None,
-            rest: args,
-        }
+    let (target, rest) = if numeric_text_form
+        || (args.len() == 1 && !matches!(args.first(), Some(Value::HandleObject(_))))
+    {
+        (AnnotationAxes::Legacy(None), args)
     } else {
-        split_axes_target_deferred(builtin, args)?
+        split_annotation_axes(builtin, args)?
     };
     if rest.is_empty() {
         return Err(plotting_error(
@@ -177,6 +200,20 @@ pub fn parse_numeric_text_command(
         text,
         style,
     })
+}
+
+fn split_annotation_axes<'a>(
+    builtin: &'static str,
+    args: crate::call::FunctionArgumentView<'a>,
+) -> BuiltinResult<(AnnotationAxes, crate::call::FunctionArgumentView<'a>)> {
+    if let Some(first @ Value::HandleObject(_)) = args.first() {
+        let runtime = crate::context::legacy::active();
+        if let Some(target) = prepare_graphics_target(runtime.as_ref(), builtin, first)? {
+            return Ok((AnnotationAxes::Selected(target.into_axes(builtin)?), args.range(1..)?));
+        }
+    }
+    let DeferredAxesArguments { target, rest } = split_axes_target_deferred(builtin, args)?;
+    Ok((AnnotationAxes::Legacy(target), rest))
 }
 
 /// Format a numeric annotation scalar without routing native integers through binary64.
@@ -323,6 +360,14 @@ pub(crate) fn split_axes_target_deferred<'a>(
                 format!("{builtin}: invalid axes handle"),
             ));
         }
+        if numeric_handle_scalar(first).is_some_and(is_axes_handle_alias_number) {
+            // An unissued or retired alias remains an explicit axes argument.
+            // Do not reinterpret it as annotation text or a legend label.
+            return Err(plotting_error(
+                builtin,
+                format!("{builtin}: invalid axes handle"),
+            ));
+        }
     }
     Ok(DeferredAxesArguments {
         target: None,
@@ -332,6 +377,18 @@ pub(crate) fn split_axes_target_deferred<'a>(
 
 fn try_parse_axes_target(value: &Value) -> Option<(FigureHandle, usize)> {
     decode_axes_handle(numeric_handle_scalar(value)?).ok()
+}
+
+#[cfg(test)]
+pub(crate) fn retired_axes_alias_for_test() -> f64 {
+    use crate::builtins::plotting::state::{close_figure, new_figure_handle, publish_axes_handle};
+    let figure = new_figure_handle();
+    let axes = current_axes_state();
+    assert_eq!(axes.handle, figure);
+    let alias = publish_axes_handle(axes.handle, axes.active_index).expect("live axes alias");
+    close_figure(Some(figure)).expect("retire original axes with its Figure");
+    assert!(is_axes_handle_alias_number(alias) && decode_axes_handle(alias).is_err());
+    alias
 }
 
 fn collect_label_strings(
@@ -405,14 +462,24 @@ mod tests {
 
     #[test]
     fn axes_target_parser_reads_typed_integer_storage_exactly() {
-        let encoded =
-            crate::builtins::plotting::state::encode_axes_handle(FigureHandle::from(7), 2);
+        use crate::builtins::plotting::subplot::subplot_builtin;
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _guard = lock_plot_registry();
+        ensure_plot_test_env();
+        crate::builtins::plotting::reset_plot_state();
+        let encoded = subplot_builtin(Value::Num(1.0), Value::Num(3.0), Value::Num(3.0)).unwrap();
+        // Grid position is not the registry index. Keep the selected target
+        // and switch to a different live Axes before resolving its alias.
+        let target = current_axes_target();
+        let other = subplot_builtin(Value::Num(1.0), Value::Num(3.0), Value::Num(1.0)).unwrap();
+        let current = current_axes_target();
+        assert_eq!(target.0, current.0);
+        assert_ne!(target.1, current.1);
+        assert_ne!(encoded, other);
+        assert!(encoded > f64::from(u32::MAX) && is_axes_handle_alias_number(encoded));
         let tensor =
-            Tensor::new_integer(IntegerStorage::U32(vec![encoded as u32]), vec![1, 1]).unwrap();
+            Tensor::new_integer(IntegerStorage::U64(vec![encoded as u64]), vec![1, 1]).unwrap();
 
-        assert_eq!(
-            try_parse_axes_target(&Value::Tensor(tensor)),
-            Some((FigureHandle::from(7), 2))
-        );
+        assert_eq!(try_parse_axes_target(&Value::Tensor(tensor)), Some(target));
     }
 }

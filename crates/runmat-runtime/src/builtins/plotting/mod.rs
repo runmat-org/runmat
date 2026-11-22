@@ -88,6 +88,8 @@ pub(crate) mod data_tip_text_row;
 pub(crate) mod datacursormode;
 #[path = "ops/drawnow.rs"]
 pub(crate) mod drawnow;
+#[path = "ops/movegui.rs"]
+pub(crate) mod movegui;
 #[path = "ops/errorbar.rs"]
 pub(crate) mod errorbar;
 #[path = "ops/fcontour.rs"]
@@ -137,7 +139,10 @@ pub(crate) mod imagesc;
 pub(crate) mod imshow;
 #[path = "ops/isgraphics.rs"]
 pub(crate) mod isgraphics;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[path = "ops/waitfor.rs"]
 mod waitfor;
 #[path = "ops/ishandle.rs"]

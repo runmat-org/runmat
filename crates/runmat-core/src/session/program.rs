@@ -5,6 +5,8 @@ mod invocation;
 mod retained;
 mod build_plan;
 #[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) use build_plan::BuildFileGuard;
+#[cfg(not(target_arch = "wasm32"))]
 mod build_tool;
 
 use runmat_execution::FunctionBindingOrigin;
@@ -72,6 +74,63 @@ impl SessionProgramService {
 
 impl RuntimeProgramService for SessionProgramService {
     #[cfg(not(target_arch = "wasm32"))]
+    fn load_build_plan(
+        &self,
+        runtime: RuntimeContext,
+        file_or_folder: Option<std::path::PathBuf>,
+    ) -> Result<
+        runmat_runtime::context::RuntimeServiceFuture<
+            runmat_runtime::BuiltinResult<runmat_runtime::execution::RootedValue>,
+        >,
+        runmat_runtime::RuntimeError,
+    > {
+        self.load_foreground_build_plan(runtime, file_or_folder)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_build_plan(
+        &self,
+        runtime: RuntimeContext,
+        plan: &runmat_value::Value,
+        requested: Vec<String>,
+        options: runmat_runtime::context::RuntimeBuildPlanRunOptions,
+    ) -> Result<
+        runmat_runtime::context::RuntimeServiceFuture<
+            runmat_runtime::BuiltinResult<runmat_runtime::execution::RootedValue>,
+        >,
+        runmat_runtime::RuntimeError,
+    > {
+        self.run_foreground_build_plan(runtime, plan, requested, options)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn is_selected_build_tool_command(
+        &self,
+        runtime: &RuntimeContext,
+        source: runmat_runtime::source_context::RuntimeSourceRef,
+        span: runmat_types::Span,
+        word_count: usize,
+    ) -> bool {
+        self.build_tool_command_at(runtime, source, span, word_count)
+            .is_some()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn invoke_selected_build_tool_command(
+        &self,
+        runtime: RuntimeContext,
+        source: runmat_runtime::source_context::RuntimeSourceRef,
+        span: runmat_types::Span,
+        word_count: usize,
+    ) -> Option<
+        runmat_runtime::context::RuntimeServiceFuture<
+            Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError>,
+        >,
+    > {
+        self.foreground_build_tool_command(runtime, source, span, word_count)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn capture_build_tool_source(
         &self,
         runtime: RuntimeContext,
@@ -108,6 +167,10 @@ impl RuntimeProgramService for SessionProgramService {
         original: &runmat_value::Value,
         proposal: &runmat_value::Value,
     ) -> Result<bool, runmat_runtime::RuntimeError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.validate_loaded_build_plan_edit(runtime, original, proposal)? {
+            return Ok(true);
+        }
         let build = self
             .active
             .borrow()
@@ -135,6 +198,18 @@ impl RuntimeProgramService for SessionProgramService {
             None if functions.is_none() && self.build_file_authoring.borrow().is_none() => Ok(None),
             None => Err(build_plan::build_file_required()),
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn inspect_standalone_build_plan(
+        &self,
+        runtime: RuntimeContext,
+    ) -> Option<
+        runmat_runtime::context::RuntimeServiceFuture<
+            runmat_runtime::BuiltinResult<runmat_runtime::context::StandaloneBuildPlanLocation>,
+        >,
+    > {
+        Some(Box::pin(build_plan::standalone_location(runtime)))
     }
 
     fn freeze_executable(

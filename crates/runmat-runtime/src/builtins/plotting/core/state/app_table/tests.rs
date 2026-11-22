@@ -20,6 +20,7 @@ struct Host {
     presentations: Cell<u32>,
     staged: Cell<u32>,
     expected_tables: Cell<usize>,
+    axes_geometry: Cell<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>>,
 }
 
 impl RuntimeGraphicsPresentationService for Host {
@@ -60,6 +61,17 @@ impl RuntimeGraphicsPresentationService for Host {
         assert!(graphics_receiver_valid(&receiver));
         self.staged.set(self.staged.get() + 1);
         Ok(crate::context::GraphicsSceneStaging::DeferredToFlush)
+    }
+
+    fn presented_grid_axes_geometry(
+        &self,
+        _: &RuntimeContext,
+        figure: &GraphicsReceiverRef,
+        _: &runmat_value::GraphicsSceneLease,
+        _: usize,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>> {
+        assert!(graphics_receiver_valid(figure));
+        Ok(self.axes_geometry.get())
     }
 }
 
@@ -589,6 +601,43 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let after_styles = host.presentations.get();
         assert_eq!(after_styles, 15);
 
+        let parent_args = [parent.value().clone(), Value::from("Text"), Value::from("Unreturned")];
+        host.reject_presentation.set(true);
+        assert!(futures::executor::block_on(super::super::app_menu::construct(
+            &runtime, super::super::app_menu::Role::Item,
+            crate::call::FunctionArgumentView::from_slice(&parent_args),
+        )).is_err());
+        assert!(clone_figure(owner).unwrap().app_menu_bar().is_none());
+        let parent_selection = crate::builtins::plotting::properties::select_graphics_property(
+            parent.value(), "test",
+        ).unwrap().unwrap();
+        assert!(super::super::app_menu::child_receivers_in_paint_order(&runtime, &parent_selection)
+            .unwrap().is_empty());
+        host.reject_presentation.set(false);
+
+        let menu = futures::executor::block_on(super::super::app_menu::construct(
+            &runtime,
+            super::super::app_menu::Role::Context,
+            crate::call::FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+        )).unwrap();
+        let context_menu_args = [Value::from("ContextMenu"), menu.value().clone()];
+        let set_context = |target: &Value| {
+            futures::executor::block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime), target,
+                    crate::call::FunctionArgumentView::from_slice(&context_menu_args), "set",
+                ),
+            )
+        };
+        let read_context = |target: &Value| {
+            futures::executor::block_on(crate::builtins::plotting::properties::get_receiver_properties(
+                target, Some("ContextMenu"), "get",
+            ))
+        };
+        set_context(table.value()).unwrap();
+        assert_eq!(read_context(table.value()).unwrap(), Some(menu.value().clone()));
+        let after_styles = host.presentations.get();
+
         let alias = table.value().clone();
         let delete = |target: &Value| {
             futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
@@ -640,6 +689,9 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         .unwrap();
         assert_eq!(selection.receiver().kind(), replacement.receiver().kind());
         assert!(!selection.receiver().shares_lease(replacement.receiver()));
+        assert!(read_context(&alias).is_err());
+        assert!(matches!(read_context(replacement_table.value()).unwrap(), Some(Value::ObjectArray(array))
+            if array.is_empty() && array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)));
         assert!(delete(&alias).is_err());
         assert!(graphics_receiver_valid(replacement.receiver()));
         assert_eq!(host.presentations.get(), after_styles + 2);
@@ -748,6 +800,146 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         clear_figure(Some(owner)).unwrap();
         assert!(!graphics_receiver_valid(replacement.receiver()));
         assert!(get_data().is_err());
+        // The same language Table remains the data/receiver owner when the
+        // selected Grid assigns its cell. The Figure no longer lists it as
+        // a direct child and deleting the Grid retires its Table and Layout.
+        use crate::call::FunctionArgumentView;
+        use crate::object::resolve::{load_member_with_context, store_member_traced_in_context};
+        use crate::execution::object_array::{Class, ObjectArrayConstruction};
+        let select = |value: &Value| {
+            crate::builtins::plotting::properties::select_graphics_property(value, "test")
+                .unwrap().unwrap()
+        };
+        let member = |value: &Value, key: &str| futures::executor::block_on(
+            load_member_with_context(Some(&runtime), value.clone(), key.into(), false, None),
+        );
+        let assign = |value: &Value, key: &str, next: &Value| futures::executor::block_on(
+            store_member_traced_in_context(&runtime, value.clone(), key.into(), next.clone(), None),
+        );
+        host.expected_tables.set(0);
+        let grid = futures::executor::block_on(super::super::app_control::create_grid_layout(
+            &runtime, FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+        )).unwrap();
+        let label = futures::executor::block_on(super::super::app_control::create_label(
+            &runtime, FunctionArgumentView::from_slice(std::slice::from_ref(grid.value())),
+        )).unwrap();
+        let grid_args = [grid.value().clone(), Value::from("Data"), data.clone()];
+        host.expected_tables.set(1);
+        let create_grid_table = || futures::executor::block_on(
+            crate::builtins::table::builtins::uitable_builtin(
+                Some(runtime.clone()),
+                BuiltinArguments::from_borrowed(&grid_args, Some(&runtime)).unwrap(),
+            ),
+        );
+        host.reject_before_commit.set(true);
+        assert!(create_grid_table().is_err());
+        host.reject_before_commit.set(false);
+        assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
+        let nested = create_grid_table().unwrap();
+        assert_eq!(member(nested.value(), "Data").unwrap().value(), &data);
+        assert_eq!(member(nested.value(), "Parent").unwrap().value(), grid.value());
+        let layout = member(nested.value(), "Layout").unwrap();
+        assert_eq!(member(layout.value(), "Row").unwrap().value(), &Value::Num(1.0));
+        assert_eq!(member(layout.value(), "Column").unwrap().value(), &Value::Num(2.0));
+        assert!(assign(layout.value(), "Row", &Value::Num(3.0)).is_err());
+        let row_span = Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap());
+        assign(layout.value(), "Row", &row_span).unwrap();
+        assign(nested.value(), "Layout", layout.value()).unwrap();
+        assert_eq!(member(layout.value(), "Row").unwrap().value(), &row_span);
+        assert!(member(nested.value(), "Position").is_err(), "fixture has no measured viewport");
+        assert!(matches!(member(grid.value(), "Children").unwrap().value(), Value::ObjectArray(array)
+            if array.data() == &[nested.value().clone(), label.value().clone()]));
+        let reordered = {
+            let family = runmat_value::BuiltinObjectArrayFamily::GraphicsHandle;
+            let class = family.common_class([Some(label.value()), Some(nested.value())]).unwrap();
+            let mut builder = ObjectArrayConstruction::with_capacity(
+                Some(&runtime), Class::BuiltinFamily(family, class), 2, &[2, 1], 0, false,
+            ).unwrap();
+            builder.push(label.value().clone()).unwrap();
+            builder.push(nested.value().clone()).unwrap();
+            builder.finish().unwrap()
+        };
+        assign(grid.value(), "Children", reordered.value()).unwrap();
+        assert_eq!(member(grid.value(), "Children").unwrap().value(), reordered.value());
+        assert_eq!(member(layout.value(), "Row").unwrap().value(), &row_span);
+        let layout_receiver = select(layout.value()).receiver().clone();
+        let table_receiver = select(nested.value()).receiver().clone();
+
+        let axes_args = [grid.value().clone(), Value::from("Units"), Value::from("normalized"), Value::from("YLim"),
+            Value::Tensor(Tensor::new(vec![-2.0, 3.0], vec![1, 2]).unwrap())];
+        let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            Some(runtime.clone()),
+            BuiltinArguments::from_borrowed(&axes_args, Some(&runtime)).unwrap(),
+        ).unwrap();
+        let axes_receiver = select(axes.value()).receiver().clone();
+        let axes_layout = member(axes.value(), "Layout").unwrap();
+        assert_eq!(member(axes.value(), "Parent").unwrap().value(), grid.value());
+        assert_eq!(member(axes_layout.value(), "Row").unwrap().value(), &Value::Num(2.0));
+        assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(1.0));
+        assign(axes_layout.value(), "Column", &Value::Num(2.0)).unwrap();
+        assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(2.0));
+        assign(grid.value(), "BackgroundColor", &Value::from("red")).unwrap();
+        assert!(member(axes.value(), "OuterPosition").is_err(), "fixture has no measured viewport");
+        host.axes_geometry.set(Some(runmat_plot::plots::app_geometry::GridAxesGeometry {
+            position: [20.0, 40.0, 100.0, 80.0],
+            inner_position: [40.0, 60.0, 50.0, 40.0],
+            parent_size: [200.0, 400.0],
+        }));
+        let rect = |values: [f64; 4]| Value::Tensor(Tensor::new(values.to_vec(), vec![1, 4]).unwrap());
+        assert_eq!(member(axes.value(), "Units").unwrap().value(), &Value::from("normalized"));
+        assert_eq!(member(axes.value(), "Position").unwrap().value(), &rect([0.1, 0.1, 0.5, 0.2]));
+        assert_eq!(member(axes.value(), "InnerPosition").unwrap().value(), &rect([0.2, 0.15, 0.25, 0.1]));
+        assign(axes.value(), "Units", &Value::from("pixels")).unwrap();
+        assert_eq!(member(axes.value(), "OuterPosition").unwrap().value(), &rect([20.0, 40.0, 100.0, 80.0]));
+        assert!(assign(axes.value(), "Units", &Value::from("characters")).is_err());
+        assert!(assign(axes.value(), "Position", &rect([1.0, 2.0, 3.0, 4.0])).is_err());
+        assert_eq!(member(axes_layout.value(), "Column").unwrap().value(), &Value::Num(2.0));
+        host.axes_geometry.set(None);
+        let axes_layout_receiver = select(axes_layout.value()).receiver().clone();
+        let plot_args = [
+            axes.value().clone(), Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
+        ];
+        let plot = futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin_registered(
+            Some(runtime.clone()), BuiltinArguments::from_borrowed(&plot_args, Some(&runtime)).unwrap(),
+        )).unwrap();
+        let plot_receiver = plot_child_graphics_receiver(plot as u64).unwrap().unwrap();
+        let other_grid = futures::executor::block_on(super::super::app_control::create_grid_layout(
+            &runtime, FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+        )).unwrap();
+        host.reject_before_commit.set(true);
+        assert!(assign(axes.value(), "Parent", other_grid.value()).is_err());
+        assert_eq!(member(axes.value(), "Parent").unwrap().value(), grid.value());
+        assert!(graphics_receiver_valid(&axes_layout_receiver));
+        assert!(graphics_receiver_valid(&plot_receiver));
+        host.reject_before_commit.set(false);
+        assign(axes.value(), "Parent", other_grid.value()).unwrap();
+        assert_eq!(member(axes.value(), "Parent").unwrap().value(), other_grid.value());
+        assert_eq!(member(other_grid.value(), "Children").unwrap().value(), axes.value());
+        assert_eq!(member(grid.value(), "Children").unwrap().value(), reordered.value());
+        assert!(graphics_receiver_valid(&axes_receiver));
+        assert!(graphics_receiver_valid(&plot_receiver));
+        assert!(!graphics_receiver_valid(&axes_layout_receiver));
+        let moved_layout = member(axes.value(), "Layout").unwrap();
+        let moved_layout_receiver = select(moved_layout.value()).receiver().clone();
+        assert_eq!(member(moved_layout.value(), "Row").unwrap().value(), &Value::Num(1.0));
+        assert_eq!(member(moved_layout.value(), "Column").unwrap().value(), &Value::Num(1.0));
+        assign(axes.value(), "Parent", other_grid.value()).unwrap();
+        assert!(graphics_receiver_valid(&moved_layout_receiver));
+        host.expected_tables.set(0);
+        assert!(futures::executor::block_on(super::super::app_control::try_delete(
+            Some(&runtime), grid.value(),
+        )).unwrap());
+        assert!(!graphics_receiver_valid(&layout_receiver));
+        assert!(!graphics_receiver_valid(&table_receiver));
+        assert!(graphics_receiver_valid(&axes_receiver));
+        assert!(graphics_receiver_valid(&plot_receiver));
+        assert!(futures::executor::block_on(super::super::app_control::try_delete(
+            Some(&runtime), other_grid.value(),
+        )).unwrap());
+        assert!(!graphics_receiver_valid(&axes_receiver));
+        assert!(!graphics_receiver_valid(&moved_layout_receiver));
+        assert!(!graphics_receiver_valid(&plot_receiver));
+        assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
         close_figure(Some(owner)).unwrap();
     });
 }

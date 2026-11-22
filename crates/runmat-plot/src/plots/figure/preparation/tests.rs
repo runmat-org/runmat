@@ -12,8 +12,24 @@ fn rendered_extent(items: &[(usize, RenderData)]) -> Option<BoundingBox> {
 
 #[test]
 fn mixed_series_contour_and_reference_extents_match_render_contract() {
+    use crate::core::FigureSeriesPrimitiveKind::{LineMarker, LineStroke, Other};
+    use crate::plots::line::LineMarkerAppearance;
+    use crate::plots::scatter::MarkerStyle;
+
     let mut figure = Figure::new();
-    figure.add_line_plot(LinePlot::new(vec![0., 4.], vec![1., 2.]).unwrap());
+    let mut line = LinePlot::new(
+        vec![0., 1., f64::NAN, 3., 4.],
+        vec![1., 1., f64::NAN, 2., 2.],
+    )
+    .unwrap();
+    line.set_marker(Some(LineMarkerAppearance {
+        kind: MarkerStyle::Circle,
+        size: 6.,
+        edge_color: Vec4::ONE,
+        face_color: Vec4::ONE,
+        filled: true,
+    }));
+    figure.add_line_plot(line);
     figure.add_contour_plot(
         ContourPlot::from_vertices(
             vec![
@@ -30,8 +46,30 @@ fn mixed_series_contour_and_reference_extents_match_render_contract() {
         0,
     );
     let prepared = figure.prepare_axes_extents(&[(600, 400)]);
-    let items =
-        figure.render_data_with_axes_with_viewport_and_gpu(Some((600, 400)), None, None, None);
+    let mut items = Vec::new();
+    let mut primitives = Vec::new();
+    figure.emit_series_draws(Some((600, 400)), None, None, None, |axes, source, data| {
+        primitives.push((axes, source.plot_index, source.kind));
+        items.push((axes, data));
+    });
+    assert_eq!(
+        primitives,
+        [
+            (0, 0, LineStroke),
+            (0, 0, LineMarker),
+            (0, 1, Other),
+            (0, 2, Other)
+        ]
+    );
+    // Both sides of the gap retain the same owning series, and no emitted
+    // triangle bridges the two NaN-separated runs.
+    let triangles = &items[0].1.vertices;
+    assert!(triangles.iter().any(|vertex| vertex.position[0] < 1.));
+    assert!(triangles.iter().any(|vertex| vertex.position[0] > 3.));
+    assert!(triangles.chunks_exact(3).all(|triangle| {
+        triangle.iter().all(|vertex| vertex.position[0] <= 2.)
+            || triangle.iter().all(|vertex| vertex.position[0] >= 2.)
+    }));
     let expected = rendered_extent(&items).unwrap();
     let actual = prepared.bounds[0].unwrap();
     assert_eq!(actual.min, expected.min);

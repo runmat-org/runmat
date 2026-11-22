@@ -7746,12 +7746,14 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "core-foundation 0.9.4",
  "crossbeam-channel",
  "dirs 5.0.1",
  "ed25519-dalek",
  "env_logger",
  "futures",
  "git2",
+ "hdf5-metno",
  "hex",
  "keyring",
  "libc",
@@ -7815,6 +7817,8 @@ dependencies = [
  "runmat-value",
  "runmat-vm",
  "rustyline",
+ "security-framework 2.11.1",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -7827,6 +7831,7 @@ dependencies = [
  "ureq 2.12.1",
  "uuid",
  "windows-sys 0.61.2",
+ "zbus 5.18.0",
  "zeroize",
 ]
 
@@ -8035,6 +8040,7 @@ dependencies = [
 name = "runmat-aot-runtime"
 version = "0.7.2"
 dependencies = [
+ "hdf5-metno",
  "runmat-accelerate",
  "runmat-accelerate-api",
  "runmat-builtins",
@@ -8265,6 +8271,7 @@ dependencies = [
  "hex",
  "log",
  "pollster 0.3.0",
+ "quick-xml 0.39.4",
  "runmat-accelerate",
  "runmat-accelerate-api",
  "runmat-analysis-core",
@@ -8298,6 +8305,7 @@ dependencies = [
  "runmat-static-analysis",
  "runmat-telemetry",
  "runmat-test",
+ "runmat-test-runner",
  "runmat-time",
  "runmat-types",
  "runmat-value",

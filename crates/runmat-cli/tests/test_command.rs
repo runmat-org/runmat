@@ -54,13 +54,18 @@ fn buildtool_lists_and_runs_the_nearest_selected_buildfile() {
         "error('wrong BuildFile');",
     )
     .unwrap();
-    std::fs::write(
-        project.join("buildfile.m"),
-        r#"
+    let buildfile = project.join("buildfile.m");
+    let buildfile_source = r#"
 function plan = buildfile()
 plan = buildplan(localfunctions);
+% AUTHOR_PROJECT
 plan.DefaultTasks = "make";
 plan("make").Dependencies = "prepare";
+plan("consume").Dependencies = ["prepare" "guard"];
+plan("blocked").Dependencies = "fail";
+plan("cascade").Dependencies = "blocked";
+plan("argOne").Dependencies = "argPrerequisite";
+plan("argTwo").Dependencies = "argPrerequisite";
 end
 function prepareTask(context)
 assert(strcmp(context.Task.Name,'prepare'));
@@ -71,6 +76,7 @@ fclose(fid);
 end
 function makeTask(context)
 % Produce the fixture marker.
+% TASK_PROJECT
 assert(strcmp(context.Task.Name,'make'));
 assert(strcmp(fileread('marker.txt'),'prepare '));
 fid = fopen('marker.txt','a');
@@ -82,9 +88,48 @@ function failTask(context)
 assert(strcmp(context.Task.Name,'fail'));
 error('RunMat:BuildToolFixture:Failure','fixture task failure');
 end
-"#,
-    )
-    .unwrap();
+function guardTask(context)
+error('this fixture task should only be reached when not skipped');
+end
+function blockedTask(context)
+fid = fopen('blocked.txt','a');
+assert(fid >= 0);
+fprintf(fid,'%s ',context.Task.Name);
+fclose(fid);
+end
+function cascadeTask(context)
+blockedTask(context);
+end
+function consumeTask(context)
+assert(strcmp(context.Task.Name,'consume'));
+fid = fopen('consumed.txt','w');
+assert(fid >= 0);
+fprintf(fid,'consumer ran');
+fclose(fid);
+end
+function argPrerequisiteTask(context)
+assert(strcmp(context.Task.Name,'argPrerequisite'));
+fid = fopen('arguments.txt','a');
+assert(fid >= 0);
+fprintf(fid,'prerequisite ');
+fclose(fid);
+end
+function argOneTask(context,value)
+assert(strcmp(context.Task.Name,'argOne') && isa(value,'uint16'));
+fid = fopen('arguments.txt','a');
+assert(fid >= 0);
+fprintf(fid,'one:%d ',value);
+fclose(fid);
+end
+function argTwoTask(context,value)
+assert(strcmp(context.Task.Name,'argTwo') && isa(value,'char'));
+fid = fopen('arguments.txt','a');
+assert(fid >= 0);
+fprintf(fid,'two:%s ',value);
+fclose(fid);
+end
+"#;
+    std::fs::write(&buildfile, buildfile_source).unwrap();
     let run = |arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_runmat"))
             .current_dir(&nested)
@@ -137,6 +182,396 @@ end
         !marker.exists(),
         "all task names must be validated before execution"
     );
+
+    let blocked = project.join("blocked.txt");
+    let continue_listing = run(&["--tasks", "--continue-on-failure"]);
+    assert!(!continue_listing.status.success(), "{continue_listing:#?}");
+    let continued = run(&["cascade", "make", "--continue-on-failure"]);
+    assert_eq!(continued.status.code(), Some(1), "{continued:#?}");
+    assert!(String::from_utf8_lossy(&continued.stderr).contains("fixture task failure"));
+    assert!(!blocked.exists(), "failed dependencies must block both descendants");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+
+    let consumed = project.join("consumed.txt");
+    let unknown_skip = run(&["--skip", "absent", "consume"]);
+    assert_eq!(unknown_skip.status.code(), Some(1), "{unknown_skip:#?}");
+    assert!(
+        String::from_utf8_lossy(&unknown_skip.stderr).contains("cannot skip unknown task"),
+        "{unknown_skip:#?}"
+    );
+    assert!(
+        !marker.exists() && !consumed.exists(),
+        "check skip names before running actions"
+    );
+    let list_with_skip = run(&["--tasks", "--skip", "guard"]);
+    assert!(!list_with_skip.status.success(), "{list_with_skip:#?}");
+
+    let skipped = run(&[
+        "--skip", "prepare", "consume", "--skip", "guard", "--skip", "prepare",
+    ]);
+    assert!(skipped.status.success(), "{skipped:#?}");
+    assert!(
+        !marker.exists(),
+        "the skipped prerequisite must not perform its action"
+    );
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+
+    let skipped_default = run(&["--skip", "make"]);
+    assert!(skipped_default.status.success(), "{skipped_default:#?}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare ");
+    std::fs::remove_file(&marker).unwrap();
+
+    let language_path = nested.join("invoke_buildtool.m");
+    let run_language = |source: &str| {
+        std::fs::write(&language_path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&nested)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit", "--offline", "run"])
+            .arg(&language_path)
+            .output()
+            .unwrap()
+    };
+    std::fs::remove_file(&consumed).unwrap();
+    let named_language = run_language(
+        "ans = 17;\nbuildtool consume -buildFile '..' -skip prepare -skip guard\nassert(ans == 17);",
+    );
+    assert!(named_language.status.success(), "{named_language:#?}");
+    assert!(!marker.exists());
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&consumed).unwrap();
+    let language_listing = run_language("buildtool -tasks -buildFile '..'\n");
+    assert!(language_listing.status.success(), "{language_listing:#?}");
+    assert!(String::from_utf8_lossy(&language_listing.stdout)
+        .contains("make - Produce the fixture marker."));
+    assert!(!marker.exists() && !consumed.exists());
+    let language_default = run_language("buildtool -buildFile '..'\n");
+    assert!(language_default.status.success(), "{language_default:#?}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+    let language_failure = run_language("buildtool fail -buildFile '..'\n");
+    assert!(!language_failure.status.success(), "{language_failure:#?}");
+    assert!(String::from_utf8_lossy(&language_failure.stderr).contains("fixture task failure"));
+    let language_continue = run_language(
+        r#"
+caught = false;
+try
+    buildtool cascade guard -skip guard make -buildFile '..' -continueOnFailure
+catch e
+    caught = strcmp(e.identifier,'RunMat:BuildToolFixture:Failure');
+end
+assert(caught);
+"#,
+    );
+    assert!(language_continue.status.success(), "{language_continue:#?}");
+    assert!(!blocked.exists());
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+    let local_shadow = run_language(
+        "buildtool 'local function'\nfunction buildtool(value)\nassert(strcmp(value, 'local function'));\nend\n",
+    );
+    assert!(local_shadow.status.success(), "{local_shadow:#?}");
+    let shadow_path = nested.join("buildtool.m");
+    std::fs::write(
+        &shadow_path,
+        "function buildtool(value)\nassert(strcmp(value, 'path function'));\nfprintf('path precedence');\nend\n",
+    )
+    .unwrap();
+    let path_shadow = run_language("buildtool 'path function'\n");
+    assert!(path_shadow.status.success(), "{path_shadow:#?}");
+    assert!(String::from_utf8_lossy(&path_shadow.stdout).contains("path precedence"));
+    std::fs::remove_file(&shadow_path).unwrap();
+    let workspace_shadow = run_language("buildtool = 42;\nbuildtool consume\n");
+    assert!(!workspace_shadow.status.success(), "{workspace_shadow:#?}");
+    assert!(String::from_utf8_lossy(&workspace_shadow.stderr)
+        .contains("command syntax cannot invoke the workspace variable 'buildtool'"));
+    assert!(!marker.exists() && !consumed.exists());
+
+    let missing_current = run_language("plan = matlab.buildtool.Plan.load;\n");
+    assert!(!missing_current.status.success(), "{missing_current:#?}");
+    let missing_diagnostic = String::from_utf8_lossy(&missing_current.stderr);
+    assert!(
+        missing_diagnostic.contains("cannot open") && missing_diagnostic.contains("buildfile.m"),
+        "{missing_current:#?}"
+    );
+    let current_buildfile = nested.join("buildfile.m");
+    std::fs::write(&current_buildfile, buildfile_source).unwrap();
+    let current = run_language(
+        "plan = matlab.buildtool.Plan.load;\nassert(isa(plan,'matlab.buildtool.Plan'));\nassert(strcmp(plan.DefaultTasks,'make'));",
+    );
+    std::fs::remove_file(&current_buildfile).unwrap();
+    assert!(current.status.success(), "{current:#?}");
+    assert!(!marker.exists() && !consumed.exists());
+
+    let methods = run_language(
+        r#"
+original = matlab.buildtool.Plan.load('../buildfile.m');
+fromFolder = matlab.buildtool.Plan.load("..");
+assert(strcmp(original.RootFolder,fromFolder.RootFolder));
+edited = original;
+edited("consume").Dependencies = "prepare";
+edited.DefaultTasks = "consume";
+assert(strcmp(original.DefaultTasks,'make'));
+groupRejected = false;
+try
+    ignored = run(edited, ["argTwo","argOne"], {{'only one group'}});
+catch e
+    groupRejected = strcmp(e.identifier,'RunMat:buildplan:InvalidRunInput');
+end
+assert(groupRejected && ~isfile('../arguments.txt'));
+positional = run(edited, 'argOne', {uint16(101)});
+assert(~positional.Failed && numel(positional.TaskResults)==2);
+grouped = run(edited, ["argTwo","argOne"], {{'second'},{uint16(202)}});
+assert(~grouped.Failed && numel(grouped.TaskResults)==3);
+dottedArgs = edited.run("argTwo", {'dotted'}, Skip={'argPrerequisite'});
+assert(~dottedArgs.Failed && numel(dottedArgs.TaskResults)==2);
+assert(strcmp(dottedArgs.TaskResults(1).Name,'argPrerequisite') && dottedArgs.TaskResults(1).Skipped);
+assert(strcmp(fileread('../arguments.txt'),'prerequisite one:101 prerequisite two:second one:202 two:dotted '));
+positionalNameRejected = false;
+try
+    ignored = run(edited, "Skip", {'prepare'});
+catch e
+    positionalNameRejected = strcmp(e.identifier,'RunMat:BuildTool:SelectedBuildFile');
+end
+assert(positionalNameRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
+fid = fopen('../buildfile.m','w');
+assert(fid >= 0);
+fprintf(fid,'error(''loaded plan reopened its BuildFile'');');
+fclose(fid);
+result = edited.run();
+assert(isa(result,'matlab.buildtool.BuildResult') && ~result.Failed);
+assert(isa(result.Duration,'duration'));
+assert(isa(result.TaskResults,'matlab.buildtool.TaskResult'));
+assert(numel(result.TaskResults)==2);
+assert(strcmp(result.TaskResults(1).Name,'prepare'));
+assert(strcmp(result.TaskResults(2).Name,'consume'));
+failed = run(edited, {'fail'});
+assert(isa(failed,'matlab.buildtool.BuildResult') && failed.Failed);
+assert(numel(failed.TaskResults)==1);
+assert(strcmp(failed.TaskResults(1).Name,'fail'));
+assert(failed.TaskResults(1).Failed && ~failed.TaskResults(1).Skipped);
+skipped = edited.run(Skip="prepare");
+assert(~skipped.Failed && numel(skipped.TaskResults)==2);
+assert(strcmp(skipped.TaskResults(1).Name,'prepare'));
+assert(skipped.TaskResults(1).Skipped && ~skipped.TaskResults(2).Skipped);
+assert(isa(skipped.TaskResults(1).SkipReason,'matlab.buildtool.diagnostics.TaskSkipReason'));
+freeSkipped = run(edited,Skip={'prepare'});
+assert(~freeSkipped.Failed && freeSkipped.TaskResults(1).Skipped);
+assert(isequal(freeSkipped.TaskResults(1).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(strcmp(fileread('../marker.txt'),'prepare '));
+edited("guard").Dependencies = "fail";
+edited("consume").Dependencies = "guard";
+continued = run(edited, ["consume","prepare"], ContinueOnFailure=true);
+assert(continued.Failed && numel(continued.TaskResults)==4);
+assert(strcmp(continued.TaskResults(1).Name,'fail') && continued.TaskResults(1).Failed);
+assert(strcmp(continued.TaskResults(2).Name,'guard') && continued.TaskResults(2).Skipped);
+assert(strcmp(continued.TaskResults(3).Name,'consume') && continued.TaskResults(3).Skipped);
+assert(isequal(continued.TaskResults(2).SkipReason,continued.TaskResults(3).SkipReason));
+assert(~isequal(continued.TaskResults(2).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(strcmp(continued.TaskResults(4).Name,'prepare') && ~continued.TaskResults(4).Skipped);
+assert(strcmp(fileread('../marker.txt'),'prepare prepare '));
+overridden = run(edited, "consume", Skip={'fail','guard'}, ContinueOnFailure=uint8(1));
+assert(~overridden.Failed && numel(overridden.TaskResults)==3);
+assert(isequal(overridden.TaskResults(1).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(isequal(overridden.TaskResults(2).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(~overridden.TaskResults(3).Skipped);
+halted = run(edited, ["consume","prepare"], ContinueOnFailure=0);
+assert(halted.Failed && isequal(size(halted.TaskResults),[1,4]));
+assert(strcmp(halted.TaskResults(1).Name,'fail') && halted.TaskResults(1).Failed);
+assert(strcmp(halted.TaskResults(2).Name,'guard') && halted.TaskResults(2).Skipped);
+assert(strcmp(halted.TaskResults(3).Name,'consume') && halted.TaskResults(3).Skipped);
+last = halted.TaskResults(4);
+assert(strcmp(last.Name,'prepare') && last.Skipped && ~last.Failed && ~last.UpToDate);
+assert(isa(last.Duration,'duration') && seconds(last.Duration)==0);
+assert(isequal(last.SkipReason,continued.TaskResults(2).SkipReason));
+assert(strcmp(fileread('../marker.txt'),'prepare prepare '));
+"#,
+    );
+    std::fs::write(&buildfile, buildfile_source).unwrap();
+    assert!(methods.status.success(), "{methods:#?}");
+    assert!(String::from_utf8_lossy(&methods.stdout).contains("Running task 'consume'."));
+    assert!(String::from_utf8_lossy(&methods.stderr).contains("fixture task failure"));
+    assert_eq!(
+        std::fs::read_to_string(&marker).unwrap(),
+        "prepare prepare "
+    );
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::remove_file(&consumed).unwrap();
+
+    let standalone_path = nested.join("standalone_plan.m");
+    std::fs::write(
+        &standalone_path,
+        r#"
+p = buildplan();
+q = buildplan;
+assert(isa(p.Project, 'matlab.project.Project') && isempty(p.Project));
+assert(isa(q.Project, 'matlab.project.Project') && isempty(q.Project));
+assert(strcmp(p.RootFolder, q.RootFolder));
+loadStateUnavailable = false;
+try
+    loaded = isLoaded(p.Project);
+catch
+    loadStateUnavailable = true;
+end
+assert(loadStateUnavailable);
+"#,
+    )
+    .unwrap();
+    let standalone = || {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&nested)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--offline", "run"])
+            .arg(&standalone_path)
+            .output()
+            .unwrap()
+    };
+    let absent = standalone();
+    assert!(absent.status.success(), "{absent:#?}");
+
+    let project_marker = project.join("example.prj");
+    let definition = project.join("resources").join("project");
+    std::fs::create_dir_all(&definition).unwrap();
+    let marker_text = r#"<MATLABProject xmlns="http://www.mathworks.com/MATLABProjectFile"/>"#;
+    std::fs::write(&project_marker, marker_text).unwrap();
+    std::fs::write(
+        definition.join("Project.xml"),
+        r#"<Info MetadataType="fixedPathV2"/>"#,
+    )
+    .unwrap();
+    let name_store = definition.join("root");
+    std::fs::create_dir(&name_store).unwrap();
+    std::fs::write(
+        name_store.join("capturep.xml"),
+        r#"<Info location="ProjectData" type="Info"/>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        name_store.join("decoyp.xml"),
+        r#"<Info location="Other" type="Info"/>"#,
+    )
+    .unwrap();
+    std::fs::write(name_store.join("decoyd.xml"), r#"<Info Name="wrong"/>"#).unwrap();
+    let name_definition = name_store.join("captured.xml");
+    let name_bytes = r#"<Info Name="A&amp;B &quot;µ&quot;"/>"#;
+    std::fs::write(&name_definition, name_bytes).unwrap();
+    std::fs::write(
+        name_store.join("startupsp.xml"),
+        r#"<Info location="Root" type="EntryPoints"/>"#,
+    )
+    .unwrap();
+    let startup_store = definition.join("startups");
+    std::fs::create_dir(&startup_store).unwrap();
+    std::fs::write(
+        startup_store.join("examplep.xml"),
+        r#"<Info location="startup" type="EntryPoint"/>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        startup_store.join("exampled.xml"),
+        r#"<Info File="project_startup.m" Type="StartUp"><Extension Name="StartUpPrev" Value="HEAD"/></Info>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("project_startup.m"),
+        "error('closed BuildTool inspection must not execute project startup');",
+    )
+    .unwrap();
+    let project_marker = std::fs::canonicalize(&project_marker).unwrap();
+    let closed_language = run_language("buildtool -tasks -buildFile '..'\n");
+    assert!(!closed_language.status.success(), "{closed_language:#?}");
+    assert!(String::from_utf8_lossy(&closed_language.stderr)
+        .contains("requires an admitted open MATLAB Project or verified absence"));
+    let closed_plan = run_language("plan = matlab.buildtool.Plan.load('..');\n");
+    assert!(!closed_plan.status.success(), "{closed_plan:#?}");
+    let closed_plan_diagnostic = String::from_utf8_lossy(&closed_plan.stderr);
+    assert!(closed_plan_diagnostic
+        .contains("requires an admitted open MATLAB Project or verified absence"));
+    assert!(!closed_plan_diagnostic.contains("must not execute project startup"));
+    let project_unavailable = || {
+        let output = standalone();
+        assert_eq!(output.status.code(), Some(1), "{output:#?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("the selected Plan has no available MATLAB Project value"),
+            "{output:#?}"
+        );
+    };
+    project_unavailable();
+    std::fs::write(&project_marker, "<not-a-MATLAB-project/>").unwrap();
+    project_unavailable();
+    std::fs::write(&project_marker, marker_text).unwrap();
+    let project_arg = project_marker.to_str().unwrap();
+    let inspected_source = buildfile_source
+        .replace(
+            "% AUTHOR_PROJECT",
+            r#"inspection = plan.Project;
+assert(isa(inspection, 'matlab.project.Project') && isvalid(inspection));
+assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootFolder)));
+assert(isstring(inspection.Name) && isscalar(inspection.Name));
+assert(strcmp(inspection.Name, 'A&B "µ"'));
+loaded = isLoaded(inspection);
+assert(islogical(loaded) && isscalar(loaded) && ~loaded);
+clear inspection;
+assert(isvalid(plan.Project) && ~isLoaded(plan.Project));"#,
+        )
+        .replace(
+            "% TASK_PROJECT",
+            r#"plan = context.Plan;
+inspection = plan.Project;
+assert(isa(inspection, 'matlab.project.Project') && isvalid(inspection));
+loaded = isLoaded(inspection);
+assert(islogical(loaded) && isscalar(loaded) && ~loaded);
+assert(strcmp(inspection.Name, 'A&B "µ"'));
+assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootFolder)));"#,
+        );
+    // The BuildFile's own folder and the captured project root differ.
+    std::fs::write(nested.join("buildfile.m"), inspected_source).unwrap();
+    let no_inspection = run(&["--tasks"]);
+    assert_eq!(no_inspection.status.code(), Some(1), "{no_inspection:#?}");
+    assert!(
+        String::from_utf8_lossy(&no_inspection.stderr)
+            .contains("the selected Plan has no available MATLAB Project value"),
+        "{no_inspection:#?}"
+    );
+    std::fs::write(&name_definition, r#"<Info Name="bad & entity"/>"#).unwrap();
+    let invalid_name = run(&["--tasks", "--matlab-project-file", project_arg]);
+    assert_eq!(invalid_name.status.code(), Some(1), "{invalid_name:#?}");
+    assert!(String::from_utf8_lossy(&invalid_name.stderr)
+        .contains("the selected Project has no verified name record"));
+    std::fs::write(&name_definition, name_bytes).unwrap();
+    let inspected = run(&["--tasks", "--matlab-project-file", project_arg]);
+    assert!(inspected.status.success(), "{inspected:#?}");
+    assert_eq!(inspected.stdout, list.stdout);
+    assert!(!marker.exists());
+
+    let unrelated = workspace.path().join("example.prj");
+    std::fs::write(&unrelated, marker_text).unwrap();
+    let unrelated = std::fs::canonicalize(&unrelated).unwrap();
+    let denied = run(&["--matlab-project-file", unrelated.to_str().unwrap()]);
+    assert_eq!(denied.status.code(), Some(1), "{denied:#?}");
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("captured with the BuildFile"));
+    assert!(
+        !marker.exists(),
+        "a mismatched project must not run actions"
+    );
+
+    // A subsequent process receives a fresh capture of the same descriptor.
+    let ran = run(&["--matlab-project-file", project_arg]);
+    assert!(ran.status.success(), "{ran:#?}");
+    assert_eq!(
+        std::fs::read_to_string(nested.join("marker.txt")).unwrap(),
+        "prepare make"
+    );
+    assert!(!marker.exists());
 }
 
 #[test]

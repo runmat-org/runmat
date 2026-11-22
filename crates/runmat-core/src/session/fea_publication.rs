@@ -45,8 +45,41 @@ impl StagedFeaWorkspacePublication<'_> {
 }
 
 enum CheckedSourceCapture {
-    Legacy(WorkspaceSnapshot),
+    Local(WorkspaceSnapshot),
     Streamed(StreamedWorkspaceSnapshot),
+}
+
+/// The in-process journal with its existing checked-source semantics.
+/// Unlike an artifact transaction, a checked draft requires an existing
+/// workspace root. Remote providers must be selected through the draft port.
+pub(super) struct LocalFeaWorkspace<'a>(&'a dyn FsProvider);
+
+impl<'a> LocalFeaWorkspace<'a> {
+    pub(super) fn select(provider: &'a dyn FsProvider) -> Result<Self, String> {
+        if provider.supports_local_async_workspace() {
+            Ok(Self(provider))
+        } else {
+            Err("checked source drafts require an in-process workspace or a selected streamed workspace with authenticated draft authority".into())
+        }
+    }
+
+    async fn capture(&self, request: WorkspaceCaptureRequest) -> io::Result<WorkspaceSnapshot> {
+        self.0.capture_workspace(request).await
+    }
+
+    async fn publish(
+        &self,
+        request: WorkspacePublicationRequest,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        self.0.publish_workspace(request).await
+    }
+
+    pub(super) async fn lookup(
+        &self,
+        request: &WorkspacePublicationRequest,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        self.0.lookup_workspace_publication(request).await
+    }
 }
 
 impl From<StreamedWorkspaceSnapshot> for CheckedSourceCapture {
@@ -82,6 +115,8 @@ fn relative(path: &LogicalSourcePath) -> Result<PathBuf, String> {
 }
 
 impl RunMatSession {
+    /// Prepare a checked plan on an in-process workspace. Authenticated
+    /// streamed projects use the selected draft lifecycle and retained receipt.
     pub async fn prepare_fea_workspace_publication(
         &mut self,
         edits: Vec<FeaWorkspaceEdit>,
@@ -96,17 +131,15 @@ impl RunMatSession {
         edits: Vec<FeaWorkspaceEdit>,
         expected: Option<WorkspaceRevision>,
     ) -> Result<Result<PreparedFeaWorkspacePublication, WorkspaceRevision>, String> {
-        // Keep the stock route until streamed capture, commit and durable
-        // receipt recovery can be selected together.
         self.prepare_fea_workspace_publication_with_capture(
             edits,
             expected,
             |provider, request, _| async move {
-                let snapshot = provider
-                    .capture_workspace(request)
+                let snapshot = LocalFeaWorkspace::select(provider.as_ref())?
+                    .capture(request)
                     .await
                     .map_err(|error| error.to_string())?;
-                Ok(Ok(CheckedSourceCapture::Legacy(snapshot)))
+                Ok(Ok(CheckedSourceCapture::Local(snapshot)))
             },
         )
         .await
@@ -208,7 +241,7 @@ impl RunMatSession {
         )
         .await?
         {
-            Ok(CheckedSourceCapture::Legacy(snapshot)) => (snapshot, None),
+            Ok(CheckedSourceCapture::Local(snapshot)) => (snapshot, None),
             Ok(CheckedSourceCapture::Streamed(capture)) => {
                 (capture.snapshot, Some(capture.wire_selection))
             }
@@ -321,16 +354,15 @@ impl RunMatSession {
                 "streamed checked source publication requires a retained receipt key".into(),
             );
         }
-        prepared
-            .provider
-            .publish_workspace(prepared.request.clone())
+        LocalFeaWorkspace::select(prepared.provider.as_ref())?
+            .publish(prepared.request.clone())
             .await
             .map_err(|error| error.to_string())
     }
 
     /// Seal the original checked edits on the streamed authority without a
     /// visible commit. The durable draft owner must retain its exact receipt
-    /// key before calling finish. Stock proposal publication stays off this path.
+    /// key before calling finish. In-process drafts use a separate local journal.
     pub async fn stage_streamed_fea_workspace_publication<'a>(
         &self,
         prepared: &'a PreparedFeaWorkspacePublication,
@@ -382,7 +414,13 @@ impl RunMatSession {
                 },
             )
             .await
-            .map_err(|error| error.to_string())
+            .map_err(|error| {
+                if unverified_commit(&error).is_some() {
+                    "workspace finalization was not verified; recover the exact retained draft receipt".to_owned()
+                } else {
+                    error.to_string()
+                }
+            })
     }
 
     fn validate_prepared_fea_workspace(

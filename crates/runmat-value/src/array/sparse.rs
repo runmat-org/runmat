@@ -607,11 +607,12 @@ impl SparseTensor {
         LogicalArray::new(data, self.shape())
     }
 
-    /// Reads a real or logical sparse element. Complex storage must be read
-    /// through [`Self::complex_at`] so the imaginary component cannot be lost.
-    pub fn real_at(&self, row: usize, col: usize) -> Result<Option<f64>, String> {
+    /// Reads a stored real or logical sparse element without narrowing its
+    /// numeric class. Implicit zeros and out-of-bounds coordinates return
+    /// `None`; complex storage requires [`Self::complex_at`].
+    pub fn real_scalar_at(&self, row: usize, col: usize) -> Result<Option<NumericScalar>, String> {
         if self.is_complex() {
-            return Err("SparseTensor contains complex storage; use complex_at".to_string());
+            return Err("SparseTensor contains complex storage; use complex_at".into());
         }
         if row >= self.rows || col >= self.cols {
             return Ok(None);
@@ -622,19 +623,14 @@ impl SparseTensor {
             .binary_search(&row)
             .ok()
             .map(|offset| {
-                let index = start + offset;
-                match &self.storage {
-                    SparseValueStorage::Numeric(storage) => sparse_scalar_f64(
-                        storage
-                            .value_at(index)
-                            .expect("validated sparse storage index"),
-                    ),
-                    SparseValueStorage::ComplexF64(_) | SparseValueStorage::ComplexF32(_) => {
-                        unreachable!("complex storage rejected")
-                    }
-                    SparseValueStorage::Logical => 1.0,
-                }
+                self.numeric_value_at(start + offset)
+                    .expect("validated real sparse storage index")
             }))
+    }
+
+    /// Reads a real or logical sparse element at double precision.
+    pub fn real_at(&self, row: usize, col: usize) -> Result<Option<f64>, String> {
+        Ok(self.real_scalar_at(row, col)?.map(sparse_scalar_f64))
     }
 
     /// Reads a sparse element after the caller has established that the

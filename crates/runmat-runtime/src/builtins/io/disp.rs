@@ -102,7 +102,19 @@ async fn disp_builtin(
                 .map_err(admission)?
                 .into_tensor()
                 .map_err(|cause| admission(cause.into()))?;
-            if record_managed_preview(&runtime, &authority, &value)? {
+            // Only top-level resident input needs readback. The selected
+            // gather owns the transfer and keeps its host allocation alive
+            // through formatting; the preview rechecks our original authority.
+            let gathered = if matches!(&value, Value::GpuTensor(_)) {
+                Some(
+                    crate::dispatcher::gather_if_needed_in_context_async(&value, Some(&runtime))
+                        .await
+                        .map_err(disp_gather_error)?,
+                )
+            } else {
+                None
+            };
+            if record_managed_preview(&runtime, &authority, gathered.as_ref().unwrap_or(&value))? {
                 return Ok(Value::Tensor(empty));
             }
             return require_unbounded_workspace(
@@ -127,6 +139,8 @@ async fn disp_builtin(
 }
 
 mod render;
+#[cfg(test)]
+pub(crate) use render::DETAILS_STAGED_BINDING;
 pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;

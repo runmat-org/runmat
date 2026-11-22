@@ -2,6 +2,7 @@
 //! and handle; this frame carries literal text for the renderer and replay.
 
 use super::UiTableRasterIcon;
+pub use crate::plots::app_grid::AppGridPlacement as UiTableGridPlacement;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::sync::Arc;
 
@@ -10,6 +11,8 @@ use std::sync::Arc;
 pub struct UiTablePresentation {
     id: u32,
     position: [f64; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grid_placement: Option<UiTableGridPlacement>,
     total_rows: usize,
     total_columns: usize,
     columns: Vec<String>,
@@ -241,6 +244,7 @@ impl UiTablePresentation {
         let frame = Self {
             id,
             position,
+            grid_placement: None,
             total_rows,
             total_columns,
             columns,
@@ -290,10 +294,21 @@ impl UiTablePresentation {
         Ok(frame)
     }
 
+    pub fn grid_placement(&self) -> Option<UiTableGridPlacement> {
+        self.grid_placement
+    }
+
+    pub fn place_in_grid(&mut self, placement: UiTableGridPlacement) {
+        self.grid_placement = Some(placement);
+    }
+
     pub(super) fn is_valid(&self) -> bool {
-        self.position
-            .iter()
-            .all(|value| value.is_finite() && value.abs() <= 65_536.0)
+        self.grid_placement
+            .is_none_or(|placement| placement.cell.is_valid())
+            && self
+                .position
+                .iter()
+                .all(|value| value.is_finite() && value.abs() <= 65_536.0)
             && self.position[2] > 0.0
             && self.position[3] > 0.0
             && self.columns.len() <= self.total_columns.min(Self::MAX_COLUMNS)

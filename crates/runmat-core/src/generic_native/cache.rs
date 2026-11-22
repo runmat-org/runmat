@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use runmat_execution::{placement::PreparationPaybackEvidence, Digest};
+use runmat_execution::{placement::PreparationPaybackEvidence, Digest, FunctionBindingOrigin};
 use runmat_hir::FunctionId;
 use runmat_jit::{
     entry::{EntryKey, EntryPublications, EntryRegistry, PublishedEntry},
@@ -112,7 +112,7 @@ struct CompilationKey {
 
 struct SpecializedCompilationRequest<'a> {
     unit: &'a ExecutableUnit,
-    preferred_function: Option<&'a str>,
+    procedure_origin: Option<FunctionBindingOrigin>,
     profile: &'a RepresentationProfile,
     key: &'a EntryKey,
     current: &'a runmat_jit::invalidation::DependencySnapshot,
@@ -198,10 +198,10 @@ impl GenericNativeCache {
     pub(crate) fn ready_publications(
         &self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         profile: Option<&RepresentationProfile>,
     ) -> Result<EntryPublications, runmat_runtime::RuntimeError> {
-        let Some(key) = ready_entry_key(unit, preferred_function) else {
+        let Some(key) = ready_entry_key(unit, procedure_origin) else {
             return Ok(EntryPublications::default());
         };
         Ok(self
@@ -215,11 +215,11 @@ impl GenericNativeCache {
     pub(crate) fn ready_routes(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         profile: Option<Digest>,
         initial: EntryPublications,
     ) -> Result<[Option<PublishedEntry>; 2], runmat_runtime::RuntimeError> {
-        let Some(key) = ready_entry_key(unit, preferred_function) else {
+        let Some(key) = ready_entry_key(unit, procedure_origin) else {
             return Ok([None, None]);
         };
         Ok([
@@ -242,10 +242,10 @@ impl GenericNativeCache {
     pub(crate) fn ready_entry_is_current(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         selected: &PublishedEntry,
     ) -> Result<bool, runmat_runtime::RuntimeError> {
-        let Some(key) = ready_entry_key(unit, preferred_function) else {
+        let Some(key) = ready_entry_key(unit, procedure_origin) else {
             return Ok(false);
         };
         let ready = match selected.tier {
@@ -277,19 +277,19 @@ impl GenericNativeCache {
     pub(crate) fn resolve_or_compile(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         liveness_admission: runmat_native_codegen::NativeLivenessAdmission,
     ) -> Result<PublishedEntry, runmat_runtime::RuntimeError> {
-        let dependency_keys = self.observe_unit_dependencies(unit, preferred_function)?;
+        let dependency_keys = self.observe_unit_dependencies(unit, procedure_origin)?;
         let current = self.dependencies.snapshot_all();
-        let key = entry_key(unit, preferred_function)?;
+        let key = entry_key(unit, procedure_origin)?;
         if let Some(entry) = self.entries.resolve(&key, &current) {
             return Ok(entry);
         }
 
         let compiled = super::compile::compile_with_policy(
             unit,
-            preferred_function,
+            procedure_origin,
             self.optimization,
             liveness_admission,
         )?;
@@ -331,12 +331,12 @@ impl GenericNativeCache {
     pub(crate) fn resolve_or_schedule(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         invocation_profile: Option<&RepresentationProfile>,
     ) -> Result<Option<PublishedEntry>, runmat_runtime::RuntimeError> {
         self.resolve_or_schedule_with_evidence(
             unit,
-            preferred_function,
+            procedure_origin,
             invocation_profile,
             None,
             false,
@@ -354,7 +354,7 @@ impl GenericNativeCache {
     ) -> Result<ScheduledInvocation, runmat_runtime::RuntimeError> {
         self.resolve_or_schedule_with_evidence(
             invocation.unit,
-            invocation.preferred_function,
+            invocation.procedure_origin,
             profile,
             Some((runtime, invocation)),
             capture_ready,
@@ -365,7 +365,7 @@ impl GenericNativeCache {
     fn resolve_or_schedule_with_evidence(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         invocation_profile: Option<&RepresentationProfile>,
         placement: Option<(
             &runmat_runtime::context::RuntimeContext,
@@ -374,21 +374,21 @@ impl GenericNativeCache {
         capture_ready: bool,
         liveness_admission: runmat_native_codegen::NativeLivenessAdmission,
     ) -> Result<ScheduledInvocation, runmat_runtime::RuntimeError> {
-        let dependency_keys = self.observe_unit_dependencies(unit, preferred_function)?;
+        let dependency_keys = self.observe_unit_dependencies(unit, procedure_origin)?;
         let current = self.dependencies.snapshot_all();
-        let key = entry_key(unit, preferred_function)?;
+        let key = entry_key(unit, procedure_origin)?;
         // The mandatory preparation above owns the one canonical fingerprint.
         // Fresh equivalent units have no cached digest before this point. Take
         // the bounded ready snapshot now, before publishing completed work or
         // compiling any product for this invocation.
         let ready_at_start = if capture_ready {
-            self.ready_publications(unit, preferred_function, invocation_profile)?
+            self.ready_publications(unit, procedure_origin, invocation_profile)?
         } else {
             EntryPublications::default()
         };
         let published = self.resolve_prepared_invocation(
             unit,
-            preferred_function,
+            procedure_origin,
             invocation_profile,
             placement,
             PreparedInvocation {
@@ -407,7 +407,7 @@ impl GenericNativeCache {
     fn resolve_prepared_invocation(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         invocation_profile: Option<&RepresentationProfile>,
         placement: Option<(
             &runmat_runtime::context::RuntimeContext,
@@ -422,7 +422,7 @@ impl GenericNativeCache {
             key,
         } = prepared;
         self.publish_completed(&current)?;
-        let site = tier_site(unit, preferred_function)?;
+        let site = tier_site(unit, procedure_origin)?;
         let availability = self
             .entries
             .availability(&key, &current, self.pending.len());
@@ -465,7 +465,7 @@ impl GenericNativeCache {
                     CompilationMode::DeterministicSynchronous => {
                         let compiled = match super::compile::compile_with_policy(
                             unit,
-                            preferred_function,
+                            procedure_origin,
                             self.optimization,
                             liveness_admission,
                         ) {
@@ -506,7 +506,7 @@ impl GenericNativeCache {
                     CompilationMode::Background => {
                         if let Err(error) = self.schedule_background(
                             unit,
-                            preferred_function,
+                            procedure_origin,
                             compilation.clone(),
                             None,
                             self.dependencies.snapshot(dependency_keys.iter()),
@@ -546,7 +546,7 @@ impl GenericNativeCache {
                     CompilationMode::DeterministicSynchronous => {
                         self.compile_specialized_now(SpecializedCompilationRequest {
                             unit,
-                            preferred_function,
+                            procedure_origin,
                             profile: invocation_profile,
                             key: &key,
                             current: &current,
@@ -558,7 +558,7 @@ impl GenericNativeCache {
                     CompilationMode::Background => {
                         if let Err(error) = self.schedule_background(
                             unit,
-                            preferred_function,
+                            procedure_origin,
                             compilation.clone(),
                             Some(invocation_profile.clone()),
                             self.dependencies.snapshot(dependency_keys.iter()),
@@ -582,11 +582,11 @@ impl GenericNativeCache {
     pub(crate) fn observe_invocation(
         &self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         profile: Option<&RepresentationProfile>,
         elapsed_ns: u64,
     ) -> Result<(), runmat_runtime::RuntimeError> {
-        let site = tier_site(unit, preferred_function)?;
+        let site = tier_site(unit, procedure_origin)?;
         match profile {
             Some(profile) => self.tiering.observe_invocation(site, profile, elapsed_ns),
             None => self.tiering.observe_unprofiled_invocation(site, elapsed_ns),
@@ -597,13 +597,13 @@ impl GenericNativeCache {
     pub(crate) fn observe_loop_backedges(
         &self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         backedges: &BTreeMap<runmat_types::ProgramPointId, u64>,
     ) -> Result<(), runmat_runtime::RuntimeError> {
         if backedges.is_empty() {
             return Ok(());
         }
-        let function_site = tier_site(unit, preferred_function)?;
+        let function_site = tier_site(unit, procedure_origin)?;
         for (header, count) in backedges {
             self.tiering
                 .observe_backedge(function_site.clone(), *count)
@@ -625,7 +625,7 @@ impl GenericNativeCache {
     pub(crate) fn resolve_or_schedule_osr(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         profile: Option<&RepresentationProfile>,
         liveness_admission: runmat_native_codegen::NativeLivenessAdmission,
     ) -> Result<Option<(PublishedEntry, runmat_types::ProgramPointId)>, runmat_runtime::RuntimeError>
@@ -633,11 +633,11 @@ impl GenericNativeCache {
         let Some(profile) = profile else {
             return Ok(None);
         };
-        let dependency_keys = self.observe_unit_dependencies(unit, preferred_function)?;
+        let dependency_keys = self.observe_unit_dependencies(unit, procedure_origin)?;
         let current = self.dependencies.snapshot_all();
         self.publish_completed(&current)?;
-        let key = entry_key(unit, preferred_function)?;
-        let function_site = tier_site(unit, preferred_function)?;
+        let key = entry_key(unit, procedure_origin)?;
+        let function_site = tier_site(unit, procedure_origin)?;
         let Some(loop_site) = self.tiering.hottest_osr_site(&function_site) else {
             return Ok(None);
         };
@@ -665,7 +665,7 @@ impl GenericNativeCache {
             CompilationMode::DeterministicSynchronous => {
                 let published = self.compile_specialized_now(SpecializedCompilationRequest {
                     unit,
-                    preferred_function,
+                    procedure_origin,
                     profile,
                     key: &key,
                     current: &current,
@@ -678,7 +678,7 @@ impl GenericNativeCache {
             CompilationMode::Background => {
                 if let Err(error) = self.schedule_background(
                     unit,
-                    preferred_function,
+                    procedure_origin,
                     compilation.clone(),
                     Some(profile.clone()),
                     self.dependencies.snapshot(dependency_keys.iter()),
@@ -700,7 +700,7 @@ impl GenericNativeCache {
     fn schedule_background(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         key: CompilationKey,
         specialization: Option<RepresentationProfile>,
         dependencies: runmat_jit::invalidation::DependencySnapshot,
@@ -711,7 +711,7 @@ impl GenericNativeCache {
         }
         let prepared = super::compile::prepare_with_policy(
             unit,
-            preferred_function,
+            procedure_origin,
             specialization,
             self.optimization,
             liveness_admission,
@@ -742,7 +742,7 @@ impl GenericNativeCache {
     ) -> Result<Option<PublishedEntry>, runmat_runtime::RuntimeError> {
         let compiled = super::compile::compile_prepared(super::compile::prepare_with_policy(
             request.unit,
-            request.preferred_function,
+            request.procedure_origin,
             Some(request.profile.clone()),
             self.optimization,
             request.liveness_admission,
@@ -925,7 +925,7 @@ impl GenericNativeCache {
     fn observe_unit_dependencies(
         &mut self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
     ) -> Result<BTreeSet<DependencyKey>, runmat_runtime::RuntimeError> {
         let revision = &unit.revision().program_revision;
         let program_key = DependencyKey::Program(revision.graph_digest().to_string());
@@ -942,7 +942,7 @@ impl GenericNativeCache {
         )?;
         let mut keys = BTreeSet::from([program_key, project_scope_key, catalog_key]);
 
-        let roots = BTreeSet::from([unit.native_entrypoint_function(preferred_function)?]);
+        let roots = BTreeSet::from([unit.native_entrypoint_function(procedure_origin)?]);
         let selected = runmat_mir::analysis::selected_function_closure(unit.mir(), &roots);
         let mut referenced = super::dependencies::analyze(unit.mir(), &selected);
         if !referenced.super_callers.is_empty() {
@@ -1008,12 +1008,12 @@ impl GenericNativeCache {
     pub(crate) fn optimized_region_plan_count(
         &self,
         unit: &ExecutableUnit,
-        preferred_function: Option<&str>,
+        procedure_origin: Option<FunctionBindingOrigin>,
         profile: &RepresentationProfile,
     ) -> usize {
         super::compile::prepare_with_policy(
             unit,
-            preferred_function,
+            procedure_origin,
             Some(profile.clone()),
             self.optimization,
             runmat_native_codegen::NativeLivenessAdmission::AuthorizedUnbounded,
@@ -1026,9 +1026,9 @@ impl GenericNativeCache {
 
 fn tier_site(
     unit: &ExecutableUnit,
-    preferred_function: Option<&str>,
+    procedure_origin: Option<FunctionBindingOrigin>,
 ) -> Result<TierSiteId, runmat_runtime::RuntimeError> {
-    let function = unit.native_entrypoint_function(preferred_function)?;
+    let function = unit.native_entrypoint_function(procedure_origin)?;
     let function = unit
         .analysis()
         .function_for_local(function)
@@ -1040,24 +1040,38 @@ fn tier_site(
         })?
         .function;
     Ok(TierSiteId {
-        entry: authored_entry_key(unit, preferred_function).0,
+        entry: authored_entry_key(unit, procedure_origin).0,
         function,
         loop_header: None,
     })
 }
 
-fn authored_entry_key(unit: &ExecutableUnit, preferred_function: Option<&str>) -> EntryKey {
-    EntryKey(format!(
-        "{}|{}|{}",
+fn authored_entry_key(
+    unit: &ExecutableUnit,
+    procedure_origin: Option<FunctionBindingOrigin>,
+) -> EntryKey {
+    let mut key = format!(
+        "{}|{}",
         unit.revision().program_revision.canonical_identity(),
-        unit.revision().source_digest,
-        preferred_function.unwrap_or("<entrypoint>")
-    ))
+        unit.revision().source_digest
+    );
+    write_procedure_origin(&mut key, procedure_origin).expect("writing to a String");
+    EntryKey(key)
+}
+
+fn write_procedure_origin(
+    key: &mut impl std::fmt::Write,
+    procedure_origin: Option<FunctionBindingOrigin>,
+) -> std::fmt::Result {
+    match procedure_origin {
+        Some(origin) => write!(key, "|function:{}:{}", origin.program, origin.function.0),
+        None => key.write_str("|entrypoint"),
+    }
 }
 
 fn entry_key(
     unit: &ExecutableUnit,
-    preferred_function: Option<&str>,
+    procedure_origin: Option<FunctionBindingOrigin>,
 ) -> Result<EntryKey, runmat_runtime::RuntimeError> {
     let digest = unit
         .native_compilation_digest()
@@ -1066,13 +1080,13 @@ fn entry_key(
     // depends on its exact semantic ABI and analysis inputs.
     Ok(EntryKey(format!(
         "{}|{}",
-        authored_entry_key(unit, preferred_function).0,
+        authored_entry_key(unit, procedure_origin).0,
         digest
     )))
 }
 
 /// A ready lookup cannot create a fresh compilation fingerprint or allocate
-/// the registry key. The fixed request envelope declines oversized names.
+/// the registry key. The fixed envelope keeps ready lookup on the stack.
 struct ReadyEntryKey {
     bytes: [u8; 1024],
     length: usize,
@@ -1096,7 +1110,7 @@ impl ReadyEntryKey {
 }
 fn ready_entry_key(
     unit: &ExecutableUnit,
-    preferred_function: Option<&str>,
+    procedure_origin: Option<FunctionBindingOrigin>,
 ) -> Option<ReadyEntryKey> {
     use std::fmt::Write;
     let digest = unit.cached_native_compilation_digest()?;
@@ -1105,15 +1119,9 @@ fn ready_entry_key(
         bytes: [0; 1024],
         length: 0,
     };
-    write!(
-        &mut key,
-        "{}|{}|{}|{}",
-        revision,
-        unit.revision().source_digest,
-        preferred_function.unwrap_or("<entrypoint>"),
-        digest
-    )
-    .ok()?;
+    write!(&mut key, "{}|{}", revision, unit.revision().source_digest,).ok()?;
+    write_procedure_origin(&mut key, procedure_origin).ok()?;
+    write!(&mut key, "|{}", digest).ok()?;
     Some(key)
 }
 

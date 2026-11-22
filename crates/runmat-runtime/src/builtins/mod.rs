@@ -40,5 +40,7 @@ mod buildplan;
 pub mod timing;
 pub mod wasm_registry;
 mod value_classes;
+#[cfg(feature = "portfolio-qualification")]
+pub(crate) use value_classes::qualification;
 
 pub(crate) use self::value_classes::ensure_builtin_value_classes_registered;

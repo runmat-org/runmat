@@ -113,11 +113,8 @@ pub async fn execute_fs_command(command: FsCommand) -> Result<()> {
                 snapshots::create_snapshot(&server_url, &token, &project_id, message, parent, tag)
                     .await?
             }
-            FsCommand::SnapshotRestore {
-                snapshot, prepared, ..
-            } => {
-                snapshots::restore_snapshot(&server_url, &token, &project_id, snapshot, prepared)
-                    .await?
+            FsCommand::SnapshotRestore { snapshot, .. } => {
+                snapshots::restore_snapshot(&server_url, &token, &project_id, snapshot).await?
             }
             FsCommand::SnapshotDelete { snapshot, .. } => {
                 snapshots::delete_snapshot(&server_url, &token, &project_id, snapshot).await?

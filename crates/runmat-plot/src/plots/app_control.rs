@@ -4,11 +4,46 @@
 //! The Figure/Runtime owners validate control and canvas identity at input.
 
 use super::app_grid::{GridCell, GridSpec};
-use serde::{Deserialize, Serialize};
+use runmat_value::GraphicsGridChild;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::borrow::Cow;
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
+pub const MAX_APP_GRID_CHILDREN: usize =
+    MAX_APP_CONTROLS_PER_FIGURE + super::figure::UiTablePresentation::MAX_COMPONENTS;
 pub const MAX_APP_LABEL_FONT_NAME_BYTES: usize = 1_024;
+
+/// Live editor behavior shared by the original value, acknowledged frame
+/// and focused input lease. Ordinary and modern editors stay single-line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AppEditorInputMode {
+    #[default]
+    SingleLine,
+    Multiline,
+}
+
+impl AppEditorInputMode {
+    pub fn accepts_text(self, text: &str) -> bool {
+        text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && !text.contains(['\r', '\0'])
+            && (self == Self::Multiline || !text.contains('\n'))
+    }
+
+    /// Normalize bounded Windows line breaks at input; never accept a lone
+    /// carriage return or allocate from an over-limit paste.
+    pub fn normalize_text(self, text: &str) -> Option<Cow<'_, str>> {
+        if text.len() > MAX_APP_CONTROL_TEXT_BYTES {
+            return None;
+        }
+        let text = if self == Self::Multiline && text.contains("\r\n") {
+            Cow::Owned(text.replace("\r\n", "\n"))
+        } else {
+            Cow::Borrowed(text)
+        };
+        self.accepts_text(&text).then_some(text)
+    }
+}
 
 /// A font-family request, never a path or a resource loader.
 pub fn valid_app_label_font_name(name: &str) -> bool {
@@ -46,6 +81,12 @@ pub enum AppControlKind {
     CheckBox {
         value: bool,
     },
+    // Live selected staging only. No replay or browser wire representation
+    // exists until the native and browser editor presenters are enabled.
+    #[serde(skip)]
+    TextEditField,
+    #[serde(skip)]
+    NumericEditField,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,10 +210,21 @@ pub struct AppControlFrame {
     /// Layout declaration only. The host resolves it against its real viewport.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<GridSpec>,
+    /// Back-to-front order for the Grid's actual existing mixed children.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "bounded_grid_order"
+    )]
+    pub grid_child_order: Vec<GraphicsGridChild>,
     /// Position within a grid parent, in one-based inclusive tracks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid_cell: Option<GridCell>,
     pub kind: AppControlKind,
+    /// Only the live editor presenter consumes this mode. Editors cannot
+    /// publish a replay wire frame.
+    #[serde(skip)]
+    pub editor_input: AppEditorInputMode,
     pub position: [f64; 4],
     pub text: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -180,12 +232,22 @@ pub struct AppControlFrame {
     pub points: f64,
     pub font_color: Option<[f64; 3]>,
     pub background_color: Option<[f64; 3]>,
+    /// Resolve the authored Grid's default fill from the Figure palette.
+    /// With no mode and no RGB, old portable scenes remain transparent.
+    #[serde(default, skip_serializing_if = "super::app_grid::is_false")]
+    pub grid_background_from_theme: bool,
     pub alignment: AppTextAlignment,
     #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
     pub label_text_style: AppLabelTextStyle,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
+}
+
+fn bounded_grid_order<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<GraphicsGridChild>, D::Error> {
+    super::figure::bounded_sequence::<_, _, MAX_APP_GRID_CHILDREN>(deserializer)
 }
 
 impl AppControlFrame {
@@ -215,19 +277,28 @@ impl AppControlFrame {
                 "Check Box",
                 AppTextAlignment::Left,
             ),
+            AppControlKind::TextEditField => {
+                ([100.0, 100.0, 100.0, 22.0], "", AppTextAlignment::Left)
+            }
+            AppControlKind::NumericEditField => {
+                ([100.0, 100.0, 100.0, 22.0], "0", AppTextAlignment::Right)
+            }
         };
         Self {
             slot,
             parent_slot: None,
             grid: (kind == AppControlKind::GridLayout).then(GridSpec::default),
+            grid_child_order: Vec::new(),
             grid_cell: None,
             kind,
+            editor_input: AppEditorInputMode::default(),
             position,
             text: text.into(),
             tooltip: String::new(),
             points: 12.0,
             font_color: None,
             background_color: None,
+            grid_background_from_theme: false,
             alignment,
             label_text_style: AppLabelTextStyle::default(),
             wrap: false,
@@ -238,12 +309,21 @@ impl AppControlFrame {
 
     pub fn is_valid(&self) -> bool {
         self.slot < MAX_APP_CONTROLS_PER_FIGURE as u32
+            && (!self.grid_background_from_theme
+                || (self.kind == AppControlKind::GridLayout && self.background_color.is_none()))
             && match (&self.grid, self.kind) {
                 (Some(grid), AppControlKind::GridLayout) => grid.is_valid(),
                 (None, AppControlKind::GridLayout) | (Some(_), _) => false,
                 (None, _) => true,
             }
             && self.grid_cell.is_none_or(GridCell::is_valid)
+            && (self.grid_child_order.is_empty() || self.grid.is_some())
+            && self.grid_child_order.len() <= MAX_APP_GRID_CHILDREN
+            && self
+                .grid_child_order
+                .iter()
+                .enumerate()
+                .all(|(i, child)| !self.grid_child_order[..i].contains(child))
             && (self.kind.has_styled_text() || self.label_text_style.is_default())
             && self
                 .label_text_style
@@ -260,6 +340,9 @@ impl AppControlFrame {
             && 0.0 < self.points
             && self.points <= 512.0
             && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && (self.editor_input == AppEditorInputMode::SingleLine
+                || self.kind == AppControlKind::TextEditField)
+            && (!self.kind.is_edit_field() || self.editor_input.accepts_text(&self.text))
             && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
             && (self.kind.has_styled_text() || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
@@ -269,10 +352,29 @@ impl AppControlFrame {
                 .all(|component| (0.0..=1.0).contains(component))
     }
 
+    /// Literal colors override the theme only after an explicit property edit.
+    pub fn grid_background(&self, palette: impl FnOnce() -> [u8; 3]) -> Option<[f64; 3]> {
+        self.background_color.or_else(|| {
+            self.grid_background_from_theme
+                .then(|| palette().map(|channel| f64::from(channel) / 255.0))
+        })
+    }
+
+    /// Use the selected Figure palette until the author assigns a color.
+    /// Keep authored RGB components at language precision in the scene.
+    pub fn label_font_color(&self, palette: impl FnOnce() -> [u8; 3]) -> [f64; 3] {
+        debug_assert_eq!(self.kind, AppControlKind::Label);
+        self.font_color
+            .unwrap_or_else(|| palette().map(|channel| f64::from(channel) / 255.0))
+    }
+
     pub fn retained_payload_bytes(&self) -> Option<usize> {
         self.text
             .capacity()
             .checked_add(self.tooltip.capacity())?
+            .checked_add(crate::plots::clone_budget::vec::<GraphicsGridChild>(
+                self.grid_child_order.capacity(),
+            )?)?
             .checked_add(
                 self.label_text_style
                     .font_name
@@ -286,7 +388,71 @@ impl AppControlFrame {
     }
 }
 
+/// Resolve the single mixed stacking order without making either child
+/// family borrow the other's identity or changing its placement.
+pub fn grid_children_in_paint_order(
+    frames: &[AppControlFrame],
+    tables: &[super::figure::UiTablePresentation],
+    axes: impl Iterator<Item = (usize, super::app_grid::AppGridPlacement)> + Clone,
+    parent: u32,
+) -> Vec<GraphicsGridChild> {
+    let Some(parent) = frames
+        .iter()
+        .find(|frame| frame.slot == parent && frame.grid.is_some())
+    else {
+        return Vec::new();
+    };
+    let belongs = |child: &GraphicsGridChild| match child {
+        GraphicsGridChild::AppControl(slot) => frames
+            .iter()
+            .any(|frame| frame.slot == *slot && frame.parent_slot == Some(parent.slot)),
+        GraphicsGridChild::UiTable(id) => tables.iter().any(|table| {
+            table.id() == *id
+                && table
+                    .grid_placement()
+                    .is_some_and(|placement| placement.parent_slot == parent.slot)
+        }),
+        GraphicsGridChild::UiAxes(index) => axes
+            .clone()
+            .any(|(axis, placement)| axis == *index && placement.parent_slot == parent.slot),
+    };
+    let mut order = parent
+        .grid_child_order
+        .iter()
+        .filter(|child| belongs(child))
+        .copied()
+        .collect::<Vec<_>>();
+    for child in frames
+        .iter()
+        .filter(|frame| frame.parent_slot == Some(parent.slot))
+        .map(|frame| GraphicsGridChild::AppControl(frame.slot))
+        .chain(
+            tables
+                .iter()
+                .filter(|table| {
+                    table
+                        .grid_placement()
+                        .is_some_and(|placement| placement.parent_slot == parent.slot)
+                })
+                .map(|table| GraphicsGridChild::UiTable(table.id())),
+        )
+        .chain(
+            axes.filter(|(_, placement)| placement.parent_slot == parent.slot)
+                .map(|(index, _)| GraphicsGridChild::UiAxes(index)),
+        )
+    {
+        if !order.contains(&child) {
+            order.push(child);
+        }
+    }
+    order
+}
+
 impl AppControlKind {
+    pub fn is_edit_field(self) -> bool {
+        matches!(self, Self::TextEditField | Self::NumericEditField)
+    }
+
     pub fn accepts_children(self) -> bool {
         matches!(
             self,
@@ -324,7 +490,13 @@ impl AppControlKind {
         self.is_pressable()
             || matches!(
                 self,
-                Self::Label | Self::ButtonGroup | Self::TabGroup { .. } | Self::Tab
+                Self::Label
+                    | Self::ButtonGroup
+                    | Self::GridLayout
+                    | Self::TabGroup { .. }
+                    | Self::Tab
+                    | Self::TextEditField
+                    | Self::NumericEditField
             )
     }
 
@@ -333,9 +505,13 @@ impl AppControlKind {
     pub fn accepts_parent(self, parent: Option<Self>) -> bool {
         match self {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
-            // Check boxes are ordinary children of a ButtonGroup. They do
-            // not participate in its radio/toggle selection semantics.
-            Self::CheckBox { .. } => matches!(
+            // Labels and check boxes are ordinary ButtonGroup children.
+            // Neither participates in its radio/toggle selection.
+            Self::CheckBox { .. }
+            | Self::Label
+            | Self::GridLayout
+            | Self::TextEditField
+            | Self::NumericEditField => matches!(
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),
@@ -345,8 +521,6 @@ impl AppControlKind {
             ),
             Self::Panel
             | Self::ButtonGroup
-            | Self::GridLayout
-            | Self::Label
             | Self::PushButton
             | Self::StateButton { .. } => {
                 matches!(

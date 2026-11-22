@@ -1242,5 +1242,47 @@ mod tests {
                 "attest"
             ]
         );
+
+        let capture = || async {
+            WorkspaceTransaction::capture_with_selected_seal(
+                Arc::clone(&reconnected),
+                "/".into(),
+                256 * 1024,
+                &mut || Ok(()),
+            )
+            .await
+        };
+        Reflect::set(&fresh, &"identity".into(), &3.into()).unwrap();
+        let events = Reflect::get(&fresh, &"events".into()).unwrap();
+        let events: Array = events.dyn_into().unwrap();
+        events.set_length(0);
+        let selected_write = capture().await.unwrap();
+        assert_eq!(
+            selected_write
+                .commit(&mut || Ok(()))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        let selected_write = capture().await.unwrap();
+        selected_write
+            .view()
+            .write(Path::new("/study.fea"), b"")
+            .await
+            .unwrap();
+        Reflect::set(&fresh, &"identity".into(), &4.into()).unwrap();
+        let replaced = selected_write
+            .commit_with_selected_seal(&mut || Ok(()), &mut || Ok(()), |_| async {
+                panic!("a changed writer cannot record a sealed key")
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(replaced.kind(), ErrorKind::PermissionDenied);
+        let events: Vec<String> = decode(events.into()).unwrap();
+        assert_eq!(
+            events,
+            ["attest", "manifest", "attest", "manifest", "attest"]
+        );
     }
 }

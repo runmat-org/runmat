@@ -2,6 +2,119 @@ use super::*;
 use runmat_mir::MirCallee;
 use runmat_runtime::call::descriptor::{CallableCallKind, CallableDescriptor};
 
+#[inline(never)]
+pub(super) fn prepared_authored(
+    state: &mut HostState,
+    call: &MirCall,
+    requested_outputs: usize,
+    embedded: Option<&super::super::state::EmbeddedOperationIdentity>,
+    input_callsite: CallsiteInfo,
+) -> NativeExecutorResult<OutputListStorage> {
+    call.validate_authored_free_arguments()
+        .map_err(|message| NativeExecutorError::Host(message.into()))?;
+    let (MirCallee::Static(identity), Some(layout)) = (&call.callee, &call.authored_arguments)
+    else {
+        return Err(NativeExecutorError::Host(
+            "native authored call lacks its selected target or layout".into(),
+        ));
+    };
+    let (roots, materialized) = prepare_materialized_arguments(state, &call.args)?;
+    state.reconcile_external_workspace()?;
+    let access = super::super::subscript_path::frame_access(state)?;
+    let runtime = state.runtime.clone();
+    let identity = identity.clone();
+    let layout = layout.clone();
+    let workspace_name = call.workspace_first_name.clone();
+    let class_context =
+        runmat_runtime::class_registry::class_context_for_function(&state.function.name);
+    complete_rooted_call(
+        state,
+        embedded.cloned(),
+        with_class_access_context(class_context, async move {
+            use runmat_runtime::call::arguments::{expand_arguments, expand_authored_arguments};
+            let _roots = roots;
+            if let (Some(name), Some(workspace)) =
+                (workspace_name, runtime.service_ports().workspace())
+            {
+                if let Some(base) = workspace.try_lookup_with_context(&runtime, &name.0)? {
+                    let _base_root = RootedValueLease::for_values_iterator_in_context(
+                        std::iter::once(&base),
+                        &runtime,
+                    )?;
+                    let arguments = expand_arguments(&runtime, materialized).await?;
+                    return index_workspace_value(
+                        &runtime,
+                        base,
+                        &arguments,
+                        requested_outputs,
+                        access,
+                        input_callsite,
+                    )
+                    .await;
+                }
+            }
+            // The captures were evaluated earlier. Use one native
+            // suspension for both expansion and the selected dispatch: no
+            // cache can flatten the argument owner between those operations.
+            let arguments = expand_authored_arguments(&runtime, materialized, &layout).await?;
+            let descriptor = CallableDescriptor::resolved(
+                identity,
+                Vec::new(),
+                requested_outputs,
+                runmat_types::CallableFallbackPolicy::None,
+                CallableCallKind::Direct,
+            )
+            .with_function_input_callsite(input_callsite)
+            .with_retained_arguments(arguments)?;
+            runmat_runtime::call::descriptor::execute_retained_callable_descriptor(
+                Some(&runtime),
+                descriptor,
+            )
+            .await
+        }),
+        requested_outputs,
+    )
+}
+
+pub(super) async fn index_workspace_value(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    base: Value,
+    arguments: &runmat_runtime::execution::RootedValues,
+    requested_outputs: usize,
+    access: runmat_runtime::object::protocol::ObjectAccessContext,
+    input_callsite: CallsiteInfo,
+) -> Result<runmat_runtime::execution::RootedValueSequence, runmat_runtime::RuntimeError> {
+    use runmat_runtime::object::indexing::{
+        prepare_components_in_context, ObjectIndexSelector, ObjectSubscript, ObjectSubscriptPath,
+    };
+    use runmat_runtime::object::protocol::{
+        read_subscript_path_sequence_with_access_in_context, SubscriptReadRequest,
+    };
+    let mut components = prepare_components_in_context(runtime, arguments.values().len())?;
+    for value in arguments.values() {
+        components.try_push(value.clone().into()).map_err(|_| {
+            runmat_runtime::runtime_error::semantic_error(
+                "InvalidStatementOutput",
+                "workspace call arguments exceed their selected shape",
+            )
+        })?;
+    }
+    let path = ObjectSubscriptPath::single_in_context(
+        Some(runtime),
+        ObjectSubscript::parentheses(ObjectIndexSelector::IndexValues {
+            components: components.finish_initialized(),
+        })
+        .with_input_callsite(Some(input_callsite)),
+    )?;
+    read_subscript_path_sequence_with_access_in_context(
+        runtime,
+        base,
+        path,
+        SubscriptReadRequest::select_outputs(requested_outputs, access),
+    )
+    .await
+}
+
 // Each callee kind builds only its own selected future, after argument
 // materialization has unwound. The scheduler still polls the future only
 // after generated native code returns its suspension.
@@ -323,18 +436,15 @@ fn dispatch_super_method(
         state,
         embedded.cloned(),
         with_output_count(requested_outputs, async move {
-            runmat_runtime::call_super_method_in_context(
+            runmat_runtime::call_super_method_sequence_in_context(
                 &runtime,
                 current_class,
                 super_class,
                 method,
                 arguments,
+                requested_outputs,
             )
-            .await?
-            .try_map_owned(
-                runmat_runtime::call::arguments::adapt_legacy_builtin_result,
-                |error| error.into_runtime_error(),
-            )
+            .await
         }),
         requested_outputs,
     )

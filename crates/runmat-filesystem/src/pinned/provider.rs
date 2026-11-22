@@ -39,7 +39,7 @@ impl PinnedFsProvider {
         Ok(Self::with_inventory(
             base,
             snapshot,
-            Inventory::Inline(manifest.index()?),
+            Inventory::Inline(Arc::new(manifest.index()?)),
         ))
     }
 
@@ -88,6 +88,19 @@ impl PinnedFsProvider {
 
     pub(crate) fn input_generation(&self) -> Weak<()> {
         Arc::downgrade(&self.input_generation)
+    }
+
+    /// Retain only the same base and immutable inventory. The enclosing
+    /// read-only scope never exposes this projected provider for mutation.
+    pub(crate) fn immutable_input_view(&self) -> Self {
+        Self {
+            base: self.base.clone(),
+            input_generation: self.input_generation.clone(),
+            snapshot: self.snapshot.clone(),
+            inventory: self.inventory.clone(),
+            outputs: Arc::new(Mutex::new(BTreeMap::new())),
+            mounts: Default::default(),
+        }
     }
 
     pub(crate) async fn explicit_entry(&self, path: &Path) -> io::Result<PinnedEntry> {

@@ -40,35 +40,61 @@ pub(in super::super) fn with_figure_mut_for_property<R>(
     handle: impl Into<FigureTarget>,
     f: impl FnOnce(&mut FigureState) -> R,
 ) -> Result<(R, Figure), FigureError> {
-    with_figure_target_mut(property, handle, |_| Ok(()), f, |_, _, result| result)
+    with_prepared_figure_mut_for_property(property, handle, |_| Ok(()), |state, ()| f(state))
 }
 
-fn with_figure_target_mut<P, R, O>(
+/// Validate every additional receiver before issuing the scene successor.
+/// The application step receives the prepared values and cannot fail partway.
+pub(super) fn with_prepared_figure_mut_for_property<P, R>(
     property: &PropertyMutationTarget,
     handle: impl Into<FigureTarget>,
-    prepare: impl FnOnce(&mut PlotRegistry) -> Result<P, FigureError>,
-    f: impl FnOnce(&mut FigureState) -> R,
-    finish: impl FnOnce(&mut PlotRegistry, P, R) -> O,
+    prepare: impl FnOnce(&PlotRegistry) -> Result<P, FigureError>,
+    apply: impl FnOnce(&mut FigureState, P) -> R,
+) -> Result<(R, Figure), FigureError> {
+    with_figure_target_mut(
+        property,
+        handle,
+        |reg, _| prepare(reg),
+        |state, prepared| ((), apply(state, prepared)),
+        |_, (), result| result,
+    )
+}
+
+fn with_figure_target_mut<P, Q, R, O>(
+    property: &PropertyMutationTarget,
+    handle: impl Into<FigureTarget>,
+    prepare: impl FnOnce(&mut PlotRegistry, FigureHandle) -> Result<P, FigureError>,
+    apply: impl FnOnce(&mut FigureState, P) -> (Q, R),
+    finish: impl FnOnce(&mut PlotRegistry, Q, R) -> O,
 ) -> Result<(O, Figure), FigureError> {
     let target = handle.into();
     let handle = target.coordinate();
     let mut reg = property.registry(PropertyLocation::Figure(handle))?;
     target.validate(&reg)?;
-    reg.figures
-        .entry(handle)
-        .or_insert_with(|| FigureState::new(handle));
-    let prepared = prepare(&mut reg)?;
+    let prepared = prepare(&mut reg, handle)?;
     let state = get_state_mut(&mut reg, handle);
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
-    let before = receiver_wait::FigureScalarSnapshot::capture(handle, state);
-    let result = f(state);
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    let before = receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state);
+    let (prepared, result) = apply(state, prepared);
     state.revision = state.revision.wrapping_add(1);
     let figure = state.figure.owned_clone();
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     let waiters = receiver_wait::latch_figure_property_commit(handle, state, before);
     let result = finish(&mut reg, prepared, result);
     drop(reg);
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     receiver_wait::wake_figure_property_waiters(waiters);
     Ok((result, figure))
 }
@@ -160,7 +186,18 @@ pub(super) fn with_decoration_mut(
     // A failed preflight can still discard an already stale entry.
     retirement.arm();
     if kind == PlotObjectKind::SuperTitle {
-        with_figure_target_mut(property, handle, prepare, f, finish)
+        with_figure_target_mut(
+            property,
+            handle,
+            |reg, coordinate| {
+                reg.figures
+                    .entry(coordinate)
+                    .or_insert_with(|| FigureState::new(coordinate));
+                prepare(reg)
+            },
+            |state, prepared| (prepared, f(state)),
+            finish,
+        )
     } else {
         with_axes_target_mut(
             property,

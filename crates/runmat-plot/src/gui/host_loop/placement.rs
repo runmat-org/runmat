@@ -65,7 +65,7 @@ pub enum NativePlacementError {
     SceneMismatch,
     #[error("native window ingress is full")]
     Full,
-    #[error("placement requires a visible, unmaximized window on an active desktop")]
+    #[error("placement is not supported for the window's current state or desktop")]
     WindowState,
     #[error("native window or work-area geometry does not admit this placement")]
     Geometry,
@@ -175,10 +175,7 @@ impl WindowOpenPort {
             self.sender.clone(),
             Arc::clone(&self.shutdown),
             window.window_target(),
-            SelectedFrameScene {
-                figure: figure.clone(),
-                scene: scene.clone(),
-            },
+            SelectedFrameScene::new(figure.clone(), scene.clone()),
             placement,
             cancellation,
             Box::new(authorize),
@@ -293,15 +290,15 @@ pub(super) fn place(request: PlacementRequest, windows: &mut HashMap<WindowId, H
         request.finish(Err(NativePlacementError::SceneMismatch));
         return;
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         if hosted.pending_placement.is_some() {
             request.finish(Err(NativePlacementError::Full));
             return;
         }
-        match x11::dispatch(&hosted.window.window, &request) {
+        match observed_platform::dispatch(&hosted.window.window, &request) {
             Ok(observation) => {
-                hosted.pending_placement = Some(PendingX11Placement {
+                hosted.pending_placement = Some(PendingObservedPlacement {
                     request,
                     observation,
                 })
@@ -309,7 +306,7 @@ pub(super) fn place(request: PlacementRequest, windows: &mut HashMap<WindowId, H
             Err(error) => request.finish(Err(error)),
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let result = place_window(&hosted.window.window, &request);
         request.finish(result);
@@ -330,18 +327,27 @@ mod x11;
 #[cfg(target_os = "linux")]
 #[path = "placement/x11_area.rs"]
 mod x11_area;
-
+#[cfg(windows)]
+#[path = "placement/win32.rs"]
+mod win32;
+#[cfg(windows)]
+use win32 as observed_platform;
 #[cfg(target_os = "linux")]
-pub(super) struct PendingX11Placement {
+use x11 as observed_platform;
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(super) struct PendingObservedPlacement {
     request: PlacementRequest,
-    observation: x11::Observation,
+    observation: observed_platform::Observation,
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn observe_x11_placement(hosted: &mut HostedWindow) {
+#[cfg(any(windows, target_os = "linux"))]
+pub(super) fn observe_placement(hosted: &mut HostedWindow) {
     let Some(pending) = hosted.pending_placement.take() else {
         return;
     };
+    #[cfg(windows)]
+    let mut pending = pending;
     let result = if pending.request.stopped() {
         Some(Err(NativePlacementError::Closed))
     } else if !pending
@@ -365,146 +371,31 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos::place_window;
 
-#[cfg(windows)]
-fn place_window(
-    window: &Window,
-    request: &PlacementRequest,
-) -> Result<NativePlacementReceipt, NativePlacementError> {
-    use crate::presentation::window_placement::DesktopRect;
-    use windows_sys::Win32::Foundation::{HWND, RECT};
-    use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, SetWindowPos, SWP_NOACTIVATE,
-        SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-    };
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Win32Extent {
+    outer: [u32; 2],
+    client: [u32; 2],
+    dpi: u32,
+}
 
-    fn bounds(hwnd: HWND) -> Option<RECT> {
-        let mut rect = RECT::default();
-        // SAFETY: the HWND is borrowed from the exact live winit window;
-        // Win32 only writes to the provided initialized rectangle.
-        (unsafe { GetWindowRect(hwnd, &mut rect) } != 0).then_some(rect)
-    }
-    fn rectangles(rect: RECT) -> DesktopRect {
-        DesktopRect {
-            left: f64::from(rect.left),
-            top: f64::from(rect.top),
-            right: f64::from(rect.right),
-            bottom: f64::from(rect.bottom),
-        }
+#[cfg(any(windows, test))]
+impl Win32Extent {
+    fn scale(self) -> f64 {
+        f64::from(self.dpi) / 96.0
     }
 
-    let handle = window
-        .window_handle()
-        .map_err(|_| NativePlacementError::Unsupported)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(NativePlacementError::Unsupported);
-    };
-    let hwnd = handle.hwnd.get() as HWND;
-    // SAFETY: this runs on the owner thread while the winit window is held.
-    if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 } {
-        return Err(NativePlacementError::WindowState);
-    }
-    let frame = bounds(hwnd).ok_or(NativePlacementError::Geometry)?;
-    // SAFETY: monitor selection refers only to the current live window.
-    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-    let mut info = MONITORINFO {
-        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: the struct size and out-pointer meet the Win32 contract.
-    if monitor.is_null() || unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
-        return Err(NativePlacementError::Geometry);
-    }
-    let placement = match request.placement {
-        WindowPlacement::Edges { x, y } => {
-            let scale = window.scale_factor();
-            if !scale.is_finite() || scale <= 0.0 {
-                return Err(NativePlacementError::Geometry);
-            }
-            WindowPlacement::Edges {
-                x: x * scale,
-                y: y * scale,
-            }
+    fn retains_size(self, before: Self) -> bool {
+        if self.dpi == before.dpi {
+            return self.outer == before.outer && self.client == before.client;
         }
-        other => other,
-    };
-    let [x, y] = placement
-        .origin(rectangles(info.rcWork), rectangles(frame))
-        .map_err(|_| NativePlacementError::Geometry)?;
-    let coords = |coordinate: f64| {
-        let rounded = coordinate.round();
-        (rounded >= f64::from(i32::MIN) && rounded <= f64::from(i32::MAX))
-            .then_some(rounded as i32)
-            .ok_or(NativePlacementError::Geometry)
-    };
-    let (left, top) = (coords(x)?, coords(y)?);
-    request.begin()?;
-    if (left, top) != (frame.left, frame.top) {
-        // SAFETY: exact live top-level HWND, on its owning thread, with
-        // position-only flags. No resize, activation, or Z-order change.
-        let updated = unsafe {
-            SetWindowPos(
-                hwnd,
-                std::ptr::null_mut(),
-                left,
-                top,
-                0,
-                0,
-                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
-            )
-        };
-        if updated == 0 {
-            return Err(NativePlacementError::Unconfirmed);
-        }
+        // Winit's WM_DPICHANGED rescales the previous client area, then
+        // reapplies the destination monitor's non-client decorations. The
+        // outer physical size is not a useful cross-DPI invariant.
+        let old = winit::dpi::PhysicalSize::new(before.client[0], before.client[1]);
+        let expected = old.to_logical::<f64>(before.scale()).to_physical::<u32>(self.scale());
+        self.client == [expected.width, expected.height]
     }
-    let observed = bounds(hwnd).ok_or(NativePlacementError::Unconfirmed)?;
-    let extent = |rect: RECT| {
-        [
-            i64::from(rect.right) - i64::from(rect.left),
-            i64::from(rect.bottom) - i64::from(rect.top),
-        ]
-    };
-    if (observed.left, observed.top) != (left, top) || extent(observed) != extent(frame) {
-        return Err(NativePlacementError::Unconfirmed);
-    }
-    let content_pixels = (|| {
-        let primary = window.primary_monitor()?;
-        let scale = window.scale_factor();
-        // Distances and extents have an unambiguous shared conversion when
-        // the selected and primary monitor use the same effective DPI.
-        if scale != primary.scale_factor() || scale != window.current_monitor()?.scale_factor() {
-            return None;
-        }
-        let position = window.inner_position().ok()?;
-        let size = window.inner_size();
-        let (left, top) = (f64::from(position.x), f64::from(position.y));
-        let primary_left = f64::from(primary.position().x);
-        let primary_bottom = f64::from(primary.position().y) + f64::from(primary.size().height);
-        let content = DesktopRect {
-            left,
-            top,
-            right: left + f64::from(size.width),
-            bottom: top + f64::from(size.height),
-        };
-        if window.inner_position().ok()? != position
-            || window.inner_size() != size
-            || window.scale_factor() != scale
-        {
-            return None;
-        }
-        content.figure_content_pixels(primary_left, primary_bottom, scale)
-    })();
-    let again = bounds(hwnd).ok_or(NativePlacementError::Unconfirmed)?;
-    if (again.left, again.top) != (left, top) || extent(again) != extent(observed) {
-        return Err(NativePlacementError::Unconfirmed);
-    }
-    Ok(NativePlacementReceipt::Win32 {
-        outer_rect: [observed.left, observed.top, observed.right, observed.bottom],
-        content_pixels,
-    })
 }
 
 #[cfg(test)]
@@ -514,16 +405,30 @@ mod tests {
     use std::sync::mpsc;
 
     #[test]
+    fn win32_placement_retains_client_size_across_native_dpi_changes() {
+        let before = Win32Extent {
+            outer: [656, 518],
+            client: [639, 479],
+            dpi: 96,
+        };
+        assert!(before.retains_size(before));
+        assert!(!Win32Extent { outer: [657, 518], ..before }.retains_size(before));
+        assert!(!Win32Extent { client: [638, 479], ..before }.retains_size(before));
+        let scaled = Win32Extent {
+            outer: [985, 776],
+            client: [959, 719],
+            dpi: 144,
+        };
+        assert!(scaled.retains_size(before));
+        assert!(!Win32Extent { client: [958, 719], ..scaled }.retains_size(before));
+        assert!(!Win32Extent { client: before.client, ..scaled }.retains_size(before));
+    }
+
+    #[test]
     fn placement_ticket_retires_queued_effect_and_preserves_dispatched_uncertainty() {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 5 }, 1);
-        let selection = SelectedFrameScene {
-            figure: figure.clone(),
-            scene: GraphicsSceneLease::candidate(5),
-        };
-        let stale_scene = SelectedFrameScene {
-            figure,
-            scene: GraphicsSceneLease::candidate(5),
-        };
+        let selection = SelectedFrameScene::new(figure.clone(), GraphicsSceneLease::candidate(5));
+        let stale_scene = SelectedFrameScene::new(figure, GraphicsSceneLease::candidate(5));
         for (dispatch, cancel, admit) in [
             (false, false, true),
             (false, true, true),

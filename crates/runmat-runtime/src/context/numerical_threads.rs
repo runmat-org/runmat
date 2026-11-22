@@ -54,14 +54,29 @@ fn automatic_maximum() -> Option<NumericalThreadLimit> {
         target_os = "macos"
     ))]
     {
-        // Accelerate exposes a threading model, not a numeric automatic
-        // maximum. A hardware estimate is not a backend readback.
-        None
+        // Only the actual Single model determines a numeric maximum. The
+        // selected EVD owner reapplies this default on its own kernel thread.
+        crate::lapack::accelerate_threading::observed_single_threaded()
+            .then(|| NumericalThreadLimit::new(1).expect("one thread"))
     }
     #[cfg(not(all(feature = "blas-lapack", not(target_arch = "wasm32"))))]
     {
         NumericalThreadLimit::new(1)
     }
+}
+
+fn automatic_is_current(captured: Option<NumericalThreadLimit>) -> bool {
+    #[cfg(all(
+        feature = "blas-lapack",
+        not(target_arch = "wasm32"),
+        target_os = "macos"
+    ))]
+    if captured.is_some_and(|limit| limit.maximum() == 1) {
+        // A captured single model is enforced per operation. Changes to
+        // another caller's TLS do not alter this selected provider's default.
+        return crate::lapack::accelerate_threading::available();
+    }
+    captured == automatic_maximum()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -79,14 +94,39 @@ impl SessionThreadPolicy {
         self.initialized = true;
         self.automatic = automatic_maximum();
     }
-    pub(super) fn current(self) -> Option<NumericalThreadLimit> {
+    fn current(self) -> Option<NumericalThreadLimit> {
         self.requested.or_else(|| {
             // Foreign code can change a process-global backend independently
             // of this session. Refuse stale automatic authority rather than
             // silently changing the captured default or overwriting it.
             self.automatic
-                .filter(|&count| Some(count) == automatic_maximum())
+                .filter(|&count| automatic_is_current(Some(count)))
         })
+    }
+    fn exact_host_default(
+        self,
+        host: Option<NumericalThreadLimit>,
+    ) -> Option<NumericalThreadLimit> {
+        // An explicit host cap of one determines the controlled route's
+        // entire possible maximum even when the linked backend's native
+        // automatic preference is unknown. Do not replace a stale known one.
+        host.filter(|limit| self.initialized && self.automatic.is_none() && limit.maximum() == 1)
+    }
+    pub(super) fn current_for_host(
+        self,
+        host: Option<NumericalThreadLimit>,
+    ) -> Option<NumericalThreadLimit> {
+        self.current()
+            .map(|current| host.map_or(current, |host| host.restrict(current)))
+            .or_else(|| self.exact_host_default(host))
+    }
+    #[cfg(all(
+        feature = "blas-lapack",
+        not(target_arch = "wasm32"),
+        target_os = "macos"
+    ))]
+    pub(super) fn captured_single_threaded_default(self) -> bool {
+        self.automatic.is_some_and(|limit| limit.maximum() == 1)
     }
     pub(super) fn requested(self) -> Option<NumericalThreadLimit> {
         self.requested
@@ -94,9 +134,13 @@ impl SessionThreadPolicy {
     pub(super) fn select(
         &mut self,
         request: Option<NumericalThreadLimit>,
+        host: Option<NumericalThreadLimit>,
     ) -> Option<NumericalThreadLimit> {
-        let previous = self.current()?;
-        if request.is_none() && self.automatic != automatic_maximum() {
+        let previous = self.current_for_host(host)?;
+        if request.is_none()
+            && self.exact_host_default(host).is_none()
+            && !automatic_is_current(self.automatic)
+        {
             return None;
         }
         self.requested = request;
@@ -114,7 +158,9 @@ mod tests {
             let mut unsupported = SessionThreadPolicy::default();
             unsupported.initialize();
             assert!(unsupported.current().is_none());
-            assert!(unsupported.select(NumericalThreadLimit::new(1)).is_none());
+            assert!(unsupported
+                .select(NumericalThreadLimit::new(1), None)
+                .is_none());
             assert!(unsupported.requested.is_none());
             return;
         };
@@ -125,11 +171,11 @@ mod tests {
             requested: None,
         };
         assert!(policy.current().is_none());
-        assert!(policy.select(NumericalThreadLimit::new(1)).is_none());
+        assert!(policy.select(NumericalThreadLimit::new(1), None).is_none());
         assert!(policy.requested.is_none());
         policy.requested = NumericalThreadLimit::new(3);
         assert_eq!(policy.current().unwrap().maximum(), 3);
-        assert!(policy.select(None).is_none());
+        assert!(policy.select(None, None).is_none());
         assert_eq!(policy.requested.unwrap().maximum(), 3);
     }
 }

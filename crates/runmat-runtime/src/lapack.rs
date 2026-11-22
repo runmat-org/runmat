@@ -5,6 +5,9 @@
 use runmat_value::Tensor as Matrix;
 
 use crate::blas::matrix_dimensions;
+
+#[cfg(all(target_os = "macos", not(target_arch = "wasm32")))]
+pub(crate) mod accelerate_threading;
 use crate::builtins::common::tensor;
 
 /// LU decomposition result

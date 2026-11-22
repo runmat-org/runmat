@@ -364,6 +364,7 @@ impl GeometryScene {
             cast_shadows: false,
             receive_shadows: false,
             axes_index: 0,
+            figure_series: None,
             parent: None,
             children: Vec::new(),
             render_data: Some(RenderData {

@@ -83,3 +83,48 @@ fn array_indexing_remains_index() {
         other => panic!("expected Assign, got {other:?}"),
     }
 }
+
+#[test]
+fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings() {
+    let names = [runmat_builtins::BuiltinCatalogIdentity {
+        name: "uigridlayout",
+    }];
+    let selected = LoweringContext::empty().with_selected_bare_calls(&names);
+    let ast = parse("g = uigridlayout; h = uigridlayout();").unwrap();
+    assert!(lower(&ast, &LoweringContext::empty()).is_err());
+    let assembly = lower(&ast, &selected).unwrap().assembly;
+    let body = &assembly.functions[assembly.entrypoints[0].target.0]
+        .body
+        .statements;
+    assert_eq!(body.len(), 2);
+    for (index, statement) in body.iter().enumerate() {
+        let HirStmtKind::Assign(_, expression, _) = &statement.kind else {
+            panic!("expected an assignment");
+        };
+        let HirExprKind::Call(call) = &expression.kind else {
+            panic!("expected a contextual call");
+        };
+        assert!(matches!(&call.callee, HirCallableRef::Unresolved(name)
+            if name.0.len() == 1 && name.0[0].0 == "uigridlayout"));
+        assert!(call.args.is_empty());
+        assert_eq!(call.bare_identifier, index == 0);
+    }
+
+    let variable = parse("uigridlayout = 7; g = uigridlayout;").unwrap();
+    let assembly = lower(&variable, &selected).unwrap().assembly;
+    let body = &assembly.functions[assembly.entrypoints[0].target.0]
+        .body
+        .statements;
+    assert!(matches!(&body[1].kind, HirStmtKind::Assign(_, expression, _)
+        if matches!(&expression.kind, HirExprKind::Binding(_))));
+
+    let local =
+        parse("g = uigridlayout;\nfunction g = uigridlayout()\ng = 7;\nend").unwrap();
+    let assembly = lower(&local, &selected).unwrap().assembly;
+    let body = &assembly.functions[assembly.entrypoints[0].target.0]
+        .body
+        .statements;
+    assert!(matches!(&body[0].kind, HirStmtKind::Assign(_, expression, _)
+        if matches!(&expression.kind, HirExprKind::Call(call)
+            if matches!(&call.callee, HirCallableRef::Function(_)))));
+}

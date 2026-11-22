@@ -1,6 +1,7 @@
 # Reviewed 0.7.3 compatibility records with audit-only integer contracts.
 addGroup
 addSetting
+builddocsearchdb
 calendarDuration.uminus
 calendarDuration.uplus
 canUseGPU
@@ -9,6 +10,7 @@ clearInstallationValue
 clearPersonalValue
 clearTemporaryValue
 count
+demo
 duration.uminus
 duration.uplus
 hasActiveValue

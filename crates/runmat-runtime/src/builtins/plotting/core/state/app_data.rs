@@ -99,28 +99,93 @@ impl Drop for AppData {
     }
 }
 
-#[derive(Debug)]
 pub(super) struct AxesReceiverEntry {
     pub(super) receiver: GraphicsReceiverRef,
     pub(super) alias: Option<u64>,
     pub(super) value: Option<GraphicsValueToken>,
+    pub(super) layout: Option<super::app_control::LayoutEntry>,
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) context: super::app_menu::AxesContextState,
     app_data: AppData,
+    owner: Option<runmat_value::GraphicsReceiverOwner>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    retirement: Option<runmat_execution::CancellationSource>,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) property_waiters: super::axes_wait_property::Waiters,
 }
 
 impl AxesReceiverEntry {
-    pub(super) fn new(receiver: GraphicsReceiverRef) -> Self {
+    pub(super) fn new(
+        receiver: GraphicsReceiverRef,
+        owner: runmat_value::GraphicsReceiverOwner,
+    ) -> Self {
         Self {
             receiver,
             alias: None,
             value: None,
+            layout: None,
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            context: super::app_menu::AxesContextState::default(),
             app_data: AppData::default(),
+            owner: Some(owner),
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            retirement: None,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            property_waiters: super::axes_wait_property::Waiters::default(),
         }
     }
 
-    pub(super) fn with_value(receiver: GraphicsReceiverRef, value: GraphicsValueToken) -> Self {
-        Self {
-            value: Some(value),
-            ..Self::new(receiver)
+    pub(super) fn with_value(
+        receiver: GraphicsReceiverRef,
+        owner: runmat_value::GraphicsReceiverOwner,
+        value: GraphicsValueToken,
+    ) -> Self {
+        let mut entry = Self::new(receiver, owner);
+        entry.value = Some(value);
+        entry
+    }
+
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(super) fn retirement_token(&mut self) -> runmat_execution::CancellationToken {
+        self.retirement
+            .get_or_insert_with(runmat_execution::CancellationSource::new)
+            .token()
+    }
+}
+
+impl Drop for AxesReceiverEntry {
+    fn drop(&mut self) {
+        // Registry removal defers entry drop until after unlocking.
+        drop(self.owner.take());
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        if let Some(retirement) = self.retirement.take() {
+            retirement.cancel(runmat_execution::CancellationReason::Shutdown);
         }
     }
 }
@@ -187,7 +252,7 @@ impl PlotRegistry {
                 .app_controls
                 .get(&slot)
                 .map(|entry| &entry.app_data),
-            GraphicsReceiverKind::GridLayoutOptions { .. } => None,
+            GraphicsReceiverKind::GridLayoutOptions { .. } | GraphicsReceiverKind::Menu => None,
         }
     }
 
@@ -221,7 +286,7 @@ impl PlotRegistry {
                 .app_controls
                 .get_mut(&slot)
                 .map(|entry| &mut entry.app_data),
-            GraphicsReceiverKind::GridLayoutOptions { .. } => None,
+            GraphicsReceiverKind::GridLayoutOptions { .. } | GraphicsReceiverKind::Menu => None,
         }
     }
 }

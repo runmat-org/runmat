@@ -507,6 +507,32 @@ pub(super) async fn forward_descriptor_fallback(
     metadata: &CallableMetadata,
     fallback_policy: CallableFallbackPolicy,
 ) -> Result<RootedValueSequence, RuntimeError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if requested_outputs == 0
+        && metadata.call_kind == super::CallableCallKind::Direct
+        && matches!(identity, CallableIdentity::DynamicName(name) if name.0 == "buildtool")
+        && fallback_policy.allows_vm_name_fallback_for(identity)
+    {
+        if let Some((runtime, ((source, span), service))) = runtime.and_then(|runtime| {
+            metadata
+                .source_ref
+                .zip(metadata.span)
+                .zip(runtime.service_ports().program())
+                .map(|selected| (runtime, selected))
+        }) {
+            let word_count = args.supplied().len();
+            if let Some(invoke) = service.invoke_selected_build_tool_command(
+                runtime.clone(),
+                source,
+                span,
+                word_count,
+            ) {
+                // The source owner already validated the original words.
+                drop(args);
+                return runtime.scope(invoke).await;
+            }
+        }
+    }
     let name = match identity {
         CallableIdentity::Builtin(id) => Some(id.0.clone()),
         _ => fallback_policy.vm_fallback_name_for(identity),

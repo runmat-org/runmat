@@ -10,16 +10,20 @@ use super::optimization_model::{
 use super::warm_start::ActiveSetWarmStartData;
 use super::{
     optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
-    ContainersMapStorage, DeferredTallPlan, FileSetCursor, GraphicsReceiverRef,
+    BuildPlanSourceLease, ContainersMapStorage, DeferredTallPlan, FileSetCursor, GraphicsReceiverRef,
     MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData, ObjectInstance,
     ParquetDatastoreCursor,
 };
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
 use crate::{ExactHostAllocationClaim, ExactHostAllocationPermit, ExactHostNumericAllocationError};
-use crate::{ForeignRef, HalfArray, RowFilter, Value};
+use crate::{ForeignRef, HalfArray, RowFilter, StringElement, Value};
 #[path = "native/warm_start.rs"]
 mod warm_start;
+mod portfolio;
+pub(super) use portfolio::AuthoredPortfolioState;
+pub use portfolio::PortfolioCovarianceCertificate;
+pub(super) const PORTFOLIO_COVARIANCE: &str = "AssetCovar";
 
 #[derive(Debug)]
 struct SharedNativePayload<T> {
@@ -131,6 +135,9 @@ pub(super) enum NativeObjectPayload {
     GraphicsReceiver(GraphicsReceiverRef),
     UiStyle(UiStyleIssuer),
     WebViewerReceiver,
+    MatlabProjectInspection(MatlabProjectInspection),
+    AuthoredPortfolio(AuthoredPortfolioState),
+    LoadedBuildPlan(BuildPlanSourceLease),
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     FeaMeshLocations(std::sync::Arc<[super::FeaMeshLocation]>),
@@ -149,6 +156,30 @@ pub(super) struct UiStyleIssuer(Weak<()>);
 impl PartialEq for UiStyleIssuer {
     fn eq(&self, other: &Self) -> bool {
         self.0.ptr_eq(&other.0)
+    }
+}
+
+/// A local project observation confers no authority without both the
+/// issuing session and the original, still-live lifecycle owner.
+#[derive(Clone)]
+pub(super) struct MatlabProjectInspection {
+    root: StringElement,
+    name: Option<StringElement>,
+    session: Weak<()>,
+    owner: Weak<()>,
+    loaded: bool,
+    read_only: bool,
+}
+
+impl std::fmt::Debug for MatlabProjectInspection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MatlabProjectInspection").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for MatlabProjectInspection {
+    fn eq(&self, other: &Self) -> bool {
+        self.session.ptr_eq(&other.session) && self.owner.ptr_eq(&other.owner)
     }
 }
 
@@ -271,6 +302,9 @@ impl NativeObjectPayload {
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
             Self::UiStyle(value) => Self::UiStyle(value.clone()),
             Self::WebViewerReceiver => Self::WebViewerReceiver,
+            Self::MatlabProjectInspection(value) => Self::MatlabProjectInspection(value.clone()),
+            Self::AuthoredPortfolio(value) => Self::AuthoredPortfolio(value.clone()),
+            Self::LoadedBuildPlan(value) => Self::LoadedBuildPlan(value.clone()),
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::FeaMeshLocations(value) => Self::FeaMeshLocations(value.clone()),
@@ -302,6 +336,9 @@ pub enum ObjectPersistencePayloadKind {
     GraphicsReceiver,
     UiStyle,
     WebViewerReceiver,
+    MatlabProjectInspection,
+    AuthoredPortfolio,
+    LoadedBuildPlan,
     NumericFactor,
     AnalyzerReport,
     FeaMeshLocations,
@@ -327,10 +364,15 @@ impl Trace for NativeObjectPayload {
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
-            | Self::WebViewerReceiver => {}
+            | Self::MatlabProjectInspection(_)
+            | Self::LoadedBuildPlan(_)
+            | Self::WebViewerReceiver
+            | Self::AuthoredPortfolio(_) => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
-            Self::DeferredTall(value) => value.get().source().trace(tracer),
+            Self::DeferredTall(value) => value
+                .get()
+                .for_each_retained_value(|value| value.trace(tracer)),
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
             Self::OptimizationProblem(value) => value.get().trace(tracer),
@@ -407,10 +449,15 @@ impl ObjectInstance {
             Some(
                 NativeObjectPayload::DeferredTall(_)
                 | NativeObjectPayload::RowFilter(_)
-                | NativeObjectPayload::FileSet(_),
+                | NativeObjectPayload::FileSet(_)
+                | NativeObjectPayload::LoadedBuildPlan(_),
             ) => false,
             Some(NativeObjectPayload::ParquetDatastore(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::Half(storage)) => storage.has_retained_claim(),
+            Some(NativeObjectPayload::AuthoredPortfolio(state)) => state
+                .0
+                .as_ref()
+                .is_none_or(|certificate| certificate.unclaimed_quote().1 == 0),
             _ => true,
         }
     }
@@ -422,9 +469,14 @@ impl ObjectInstance {
             return Ok((0, 0));
         };
         match native {
+            NativeObjectPayload::AuthoredPortfolio(state) => Ok(state
+                .0
+                .as_ref()
+                .map_or((0, 0), PortfolioCovarianceCertificate::unclaimed_quote)),
             NativeObjectPayload::DeferredTall(_)
             | NativeObjectPayload::RowFilter(_)
-            | NativeObjectPayload::FileSet(_) => {
+            | NativeObjectPayload::FileSet(_)
+            | NativeObjectPayload::LoadedBuildPlan(_) => {
                 Err(ExactHostNumericAllocationError::UnsupportedClass)
             }
             NativeObjectPayload::ParquetDatastore(storage) if !storage.has_retained_claim() => {
@@ -486,7 +538,8 @@ impl ObjectInstance {
                 | NativeObjectPayload::EquationProblem(_)
                 | NativeObjectPayload::RowFilter(_)
                 | NativeObjectPayload::FileSet(_)
-                | NativeObjectPayload::DeferredTall(_),
+                | NativeObjectPayload::DeferredTall(_)
+                | NativeObjectPayload::LoadedBuildPlan(_),
             ) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.try_admit_exact(0, permit),
             Some(NativeObjectPayload::Half(storage)) if !storage.has_retained_claim() => {
@@ -506,6 +559,9 @@ impl ObjectInstance {
             }
             Some(NativeObjectPayload::MemmapReceiver(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
+            }
+            Some(NativeObjectPayload::AuthoredPortfolio(AuthoredPortfolioState(Some(proof)))) => {
+                proof.try_admit(permit)
             }
             _ => Ok(()),
         }
@@ -554,6 +610,15 @@ impl ObjectInstance {
             Some(NativeObjectPayload::UiStyle(_)) => ObjectPersistencePayloadKind::UiStyle,
             Some(NativeObjectPayload::WebViewerReceiver) => {
                 ObjectPersistencePayloadKind::WebViewerReceiver
+            }
+            Some(NativeObjectPayload::MatlabProjectInspection(_)) => {
+                ObjectPersistencePayloadKind::MatlabProjectInspection
+            }
+            Some(NativeObjectPayload::AuthoredPortfolio(_)) => {
+                ObjectPersistencePayloadKind::AuthoredPortfolio
+            }
+            Some(NativeObjectPayload::LoadedBuildPlan(_)) => {
+                ObjectPersistencePayloadKind::LoadedBuildPlan
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
@@ -797,6 +862,82 @@ impl ObjectInstance {
         )
     }
 
+    #[doc(hidden)]
+    pub fn with_matlab_project_inspection(
+        self,
+        root: StringElement,
+        name: Option<StringElement>,
+        session: Weak<()>,
+        owner: Weak<()>,
+        loaded: bool,
+        read_only: bool,
+    ) -> Self {
+        self.with_native(NativeObjectPayload::MatlabProjectInspection(
+            MatlabProjectInspection { root, name, session, owner, loaded, read_only },
+        ))
+    }
+
+    #[doc(hidden)]
+    pub fn matlab_project_inspection_fields(
+        &self,
+        session: &Weak<()>,
+    ) -> Option<(&StringElement, Option<&StringElement>, bool, bool)> {
+        let NativeObjectPayload::MatlabProjectInspection(inspection) =
+            self.generation().native_payload.as_ref()?
+        else {
+            return None;
+        };
+        let _live_owner = inspection.owner.upgrade()?;
+        let _live_session = inspection.session.upgrade()?;
+        inspection
+            .session
+            .ptr_eq(session)
+            .then_some((
+                &inspection.root,
+                inspection.name.as_ref(),
+                inspection.loaded,
+                inspection.read_only,
+            ))
+    }
+
+    /// Retain builtin receiver provenance without additional payload or a
+    /// class-name registry entry. Generic decoding must not issue this mark.
+    pub fn with_authored_portfolio(self) -> Self {
+        self.with_portfolio_covariance_certificate(None)
+    }
+
+    pub fn with_portfolio_covariance_certificate(
+        self,
+        certificate: Option<&PortfolioCovarianceCertificate>,
+    ) -> Self {
+        assert!(
+            self.is_class(runmat_types::standard::PORTFOLIO)
+                && self.selected_class().is_none()
+                && !self.has_native_payload(),
+            "Portfolio origin requires a canonical, unowned receiver",
+        );
+        let certificate = certificate
+            .filter(|proof| proof.binds_property(self.property(PORTFOLIO_COVARIANCE)))
+            .cloned();
+        self.with_native(NativeObjectPayload::AuthoredPortfolio(
+            AuthoredPortfolioState(certificate),
+        ))
+    }
+
+    pub fn is_authored_portfolio(&self) -> bool {
+        matches!(
+            self.generation().native_payload.as_ref(),
+            Some(NativeObjectPayload::AuthoredPortfolio(_))
+        )
+    }
+
+    pub fn portfolio_covariance_certificate(&self) -> Option<&PortfolioCovarianceCertificate> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::AuthoredPortfolio(state) => state.0.as_ref(),
+            _ => None,
+        }
+    }
+
     pub fn with_memmap_receiver(self, receiver: MemmapReceiverState) -> Self {
         self.with_native(NativeObjectPayload::MemmapReceiver(SharedNativeState::new(
             receiver,
@@ -875,6 +1016,39 @@ impl ObjectInstance {
         self.generation().native_payload.is_some()
     }
 
+    /// Attach only to an unpublished ordinary Plan. Copying a Plan's
+    /// properties never turns a detached value into an admitted Plan.
+    #[doc(hidden)]
+    pub fn attach_loaded_build_plan_unbounded(
+        &mut self,
+        lease: BuildPlanSourceLease,
+    ) -> bool {
+        if !self.is_class(runmat_types::standard::BUILD_PLAN) {
+            return false;
+        }
+        let Some(payload) = self.generation_mut_unique() else {
+            return false;
+        };
+        if payload.payload_claim.is_some()
+            || payload.class_name.has_retained_claim()
+            || payload.selected_class.is_some()
+            || payload.bootstrapped_value_class.is_some()
+            || payload.native_payload.is_some()
+        {
+            return false;
+        }
+        payload.native_payload = Some(NativeObjectPayload::LoadedBuildPlan(lease));
+        true
+    }
+
+    #[doc(hidden)]
+    pub fn loaded_build_plan_lease(&self) -> Option<&BuildPlanSourceLease> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::LoadedBuildPlan(lease) => Some(lease),
+            _ => None,
+        }
+    }
+
     pub fn for_each_native_value<'a>(&'a self, mut visitor: impl FnMut(&'a Value)) {
         if let Some(warm) = self.active_set_warm_start_payload() {
             visitor(warm.x());
@@ -922,7 +1096,9 @@ impl ObjectInstance {
                     visitor(snapshot);
                 }
             }
-            Some(NativeObjectPayload::DeferredTall(value)) => visitor(value.get().source()),
+            Some(NativeObjectPayload::DeferredTall(value)) => {
+                value.get().for_each_retained_value(visitor)
+            }
             _ => {}
         }
     }
@@ -968,9 +1144,7 @@ impl ObjectInstance {
                     _ => None,
                 }
             }
-            Some(NativeObjectPayload::DeferredTall(value)) if index == 0 => {
-                Some(value.get().source())
-            }
+            Some(NativeObjectPayload::DeferredTall(value)) => value.get().retained_value_at(index),
             _ => None,
         }
     }

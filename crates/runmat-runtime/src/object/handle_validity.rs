@@ -3,9 +3,13 @@ use crate::call::BuiltinArguments;
 use crate::context::RuntimeContext;
 use crate::execution::{await_cancellable_with_token, RootedValue};
 use crate::{RuntimeError, Value, HANDLE_VALID_FLAG_PROPERTY};
+use futures::future::{select, Either};
 use runmat_execution::cancellation::CancellationToken;
-use runmat_types::standard::HTML_VIEWER;
+use runmat_types::standard::{HTML_VIEWER, MATLAB_PROJECT};
 use runmat_value::HandleRef;
+use std::sync::Arc;
+
+use super::stored_property_wait::{PropertyCondition, StoredPropertyWatch};
 
 /// Read an issued graphics handle's identity without granting property access.
 pub(crate) fn graphics_handle_lease(
@@ -24,9 +28,9 @@ pub(crate) fn set(
     handle: &HandleRef,
     valid: bool,
 ) -> Result<bool, RuntimeError> {
-    if handle.class_name == HTML_VIEWER {
-        // A Viewer retires only when its selected tab retires. Generic object
-        // invalidation would leave the real tab open without a working handle.
+    if handle.class_name == HTML_VIEWER || handle.class_name == MATLAB_PROJECT {
+        // These receivers retire through their selected host owner. The
+        // ordinary object flag cannot close or revive that authority.
         return Ok(false);
     }
     let _receiver = RootedValue::in_optional_context(Value::HandleObject(handle.clone()), runtime)?;
@@ -38,6 +42,7 @@ pub(crate) fn set(
                     receiver.kind(),
                     runmat_value::GraphicsReceiverKind::UiTable { .. }
                         | runmat_value::GraphicsReceiverKind::AppControl { .. }
+                        | runmat_value::GraphicsReceiverKind::Menu
                         | runmat_value::GraphicsReceiverKind::GridLayoutOptions { .. }
                 )
             }))
@@ -121,7 +126,15 @@ fn ordinary_wait_error(detail: &'static str) -> RuntimeError {
         .build()
 }
 
-fn observe(handle: &HandleRef) -> Result<Option<runmat_gc::GcValueRetirement>, RuntimeError> {
+struct PendingObservation {
+    retirement: runmat_gc::GcValueRetirement,
+    property: Option<Arc<StoredPropertyWatch>>,
+}
+
+fn observe(
+    handle: &HandleRef,
+    condition: Option<&PropertyCondition>,
+) -> Result<Option<PendingObservation>, RuntimeError> {
     let target = runmat_gc::gc_read_value(&handle.target).map_err(|_| {
         ordinary_wait_error("waitfor: the original handle allocation is no longer available")
     })?;
@@ -148,7 +161,8 @@ fn observe(handle: &HandleRef) -> Result<Option<runmat_gc::GcValueRetirement>, R
             "waitfor: expected a selected handle class",
         ));
     }
-    if crate::class_registry::checked_receiver_projection(object)?.is_some_and(|selected| {
+    let selected = crate::class_registry::checked_receiver_projection(object)?;
+    if selected.as_ref().is_some_and(|selected| {
         selected
             .receiver_property(object.class_name(), &HANDLE_VALID_FLAG_PROPERTY.into())
             .is_some()
@@ -170,15 +184,29 @@ fn observe(handle: &HandleRef) -> Result<Option<runmat_gc::GcValueRetirement>, R
             "waitfor: the stored flag does not prove exact handle retirement",
         ));
     }
-    Ok(observation)
+    let Some(retirement) = observation else {
+        return Ok(None);
+    };
+    let property = if let Some(condition) = condition {
+        let Some(property) = condition.register(&target, object, selected.as_ref())? else {
+            return Ok(None);
+        };
+        Some(property)
+    } else {
+        None
+    };
+    Ok(Some(PendingObservation {
+        retirement,
+        property,
+    }))
 }
 
-/// The original rooted handle, retirement signal, and invocation. Obtaining
+/// The original rooted handle, exact observation, and invocation. Obtaining
 /// this request does not confer any authority over a graphics callback.
 #[doc(hidden)]
 pub struct OrdinaryHandleWaitRequest {
     arguments: BuiltinArguments,
-    retirement: runmat_gc::GcValueRetirement,
+    observation: PendingObservation,
     runtime: crate::context::RuntimeContextLocalId,
     generation: CancellationToken,
 }
@@ -197,17 +225,33 @@ impl OrdinaryHandleWaitRequest {
                 "waitfor: the selected ordinary handle invocation changed",
             ));
         }
-        let result = await_cancellable_with_token(&self.generation, self.retirement.retired())
+        let pending = async {
+            let retirement = self.observation.retirement.retired();
+            if let Some(property) = &self.observation.property {
+                // A property match before retirement stays visible even if
+                // both events occurred before this invocation next polled.
+                let property = std::pin::pin!(property.result());
+                let retirement = std::pin::pin!(retirement);
+                match select(property, retirement).await {
+                    Either::Left((result, _)) => result,
+                    Either::Right(((), _)) => Ok(()),
+                }
+            } else {
+                retirement.await;
+                Ok(())
+            }
+        };
+        let result = await_cancellable_with_token(&self.generation, pending)
             .await
-            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)));
+            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
         drop(self.arguments);
         result
     }
 }
 
 impl RuntimeContext {
-    /// Observe semantic deletion of an ordinary handle on the existing
-    /// Runtime lane. This does not register a language builtin or acquire
+    /// Observe semantic deletion or a selected stored-property commit on the
+    /// existing Runtime lane. This does not register a builtin or acquire
     /// native callback dispatch authority from the handle. A nested call
     /// borrows only its already-selected callback's native authority.
     #[doc(hidden)]
@@ -231,26 +275,34 @@ impl RuntimeContext {
                 return Err(crate::execution::ExecutionServiceError::Cancelled
                     .into_runtime_error_in_context(Some(self)));
             }
-            let (1, Some(Value::HandleObject(handle))) = (arguments.len(), arguments.first())
+            let (1..=3, Some(Value::HandleObject(handle))) = (arguments.len(), arguments.first())
             else {
-                return Err(ordinary_wait_error("waitfor: expected one ordinary handle"));
+                return Err(ordinary_wait_error(
+                    "waitfor: expected an ordinary handle and optional property and value",
+                ));
             };
-            let Some(retirement) = observe(handle)? else {
+            let condition = PropertyCondition::prepare(&arguments)?;
+            let Some(observation) = observe(handle, condition.as_ref())? else {
                 return Ok(());
             };
             let request = OrdinaryHandleWaitRequest {
                 arguments,
-                retirement,
+                observation,
                 runtime: self.local_identity(),
                 generation: cancellation,
             };
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-            if self.graphics_callback_mutation().is_some() {
-                let host = self
-                    .service_ports()
-                    .require_graphics_presentation(WAITFOR)
-                    .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-                return host.prepare_native_nested_handle_wait(self, request)?.await;
+            {
+                let selected_callback = self.graphics_callback_mutation().is_some();
+                #[cfg(feature = "menu-qualification")]
+                let selected_callback = selected_callback || self.foreground_graphics_lifecycle().is_some();
+                if selected_callback {
+                    let host = self
+                        .service_ports()
+                        .require_graphics_presentation(WAITFOR)
+                        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+                    return host.prepare_native_nested_handle_wait(self, request)?.await;
+                }
             }
             if self
                 .service_ports()

@@ -11,6 +11,7 @@ pub(super) async fn dispatch(
         context,
         imports,
         pc,
+        span,
         source_id,
         source_ref,
         call_arg_spans,
@@ -90,6 +91,39 @@ pub(super) async fn dispatch(
         }
         _ => unreachable!("ordinary semantic-call route received another instruction"),
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let command_span = span.filter(|span| {
+        out_count == 0
+            && matches!(&identity, runmat_hir::CallableIdentity::DynamicName(name) if name.0 == "buildtool")
+            && source_ref.is_some_and(|source| {
+                context.runtime.service_ports().program().is_some_and(|service| {
+                    service.is_selected_build_tool_command(&context.runtime, source, *span, arg_count)
+                })
+            })
+    });
+    #[cfg(target_arch = "wasm32")]
+    let command_span = {
+        let _ = span;
+        None
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    if command_span.is_some() {
+        let runtime = &context.runtime;
+        let workspace = runtime
+            .service_ports()
+            .require_workspace("resolve the BuildTool workspace binding")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
+        if workspace
+            .try_lookup_with_context(runtime, "buildtool")?
+            .is_some()
+        {
+            return Err(runmat_runtime::build_runtime_error(
+                "command syntax cannot invoke the workspace variable 'buildtool'",
+            )
+            .with_identifier("RunMat:BuildTool:VariableShadowsCommand")
+            .build());
+        }
+    }
     let result = handle_user_function_call(
         calls::UserCallContext {
             runtime: &context.runtime,
@@ -106,6 +140,7 @@ pub(super) async fn dispatch(
         },
         stack,
         arg_count,
+        command_span,
     )
     .await?;
     match publication {

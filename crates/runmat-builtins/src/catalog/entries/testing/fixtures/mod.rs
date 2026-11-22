@@ -10,28 +10,48 @@ mod inference;
 #[cfg(test)]
 mod tests;
 
-const PATH_INPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
-    name: "folder",
-    ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "One host path. Multiple folders and name-value options are not yet supported.",
-}];
-const NO_INPUTS: &[BuiltinParamDescriptor] = &[];
-const RECEIVER_AND_FIXTURE: &[BuiltinParamDescriptor] = &[
+const PATH_INPUT: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {
-        name: "testCase",
+        name: "folders",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "TestCase or subclass in an active test lifecycle.",
+        description: "Existing folders as a character vector, string array or cell array of character vectors.",
     },
+    BuiltinParamDescriptor {
+        name: "Name,Value",
+        ty: BuiltinParamType::PropertyValue,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Optional IncludingSubfolders and Position controls.",
+    },
+];
+const NO_INPUTS: &[BuiltinParamDescriptor] = &[];
+const TEST_CASE_RECEIVER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "testCase",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "TestCase or subclass in an active test lifecycle.",
+};
+const RECEIVER_AND_FIXTURE: &[BuiltinParamDescriptor] = &[
+    TEST_CASE_RECEIVER,
     BuiltinParamDescriptor {
         name: "fixture",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
         description: "Handle fixture object.",
+    },
+];
+const SHARED_INPUTS: &[BuiltinParamDescriptor] = &[
+    TEST_CASE_RECEIVER,
+    BuiltinParamDescriptor {
+        name: "fixtureClassName",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Fully qualified concrete fixture class to select.",
     },
 ];
 const TEARDOWN_INPUTS: &[BuiltinParamDescriptor] = &[
@@ -73,7 +93,7 @@ const EMPTY_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
 }];
 
 const PATH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
-    label: "fixture = matlab.unittest.fixtures.PathFixture(folder)",
+    label: "fixture = matlab.unittest.fixtures.PathFixture(folders, Name, Value)",
     inputs: PATH_INPUT,
     outputs: OBJECT_OUTPUT,
 }];
@@ -85,6 +105,11 @@ const TEMP_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescrip
 const APPLY_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "fixture = applyFixture(testCase, fixture)",
     inputs: RECEIVER_AND_FIXTURE,
+    outputs: OBJECT_OUTPUT,
+}];
+const SHARED_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "fixtures = getSharedTestFixtures(testCase, fixtureClassName)",
+    inputs: SHARED_INPUTS,
     outputs: OBJECT_OUTPUT,
 }];
 const TEARDOWN_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
@@ -119,6 +144,12 @@ pub const TEMPORARY_FOLDER_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescri
 };
 pub const APPLY_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: APPLY_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: FIXTURE_ERRORS,
+};
+pub const SHARED_FIXTURES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: SHARED_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: FIXTURE_ERRORS,
@@ -203,11 +234,16 @@ pub const PATH_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinitio
     docs: documentation::PATH_FIXTURE,
     descriptor: &PATH_FIXTURE_DESCRIPTOR,
     infer: inference::path_fixture,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
-    capabilities: &[],
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::FilesystemRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
+    capabilities: &[CapabilityRequirement::Filesystem],
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
     environment_effect: None,
-    purity: BuiltinPurity::Pure,
+    purity: BuiltinPurity::DeterministicReadOnly,
 });
 pub const TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
     name: "matlab.unittest.fixtures.TemporaryFolderFixture",
@@ -254,9 +290,22 @@ pub const ADD_TEARDOWN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinitio
     purity: BuiltinPurity::Impure,
 });
 
+pub const SHARED_FIXTURES_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.TestCase.getSharedTestFixtures",
+    docs: documentation::SHARED_FIXTURES,
+    descriptor: &SHARED_FIXTURES_DESCRIPTOR,
+    infer: inference::get_shared_test_fixtures,
+    effects: &[EffectKind::EnvironmentRead, EffectKind::MayThrow],
+    capabilities: &[],
+    async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+    environment_effect: None,
+    purity: BuiltinPurity::DeterministicReadOnly,
+});
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PATH_FIXTURE_CATALOG_ENTRY,
     &TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY,
     &APPLY_FIXTURE_CATALOG_ENTRY,
     &ADD_TEARDOWN_CATALOG_ENTRY,
+    &SHARED_FIXTURES_CATALOG_ENTRY,
 ];

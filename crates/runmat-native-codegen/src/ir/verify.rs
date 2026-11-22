@@ -1032,6 +1032,7 @@ fn consume_rvalue_sequence_locals(
             if call.requires_local_script_secret() {
                 return Err("native IR cannot carry a local script vault call".into());
             }
+            call.validate_authored_free_arguments().map_err(str::to_owned)?;
             for sequence in call.args.iter().filter_map(|argument| match argument {
                 runmat_mir::MirCallArg::CapturedSequence(sequence) => Some(*sequence),
                 _ => None,
@@ -1459,6 +1460,12 @@ fn rvalue_selector_arity_valid_without_regions(value: &runmat_mir::MirRvalue) ->
         runmat_mir::MirRvalue::Index { indexing, .. } => {
             indexing.components.len() <= u32::BITS as usize
         }
+        runmat_mir::MirRvalue::SubscriptChain(chain) => {
+            chain
+                .steps
+                .iter()
+                .all(|step| step.validate_authored_arguments().is_ok())
+        }
         runmat_mir::MirRvalue::ShortCircuit { right_temps, .. } => {
             right_temps.iter().all(|statement| {
                 !matches!(
@@ -1513,14 +1520,17 @@ fn expansion_source_selector_arity_valid_without_regions(
         runmat_mir::MirExpansionSource::SubscriptChain(chain) => chain
             .steps
             .iter()
-            .filter_map(|step| match step {
-                runmat_mir::MirSubscriptStep::Index(indexing) => Some(indexing),
-                runmat_mir::MirSubscriptStep::DottedInvoke { .. } => None,
+            .all(|step| match step {
+                runmat_mir::MirSubscriptStep::Index(indexing) => {
+                    indexing.components.len() <= u32::BITS as usize
+                }
+                runmat_mir::MirSubscriptStep::DottedInvoke { .. } => {
+                    step.validate_authored_arguments().is_ok()
+                }
                 runmat_mir::MirSubscriptStep::Member(_)
                 | runmat_mir::MirSubscriptStep::DynamicMember(_)
-                | runmat_mir::MirSubscriptStep::PreparedDynamicMember(_) => None,
-            })
-            .all(|indexing| indexing.components.len() <= u32::BITS as usize),
+                | runmat_mir::MirSubscriptStep::PreparedDynamicMember(_) => true,
+            }),
         runmat_mir::MirExpansionSource::CellContents { indexing, .. } => {
             indexing.components.len() <= u32::BITS as usize
         }

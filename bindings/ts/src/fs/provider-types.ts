@@ -108,12 +108,14 @@ export interface RunMatWorkspaceTransfer {
 
 export interface RunMatFilesystemProvider {
   workspaceTransfer?: RunMatWorkspaceTransfer;
+  /** Only for a trusted, in-process capture/publish/lookup implementation. */
+  readonly localWorkspaceTransactions?: true;
   /** Both inventory methods and immutable reads must bind to the same selected store. */
   lookupPinnedInput?(snapshotId: string, path: string): RunMatMaybePromise<PinnedInputLookup>;
   readPinnedInputDirectoryPage?(snapshotId: string, directory: string, after: string | null): RunMatMaybePromise<PinnedInputPage>;
-  /** Captures one authoritative inventory, including accepted working documents. */
+  /** Inline transaction for local providers. Remote projects use workspaceTransfer. */
   captureWorkspace?(request: WorkspaceCaptureRequest): RunMatMaybePromise<WorkspaceSnapshot>;
-  /** Receipt lookup is scoped to the exact original conditional publication. */
+  /** Local inline receipt lookup, scoped to the original conditional publication. */
   lookupWorkspacePublication?(request: WorkspacePublicationRequest): RunMatMaybePromise<WorkspacePublicationOutcome | null>;
   publishWorkspace?(request: WorkspacePublicationRequest): RunMatMaybePromise<WorkspacePublicationOutcome>;
   publishOutput?(path: string, data: Uint8Array, expectedVersionId: string | null): RunMatMaybePromise<string>;

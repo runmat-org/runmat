@@ -199,7 +199,7 @@ mod tests {
             .generic_native_cache
             .resolve_or_compile(
                 &unit,
-                Some("settingsPolicy"),
+                Some(unit.native_test_procedure("settingsPolicy")),
                 runmat_native_codegen::NativeLivenessAdmission::AuthorizedUnbounded,
             )
             .unwrap();

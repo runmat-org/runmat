@@ -13,6 +13,33 @@ invalidates the old attachment, including a Figure A-to-B-to-A transition. The e
 plot domain remains SharedGlobalRegistry. The port does not claim a private
 session registry, cross-worker authority or callback authority.
 
+## Menu keyboard input
+
+The focused app surface can route a menu key through the same input turn as a
+pointer gesture. The turn checks the original attachment and its active Figure
+before calling the renderer. Camera input and replay do not carry menu keys.
+The renderer selects a mnemonic only from rows painted for the current menu
+revision. A branch opening or leaf selection can reach the callback queue only
+after its frame presents. Changing the scene or losing the surface retires the
+previous input receipt.
+
+The selected input wire distinguishes Alt hint changes, mnemonic characters,
+accelerator characters and dismissal. The embedding host must listen to its
+own focused canvas, ignore composition and repeated strokes, and leave text
+input to the focused editor. A pointer-only embedding does not expose keyboard
+navigation. This transport does not enable the language constructors or establish
+access to screen coordinates for context-menu callback data.
+
+The selected popup owner polls the original opening callback ticket. A pending
+ticket keeps its popup pending, and retiring the exact attachment prevents
+mounting. The idle caller drains the existing queue before polling; a
+foreground caller must leave draining to the admitted execution. The popup is
+acknowledged only after its own paint, even if the Figure presented an earlier
+sizing pass. Programmatic opening uses the same selected canvas and renderer.
+It skips the opening callback and can return an outside-viewport or
+no-visible-items result without a paint claim. A bare selected `uifigure`
+records its viewport even before controls or a menu bar are attached.
+
 `admit_scene_update` validates the original Runtime, surface lifetime, current
 Figure target and exact receiver/scene lease without rendering. The later
 `present_scene_update` independently checks the resulting exact scene and
@@ -76,17 +103,26 @@ rectangle from `Position`, `InnerPosition`, and `OuterPosition`. Labels
 outside a grid use their assigned rectangle. A missing measured rectangle
 produces an error.
 
-The internal label constructor accepts the exact parent positionally or as a
-`Parent` name-value argument. `Enable` accepts the shared on/off inputs and
-dims disabled labels in both native and browser rendering. Runtime readback
-currently represents the on/off state as logical. These forms use the existing
-selected Figure owner; they do not enable public label registration.
+On a selected Figure host, pass a live Figure, Panel, Tab, ButtonGroup, or
+GridLayout to `uilabel`, either positionally or as the `Parent` name-value
+argument. Omitting the parent asks the host to mount a new app Figure. Labels
+in a ButtonGroup are passive children and do not change its selection.
+`Enable` accepts the shared on/off inputs and dims a disabled label in both
+native and browser rendering. Runtime returns the on/off state as logical.
+These forms use the existing Figure owner in the selected profile.
 
 The shared renderer aligns label text at the top, center, or bottom of
 the assigned rectangle. It uses the same italic text layout for painting
-and grid fit measurements. Transparent label backgrounds read back as
-`'none'`. Figure scenes with nondefault label text styling use scene
-version 10; ordinary controls retain version 9 and restore without the new
+and grid fit measurements. Set `FontColor` or `BackgroundColor` with an RGB
+row, a supported color name, or a three- or six-digit hex code. Reading an
+assigned color returns a double RGB row; `'#F80'` and `'#ff8800'` produce the
+same row. Set `BackgroundColor` to `'none'` to make the label transparent.
+Reading a transparent background returns `'none'`. If you leave
+`FontColor` unset, both the property and the shared native and Browser
+painter use the effective RunMat Figure palette. A saved scene keeps
+an unset color theme-dependent and retains an assigned RGB color.
+Figure scenes with nondefault label text styling use scene version 10;
+ordinary controls retain version 9 and restore without the additional
 fields. `FontWeight` defaults to `'normal'`. For `'bold'`, the renderer
 uses the same heavier glyph fill as plot text, and grid fit measures those
 painted bounds. Scenes that use bold label text require version 11.
@@ -112,8 +148,8 @@ value in this property, preserving its type and shape. The originating
 Runtime retains it until replacement or deletion. A `UserData`-only update
 does not repaint the Figure, and scene snapshots never include the value.
 
-Assign `Parent` on its own to move a live label to its app Figure or
-another panel, tab, or grid in that same Figure. The label keeps its
+Assign `Parent` on its own to move a live label to its Figure or to
+another panel, tab, button group, or grid in that same Figure. The label keeps its
 receiver and slot. Assigning its current parent leaves the order and
 `Layout` unchanged. Entering a new grid uses that grid's automatic placement
 and a new `Layout` object. A precommit refusal leaves the old parent and
@@ -151,8 +187,10 @@ position and identity. The selected host stages the new scene for the next
 flush. Numeric and implicit `clf` targets still use the legacy path. See
 [MathWorks' clear semantics](https://www.mathworks.com/help/matlab/ref/clf.html).
 
-Public `uilabel` still needs the remaining parent forms, text interpreters,
-and accessibility, appearance, and lifecycle properties. See the
+Stock `uilabel` registration still requires text interpreters, the remaining
+appearance and callback properties, and native and Browser acceptance.
+Moving a label between separate Figures is outside the current scene
+transaction. See the
 [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
 and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 

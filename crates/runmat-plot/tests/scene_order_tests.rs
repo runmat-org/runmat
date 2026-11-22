@@ -15,6 +15,7 @@ fn node(name: &str, pipeline_type: PipelineType, albedo: Vec4, alpha_mode: Alpha
         cast_shadows: false,
         receive_shadows: false,
         axes_index: 0,
+        figure_series: None,
         parent: None,
         children: Vec::new(),
         render_data: Some(RenderData {
