@@ -174,7 +174,7 @@ pub(super) struct Rows<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum Coefficients<'a> {
+pub(super) enum Coefficients<'a> {
     Dense {
         shape: [usize; 2],
         data: &'a [f64],
@@ -203,6 +203,55 @@ impl<'a> Rows<'a> {
                 ))
             }
         };
+        let coefficients = Coefficients::admit(matrix, work).await?;
+        let [rows, _] = coefficients.shape();
+        let width = rhs
+            .asset_extent(rhs_key)
+            .map_err(|_| invalid("linear constraint right-hand side must be a vector"))?;
+        if width != rows && width != 1 {
+            return Err(invalid(
+                "linear constraint right-hand side must have one value per row",
+            ));
+        }
+        rhs.validate(rhs_key, work).await?;
+        Ok(Some(Self {
+            matrix,
+            coefficients,
+            rhs,
+        }))
+    }
+
+    pub(super) fn matrix(&self) -> &'a Value {
+        self.matrix
+    }
+
+    pub(super) fn rows(&self) -> usize {
+        self.coefficients.shape()[0]
+    }
+
+    pub(super) fn columns(&self) -> usize {
+        self.coefficients.shape()[1]
+    }
+
+    pub(super) fn column(&self, column: usize) -> Column<'_> {
+        self.coefficients.column(column)
+    }
+
+    pub(super) fn rhs(&self, row: usize) -> f64 {
+        self.rhs.vector_value(row)
+    }
+
+    pub(super) async fn project_rhs(
+        &self,
+        property: Property,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Value> {
+        self.rhs.project(property, self.rows(), work).await
+    }
+}
+
+impl<'a> Coefficients<'a> {
+    pub(super) async fn admit(matrix: &'a Value, work: &mut Work<'_>) -> BuiltinResult<Self> {
         let coefficients = match matrix {
             Value::Num(scalar) => Coefficients::Dense {
                 shape: [1, 1],
@@ -226,25 +275,7 @@ impl<'a> Rows<'a> {
                 let data = sparse
                     .as_f64_slice()
                     .ok_or_else(|| invalid("linear sparse matrix requires real double storage"))?;
-                let mut validator = SparseCscValidation::new(
-                    sparse.rows,
-                    sparse.cols,
-                    sparse.col_ptrs.clone(),
-                    sparse.row_indices.clone(),
-                    data.len(),
-                )
-                .map_err(|_| invalid("invalid sparse linear constraint matrix"))?;
-                let quantum =
-                    std::num::NonZeroUsize::new(Work::CHUNK).expect("positive work chunk");
-                loop {
-                    let done = validator
-                        .advance(quantum)
-                        .map_err(|_| invalid("invalid sparse linear constraint matrix"))?;
-                    work.completed(Work::CHUNK).await?;
-                    if done {
-                        break;
-                    }
-                }
+                validate_sparse_matrix(sparse, data.len(), work).await?;
                 Coefficients::Sparse {
                     matrix: sparse,
                     data,
@@ -258,14 +289,6 @@ impl<'a> Rows<'a> {
                 "clear a linear constraint by setting both properties to []",
             ));
         }
-        let width = rhs
-            .asset_extent(rhs_key)
-            .map_err(|_| invalid("linear constraint right-hand side must be a vector"))?;
-        if width != rows && width != 1 {
-            return Err(invalid(
-                "linear constraint right-hand side must have one value per row",
-            ));
-        }
         let data = match coefficients {
             Coefficients::Dense { data, .. } | Coefficients::Sparse { data, .. } => data,
         };
@@ -275,28 +298,11 @@ impl<'a> Rows<'a> {
             }
             work.completed(chunk.len()).await?;
         }
-        rhs.validate(rhs_key, work).await?;
-        Ok(Some(Self {
-            matrix,
-            coefficients,
-            rhs,
-        }))
+        Ok(coefficients)
     }
 
-    pub(super) fn matrix(&self) -> &'a Value {
-        self.matrix
-    }
-
-    pub(super) fn rows(&self) -> usize {
-        self.coefficients.shape()[0]
-    }
-
-    pub(super) fn columns(&self) -> usize {
-        self.coefficients.shape()[1]
-    }
-
-    pub(super) fn column(&self, column: usize) -> Column<'_> {
-        match self.coefficients {
+    pub(super) fn column(self, column: usize) -> Column<'a> {
+        match self {
             Coefficients::Dense {
                 shape: [rows, _],
                 data,
@@ -308,21 +314,7 @@ impl<'a> Rows<'a> {
         }
     }
 
-    pub(super) fn rhs(&self, row: usize) -> f64 {
-        self.rhs.vector_value(row)
-    }
-
-    pub(super) async fn project_rhs(
-        &self,
-        property: Property,
-        work: &mut Work<'_>,
-    ) -> BuiltinResult<Value> {
-        self.rhs.project(property, self.rows(), work).await
-    }
-}
-
-impl Coefficients<'_> {
-    fn shape(self) -> [usize; 2] {
+    pub(super) fn shape(self) -> [usize; 2] {
         match self {
             Self::Dense { shape, .. } => shape,
             Self::Sparse { matrix, .. } => [matrix.rows, matrix.cols],
@@ -330,9 +322,42 @@ impl Coefficients<'_> {
     }
 }
 
+pub(super) async fn validate_sparse_matrix(
+    sparse: &SparseTensor,
+    stored_values: usize,
+    work: &mut Work<'_>,
+) -> BuiltinResult<()> {
+    let mut validator = SparseCscValidation::new(
+        sparse.rows,
+        sparse.cols,
+        sparse.col_ptrs.clone(),
+        sparse.row_indices.clone(),
+        stored_values,
+    )
+    .map_err(|_| invalid("invalid sparse constraint matrix"))?;
+    let quantum = std::num::NonZeroUsize::new(Work::CHUNK).expect("positive work chunk");
+    loop {
+        let done = validator
+            .advance(quantum)
+            .map_err(|_| invalid("invalid sparse constraint matrix"))?;
+        work.completed(Work::CHUNK).await?;
+        if done {
+            return Ok(());
+        }
+    }
+}
+
 pub(super) enum Column<'a> {
     Dense(&'a [f64]),
     Sparse(&'a [usize], &'a [f64]),
+}
+
+pub(super) async fn stack_coefficients(
+    top: Coefficients<'_>,
+    bottom: Coefficients<'_>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Value> {
+    append::stack_coefficients(top, bottom, work).await
 }
 
 impl Column<'_> {

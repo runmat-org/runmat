@@ -20,22 +20,7 @@ pub(super) async fn stack(
     let rows = old_rows
         .checked_add(bottom.rows())
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-    let columns = top.columns();
-    let matrix = match (top.coefficients, bottom.coefficients) {
-        (Coefficients::Dense { data: first, .. }, Coefficients::Dense { data: second, .. }) => {
-            work.tensor([rows, columns], |index| {
-                let row = index % rows;
-                let col = index / rows;
-                if row < old_rows {
-                    first[col * old_rows + row]
-                } else {
-                    second[col * bottom.rows() + (row - old_rows)]
-                }
-            })
-            .await?
-        }
-        _ => stack_sparse(top, bottom, rows, columns, work).await?,
-    };
+    let matrix = stack_coefficients(top.coefficients, bottom.coefficients, work).await?;
     let rhs = work
         .tensor([rows, 1], |row| {
             if row < old_rows {
@@ -48,9 +33,41 @@ pub(super) async fn stack(
     Ok((matrix, rhs))
 }
 
+pub(super) async fn stack_coefficients(
+    top: Coefficients<'_>,
+    bottom: Coefficients<'_>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Value> {
+    let [old_rows, columns] = top.shape();
+    let [new_rows, new_columns] = bottom.shape();
+    if columns != new_columns {
+        return Err(invalid(
+            "cannot append matrices with different asset counts",
+        ));
+    }
+    let rows = old_rows
+        .checked_add(new_rows)
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+    match (top, bottom) {
+        (Coefficients::Dense { data: first, .. }, Coefficients::Dense { data: second, .. }) => {
+            work.tensor([rows, columns], |index| {
+                let row = index % rows;
+                let col = index / rows;
+                if row < old_rows {
+                    first[col * old_rows + row]
+                } else {
+                    second[col * new_rows + (row - old_rows)]
+                }
+            })
+            .await
+        }
+        _ => stack_sparse(top, bottom, rows, columns, work).await,
+    }
+}
+
 async fn stack_sparse(
-    top: &Rows<'_>,
-    bottom: &Rows<'_>,
+    top: Coefficients<'_>,
+    bottom: Coefficients<'_>,
     rows: usize,
     columns: usize,
     work: &mut Work<'_>,
@@ -58,9 +75,9 @@ async fn stack_sparse(
     let runtime = work.runtime;
     let overflow = || allocation(runtime, HostAllocationError::Overflow);
     let class = ExactHostSparseClass::Numeric(NumericDType::F64);
-    let nnz = stored_count(top.coefficients, work)
+    let nnz = stored_count(top, work)
         .await?
-        .checked_add(stored_count(bottom.coefficients, work).await?)
+        .checked_add(stored_count(bottom, work).await?)
         .ok_or_else(overflow)?;
     let bytes = sparse_publication_bytes(class, rows, columns, nnz)
         .map_err(|cause| allocation(runtime, cause))?;
@@ -76,7 +93,7 @@ async fn stack_sparse(
     let mut written = 0;
     output.pointer(0, written).map_err(map)?;
     for col in 0..columns {
-        for (block, offset) in [(top, 0), (bottom, top.rows())] {
+        for (block, offset) in [(top, 0), (bottom, top.shape()[0])] {
             let source = block.column(col);
             let dense = matches!(&source, Column::Dense(_));
             for start in (0..source.len()).step_by(Work::CHUNK) {

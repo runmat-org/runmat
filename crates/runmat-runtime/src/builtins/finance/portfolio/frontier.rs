@@ -295,6 +295,15 @@ impl<'a> Model<'a> {
                 "linear constraint column count differs from NumAssets",
             ));
         }
+        let groups = match groups::Rows::admit(&fields, work).await? {
+            Some(groups) => {
+                if groups.columns() != count {
+                    return Err(invalid("GroupMatrix column count differs from NumAssets"));
+                }
+                groups.lower(work).await?
+            }
+            None => None,
+        };
         let finite_scalar = |property: Property| -> BuiltinResult<Option<f64>> {
             Ok(optional_real(Some(raw(property)), property)?
                 .map(|view| view.scalar_value(property))
@@ -329,6 +338,7 @@ impl<'a> Model<'a> {
                 lower_budget,
                 upper_budget,
                 linear: authored,
+                groups,
                 compact_verified: false,
             },
             covariance: doubles(covariance),
@@ -603,6 +613,7 @@ struct FeasibleSet<'a> {
     lower_budget: Option<f64>,
     upper_budget: Option<f64>,
     linear: linear::Constraints<'a>,
+    groups: Option<groups::Lowered<'a>>,
     compact_verified: bool,
 }
 
@@ -697,6 +708,7 @@ impl FeasibleSet<'_> {
         let (a_eq, b_eq) = constraint_rows(
             self.count,
             authored_eq,
+            None,
             equality,
             RowMode::Holdings { cash, target },
             work,
@@ -705,6 +717,7 @@ impl FeasibleSet<'_> {
         let (a_ineq, b_ineq) = constraint_rows(
             self.count,
             authored_ineq,
+            self.groups.as_ref(),
             inequalities,
             RowMode::Holdings { cash, target: None },
             work,
@@ -734,7 +747,7 @@ impl FeasibleSet<'_> {
             return Ok(());
         }
         let [authored_eq, authored_ineq] = self.linear.pairs();
-        if authored_eq.is_none() && authored_ineq.is_none() {
+        if authored_eq.is_none() && authored_ineq.is_none() && self.groups.is_none() {
             return Err(unbounded());
         }
         // A finite lower/upper bound constrains the corresponding
@@ -769,6 +782,7 @@ impl FeasibleSet<'_> {
         let (a_eq, b_eq) = constraint_rows(
             self.count,
             authored_eq,
+            None,
             equality,
             RowMode::Recession {
                 normalization: Some(&normalization),
@@ -779,6 +793,7 @@ impl FeasibleSet<'_> {
         let (a_ineq, b_ineq) = constraint_rows(
             self.count,
             authored_ineq,
+            self.groups.as_ref(),
             inequalities,
             RowMode::Recession {
                 normalization: None,
@@ -1004,6 +1019,7 @@ enum RowMode<'a> {
 async fn constraint_rows(
     assets: usize,
     authored: Option<&linear::Rows<'_>>,
+    groups: Option<&groups::Lowered<'_>>,
     budget_rows: SumRows,
     mode: RowMode<'_>,
     work: &mut Work<'_>,
@@ -1023,8 +1039,12 @@ async fn constraint_rows(
         ));
     }
     let user_count = authored.map_or(0, linear::Rows::rows);
+    let group_rhs = groups.map_or(&[][..], groups::Lowered::rhs);
+    let budget_offset = user_count
+        .checked_add(group_rhs.len())
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let budget_count = budget_rows.iter().flatten().count();
-    let nrows = user_count
+    let nrows = budget_offset
         .checked_add(budget_count)
         .and_then(|count| {
             count.checked_add(usize::from(normalization.is_some() || target.is_some()))
@@ -1057,6 +1077,14 @@ async fn constraint_rows(
             work.completed(end - from).await?;
         }
     }
+    for chunk in group_rhs.chunks(Work::CHUNK) {
+        b.extend(
+            chunk
+                .iter()
+                .map(|&value| if homogeneous { 0. } else { value }),
+        );
+        work.completed(chunk.len()).await?;
+    }
     b.extend(
         budget_rows
             .iter()
@@ -1088,11 +1116,32 @@ async fn constraint_rows(
                 work.completed(end - from).await?;
             }
         }
+        if let Some(groups) = groups {
+            let source = groups.column(column);
+            for start in (0..source.len()).step_by(Work::CHUNK) {
+                let end = source.len().min(start.saturating_add(Work::CHUNK));
+                for index in start..end {
+                    let (row, coefficient) = source.at(index);
+                    for (side, row) in groups.indices(row).into_iter().enumerate() {
+                        if let Some(row) = row {
+                            push_coefficient(
+                                &mut indices,
+                                &mut coefficients,
+                                user_count + row,
+                                if side == 0 { -coefficient } else { coefficient },
+                                work.runtime,
+                            )?;
+                        }
+                    }
+                }
+                work.completed(end - start).await?;
+            }
+        }
         for (row, entry) in budget_rows.iter().flatten().enumerate() {
             push_coefficient(
                 &mut indices,
                 &mut coefficients,
-                user_count + row,
+                budget_offset + row,
                 entry.holding,
                 work.runtime,
             )?;
@@ -1101,7 +1150,7 @@ async fn constraint_rows(
             push_coefficient(
                 &mut indices,
                 &mut coefficients,
-                user_count + budget_count,
+                budget_offset + budget_count,
                 normalization[column],
                 work.runtime,
             )?;
@@ -1110,7 +1159,7 @@ async fn constraint_rows(
             push_coefficient(
                 &mut indices,
                 &mut coefficients,
-                user_count + budget_count,
+                budget_offset + budget_count,
                 target.mean[column],
                 work.runtime,
             )?;
@@ -1126,7 +1175,7 @@ async fn constraint_rows(
             push_coefficient(
                 &mut indices,
                 &mut coefficients,
-                user_count + row,
+                budget_offset + row,
                 entry.cash,
                 work.runtime,
             )?;
@@ -1135,7 +1184,7 @@ async fn constraint_rows(
             push_coefficient(
                 &mut indices,
                 &mut coefficients,
-                user_count + budget_count,
+                budget_offset + budget_count,
                 target.rate,
                 work.runtime,
             )?;

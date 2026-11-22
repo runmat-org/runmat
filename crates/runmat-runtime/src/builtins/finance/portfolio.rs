@@ -32,6 +32,8 @@ mod moments;
 mod evaluation;
 #[path = "portfolio/costs.rs"]
 mod costs;
+#[path = "portfolio/groups.rs"]
+mod groups;
 
 use runmat_builtins::PortfolioProperty as Property;
 
@@ -65,6 +67,7 @@ fn has_asset_contents(fields: &Fields<'_>) -> bool {
             Property::AEquality,
             Property::AInequality,
             Property::AssetList,
+            Property::GroupMatrix,
         ])
         .any(|property| fields[property as usize].is_some_and(|value| !is_empty(value)))
 }
@@ -140,22 +143,34 @@ fn read_authored_pair(
     properties: [Property; 2],
     products: usize,
 ) -> BuiltinResult<[Option<RootedValue>; 2]> {
-    if !(1..=2).contains(&products) {
-        return Err(invalid("Portfolio pair getters expect one or two results"));
+    read_authored_properties(runtime, args, method, properties, products)
+}
+
+fn read_authored_properties<const N: usize>(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    method: &'static str,
+    properties: [Property; N],
+    products: usize,
+) -> BuiltinResult<[Option<RootedValue>; N]> {
+    if !(1..=N).contains(&products) {
+        return Err(invalid(
+            "invalid output count for Portfolio property getter",
+        ));
     }
     let work = Work::capture_for(runtime, method)?;
     let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
     work.check()?;
     let Some((Value::Object(receiver), supplied)) = args.split_first() else {
         return Err(invalid(
-            "Portfolio pair getters require an authored receiver",
+            "Portfolio property getters require an authored receiver",
         ));
     };
     if !supplied.is_empty() {
-        return Err(invalid("Portfolio pair getters take only a Portfolio"));
+        return Err(invalid("Portfolio property getters take only a Portfolio"));
     }
     let fields = authored_fields(receiver)?;
-    let mut result = [None, None];
+    let mut result = std::array::from_fn(|_| None);
     for (slot, property) in result.iter_mut().zip(properties).take(products) {
         let value = fields[property as usize].expect("authored field");
         *slot = Some(RootedValue::in_captured_context(
@@ -270,6 +285,19 @@ async fn construct(
         }
         extent = Some(count);
     }
+    let group_matrix =
+        groups::matrix_value(authored[Property::GroupMatrix as usize], &mut work).await?;
+    if group_matrix.is_some() {
+        authored[Property::GroupMatrix as usize] = group_matrix.as_ref();
+    }
+    let groups = groups::Rows::admit(&authored, &mut work).await?;
+    if let Some(group) = &groups {
+        let count = group.columns();
+        if extent.is_some_and(|known| known != count) {
+            return Err(invalid("GroupMatrix column count differs from NumAssets"));
+        }
+        extent = Some(count);
+    }
     let mut numeric = [None; Property::ALL.len()];
     let mut has_asset_fields = false;
     for property in Property::VECTORS.into_iter().chain([Property::AssetCovar]) {
@@ -356,6 +384,16 @@ async fn construct(
         if let Some(pair) = pair {
             projected[matrix_key as usize] = pair.matrix().clone();
             projected[rhs_key as usize] = pair.project_rhs(rhs_key, &mut work).await?;
+        }
+    }
+    if let Some(groups) = groups {
+        for (property, value) in groups::PROPERTIES
+            .into_iter()
+            .zip(groups.project(&mut work).await?)
+        {
+            if let Some(value) = value {
+                projected[property as usize] = value;
+            }
         }
     }
     let prefix = match authored[Property::DefaultForAssetList as usize] {

@@ -54,6 +54,10 @@ fn set_init_port(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<Root
     ))
 }
 
+fn set_groups(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(groups::set(runtime, FunctionArgumentView::from_slice(args)))
+}
+
 fn measure(
     runtime: &RuntimeContext,
     model: &RootedValue,
@@ -126,6 +130,142 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetCovar", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetList", [0, 0], &[]);
+    let membership = Value::LogicalArray(
+        runmat_value::LogicalArray::new(vec![1, 0, 0, 1, 1, 0], vec![2, 3]).unwrap(),
+    );
+    let grouped = set_groups(
+        &runtime,
+        &[
+            empty.value().clone(),
+            membership.clone(),
+            Value::Num(0.),
+            tensor([1, 2], &[0.75, f64::INFINITY]),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&empty), "GroupMatrix", [0, 0], &[]);
+    assert_eq!(
+        object(&grouped).property("NumAssets"),
+        Some(&Value::Num(3.))
+    );
+    expect_tensor(
+        object(&grouped),
+        "GroupMatrix",
+        [2, 3],
+        &[1., 0., 0., 1., 1., 0.],
+    );
+    expect_tensor(object(&grouped), "LowerGroup", [2, 1], &[0., 0.]);
+    expect_tensor(
+        object(&grouped),
+        "UpperGroup",
+        [2, 1],
+        &[0.75, f64::INFINITY],
+    );
+    let projected = groups::get(&runtime, receiver_args(&grouped), 3).unwrap();
+    for (output, property) in projected
+        .iter()
+        .zip(["GroupMatrix", "LowerGroup", "UpperGroup"])
+    {
+        assert_eq!(
+            output.as_ref().map(RootedValue::value),
+            object(&grouped).property(property)
+        );
+    }
+    let [matrix, lower, upper] = groups::get(&runtime, receiver_args(&grouped), 1).unwrap();
+    assert!(matrix.is_some() && lower.is_none() && upper.is_none());
+    assert!(groups::get(&runtime, receiver_args(&grouped), 4).is_err());
+    let constructed = run(
+        &runtime,
+        &[
+            Value::string("group"),
+            membership,
+            Value::string("UpperGroup"),
+            Value::Num(0.5),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&constructed), "UpperGroup", [2, 1], &[0.5; 2]);
+    let sparse =
+        runmat_value::SparseTensor::new_logical(1, 3, vec![0, 1, 1, 2], vec![0, 0]).unwrap();
+    let sparse_group = set_groups(
+        &runtime,
+        &[
+            empty.value().clone(),
+            Value::SparseTensor(sparse),
+            Value::Num(f64::NEG_INFINITY),
+        ],
+    )
+    .unwrap();
+    let Some(Value::SparseTensor(matrix)) = object(&sparse_group).property("GroupMatrix") else {
+        panic!("logical CSC GroupMatrix must remain sparse");
+    };
+    assert_eq!(matrix.as_f64_slice(), Some(&[1., 1.][..]));
+    assert_eq!(&matrix.col_ptrs[..], &[0, 1, 1, 2]);
+    expect_tensor(object(&sparse_group), "UpperGroup", [0, 0], &[]);
+    let add = [
+        constructed.value().clone(),
+        Value::SparseTensor(matrix.clone()),
+        Value::Num(0.25),
+    ];
+    let appended = block_on(groups::add(
+        &runtime,
+        FunctionArgumentView::from_slice(&add),
+    ))
+    .unwrap();
+    let Some(Value::SparseTensor(stacked)) = object(&appended).property("GroupMatrix") else {
+        panic!("appending a sparse group must retain sparse coefficients");
+    };
+    assert_eq!((stacked.rows, stacked.cols), (3, 3));
+    assert_eq!(&stacked.col_ptrs[..], &[0, 2, 3, 5]);
+    assert_eq!(&stacked.row_indices[..], &[0, 2, 1, 0, 2]);
+    assert_eq!(stacked.as_f64_slice(), Some(&[1.; 5][..]));
+    expect_tensor(
+        object(&appended),
+        "LowerGroup",
+        [3, 1],
+        &[f64::NEG_INFINITY, f64::NEG_INFINITY, 0.25],
+    );
+    expect_tensor(
+        object(&appended),
+        "UpperGroup",
+        [3, 1],
+        &[0.5, 0.5, f64::INFINITY],
+    );
+    let cleared_group = set_groups(
+        &runtime,
+        &[
+            grouped.value().clone(),
+            tensor([0, 0], &[]),
+            tensor([0, 0], &[]),
+            tensor([0, 0], &[]),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&cleared_group), "GroupMatrix", [0, 0], &[]);
+    assert_eq!(
+        object(&cleared_group).property("NumAssets"),
+        Some(&Value::Num(3.))
+    );
+    assert!(set_groups(
+        &runtime,
+        &[
+            grouped.value().clone(),
+            tensor([1, 2], &[1., 0.]),
+            Value::Num(0.),
+            tensor([0, 0], &[])
+        ]
+    )
+    .is_err());
+    assert!(set_groups(
+        &runtime,
+        &[
+            grouped.value().clone(),
+            tensor([1, 3], &[1., 0., 1.]),
+            Value::Num(1.),
+            Value::Num(0.)
+        ]
+    )
+    .is_err());
     let held = set_init_port(
         &runtime,
         &[empty.value().clone(), tensor([1, 2], &[0.75, -0.25])],
@@ -808,6 +948,25 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     }
     assert!(ledger.snapshot().free_bytes() < before);
     let retained = ledger.snapshot().free_bytes();
+    let grouped = set_groups(
+        &runtime,
+        &[
+            result.value().clone(),
+            Value::LogicalArray(
+                runmat_value::LogicalArray::new(vec![1, 0, 0, 1], vec![2, 2]).unwrap(),
+            ),
+            Value::Num(0.),
+            Value::Num(0.75),
+        ],
+    )
+    .unwrap();
+    let Some(Value::Tensor(group_matrix)) = object(&grouped).property("GroupMatrix") else {
+        panic!("managed group matrix must use selected double backing");
+    };
+    assert!(group_matrix.shared_shape().is_admitted());
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(grouped);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let default_constraints = set_defaults(&runtime, &[result.value().clone()]).unwrap();
     let Some(Value::Tensor(lower)) = object(&default_constraints).property("LowerBound") else {
         panic!("managed lower bound");
@@ -1277,6 +1436,26 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         check(purchases, [2, 2], &[0.3, 0.0, 0.0, 0.5]);
         check(sales, [2, 2], &[0.0, 0.3, 0.5, 0.0]);
     }
+    let constrained_groups = set_groups(
+        &runtime,
+        &[
+            original.value().clone(),
+            tensor([1, 2], &[1., 0.]),
+            Value::Num(0.375),
+            Value::Num(0.625),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] = block_on(frontier::estimate(
+        &runtime,
+        constrained_groups.value(),
+        None,
+        1,
+    ))
+    .unwrap();
+    // The upper group bound binds the minimum-variance QP. The lower bound
+    // binds the maximum-return LP on the same authored object.
+    check(weights, [2, 2], &[0.625, 0.375, 0.375, 0.625]);
     let cash_proxy = run(
         &runtime,
         &[

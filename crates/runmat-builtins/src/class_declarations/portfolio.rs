@@ -25,10 +25,13 @@ pub enum PortfolioProperty {
     UppercaseAssetList,
     BuyCost,
     SellCost,
+    GroupMatrix,
+    LowerGroup,
+    UpperGroup,
 }
 
 impl PortfolioProperty {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 22] = [
         Self::Name,
         Self::NumAssets,
         Self::AssetMean,
@@ -48,6 +51,9 @@ impl PortfolioProperty {
         Self::UppercaseAssetList,
         Self::BuyCost,
         Self::SellCost,
+        Self::GroupMatrix,
+        Self::LowerGroup,
+        Self::UpperGroup,
     ];
     pub const VECTORS: [Self; 6] = [
         Self::AssetMean,
@@ -84,6 +90,9 @@ impl PortfolioProperty {
             Self::UppercaseAssetList => "uppercaseAssetList",
             Self::BuyCost => "BuyCost",
             Self::SellCost => "SellCost",
+            Self::GroupMatrix => "GroupMatrix",
+            Self::LowerGroup => "LowerGroup",
+            Self::UpperGroup => "UpperGroup",
         }
     }
 
@@ -135,6 +144,7 @@ impl PortfolioProperty {
                 Self::AInequality => &["ai"],
                 Self::BInequality => &["bi"],
                 Self::AssetList => &["assetnames", "assets"],
+                Self::GroupMatrix => &["group"],
                 _ => &[],
             };
             if name.eq_ignore_ascii_case(property.name())
@@ -153,8 +163,12 @@ impl PortfolioProperty {
 
     pub fn finite(self, x: f64) -> bool {
         match self {
-            Self::LowerBound | Self::LowerBudget => x.is_finite() || x == f64::NEG_INFINITY,
-            Self::UpperBound | Self::UpperBudget => x.is_finite() || x == f64::INFINITY,
+            Self::LowerBound | Self::LowerBudget | Self::LowerGroup => {
+                x.is_finite() || x == f64::NEG_INFINITY
+            }
+            Self::UpperBound | Self::UpperBudget | Self::UpperGroup => {
+                x.is_finite() || x == f64::INFINITY
+            }
             _ => x.is_finite(),
         }
     }
