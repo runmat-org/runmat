@@ -698,7 +698,16 @@ pub(crate) use construction::{close_owned_figure_menus, try_delete};
 pub(super) use context::prepare_explicit_context_open;
 #[cfg(test)]
 pub(super) use context::{attach_context, project_context, selected_context};
-#[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+#[cfg(any(
+    test,
+    all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    )
+))]
 pub(super) use context::{prepare_control_attachment, resolve_control_attachment};
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(crate) use context::{read_attachment_property, read_axes_context_property, read_line_context_property, set_attachment_property, set_axes_context_property, set_line_context_property};

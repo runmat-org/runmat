@@ -14,14 +14,20 @@ use runmat_builtins::{BuiltinBindingIdentity, BuiltinCatalogIdentity};
 const ITEM: &str = "uimenu";
 const CONTEXT: &str = "uicontextmenu";
 const PRESS_TARGET: &str = "uibutton";
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 const LABEL: &str = "uilabel";
 
 #[derive(Clone, Copy)]
 enum Constructor {
     Menu(Role),
     PressTarget,
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     Label,
 }
 
@@ -40,7 +46,10 @@ pub(crate) fn selected_qualification_binding(
         ITEM => (ITEM, invoke_item),
         CONTEXT => (CONTEXT, invoke_context),
         PRESS_TARGET => (PRESS_TARGET, invoke_press_target),
-        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
         LABEL => (LABEL, invoke_label),
         _ => return None,
     };
@@ -65,7 +74,10 @@ fn invoke_press_target(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuilt
     invoke(invocation, PRESS_TARGET, Constructor::PressTarget)
 }
 
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 fn invoke_label(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
     invoke(invocation, LABEL, Constructor::Label)
 }
@@ -88,7 +100,10 @@ fn invoke(
         let receiver = match constructor {
             Constructor::Menu(role) => construction::construct(runtime, role, args.view()).await?,
             Constructor::PressTarget => super::app_control::qualify_press_target(runtime, args.view()).await?,
-            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             Constructor::Label => super::app_control::create_label(runtime, args.view()).await?,
         };
         if requested_outputs == Some(0) {

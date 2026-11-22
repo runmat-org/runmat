@@ -260,11 +260,13 @@ when it can revalidate the same window and primary display at 1× scaling.
 Browser canvas coordinates, a focus-triggered opening, and native placements
 without that authority cannot substitute for `ScreenLocation`.
 
-The selected native `menu-qualification` profile can attach an existing
+The selected native and Browser `menu-qualification` profile can attach an existing
 ContextMenu during `uilabel` construction. Pass an explicit parent in the same
 Figure as the menu. The constructor validates the source Runtime and menu before
 preparing the scene and under the commit lock. A bad attachment leaves the
-Figure unchanged. No catalog or stock binding is added.
+Figure unchanged. On Browser the live canvas may dispatch a command-form
+opening callback, which does not need a typed pointer event. No catalog or
+stock binding is added.
 
 The app Figure retains its original language handle. Reading a Label's
 `Parent`, receiving it as a context callback's `ContextObject`, or reading a
@@ -358,6 +360,11 @@ The qualifier adds no public catalog entry or default feature. The fixture
 creates real menu objects in a script. It checks
 attachment readback, right-click, Escape, Shift+F10, and a command callback that
 changes a menu row without replacing the focused field or committing its draft.
+The same fixture creates a passive Label on that canvas, verifies its exact
+parent and ContextMenu in `CreateFcn`, right-clicks the painted Label, and
+deletes it after the run resumes. It checks that `DeleteFcn` can read the
+original Label while it is marked `BeingDeleted` and that the parent Figure
+and ContextMenu survive.
 The paired visibility fixture also checks that a right-click opening
 callback can veto its own paint, and that both explicit `open` forms paint.
 It reads the posted state, withdraws the exact menu, and reopens it for

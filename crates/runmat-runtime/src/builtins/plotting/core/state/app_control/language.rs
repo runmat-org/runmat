@@ -65,7 +65,16 @@ fn invoke_edit_field(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltin
     })
 }
 
-#[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+#[cfg(any(
+    test,
+    all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    )
+))]
 pub(in super::super) async fn create_label(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -295,13 +304,31 @@ async fn construct(
     let parent = parent
         .map(|value| select_control_parent_for_class(runtime, value, kind, Some(class), name))
         .transpose()?;
-    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
     let context_menu = edited
         .context_menu
         .map(super::super::app_menu::prepare_control_attachment)
         .transpose()?
         .flatten();
-    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
     if context_menu.is_some() && parent.is_none() {
         return Err(failure(
             name,
@@ -338,7 +365,16 @@ async fn construct(
         action,
         draft_action,
         position_supplied,
-        #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+        #[cfg(any(
+            test,
+            all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                )
+            )
+        ))]
         context_menu,
     };
     work.check()?;
@@ -539,7 +575,16 @@ struct EditedControl<'a> {
     label_create: Option<&'a Value>,
     #[cfg(any(test, feature = "menu-qualification"))]
     label_delete: Option<&'a Value>,
-    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
     context_menu: Option<&'a Value>,
 }
 
@@ -691,7 +736,16 @@ fn edit<'a>(
             "createfcn" if frame.kind == AppControlKind::Label => edited.label_create = Some(value),
             #[cfg(any(test, feature = "menu-qualification"))]
             "deletefcn" if frame.kind == AppControlKind::Label => edited.label_delete = Some(value),
-            #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+            #[cfg(any(
+                test,
+                all(
+                    feature = "menu-qualification",
+                    any(
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32")
+                    )
+                )
+            ))]
             "contextmenu" if frame.kind == AppControlKind::Label && construction_parent.is_some() => {
                 if edited.context_menu.replace(value).is_some() {
                     return Err(failure(name, "provide ContextMenu once"));

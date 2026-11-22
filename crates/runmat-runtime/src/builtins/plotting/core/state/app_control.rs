@@ -72,7 +72,16 @@ use language::{
     create_edit_field, create_grid_layout, create_panel, create_tab,
     create_tab_group,
 };
-#[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+#[cfg(any(
+    test,
+    all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    )
+))]
 pub(super) use language::create_label;
 #[path = "app_control/activation.rs"]
 mod activation;
@@ -500,7 +509,16 @@ struct PreparedControl {
     action: Option<activation::PreparedAction>,
     draft_action: Option<activation::PreparedAction>,
     position_supplied: bool,
-    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
     context_menu: Option<GraphicsPropertySelection>,
 }
 
@@ -573,11 +591,29 @@ async fn create_with_action(
         draft_action,
         properties,
         position_supplied,
-        #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+        #[cfg(any(
+            test,
+            all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                )
+            )
+        ))]
         context_menu,
     } = prepared;
     let figure = parent.selection().figure_handle();
-    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+    #[cfg(any(
+        test,
+        all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            )
+        )
+    ))]
     if let Some(menu) = &context_menu {
         let guard = registry();
         super::app_menu::resolve_control_attachment(&guard, runtime, parent.selection(), menu)?;
@@ -620,7 +656,16 @@ async fn create_with_action(
     let scene = {
         let mut guard = registry();
         let selected = parent.into_current(&guard, name)?;
-        #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+        #[cfg(any(
+            test,
+            all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32")
+                )
+            )
+        ))]
         let entry = {
             let mut entry = entry;
             if let Some(menu) = &context_menu {
