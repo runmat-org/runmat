@@ -82,7 +82,8 @@ pub(crate) fn receiver_property_declaration(
 
 /// Resolve an ordinary value's declared property without granting another
 /// class definition authority over a staged native receiver. Portfolio can
-/// carry its stored controls before it has a named language constructor.
+/// read and replace its declared stored properties before it has a named
+/// language constructor. These writes do not run constructor validation.
 pub(crate) fn lookup_value_receiver_property(
     object: &runmat_value::ObjectInstance,
     name: &MemberName,
@@ -95,7 +96,7 @@ pub(crate) fn lookup_value_receiver_property(
             .map(|(property, owner)| (receiver_property_declaration(property), owner));
     }
     let (declaration_index, property) =
-        runmat_builtins::PortfolioProperty::stored_control(&name.0)?;
+        runmat_builtins::PortfolioProperty::stored_member(&name.0)?;
     object.property(property.name())?;
     let attrs = property.attributes();
     Some((

@@ -3,12 +3,30 @@ use crate::context::{
     host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
     RuntimeParallelService, RuntimeServicePorts,
 };
+use crate::object::indexing::{ObjectSubscript, ObjectSubscriptPath};
 use futures::executor::block_on;
 use runmat_value::{CharArray, ObjectInstance};
 use std::rc::Rc;
 
 fn run(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
     block_on(construct(runtime, FunctionArgumentView::from_slice(args)))
+}
+
+fn assign_member(
+    runtime: &RuntimeContext,
+    model: &Value,
+    name: &str,
+    value: Value,
+) -> BuiltinResult<RootedValue> {
+    let path =
+        ObjectSubscriptPath::single_in_context(Some(runtime), ObjectSubscript::member(name))?;
+    block_on(crate::object::protocol::assign_subscript_path_in_context(
+        runtime,
+        model.clone(),
+        path,
+        vec![value],
+        None,
+    ))
 }
 
 fn set_assets(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
@@ -641,7 +659,6 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
             .expect("invalid property must refuse");
         assert!(error.message().contains(expected), "{}", error.message());
     }
-    use crate::object::indexing::{ObjectSubscript, ObjectSubscriptPath};
     let names = Value::StringArray(
         runmat_value::StringArray::new(vec!["ETF🧪".to_owned(), "Ω".to_owned()], vec![2, 1])
             .unwrap(),
@@ -743,21 +760,8 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         property: Property,
         value: Value,
     ) -> RootedValue {
-        let declaration = property.declaration();
-        assert!(declaration.attributes.is_hidden);
-        let path = ObjectSubscriptPath::single_in_context(
-            Some(runtime),
-            ObjectSubscript::member(declaration.name),
-        )
-        .unwrap();
-        block_on(crate::object::protocol::assign_subscript_path_in_context(
-            runtime,
-            model.value().clone(),
-            path,
-            vec![value],
-            None,
-        ))
-        .unwrap()
+        assert!(property.attributes().is_hidden);
+        assign_member(runtime, model.value(), property.name(), value).unwrap()
     }
 
     let constrained = run(
@@ -805,6 +809,13 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         .is_err()
     );
     assert!(set_assets(&runtime, std::slice::from_ref(&plain)).is_err());
+    assert!(assign_member(
+        &runtime,
+        &plain,
+        Property::Name.name(),
+        Value::string("Fake")
+    )
+    .is_err());
     assert!(box_budget::get_budget(
         &runtime,
         FunctionArgumentView::from_slice(std::slice::from_ref(&plain)),
@@ -1102,6 +1113,48 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         assert_eq!(revised_owner.unclaimed_quote(), (0, 0));
         assert!(measure(&runtime, &revised, &holdings, evaluation::Measure::Risk, 1).is_ok());
 
+        let before_direct = ledger.snapshot().free_bytes();
+        let reassigned = assign_member(
+            &runtime,
+            revised.value(),
+            Property::LowerBudget.name(),
+            Value::Num(0.375),
+        )
+        .unwrap();
+        assert_eq!(
+            object(&reassigned).property("LowerBudget"),
+            Some(&Value::Num(0.375))
+        );
+        assert_eq!(
+            object(&revised).property("LowerBudget"),
+            Some(&Value::Num(0.5))
+        );
+        assert!(object(&reassigned)
+            .portfolio_covariance_certificate()
+            .is_some());
+        let replacement = object(&result).property("AssetCovar").unwrap();
+        let overwritten = assign_member(
+            &runtime,
+            reassigned.value(),
+            Property::AssetCovar.name(),
+            replacement.clone(),
+        )
+        .unwrap();
+        assert!(object(&overwritten)
+            .portfolio_covariance_certificate()
+            .is_none());
+        assert_eq!(
+            object(&overwritten).property("AssetCovar"),
+            Some(replacement)
+        );
+        assert!(object(&reassigned)
+            .portfolio_covariance_certificate()
+            .is_some());
+        assert!(ledger.snapshot().free_bytes() < before_direct);
+        drop(overwritten);
+        drop(reassigned);
+        assert_eq!(ledger.snapshot().free_bytes(), before_direct);
+
         let old_covariance = object(&certified).property("AssetCovar").unwrap().clone();
         let reauthored = set_moments(
             &runtime,
@@ -1317,6 +1370,56 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         ],
     )
     .unwrap();
+    // Assign the documented fields one at a time, as regular stored values.
+    // Later edits neither normalize the old generation nor rewrite its data.
+    let empty = run(&runtime, &[]).unwrap();
+    let mut direct = run(&runtime, &[]).unwrap();
+    for property in [
+        Property::NumAssets,
+        Property::AssetMean,
+        Property::AssetCovar,
+        Property::LowerBudget,
+        Property::UpperBudget,
+        Property::LowerBound,
+        Property::InitPort,
+    ] {
+        direct = assign_member(
+            &runtime,
+            direct.value(),
+            property.name(),
+            object(&original).property(property.name()).unwrap().clone(),
+        )
+        .unwrap();
+    }
+    assert_eq!(direct.value(), original.value());
+    expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
+    assert!(assign_member(&runtime, direct.value(), "lb", Value::Num(0.)).is_err());
+    let unvalidated =
+        assign_member(&runtime, direct.value(), "AssetMean", Value::Num(0.5)).unwrap();
+    let path = ObjectSubscriptPath::single_in_context(
+        Some(&runtime),
+        ObjectSubscript::member(Property::AssetMean.declaration().name),
+    )
+    .unwrap();
+    let authored = block_on(crate::object::protocol::read_subscript_path_in_context(
+        &runtime,
+        unvalidated.value().clone(),
+        path,
+        None,
+    ))
+    .unwrap();
+    assert_eq!(authored.value(), &Value::Num(0.5));
+    assert!(block_on(frontier::estimate(&runtime, unvalidated.value(), None, 1)).is_err());
+    let normalized = run(
+        &runtime,
+        &[
+            unvalidated.value().clone(),
+            Value::string("AssetMean"),
+            Value::Num(0.5),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&normalized), "AssetMean", [2, 1], &[0.5; 2]);
     fn check(result: Option<RootedValue>, shape: [usize; 2], expected: &[f64]) {
         let result = result.expect("requested output");
         let Value::Tensor(tensor) = result.value() else {
@@ -1413,13 +1516,13 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         .into_iter()
         .enumerate()
     {
-        let [weights, purchases, sales] = block_on(frontier::estimate(
-            &runtime,
-            original.value(),
-            choice.as_ref(),
-            3,
-        ))
-        .unwrap();
+        let source = if case == 0 {
+            direct.value()
+        } else {
+            original.value()
+        };
+        let [weights, purchases, sales] =
+            block_on(frontier::estimate(&runtime, source, choice.as_ref(), 3)).unwrap();
         if case == 0 {
             let [risk, ret] = measure(
                 &runtime,

@@ -112,13 +112,13 @@ impl PortfolioProperty {
         }
     }
 
-    /// Stored controls whose ordinary property protocol is already supported.
-    /// The other authored fields must not gain unrestricted write access.
-    pub fn stored_control(name: &str) -> Option<(usize, Self)> {
+    /// Ordinary dot access uses the exact declared property name. Constructor
+    /// aliases and normalization do not apply to stored property replacement.
+    pub fn stored_member(name: &str) -> Option<(usize, Self)> {
         Self::ALL
             .into_iter()
             .enumerate()
-            .find(|(_, property)| property.is_asset_list_control() && property.name() == name)
+            .find(|(_, property)| property.name() == name)
     }
 
     const fn is_asset_list_control(self) -> bool {
