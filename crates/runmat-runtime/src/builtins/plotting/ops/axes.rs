@@ -111,6 +111,7 @@ fn axes_state(
                     PlotHandle::Axes(handle, axes_index),
                     property_args.view(),
                     BUILTIN_NAME,
+                    runtime,
                 )?;
             }
             publish_axes_handle_for_property(&property, handle, axes_index)
@@ -186,6 +187,7 @@ fn create_and_configure_axes(
             PlotHandle::Axes(handle, axes_index),
             property_args.view(),
             BUILTIN_NAME,
+            runtime,
         )?;
     }
     Ok(alias)

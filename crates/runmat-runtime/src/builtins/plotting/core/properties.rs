@@ -224,6 +224,7 @@ pub(crate) fn set_properties_with_runtime(
         handle,
         args,
         builtin,
+        runtime,
     )
 }
 
@@ -232,8 +233,9 @@ pub(crate) fn set_properties_with_authority(
     handle: PlotHandle,
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
+    runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<()> {
-    set_properties_for_target(authority, (&handle).into(), args, builtin, None)?
+    set_properties_for_target(authority, (&handle).into(), args, builtin, runtime)?
         .complete_compatibility(builtin)
 }
 
@@ -350,7 +352,13 @@ fn set_properties_for_target(
                 let selection = receiver::select(&Value::Num(handle), builtin)?
                     .ok_or_else(|| receiver::property_unavailable(builtin))?;
                 let authority = authority.selecting(selection);
-                return set_properties_for_target(&authority, decoration_target(decoration), args, builtin);
+                return set_properties_for_target(
+                    &authority,
+                    decoration_target(decoration),
+                    args,
+                    builtin,
+                    runtime,
+                );
             }
             apply_plot_child_properties(authority, handle, state, args, builtin)
                 .map(|_| PropertySetOutcome::Complete)

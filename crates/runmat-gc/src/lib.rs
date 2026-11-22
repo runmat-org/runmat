@@ -275,6 +275,15 @@ pub struct GcValueRef<'gc> {
 /// The receiver must stay rooted for the lifetime of the observation.
 pub struct GcValueRetirement(Arc<runmat_execution::cancellation::CancellationSource>);
 
+/// A committed-value observation on the original allocation, not a root.
+/// `latch` must only inspect the borrowed values and record its result. It
+/// runs under the Value guard and may not enter GC, user code, or invoke a waker.
+/// A matching observer is woken after the guard and allocator lock release.
+pub trait GcValueCommitObserver: Send + Sync {
+    fn latch(&self, before: &Value, after: &Value) -> bool;
+    fn wake(&self);
+}
+
 impl GcValueRetirement {
     pub async fn retired(&self) {
         self.0.token().cancelled().await;
@@ -290,6 +299,17 @@ impl GcValueRef<'_> {
             .allocator
             .lock()
             .is_value_retired(&self.owner)
+    }
+
+    /// Register while this same read guard excludes commit publication.
+    pub fn observe_commits(&self, observer: &Arc<dyn GcValueCommitObserver>) -> Result<()> {
+        self._borrow
+            .gc
+            .allocator
+            .lock()
+            .observe_value_commits(&self.owner, observer)
+            .then_some(())
+            .ok_or_else(|| GcError::InvalidPointer("commit receiver is not live".into()))
     }
 
     /// Subscribe after validating the live receiver under this same read
@@ -343,6 +363,27 @@ impl GcValueMut<'_> {
         drop(self);
         if let Some(signal) = signal {
             signal.cancel(runmat_execution::CancellationReason::Shutdown);
+        }
+    }
+
+    /// Finish a successfully published mutation while the owning before and
+    /// after payloads are still protected. No callback drops or wakes under
+    /// the GC borrowing gate, including observers that did not match.
+    pub fn finish_observed_store(self, before: &Value) {
+        let mut observers = self
+            ._borrow
+            .gc
+            .allocator
+            .lock()
+            .value_commit_observers(&self.owner);
+        for (observer, matched) in &mut observers {
+            *matched = observer.latch(before, &self);
+        }
+        drop(self);
+        for (observer, matched) in observers {
+            if matched {
+                observer.wake();
+            }
         }
     }
 }

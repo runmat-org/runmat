@@ -187,6 +187,48 @@ pub fn validate_format_syntax(fmt: &str) -> BuiltinResult<FormatSummary> {
     Ok(summary)
 }
 
+/// Format one real scalar for a display with a bounded text buffer. Width
+/// and precision are checked before materializing text, and a single scalar
+/// cannot supply dynamic arguments or satisfy a second conversion.
+#[cfg(feature = "plot-core")]
+pub(crate) fn format_bounded_scalar_f64(fmt: &str, value: f64, limit: usize) -> BuiltinResult<String> {
+    let invalid = || format_error("expected one bounded numeric conversion");
+    if fmt.len() > limit {
+        return Err(invalid());
+    }
+    let args = [Value::Num(value)];
+    let mut cursor = ArgCursor::new(&args);
+    let mut chars = fmt.chars().peekable();
+    let mut output = String::with_capacity(fmt.len());
+    while let Some(ch) = chars.next() {
+        if ch != '%' || chars.next_if_eq(&'%').is_some() {
+            if output.len().saturating_add(ch.len_utf8()) > limit {
+                return Err(invalid());
+            }
+            output.push(ch);
+            continue;
+        }
+        let spec = parse_format_spec(&mut chars)?;
+        if cursor.remaining() != 1
+            || matches!(spec.conversion, FormatConversion::String | FormatConversion::Character)
+            || [spec.width, spec.precision].into_iter().flatten().any(|count| {
+                !matches!(count, Count::Value(count) if count >= 0 && count as usize <= limit)
+            })
+        {
+            return Err(invalid());
+        }
+        let (text, _) = apply_format_spec(spec, &mut cursor)?;
+        if output.len().saturating_add(text.len()) > limit {
+            return Err(invalid());
+        }
+        output.push_str(&text);
+    }
+    if cursor.remaining() != 0 {
+        return Err(invalid());
+    }
+    Ok(output)
+}
+
 fn format_once(fmt: &str, cursor: &mut ArgCursor<'_>) -> BuiltinResult<FormatStepResult> {
     let mut chars = fmt.chars().peekable();
     let mut out = String::with_capacity(fmt.len());
@@ -257,7 +299,7 @@ fn parse_format_spec(chars: &mut Peekable<Chars<'_>>) -> BuiltinResult<FormatSpe
         chars.next();
         Some(Count::FromArgument)
     } else {
-        parse_number(chars).map(Count::Value)
+        parse_number(chars)?.map(Count::Value)
     };
 
     let precision = if let Some('.') = chars.peek() {
@@ -266,7 +308,7 @@ fn parse_format_spec(chars: &mut Peekable<Chars<'_>>) -> BuiltinResult<FormatSpe
             chars.next();
             Some(Count::FromArgument)
         } else {
-            Some(Count::Value(parse_number(chars).unwrap_or(0)))
+            Some(Count::Value(parse_number(chars)?.unwrap_or(0)))
         }
     } else {
         None
@@ -297,26 +339,21 @@ fn parse_format_spec(chars: &mut Peekable<Chars<'_>>) -> BuiltinResult<FormatSpe
     })
 }
 
-fn parse_number(chars: &mut Peekable<Chars<'_>>) -> Option<isize> {
-    let mut value: i128 = 0;
+fn parse_number(chars: &mut Peekable<Chars<'_>>) -> BuiltinResult<Option<isize>> {
+    let mut value: isize = 0;
     let mut seen = false;
     while let Some(&ch) = chars.peek() {
         if !ch.is_ascii_digit() {
             break;
         }
         seen = true;
-        value = value * 10 + i128::from((ch as u8 - b'0') as i16);
+        value = value
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(isize::from(ch as u8 - b'0')))
+            .ok_or_else(|| format_error("sprintf: format width or precision is too large"))?;
         chars.next();
     }
-    if seen {
-        let capped = value
-            .clamp(isize::MIN as i128, isize::MAX as i128)
-            .try_into()
-            .unwrap_or(isize::MAX);
-        Some(capped)
-    } else {
-        None
-    }
+    Ok(seen.then_some(value))
 }
 
 fn apply_format_spec(

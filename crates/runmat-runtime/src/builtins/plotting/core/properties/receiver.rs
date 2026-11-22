@@ -173,7 +173,7 @@ async fn set_selected_properties_with_runtime(
             PropertySetHandle::Figure(selection.figure_handle()),
             args,
             builtin,
-            None,
+            runtime,
         ),
         GraphicsReceiverKind::Axes { index, .. } => set_properties_for_target(
             &authority,
@@ -203,7 +203,7 @@ async fn set_selected_properties_with_runtime(
         }
         GraphicsReceiverKind::PlotChild { id } => {
             async_readback::set_selected_child_properties(
-                &authority, &selection, id, args, builtin,
+                runtime, &authority, &selection, id, args, builtin,
             )
             .await?;
             Ok(PropertySetOutcome::Complete)
