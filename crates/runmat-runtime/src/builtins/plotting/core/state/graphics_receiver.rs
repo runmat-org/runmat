@@ -1626,7 +1626,7 @@ mod tests {
             };
             let calls = Arc::new(AtomicU64::new(0));
             let observed = Arc::clone(&calls);
-            let _invoke = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
+            let invoke = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
                 move |function, args, outputs| {
                     let Value::HandleObject(source) = &args[0] else {
                         panic!("callback changed its exact selected Menu into a number");
@@ -1696,6 +1696,12 @@ mod tests {
                 },
             )))
             .unwrap();
+            // Retained callbacks may run while the registering call is parked.
+            // Give this fixture a session entrypoint, not just a call overlay.
+            let session_invoker = crate::user_functions::current_semantic_function_invoker()
+                .expect("selected fixture invoker");
+            drop(invoke);
+            runtime.state().call.borrow_mut().semantic_invoker = Some(session_invoker);
             let handle = Value::FunctionHandle("menu_fixture_handle".into());
             let cell = Value::Cell(
                 runmat_value::CellArray::new(
