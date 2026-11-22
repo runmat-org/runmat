@@ -25,18 +25,19 @@ pub(super) async fn sample(
     let (mut problem, cash, compact) =
         maximum_problem(&model.feasible, model.mean, model.risk_free, work).await?;
     model.feasible.require_compact(compact, work).await?;
+    let trade = net::Trade::select(model.trade_costs.as_ref(), model.feasible.turnover);
     let basis = Coordinates {
         assets,
         cash,
         holding_budget: model.feasible.fixed_budget(),
-        initial: model.trade_costs.as_ref().map(costs::Proportional::initial),
+        initial: trade.map(|trade| trade.initial),
         display_initial: model.initial,
         products,
     };
     add_implied_bounds(&mut problem, model, &basis, work).await?;
     certify_missing_coordinate_bounds(&mut problem, model, &basis, work).await?;
-    if let Some(costs) = &model.trade_costs {
-        let (_, mut lowered) = net::lower(problem, costs, None, work).await?;
+    if let Some(trade) = trade {
+        let (_, mut lowered) = net::lower(problem, trade, None, work).await?;
         // Cancelling simultaneous buys and sells preserves the original
         // holding and cap and cannot increase cost after convex-rate admission.
         add_trade_bounds(&mut lowered, &basis, work).await?;
@@ -810,7 +811,39 @@ async fn add_implied_bounds(
             problem.ub[basis.assets] = value;
         }
     }
-    work.completed(basis.assets % Work::CHUNK).await
+    work.completed(basis.assets % Work::CHUNK).await?;
+    if let Some(turnover) = model.feasible.turnover {
+        let cap = rational(turnover.maximum);
+        let width = &cap + &cap;
+        let mut cash_center = rational(1.);
+        for (asset, &initial) in turnover.initial.iter().enumerate() {
+            let initial = rational(initial);
+            if let Some(bound) = outward(&(&initial - &width), false) {
+                problem.lb[asset] = problem.lb[asset].max(bound);
+            }
+            if let Some(bound) = outward(&(&initial + &width), true) {
+                problem.ub[asset] = problem.ub[asset].min(bound);
+            }
+            if basis.cash {
+                cash_center -= initial;
+            }
+            if asset % Work::CHUNK == Work::CHUNK - 1 {
+                work.completed(Work::CHUNK).await?;
+            }
+        }
+        if basis.cash {
+            // Cash is residual; the triangle inequality bounds its change
+            // by the same total risky trade volume, though it is not traded.
+            if let Some(bound) = outward(&(&cash_center - &width), false) {
+                problem.lb[basis.assets] = problem.lb[basis.assets].max(bound);
+            }
+            if let Some(bound) = outward(&(&cash_center + &width), true) {
+                problem.ub[basis.assets] = problem.ub[basis.assets].min(bound);
+            }
+        }
+        work.completed(basis.assets % Work::CHUNK).await?;
+    }
+    Ok(())
 }
 
 /// Compactness does not itself supply numeric bounds. When no authored or
@@ -838,6 +871,9 @@ async fn certify_missing_coordinate_bounds(
         ));
     }
     add_implied_bounds(&mut probe, model, basis, work).await?;
+    if let Some(trade) = net::Trade::select(None, model.feasible.turnover) {
+        (_, probe) = net::lower(probe, trade, None, work).await?;
+    }
     let owned = lp::LinearRows::new(
         probe,
         runmat_builtins::BuiltinCatalogIdentity { name: BY_RISK },
@@ -846,7 +882,7 @@ async fn certify_missing_coordinate_bounds(
     .await?;
     let original = owned.view();
     let mut objective = zero_cost(original.f.len(), work).await?;
-    for column in 0..original.f.len() {
+    for column in 0..problem.f.len() {
         for (bounds, sign) in [(&mut problem.lb, 1.), (&mut problem.ub, -1.)] {
             if bounds[column].is_finite() {
                 continue;

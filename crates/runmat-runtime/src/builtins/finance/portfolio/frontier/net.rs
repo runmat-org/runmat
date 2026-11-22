@@ -1,4 +1,4 @@
-//! Lower cost-bearing frontiers to the original selected LP and QP.
+//! Lower trade costs and average turnover to the original selected LP and QP.
 //!
 //! Add nonnegative purchases and sales with w - buy + sell = InitPort.
 //! For buy + sell rates whose sum is nonnegative, simultaneous opposite
@@ -6,6 +6,52 @@
 //! directional trades and must pass the original extended model's checks.
 
 use super::*;
+
+#[derive(Clone, Copy)]
+pub(super) struct Trade<'p, 'a> {
+    pub(super) initial: &'a [f64],
+    fees: Option<&'p costs::Proportional<'a>>,
+    turnover: Option<turnover::Constraint<'a>>,
+}
+
+impl<'p, 'a> Trade<'p, 'a> {
+    pub(super) fn select(
+        fees: Option<&'p costs::Proportional<'a>>,
+        turnover: Option<turnover::Constraint<'a>>,
+    ) -> Option<Self> {
+        Some(Self {
+            initial: fees
+                .map(costs::Proportional::initial)
+                .or(turnover.map(|row| row.initial))?,
+            fees,
+            turnover,
+        })
+    }
+
+    fn rate(self, asset: usize, side: usize) -> f64 {
+        self.fees.map_or(0., |fees| fees.rates(asset)[side])
+    }
+
+    async fn project(
+        self,
+        layout: TradeLayout,
+        point: &mut [f64],
+        cooperation: &mut ScalarCooperation,
+    ) -> BuiltinResult<bool> {
+        if point.len() != layout.columns {
+            return Ok(false);
+        }
+        if let Some(turnover) = self.turnover {
+            if !turnover
+                .project(&mut point[..layout.assets], cooperation)
+                .await?
+            {
+                return Ok(false);
+            }
+        }
+        layout.project(point, self.initial, cooperation).await
+    }
+}
 
 pub(super) async fn require_convex_rates(
     costs: &costs::Proportional<'_>,
@@ -266,17 +312,16 @@ fn net_target_checks_canonical_return_when_the_assembled_row_rounds_differently(
 
 pub(super) async fn solve_maximum(
     problem: lp::Problem,
-    costs: &costs::Proportional<'_>,
+    trade: Trade<'_, '_>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<lp::Termination> {
-    let initial = costs.initial();
-    let (layout, problem) = lower(problem, costs, None, work).await?;
+    let (layout, problem) = lower(problem, trade, None, work).await?;
     work.check()?;
     let outcome = lp::solve_projected(
         problem,
         &mut work.cooperation,
         async |point: &mut [f64], cooperation: &mut ScalarCooperation| {
-            layout.project(point, initial, cooperation).await
+            trade.project(layout, point, cooperation).await
         },
     )
     .await?;
@@ -290,13 +335,14 @@ pub(super) async fn solve_maximum(
 pub(super) async fn solve_target(
     hessian: CscMatrix<f64>,
     problem: lp::Problem,
-    costs: &costs::Proportional<'_>,
+    trade: Trade<'_, '_>,
     target: ReturnTarget<'_>,
     minimum_risk: &[f64],
     work: &mut Work<'_>,
 ) -> BuiltinResult<qp::Termination> {
     let target_row = problem.b_ineq.len();
-    let (layout, problem) = lower(problem, costs, Some(target), work).await?;
+    let costs = trade.fees.expect("a net target has nonzero cost rates");
+    let (layout, problem) = lower(problem, trade, Some(target), work).await?;
     // Neither transaction volumes nor cash changes risky-asset variance.
     let p = extend_zeros(hessian, layout.columns, layout.columns, work).await?;
     work.check()?;
@@ -311,12 +357,57 @@ pub(super) async fn solve_target(
             lb: problem.lb,
             ub: problem.ub,
         },
-        target_row,
+        Some(target_row),
         &mut work.cooperation,
         async |point: &mut [f64], tolerance: f64, cooperation: &mut ScalarCooperation| {
-            layout
+            if !layout
                 .project_target(point, costs, target, minimum_risk, tolerance, cooperation)
-                .await
+                .await?
+            {
+                return Ok(false);
+            }
+            if trade.turnover.is_none() {
+                return Ok(true);
+            }
+            if !trade.project(layout, point, cooperation).await? {
+                return Ok(false);
+            }
+            let value = canonical_return(target, costs, |asset| point[asset], cooperation).await?;
+            Ok(value.is_finite() && (value - target.rhs).abs() <= tolerance)
+        },
+    )
+    .await?;
+    work.check()?;
+    Ok(match outcome {
+        qp::Termination::Optimal(point) => qp::Termination::Optimal(layout.holdings(point)?),
+        other => other,
+    })
+}
+
+pub(super) async fn solve_variance(
+    hessian: CscMatrix<f64>,
+    problem: lp::Problem,
+    trade: Trade<'_, '_>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<qp::Termination> {
+    let (layout, problem) = lower(problem, trade, None, work).await?;
+    let p = extend_zeros(hessian, layout.columns, layout.columns, work).await?;
+    work.check()?;
+    let outcome = qp::solve_projected(
+        qp::Problem {
+            p,
+            f: problem.f,
+            a_ineq: problem.a_ineq,
+            b_ineq: problem.b_ineq,
+            a_eq: problem.a_eq,
+            b_eq: problem.b_eq,
+            lb: problem.lb,
+            ub: problem.ub,
+        },
+        None,
+        &mut work.cooperation,
+        async |point: &mut [f64], _, cooperation: &mut ScalarCooperation| {
+            trade.project(layout, point, cooperation).await
         },
     )
     .await?;
@@ -329,11 +420,11 @@ pub(super) async fn solve_target(
 
 pub(super) async fn lower(
     mut problem: lp::Problem,
-    costs: &costs::Proportional<'_>,
+    trade: Trade<'_, '_>,
     target: Option<ReturnTarget<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<(TradeLayout, lp::Problem)> {
-    let initial = costs.initial();
+    let initial = trade.initial;
     let layout = TradeLayout::new(initial.len(), problem.f.len(), work)?;
     let extra = layout.columns - layout.original;
     for buffer in [&mut problem.f, &mut problem.lb, &mut problem.ub] {
@@ -348,7 +439,7 @@ pub(super) async fn lower(
                 let coefficient = if target.is_some() {
                     0.
                 } else {
-                    costs.rates(asset)[side]
+                    trade.rate(asset, side)
                 };
                 problem.f.push(coefficient);
                 problem.lb.push(0.);
@@ -358,33 +449,52 @@ pub(super) async fn lower(
         }
     }
     let original_rows = problem.a_ineq.m;
-    problem.a_ineq = if let Some(target) = target {
+    let row_count = usize::from(target.is_some()) + usize::from(trade.turnover.is_some());
+    problem
+        .b_ineq
+        .try_reserve_exact(row_count)
+        .map_err(|_| reserve(work.runtime))?;
+    if let Some(target) = target {
         if target.mean.len() != layout.assets
             || layout.original != layout.assets + usize::from(target.uses_cash())
         {
             return Err(invalid("net target does not match the holding variables"));
         }
-        problem
-            .b_ineq
-            .try_reserve_exact(1)
-            .map_err(|_| reserve(work.runtime))?;
         problem.b_ineq.push(-target.rhs);
-        // -gross + buyCost'buy + sellCost'sell <= -TargetReturn.
+    }
+    if let Some(cap) = trade.turnover {
+        problem.b_ineq.push(cap.maximum);
+    }
+    problem.a_ineq = if row_count > 0 {
+        let entries = (if target.is_some() {
+            layout.columns
+        } else {
+            0_usize
+        })
+        .checked_add(if trade.turnover.is_some() { extra } else { 0 })
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
         extend_rows(
             problem.a_ineq,
             layout,
-            1,
-            layout.columns,
+            row_count,
+            entries,
             |column| {
-                let coefficient = if column < layout.assets {
-                    -target.mean[column]
-                } else if column < layout.original {
-                    -target.rate
-                } else {
-                    let order = column - layout.original;
-                    costs.rates(order % layout.assets)[order / layout.assets]
-                };
-                Some((original_rows, coefficient))
+                // -gross + buyCost'buy + sellCost'sell <= -TargetReturn.
+                let net = target.map(|target| {
+                    let coefficient = if column < layout.assets {
+                        -target.mean[column]
+                    } else if column < layout.original {
+                        -target.rate
+                    } else {
+                        let order = column - layout.original;
+                        trade.rate(order % layout.assets, order / layout.assets)
+                    };
+                    (original_rows, coefficient)
+                });
+                // Exact binary64 row: do not double the cap or count cash.
+                let turnover = (trade.turnover.is_some() && column >= layout.original)
+                    .then(|| (original_rows + usize::from(target.is_some()), 0.5));
+                [net, turnover]
             },
             work,
         )
@@ -404,7 +514,7 @@ pub(super) async fn lower(
         layout.assets,
         layout.columns,
         |column| {
-            if column < layout.assets {
+            let trade = if column < layout.assets {
                 Some((original_rows + column, 1.))
             } else if column < layout.original {
                 None // risk-free cash is not an asset trade
@@ -412,7 +522,8 @@ pub(super) async fn lower(
                 let order = column - layout.original;
                 let sign = if order < layout.assets { -1. } else { 1. };
                 Some((original_rows + order % layout.assets, sign))
-            }
+            };
+            [trade, None]
         },
         work,
     )
@@ -451,14 +562,13 @@ pub(super) async fn extend_zeros(
     ))
 }
 
-/// Preserve the exact prefix and append at most one entry in a new row per
-/// column. Deal in original coordinates without normalizing authored data.
+/// Preserve the exact prefix and append new rows in order per column.
 async fn extend_rows(
     original: CscMatrix<f64>,
     layout: TradeLayout,
     extra_rows: usize,
     extra_entries: usize,
-    entry: impl Fn(usize) -> Option<(usize, f64)>,
+    entries_for_column: impl Fn(usize) -> [Option<(usize, f64)>; 2],
     work: &mut Work<'_>,
 ) -> BuiltinResult<CscMatrix<f64>> {
     let overflow = || allocation(work.runtime, HostAllocationError::Overflow);
@@ -493,7 +603,7 @@ async fn extend_rows(
                 work.completed(ix.len()).await?;
             }
         }
-        if let Some((row, coefficient)) = entry(column) {
+        for (row, coefficient) in entries_for_column(column).into_iter().flatten() {
             if coefficient != 0. {
                 indices.push(row);
                 coefficients.push(coefficient);

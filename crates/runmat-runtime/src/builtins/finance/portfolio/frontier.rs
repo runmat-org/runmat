@@ -347,6 +347,7 @@ impl<'a> Model<'a> {
                     .await?;
             }
         }
+        let turnover = turnover::Constraint::admit(&fields, initial.map(doubles))?;
         Ok(Self {
             feasible: FeasibleSet {
                 count,
@@ -356,6 +357,7 @@ impl<'a> Model<'a> {
                 upper_budget,
                 linear: authored,
                 groups,
+                turnover,
                 compact_verified: false,
             },
             covariance: doubles(covariance),
@@ -631,6 +633,7 @@ struct FeasibleSet<'a> {
     upper_budget: Option<f64>,
     linear: linear::Constraints<'a>,
     groups: Option<groups::Lowered<'a>>,
+    turnover: Option<turnover::Constraint<'a>>,
     compact_verified: bool,
 }
 
@@ -759,7 +762,10 @@ impl FeasibleSet<'_> {
         box_budget_proof: bool,
         work: &mut Work<'_>,
     ) -> BuiltinResult<()> {
-        if self.compact_verified || box_budget_proof {
+        // Every risky coordinate is bounded by its initial holding plus or
+        // minus twice the finite total turnover limit. All constraints are
+        // closed; any included cash coordinate is fixed by the holdings sum.
+        if self.compact_verified || box_budget_proof || self.turnover.is_some() {
             self.compact_verified = true;
             return Ok(());
         }
@@ -874,10 +880,12 @@ async fn minimum(
     };
     let (problem, compact) = feasible.lower(f, cash, gross_target, work).await?;
     work.check()?;
-    let outcome = match (target, costs) {
-        (Some((target, lower)), Some(costs)) => {
-            net::solve_target(p, problem, costs, target, lower, work).await?
+    let trade = net::Trade::select(costs.filter(|_| target.is_some()), feasible.turnover);
+    let outcome = match (target, costs, trade) {
+        (Some((target, lower)), Some(_), Some(trade)) => {
+            net::solve_target(p, problem, trade, target, lower, work).await?
         }
+        (_, _, Some(trade)) => net::solve_variance(p, problem, trade, work).await?,
         _ => {
             qp::solve(
                 qp::Problem {
@@ -919,8 +927,8 @@ async fn maximum(
 ) -> BuiltinResult<Vec<f64>> {
     let (problem, cash, compact) = maximum_problem(feasible, mean, risk_free, work).await?;
     work.check()?;
-    let outcome = match trade_costs {
-        Some(costs) => net::solve_maximum(problem, costs, work).await?,
+    let outcome = match net::Trade::select(trade_costs, feasible.turnover) {
+        Some(trade) => net::solve_maximum(problem, trade, work).await?,
         None => lp::solve(problem, &mut work.cooperation).await?,
     };
     work.check()?;
@@ -979,6 +987,14 @@ async fn checked_point(
     feasible.require_compact(compact, work).await?;
     if cash {
         point.pop();
+    }
+    if let Some(turnover) = feasible.turnover {
+        if !turnover.contains(&point, &mut work.cooperation).await? {
+            return Err(failure(
+                "Unverified",
+                "returned weights exceed the exact average turnover limit",
+            ));
+        }
     }
     Ok(point)
 }

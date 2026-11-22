@@ -18,10 +18,14 @@ pub(super) async fn set_init_port(
     let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
     work.check()?;
     let Some((Value::Object(receiver), supplied)) = args.split_first() else {
-        return Err(invalid("setInitPort requires an authored Portfolio receiver"));
+        return Err(invalid(
+            "setInitPort requires an authored Portfolio receiver",
+        ));
     };
     if !(1..=2).contains(&supplied.len()) {
-        return Err(invalid("setInitPort expects InitPort and optional NumAssets"));
+        return Err(invalid(
+            "setInitPort expects InitPort and optional NumAssets",
+        ));
     }
     let mut fields = authored_fields(receiver)?;
     let mut assets = fixed_asset_count(&fields, supplied.get(1))?;
@@ -72,13 +76,21 @@ pub(super) fn default_initial(
     Ok(true)
 }
 
-pub(super) fn warn_about_initial(builtin: &'static str, work: &Work<'_>) -> BuiltinResult<()> {
+pub(super) fn warn_about_initial(
+    builtin: &'static str,
+    turnover: bool,
+    work: &Work<'_>,
+) -> BuiltinResult<()> {
     work.check()?;
     let _scope = work.runtime.enter();
     crate::warnings::emit(crate::warnings::WarningRequest {
         builtin,
         identifier: "RunMat:Portfolio:DefaultInitialHoldings",
-        message: "transaction costs were set without InitPort; using zero initial holdings",
+        message: if turnover {
+            "a turnover constraint was set without InitPort; using zero initial holdings"
+        } else {
+            "transaction costs were set without InitPort; using zero initial holdings"
+        },
         show_identifier: true,
     })
 }
@@ -149,7 +161,7 @@ pub(super) async fn set(
     }
     let result = publish_authored_fields(&work, receiver, fields)?;
     if derived_initial {
-        warn_about_initial(SET, &work)?;
+        warn_about_initial(SET, false, &work)?;
     }
     work.check()?;
     Ok(result)

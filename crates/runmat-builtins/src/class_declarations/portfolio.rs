@@ -28,10 +28,11 @@ pub enum PortfolioProperty {
     GroupMatrix,
     LowerGroup,
     UpperGroup,
+    Turnover,
 }
 
 impl PortfolioProperty {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Name,
         Self::NumAssets,
         Self::AssetMean,
@@ -54,6 +55,7 @@ impl PortfolioProperty {
         Self::GroupMatrix,
         Self::LowerGroup,
         Self::UpperGroup,
+        Self::Turnover,
     ];
     pub const VECTORS: [Self; 6] = [
         Self::AssetMean,
@@ -63,7 +65,12 @@ impl PortfolioProperty {
         Self::BuyCost,
         Self::SellCost,
     ];
-    pub const SCALARS: [Self; 3] = [Self::RiskFreeRate, Self::LowerBudget, Self::UpperBudget];
+    pub const SCALARS: [Self; 4] = [
+        Self::RiskFreeRate,
+        Self::LowerBudget,
+        Self::UpperBudget,
+        Self::Turnover,
+    ];
     pub const LINEAR: [(Self, Self); 2] = [
         (Self::AEquality, Self::BEquality),
         (Self::AInequality, Self::BInequality),
@@ -93,6 +100,7 @@ impl PortfolioProperty {
             Self::GroupMatrix => "GroupMatrix",
             Self::LowerGroup => "LowerGroup",
             Self::UpperGroup => "UpperGroup",
+            Self::Turnover => "Turnover",
         }
     }
 
@@ -169,6 +177,7 @@ impl PortfolioProperty {
             Self::UpperBound | Self::UpperBudget | Self::UpperGroup => {
                 x.is_finite() || x == f64::INFINITY
             }
+            Self::Turnover => x.is_finite() && x >= 0.,
             _ => x.is_finite(),
         }
     }

@@ -51,7 +51,7 @@ pub(in crate::builtins) async fn solve(
 
 pub(in crate::builtins) async fn solve_projected(
     problem: Problem,
-    tight_inequality: usize,
+    tight_inequality: Option<usize>,
     cooperation: &mut ScalarCooperation,
     mut projection: impl std::ops::AsyncFnMut(
         &mut [f64],
@@ -60,6 +60,11 @@ pub(in crate::builtins) async fn solve_projected(
     ) -> BuiltinResult<bool>,
 ) -> BuiltinResult<Termination> {
     let prepared = prepare(problem, cooperation).await?;
+    if prepared.algorithm() != runmat_builtins::OptimAlgorithm::InteriorPointConvex {
+        return Ok(Termination::Unverified(
+            "The projected candidate requires the certified interior-point route.",
+        ));
+    }
     let tolerance = prepared.constraint_tolerance();
     let projection = async move |point: &mut [f64], cooperation: &mut ScalarCooperation| {
         projection(point, tolerance, cooperation).await
@@ -87,13 +92,6 @@ async fn solve_selected(
     cooperation: &mut ScalarCooperation,
     validation: &mut impl compiled::Validation,
 ) -> BuiltinResult<Termination> {
-    if validation.tight_supplied_inequality().is_some()
-        && prepared.algorithm() != runmat_builtins::OptimAlgorithm::InteriorPointConvex
-    {
-        return Ok(Termination::Unverified(
-            "The projected candidate requires the certified interior-point route.",
-        ));
-    }
     let outcome = compiled::solve(
         prepared,
         Vec::new(),

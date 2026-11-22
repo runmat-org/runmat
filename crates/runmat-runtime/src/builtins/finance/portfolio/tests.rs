@@ -76,6 +76,13 @@ fn set_groups(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedV
     block_on(groups::set(runtime, FunctionArgumentView::from_slice(args)))
 }
 
+fn set_turnover(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(turnover::set(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+    ))
+}
+
 fn measure(
     runtime: &RuntimeContext,
     model: &RootedValue,
@@ -995,6 +1002,28 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(held);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let turnover = set_turnover(
+        &runtime,
+        &[
+            result.value().clone(),
+            Value::Num(0.125),
+            Value::Num(0.5),
+            Value::Num(2.),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        object(&turnover).property("Turnover"),
+        Some(&Value::Num(0.125))
+    );
+    let Some(Value::Tensor(initial)) = object(&turnover).property("InitPort") else {
+        panic!("managed turnover baseline");
+    };
+    assert_eq!(doubles(initial), &[0.5; 2]);
+    assert!(initial.shared_shape().is_admitted());
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(turnover);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let moments = set_moments(
         &runtime,
         &[
@@ -1431,6 +1460,88 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
         }
     }
+    let defaulted_turnover =
+        run(&runtime, &[Value::string("Turnover"), Value::Num(0.125)]).unwrap();
+    assert_eq!(
+        object(&defaulted_turnover).property("NumAssets"),
+        Some(&Value::Num(1.))
+    );
+    expect_tensor(object(&defaulted_turnover), "InitPort", [1, 1], &[0.]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:DefaultInitialHoldings"
+        );
+    }
+    for invalid in [
+        Value::Num(-0.125),
+        Value::Num(f64::INFINITY),
+        tensor([1, 2], &[0., 1.]),
+    ] {
+        assert!(set_turnover(&runtime, &[original.value().clone(), invalid]).is_err());
+    }
+    let turnover = set_turnover(&runtime, &[original.value().clone(), Value::Num(0.125)]).unwrap();
+    assert_eq!(
+        object(&turnover).property("Turnover"),
+        Some(&Value::Num(0.125))
+    );
+    expect_tensor(object(&turnover), "InitPort", [2, 1], &[0.5; 2]);
+    let rebuilt = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("Turnover"),
+            Value::Num(0.125),
+        ],
+    )
+    .unwrap();
+    assert_eq!(turnover.value(), rebuilt.value());
+    let dotted = assign_member(&runtime, original.value(), "Turnover", Value::Num(0.125)).unwrap();
+    assert_eq!(turnover.value(), dotted.value());
+    let cleared = set_turnover(&runtime, &[turnover.value().clone(), tensor([0, 0], &[])]).unwrap();
+    assert_eq!(cleared.value(), original.value());
+    let [weights, buys, sells] =
+        block_on(frontier::estimate(&runtime, turnover.value(), None, 3)).unwrap();
+    check(weights, [2, 2], &[0.625, 0.375, 0.375, 0.625]);
+    check(buys, [2, 2], &[0.125, 0., 0., 0.125]);
+    check(sells, [2, 2], &[0., 0.125, 0.125, 0.]);
+    // Cost-free gross-return target QP still enforces the same turnover row.
+    let [weights, _, _] = block_on(frontier::estimate_by_return(
+        &runtime,
+        turnover.value(),
+        &Value::Num(0.1875),
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 1], &[0.5, 0.5]);
+    let paid = set_costs(
+        &runtime,
+        &[
+            turnover.value().clone(),
+            Value::Num(0.03125),
+            Value::Num(0.03125),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] = block_on(frontier::estimate(
+        &runtime,
+        paid.value(),
+        Some(&Value::string("Max")),
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 1], &[0.375, 0.625]);
+    let constraint = turnover::Constraint {
+        initial: &[0.5, 0.5],
+        maximum: 0.125,
+    };
+    let mut work = Work::capture_for(&runtime, "estimateFrontierLimits").unwrap();
+    let mut rounded_out = [0.625_f64.next_up(), 0.375];
+    assert!(!block_on(constraint.contains(&rounded_out, &mut work.cooperation)).unwrap());
+    assert!(block_on(constraint.project(&mut rounded_out, &mut work.cooperation)).unwrap());
     let [mean, covariance] = moments::get(&runtime, receiver_args(&original), 2).unwrap();
     check(mean, [2, 1], &[0.125, 0.25]);
     check(covariance, [2, 2], &[1., 0., 0., 4.]);
@@ -1845,6 +1956,17 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     };
     assert_eq!(risks.as_f64_slice().unwrap()[1], 0.);
     check(weights, [2, 2], &[0.25, 0.75, 0.5, 0.5]);
+
+    let constrained_risk =
+        set_turnover(&runtime, &[singular.value().clone(), Value::Num(0.125)]).unwrap();
+    let constrained_args = [constrained_risk.value().clone(), Value::Num(0.125)];
+    let [weights, _, _] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&constrained_args),
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 1], &[0.4375, 0.5625]);
 
     // An interior exact binary64 result exists despite a coupled equality
     // and neither asset having an authored upper bound.

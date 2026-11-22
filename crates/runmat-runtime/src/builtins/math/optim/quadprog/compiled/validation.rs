@@ -105,11 +105,11 @@ impl SuppliedModel<KeepPoint> {
     #[cfg(test)]
     pub(in crate::builtins::math::optim::quadprog) fn projected<P>(
         projection: P,
-        tight_row: usize,
+        tight_row: Option<usize>,
     ) -> SuppliedModel<ProjectPoint<P>> {
         SuppliedModel {
             projection: ProjectPoint(projection),
-            tight_row: Some(tight_row),
+            tight_row,
         }
     }
 }

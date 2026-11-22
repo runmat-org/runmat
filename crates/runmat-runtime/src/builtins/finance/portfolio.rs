@@ -34,6 +34,8 @@ mod evaluation;
 mod costs;
 #[path = "portfolio/groups.rs"]
 mod groups;
+#[path = "portfolio/turnover.rs"]
+mod turnover;
 
 use runmat_builtins::PortfolioProperty as Property;
 
@@ -325,11 +327,23 @@ async fn construct(
     let has_costs = [Property::BuyCost, Property::SellCost]
         .into_iter()
         .any(|property| numeric[property as usize].is_some());
-    let derived_initial = costs::default_initial(
-        has_costs,
-        &mut numeric[Property::InitPort as usize],
-        clear_initial,
-    )?;
+    let has_turnover = scalars[Property::Turnover as usize].is_some();
+    let derived_initial = if has_turnover {
+        let absent = numeric[Property::InitPort as usize].is_none();
+        if absent {
+            numeric[Property::InitPort as usize] = Some(Real::Scalar(0.));
+        }
+        absent
+    } else {
+        costs::default_initial(
+            has_costs,
+            &mut numeric[Property::InitPort as usize],
+            clear_initial,
+        )?
+    };
+    if derived_initial && extent.is_none() {
+        extent = Some(1);
+    }
     if let (Some(lower), Some(upper)) = (
         numeric[Property::LowerBound as usize],
         numeric[Property::UpperBound as usize],
@@ -433,7 +447,7 @@ async fn construct(
         names.warn_about_size(count, &work, "Portfolio")?;
     }
     if derived_initial {
-        costs::warn_about_initial("Portfolio", &work)?;
+        costs::warn_about_initial("Portfolio", has_turnover, &work)?;
     }
     work.check()?;
     Ok(result)
