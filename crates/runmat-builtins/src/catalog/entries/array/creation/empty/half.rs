@@ -1,4 +1,4 @@
-use super::contract::{EMPTY_DESCRIPTOR, EMPTY_STATIC_EXTENSIONS};
+use super::contract::{EMPTY_DESCRIPTOR, EMPTY_INTEGER_SIZE_INPUT, EMPTY_STATIC_EXTENSIONS};
 use crate::*;
 
 pub const HALF_EMPTY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
@@ -63,7 +63,16 @@ pub const HALF_EMPTY_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     },
     bindings: &REQUIRED_DEFAULT_BINDING,
     extensions: &EMPTY_STATIC_EXTENSIONS,
-    integer_capabilities: &super::contract::EMPTY_INTEGER_CAPABILITIES,
+    integer_capabilities: &[BuiltinIntegerCapabilityDescriptor {
+        form: "A = half.empty(sz1, ..., szN) or half.empty(sizeVector)",
+        inputs: &[EMPTY_INTEGER_SIZE_INPUT],
+        computation_domain: BuiltinIntegerComputationDomain::Structural,
+        output_class: BuiltinIntegerOutputClassRule::FunctionSpecific,
+        overflow: BuiltinIntegerOverflowRule::Error,
+        backend: BuiltinIntegerBackendRule::GatherFallback,
+        overload: BuiltinIntegerOverloadKind::StructuralParameter,
+        notes: "Integer sizes define the shape, not the output class. The result is empty half storage, and at least one normalized dimension must be zero. Resident size controls use the separate RunMat extension.",
+    }],
     integer_audit: None,
     suppress_auto_output: false,
 };

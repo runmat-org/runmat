@@ -108,6 +108,24 @@ extension expectation. The device contract exposes issued physical lifecycle
 handles and retains only its separately declared logical-selector extension;
 the device catalog tests check that retirement explicitly.
 
+## 0.7.3 half and documentation tooling review
+
+`half.empty` calls the shared Runtime `parse_shape` path. That path checks
+`empty-resident-size` before gathering a resident size control. The registered
+extension therefore belongs in the fixed extension inventory. The integer
+capability covers dimensions only; it does not describe an integer class
+receiver or integer output storage.
+
+`builddocsearchdb` accepts a folder as text, and `demo` uses text to select a
+browser destination. Their catalog owners declare `NotApplicable` for integer
+inputs. The fixed audit inventory records both names.
+
+Generate `docs/builtins/meta.json` with the native
+`runmat-runtime` binary `export_builtin_descriptors`, using the source and
+features under qualification. The Wasm registration generator does not
+produce this file. Regenerate before running the Runtime compatibility
+checks, which embed the descriptor JSON at compile time.
+
 The fixtures are fixed embedded test inputs and require no filesystem service.
 Keep them sorted and duplicate-free. Tests never rewrite them; updates require
 source-owner review. Their
