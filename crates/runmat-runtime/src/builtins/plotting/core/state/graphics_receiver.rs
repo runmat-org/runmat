@@ -1547,8 +1547,6 @@ mod tests {
                     app_open.value().clone(),
                     Value::from("Text"),
                     Value::from("Select Axes"),
-                    Value::from("MenuSelectedFcn"),
-                    Value::FunctionHandle("menu_fixture_ui_axes_select".into()),
                 ],
             )
             .unwrap();
@@ -1712,6 +1710,14 @@ mod tests {
                 .expect("selected fixture invoker");
             drop(invoke);
             runtime.state().call.borrow_mut().semantic_invoker = Some(session_invoker);
+            // Registration captures the session invoker. The fixture needs
+            // the constructed item's identity before it can install that invoker.
+            set_on_select(
+                &runtime,
+                &select(app_item.value()),
+                &Value::FunctionHandle("menu_fixture_ui_axes_select".into()),
+            )
+            .unwrap();
             let handle = Value::FunctionHandle("menu_fixture_handle".into());
             let cell = Value::Cell(
                 runmat_value::CellArray::new(
