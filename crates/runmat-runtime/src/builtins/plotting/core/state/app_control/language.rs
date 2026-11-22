@@ -1144,8 +1144,7 @@ pub(super) fn numeric_row<const N: usize>(
 pub(in super::super) fn parse_color(value: &Value, name: &'static str) -> BuiltinResult<[f64; 3]> {
     if matches!(value, Value::CharArray(_) | Value::String(_)) {
         let text = text(value, 32, name)?;
-        return super::super::super::style::color_from_name_or_token(&text)
-            .map(|color| [color.x, color.y, color.z].map(f64::from))
+        return super::super::super::style::rgb_from_name_or_token(&text)
             .ok_or_else(|| failure(name, "unsupported control color"));
     }
     let color: [f64; 3] = numeric_row(value, name)?;

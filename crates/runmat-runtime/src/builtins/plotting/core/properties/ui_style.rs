@@ -8,7 +8,7 @@ use runmat_plot::plots::figure::{
 };
 use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 
-use super::super::style::rgb8_from_name_or_token;
+use super::super::style::rgb_from_name_or_token;
 use crate::builtins::plotting::{coordinate_admission::CoordinateWork, plotting_error};
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult, RuntimeError};
 use runmat_types::standard::UI_STYLE;
@@ -401,15 +401,7 @@ fn rgb(property: &str, value: &Value) -> BuiltinResult<Option<[f64; 3]>> {
         Value::Tensor(_) => Err(invalid()),
         _ => {
             let text = text(property, value)?;
-            if text
-                .strip_prefix('#')
-                .is_some_and(|hex| !hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            {
-                return Err(invalid());
-            }
-            rgb8_from_name_or_token(&text)
-                .map(|rgb| Some(rgb.map(|channel| f64::from(channel) / 255.0)))
-                .ok_or_else(invalid)
+            rgb_from_name_or_token(&text).map(Some).ok_or_else(invalid)
         }
     }
 }

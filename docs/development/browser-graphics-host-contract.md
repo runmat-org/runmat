@@ -113,8 +113,12 @@ These forms use the existing Figure owner in the selected profile.
 
 The shared renderer aligns label text at the top, center, or bottom of
 the assigned rectangle. It uses the same italic text layout for painting
-and grid fit measurements. Transparent label backgrounds read back as
-`'none'`. Figure scenes with nondefault label text styling use scene
+and grid fit measurements. Set `FontColor` or `BackgroundColor` with an RGB
+row, a supported color name, or a three- or six-digit hex code. Reading an
+assigned color returns a double RGB row; `'#F80'` and `'#ff8800'` produce the
+same row. Set `BackgroundColor` to `'none'` to make the label transparent.
+Reading a transparent background returns `'none'`. Figure scenes with
+nondefault label text styling use scene
 version 10; ordinary controls retain version 9 and restore without the new
 fields. `FontWeight` defaults to `'normal'`. For `'bold'`, the renderer
 uses the same heavier glyph fill as plot text, and grid fit measures those

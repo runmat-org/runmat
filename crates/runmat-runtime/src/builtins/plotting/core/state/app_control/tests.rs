@@ -2789,6 +2789,9 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         assert!(take_recent_figures().is_empty());
         let named_position = rect([10.0, 20.0, 140.0, 28.0]);
+        let rgb =
+            |channels: [f64; 3]| Value::Tensor(Tensor::new(channels.to_vec(), vec![1, 3]).unwrap());
+        let orange = [1.0, 136.0 / 255.0, 0.0];
         let named_label = futures::executor::block_on(create_label(
             &runtime,
             FunctionArgumentView::from_slice(&[
@@ -2806,6 +2809,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("bold"),
                 Value::from("FontName"),
                 Value::from("Fixture Mono"),
+                Value::from("FontColor"),
+                char_row("#F80"),
+                Value::from("BackgroundColor"),
+                Value::string("g"),
             ]),
         ))
         .unwrap();
@@ -2849,6 +2856,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
             char_row("Fixture Mono")
         );
+        let current_colors = |selection: &GraphicsPropertySelection| {
+            ["FontColor", "BackgroundColor"]
+                .map(|key| read(Some(&runtime), selection, Some(key), "get").unwrap())
+        };
+        assert_eq!(current_colors(&selection), [rgb(orange), rgb([0.0, 1.0, 0.0])]);
         let attempts = host.presented.get();
         assert!(futures::executor::block_on(set(
             Some(&runtime),
@@ -2857,6 +2869,25 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             "test",
         ))
         .is_err());
+        for invalid in [
+            Value::string("#+01234"),
+            rgb([1.0, 0.0, 1.1]),
+            Value::Tensor(Tensor::new(vec![1.0, 0.0, 1.0], vec![3, 1]).unwrap()),
+        ] {
+            assert!(futures::executor::block_on(set(
+                Some(&runtime),
+                &selection,
+                FunctionArgumentView::from_slice(&[
+                    Value::from("BackgroundColor"),
+                    Value::string("none"),
+                    Value::from("FontColor"),
+                    invalid,
+                ]),
+                "set",
+            ))
+            .is_err());
+        }
+        assert_eq!(current_colors(&selection), [rgb(orange), rgb([0.0, 1.0, 0.0])]);
         assert_eq!(host.presented.get(), attempts);
         let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
         futures::executor::block_on(set(
@@ -2875,11 +2906,40 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("normal"),
                 Value::from("FontName"),
                 Value::from("monospace"),
+                Value::from("BackgroundColor"),
+                Value::string("none"),
+                Value::from("FontColor"),
+                Value::string("#ff8800"),
             ]),
             "test",
         ))
         .unwrap();
         let selection = selected(named_label.value());
+        assert_eq!(current_colors(&selection), [rgb(orange), char_row("none")]);
+        let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+            unreachable!("selected Label is an app control")
+        };
+        let snapshot = clone_figure(selection.figure_handle()).unwrap();
+        let painted = snapshot
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot)
+            .unwrap();
+        assert_eq!(painted.font_color, Some(orange));
+        assert_eq!(painted.background_color, None);
+        let attempts = host.presented.get();
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selection,
+            FunctionArgumentView::from_slice(&[Value::from("FontColor"), rgb(orange)]),
+            "set",
+        ))
+        .unwrap();
+        assert_eq!(
+            host.presented.get(),
+            attempts,
+            "the equivalent RGB row leaves the same scene current"
+        );
         assert_eq!(
             read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
             char_row("monospace")

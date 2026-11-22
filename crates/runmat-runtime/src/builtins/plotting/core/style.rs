@@ -926,8 +926,12 @@ pub(crate) fn color_from_name_or_token(name: &str) -> Option<Vec4> {
     Some(Vec4::new(red, green, blue, 1.0))
 }
 
-/// Decode a named or hexadecimal color before choosing the rendering precision.
-pub(super) fn rgb8_from_name_or_token(name: &str) -> Option<[u8; 3]> {
+/// Decode a color specification at language readback precision.
+pub(super) fn rgb_from_name_or_token(name: &str) -> Option<[f64; 3]> {
+    Some(rgb8_from_name_or_token(name)?.map(|channel| f64::from(channel) / 255.0))
+}
+
+fn rgb8_from_name_or_token(name: &str) -> Option<[u8; 3]> {
     if name.starts_with('#') {
         return rgb8_from_hex(name);
     }
@@ -949,16 +953,17 @@ pub(super) fn rgb8_from_name_or_token(name: &str) -> Option<[u8; 3]> {
 
 fn rgb8_from_hex(name: &str) -> Option<[u8; 3]> {
     let hex = name.strip_prefix('#')?;
-    let expanded;
-    let digits = match hex.len() {
-        3 => {
-            expanded = hex.chars().flat_map(|ch| [ch, ch]).collect::<String>();
-            expanded.as_str()
-        }
-        6 => hex,
-        _ => return None,
-    };
-    let value = u32::from_str_radix(digits, 16).ok()?;
+    if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    if hex.len() == 3 {
+        return Some([
+            ((value >> 8) & 0xf) as u8 * 17,
+            ((value >> 4) & 0xf) as u8 * 17,
+            (value & 0xf) as u8 * 17,
+        ]);
+    }
     let [_, red, green, blue] = value.to_be_bytes();
     Some([red, green, blue])
 }
