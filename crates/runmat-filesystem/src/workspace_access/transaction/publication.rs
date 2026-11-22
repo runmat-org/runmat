@@ -150,7 +150,7 @@ impl SealedWorkspaceCommitKey {
         };
         let access = self.reopen_selected(provider, &mut check).await?;
         let outcome = lookup_exact(access.transfer, &self.finish, &mut check).await?;
-        reopen(provider, &self.logical, &self.start.selection)?;
+        self.reopen_selected(provider, &mut check).await?;
         Ok(outcome)
     }
 
