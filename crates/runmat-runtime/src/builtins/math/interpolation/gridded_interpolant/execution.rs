@@ -1,11 +1,15 @@
 use super::*;
 
-pub(super) fn interpolate_point(
+pub(super) async fn interpolate_point(
     spec: &InterpolantSpec,
     values: &[f64],
     point: &[f64],
     series_offset: usize,
+    work: &mut CubicWork<'_>,
 ) -> BuiltinResult<f64> {
+    if spec.method == InterpMethod::Cubic && work.record() {
+        work.flush().await?;
+    }
     if point.iter().any(|value| value.is_nan()) {
         return Ok(f64::NAN);
     }
@@ -14,7 +18,7 @@ pub(super) fn interpolate_point(
     }
     Ok(match spec.method {
         InterpMethod::Linear => interpolate_linear(spec, values, point, series_offset),
-        InterpMethod::Cubic => interpolate_cubic(spec, values, point, series_offset),
+        InterpMethod::Cubic => interpolate_cubic(spec, values, point, series_offset, work).await?,
         InterpMethod::Nearest => interpolate_nearest(spec, values, point, series_offset),
         InterpMethod::Next => interpolate_step(spec, values, point[0], series_offset, true),
         InterpMethod::Previous => interpolate_step(spec, values, point[0], series_offset, false),
@@ -122,12 +126,87 @@ impl CubicAxis {
     }
 }
 
-fn interpolate_cubic(
+/// Check the invocation token within one N-D stencil and offer the owning
+/// executor a turn when its work quantum is exhausted.
+pub(super) struct CubicWork<'a> {
+    owner: Option<(
+        &'a crate::context::RuntimeContext,
+        crate::execution::CpuCooperationBudget,
+    )>,
+    pending: u64,
+    limit: u64,
+}
+
+impl<'a> CubicWork<'a> {
+    const MAX_TAPS_BETWEEN_CHECKS: u64 = 512;
+
+    pub(super) fn new(runtime: Option<&'a crate::context::RuntimeContext>) -> Self {
+        Self::with_owner(runtime.map(|runtime| (runtime, runtime.cpu_cooperation())))
+    }
+
+    fn with_owner(
+        owner: Option<(
+            &'a crate::context::RuntimeContext,
+            crate::execution::CpuCooperationBudget,
+        )>,
+    ) -> Self {
+        let limit = owner
+            .as_ref()
+            .map_or(Self::MAX_TAPS_BETWEEN_CHECKS, |(_, budget)| {
+                Self::limit(budget)
+            });
+        Self {
+            owner,
+            pending: 0,
+            limit,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_test_budget(
+        runtime: &'a crate::context::RuntimeContext,
+        budget: crate::execution::CpuCooperationBudget,
+    ) -> Self {
+        Self::with_owner(Some((runtime, budget)))
+    }
+
+    fn limit(budget: &crate::execution::CpuCooperationBudget) -> u64 {
+        budget
+            .remaining_until_turn()
+            .map_or(Self::MAX_TAPS_BETWEEN_CHECKS, |remaining| {
+                remaining.get().min(Self::MAX_TAPS_BETWEEN_CHECKS)
+            })
+    }
+
+    fn record(&mut self) -> bool {
+        if self.owner.is_none() {
+            return false;
+        }
+        self.pending += 1;
+        self.pending == self.limit
+    }
+
+    pub(super) async fn flush(&mut self) -> BuiltinResult<()> {
+        if let Some((runtime, budget)) = &mut self.owner {
+            budget
+                .checkpoint(self.pending)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(*runtime)))?;
+            require_cubic_workspace(Some(*runtime))?;
+            self.pending = 0;
+            self.limit = Self::limit(budget);
+        }
+        Ok(())
+    }
+}
+
+async fn interpolate_cubic(
     spec: &InterpolantSpec,
     values: &[f64],
     point: &[f64],
     series_offset: usize,
-) -> f64 {
+    work: &mut CubicWork<'_>,
+) -> BuiltinResult<f64> {
     // At four or more samples per axis, a grid whose size fits usize cannot
     // have more axes than this. Keep per-point stencil storage on the stack.
     const MAX_RANK: usize = (usize::BITS as usize - 1) / 2;
@@ -137,28 +216,67 @@ fn interpolate_cubic(
         *axis = CubicAxis::at(grid, coordinate, stride);
         stride *= grid.len();
     }
-    let axes = &axes[..point.len()];
-    sample_cubic_axes(axes, values, series_offset)
+    let mut frames = [CubicFrame::default(); MAX_RANK];
+    let outer = point.len() - 1;
+    let mut depth = outer;
+    frames[depth].offset = series_offset;
+    loop {
+        let axis = axes[depth];
+        let frame = &mut frames[depth];
+        if let Some((index, weight)) = frame.next_tap(axis) {
+            let offset = frame.offset + (axis.first + index) * axis.stride;
+            if depth == 0 {
+                frame.append(values[offset] * weight);
+            } else {
+                depth -= 1;
+                frames[depth] = CubicFrame {
+                    offset,
+                    parent_weight: weight,
+                    ..CubicFrame::default()
+                };
+            }
+            if work.record() {
+                work.flush().await?;
+            }
+        } else {
+            let value = frame
+                .sum
+                .expect("a cubic stencil contains a nonzero weight");
+            if depth == outer {
+                return Ok(value);
+            }
+            let weighted = value * frame.parent_weight;
+            depth += 1;
+            frames[depth].append(weighted);
+        }
+    }
 }
 
-fn sample_cubic_axes(axes: &[CubicAxis], values: &[f64], offset: usize) -> f64 {
-    let Some((axis, remaining)) = axes.split_last() else {
-        return values[offset];
-    };
-    axis.weights
-        .iter()
-        .enumerate()
-        .filter(|(_, weight)| **weight != 0.0)
-        .map(|(index, weight)| {
-            let sample = sample_cubic_axes(
-                remaining,
-                values,
-                offset + (axis.first + index) * axis.stride,
-            );
-            sample * weight
-        })
-        .reduce(|left, right| left + right)
-        .expect("a cubic stencil contains a nonzero weight")
+/// One axis in the same separable reduction order as recursive evaluation.
+/// The owned stack can pause between taps of a single query.
+#[derive(Clone, Copy, Default)]
+struct CubicFrame {
+    offset: usize,
+    next: usize,
+    parent_weight: f64,
+    sum: Option<f64>,
+}
+
+impl CubicFrame {
+    fn next_tap(&mut self, axis: CubicAxis) -> Option<(usize, f64)> {
+        while let Some(&weight) = axis.weights.get(self.next) {
+            let index = self.next;
+            self.next += 1;
+            if weight != 0.0 {
+                return Some((index, weight));
+            }
+        }
+        None
+    }
+
+    fn append(&mut self, value: f64) {
+        self.sum = Some(self.sum.map_or(value, |previous| previous + value));
+    }
 }
 
 pub(super) fn evaluate_piecewise_scalar(

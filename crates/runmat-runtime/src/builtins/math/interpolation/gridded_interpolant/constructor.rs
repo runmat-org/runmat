@@ -375,9 +375,6 @@ pub(super) fn validate_method_support(
 }
 
 fn cubic_axis_is_uniform(grid: &[f64]) -> bool {
-    // Construction retains coordinates as doubles. First allow double
-    // roundoff and then admit a grid that matches an equidistant axis rounded
-    // to single precision. Do not approximate visibly nonuniform spacing.
     let first = grid[0];
     let step = (grid[grid.len() - 1] - first) / (grid.len() - 1) as f64;
     if !step.is_finite() || step <= 0.0 {
@@ -388,8 +385,86 @@ fn cubic_axis_is_uniform(grid: &[f64]) -> bool {
         let expected = ideal(index);
         let rounding = 4.0 * f64::EPSILON * actual.abs().max(expected.abs()).max(step);
         (actual - expected).abs() <= rounding.min(step / 16.0)
-    }) || grid.iter().enumerate().all(|(index, &actual)| {
-        let expected = ideal(index);
-        (actual - expected).abs() <= step / 16.0 && actual == f64::from(expected as f32)
-    })
+    }) || cubic_axis_is_rounded_single(grid)
+}
+
+/// Find an affine grid whose coordinates round to the supplied single
+/// values. Coordinates can reach this owner widened to double (e.g. slice).
+/// Each sample constrains the common origin by its own binary32 rounding
+/// interval. Testing one step inferred from two rounded endpoints loses
+/// valid lines, especially when they cross a power of two.
+fn cubic_axis_is_rounded_single(grid: &[f64]) -> bool {
+    if !grid
+        .iter()
+        .all(|&value| value.is_finite() && f64::from(value as f32) == value)
+    {
+        return false;
+    }
+    let first = binary32_rounding_cell(grid[0]);
+    let last = binary32_rounding_cell(grid[grid.len() - 1]);
+    let last_index = (grid.len() - 1) as f64;
+    // Round the outer slope bounds outward. The final roundtrip checks
+    // the original values directly, including ties-to-even.
+    let mut lo = ((last.0 - first.1) / last_index).next_down().max(0.0);
+    let mut hi = ((last.1 - first.0) / last_index).next_up();
+    while lo <= hi {
+        let step = lo.midpoint(hi);
+        let mut start_lo = (f64::NEG_INFINITY, 0);
+        let mut start_hi = (f64::INFINITY, 0);
+        for (index, &value) in grid.iter().enumerate() {
+            let (lower, upper) = binary32_rounding_cell(value);
+            let lower = (-step).mul_add(index as f64, lower);
+            let upper = (-step).mul_add(index as f64, upper);
+            if lower > start_lo.0 {
+                start_lo = (lower, index);
+            }
+            if upper < start_hi.0 {
+                start_hi = (upper, index);
+            }
+        }
+        if start_lo.0 <= start_hi.0 {
+            return step > 0.0
+                && [start_lo.0.midpoint(start_hi.0), start_lo.0, start_hi.0]
+                    .into_iter()
+                    .any(|start| {
+                        grid.iter().enumerate().all(|(index, &value)| {
+                            f64::from(step.mul_add(index as f64, start) as f32) == value
+                        })
+                    });
+        }
+        // This conflicting pair gives the direction to search. Increasing
+        // the step lowers later origin bounds faster than earlier bounds.
+        if start_lo.1 > start_hi.1 {
+            lo = step.next_up();
+        } else if start_lo.1 < start_hi.1 {
+            hi = step.next_down();
+        } else {
+            return false;
+        }
+    }
+    false
+}
+
+fn binary32_rounding_cell(value: f64) -> (f64, f64) {
+    let single = value as f32;
+    let below = f64::from(single.next_down());
+    let above = f64::from(single.next_up());
+    // At the last finite value, use the next value at the same spacing for
+    // the overflow midpoint. All these midpoints are exact in binary64.
+    let lower = if below.is_finite() {
+        below.midpoint(value)
+    } else {
+        value - (above - value) * 0.5
+    };
+    let upper = if above.is_finite() {
+        value.midpoint(above)
+    } else {
+        value + (value - below) * 0.5
+    };
+    if single.to_bits() & 1 == 0 {
+        (lower, upper)
+    } else {
+        // Both exact midpoint ties round to the even neighbor.
+        (lower.next_up(), upper.next_down())
+    }
 }

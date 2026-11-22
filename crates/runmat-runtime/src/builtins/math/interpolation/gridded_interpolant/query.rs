@@ -101,40 +101,17 @@ pub(super) async fn evaluate_interpolant(
         QueryCoords::Explicit(_) => Vec::new(),
         QueryCoords::FullGrid { .. } => vec![0.0; grid_rank],
     };
-    let mut work = if cubic {
-        runtime.map(crate::context::RuntimeContext::cpu_cooperation)
-    } else {
-        None
-    };
-    let mut pending = 0;
+    let mut work = CubicWork::new(runtime.filter(|_| cubic));
     for series in 0..extra_count {
         let series_offset = series * grid_size;
         for query in 0..plan.len() {
             let point = plan.point_at(query, &mut query_scratch);
-            out.push(interpolate_point(
-                spec,
-                values.as_ref(),
-                point,
-                series_offset,
-            )?);
-            if let Some(work) = &mut work {
-                pending += 1;
-                if pending == 256 {
-                    work.checkpoint(pending)
-                        .await
-                        .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-                    require_cubic_workspace(runtime)?;
-                    pending = 0;
-                }
-            }
+            out.push(
+                interpolate_point(spec, values.as_ref(), point, series_offset, &mut work).await?,
+            );
         }
     }
-    if let Some(work) = &mut work {
-        work.checkpoint(pending)
-            .await
-            .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-        require_cubic_workspace(runtime)?;
-    }
+    work.flush().await?;
     finish_interpolant_output(out, out_shape, spec.values.numeric_dtype())
 }
 

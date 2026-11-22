@@ -131,6 +131,29 @@ fn scalar_planes_interpolate_all_three_meshgrid_axes_and_return_native_surface()
             assert_eq!(color.shape(), &[5, 6]);
             assert_eq!(color.materialize_f64()[1 + 2 * 5], expected);
         }
+
+        // Slice widens its coordinate axes before passing them to the
+        // interpolant. Those widened samples still have single rounding.
+        let handle = hidden();
+        let x: Vec<_> = (0..10).map(|i| (f64::from(i) / 10.0) as f32).collect();
+        invoke(vec![
+            Value::Tensor(Tensor::from_f32(x, vec![1, 10]).unwrap()),
+            tensor(vec![1., 2., 3., 4.], vec![1, 4]),
+            tensor(vec![1., 2., 3., 4.], vec![1, 4]),
+            affine_volume(4, 10, 4),
+            Value::Num(f64::from(0.2_f32)),
+            empty(),
+            empty(),
+            Value::from("cubic"),
+        ])
+        .expect("uniform single-precision axis accepted through slice");
+        let figure = state::clone_figure(handle).unwrap();
+        let Some(PlotElement::Surface(surface)) = figure.plots().next() else {
+            panic!("cubic surface using a rounded coordinate axis");
+        };
+        let color = surface.color_source().unwrap();
+        assert_eq!(color.shape(), &[4, 4]);
+        assert_eq!(color.materialize_f64()[0], 113.);
     });
 }
 
