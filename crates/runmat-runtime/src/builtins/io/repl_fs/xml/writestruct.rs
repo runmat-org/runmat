@@ -381,7 +381,7 @@ mod tests {
 
         for shape in [vec![1, 3], vec![3, 1]] {
             let tags = Value::StringArray(
-                runmat_value::StringArray::new(
+                runmat_value::StringArray::from_elements_unbounded(
                     vec![
                         "a<&".into(),
                         runmat_value::StringElement::Missing,
