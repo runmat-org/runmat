@@ -20,6 +20,22 @@ pub(super) enum Schema {
     Table(Vec<Variable>),
 }
 
+impl Schema {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Matrix { columns, .. } => *columns,
+            Self::Table(variables) => variables.len(),
+        }
+    }
+
+    pub(super) fn name(&self, index: usize) -> Option<&str> {
+        match self {
+            Self::Matrix { .. } => None,
+            Self::Table(variables) => variables.get(index).map(|variable| variable.name.as_str()),
+        }
+    }
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) struct Variable {
     pub(super) name: String,
@@ -240,9 +256,19 @@ pub(super) async fn scan(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
     count: usize,
-    mut validate: impl FnMut(usize) -> Result<(), RuntimeError>,
+    validate: impl FnMut(usize) -> Result<(), RuntimeError>,
 ) -> Result<(), RuntimeError> {
     let mut cooperation = runtime.cpu_cooperation();
+    scan_with_budget(runtime, allocation, &mut cooperation, count, validate).await
+}
+
+pub(super) async fn scan_with_budget(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    cooperation: &mut crate::execution::CpuCooperationBudget,
+    count: usize,
+    mut validate: impl FnMut(usize) -> Result<(), RuntimeError>,
+) -> Result<(), RuntimeError> {
     for start in (0..count).step_by(1024) {
         check(runtime, allocation)?;
         let batch = (count - start).min(1024);

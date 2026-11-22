@@ -411,9 +411,59 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     let replay = block_on(generate(&runtime, x.clone(), Some(8)).unwrap()).unwrap();
     assert_eq!(replay.synthetic_data(), generated.synthetic_data());
     assert_eq!(replay.fitted(), generated.fitted());
+    let before_selection = snapshot(&runtime);
+    let query = Value::Tensor(Tensor::from_f32(vec![5.0], vec![1, 1]).unwrap());
+    let ranked =
+        block_on(replay.select_query_regression_predictors(&runtime, query, None, 1)).unwrap();
+    assert_eq!(ranked.ranked_predictors().collect::<Vec<_>>(), [(0, None)]);
+    assert_eq!(calls.get(), 9, "selection does not call the black box");
+    assert_eq!(
+        snapshot(&runtime),
+        before_selection,
+        "selection does not draw"
+    );
     let default = block_on(generate(&runtime, x, None).unwrap()).unwrap();
     assert_eq!(default.num_synthetic_data(), 5000);
     assert_eq!(calls.get(), 10);
+
+    let columns = table_from_columns(
+        vec!["x1".into(), "Distractor".into(), "Duplicate".into()],
+        vec![
+            tensor_value(vec![4.0, 5.0, 6.0], 3, 1),
+            tensor_value(vec![0.0, 1.0, 0.0], 3, 1),
+            tensor_value(vec![4.0, 5.0, 6.0], 3, 1),
+        ],
+    )
+    .unwrap();
+    let result = block_on(prepare(columns).unwrap()).unwrap();
+    let query = table_from_columns(
+        vec!["x1".into(), "Distractor".into(), "Duplicate".into()],
+        vec![Value::Num(5.0), Value::Num(1.0), Value::Num(5.0)],
+    )
+    .unwrap();
+    let ranked =
+        block_on(result.select_query_regression_predictors(&runtime, query.clone(), None, 3))
+            .unwrap();
+    assert_eq!(
+        ranked.ranked_predictors().collect::<Vec<_>>(),
+        [(0, Some("x1"))]
+    );
+    assert!(
+        block_on(result.select_query_regression_predictors(&foreign, query.clone(), None, 3,))
+            .is_err()
+    );
+    assert!(
+        block_on(result.select_query_regression_predictors(&runtime, query.clone(), None, 0,))
+            .is_err()
+    );
+    assert!(
+        block_on(result.select_query_regression_predictors(&cancelled, query, None, 3,)).is_err()
+    );
+    assert_eq!(
+        calls.get(),
+        11,
+        "feature selection never replays the black box"
+    );
 }
 
 #[test]

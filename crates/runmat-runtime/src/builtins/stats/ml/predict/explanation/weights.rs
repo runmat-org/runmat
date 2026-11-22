@@ -15,7 +15,17 @@ pub(super) async fn euclidean(
 ) -> Result<RootedValue, RuntimeError> {
     check(runtime, allocation)?;
     let columns = continuous_columns(runtime, allocation, &layout.schema, samples, query).await?;
-    let rows = layout.rows;
+    let output = euclidean_for_columns(runtime, allocation, &columns, layout.rows, width).await?;
+    RootedValue::in_captured_context(Value::Tensor(output), runtime, allocation)
+}
+
+pub(super) async fn euclidean_for_columns(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    columns: &[Column<'_>],
+    rows: usize,
+    width: f64,
+) -> Result<Tensor, RuntimeError> {
     let predictors = columns.len();
     let count = rows
         .checked_mul(predictors)
@@ -50,8 +60,7 @@ pub(super) async fn euclidean(
     })
     .await?;
     check(runtime, allocation)?;
-    let output = Tensor::new(weights, vec![rows, 1]).map_err(invalid)?;
-    RootedValue::in_captured_context(Value::Tensor(output), runtime, allocation)
+    Tensor::new(weights, vec![rows, 1]).map_err(invalid)
 }
 
 fn normalized_delta(sample: f64, query: f64, width: f64, root_predictors: f64) -> f64 {
@@ -65,18 +74,18 @@ fn normalized_delta(sample: f64, query: f64, width: f64, root_predictors: f64) -
     }
 }
 
-struct Column<'a> {
-    samples: FloatingColumn<'a>,
+pub(super) struct Column<'a> {
+    pub(super) samples: FloatingColumn<'a>,
     query: f64,
 }
 
-enum FloatingColumn<'a> {
+pub(super) enum FloatingColumn<'a> {
     Scalar(f64),
     Tensor { tensor: &'a Tensor, start: usize },
 }
 
 impl<'a> FloatingColumn<'a> {
-    fn from_value(value: &'a Value, start: usize) -> Result<Self, RuntimeError> {
+    pub(super) fn from_value(value: &'a Value, start: usize) -> Result<Self, RuntimeError> {
         match value {
             Value::Num(number) if start == 0 => Ok(Self::Scalar(*number)),
             Value::Tensor(tensor) => Ok(Self::Tensor { tensor, start }),
@@ -84,7 +93,7 @@ impl<'a> FloatingColumn<'a> {
         }
     }
 
-    fn at(&self, row: usize) -> Result<f64, RuntimeError> {
+    pub(super) fn at(&self, row: usize) -> Result<f64, RuntimeError> {
         match self {
             Self::Scalar(number) if row == 0 => Some(*number),
             Self::Scalar(_) => None,
@@ -97,7 +106,7 @@ impl<'a> FloatingColumn<'a> {
     }
 }
 
-async fn continuous_columns<'a>(
+pub(super) async fn continuous_columns<'a>(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
     schema: &Schema,
@@ -105,10 +114,7 @@ async fn continuous_columns<'a>(
     query: &'a Value,
 ) -> Result<Vec<Column<'a>>, RuntimeError> {
     let mut projected = Vec::new();
-    let columns = match schema {
-        Schema::Matrix { columns, .. } => *columns,
-        Schema::Table(variables) => variables.len(),
-    };
+    let columns = schema.len();
     if columns == 0 {
         return Err(invalid("query weights require at least one predictor"));
     }

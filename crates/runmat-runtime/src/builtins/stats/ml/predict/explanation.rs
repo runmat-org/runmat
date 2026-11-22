@@ -16,11 +16,13 @@ use crate::RuntimeError;
 use runmat_accelerate_api::CovNormalization;
 use runmat_value::{NumericDType, Tensor, Value};
 
+#[path = "explanation/group_omp.rs"]
+mod group_omp;
 #[path = "explanation/predictors.rs"]
 mod predictors;
 #[path = "explanation/weights.rs"]
 mod weights;
-use predictors::Predictors;
+use predictors::{Predictors, Schema};
 
 /// Immutable inputs and observed predictions for the selected regression seed.
 /// This is an unfitted regression seed, not a language-level `lime` value
@@ -34,6 +36,22 @@ pub struct SelectedLimeRegressionSamples {
     synthetic_data: RootedValue,
     fitted: RootedValue,
     predictors: Predictors,
+}
+
+/// Original, zero-based predictor identities in selection order. Table
+/// names borrow the selected sample declaration; numeric columns have no name.
+#[doc(hidden)]
+pub struct SelectedLimePredictorSelection<'a> {
+    ranked: Vec<usize>,
+    schema: &'a Schema,
+}
+
+impl SelectedLimePredictorSelection<'_> {
+    pub fn ranked_predictors(&self) -> impl ExactSizeIterator<Item = (usize, Option<&str>)> + '_ {
+        self.ranked
+            .iter()
+            .map(|&index| (index, self.schema.name(index)))
+    }
 }
 
 impl SelectedLimeRegressionSamples {
@@ -69,10 +87,7 @@ impl SelectedLimeRegressionSamples {
         kernel_width: Option<f64>,
     ) -> Result<RootedValue, RuntimeError> {
         self.require_session(runtime)?;
-        let width = kernel_width.unwrap_or(0.75);
-        if !width.is_finite() || width <= 0.0 {
-            return Err(invalid("KernelWidth must be finite and positive"));
-        }
+        let width = selected_kernel_width(kernel_width)?;
         let allocation = capture(runtime)?;
         let scope = runtime.prepare_poll_scope()?;
         let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
@@ -96,6 +111,63 @@ impl SelectedLimeRegressionSamples {
                 .await
             })
             .await
+    }
+
+    /// Rank continuous predictors using the existing query-local Gaussian
+    /// weights, then stop at the requested number or exhausted numerical
+    /// signal. Each original continuous variable is one group. This does not
+    /// fit a surrogate, infer categorical encoding, or replay the black box.
+    #[doc(hidden)]
+    pub async fn select_query_regression_predictors(
+        &self,
+        runtime: &RuntimeContext,
+        query: Value,
+        kernel_width: Option<f64>,
+        max_predictors: usize,
+    ) -> Result<SelectedLimePredictorSelection<'_>, RuntimeError> {
+        self.require_session(runtime)?;
+        let width = selected_kernel_width(kernel_width)?;
+        let allocation = capture(runtime)?;
+        let rows = self.predictors.rows;
+        let schema = &self.predictors.schema;
+        group_omp::admit_work(rows, schema.len(), max_predictors)?;
+        let scope = runtime.prepare_poll_scope()?;
+        let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
+        let ranked = scope
+            .construct_result_unboxed(move |runtime| async move {
+                check_callable(&runtime, &allocation, &self.callable)?;
+                Predictors::inspect(&runtime, &allocation, query.value(), Some(schema)).await?;
+                let columns = weights::continuous_columns(
+                    &runtime,
+                    &allocation,
+                    schema,
+                    self.synthetic_data.value(),
+                    query.value(),
+                )
+                .await?;
+                let weights =
+                    weights::euclidean_for_columns(&runtime, &allocation, &columns, rows, width)
+                        .await?;
+                let weights = weights.as_f64_slice().ok_or_else(|| {
+                    invalid("group OMP weights have no exact host-double storage")
+                })?;
+                let response = weights::FloatingColumn::from_value(self.fitted.value(), 0)?;
+                let groups = vec![1; columns.len()];
+                let ranked = group_omp::select(
+                    &runtime,
+                    &allocation,
+                    &groups,
+                    weights,
+                    max_predictors,
+                    |row, column| columns[column].samples.at(row),
+                    |row| response.at(row),
+                )
+                .await?;
+                check_callable(&runtime, &allocation, &self.callable)?;
+                Ok(ranked)
+            })
+            .await?;
+        Ok(SelectedLimePredictorSelection { ranked, schema })
     }
 
     /// Evaluate one finite matching query row without rebuilding or
@@ -132,6 +204,14 @@ impl SelectedLimeRegressionSamples {
             ))
         }
     }
+}
+
+fn selected_kernel_width(kernel_width: Option<f64>) -> Result<f64, RuntimeError> {
+    let width = kernel_width.unwrap_or(0.75);
+    if !width.is_finite() || width <= 0.0 {
+        return Err(invalid("KernelWidth must be finite and positive"));
+    }
+    Ok(width)
 }
 
 impl RuntimeContext {
