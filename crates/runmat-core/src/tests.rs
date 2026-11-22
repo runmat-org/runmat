@@ -18508,6 +18508,32 @@ fn forced_generic_native_executable_lane_preserves_error_identity_and_source_spa
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn native_exception_fixture_local_target(unit: &ExecutableUnit, name: &str) -> ProcedureTarget {
+    let registry = unit.functions();
+    assert_eq!(
+        registry.resolve_name(name),
+        None,
+        "file-local procedure {name}"
+    );
+    let source = unit.primary_source_id().expect("compiled fixture source");
+    let mut matching = registry
+        .functions_for_source_ref(runmat_vm::BytecodeSourceRef::Program(source))
+        .iter()
+        .filter_map(|id| registry.get(*id))
+        .filter(|body| {
+            body.source_role == runmat_types::FunctionSourceRole::Local && body.display_name == name
+        });
+    let body = matching
+        .next()
+        .expect("compiled file-local fixture procedure");
+    assert!(
+        matching.next().is_none(),
+        "ambiguous fixture procedure {name}"
+    );
+    ProcedureTarget::SemanticFunction(body.portable_function)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
@@ -18530,7 +18556,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     );
     let unit = block_on(session.compile_executable_unit(source, None)).expect("compile unit");
     let bare_throw = ProcedureInvocation {
-        target: ProcedureTarget::Function("nativeBareThrow".into()),
+        target: native_exception_fixture_local_target(&unit, "nativeBareThrow"),
         arguments: crate::ProcedureArguments::Source(Vec::new()),
         requested_outputs: 2,
     };
@@ -18557,7 +18583,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
         ],
     );
     let no_error = ProcedureInvocation {
-        target: ProcedureTarget::Function("nativeTryOk".into()),
+        target: native_exception_fixture_local_target(&unit, "nativeTryOk"),
         arguments: crate::ProcedureArguments::Source(vec![runmat_value::Value::Num(4.0)]),
         requested_outputs: 1,
     };
@@ -18602,7 +18628,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     );
 
     let nested = ProcedureInvocation {
-        target: ProcedureTarget::Function("nativeNestedTry".into()),
+        target: native_exception_fixture_local_target(&unit, "nativeNestedTry"),
         arguments: crate::ProcedureArguments::Source(Vec::new()),
         requested_outputs: 3,
     };
@@ -18656,7 +18682,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
         ),
     ] {
         let nested_control = ProcedureInvocation {
-            target: ProcedureTarget::Function("nativeNestedControl".into()),
+            target: native_exception_fixture_local_target(&unit, "nativeNestedControl"),
             arguments: crate::ProcedureArguments::Source(vec![runmat_value::Value::Num(argument)]),
             requested_outputs: 2,
         };
@@ -18717,7 +18743,7 @@ fn forced_generic_native_rethrow_shorthand_preserves_lexical_catch() {
         let error = block_on(session.invoke_executable(
             &unit,
             ProcedureInvocation {
-                target: ProcedureTarget::Function("callbackRethrow".into()),
+                target: native_exception_fixture_local_target(&unit, "callbackRethrow"),
                 arguments: crate::ProcedureArguments::Source(Vec::new()),
                 requested_outputs: 1,
             },
