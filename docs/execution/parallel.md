@@ -129,10 +129,31 @@ function succeeds and its outputs pass validation. Both receive the same
 task that the function sees through `getCurrentTask()`.
 
 Pass a text scalar, string vector, or cell vector of text paths. Use project
-paths with `/` separators. An empty vector attaches no hooks. The native
-retained function worker accepts up to one file for each hook. This option
-currently does not attach arbitrary files, search `AdditionalPaths`, or run
-hooks for a script, a remote job, or a failed or cancelled function.
+paths with `/` separators. The retained function worker accepts one explicit
+file per hook. The same `AttachedFiles` option can also carry pinned data and
+folders. Attach hook files individually; RunMat rejects a folder attachment
+that contains a task hook. A same-named file elsewhere in the project
+snapshot does not become a hook. RunMat does not run task hooks for script
+jobs or remote jobs, and it skips finish when the function fails or is
+cancelled.
+
+[MATLAB R2026a](https://www.mathworks.com/help/releases/R2026a/parallel-computing/share-code-with-the-workers.html)
+looks for each task hook in `AttachedFiles`, then `AdditionalPaths`, then
+the worker installation. RunMat currently supports explicit hook files in
+`AttachedFiles`. The other tiers require new worker host capabilities:
+
+- `AdditionalPaths` needs ordered directory roots from the selected worker
+  filesystem. The host must bind those roots and their pinned contents to the
+  submitted job and install the same scoped view before startup, the task
+  body, and finish. The task body must also see the roots when it resolves
+  relative code and data. A project snapshot or client search path alone
+  does not give the worker this authority.
+- Installation hooks need an explicit, trusted worker installation source.
+  RunMat does not search host installation paths for hook files.
+
+Selecting a lower tier will require checking for a missing hook in the
+admitted higher-tier paths. A failed or stale capture cannot establish that
+the hook is absent.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and
