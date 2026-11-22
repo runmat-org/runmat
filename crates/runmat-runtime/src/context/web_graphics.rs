@@ -561,8 +561,14 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
     }
 
     #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self) -> bool {
+    fn admits_staged_menu_qualification(&self, runtime: &RuntimeContext) -> bool {
         !self.0.retired.get()
+            && self.0.identity == runtime.local_identity()
+            && self.0.callbacks.upgrade().is_some_and(|queue| {
+                queue.belongs_to(runtime.local_identity())
+                    && runtime.service_ports().graphics_callback_queue()
+                        .is_some_and(|selected| selected.points_to(&queue))
+            })
             && (self.0.opener.is_some() || self.0.routes.borrow().live_routes().next().is_some())
     }
 

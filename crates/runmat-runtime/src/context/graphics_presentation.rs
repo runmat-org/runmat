@@ -183,7 +183,7 @@ pub trait RuntimeGraphicsFlushOperation:
 /// atomically determine whether cancellation or host dispatch won.
 pub trait RuntimeGraphicsPresentationService {
     #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self) -> bool {
+    fn admits_staged_menu_qualification(&self, _runtime: &super::RuntimeContext) -> bool {
         false
     }
 

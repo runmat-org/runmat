@@ -14,12 +14,22 @@ use runmat_builtins::{BuiltinBindingIdentity, BuiltinCatalogIdentity};
 const ITEM: &str = "uimenu";
 const CONTEXT: &str = "uicontextmenu";
 const PRESS_TARGET: &str = "uibutton";
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+const LABEL: &str = "uilabel";
+
+#[derive(Clone, Copy)]
+enum Constructor {
+    Menu(Role),
+    PressTarget,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    Label,
+}
 
 fn admits(runtime: &RuntimeContext, name: &'static str) -> bool {
     runtime.execution_assignment().is_none()
         && !runtime.is_cancelled()
         && runtime.service_ports().require_fresh_app_figure_presentation(name)
-            .is_ok_and(|presenter| presenter.admits_staged_menu_qualification())
+            .is_ok_and(|presenter| presenter.admits_staged_menu_qualification(runtime))
 }
 
 pub(crate) fn selected_qualification_binding(
@@ -30,6 +40,8 @@ pub(crate) fn selected_qualification_binding(
         ITEM => (ITEM, invoke_item),
         CONTEXT => (CONTEXT, invoke_context),
         PRESS_TARGET => (PRESS_TARGET, invoke_press_target),
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        LABEL => (LABEL, invoke_label),
         _ => return None,
     };
     admits(runtime, builtin).then(|| RuntimeBuiltinBinding::new(
@@ -42,21 +54,26 @@ pub(crate) fn selected_qualification_binding(
 }
 
 fn invoke_item(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
-    invoke(invocation, ITEM, Some(Role::Item))
+    invoke(invocation, ITEM, Constructor::Menu(Role::Item))
 }
 
 fn invoke_context(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
-    invoke(invocation, CONTEXT, Some(Role::Context))
+    invoke(invocation, CONTEXT, Constructor::Menu(Role::Context))
 }
 
 fn invoke_press_target(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
-    invoke(invocation, PRESS_TARGET, None)
+    invoke(invocation, PRESS_TARGET, Constructor::PressTarget)
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn invoke_label(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
+    invoke(invocation, LABEL, Constructor::Label)
 }
 
 fn invoke(
     invocation: RuntimeBuiltinInvocation<'_>,
     name: &'static str,
-    role: Option<Role>,
+    constructor: Constructor,
 ) -> RuntimeBuiltinFuture {
     let BuiltinContinuationInput { args, context, requested_outputs, .. } = match invocation.into_continuation_input() {
         Ok(input) => input,
@@ -68,9 +85,11 @@ fn invoke(
         if requested_outputs.is_some_and(|count| count > 1) {
             return Err(super::error(name, "returns at most one output"));
         }
-        let receiver = match role {
-            Some(role) => construction::construct(runtime, role, args.view()).await?,
-            None => super::app_control::qualify_press_target(runtime, args.view()).await?,
+        let receiver = match constructor {
+            Constructor::Menu(role) => construction::construct(runtime, role, args.view()).await?,
+            Constructor::PressTarget => super::app_control::qualify_press_target(runtime, args.view()).await?,
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            Constructor::Label => super::app_control::create_label(runtime, args.view()).await?,
         };
         if requested_outputs == Some(0) {
             Ok(RootedValueSequence::empty())

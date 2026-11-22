@@ -325,7 +325,7 @@ fn is_empty_attachment(value: &Value) -> bool {
 
 /// Prepare the exact menu selection before a Label or its first frame exists.
 /// The constructor resolves it again under the child transaction's commit lock.
-#[cfg(test)]
+#[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
 pub(in super::super) fn prepare_control_attachment(
     value: &Value,
 ) -> BuiltinResult<Option<GraphicsPropertySelection>> {
@@ -357,7 +357,7 @@ fn resolve_attachment(
     Ok(menu.receiver().clone())
 }
 
-#[cfg(test)]
+#[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
 pub(in super::super) fn resolve_control_attachment(
     guard: &PlotRegistry,
     runtime: &RuntimeContext,

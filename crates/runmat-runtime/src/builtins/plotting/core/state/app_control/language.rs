@@ -65,7 +65,7 @@ fn invoke_edit_field(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltin
     })
 }
 
-#[cfg(test)]
+#[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
 pub(in super::super) async fn create_label(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -291,13 +291,13 @@ async fn construct(
     let parent = parent
         .map(|value| select_control_parent_for_class(runtime, value, kind, Some(class), name))
         .transpose()?;
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
     let context_menu = edited
         .context_menu
         .map(super::super::app_menu::prepare_control_attachment)
         .transpose()?
         .flatten();
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
     if context_menu.is_some() && parent.is_none() {
         return Err(failure(
             name,
@@ -334,7 +334,7 @@ async fn construct(
         action,
         draft_action,
         position_supplied,
-        #[cfg(test)]
+        #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
         context_menu,
     };
     work.check()?;
@@ -529,7 +529,7 @@ struct EditedControl<'a> {
     label_user_data: Option<&'a Value>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
     context_menu: Option<&'a Value>,
 }
 
@@ -660,7 +660,7 @@ fn edit<'a>(
             "userdata" if frame.kind.has_styled_text() => {
                 edited.label_user_data = Some(value);
             }
-            #[cfg(test)]
+            #[cfg(any(test, all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
             "contextmenu" if frame.kind == AppControlKind::Label && construction_parent.is_some() => {
                 if edited.context_menu.replace(value).is_some() {
                     return Err(failure(name, "provide ContextMenu once"));

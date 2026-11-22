@@ -254,11 +254,19 @@ when it can revalidate the same window and primary display at 1× scaling.
 Browser canvas coordinates, a focus-triggered opening, and native placements
 without that authority cannot substitute for `ScreenLocation`.
 
-The Label fixture can attach an existing ContextMenu during construction. Pass
-an explicit parent in the same Figure as the menu. The constructor validates the
-source Runtime and menu both before preparing the scene and under the commit
-lock, so a bad attachment leaves the Figure unchanged. This path stays behind
-the Menu/Label qualification boundary until their production owners are joined.
+The selected native `menu-qualification` profile can attach an existing
+ContextMenu during `uilabel` construction. Pass an explicit parent in the same
+Figure as the menu. The constructor validates the source Runtime and menu before
+preparing the scene and under the commit lock. A bad attachment leaves the
+Figure unchanged. No catalog or stock binding is added. The selected Label
+property and lifecycle work must still join this Menu path before release.
+
+In that profile, a visible `uifigure` in the native GUI session uses the
+installed presenter and its exact callback queue. The host admits window
+capacity and retained scene bytes, paints the provisional Figure, and
+acknowledges the first frame before the Runtime returns the handle. Retired
+queues, refused capacity, and cancelled presentations cannot return an
+unpresented substitute. Explicitly hidden Figures do not request a window.
 
 ## Acceptance and reference
 
@@ -273,6 +281,32 @@ and the selected native and stock Browser probes pass.
 | Context popup | Same-Figure attachments for Figure, supported controls, UI table, eligible Axes and an admitted painted Line. Both explicit `open` forms, selected focus, legacy `Visible` readback, exact withdrawal and opening-callback veto are wired. | Exercise real native and Browser surfaces, including posting, withdrawal and veto. Verify legacy `Position` and `Visible='on'` placement before enabling them. |
 | Callback event and scheduling | Exact command/handle/cell ownership and empty ordinary event; selected native Label opening payload and table hit data; foreground `CreateFcn` and `DeleteFcn` with `BeingDeleted` | Exercise a measured native Label right-click; verify the interaction object identity against R2026a; qualify other typed hit roles and screen-coordinate owners; exact `gcbo` exposure for command callbacks; `Interruptible` and `BusyAction` |
 | Documentation | Development contract and reference links | Public catalog and user docs once product call forms are available |
+
+For the dispatch fixture, run `cargo test -p runmat-runtime --features
+gui,menu-qualification --lib receiver_object_has_canonical_class_and_retires_with_figure`.
+The existing fixture covers the selected native constructor call and original
+owner, output-count rejection, attachment admission, callback-cell payload,
+and retirement. It does not create an OS window.
+
+For native acceptance, use the ordinary GUI CLI built with
+`runmat-runtime/menu-qualification` on a primary display at 1× scaling:
+
+1. Create a visible `uifigure`, then a `uicontextmenu` and its `uimenu` item.
+   Create a label with `uilabel(fig,'Text','Right-click','ContextMenu',cm)`.
+   Verify the first Figure frame, the displayed label, and the label's
+   `ContextMenu` readback. Try the same menu on another Figure and verify the
+   original scene and window count are unchanged.
+2. Give the ContextMenu a callable opening callback and right-click the visible
+   interior of the label. Confirm the callback executes once with the exact
+   label and menu, a location relative to the label's parent, and a location
+   relative to the primary display. Verify the popup uses the callback's
+   resulting menu rows. Detach the menu, then confirm the same hit does not
+   dispatch again. Repeat with a handle-plus-extra-arguments callback cell.
+3. On an ordinary `figure`, attach a ContextMenu without a menu bar or any
+   controls. Right-click an eligible target and confirm its callable receives
+   the ordinary empty event. Close each window and confirm no retained queue
+   or context attachment survives. Run the stock CLI separately to verify
+   the qualification-only names are absent.
 
 Native and Browser `drawnow` use the existing callback driver and preserve
 the active frame while an admitted child runs. The original workspace is

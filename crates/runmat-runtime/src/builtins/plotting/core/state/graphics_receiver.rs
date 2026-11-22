@@ -1494,11 +1494,36 @@ mod tests {
                 Value::from("ContextMenu"),
                 menu.clone(),
             ];
+            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+            let create_label = |args: &[Value]| futures::executor::block_on(
+                crate::call_builtin_async_with_outputs_in_context(&runtime, "uilabel", args, 1),
+            );
+            #[cfg(not(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
             let create_label = |args: &[Value]| futures::executor::block_on(
                 super::super::app_control::create_label(
                     &runtime, FunctionArgumentView::from_slice(args),
                 ),
             );
+            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+            {
+                for name in ["uimenu", "uicontextmenu", "uilabel"] {
+                    assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
+                    assert!(runtime.selected_graphics_language_binding(name).is_none());
+                }
+                host.select_menu_owner(&runtime);
+                let foreign = foreign.clone().with_service_ports(runtime.service_ports().clone());
+                for name in ["uimenu", "uicontextmenu", "uilabel"] {
+                    assert!(foreign.selected_graphics_language_binding(name).is_none());
+                    assert!(runtime.selected_graphics_language_binding(name).is_some());
+                }
+                let before = select(app.value()).scene_snapshot_entry().unwrap();
+                assert!(futures::executor::block_on(
+                    crate::call_builtin_async_with_outputs_in_context(
+                        &runtime, "uilabel", &label_args(app.value(), app_open.value()), 2,
+                    ),
+                ).is_err());
+                assert!(select(app.value()).scene_lease().shares_lease(&before.scene_lease));
+            }
             let before = select(app.value()).scene_snapshot_entry().unwrap();
             assert!(create_label(&label_args(app.value(), context.value())).is_err());
             assert!(select(app.value()).scene_lease().shares_lease(&before.scene_lease));

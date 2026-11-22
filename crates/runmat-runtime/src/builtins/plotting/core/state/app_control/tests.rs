@@ -1015,6 +1015,8 @@ pub(in super::super) struct Host {
     first_app_frames: Cell<usize>,
     pending_frame: Rc<Cell<bool>>,
     mount_explicit: Cell<bool>,
+    #[cfg(feature = "menu-qualification")]
+    menu_owner: Cell<Option<RuntimeContextLocalId>>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -1031,6 +1033,11 @@ pub(in super::super) struct Host {
 }
 
 impl Host {
+    #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+    pub(in super::super) fn select_menu_owner(&self, runtime: &RuntimeContext) {
+        self.menu_owner.set(Some(runtime.local_identity()));
+    }
+
     pub(in super::super) fn refuse_scene_updates(&self, refuse: bool) {
         self.refuse.set(refuse);
     }
@@ -1131,6 +1138,11 @@ impl Drop for SurfaceReservation {
 }
 
 impl RuntimeGraphicsPresentationService for Host {
+    #[cfg(feature = "menu-qualification")]
+    fn admits_staged_menu_qualification(&self, runtime: &RuntimeContext) -> bool {
+        self.menu_owner.get() == Some(runtime.local_identity())
+    }
+
     fn prepare_explicit_context_popup<'a>(
         &'a self,
         _: &'a RuntimeContext,

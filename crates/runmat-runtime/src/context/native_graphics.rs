@@ -367,6 +367,16 @@ impl Inner {
         Ok(())
     }
 
+    fn owns_selected_callback_queue(&self, runtime: &super::RuntimeContext) -> bool {
+        self.callbacks.upgrade().is_some_and(|queue| {
+            queue.belongs_to(runtime.local_identity())
+                && runtime
+                    .service_ports()
+                    .graphics_callback_queue()
+                    .is_some_and(|selected| selected.points_to(&queue))
+        })
+    }
+
     fn admit_receiver(&self, receiver: &GraphicsReceiverRef) -> Result<u32, RuntimeError> {
         self.ensure_available()?;
         let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
@@ -556,8 +566,18 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
     }
 
     #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self) -> bool {
-        !self.0.opener.is_closed()
+    fn admits_staged_menu_qualification(&self, runtime: &super::RuntimeContext) -> bool {
+        self.0.ensure_available().is_ok()
+            && self.is_selected_by(runtime)
+            && self.0.owns_selected_callback_queue(runtime)
+    }
+
+    #[cfg(feature = "menu-qualification")]
+    fn mounts_explicit_app_figures(&self) -> bool {
+        // This installed explicit host owns the first frame. Let its
+        // admission report closure/budget errors; never fall back to an
+        // unpresented Figure after selecting it.
+        true
     }
 
     fn supports_app_editor_input(
@@ -651,11 +671,7 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         request: GraphicsFlushRequest,
     ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
         if request.callbacks == super::GraphicsCallbackPolicy::Process
-            && !self.0.callbacks.upgrade().is_some_and(|queue| {
-                queue.belongs_to(runtime.local_identity())
-                    && runtime.service_ports().graphics_callback_queue()
-                        .is_some_and(|selected| selected.points_to(&queue))
-            })
+            && !self.0.owns_selected_callback_queue(runtime)
         {
             return Err(error("native graphics callback owner has retired"));
         }
@@ -689,11 +705,9 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
     ) -> Result<(), RuntimeError> {
         self.0.ensure_available()?;
         if runtime.is_cancelled()
-            || !self
-                .0
-                .callbacks
-                .upgrade()
-                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+            || runtime.execution_assignment().is_some()
+            || !self.is_selected_by(runtime)
+            || !self.0.owns_selected_callback_queue(runtime)
         {
             return Err(error("native graphics selection has retired"));
         }
