@@ -151,6 +151,41 @@ impl WindowPlacement {
     }
 }
 
+#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+pub(crate) fn maximized_onscreen_frame(
+    mut area: DesktopRect,
+    frame: DesktopRect,
+    corner_gap: f64,
+) -> Result<DesktopRect, PlacementError> {
+    let [width, height] = frame.size().ok_or(PlacementError::InvalidGeometry)?;
+    if !corner_gap.is_finite() || corner_gap <= 0.0 {
+        return Err(PlacementError::InvalidGeometry);
+    }
+    let [left, top] = [area.left, area.top];
+    area.left += corner_gap;
+    area.top += corner_gap;
+    if area.left <= left || area.top <= top {
+        return Err(PlacementError::InvalidGeometry);
+    }
+    let [available_width, available_height] = area.size().ok_or(PlacementError::CannotFit)?;
+    // Only the maximized onscreen case can shrink. Keep the largest extent
+    // that fits with the upper-left clearance, then move the least distance.
+    let fitted_width = width.min(available_width);
+    let fitted_height = height.min(available_height);
+    let fitted = DesktopRect {
+        right: frame.left + fitted_width,
+        bottom: frame.top + fitted_height,
+        ..frame
+    };
+    let [left, top] = WindowPlacement::Onscreen.origin(area, fitted)?;
+    Ok(DesktopRect {
+        left,
+        top,
+        right: left + fitted_width,
+        bottom: top + fitted_height,
+    })
+}
+
 #[cfg(any(
     test,
     all(
@@ -169,7 +204,7 @@ impl Anchor {
 }
 
 #[cfg(any(test, all(target_os = "macos", feature = "gui")))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AppKitFrame {
     pub(crate) origin: [f64; 2],
     pub(crate) size: [f64; 2],
@@ -203,7 +238,20 @@ impl AppKitFrame {
             other => other,
         };
         let [left, top] = placement.origin(area.desktop_rect(), self.desktop_rect())?;
-        let origin = [left, -top - self.size[1]];
+        Self::checked_origin([left, -top - self.size[1]])
+    }
+
+    pub(crate) fn maximized_onscreen(self, area: Self) -> Result<Self, PlacementError> {
+        // AppKit points are the selected display's logical coordinates. One
+        // point is our minimum visual clearance; MATLAB specifies no amount.
+        let fitted = maximized_onscreen_frame(area.desktop_rect(), self.desktop_rect(), 1.0)?;
+        Ok(Self {
+            origin: Self::checked_origin([fitted.left, -fitted.bottom])?,
+            size: fitted.size().ok_or(PlacementError::InvalidGeometry)?,
+        })
+    }
+
+    fn checked_origin(origin: [f64; 2]) -> Result<[f64; 2], PlacementError> {
         // The window server limits each requested origin coordinate to ±16000.
         if origin.iter().all(|coordinate| coordinate.abs() <= 16000.0) {
             Ok(origin)
@@ -278,6 +326,41 @@ fn appkit_placement_converts_logical_offsets_and_checks_observed_outer_frame() {
         content.figure_content_pixels(),
         Some([-1200.0, 54.0, 800.0, 400.0])
     );
+
+    // An actually zoomed window can start flush with the negative-origin
+    // secondary display. Preserve the usable bottom/right edges and expose
+    // the top-left corner without selecting another monitor.
+    let zoomed = area.maximized_onscreen(area).unwrap();
+    assert_eq!(
+        zoomed,
+        AppKitFrame {
+            origin: [-1399.0, -178.0],
+            size: [999.0, 779.0],
+        }
+    );
+    assert!(!area.observes(zoomed.origin, zoomed.size));
+    assert!(zoomed.observes(zoomed.origin, zoomed.size));
+    let overhanging = AppKitFrame {
+        origin: [-1401.0, -179.0],
+        size: [1002.0, 782.0],
+    };
+    assert_eq!(overhanging.maximized_onscreen(area), Ok(zoomed));
+    let already_onscreen = AppKitFrame {
+        origin: [-1398.0, -170.0],
+        size: [800.0, 760.0],
+    };
+    assert_eq!(
+        already_onscreen.maximized_onscreen(area),
+        Ok(already_onscreen)
+    );
+    let too_small = AppKitFrame {
+        size: [1.0, 780.0],
+        ..area
+    };
+    assert_eq!(
+        area.maximized_onscreen(too_small),
+        Err(PlacementError::CannotFit)
+    );
 }
 
 #[test]
@@ -325,6 +408,23 @@ fn placement_uses_work_area_edges_and_keeps_the_closest_onscreen_origin() {
         Onscreen.origin(area, oversize),
         Err(PlacementError::CannotFit)
     );
+
+    // Win32 can include invisible borders outside a maximized work area.
+    // At 144 DPI, the chosen nominal-pixel clearance rounds up to two
+    // physical pixels. Keep the selected negative-origin monitor and usable
+    // bottom/right edges while fitting the complete outer frame.
+    let win32_zoomed = DesktopRect {
+        left: -1208.0,
+        top: 16.0,
+        right: -192.0,
+        bottom: 672.0,
+    };
+    let fit = maximized_onscreen_frame(area, win32_zoomed, (144.0_f64 / 96.0).ceil()).unwrap();
+    assert_eq!(
+        [fit.left, fit.top, fit.right, fit.bottom],
+        [-1198.0, 26.0, -200.0, 664.0]
+    );
+    assert_eq!(fit.size(), Some([998.0, 638.0]));
     assert_eq!(
         Edges {
             x: f64::NAN,
