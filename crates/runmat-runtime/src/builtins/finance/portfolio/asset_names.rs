@@ -349,11 +349,7 @@ impl<'a> Names<'a> {
         builtin: &'static str,
     ) -> BuiltinResult<()> {
         let supplied = self.len();
-        if count == supplied {
-            return Ok(());
-        }
-        #[cfg(test)]
-        if matches!(self, Self::Defaults) {
+        if count == supplied || matches!(self, Self::Defaults) {
             return Ok(());
         }
         let mut text = ShortText::new();
