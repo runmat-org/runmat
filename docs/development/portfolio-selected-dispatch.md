@@ -95,23 +95,31 @@ specify how MATLAB handles this rounding boundary.
 
 Direct risk can use positive-definite covariance to bound a shortable
 set when the uncapped linear rows do not provide a finite enclosure.
-The existing conic solver must certify a feasible point on the original
-linear rows and either a recession ray or an attained uncapped maximum
-with an exact linear bound. The point's exact variance supplies a cap that
-contains the global minimum. Use the larger of that variance and the
-requested caps to derive outward holding bounds from the exact Schur
-proof, then derive cash and directional trade bounds from the original
-relations. These bounds are consequences of the cap, not authored
-constraints. The original model and exact requested quadratic cap still
-govern publication. Without a certified uncapped maximum, do not clamp
-or warn at the upper end.
+An exact rational point on the original linear rows supplies a variance
+that bounds the global minimum. The solver uses the larger of that
+variance and the requested caps to derive outward holding bounds from the
+exact Schur proof. It derives cash and directional trade bounds from the
+original relations. These redundant bounds apply within the enclosing cap;
+the original model and requested quadratic cap still govern publication.
+
+The solver can clamp at the upper end only when it can publish a certified
+maximum-return portfolio. A certified improving ray proves that the
+uncapped return has no finite maximum. If a finite maximum cannot be
+published, a positive cap can still return a result when its exact dual
+bound proves that every portfolio under the cap earns strictly less than
+an original feasible point. If that comparison does not settle the range,
+the method reports an unverified result. A feasible zero cap uses the exact
+covariance nullspace and cannot exceed the risk of an efficient maximum.
 
 The analytic fixture uses the unbounded budget equation `w1 + w2 = 1`
 and covariance `[1 2; 2 5]`. With mean `[1; 0]`, the targeted risk
 caps 1 and 5 give optima `[2; -1]` and `[5; -4]`. The selected
 compiled fixture also asks for a cap below the true minimum and checks
-the resulting minimum holdings. A missing positive-definite proof,
-uncertified linear outcome, or nonrepresentable bound remains an error.
+the resulting minimum holdings. A second compiled case uses identity
+covariance with only `3*w1 <= 1` and free `w2`. The maximum return
+at `w1 = 1/3` has no exact binary64 holding, but the caps `0.25` and
+`0` still yield feasible certified portfolios. A missing positive-definite
+proof, uncertified linear outcome, or nonrepresentable bound remains an error.
 The iterative route still needs a certified finite uncapped maximum and
 does not use this direct-cap proof.
 

@@ -84,6 +84,9 @@ byRisk = frontierModel.estimateFrontierByRisk(sqrt(0.625));
 iterativeRisk = estimateFrontierByRisk(frontierModel, sqrt(0.625), Method="iterative");
 shortable = Portfolio(Mean=[1, 0], Covar=[1, 2; 2, 5], budget=1);
 [shortWeights, shortPurchases, shortSales] = shortable.estimateFrontierByRisk([1, 5, 0.5]);
+boundedReturn = Portfolio(Mean=[1, 0], Covar=[1, 0; 0, 1], AInequality=[3, 0], bInequality=1);
+boundedReturnWeights = boundedReturn.estimateFrontierByRisk([0.25, 0]);
+boundedReturnRisks = estimatePortRisk(boundedReturn, boundedReturnWeights);
 "#,
     );
     let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
@@ -191,6 +194,24 @@ shortable = Portfolio(Mean=[1, 0], Covar=[1, 2; 2, 5], budget=1);
     expect_frontier("shortWeights", [2, 3], &[2., -1., 5., -4., 1.5, -0.5]);
     expect_frontier("shortPurchases", [2, 3], &[2., 0., 5., 0., 1.5, 0.]);
     expect_frontier("shortSales", [2, 3], &[0., 1., 0., 4., 0., 0.5]);
+    // The most profitable uncapped feasible holding has w1 = 1/3 with
+    // free w2, so no binary64 portfolio can attain its exact return.
+    // Both smaller requested caps have attainable solutions.
+    expect_frontier("boundedReturnWeights", [2, 2], &[0.25, 0., 0., 0.]);
+    let Value::Tensor(bounded_risks) = read("boundedReturnRisks") else {
+        panic!("expected the measured risk of each admitted bounded-return portfolio");
+    };
+    let risks = bounded_risks.as_f64_slice().unwrap();
+    assert_eq!(bounded_risks.shape(), [2, 1]);
+    assert!(risks[0] <= 0.25 && risks[0] > 0.25 - 1e-6);
+    assert_eq!(risks[1], 0.);
+
+    let unavailable = compile(
+        "p = Portfolio(Mean=[1, 0], Covar=[1, 0; 0, 1], AInequality=[3, 0], bInequality=1); result = p.estimateFrontierByRisk(0.5);",
+    );
+    let error = interpret_in_context(&unavailable, runtime.clone())
+        .expect_err("above-range risk needs a publishable uncapped endpoint");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:Unverified"));
 
     assert!(interpret_in_context(&bytecode, unselected).is_err());
     let cancellation = CancellationSource::new();

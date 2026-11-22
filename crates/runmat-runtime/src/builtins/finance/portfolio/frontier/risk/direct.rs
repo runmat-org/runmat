@@ -21,20 +21,24 @@ pub(super) async fn sample(
     work: &mut Work<'_>,
 ) -> BuiltinResult<(Vec<f64>, bool)> {
     let assets = model.feasible.count;
-    let (endpoints, envelope) = match endpoints(model, work).await {
-        Ok(endpoints) => (endpoints, None),
+    let (endpoints, envelope, uncapped_witness) = match endpoints(model, work).await {
+        Ok(endpoints) => (endpoints, None, None),
         Err(error)
             if matches!(
                 error.identifier(),
                 Some("RunMat:Portfolio:UnboundedSet" | "RunMat:Portfolio:UnsupportedCompactness")
             ) =>
         {
-            let Some((envelope, maximum)) = cap_envelope(model, targets, work).await? else {
+            let Some((envelope, uncapped)) = cap_envelope(model, targets, work).await? else {
                 return Err(error);
+            };
+            let (maximum, witness) = match uncapped {
+                Uncapped::ImprovingRay => (None, None),
+                Uncapped::Feasible { maximum, objective } => (maximum, Some(objective)),
             };
             let endpoints =
                 endpoints_with_envelope(model, Some((&envelope, maximum)), work).await?;
-            (endpoints, Some(envelope))
+            (endpoints, Some(envelope), witness)
         }
         Err(error) => return Err(error),
     };
@@ -106,6 +110,8 @@ pub(super) async fn sample(
             // nullspace point. Decide the zero cap from the original LP.
             match solve_zero(&original, &upper, model, &basis, &endpoints, work).await? {
                 Some(weights) => {
+                    // Zero cannot exceed the risk of an efficient maximum.
+                    // The exact nullspace solve owns this case.
                     marked |= target < 0.;
                     append_weights(&mut output, &weights, work).await?;
                 }
@@ -173,20 +179,31 @@ pub(super) async fn sample(
             work,
         )
         .await?;
-        append_weights(&mut output, &selected, work).await?;
+        selected.require_below_uncapped(uncapped_witness.as_ref())?;
+        append_weights(&mut output, &selected.weights, work).await?;
     }
     work.check()?;
     Ok((output, marked))
 }
 
+enum Uncapped {
+    ImprovingRay,
+    Feasible {
+        // Minimization objective on the original model, including trade
+        // costs. A witness need not be optimal to prove separation.
+        objective: BigRational,
+        maximum: Option<Vec<f64>>,
+    },
+}
+
 /// Establish a finite envelope for every requested cap and the global
-/// minimum, not for the uncapped linear model. Only a certified original
-/// recession ray permits the missing upper endpoint.
+/// minimum, not for the uncapped linear model. A rational feasible anchor
+/// proves the envelope even when an uncapped maximum cannot be published.
 async fn cap_envelope(
     model: &Model<'_>,
     targets: &[f64],
     work: &mut Work<'_>,
-) -> BuiltinResult<Option<(RiskHoldingEnvelope, Option<Vec<f64>>)>> {
+) -> BuiltinResult<Option<(RiskHoldingEnvelope, Uncapped)>> {
     let assets = model.feasible.count;
     let risky_upper = covariance_upper(assets, model.covariance, false, work).await?;
     let identity = runmat_builtins::BuiltinCatalogIdentity { name: BY_RISK };
@@ -220,38 +237,15 @@ async fn cap_envelope(
     let upper = net::extend_zeros(risky_upper, width, width, work).await?;
     let owned = lp::LinearRows::new(problem, identity, &mut work.cooperation).await?;
     let original = owned.view();
-    let ray_anchor;
-    let attained;
-    let (anchor, maximum): (&[BigRational], _) = match candidate(&original, work).await? {
+    let (anchor, uncapped) = match candidate(&original, work).await? {
         solve::Candidate::CertifiedUnbounded { feasible, .. } => {
-            ray_anchor = feasible;
-            (ray_anchor.values(), None)
+            (feasible.into_values(), Uncapped::ImprovingRay)
         }
         solve::Candidate::CertifiedInfeasible => return Err(infeasible()),
         solve::Candidate::Converged { x, z }
-            if x.len() == width && x.iter().chain(&z).all(|value| value.is_finite()) =>
+            if x.len() == width && x.iter().all(|value| value.is_finite()) =>
         {
-            let Some((holdings, point)) =
-                exact_binary64(&original, &basis, &x, Some(&x), work).await?
-            else {
-                return Err(publication_failure());
-            };
-            let certificates = linear::LinearCertificates::borrow(&original, &mut work.cooperation)
-                .await?
-                .ok_or_else(publication_failure)?;
-            let bound = certificates.lower_bound(&z, &mut work.cooperation).await?;
-            let objective = linear::objective(&original, &point, &mut work.cooperation).await?;
-            if !bound
-                .zip(objective)
-                .is_some_and(|(bound, objective)| bound.value() == &objective)
-            {
-                return Err(failure(
-                    "Unverified",
-                    "the uncapped maximum return or a recession ray could not be certified",
-                ));
-            }
-            attained = point;
-            (attained.as_slice(), Some(holdings))
+            uncapped_anchor(&original, &basis, &x, &z, work).await?
         }
         _ => {
             return Err(failure(
@@ -264,7 +258,7 @@ async fn cap_envelope(
         .await?
         .ok_or_else(publication_failure)?;
     let anchor_variance = cap
-        .feasible_variance(anchor, &mut work.cooperation)
+        .feasible_variance(&anchor, &mut work.cooperation)
         .await?
         .ok_or_else(publication_failure)?;
     let mut largest_target = 0.0_f64;
@@ -302,8 +296,46 @@ async fn cap_envelope(
             radius,
             cash: outward(&lower, false).zip(outward(&upper, true)),
         },
-        maximum,
+        uncapped,
     )))
+}
+
+async fn uncapped_anchor(
+    original: &conic::Model<'_>,
+    basis: &Coordinates<'_>,
+    x: &[f64],
+    z: &[f64],
+    work: &mut Work<'_>,
+) -> BuiltinResult<(Vec<BigRational>, Uncapped)> {
+    let certificates = linear::LinearCertificates::borrow(original, &mut work.cooperation)
+        .await?
+        .ok_or_else(publication_failure)?;
+    let bound = certificates.lower_bound(z, &mut work.cooperation).await?;
+    let (point, objective, maximum) =
+        if let Some((holdings, point)) = exact_binary64(original, basis, x, Some(x), work).await? {
+            let objective = linear::objective(original, &point, &mut work.cooperation)
+                .await?
+                .ok_or_else(publication_failure)?;
+            let maximum = bound
+                .is_some_and(|bound| bound.value() == &objective)
+                .then_some(holdings);
+            (point, objective, maximum)
+        } else {
+            let point = terminal::verified_point(original, x, &mut work.cooperation)
+                .await?
+                .ok_or_else(|| {
+                    failure(
+                        "Unverified",
+                        "the uncapped linear model has no certified feasible anchor",
+                    )
+                })?
+                .into_values();
+            let objective = linear::objective(original, &point, &mut work.cooperation)
+                .await?
+                .ok_or_else(publication_failure)?;
+            (point, objective, None)
+        };
+    Ok((point, Uncapped::Feasible { objective, maximum }))
 }
 
 struct Coordinates<'a> {
@@ -844,7 +876,7 @@ async fn solve_positive(
     basis: &Coordinates<'_>,
     endpoints: &Endpoints,
     work: &mut Work<'_>,
-) -> BuiltinResult<Vec<f64>> {
+) -> BuiltinResult<CappedSolution> {
     let augmented =
         Augmented::new(original, factor, target, SecondOrderConeT(factor.m), work).await?;
     let proposed_model = augmented.view(original);
@@ -880,7 +912,7 @@ async fn solve_positive(
             .project(&holdings, original.f.len(), true, work)
             .await?
         {
-            if accepted_positive(
+            if let Some(lower_bound) = accepted_positive(
                 original,
                 proof,
                 &mut prices,
@@ -895,7 +927,10 @@ async fn solve_positive(
             )
             .await?
             {
-                return Ok(holdings);
+                return Ok(CappedSolution {
+                    weights: holdings,
+                    lower_bound,
+                });
             }
         }
         // Reuse the bounded rational proposals on exact authored rows. A
@@ -906,8 +941,8 @@ async fn solve_positive(
             if let Some((recovered, point)) =
                 exact_binary64(original, basis, &holdings, full, work).await?
             {
-                if recovered != holdings
-                    && accepted_positive(
+                if recovered != holdings {
+                    if let Some(lower_bound) = accepted_positive(
                         original,
                         proof,
                         &mut prices,
@@ -921,13 +956,36 @@ async fn solve_positive(
                         work,
                     )
                     .await?
-                {
-                    return Ok(recovered);
+                    {
+                        return Ok(CappedSolution {
+                            weights: recovered,
+                            lower_bound,
+                        });
+                    }
                 }
             }
         }
     }
     Err(publication_failure())
+}
+
+struct CappedSolution {
+    weights: Vec<f64>,
+    lower_bound: BigRational,
+}
+
+impl CappedSolution {
+    fn require_below_uncapped(&self, witness: Option<&BigRational>) -> BuiltinResult<()> {
+        // Lower is better in the minimized objective. Only a strict gap
+        // proves a capped point cannot reach the original maximum return.
+        if witness.is_some_and(|objective| &self.lower_bound <= objective) {
+            return Err(failure(
+                "Unverified",
+                "could not distinguish the requested risk from an uncertified uncapped endpoint",
+            ));
+        }
+        Ok(())
+    }
 }
 
 async fn accepted_positive(
@@ -942,7 +1000,7 @@ async fn accepted_positive(
     holdings: &[f64],
     point: &[BigRational],
     work: &mut Work<'_>,
-) -> BuiltinResult<bool> {
+) -> BuiltinResult<Option<BigRational>> {
     let Some(mut gap) = proof
         .verify(
             point,
@@ -952,7 +1010,7 @@ async fn accepted_positive(
         )
         .await?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     if &(&gap.objective - &gap.lower_bound) > tolerance {
         // Price the exact original face once per target, after original
@@ -961,21 +1019,22 @@ async fn accepted_positive(
             prices.recovery = propose_face_prices(original, proof, point, work).await?;
         }
         let FacePrices::Proposed { linear, quadratic } = &prices.recovery else {
-            return Ok(false);
+            return Ok(None);
         };
         let Some(repriced) = proof
             .verify(point, linear, quadratic, &mut work.cooperation)
             .await?
         else {
-            return Ok(false);
+            return Ok(None);
         };
         if &(&repriced.objective - &repriced.lower_bound) > tolerance {
-            return Ok(false);
+            return Ok(None);
         }
         gap = repriced;
     }
     Ok(
-        evaluation::measure_risk(holdings, model.covariance, endpoints.kind, work).await? <= target
+        (evaluation::measure_risk(holdings, model.covariance, endpoints.kind, work).await?
+            <= target
             && verified_public_return(
                 model,
                 basis,
@@ -984,7 +1043,8 @@ async fn accepted_positive(
                 endpoints.return_tolerance,
                 work,
             )
-            .await?,
+            .await?)
+            .then_some(gap.lower_bound),
     )
 }
 
