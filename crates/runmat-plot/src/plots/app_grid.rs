@@ -347,7 +347,8 @@ pub enum GridScrollCommand {
 }
 
 impl GridScrollCommand {
-    pub(crate) fn is_valid(self) -> bool {
+    /// Validate coordinates and edge combinations before creating a presenter request.
+    pub fn is_valid(self) -> bool {
         match self {
             Self::Edges { horizontal, vertical } => horizontal.is_some() || vertical.is_some(),
             Self::Pixels { x, y } => x.is_finite() && x >= 0.0 && x.fract() == 0.0
