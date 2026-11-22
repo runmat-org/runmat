@@ -17,6 +17,7 @@ use captured_dotted_arguments::has_captured_cell_dotted_call;
 use dotted_calls::has_single_value_dotted_call;
 
 use std::convert::TryFrom;
+use test_helpers::compile_repl_source;
 use test_helpers::compile_source;
 use test_helpers::interpret;
 
@@ -645,7 +646,7 @@ fn nested_varargout_forwarding_with_nargout_slice_assignment_via_feval() {
             varargout{2} = v + 20;
         end
     "#;
-    let bytecode = compile_source(source).expect("compile source");
+    let bytecode = compile_repl_source(source).expect("compile RunMat REPL source");
     let entry = bytecode
         .function_registry
         .functions
@@ -2801,7 +2802,7 @@ fn recursive_feval_string_call_executes() {
             end
         end
     "#;
-    let bytecode = compile_source(program).expect("compile recursive feval call");
+    let bytecode = compile_repl_source(program).expect("compile recursive REPL feval call");
     assert!(
         bytecode.instructions.iter().any(|instr| matches!(
             instr,
@@ -2823,17 +2824,23 @@ fn recursive_feval_string_call_executes() {
 
 #[test]
 fn local_textual_feval_constant_and_variable_use_name_dispatch() {
-    let program = r#"
+    let program = |expression: &str| {
+        format!(
+            r#"
         result = call_names(2);
         function y = call_names(x)
             target = 'helper';
-            y = feval('helper', x) + feval(target, x);
+            y = {expression};
         end
         function y = helper(x)
             y = x + 1;
         end
-    "#;
-    let bytecode = compile_source(program).expect("compile local textual feval calls");
+    "#
+        )
+    };
+    let bytecode = compile_repl_source(&program("feval('helper', x) + feval(target, x)"))
+        .expect("compile RunMat REPL textual feval calls");
+    assert!(bytecode.function_registry.resolve_name("helper").is_some());
     let caller = bytecode
         .function_registry
         .functions
@@ -2853,6 +2860,77 @@ fn local_textual_feval_constant_and_variable_use_name_dispatch() {
     );
     let values = interpret(&bytecode).expect("execute both textual forms");
     assert!(has_num(&values, 6.0), "unexpected values: {values:?}");
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // MATLAB feval requires a handle for a saved file's local functions.
+        // Run each textual form separately so the literal cannot mask the variable case.
+        let directory = tempfile::tempdir().expect("saved script directory");
+        let path = directory.path().join("textual_feval.m");
+        for expression in ["feval('helper', x)", "feval(target, x)"] {
+            std::fs::write(&path, program(expression)).expect("save MATLAB script");
+            let text = std::fs::read_to_string(&path).expect("read saved MATLAB script");
+            let mode = runmat_parser::CompatMode::Matlab;
+            let ast =
+                runmat_parser::parse_with_options(&text, runmat_parser::ParserOptions::new(mode))
+                    .expect("parse saved MATLAB script");
+            let source = runmat_types::ProgramSourceId(0);
+            let bytecode = test_helpers::compile_program(
+                &ast,
+                &runmat_hir::LoweringContext::empty()
+                    .with_runmat_extensions_enabled(mode.allows_runmat_extensions())
+                    .with_primary_source(source),
+            )
+            .expect("compile saved MATLAB script");
+            let registry = &bytecode.function_registry;
+            let helper = registry
+                .functions
+                .values()
+                .find(|body| body.display_name == "helper")
+                .expect("saved script helper body");
+            assert_eq!(helper.source_role, runmat_types::FunctionSourceRole::Local);
+            assert_eq!(
+                helper.source_id,
+                Some(runmat_vm::BytecodeSourceRef::Program(source))
+            );
+            assert!(!registry.names.contains_key("helper"));
+            assert!(registry.resolve_name("helper").is_none());
+            let caller = registry
+                .functions
+                .values()
+                .find(|body| body.display_name == "call_names")
+                .expect("saved script caller body");
+            assert!(caller.instructions.iter().any(|instruction| matches!(
+                instruction,
+                runmat_vm::Instr::LoadCharRow(name) if name == "helper"
+            )));
+            assert!(!caller.instructions.iter().any(|instruction| matches!(
+                instruction,
+                runmat_vm::Instr::CreateBoundFunctionHandle(_, name, _) if name == "helper"
+            )));
+
+            let runtime = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
+                runmat_runtime::execution::RuntimeExecutionService::new(),
+            ))
+            .with_program_sources([runmat_runtime::source_context::ProgramSourceRecord {
+                ordinal: source,
+                name: std::sync::Arc::from("textual_feval.m"),
+                fullpath_name: Some(std::sync::Arc::from(path.to_str().expect("script path"))),
+                text: std::sync::Arc::from(text),
+            }])
+            .expect("issue saved script source");
+            runtime.set_language_mode(runmat_runtime::context::RuntimeLanguageMode::Matlab);
+            runtime.set_runmat_extensions_enabled(false);
+            let error = test_helpers::interpret_in_context(&bytecode, runtime)
+                .expect_err("saved file local name requires a handle");
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:UndefinedFunction"),
+                "{expression}: {error}"
+            );
+            assert!(error.message().contains("helper"), "{expression}: {error}");
+        }
+    }
 }
 
 #[test]
