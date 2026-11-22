@@ -111,6 +111,9 @@ pub struct AnalyzedSource {
     /// Absolute path in the original provider's namespace.
     pub path: PathBuf,
     pub source_revision: runmat_execution::Digest,
+    /// Comparison-only identity of the original selected source provider.
+    /// Overlay-only or synthetic reports do not have a writable origin.
+    pub provider_identity: Option<std::sync::Weak<dyn Send + Sync>>,
     pub diagnostics: Vec<AnalyzerDiagnostic>,
     pub complexity: Vec<AnalyzerComplexity>,
 }
@@ -124,6 +127,7 @@ pub trait RuntimeSourceAnalyzer {
         paths: Vec<PathBuf>,
         search_paths: Vec<PathBuf>,
         configuration: AnalyzerConfiguration,
+        provider_identity: Option<std::sync::Weak<dyn Send + Sync>>,
     ) -> RuntimeServiceFuture<Result<Vec<AnalyzedSource>, RuntimeError>>;
 
     /// Apply all edits to a single file or leave it unchanged. Offsets remain
@@ -131,6 +135,7 @@ pub trait RuntimeSourceAnalyzer {
     fn apply_source_edits(
         &self,
         runtime: RuntimeContext,
+        original_provider: std::sync::Weak<dyn Send + Sync>,
         request: AnalyzerSourceEdits,
     ) -> RuntimeServiceFuture<Result<(), RuntimeError>>;
 }

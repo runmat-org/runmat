@@ -270,6 +270,63 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert_eq!(candidate.span.start, candidate.span.end);
         assert_eq!(bytes[candidate.span.start], following);
     }
+
+    let selected_path = "/analyzer/support/provider_origin.m";
+    let other_report_path = "/analyzer/support/later_edit.m";
+    let same_bytes = b"x = 1\n";
+    for path in [selected_path, other_report_path] {
+        files.write_project_path(path, same_bytes).unwrap();
+    }
+    let issue = crate::execute_text_request_for_testing(
+        &mut session,
+        r#"
+        originalOwner = codeIssues('support/provider_origin.m', CodeAnalyzerConfiguration='factory');
+        stillSelected = codeIssues('support/later_edit.m', CodeAnalyzerConfiguration='factory');
+        "#,
+    )
+    .unwrap();
+    assert!(issue.error.is_none(), "{:?}", issue.error);
+    let same = crate::execute_text_request_for_testing(
+        &mut session,
+        "[~, applied] = fix(stillSelected, 'NOPTS'); assert(applied.Success(1));",
+    )
+    .unwrap();
+    assert!(same.error.is_none(), "{:?}", same.error);
+    assert_eq!(
+        files.read_project_path(other_report_path).unwrap(),
+        b"x = 1;\n"
+    );
+
+    let other = Arc::new(MemoryFsProvider::with_current_dir("/analyzer"));
+    let protected = std::path::Path::new("/analyzer/support/untouched.m");
+    other.write_project_path(selected_path, same_bytes).unwrap();
+    other
+        .write_project_path(protected, b"protected = 42;\n")
+        .unwrap();
+    other.set_readonly_project_path(protected, true).unwrap();
+    let _other_provider = runmat_filesystem::replace_provider(other.clone());
+    let stale = crate::execute_text_request_for_testing(
+        &mut session,
+        "assert(istable(originalOwner.Issues)); rejected = fix(originalOwner, 'NOPTS');",
+    )
+    .unwrap();
+    let error = stale
+        .error
+        .expect("old report must not edit another provider");
+    assert_eq!(
+        error.identifier.as_deref(),
+        Some("RunMat:CodeAnalyzer:SelectedProviderMismatch")
+    );
+    assert_eq!(files.read_project_path(selected_path).unwrap(), same_bytes);
+    assert_eq!(other.read_project_path(selected_path).unwrap(), same_bytes);
+    assert_eq!(
+        other.read_project_path(protected).unwrap(),
+        b"protected = 42;\n"
+    );
+    assert!(other
+        .metadata_project_path(protected)
+        .unwrap()
+        .is_readonly());
 }
 
 #[test]

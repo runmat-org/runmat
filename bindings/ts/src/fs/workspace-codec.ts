@@ -1,5 +1,4 @@
 import { Encoder } from "cbor-x";
-import { MAX_WORKSPACE_PUBLICATION_BYTES } from "../generated/fea-workspace-contracts.js";
 
 // Standard maps and byte strings. JS typed-array extension tags cannot be
 // consumed by Serde's internally tagged enum content deserializer.
@@ -37,10 +36,8 @@ function safeStreamedIntegers(value: unknown): unknown {
 export const decodeStreamedWorkspace = (bytes: Uint8Array): unknown =>
   safeStreamedIntegers(streamedCodec.decode(bytes));
 
-/** Enforce the wire budget while reading, before allocating the final payload. */
-export async function readWorkspaceResponse(
-  response: Response, limit = 2 * MAX_WORKSPACE_PUBLICATION_BYTES + 8 * 1024 * 1024
-): Promise<Uint8Array> {
+/** Read one bounded control response, checking before allocating the final frame. */
+export async function readWorkspaceResponse(response: Response, limit: number): Promise<Uint8Array> {
   const declared = Number(response.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > limit) {
     await response.body?.cancel();

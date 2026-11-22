@@ -468,6 +468,13 @@ pub trait FsProvider: Send + Sync + 'static {
         None
     }
 
+    /// The asynchronous capture and publication callbacks operate on an
+    /// in-process store, with no wire transfer. A remote provider must not
+    /// advertise this capability even if it exposes legacy inline methods.
+    fn supports_local_async_workspace(&self) -> bool {
+        false
+    }
+
     /// Capability metadata only; capture and publication still perform admission.
     fn supports_workspace_transactions(&self) -> bool {
         false

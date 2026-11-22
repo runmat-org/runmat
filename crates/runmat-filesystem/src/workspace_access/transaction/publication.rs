@@ -355,7 +355,7 @@ impl StreamedWorkspacePublication {
             .and_then(|outcome| validate_receipt(request.id, outcome));
         match outcome {
             Ok(outcome) => Ok(outcome),
-            Err(error) => {
+            Err(_) => {
                 let mut check = || {
                     recovery_authority()?;
                     check_resource(self.resource.as_ref())
@@ -367,9 +367,9 @@ impl StreamedWorkspacePublication {
                         return Ok(outcome);
                     }
                 }
-                Err(io::Error::other(format!(
-                    "workspace finalization was not verified: {error}"
-                )))
+                Err(io::Error::other(
+                    crate::workspace::UnverifiedWorkspaceCommit { finish: *request },
+                ))
             }
         }
     }

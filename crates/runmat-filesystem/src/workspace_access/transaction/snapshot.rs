@@ -11,7 +11,84 @@ pub struct StreamedWorkspaceSnapshot {
     pub wire_selection: WorkspaceTransferScope,
 }
 
+/// A single file and the original directory's compare-and-publish authority.
+pub enum StreamedWorkspaceFileCapture {
+    Unavailable,
+    Missing,
+    Conflict,
+    Captured {
+        file: WorkspaceFile,
+        revision: WorkspaceRevision,
+        wire_selection: WorkspaceTransferScope,
+    },
+}
+
 impl WorkspaceTransaction {
+    /// Read a single checked file through the directory's immutable manifest.
+    /// Retain the directory revision for later staging, but transfer no other
+    /// file bodies. Declining to open this capability is distinct from a
+    /// rejected operation on an already selected transfer.
+    pub async fn capture_streamed_file_for_edit(
+        provider: &Arc<dyn FsProvider>,
+        directory: &Path,
+        name: &Path,
+        maximum_file_bytes: u64,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<StreamedWorkspaceFileCapture> {
+        use StreamedWorkspaceFileCapture::*;
+        if provider.path_namespace() != FsPathNamespace::VirtualRooted {
+            return Ok(Unavailable);
+        }
+        let logical = logical_selection(directory, &[])?;
+        let name = wire_path(name)?;
+        validate_relative_path(name).map_err(invalid)?;
+        let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        check()?;
+        let Some(access) = open(provider, &logical, true)? else {
+            return Ok(Unavailable);
+        };
+        if !access.wire.permits_file_write(name) {
+            return Err(io::Error::new(
+                ErrorKind::PermissionDenied,
+                "workspace source is outside the selected writable scope",
+            ));
+        }
+        let mut traversal =
+            WorkspaceManifestTraversal::new(access.wire.clone()).map_err(invalid)?;
+        loop {
+            let outcome = read_manifest_page(access.transfer, &mut traversal, &mut check).await?;
+            let page = match outcome {
+                WorkspaceManifestOutcome::Page { page } => page,
+                WorkspaceManifestOutcome::Conflict { .. } => return Ok(Conflict),
+                WorkspaceManifestOutcome::MissingRoot { .. } => return Ok(Missing),
+            };
+            if let Some(entry) = page.entries.into_iter().find(|entry| entry.path == name) {
+                if entry.readonly {
+                    return Err(io::Error::new(
+                        ErrorKind::PermissionDenied,
+                        "workspace source is read-only",
+                    ));
+                }
+                if entry.content.size > maximum_file_bytes {
+                    return Err(invalid("workspace source exceeds its file byte limit"));
+                }
+                let file = read_snapshot_file(&access, page.revision, entry, &mut check).await?;
+                return Ok(Captured {
+                    file,
+                    revision: page.revision,
+                    wire_selection: access.wire.clone(),
+                });
+            }
+            if traversal.completed_revision().is_some() {
+                return Ok(Missing);
+            }
+        }
+    }
+
     /// Capture one explicitly selected streamed workspace. This never retries
     /// through a local or inline provider. An expected revision is checked
     /// before opening any content at a different revision.
@@ -66,29 +143,7 @@ impl WorkspaceTransaction {
                 .filter(|size| *size <= request.max_bytes)
                 .ok_or_else(|| invalid("workspace capture exceeds its byte limit"))?;
             for entry in page.entries {
-                check()?;
-                let mut sink = SnapshotFile::new(entry.content)?;
-                access
-                    .transfer
-                    .read_file(
-                        &WorkspaceContentReadRequest {
-                            selection: access.wire.clone(),
-                            revision: page.revision,
-                            path: entry.path.clone(),
-                            version: entry.version.clone(),
-                        },
-                        entry.content,
-                        &mut sink,
-                        &mut check,
-                    )
-                    .await?;
-                check()?;
-                files.push(WorkspaceFile {
-                    path: entry.path.into(),
-                    version: entry.version,
-                    bytes: sink.finish()?,
-                    readonly: entry.readonly,
-                });
+                files.push(read_snapshot_file(&access, page.revision, entry, &mut check).await?);
             }
             if let Some(revision) = traversal.completed_revision() {
                 break revision;
@@ -105,6 +160,37 @@ impl WorkspaceTransaction {
             wire_selection: access.wire.clone(),
         }))
     }
+}
+
+async fn read_snapshot_file(
+    access: &WorkspaceTransferAccess<'_>,
+    revision: WorkspaceRevision,
+    entry: WorkspaceManifestEntry,
+    check: WorkspaceTransferCheckpoint<'_>,
+) -> io::Result<WorkspaceFile> {
+    check()?;
+    let mut sink = SnapshotFile::new(entry.content)?;
+    access
+        .transfer
+        .read_file(
+            &WorkspaceContentReadRequest {
+                selection: access.wire.clone(),
+                revision,
+                path: entry.path.clone(),
+                version: entry.version.clone(),
+            },
+            entry.content,
+            &mut sink,
+            check,
+        )
+        .await?;
+    check()?;
+    Ok(WorkspaceFile {
+        path: entry.path.into(),
+        version: entry.version,
+        bytes: sink.finish()?,
+        readonly: entry.readonly,
+    })
 }
 
 pub(super) fn logical_selection(

@@ -1,6 +1,6 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use crate::{provider_state_lock, FsProvider};
 
@@ -47,8 +47,15 @@ impl CapturedProviderPaths {
         &self.provider
     }
 
+    /// Compare one grant-free weak identity with this operation's provider.
+    pub fn matches_provider_identity(&self, original: &Weak<dyn Send + Sync>) -> bool {
+        original.ptr_eq(&provider_identity(&self.provider))
+    }
+
     pub fn resource_revision(&self) -> Option<[u8; 32]> {
-        self.resource.as_ref().map(|lease| *lease.contract().revision.bytes())
+        self.resource
+            .as_ref()
+            .map(|lease| *lease.contract().revision.bytes())
     }
 
     /// Revalidate authority without re-resolving paths or adopting a new CWD.
@@ -75,6 +82,13 @@ impl CapturedProviderPaths {
         }
         Ok(())
     }
+}
+
+/// The erased identity has no filesystem operations and never keeps an old
+/// provider selected or alive. It may only be compared with another capture.
+pub(crate) fn provider_identity(provider: &Arc<dyn FsProvider>) -> Weak<dyn Send + Sync> {
+    let identity = Arc::downgrade(provider);
+    identity
 }
 
 /// Resolve virtual path components from `/`, rejecting traversal above it.

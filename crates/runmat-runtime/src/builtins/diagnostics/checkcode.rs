@@ -334,6 +334,7 @@ mod tests {
             AnalyzedSource {
                 path: path.clone(),
                 source_revision: runmat_execution::Digest::sha256(b""),
+                provider_identity: None,
                 diagnostics: vec![AnalyzerDiagnostic {
                     code: "RM-TEST".into(),
                     message: "Sample notice.".into(),

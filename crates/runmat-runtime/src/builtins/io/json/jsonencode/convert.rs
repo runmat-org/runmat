@@ -43,8 +43,28 @@ pub(super) fn value_to_json(
         Value::CharArray(ca) => char_array_to_json(ca, options),
         Value::Struct(sv) => struct_to_json(sv, options),
         Value::StructArray(array) => {
-            let dimensions = (0..array.shape().len()).collect::<Vec<_>>();
-            build_strided_array(array.shape(), &dimensions, |offset| {
+            let shape = array.shape();
+            let dimensions: Vec<_> = match options.struct_array_layout {
+                StructArrayLayout::DeclaredDimensions => (0..shape.len()).collect(),
+                StructArrayLayout::StructureFile if array.is_empty() => {
+                    return Ok(JsonValue::Array(Vec::new()))
+                }
+                StructArrayLayout::StructureFile => {
+                    let rank = shape
+                        .iter()
+                        .rposition(|&extent| extent != 1)
+                        .map_or(0, |axis| axis + 1);
+                    if rank <= 2 {
+                        // A MATLAB struct scalar is an object; a row or column
+                        // vector is one list even when nested in another field.
+                        compute_keep_dims(shape, true)
+                    } else {
+                        // Keep the interior singleton axes of real N-D arrays.
+                        (0..rank).collect()
+                    }
+                }
+            };
+            build_strided_array(shape, &dimensions, |offset| {
                 let element = array.get_linear(offset).ok_or_else(|| {
                     jsonencode_error_with(
                         &JSONENCODE_ERROR_INTERNAL,

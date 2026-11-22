@@ -1,21 +1,35 @@
 //! Apply analyzer byte edits through the selected provider's publication authority.
 use runmat_execution::{CancellationToken, Digest};
 use runmat_filesystem::{
-    capture_provider_path, capture_resource_lease_for_effect,
     workspace::{
-        WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
-        WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceSnapshot,
-        MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
+        unverified_commit, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
+        WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
+        WorkspaceSnapshot, MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
     },
-    FsProvider,
+    workspace_access::{
+        validate_workspace_publication_receipt, StreamedWorkspaceFileCapture, WorkspaceTransaction,
+    },
+    CapturedProviderPaths, FsProvider,
 };
 use runmat_runtime::{context::AnalyzerSourceEdits, RuntimeError};
 use std::{
     io,
     path::{Path, PathBuf},
+    sync::{Arc, Weak},
 };
 
 const MAX_BYTES: u64 = MAX_WORKSPACE_PUBLICATION_BYTES as u64;
+
+#[derive(Debug)]
+struct SourceEditCancelled;
+
+impl std::fmt::Display for SourceEditCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("source edit was cancelled")
+    }
+}
+
+impl std::error::Error for SourceEditCancelled {}
 
 fn failure(id: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
     runmat_runtime::build_runtime_error(format!("fix: {detail}"))
@@ -26,6 +40,15 @@ fn failure(id: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
 }
 
 fn io_failure(error: io::Error) -> RuntimeError {
+    if error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<SourceEditCancelled>())
+    {
+        return failure("RunMat:Cancelled", error);
+    }
+    if unverified_commit(&error).is_some() {
+        return publication_unconfirmed("could not confirm source edit publication");
+    }
     failure("RunMat:CodeAnalyzer:FixWriteFailed", error)
 }
 
@@ -40,32 +63,45 @@ fn stale() -> RuntimeError {
     )
 }
 
+fn publication_unconfirmed(detail: impl std::fmt::Display) -> RuntimeError {
+    failure("RunMat:CodeAnalyzer:FixPublicationUnconfirmed", detail)
+}
+
 pub(super) async fn apply(
+    original_provider: Weak<dyn Send + Sync>,
     request: AnalyzerSourceEdits,
     token: CancellationToken,
 ) -> Result<(), RuntimeError> {
-    let (provider, path) = capture_provider_path(&request.path).map_err(io_failure)?;
-    let lease = capture_resource_lease_for_effect(provider.clone()).map_err(io_failure)?;
+    let (selected, paths) =
+        CapturedProviderPaths::capture(&[request.path.as_path()]).map_err(io_failure)?;
+    if !selected.matches_provider_identity(&original_provider) {
+        return Err(failure(
+            "RunMat:CodeAnalyzer:SelectedProviderMismatch",
+            "the report belongs to a different source provider; run codeIssues again",
+        ));
+    }
+    let [path]: [PathBuf; 1] = paths
+        .try_into()
+        .map_err(|_| invalid("expected exactly one selected source path"))?;
+    let check_lease = || selected.check();
     let check = || {
         if token.is_cancelled() {
-            return Err(failure("RunMat:Cancelled", "source edit was cancelled"));
-        }
-        if lease.as_ref().is_some_and(|lease| !lease.is_valid()) {
-            return Err(failure(
-                "RunMat:CodeAnalyzer:FixWriteFailed",
-                "filesystem authority was revoked",
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                SourceEditCancelled,
             ));
         }
-        Ok(())
+        check_lease()
     };
-    apply_on(provider.as_ref(), path, request, check).await
+    apply_on(selected.provider(), path, request, check, check_lease).await
 }
 
 async fn apply_on(
-    provider: &dyn FsProvider,
+    provider: &Arc<dyn FsProvider>,
     path: PathBuf,
     request: AnalyzerSourceEdits,
-    check: impl Fn() -> Result<(), RuntimeError>,
+    check: impl Fn() -> io::Result<()>,
+    mut check_recovery_lease: impl FnMut() -> io::Result<()>,
 ) -> Result<(), RuntimeError> {
     if !provider.path_namespace().is_absolute(&request.path)
         || path != request.path
@@ -86,7 +122,7 @@ async fn apply_on(
         path.file_name()
             .ok_or_else(|| invalid("source has no filename"))?,
     );
-    check()?;
+    check().map_err(io_failure)?;
     // Ask the actual provider about the original file before opening a
     // writable scope. An absent report path is not permission to create it.
     if let Err(error) = provider.metadata(&path).await {
@@ -96,41 +132,66 @@ async fn apply_on(
             io_failure(error)
         });
     }
-    check()?;
+    check().map_err(io_failure)?;
     let outcome = match provider.workspace_access(parent, true, MAX_BYTES) {
         Ok(access) => {
             let inventory = access
                 .capture(capture(".".into()), MAX_BYTES)
                 .map_err(io_failure)?;
             let publication = prepare(inventory, ".".into(), name, request)?;
-            check()?;
-            access.publish(publication, MAX_BYTES).map_err(io_failure)?
+            check().map_err(io_failure)?;
+            let id = publication.id;
+            let outcome = access.publish(publication, MAX_BYTES).map_err(io_failure)?;
+            validate_workspace_publication_receipt(id, outcome).map_err(publication_unconfirmed)?
         }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
-            let inventory = provider
-                .capture_workspace(capture(parent.into()))
-                .await
-                .map_err(io_failure)?;
-            if inventory.root != parent {
-                return Err(invalid(
-                    "the provider returned a different source directory",
-                ));
-            }
-            let publication = prepare(inventory, parent.into(), name, request)?;
-            check()?;
-            // Once submitted, acknowledge its actual outcome. A cancellation
-            // or lost transport response cannot turn a durable edit into a rejection.
-            match provider.publish_workspace(publication.clone()).await {
-                Ok(outcome) => outcome,
-                Err(error) => match provider.lookup_workspace_publication(&publication).await {
-                    Ok(Some(outcome)) => outcome,
-                    _ => {
-                        return Err(failure(
-                            "RunMat:CodeAnalyzer:FixPublicationUnconfirmed",
-                            format_args!("could not confirm source edit publication: {error}"),
-                        ))
-                    }
-                },
+            let streamed = WorkspaceTransaction::capture_streamed_file_for_edit(
+                provider,
+                parent,
+                name,
+                MAX_BYTES,
+                &mut || check(),
+            )
+            .await
+            .map_err(io_failure)?;
+            match streamed {
+                StreamedWorkspaceFileCapture::Captured {
+                    file,
+                    revision,
+                    wire_selection,
+                } => {
+                    let publication =
+                        prepare_write(parent.into(), name, revision, file.bytes, request)?;
+                    let staged = WorkspaceTransaction::stage_streamed_edits(
+                        provider,
+                        &publication,
+                        &wire_selection,
+                        &mut || check(),
+                    )
+                    .await
+                    .map_err(io_failure)?;
+                    // Only the selected lease may recover the original receipt.
+                    // User cancellation does not retract an already dispatched finish.
+                    staged
+                        .finish_with_recovery_authority(&mut || check(), &mut check_recovery_lease)
+                        .await
+                        .map_err(io_failure)?
+                }
+                StreamedWorkspaceFileCapture::Missing | StreamedWorkspaceFileCapture::Conflict => {
+                    return Err(stale());
+                }
+                StreamedWorkspaceFileCapture::Unavailable => {
+                    apply_local_transaction(
+                        provider.as_ref(),
+                        parent,
+                        name,
+                        request,
+                        &check,
+                        &mut check_recovery_lease,
+                        error,
+                    )
+                    .await?
+                }
             }
         }
         Err(error) => return Err(io_failure(error)),
@@ -150,6 +211,67 @@ async fn apply_on(
     }
 }
 
+async fn apply_local_transaction(
+    provider: &dyn FsProvider,
+    parent: &Path,
+    name: &Path,
+    request: AnalyzerSourceEdits,
+    check: impl Fn() -> io::Result<()>,
+    mut check_recovery_lease: impl FnMut() -> io::Result<()>,
+    unsupported: io::Error,
+) -> Result<WorkspacePublicationOutcome, RuntimeError> {
+    // A live in-process store can supply atomic revision-bound operations
+    // without exposing synchronous workspace access. Only an explicitly
+    // local async host may use the callback equivalents.
+    let local = provider.local_workspace_authority();
+    if local.is_none() && !provider.supports_local_async_workspace() {
+        return Err(io_failure(unsupported));
+    }
+    check().map_err(io_failure)?;
+    let capture_request = capture(parent.into());
+    let inventory = match local {
+        Some(local) => local.capture_local(capture_request),
+        None => provider.capture_workspace(capture_request).await,
+    }
+    .map_err(io_failure)?;
+    if inventory.root != parent {
+        return Err(invalid(
+            "the provider returned a different source directory",
+        ));
+    }
+    let publication = prepare(inventory, parent.into(), name, request)?;
+    check().map_err(io_failure)?;
+    let published = match local {
+        Some(local) => local.publish_local(publication.clone()),
+        None => provider.publish_workspace(publication.clone()).await,
+    };
+    match published
+        .and_then(|outcome| validate_workspace_publication_receipt(publication.id, outcome))
+    {
+        Ok(outcome) => Ok(outcome),
+        Err(error) => {
+            if check_recovery_lease().is_ok() {
+                let result = match local {
+                    Some(local) => local.lookup_local(&publication),
+                    None => provider.lookup_workspace_publication(&publication).await,
+                };
+                if check_recovery_lease().is_ok() {
+                    if let Ok(Some(outcome)) = result {
+                        if let Ok(outcome) =
+                            validate_workspace_publication_receipt(publication.id, outcome)
+                        {
+                            return Ok(outcome);
+                        }
+                    }
+                }
+            }
+            Err(publication_unconfirmed(format_args!(
+                "could not confirm source edit publication: {error}"
+            )))
+        }
+    }
+}
+
 fn capture(root: PathBuf) -> WorkspaceCaptureRequest {
     WorkspaceCaptureRequest {
         root,
@@ -163,7 +285,7 @@ fn prepare(
     snapshot: WorkspaceSnapshot,
     root: PathBuf,
     name: &Path,
-    mut request: AnalyzerSourceEdits,
+    request: AnalyzerSourceEdits,
 ) -> Result<WorkspacePublicationRequest, RuntimeError> {
     if !snapshot.excluded_subtrees.is_empty() {
         return Err(invalid(
@@ -180,11 +302,21 @@ fn prepare(
             "the provider returned more than one captured source",
         ));
     }
-    if Digest::sha256(&original.bytes) != request.source_revision {
+    prepare_write(root, name, snapshot.revision, original.bytes, request)
+}
+
+fn prepare_write(
+    root: PathBuf,
+    name: &Path,
+    revision: WorkspaceRevision,
+    original: Vec<u8>,
+    mut request: AnalyzerSourceEdits,
+) -> Result<WorkspacePublicationRequest, RuntimeError> {
+    if Digest::sha256(&original) != request.source_revision {
         return Err(stale());
     }
-    let source = std::str::from_utf8(&original.bytes)
-        .map_err(|_| invalid("the captured source is not UTF-8"))?;
+    let source =
+        std::str::from_utf8(&original).map_err(|_| invalid("the captured source is not UTF-8"))?;
     request
         .edits
         .sort_unstable_by_key(|edit| (edit.range.start, edit.range.end));
@@ -227,7 +359,7 @@ fn prepare(
         id: WorkspacePublicationId::new(),
         root,
         excluded_subtrees: Vec::new(),
-        expected_revision: snapshot.revision,
+        expected_revision: revision,
         edits: vec![WorkspaceEdit::Write {
             path: name.into(),
             bytes,

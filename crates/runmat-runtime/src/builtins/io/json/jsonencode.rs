@@ -66,6 +66,13 @@ fn jsonencode_flow_with_context(err: RuntimeError) -> RuntimeError {
 struct JsonEncodeOptions {
     pretty_print: bool,
     convert_inf_and_nan: bool,
+    struct_array_layout: StructArrayLayout,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum StructArrayLayout {
+    DeclaredDimensions,
+    StructureFile,
 }
 
 impl Default for JsonEncodeOptions {
@@ -73,6 +80,7 @@ impl Default for JsonEncodeOptions {
         Self {
             pretty_print: false,
             convert_inf_and_nan: true,
+            struct_array_layout: StructArrayLayout::DeclaredDimensions,
         }
     }
 }
@@ -125,27 +133,31 @@ async fn jsonencode_builtin(
 
     preflight_option_extensions(&layout, gathered_args.view())?;
     let options = parse_options(&layout, gathered_args.view())?;
-    let json_string = encode_host_value(
-        &host_value,
-        options.pretty_print,
-        options.convert_inf_and_nan,
-    )?;
+    let json_string = encode_host_value(&host_value, &options)?;
 
     Ok(Value::CharArray(CharArray::new_row(&json_string)))
 }
 
-/// Serialize a host value using the same conversion rules for text and file output.
-pub(in crate::builtins::io) fn encode_host_value(
+/// Write struct vectors as an array of objects while sharing the ordinary
+/// JSON leaf conversion, object, and array renderer.
+pub(in crate::builtins::io) fn encode_structure_file(
     value: &Value,
     pretty_print: bool,
     convert_inf_and_nan: bool,
 ) -> BuiltinResult<String> {
-    let options = JsonEncodeOptions {
-        pretty_print,
-        convert_inf_and_nan,
-    };
-    let value = value_to_json(value, &options)?;
-    Ok(render_json(&value, &options))
+    encode_host_value(
+        value,
+        &JsonEncodeOptions {
+            pretty_print,
+            convert_inf_and_nan,
+            struct_array_layout: StructArrayLayout::StructureFile,
+        },
+    )
+}
+
+fn encode_host_value(value: &Value, options: &JsonEncodeOptions) -> BuiltinResult<String> {
+    let value = value_to_json(value, options)?;
+    Ok(render_json(&value, options))
 }
 
 #[cfg(test)]

@@ -265,7 +265,19 @@ async fn report_object(
     ];
     let _scope = runtime.enter();
     register();
-    let evidence = AnalyzerReportEvidence::new(
+    let provider = reports
+        .first()
+        .and_then(|source| source.provider_identity.as_ref())
+        .filter(|provider| {
+            reports.iter().all(|source| {
+                source
+                    .provider_identity
+                    .as_ref()
+                    .is_some_and(|identity| provider.ptr_eq(identity))
+            })
+        })
+        .cloned();
+    let mut evidence = AnalyzerReportEvidence::new(
         reports
             .into_iter()
             .map(|report| AnalyzerSourceRevision {
@@ -275,6 +287,9 @@ async fn report_object(
             .collect(),
         configuration_file,
     );
+    if let Some(provider) = provider {
+        evidence = evidence.with_live_origin(runtime.session_lease(), provider);
+    }
     construct_object_from_fields_with_native(
         Some(runtime),
         CLASS.display_name(),

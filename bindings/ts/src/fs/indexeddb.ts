@@ -32,6 +32,7 @@ export async function createIndexedDbFsHandle(options: IndexedDbProviderOptions 
   const read = <T>(operation: (volume: MemoryVolume) => T) => storage.transaction(false, operation);
   const write = <T>(operation: (volume: MemoryVolume) => T) => storage.transaction(true, operation);
   const provider: RunMatFilesystemProvider = {
+    localWorkspaceTransactions: true,
     readFile: path => storage.read([path], false, volume => volume.readFile(path)),
     readMany: paths => storage.read(paths, false, volume => volume.readMany(paths)),
     writeFile: (path, data) => {

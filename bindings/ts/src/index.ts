@@ -330,6 +330,7 @@ export type {
   InMemoryFsProviderOptions,
   IndexedDbFsHandle,
   IndexedDbProviderOptions,
+  RemoteFsProviderOptions,
   RemoteProviderOptions,
   RemoteWorkspaceProviderOptions,
   RemoteWorkspaceTransport,

@@ -26,6 +26,7 @@ mod pinned_tests;
 pub(super) struct JsFsFuncs {
     bindings: JsValue,
     pub(super) workspace_transfer: Option<JsWorkspaceTransfer>,
+    local_workspace_transactions: bool,
     read_file: Option<Function>,
     read_version: Option<Function>,
     read_version_range: Option<Function>,
@@ -59,6 +60,12 @@ impl JsFsFuncs {
     pub(super) fn supports_workspace_transactions(&self) -> bool {
         self.workspace_transfer.is_some()
     }
+    pub(super) fn supports_local_async_workspace(&self) -> bool {
+        self.local_workspace_transactions
+            && self.capture_workspace.is_some()
+            && self.lookup_workspace_publication.is_some()
+            && self.publish_workspace.is_some()
+    }
     pub(super) fn supports_read(&self) -> bool {
         self.read_file.is_some()
     }
@@ -76,6 +83,12 @@ impl JsFsFuncs {
         Ok(Self {
             bindings: bindings.clone(),
             workspace_transfer: JsWorkspaceTransfer::optional(bindings)?,
+            local_workspace_transactions: Reflect::get(
+                bindings,
+                &"localWorkspaceTransactions".into(),
+            )?
+            .as_bool()
+                == Some(true),
             read_file: get_fn(bindings, "readFile")?,
             read_version: get_fn(bindings, "readVersion")?,
             read_version_range: get_fn(bindings, "readVersionRange")?,

@@ -23,7 +23,7 @@ pub(crate) mod browser_scratch;
 pub use publication::{
     SealedWorkspaceCommitKey, StreamedWorkspacePublication, StreamedWorkspaceReceiptKey,
 };
-pub use snapshot::StreamedWorkspaceSnapshot;
+pub use snapshot::{StreamedWorkspaceFileCapture, StreamedWorkspaceSnapshot};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -646,7 +646,9 @@ fn check_resource(resource: Option<&CapturedFsResourceLease>) -> io::Result<()> 
     }
 }
 
-fn validate_receipt(
+/// A receipt-bearing result must identify the exact publication being
+/// completed or recovered. Conflict and ID reuse do not carry a receipt.
+pub fn validate_receipt(
     id: WorkspacePublicationId,
     outcome: WorkspacePublicationOutcome,
 ) -> io::Result<WorkspacePublicationOutcome> {

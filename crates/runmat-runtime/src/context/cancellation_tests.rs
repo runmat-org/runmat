@@ -297,6 +297,7 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
             _paths: Vec<std::path::PathBuf>,
             _search_paths: Vec<std::path::PathBuf>,
             _configuration: super::AnalyzerConfiguration,
+            _provider_identity: Option<std::sync::Weak<dyn Send + Sync>>,
         ) -> super::RuntimeServiceFuture<Result<Vec<super::AnalyzedSource>, crate::RuntimeError>>
         {
             panic!("caller analyzer must not run in worker isolation fixture")
@@ -305,6 +306,7 @@ fn script_worker_fork_isolates_mutable_owners_without_increasing_numerical_or_lo
         fn apply_source_edits(
             &self,
             _runtime: RuntimeContext,
+            _original_provider: std::sync::Weak<dyn Send + Sync>,
             _request: super::AnalyzerSourceEdits,
         ) -> super::RuntimeServiceFuture<Result<(), crate::RuntimeError>> {
             panic!("caller edit authority must not run in worker isolation fixture")
