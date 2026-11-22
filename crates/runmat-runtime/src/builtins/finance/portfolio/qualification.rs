@@ -4,17 +4,15 @@
 use super::{authored_fields, invocation, RuntimeContext, RuntimeError, Value};
 use crate::builtin::RuntimeBuiltinBinding;
 use crate::call::BuiltinArguments;
-use crate::context::RuntimeBuiltinService;
 use crate::execution::RootedValueSequence;
 use runmat_builtins::{BuiltinCatalogIdentity, PortfolioCall};
 use runmat_execution::cancellation::CancellationToken;
 use runmat_types::{standard, CallableFallbackPolicy, MemberAccess, MethodName};
 use std::rc::{Rc, Weak};
 
-pub struct PortfolioQualification {
+pub(crate) struct PortfolioQualification {
     session: std::sync::Weak<()>,
     cancellation: CancellationToken,
-    issuer: Weak<Self>,
 }
 
 impl PortfolioQualification {
@@ -25,11 +23,10 @@ impl PortfolioQualification {
             && runtime.execution_assignment().is_none()
     }
 
-    fn selected(runtime: &RuntimeContext) -> Option<&Rc<dyn RuntimeBuiltinService>> {
-        let port = runtime.service_ports().builtin()?;
-        let grant = port.portfolio_qualification()?;
-        let issuer: Weak<dyn RuntimeBuiltinService> = grant.issuer.clone();
-        (Weak::ptr_eq(&issuer, &Rc::downgrade(port)) && grant.permits(runtime)).then_some(port)
+    fn selected(runtime: &RuntimeContext) -> Option<&Rc<Self>> {
+        let ports = runtime.service_ports();
+        let grant = ports.portfolio_qualification()?;
+        (ports.builtin().is_none() && grant.permits(runtime)).then_some(grant)
     }
 
     pub(crate) fn active(runtime: &RuntimeContext) -> bool {
@@ -37,18 +34,17 @@ impl PortfolioQualification {
     }
 }
 
-impl RuntimeBuiltinService for PortfolioQualification {
-    fn bindings_by_name(&self, name: &str) -> Vec<RuntimeBuiltinBinding> {
-        PortfolioCall::STAGED
-            .into_iter()
-            .filter(|call| call.identity().name == name)
-            .map(invocation::staged_binding)
-            .collect()
-    }
-
-    fn portfolio_qualification(&self) -> Option<&Self> {
-        Some(self)
-    }
+pub(crate) fn selected_portfolio_qualification_binding(
+    runtime: &RuntimeContext,
+    name: &str,
+) -> Option<RuntimeBuiltinBinding> {
+    // A retained but retired grant still selects the authored name. The
+    // invocation reports that denial rather than rerouting the stale call.
+    runtime.service_ports().portfolio_qualification()?;
+    PortfolioCall::STAGED
+        .into_iter()
+        .find(|call| call.identity().name == name)
+        .map(invocation::staged_binding)
 }
 
 fn stale() -> RuntimeError {
@@ -62,15 +58,18 @@ pub fn qualify_portfolio(runtime: &RuntimeContext) -> Result<RuntimeContext, Run
     if runtime.is_cancelled()
         || runtime.execution_assignment().is_some()
         || runtime.service_ports().builtin().is_some()
+        || runtime.service_ports().portfolio_qualification().is_some()
     {
         return Err(stale());
     }
-    let grant = Rc::new_cyclic(|issuer| PortfolioQualification {
+    let grant = Rc::new(PortfolioQualification {
         session: runtime.session_lease(),
         cancellation: runtime.cancellation(),
-        issuer: issuer.clone(),
     });
-    let ports = runtime.service_ports().clone().with_builtin(grant);
+    let ports = runtime
+        .service_ports()
+        .clone()
+        .with_portfolio_qualification(grant);
     Ok(runtime.clone().with_service_ports(ports))
 }
 
@@ -88,7 +87,7 @@ pub fn portfolio_qualification_bare_calls(
 #[derive(Clone)]
 pub struct SelectedPortfolioMethod {
     call: PortfolioCall,
-    port: Weak<dyn RuntimeBuiltinService>,
+    port: Weak<PortfolioQualification>,
 }
 
 impl std::fmt::Debug for SelectedPortfolioMethod {
@@ -167,11 +166,7 @@ impl SelectedPortfolioMethod {
             ));
         };
         authored_fields(object)?;
-        let binding = self
-            .port
-            .upgrade()
-            .and_then(|port| port.bindings_by_name(self.call.identity().name).pop())
-            .ok_or_else(stale)?;
+        let binding = invocation::staged_binding(self.call);
         // Use the same originally selected binding, retained arguments and
         // output admission as an ordinary selected builtin invocation.
         crate::dispatcher::call_selected_retained_builtin_async_with_outputs(

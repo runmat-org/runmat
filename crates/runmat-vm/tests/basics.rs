@@ -32,14 +32,17 @@ fn execute_source_result(
 #[test]
 fn compiled_portfolio_uses_the_selected_constructor_and_receiver_methods() {
     use runmat_execution::cancellation::CancellationSource;
-    use runmat_runtime::builtin::{portfolio_qualification_bare_calls, qualify_portfolio};
-    use runmat_runtime::context::RuntimeContext;
+    use runmat_runtime::builtin::{
+        portfolio_qualification_bare_calls, qualify_portfolio, RuntimeBuiltinBinding,
+    };
+    use runmat_runtime::context::{RuntimeBuiltinService, RuntimeContext};
     use runmat_runtime::execution::RuntimeExecutionService;
     use std::rc::Rc;
     use test_helpers::{compile_source_with_lowering_context, interpret_in_context};
 
     let unselected = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
     let runtime = qualify_portfolio(&unselected).expect("admit Portfolio callable scope");
+    assert!(runtime.service_ports().builtin().is_none());
     let compile = |source: &str| {
         let context = runmat_hir::LoweringContext::empty()
             .with_selected_bare_calls(portfolio_qualification_bare_calls(&runtime));
@@ -227,12 +230,7 @@ boundedReturnRisks = estimatePortRisk(boundedReturn, boundedReturnWeights);
         Some("RunMat:Portfolio:QualificationScope")
     );
     let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
-    let foreign = foreign.clone().with_service_ports(
-        foreign
-            .service_ports()
-            .clone()
-            .with_builtin(runtime.service_ports().builtin().unwrap().clone()),
-    );
+    let foreign = foreign.with_service_ports(runtime.service_ports().clone());
     assert!(portfolio_qualification_bare_calls(&foreign).is_empty());
     let error = interpret_in_context(&compile("result = Portfolio();"), foreign)
         .expect_err("a foreign session cannot reuse the grant");
@@ -240,6 +238,24 @@ boundedReturnRisks = estimatePortRisk(boundedReturn, boundedReturnWeights);
         error.identifier(),
         Some("RunMat:Portfolio:QualificationScope")
     );
+    struct ScopedCatalog;
+    impl RuntimeBuiltinService for ScopedCatalog {
+        fn bindings_by_name(&self, _: &str) -> Vec<RuntimeBuiltinBinding> {
+            Vec::new()
+        }
+    }
+    let scoped = runtime.clone().with_service_ports(
+        runtime
+            .service_ports()
+            .clone()
+            .with_builtin(Rc::new(ScopedCatalog)),
+    );
+    assert!(portfolio_qualification_bare_calls(&scoped).is_empty());
+    for source in ["result = sqrt(0.625);", "result = Portfolio();"] {
+        let error = interpret_in_context(&compile(source), scoped.clone())
+            .expect_err("the explicit catalog must not use ambient or selected fallback");
+        assert_eq!(error.identifier(), Some("RunMat:UndefinedFunction"));
+    }
     let error = interpret_in_context(
         &compile("p = Portfolio(); [first, second, third] = p.getBudget();"),
         runtime.clone(),

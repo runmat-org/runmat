@@ -7,6 +7,8 @@ pub(super) struct ServicePortSnapshot {
     pub(super) deny_ambient_local: bool,
     pub(super) call: Option<Rc<dyn RuntimeCallService>>,
     pub(super) builtin: Option<Rc<dyn RuntimeBuiltinService>>,
+    #[cfg(feature = "portfolio-qualification")]
+    pub(super) portfolio_qualification: Option<Rc<crate::builtin::PortfolioQualification>>,
     pub(super) base_workspace: Option<Rc<dyn RuntimeBaseWorkspaceService>>,
     pub(super) object: Option<Rc<dyn RuntimeObjectService>>,
     pub(super) host: Option<Rc<dyn RuntimeHostService>>,

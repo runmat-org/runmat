@@ -1,11 +1,16 @@
 # Qualify Portfolio through the normal call owner
 
-The staged `Portfolio` constructor and selected methods use the existing
-selected Runtime builtin dispatcher. Enable the developer-only
-`portfolio-qualification` feature to exercise them through normal compiled
-expressions. It installs no default class declaration or builtin entry.
-The selected service is valid only for its original session and cancellation
-generation; a replaced service cannot inherit its grant.
+Enable the developer-only `portfolio-qualification` feature to exercise
+the staged `Portfolio` constructor and methods in compiled expressions.
+The opt-in adds only the staged names to an ordinary Runtime session.
+Stock functions such as `sqrt` keep their normal bindings, and the feature
+adds no default class declaration or builtin entry. A session with an
+explicit executable catalog keeps its own complete name authority and
+does not use this opt-in or the ordinary catalog as a fallback.
+
+The grant binds to the original session and cancellation generation.
+Reusing the same service table in another session does not authorize a
+call. A retained dotted method also checks the exact issuing grant.
 
 The [MathWorks Portfolio reference](https://www.mathworks.com/help/finance/portfolio.html)
 documents the empty constructor, property name/value pairs, and updates to a
