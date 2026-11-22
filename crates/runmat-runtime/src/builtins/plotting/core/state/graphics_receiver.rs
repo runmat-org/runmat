@@ -1858,20 +1858,20 @@ mod tests {
                 ))
             };
             let set_axis = |property, value| set_axis_as(&runtime, property, value);
-            let get_axis = |owner: &RuntimeContext, value: &Value, property| {
+            let read_graphics = |owner: &RuntimeContext, value: &Value, property| {
                 futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
                     owner, "get", &[value.clone(), Value::from(property)], 1,
                 )).map(|result| result.value().clone())
             };
-            let read_axes = |property| get_axis(&runtime, axes_alias.value(), property).unwrap();
+            let read_axes = |property| read_graphics(&runtime, axes_alias.value(), property).unwrap();
             assert!(matches!(read_axes("ContextMenu"), Value::ObjectArray(array) if array.is_empty()));
             let scene_before_refusal = select(&axes_value).scene_lease().clone();
             assert!(set_axis_as(&foreign, "ContextMenu", context.value().clone()).is_err());
-            assert!(get_axis(&foreign, axes_alias.value(), "ContextMenu").is_err());
+            assert!(read_graphics(&foreign, axes_alias.value(), "ContextMenu").is_err());
             assert!(set_axis("ContextMenu", app_open.value().clone()).is_err());
             assert!(scene_before_refusal.shares_lease(select(&axes_value).scene_lease()));
             set_axis("ContextMenu", context.value().clone()).unwrap();
-            assert_eq!(get_axis(&runtime, &axes_value, "ContextMenu").unwrap(), *context.value());
+            assert_eq!(read_graphics(&runtime, &axes_value, "ContextMenu").unwrap(), *context.value());
             let empty = Tensor::new(Vec::new(), vec![0, 0]).unwrap();
             set_axis("ContextMenu", Value::Tensor(empty)).unwrap();
             assert!(matches!(read_axes("UIContextMenu"), Value::ObjectArray(array) if array.is_empty()));
@@ -1945,7 +1945,7 @@ mod tests {
                     ))
                 };
                 properties(0, "ContextMenu", context.value().clone()).unwrap();
-                assert_eq!(get(&select(&line[0].0), "ContextMenu").unwrap(), context.value().clone());
+                assert_eq!(read_graphics(&runtime, &line[0].0, "ContextMenu").unwrap(), context.value().clone());
                 let ordered = [indices[1], indices[0]].map(|plot_index| FigureSeriesPrimitive { plot_index, kind: LineStroke });
                 let hit = |drawn: &[FigureSeriesPrimitive]| {
                     let guard = registry();
@@ -2076,7 +2076,7 @@ mod tests {
             let (ingress, payload) = project();
             let closing = ingress.request_menu_fixture(event, payload).unwrap();
             close_figure(Some(figure)).unwrap();
-            assert!(get_axis(&runtime, axes_alias.value(), "ContextMenu").is_err());
+            assert!(read_graphics(&runtime, axes_alias.value(), "ContextMenu").is_err());
             assert!(set_axis("ContextMenu", app_open.value().clone()).is_err());
             futures::executor::block_on(queue.process()).unwrap();
             assert_eq!(
