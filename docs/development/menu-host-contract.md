@@ -74,6 +74,15 @@ before retiring the affected menu. Its properties remain readable with
 source evaluator runs on the foreground lane. Cancellation after deletion
 begins retires the reserved subtree without replaying the callback.
 
+Selected `uitabgroup` and `uitab` use the same retained AppControl
+lifecycle as Label and GridLayout. Their `CreateFcn` runs after the
+control is published; changing the property later does not run it.
+Deletion runs `DeleteFcn` while the original receiver is live and
+`BeingDeleted` is true. Deleting the selected tab chooses a surviving
+tab without firing a new `SelectionChangedFcn`. Deleting the group
+runs its descendants' deletion callbacks before retiring the subtree.
+This does not add a Tab or TabGroup callback scheduling policy.
+
 In the selected native qualifier, the window manager's close request uses
 the last acknowledged frame and the exact live window. The existing session
 queue admits one close at a time for that window. The frame owner rejects a
@@ -325,6 +334,8 @@ owner, output-count rejection, attachment admission, callback-cell payload,
 direct Label deletion, and shared Figure retirement. Also run
 `selected_app_clear_preserves_protected_subtree_until_reset` for Figure identity
 and typed Axes properties after clear. The fixtures do not create OS windows.
+`selected_control_read_delete_and_slot_reuse_are_exact` checks TabGroup and
+Tab creation, direct and subtree deletion, and silent fallback selection.
 
 For native acceptance, use the ordinary GUI CLI built with
 `runmat-runtime/menu-qualification` on a primary display at 1× scaling:

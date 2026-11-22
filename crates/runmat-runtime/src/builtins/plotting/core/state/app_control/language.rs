@@ -182,14 +182,7 @@ pub(super) async fn create_tab_group(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
-    runtime
-        .scope(construct(
-            runtime,
-            args,
-            tabs::default_group_kind(),
-            "uitabgroup",
-        ))
-        .await
+    create_tab_control(runtime, args, tabs::default_group_kind(), "uitabgroup").await
 }
 
 #[cfg(test)]
@@ -197,8 +190,31 @@ pub(super) async fn create_tab(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
+    create_tab_control(runtime, args, AppControlKind::Tab, "uitab").await
+}
+
+#[cfg(any(
+    test,
+    all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    )
+))]
+async fn create_tab_control(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    kind: AppControlKind,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
     runtime
-        .scope(construct(runtime, args, AppControlKind::Tab, "uitab"))
+        .scope(async {
+            let tab = construct(runtime, args, kind, name).await?;
+            lifecycle::created(runtime, tab.value(), name).await?;
+            Ok(tab)
+        })
         .await
 }
 
@@ -217,8 +233,10 @@ pub(in super::super) async fn create_grid_parent_container(
     let kind = match name {
         "uipanel" => AppControlKind::Panel,
         "uibuttongroup" => AppControlKind::ButtonGroup,
-        "uitabgroup" => tabs::default_group_kind(),
-        "uitab" => AppControlKind::Tab,
+        "uitabgroup" => {
+            return create_tab_control(runtime, args, tabs::default_group_kind(), name).await;
+        }
+        "uitab" => return create_tab_control(runtime, args, AppControlKind::Tab, name).await,
         _ => return Err(failure(name, "not a selected app container constructor")),
     };
     runtime.scope(construct(runtime, args, kind, name)).await
@@ -816,22 +834,14 @@ fn edit<'a>(
                 edited.grid_interruptible = Some(on_off(value, name)?);
             }
             #[cfg(any(test, feature = "menu-qualification"))]
-            "createfcn" if lifecycle::supports(frame.kind) => {
-                let label = if frame.kind == AppControlKind::GridLayout {
-                    "<grid CreateFcn>"
+            "createfcn" | "deletefcn" => {
+                let (create, delete) = lifecycle::source_labels(frame.kind)
+                    .ok_or_else(|| failure(name, "this control has no selected lifecycle callback"))?;
+                if key == "createfcn" {
+                    edited.create_action = Some((value, create));
                 } else {
-                    "<label CreateFcn>"
-                };
-                edited.create_action = Some((value, label));
-            }
-            #[cfg(any(test, feature = "menu-qualification"))]
-            "deletefcn" if lifecycle::supports(frame.kind) => {
-                let label = if frame.kind == AppControlKind::GridLayout {
-                    "<grid DeleteFcn>"
-                } else {
-                    "<label DeleteFcn>"
-                };
-                edited.delete_action = Some((value, label));
+                    edited.delete_action = Some((value, delete));
+                }
             }
             #[cfg(any(
                 test,

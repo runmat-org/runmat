@@ -1469,29 +1469,40 @@ impl RuntimeSourceEvaluationService for EvaluateCallback {
         request: SessionSourceEvaluation,
     ) -> RuntimeServiceFuture<BuiltinResult<crate::execution::RootedValueSequence>> {
         self.calls.set(self.calls.get() + 1);
-        if let "clear_visible_grid" | "clear_protected_grid" = request.source() {
-            assert_eq!(request.source_label(), "<grid DeleteFcn>");
-            let tag = request.source().to_owned();
+        use runmat_types::standard::{UI_GRID_LAYOUT, UI_TAB, UI_TAB_GROUP};
+        let selected = match request.source() {
+            "clear_visible_grid" => Some((UI_GRID_LAYOUT, "clear_visible_grid", "<grid DeleteFcn>", true)),
+            "clear_protected_grid" => Some((UI_GRID_LAYOUT, "clear_protected_grid", "<grid DeleteFcn>", true)),
+            "group_create" => Some((UI_TAB_GROUP, "lifecycle_group", "<tabgroup CreateFcn>", false)),
+            "group_delete" => Some((UI_TAB_GROUP, "lifecycle_group", "<tabgroup DeleteFcn>", true)),
+            "first_tab_create" => Some((UI_TAB, "lifecycle_first", "<tab CreateFcn>", false)),
+            "first_tab_delete" => Some((UI_TAB, "lifecycle_first", "<tab DeleteFcn>", true)),
+            "second_tab_delete" => Some((UI_TAB, "lifecycle_second", "<tab DeleteFcn>", true)),
+            _ => None,
+        };
+        if let Some((class, tag, origin, deleting)) = selected {
+            assert_eq!(request.source_label(), origin);
             return Box::pin(async move {
                 let selection = {
                     let guard = registry();
                     let receiver = guard.figures.values().flat_map(|state| state.app_controls.values())
                         .find(|entry| {
-                            entry.class == runmat_types::standard::UI_GRID_LAYOUT
+                            entry.class == class
                                 && entry.owner == runtime.local_identity()
-                                && entry.properties.tag.as_deref() == Some(tag.as_str())
-                        }).expect("the selected Grid is live through its DeleteFcn");
+                                && entry.properties.tag.as_deref() == Some(tag)
+                        }).expect("the exact control is live throughout its lifecycle callback");
                     GraphicsPropertySelection::capture_in_registry(receiver.receiver.clone(), &guard).unwrap()
                 };
                 assert_eq!(
                     read(Some(&runtime), &selection, Some("BeingDeleted"), "get")?,
-                    Value::Bool(true),
+                    Value::Bool(deleting),
                 );
-                let value = graphics_receiver::graphics_receiver_object(selection.receiver().clone())
-                    .unwrap().unwrap();
-                // Recursive deletion of the same object cannot steal this
-                // reservation or run its callback twice.
-                assert!(try_delete(Some(&runtime), &value).await?);
+                if deleting {
+                    let value = graphics_receiver::graphics_receiver_object(selection.receiver().clone())
+                        .unwrap().unwrap();
+                    // A deletion callback must not be able to re-enter its reservation.
+                    assert!(try_delete(Some(&runtime), &value).await?);
+                }
                 assert!(graphics_receiver_valid(selection.receiver()));
                 Ok(crate::execution::RootedValueSequence::empty())
             });
@@ -3333,6 +3344,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Err(GraphicsCallbackHostFailure::Retired)
         );
 
+        let before_tab_lifecycle = executions.get();
         let group = futures::executor::block_on(create_tab_group(
             &runtime,
             FunctionArgumentView::from_slice(&[
@@ -3341,9 +3353,24 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("left"),
                 Value::from("SelectionChangedFcn"),
                 Value::from("42"),
+                Value::from("Tag"),
+                Value::from("lifecycle_group"),
+                Value::from("CreateFcn"),
+                Value::from("group_create"),
+                Value::from("DeleteFcn"),
+                Value::from("group_delete"),
             ]),
         ))
         .unwrap();
+        assert_eq!(executions.get(), before_tab_lifecycle + 1);
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(group.value()),
+            FunctionArgumentView::from_slice(&[Value::from("CreateFcn"), Value::from("42")]),
+            "set",
+        ))
+        .unwrap();
+        assert_eq!(executions.get(), before_tab_lifecycle + 1, "setting CreateFcn is silent");
         let selected_tab = || {
             read(
                 Some(&runtime),
@@ -3354,19 +3381,30 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .unwrap()
         };
         assert!(matches!(selected_tab(), Value::Tensor(value) if value.is_empty()));
-        let tab = |parent: &Value, title: &str| {
+        let tab = |title: &str, tag: &str, create: &str, delete: &str| {
             futures::executor::block_on(create_tab(
                 &runtime,
                 FunctionArgumentView::from_slice(&[
-                    parent.clone(),
+                    group.value().clone(),
                     Value::from("Title"),
                     Value::from(title),
+                    Value::from("Tag"),
+                    Value::from(tag),
+                    Value::from("CreateFcn"),
+                    Value::from(create),
+                    Value::from("DeleteFcn"),
+                    Value::from(delete),
                 ]),
             ))
             .unwrap()
         };
-        let first = tab(group.value(), "Overview");
-        let second = tab(group.value(), "Settings");
+        let first = tab("Overview", "lifecycle_first", "first_tab_create", "first_tab_delete");
+        let second = tab("Settings", "lifecycle_second", "", "second_tab_delete");
+        assert_eq!(executions.get(), before_tab_lifecycle + 2);
+        assert_eq!(read(Some(&runtime), &selected(first.value()), Some("CreateFcn"), "get").unwrap(),
+            Value::from("first_tab_create"));
+        assert_eq!(read(Some(&runtime), &selected(group.value()), Some("DeleteFcn"), "get").unwrap(),
+            Value::from("group_delete"));
         let tab_children = RootedValue::in_context(children(group.value()), &runtime).unwrap();
         let Value::ObjectArray(tab_children) = tab_children.value() else {
             panic!("tab group with two tabs must return both Children");
@@ -3440,9 +3478,18 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .shares_lease(selected(second.value()).receiver()));
         assert_eq!(
             executions.get(),
-            before_tab_callback + 1,
-            "deleting a selected tab does not simulate user input"
+            before_tab_callback + 2,
+            "only DeleteFcn runs; selecting the fallback tab does not simulate input"
         );
+        let group_receiver = selected(group.value()).receiver().clone();
+        let second_receiver = selected(second.value()).receiver().clone();
+        let child_receiver = selected(inactive.value()).receiver().clone();
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        assert_eq!(executions.get(), before_tab_callback + 4);
+        assert!(!graphics_receiver_valid(&group_receiver));
+        assert!(!graphics_receiver_valid(&second_receiver));
+        assert!(!graphics_receiver_valid(&child_receiver));
+        assert!(graphics_receiver_valid(selected(parent.value()).receiver()));
 
         #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
         let make_grid = {
