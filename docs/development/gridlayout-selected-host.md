@@ -55,6 +55,15 @@ need their own stock constructors. This path also lacks scroll input and the
 hit and callback qualification, and the documented callback queue policies. The
 ordinary finite managed-coordinate refusal still applies.
 
+The shared Native and Browser painter can project a selected Grid scroll
+attempt without changing track sizes. It clamps pixel and edge requests to
+measured overflow, or reveals an exact direct child through the existing
+paint and clipping path. A frame that never presents cannot change the
+acknowledged offset. The qualification fixture drives this presenter API
+directly; MATLAB-language `Scrollable` and `scroll` are still gated.
+They need verified gesture priority, exact Runtime receiver admission,
+and host continuation across scene changes and resize.
+
 ## Place a live table
 
 `uitable(g,"Data",data)` and `uitable("Parent",g,"Data",data)` attach the
