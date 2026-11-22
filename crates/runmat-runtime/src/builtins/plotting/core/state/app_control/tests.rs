@@ -1066,6 +1066,11 @@ impl Host {
         self.menu_owner.set(Some(runtime.local_identity()));
     }
 
+    #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+    pub(in super::super) fn set_mount_explicit_figures(&self, mount: bool) {
+        self.mount_explicit.set(mount);
+    }
+
     pub(in super::super) fn refuse_scene_updates(&self, refuse: bool) {
         self.refuse.set(refuse);
     }
