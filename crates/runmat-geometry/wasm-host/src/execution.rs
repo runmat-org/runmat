@@ -11,6 +11,10 @@ use runmat_meshing_core::{MeshingRequestSettings, PlatformBuildIdentity, StableD
 use serde::Deserialize;
 
 const MAX_REQUEST_BYTES: usize = 64 << 20;
+// Track link-library edits in Cargo's dependency info as well as Rust edits.
+#[cfg(target_os = "emscripten")]
+const _: &str = include_str!("browser_callbacks.js");
+
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
@@ -35,13 +39,12 @@ struct Cancellation;
 impl runmat_meshing_core::MeshingCancellationSignal for Cancellation {
     fn is_cancelled(&self) -> bool {
         #[cfg(target_os = "emscripten")]
-        unsafe {
+        {
             unsafe extern "C" {
-                fn emscripten_run_script_int(script: *const std::ffi::c_char) -> std::ffi::c_int;
+                fn runmat_fea_is_cancelled() -> std::ffi::c_int;
             }
-            return emscripten_run_script_int(
-                c"Boolean(globalThis.__runmatFeaCancelled?.())".as_ptr(),
-            ) != 0;
+            // SAFETY: the linked host callback takes no arguments and returns 0 or 1.
+            unsafe { runmat_fea_is_cancelled() != 0 }
         }
         #[cfg(not(target_os = "emscripten"))]
         false
