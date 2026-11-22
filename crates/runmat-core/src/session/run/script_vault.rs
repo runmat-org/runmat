@@ -209,6 +209,35 @@ fn verified_script_path<'a>(
     }
 }
 
+/// Check non-lexical shadows under the same selected runtime. Never invoke a
+/// candidate. Source and project declarations retain HIR's existing priority.
+pub(super) async fn ensure_no_vault_name_shadow(runtime: &RuntimeContext) -> Result<(), RunError> {
+    use runmat_runtime::user_functions::{
+        observe_runtime_name, RuntimeNameCandidate, RuntimeNameFilter, RuntimeNameQuery,
+        RuntimeNameRoute,
+    };
+
+    let resolution = runtime
+        .cpu_cooperation()
+        .await_cancellable(observe_runtime_name(
+            runmat_types::SCRIPT_SECRET_BUILTIN,
+            RuntimeNameQuery {
+                route: RuntimeNameRoute::DynamicCall,
+                filter: RuntimeNameFilter::Any,
+                all: false,
+            },
+        ))
+        .await
+        .map_err(|error| RunError::Runtime(error.into_runtime_error_in_context(Some(runtime))))?
+        .map_err(|_| denied("The vault could not verify ordinary getSecret name resolution"))?;
+    match resolution.selected() {
+        None | Some(RuntimeNameCandidate::File(_) | RuntimeNameCandidate::Directory(_)) => Ok(()),
+        Some(_) => Err(denied(
+            "An ordinary getSecret binding shadows the script vault call",
+        )),
+    }
+}
+
 pub(super) fn denied(message: &'static str) -> RunError {
     RunError::Runtime(
         runmat_runtime::build_runtime_error(message)

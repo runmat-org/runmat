@@ -6,6 +6,7 @@ pub const ASSIGNIN_BUILTIN_NAME: &str = "assignin";
 pub const RUN_BUILTIN_NAME: &str = "run";
 pub const RUNTESTS_BUILTIN_NAME: &str = "runtests";
 pub const NARGIN_BUILTIN_NAME: &str = "nargin";
+pub const SCRIPT_SECRET_BUILTIN: &str = "getSecret";
 pub const NARGOUT_BUILTIN_NAME: &str = "nargout";
 pub const NARGINCHK_BUILTIN_NAME: &str = "narginchk";
 pub const NARGOUTCHK_BUILTIN_NAME: &str = "nargoutchk";

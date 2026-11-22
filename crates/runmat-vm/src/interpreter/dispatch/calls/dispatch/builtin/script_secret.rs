@@ -1,7 +1,7 @@
 use super::*;
 use crate::interpreter::dispatch::stack::emit_script_secret_mask;
 use runmat_mir::LocalScriptSecretUse;
-use runmat_runtime::context::{ScriptVaultQuery, ScriptVaultReply};
+use runmat_runtime::context::{ScriptSecretName, ScriptVaultQuery, ScriptVaultReply};
 use std::borrow::Cow;
 use std::future::Future;
 
@@ -60,11 +60,20 @@ pub(super) async fn dispatch(
     let argument = crate::interpreter::stack::pop_value(ctx.stack)?;
     let project_name = || match &argument {
         Value::String(text) => text.as_str().map(Cow::Borrowed),
-        Value::StringArray(array) if array.data().len() == 1 => {
+        Value::StringArray(array) if array.data().len() == 1 && array.validate_layout().is_ok() => {
             array.data()[0].as_str().map(Cow::Borrowed)
         }
-        Value::CharArray(chars) if chars.rows == 1 => {
-            chars.try_row_string().ok().flatten().map(Cow::Owned)
+        Value::CharArray(chars)
+            if (chars.rows == 1 || chars.cols == 1)
+                && chars.shape().iter().skip(2).all(|extent| *extent == 1)
+                && chars.data().len() <= ScriptSecretName::MAX_BYTES
+                && chars.validate_layout().is_ok() =>
+        {
+            // Character vectors have the same storage order for either
+            // orientation. Check the input bound before making a UTF-8 copy.
+            runmat_value::decode_utf16_code_units(chars.data())
+                .ok()
+                .map(Cow::Owned)
         }
         _ => None,
     };

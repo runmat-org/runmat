@@ -1,41 +1,14 @@
 use std::cell::RefCell;
 
 use futures::executor::block_on;
-use runmat_builtins::{BuiltinFunction, BuiltinFuture, Type};
 use runmat_execution::CancellationToken;
 use runmat_runtime::console::ConsoleStream;
 use runmat_runtime::context::{
     RuntimeServiceFuture, ScriptSecretName, ScriptSecretValue, ScriptVaultError, ScriptVaultQuery,
     ScriptVaultReply,
 };
-use runmat_value::Value;
 
 use super::*;
-
-// Only the native Core unit-test binary advertises this spelling. The normal
-// dispatch implementation must remain unreachable; this test requires the
-// frontend to reach the dedicated local operation and its selected provider.
-runmat_builtins::inventory::submit! {
-    #![crate = runmat_builtins]
-    BuiltinFunction::new(
-        runmat_mir::SCRIPT_SECRET_BUILTIN,
-        "Core test fixture",
-        "Test",
-        "",
-        "",
-        vec![Type::String],
-        Type::String,
-        None,
-        unexpected_named_dispatch,
-        &[],
-        false,
-        false,
-    )
-}
-
-fn unexpected_named_dispatch(_: &[Value]) -> BuiltinFuture {
-    panic!("the vault fixture reached the ordinary builtin dispatcher");
-}
 
 const ALIAS: &str = "core/fixture";
 const SYNTHETIC_VALUE: &str = "in-memory-synthetic-fixture";
@@ -96,6 +69,7 @@ fn exercise_foreground_vault() {
         )
     };
     let mut session = RunMatSession::with_options(true, false).unwrap();
+    assert!(runmat_builtins::builtin_id_by_name(runmat_mir::SCRIPT_SECRET_BUILTIN).is_none());
     let request = request_for(&session);
     let runtime = session.runtime_context.clone();
     {
@@ -174,4 +148,54 @@ fn exercise_foreground_vault() {
         4,
         "changed source queried the vault"
     );
+
+    // A shadow added after approval must not change the resolution of an
+    // already approved call or enter the provider.
+    std::fs::write(&path, &source).unwrap();
+    let mut path_shadowed = RunMatSession::with_options(true, false).unwrap();
+    let shadowed_request = request_for(&path_shadowed);
+    let original = block_on(path_shadowed.preflight_foreground_script_vault(&shadowed_request))
+        .unwrap()
+        .approve(vault.clone());
+    let shadow_root = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        shadow_root.path().join("getSecret.m"),
+        "function y = getSecret(x)\n y = x;\n end\n",
+    )
+    .unwrap();
+    {
+        let runtime = path_shadowed.runtime_context.clone();
+        let _scope = runtime.enter();
+        runmat_runtime::builtins::common::path_state::append_to_path(&[shadow_root
+            .path()
+            .canonicalize()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()]);
+    }
+    let denied = block_on(
+        path_shadowed.execute_request_with_approved_script_vault(shadowed_request, original),
+    );
+    assert!(matches!(denied.result, Err(RunError::Runtime(ref cause))
+        if cause.identifier() == Some("RunMat:getSecret:Denied")));
+    assert_eq!(vault.queries.borrow().len(), 4);
+
+    // Selected compilation still resolves an ordinary lexical declaration.
+    std::fs::write(
+        &path,
+        "actual = getSecret(41); assert(actual == 42);\n\
+         function y = getSecret(x)\n y = x + 1;\n end\n",
+    )
+    .unwrap();
+    let mut lexical = RunMatSession::with_options(true, false).unwrap();
+    let lexical_request = request_for(&lexical);
+    let denied = block_on(lexical.preflight_foreground_script_vault(&lexical_request));
+    assert!(matches!(denied, Err(RunError::Runtime(ref cause))
+        if cause.identifier() == Some("RunMat:getSecret:Denied")));
+    let outcome = block_on(lexical.execute_request(lexical_request))
+        .result
+        .unwrap();
+    assert!(!outcome.has_errors());
+    assert_eq!(vault.queries.borrow().len(), 4);
 }

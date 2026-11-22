@@ -13,14 +13,14 @@ use crate::{
     IndexResultContext, IndexingSemantics, InheritanceDeclaration, LoweringContext, LoweringResult,
     MemberAccess, MemberName, MethodDeclaration, ModuleId, OperatorKind, PackageName,
     PlaceMutation, PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind,
-    ReferenceResolution, RequestedOutputCount, SourceUnitKind, Span, StmtId, StringLiteral,
-    SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
+    ReferenceResolution, RequestedOutputCount, ScriptVaultCallPolicy, SourceUnitKind, Span, StmtId,
+    StringLiteral, SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
     NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
 };
 use runmat_parser::{BinOp, Expr as AstExpr, Program as AstProgram, Stmt as AstStmt, UnOp};
 use runmat_types::{
     FunctionArgDefaultValue, FunctionArgDim, FunctionArgRangeInclusivity, FunctionArgSizeSpec,
-    FunctionArgValidationLiteral, FunctionArgValidator, ProgramSourceId,
+    FunctionArgValidationLiteral, FunctionArgValidator, ProgramSourceId, SCRIPT_SECRET_BUILTIN,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -86,6 +86,7 @@ struct LoweringCtx {
     top_level_await: Vec<bool>,
     runmat_extensions_enabled: bool,
     top_level_await_enabled: bool,
+    script_vault_entry: Option<FunctionId>,
     function_names: HashMap<String, FunctionId>,
     module_function_names: HashMap<ModuleId, HashMap<String, FunctionId>>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
@@ -306,6 +307,7 @@ impl LoweringCtx {
             top_level_await: Vec::new(),
             runmat_extensions_enabled: context.runmat_extensions_enabled,
             top_level_await_enabled: context.top_level_await_enabled,
+            script_vault_entry: None,
             function_names: HashMap::new(),
             module_function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
@@ -469,6 +471,16 @@ impl LoweringCtx {
         if !executable.is_empty() {
             ctx.module = modules_by_source[&primary_source];
             let entry_function = ctx.take_function_id();
+            if context.script_vault_calls == ScriptVaultCallPolicy::SelectedPrimaryScript
+                && context.primary_source.is_some()
+                && ctx.assembly.modules[ctx.module.0].source_unit == SourceUnitKind::ScriptFile
+                && prog.body.iter().enumerate().all(|(ordinal, stmt)| {
+                    source_for(ordinal) == primary_source
+                        || matches!(stmt, AstStmt::Function { .. } | AstStmt::ClassDef { .. })
+                })
+            {
+                ctx.script_vault_entry = Some(entry_function);
+            }
             ctx.assembly.modules[ctx.module.0].synthetic_entry_function = Some(entry_function);
             ctx.assembly.entrypoints.push(HirEntrypoint {
                 id: EntrypointId(ctx.assembly.entrypoints.len()),
@@ -3728,6 +3740,18 @@ impl LoweringCtx {
             (
                 HirCallableRef::Imported(def_path.clone()),
                 CallKind::PackageFunction(def_path),
+            )
+        } else if name == SCRIPT_SECRET_BUILTIN
+            && syntax == CallSyntax::Plain
+            && self.script_vault_entry.is_some_and(|entry| {
+                let scope = self.current_scope();
+                scope.owner == BindingOwner::Function(entry) && !scope.external_bindings_visible
+            })
+        {
+            let builtin = BuiltinId(SCRIPT_SECRET_BUILTIN.to_owned());
+            (
+                HirCallableRef::Builtin(builtin.clone()),
+                CallKind::Builtin(builtin),
             )
         } else {
             (

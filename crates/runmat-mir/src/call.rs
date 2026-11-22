@@ -31,7 +31,7 @@ pub struct MirCall {
     pub semantic_kind: BuiltinSemanticKind,
 }
 
-pub const SCRIPT_SECRET_BUILTIN: &str = "getSecret";
+pub use runmat_types::SCRIPT_SECRET_BUILTIN;
 
 /// Classification issued only for a direct, resolved local builtin call.
 /// Value use and visibility are determined before implicit output lowering.
