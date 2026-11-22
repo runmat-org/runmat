@@ -98,6 +98,22 @@ Frozen invocation receipts separately retain their ordinal, parent ordinal,
 optional function index, completed interval and error/script flags. An unnamed
 parent therefore remains observable without inventing a function-table index.
 
+Each retained function row also exposes its observed line coverage. The
+snapshot counts the recorded calls with and without installed compiler line
+sites. It folds mapped instruction starts, completions, failures, control
+stops, unsettled intervals, and visits to unavailable VM spans through the
+same exact row links used for the underlying line observations. Equal names,
+files, and line numbers do not combine separate definitions. The fold uses
+the existing admitted snapshot rows and cooperation checkpoints. It does not
+create another recorder or allocate a new coverage table.
+
+These counters describe only observed dispatch. Zero unavailable-span visits
+do not establish coverage of routes the profiler did not observe. The pinned
+MATLAB probe must still establish how statement and line entries map to
+`ExecutedLines`, and how edits and clears affect `PartialData`. Neither field
+nor a complete live report is published from these counters. Supplied-report
+export does not depend on them.
+
 The snapshot retains fault and coverage counters. Its explicit coverage queries
 report incomplete call-route coverage and unqualified MATLAB line-count parity.
 The retained performance clock can report its nominal resolution. A supported

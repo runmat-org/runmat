@@ -8,6 +8,53 @@ struct ObservationChain {
     last: Option<usize>,
 }
 
+/// Exact ordinary-interpreter line evidence for the calls that reached one
+/// retained function row. Missing sites and unavailable span visits describe
+/// this collector's observations, not all language call routes. These counts
+/// do not supply the MATLAB `ExecutedLines` matrix or `PartialData` flag.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProfilerFunctionLineCoverage {
+    pub calls_with_line_sites: usize,
+    pub calls_without_line_sites: usize,
+    pub mapped_instructions_started: u64,
+    pub mapped_instructions_completed: u64,
+    pub mapped_instructions_failed: u64,
+    pub mapped_instructions_control_stopped: u64,
+    pub mapped_instructions_unsettled: u64,
+    pub unavailable_vm_span_visits: u64,
+}
+
+impl ProfilerFunctionLineCoverage {
+    fn record_line(
+        &mut self,
+        observation: &ProfilerLineObservation,
+    ) -> Result<(), ProfilerCollectorError> {
+        let inc = |count: &mut u64, added: u64| -> Result<(), ProfilerCollectorError> {
+            *count = count
+                .checked_add(added)
+                .ok_or(ProfilerCollectorError::ArithmeticOverflow)?;
+            Ok(())
+        };
+        let Some((started, completed, failed)) = observation.instructions() else {
+            return inc(&mut self.unavailable_vm_span_visits, observation.visits());
+        };
+        let stopped = observation
+            .control_stopped_instructions()
+            .ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+        let unsettled = started
+            .checked_sub(completed)
+            .and_then(|remaining| remaining.checked_sub(stopped))
+            .filter(|_| failed <= completed)
+            .ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+        inc(&mut self.mapped_instructions_started, started)?;
+        inc(&mut self.mapped_instructions_completed, completed)?;
+        inc(&mut self.mapped_instructions_failed, failed)?;
+        inc(&mut self.mapped_instructions_control_stopped, stopped)?;
+        inc(&mut self.mapped_instructions_unsettled, unsettled)?;
+        Ok(())
+    }
+}
+
 pub struct ProfilerFunctionTotals {
     identity: SemanticIdentity,
     metadata:
@@ -35,6 +82,7 @@ pub struct ProfilerFunctionTotals {
     incoming: ObservationChain,
     outgoing: ObservationChain,
     lines: ObservationChain,
+    observed_line_coverage: ProfilerFunctionLineCoverage,
 }
 impl ProfilerFunctionTotals {
     pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
@@ -58,6 +106,10 @@ impl ProfilerFunctionTotals {
     /// Exact retained source facts, without inferring MATLAB function names.
     pub fn source_facts(&self) -> Option<ProfilerDefinitionSource<'_>> {
         self.identity.source_facts()
+    }
+
+    pub fn observed_line_coverage(&self) -> &ProfilerFunctionLineCoverage {
+        &self.observed_line_coverage
     }
 }
 
@@ -205,6 +257,7 @@ struct FrozenInvocation {
     control_elapsed: Option<Duration>,
     failed: bool,
     script: bool,
+    line_sites: bool,
     script_definition: Option<ProfilerScriptDefinition>,
     metadata:
         Option<runmat_execution::resource::ExactShared<runmat_value::FunctionObservationMetadata>>,
@@ -368,6 +421,7 @@ impl RuntimeContext {
                     control_elapsed: entry.control_elapsed,
                     failed: entry.failed,
                     script: entry.script,
+                    line_sites: entry.line_sites,
                     script_definition: entry.script_definition.clone(),
                     metadata: entry.semantic.as_ref().and_then(|identity| {
                         match &identity._definition {
@@ -465,6 +519,7 @@ impl RuntimeContext {
                             incoming: ObservationChain::default(),
                             outgoing: ObservationChain::default(),
                             lines: ObservationChain::default(),
+                            observed_line_coverage: ProfilerFunctionLineCoverage::default(),
                         },
                     )?;
                     index
@@ -503,6 +558,12 @@ impl RuntimeContext {
             }
             let function = &mut snapshot.functions[index];
             function.calls += 1;
+            let coverage = &mut function.observed_line_coverage;
+            if invocation.line_sites {
+                coverage.calls_with_line_sites += 1;
+            } else {
+                coverage.calls_without_line_sites += 1;
+            }
             if invocation.parent.is_some() && parent_row.is_none() {
                 function.unidentified_direct_parent_calls += 1;
             }
@@ -564,6 +625,7 @@ impl RuntimeContext {
             if !observation.matches_identity(&row.identity) {
                 return Err(ProfilerCollectorError::InvalidLineMetadata);
             }
+            row.observed_line_coverage.record_line(observation)?;
             if let Some(previous) = row.lines.last.replace(index) {
                 snapshot.lines[previous].next_for_function = Some(index);
             } else {

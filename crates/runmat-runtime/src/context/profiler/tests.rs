@@ -1615,6 +1615,7 @@ fn line_frame_with_policy(
 fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_owners() {
     use futures::executor::block_on;
     let (outer, outer_frame, definition) = line_frame_with_policy(2, true);
+    outer.profiler_install_line_sites(&definition);
     assert!(outer
         .profiler_begin_line_instruction(
             &definition,
@@ -1674,6 +1675,22 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     assert_eq!(snapshot.functions()[0].completed, 0);
     assert_eq!(snapshot.functions()[0].control_stopped_calls, 1);
     assert_eq!(snapshot.functions()[0].control_stopped_elapsed, a);
+    assert_eq!(
+        snapshot.functions()[0].observed_line_coverage(),
+        &ProfilerFunctionLineCoverage {
+            calls_with_line_sites: 1,
+            mapped_instructions_started: 1,
+            mapped_instructions_control_stopped: 1,
+            ..ProfilerFunctionLineCoverage::default()
+        }
+    );
+    assert_eq!(
+        snapshot.functions()[1].observed_line_coverage(),
+        &ProfilerFunctionLineCoverage {
+            calls_without_line_sites: 1,
+            ..ProfilerFunctionLineCoverage::default()
+        }
+    );
     let mut retained = snapshot.lines_for_function(0);
     assert_eq!(
         retained.next().unwrap().control_stopped_elapsed(),

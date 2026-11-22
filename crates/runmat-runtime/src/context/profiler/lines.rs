@@ -676,8 +676,6 @@ impl RuntimeContext {
             .as_ref()?
             .lines
             .get(index)
-            .map(|record| ProfilerLineObservation {
-                record: record.clone(),
-            })
+            .map(LineRecord::observation)
     }
 }

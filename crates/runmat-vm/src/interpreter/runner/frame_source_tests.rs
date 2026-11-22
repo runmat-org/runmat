@@ -441,6 +441,48 @@ fn semantic_profiler_lines_use_compiler_statements_and_retained_definition_keys(
         ProfilerLineKind::UnavailableVmSpan { start, end }
         if start == test_pc + 1 && end == test_pc + 2
     )));
+    runtime.pause_profiler_collector().unwrap();
+    let snapshot = futures::executor::block_on(runtime.snapshot_stopped_profiler()).unwrap();
+    assert_eq!(snapshot.functions().len(), 2);
+    let mut total_gap_visits = 0;
+    for (definition, calls) in [(&owner, 2), (&new_owner, 1)] {
+        let (index, row) = snapshot
+            .functions()
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.matches_definition(definition))
+            .expect("separate row for the exact issued definition");
+        let coverage = row.observed_line_coverage();
+        assert_eq!(row.calls, calls);
+        assert_eq!(coverage.calls_with_line_sites, calls);
+        assert_eq!(coverage.calls_without_line_sites, 0);
+        let mut mapped = 0;
+        let mut gaps = 0;
+        for line in snapshot.lines_for_function(index) {
+            assert!(line.matches_definition(definition));
+            if let Some((started, completed, failed)) = line.instructions() {
+                assert_eq!((completed, failed), (started, 0));
+                mapped += started;
+            } else {
+                gaps += line.visits();
+            }
+        }
+        assert!(mapped > 0);
+        assert_eq!(coverage.mapped_instructions_started, mapped);
+        assert_eq!(coverage.mapped_instructions_completed, mapped);
+        assert_eq!(coverage.mapped_instructions_failed, 0);
+        assert_eq!(coverage.mapped_instructions_control_stopped, 0);
+        assert_eq!(coverage.mapped_instructions_unsettled, 0);
+        assert_eq!(coverage.unavailable_vm_span_visits, gaps);
+        total_gap_visits += gaps;
+    }
+    assert!(
+        total_gap_visits > 0,
+        "compiled unmapped transfers remain visible"
+    );
+    assert!(!snapshot.complete_call_coverage());
+    assert!(!snapshot.matlab_line_counts_qualified());
+    drop(snapshot);
     runtime.clear_profiler_collector().unwrap();
     assert!(
         owner.has_handles(),

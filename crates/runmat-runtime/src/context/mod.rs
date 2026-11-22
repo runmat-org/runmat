@@ -147,7 +147,7 @@ pub use profiler::{
     ProfilerCollectorError, ProfilerCollectorStatus, ProfilerControlBudget,
     ProfilerControlParseError, ProfilerControlRequest, ProfilerControlResult,
     ProfilerControlStatus, ProfilerDefinitionSource, ProfilerDefinitionTarget, ProfilerFault,
-    ProfilerFunctionMetadataRecipe, ProfilerFunctionTotals, ProfilerHistoryMode,
+    ProfilerFunctionLineCoverage, ProfilerFunctionMetadataRecipe, ProfilerFunctionTotals, ProfilerHistoryMode,
     ProfilerHistoryObservation, ProfilerInfoProjection, ProfilerInvocationObservation,
     ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
     ProfilerKnownFunctionTableEvidence, ProfilerKnownFunctionTableProjection,
