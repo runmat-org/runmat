@@ -38,7 +38,7 @@ fn path() -> ValueFact {
 
 #[test]
 fn methods_have_distinct_canonical_bindings_and_signatures() {
-    assert_eq!(ENTRIES.len(), 7);
+    assert_eq!(ENTRIES.len(), 13);
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -47,7 +47,8 @@ fn methods_have_distinct_canonical_bindings_and_signatures() {
         );
         assert_eq!(
             entry.descriptor.completion_policy,
-            BuiltinCompletionPolicy::MethodOnly
+            if entry.identity == nominal::ISLEVEL_ENTRY.identity { BuiltinCompletionPolicy::Public }
+            else { BuiltinCompletionPolicy::MethodOnly }
         );
         assert!(entry.descriptor.signatures[0]
             .label
@@ -162,6 +163,51 @@ fn nominal_labels_are_cell_character_rows_and_general_paths_remain_unknown() {
     assert_eq!(cell.element.kind, ValueKindFact::Character);
     assert_eq!(cell.element.shape, ShapeFact::from(vec![Some(1), None]));
     assert!(!cell.elements_complete);
+    let levels = infer_catalog_call(
+        &nominal::GETLEVELS_ENTRY,
+        &call(vec![receiver(standard::NOMINAL)], 1),
+    );
+    assert!(levels.diagnostics.is_empty());
+    assert_eq!(levels.outputs[0].shape, ShapeFact::from(vec![Some(1), None]));
+    assert!(matches!(&levels.outputs[0].kind, ValueKindFact::Object(object)
+        if object.runtime_class == Some(standard::NOMINAL.owned())));
+    let dimension = |class| ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+        class, domain: NumericDomain::Real,
+    }));
+    let counts = infer_catalog_call(&nominal::LEVELCOUNTS_ENTRY,
+        &call(vec![receiver(standard::NOMINAL), dimension(NumericClass::Single)], 1));
+    assert!(counts.diagnostics.is_empty());
+    assert_eq!(counts.outputs[0].kind, ValueKindFact::Numeric(NumericFact {
+        class: NumericClass::Double, domain: NumericDomain::Real,
+    }));
+    for args in [vec![receiver(standard::CATEGORICAL)],
+        vec![receiver(standard::NOMINAL), dimension(NumericClass::Int8)]] {
+        assert!(!infer_catalog_call(&nominal::LEVELCOUNTS_ENTRY, &call(args, 1)).diagnostics.is_empty());
+    }
+    let mut labels = ValueFact::scalar(ValueKindFact::String);
+    labels.shape = ShapeFact::from(vec![Some(1), Some(3)]);
+    let membership = infer_catalog_call(&nominal::ISLEVEL_ENTRY,
+        &call(vec![labels.clone(), receiver(standard::NOMINAL)], 1));
+    assert!(membership.diagnostics.is_empty());
+    assert_eq!(membership.outputs[0].shape, labels.shape);
+    assert_eq!(membership.outputs[0].kind, ValueKindFact::Logical);
+    assert!(!infer_catalog_call(&nominal::ISLEVEL_ENTRY,
+        &call(vec![receiver(standard::NOMINAL), labels.clone()], 1)).diagnostics.is_empty());
+    let mut input = receiver(standard::NOMINAL);
+    input.shape = ShapeFact::from(vec![Some(2), Some(4)]);
+    let dropped = infer_catalog_call(&nominal::DROPLEVELS_ENTRY, &call(vec![input.clone(), labels], 1));
+    assert!(dropped.diagnostics.is_empty());
+    assert_eq!(dropped.outputs[0].shape, input.shape);
+    let args = vec![input.clone(), ValueFact::scalar(ValueKindFact::String)];
+    for entry in [&nominal::ADDLEVELS_ENTRY, &nominal::SETLABELS_ENTRY] {
+        let changed = infer_catalog_call(entry, &call(args.clone(), 1));
+        assert!(changed.diagnostics.is_empty());
+        assert_eq!(changed.outputs[0].shape, input.shape);
+    }
+    let mut subset = args.clone();
+    subset.push(ValueFact::scalar(ValueKindFact::Character));
+    assert!(infer_catalog_call(&nominal::SETLABELS_ENTRY, &call(subset.clone(), 1)).diagnostics.is_empty());
+    assert!(!infer_catalog_call(&nominal::ADDLEVELS_ENTRY, &call(subset, 1)).diagnostics.is_empty());
     assert!(!infer_catalog_call(
         &nominal::GETLABELS_ENTRY,
         &call(vec![receiver(standard::CATEGORICAL)], 1)

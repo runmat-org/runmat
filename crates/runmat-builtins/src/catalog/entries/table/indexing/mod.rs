@@ -20,8 +20,14 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &dictionary_subsref::ENTRY,
     &table_subsasgn::ENTRY,
     &table_subsref::ENTRY,
+    &nominal::ADDLEVELS_ENTRY,
+    &nominal::DROPLEVELS_ENTRY,
     &nominal::GETLABELS_ENTRY,
+    &nominal::GETLEVELS_ENTRY,
+    &nominal::ISLEVEL_ENTRY,
     &nominal::ISUNDEFINED_ENTRY,
+    &nominal::LEVELCOUNTS_ENTRY,
+    &nominal::SETLABELS_ENTRY,
     &nominal::SUBSREF_ENTRY,
 ];
 
