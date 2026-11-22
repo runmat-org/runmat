@@ -2668,7 +2668,7 @@ mod tests {
     }
 
     #[test]
-    fn create_class_object_handles_class_parent_cycles() {
+    fn create_class_object_rejects_class_parent_cycles() {
         let class_a = unique_class_name("runtime_ctor_cycle_a");
         let class_b = unique_class_name("runtime_ctor_cycle_b");
 
@@ -2712,20 +2712,18 @@ mod tests {
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
             display: None,
             events: Default::default(),
-            name: class_b.into(),
+            name: class_b.clone().into(),
             parent: Some(class_a.clone().into()),
             properties: props_b,
             methods: HashMap::new(),
         });
 
-        let value = block_on(create_class_object(class_a.clone()))
-            .expect("constructor should terminate under parent-cycle metadata");
-        let Value::Object(obj) = value else {
-            panic!("expected object result");
-        };
-        assert_eq!(obj.class_name().display_name(), class_a);
-        assert_eq!(obj.property("fromA"), Some(&Value::Num(1.0)));
-        assert_eq!(obj.property("fromB"), Some(&Value::Num(2.0)));
+        for class in [class_a, class_b] {
+            let error = block_on(create_class_object(class))
+                .expect_err("cyclic ancestry cannot produce a partially initialized object");
+            assert_eq!(error.identifier(), Some("RunMat:ObjectConstruction"));
+            assert!(error.message().contains("cyclic"));
+        }
     }
 
     #[test]
