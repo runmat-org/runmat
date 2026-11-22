@@ -167,6 +167,45 @@ impl HostState {
         Ok(reference)
     }
 
+    /// Mirror VM LoadVar for an unassigned, selected workspace binding.
+    /// A source read may fall back to a registered constant, but must not
+    /// publish that value as a local or alter the underlying NULL slot.
+    pub(in crate::execute) fn read_unassigned_workspace_operand(
+        &mut self,
+        slot: usize,
+    ) -> NativeExecutorResult<NativeValueRef> {
+        let Some(local) = self.function.locals.get(slot).filter(|local| {
+            local.kind == runmat_native_codegen::NativeLocalKind::Binding
+                && local.id.0 as usize == slot
+                && local.binding.is_some()
+        }) else {
+            return Ok(NativeValueRef::NULL);
+        };
+        let Some(name) = local.name.as_deref().filter(|name| {
+            self.workspace
+                .as_ref()
+                .is_some_and(|workspace| workspace.is_named_local(slot, name))
+        }) else {
+            return Ok(NativeValueRef::NULL);
+        };
+        let lexical = self
+            .function
+            .lexical_bindings
+            .iter()
+            .any(|binding| binding.local == local.id);
+        if !lexical {
+            if let Some(constant) = runmat_runtime::builtin::builtin_constant_value(name) {
+                return self.arena.insert(constant, Some(&self.runtime));
+            }
+        }
+        let mut error = runmat_runtime::runtime_error::semantic_error(
+            "UndefinedVariable",
+            format!("Undefined variable: {name}"),
+        );
+        error.failure_origin = runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
+        Err(error.into())
+    }
+
     fn replace_local_from_global(
         &mut self,
         slot: usize,

@@ -728,6 +728,10 @@ impl NativeWorkspaceState {
         self.local_names.iter()
     }
 
+    pub(super) fn is_named_local(&self, slot: usize, name: &str) -> bool {
+        self.local_names.name(slot) == Some(name)
+    }
+
     #[cfg(test)]
     pub(super) fn initialize_local(&self, slot: usize, value: Value) -> NativeExecutorResult<()> {
         self.initialize_local_in_context(None, slot, value)

@@ -534,7 +534,11 @@ pub(super) fn evaluate_operand(
                     ),
                 ));
             }
-            Ok(value)
+            if value.is_null() {
+                state.read_unassigned_workspace_operand(local.0)
+            } else {
+                Ok(value)
+            }
         }
         MirOperand::Constant(constant) => {
             let value = match constant {
