@@ -637,7 +637,7 @@ pub(crate) async fn set_line_context_property(
 /// hit policy. An ineligible direct Axes passes through to its exact Figure.
 pub(in super::super) fn axes_context_recipient(state: &FigureState, index: usize) -> Option<GraphicsReceiverRef> {
     let axes = state.figure.axes_metadata(index)?;
-    if state.figure.axes_layout_owner(index).is_some() || axes.overlay_parent.is_some() {
+    if !state.figure.axes_has_independent_layout(index) {
         return None;
     }
     let entry = state.axes_receivers.get(&index)?;

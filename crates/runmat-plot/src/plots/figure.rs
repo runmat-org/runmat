@@ -1125,6 +1125,13 @@ impl Figure {
         None
     }
 
+    /// An independent axes owns its viewport and is not part of an overlay
+    /// pair. A separately positioned overlay still belongs to that pair.
+    pub fn axes_has_independent_layout(&self, axes_index: usize) -> bool {
+        self.axes_layout_owner(axes_index) == Some(axes_index)
+            && self.axes_overlay_parent(axes_index).is_none()
+    }
+
     /// Resolve a per-axes or legacy uniform-grid cell without changing its
     /// serialized identity. Overlay axes inherit their parent's grid region.
     pub fn resolved_axes_grid_cell(&self, axes_index: usize) -> Option<AxesGridCell> {

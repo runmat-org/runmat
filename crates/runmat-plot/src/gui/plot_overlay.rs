@@ -4295,8 +4295,7 @@ fn record_context_axes(
         }
         let clipped = rect.intersect(clip);
         let direct = figure.axes_kind(index) == AxesKind::Cartesian
-            && figure.axes_layout_owner(index).is_none()
-            && figure.axes_overlay_parent(index).is_none()
+            && figure.axes_has_independent_layout(index)
             && figure.axes_text_annotations(index).is_empty();
         let target = if !direct {
             None
@@ -4468,6 +4467,15 @@ mod positioned_axes_tests {
         let ordinary = crate::plots::Figure::new();
         assert_eq!(selected(&ordinary).target([15., 20.]), Some(SecondaryTarget::Axes(0)));
         assert_eq!(selected(&ordinary).target([2., 2.]), Some(SecondaryTarget::Figure));
+        let mut positioned = ordinary.clone();
+        positioned.set_axes_position(0, [0.1, 0.2, 0.8, 0.7]);
+        assert_eq!(selected(&positioned).target([15., 20.]), Some(SecondaryTarget::Axes(0)));
+        let overlay = positioned.ensure_overlay_axes(0);
+        positioned.set_axes_position(overlay, [0.1, 0.2, 0.8, 0.7]);
+        let mut overlapping = super::SecondaryMap::default();
+        overlapping.set_viewport(super::hit_rect(clip));
+        super::record_context_axes(&positioned, &[axes, axes], clip, &mut overlapping);
+        assert_eq!(overlapping.target([15., 20.]), None);
         let mut with_line = ordinary.clone();
         with_line.add_line_plot(crate::plots::line::LinePlot::new(vec![0., 1.], vec![0., 1.]).unwrap());
         assert_eq!(selected(&with_line).target([15., 20.]), Some(SecondaryTarget::LineAxes(0)), "an exact direct Line needs a renderer receipt, not an Axes or Figure guess");
