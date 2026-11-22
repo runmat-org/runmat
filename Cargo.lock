@@ -7827,6 +7827,7 @@ dependencies = [
  "ureq 2.12.1",
  "uuid",
  "windows-sys 0.61.2",
+ "zbus 5.18.0",
  "zeroize",
 ]
 

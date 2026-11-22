@@ -143,3 +143,9 @@ windows-sys = { version = "0.61.2", features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 runmat-process-host = { workspace = true, features = ["desktop-portal"] }
 tokio = { workspace = true, features = ["time"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Selected Secret Service qualification; no production CLI ingress.
+openssl = "0.10"
+runmat-process-host = { workspace = true, features = ["private-session-bus-fixture"] }
+zbus = { version = "5.18.0", default-features = false, features = ["async-io"] }
