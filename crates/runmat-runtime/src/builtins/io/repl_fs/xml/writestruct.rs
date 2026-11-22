@@ -343,9 +343,8 @@ mod tests {
             {"Name": "first", "Count": 7},
             {"Name": "second", "Count": null},
         ]);
-        let single = runmat_value::StructArray::new(vec![item("one", 3.0)], vec![1, 1]).unwrap();
         assert_eq!(
-            json(Value::StructArray(single)),
+            json(Value::Struct(item("one", 3.0))),
             serde_json::json!({"Name": "one", "Count": 3})
         );
         for shape in [vec![1, 2], vec![2, 1, 1]] {
@@ -405,10 +404,7 @@ mod tests {
                     ),
                 ),
             ]);
-            let scalar = Value::StructArray(
-                runmat_value::StructArray::new(vec![record], vec![1, 1]).unwrap(),
-            );
-            write_value(scalar, "items.xml", vec![]).unwrap();
+            write_value(Value::Struct(record), "items.xml", vec![]).unwrap();
             assert_eq!(
                 read("items.xml"),
                 concat!(
