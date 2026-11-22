@@ -659,29 +659,43 @@ fn validate_selected_product_body(
 
 impl FunctionRegistry {
     /// Publish an already checked selected product into the named session
-    /// registry. The executing registry is the compiler-selected complete
-    /// graph; the named registry deliberately omits private companions.
-    /// Recheck the complete graph here, then prove every named body is the
-    /// same definition owner and semantic body before transferring the
-    /// product. No missing local can be supplied by a later numeric slot.
+    /// registry. The compiler's selected IDs identify the complete current
+    /// graph in the executing registry, which may also contain prior bodies.
+    /// The named registry deliberately omits private companions. Recheck the
+    /// complete graph, then prove each published body keeps the same
+    /// definition and source owner before transferring the product.
     pub fn attach_published_selected_executable_product(
         &mut self,
         ids: impl IntoIterator<Item = FunctionId>,
+        selected_ids: impl IntoIterator<Item = FunctionId>,
         executing: &FunctionRegistry,
         product: Rc<SelectedExecutableProduct>,
     ) -> Result<(), SelectedExecutableAttachmentError> {
         let ids = ids.into_iter().collect::<Vec<_>>();
         let mut selected_bodies = HashMap::with_capacity(product.code.body_fingerprints.len());
         let mut selected_origins = HashSet::with_capacity(product.code.body_fingerprints.len());
-        for body in executing.selected_execution_bodies() {
-            let Some(origin) = body.binding_origin else {
-                continue;
-            };
+        // A portable origin identifies immutable content, not a particular
+        // session issuance. Prior bodies may have the same origin at other
+        // IDs. The compiler's selected partition is the graph to recheck.
+        for id in selected_ids {
+            let body = executing
+                .get(id)
+                .ok_or(SelectedExecutableAttachmentError::MissingDefinition(id))?;
+            if body.function != id {
+                return Err(SelectedExecutableAttachmentError::AuthorityMismatch(id));
+            }
+            let origin = body.binding_origin.ok_or_else(|| {
+                SelectedExecutableAttachmentError::Fingerprints(
+                    crate::RetainedCallableStageError::MissingOrigin { function: id },
+                )
+            })?;
             if !product.code.body_fingerprints.contains_key(&origin) {
-                continue;
+                return Err(SelectedExecutableAttachmentError::Fingerprints(
+                    crate::RetainedCallableStageError::IncompleteDefinitionGraph,
+                ));
             }
             if !selected_origins.insert(origin)
-                || selected_bodies.insert(body.function, body).is_some()
+                || selected_bodies.insert(id, body).is_some()
             {
                 return Err(SelectedExecutableAttachmentError::Fingerprints(
                     crate::RetainedCallableStageError::DuplicateOrigin,
