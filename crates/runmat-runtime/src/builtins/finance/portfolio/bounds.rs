@@ -1,8 +1,8 @@
 use super::bound_type::{BoundTypes, Kind};
 use super::{
-    authored_fields, fixed_asset_count, invalid, is_empty, is_text, optional_real,
-    publish_authored_fields, BuiltinResult, FunctionArgumentView, Property, Real, RootedValue,
-    RootedValueLease, RuntimeContext, Value, Work,
+    authored_fields, fixed_asset_count, invalid, is_text, optional_real, publish_authored_fields,
+    BuiltinResult, FunctionArgumentView, Property, Real, RootedValue, RootedValueLease,
+    RuntimeContext, Value, Work,
 };
 use std::cmp::Ordering;
 
