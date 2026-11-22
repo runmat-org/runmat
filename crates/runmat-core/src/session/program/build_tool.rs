@@ -23,6 +23,7 @@ use crate::build_tool::{
 use crate::session::dynamic::{compile_build_tool_source, DynamicFunctionEnvironment};
 use crate::session::executable::build_tool::BuildToolReadSelection;
 use crate::session::executable::selected_product::prepare_local_build_tool_graph;
+use crate::session::source_evaluation::SelectedGraphPrimary;
 use crate::{ExecutableUnit, RunError};
 
 #[path = "build_tool/command.rs"]
@@ -159,6 +160,77 @@ impl SessionProgramService {
                 as Box<dyn RuntimeBuildToolSource>)
         }))
     }
+
+    pub(super) fn load_foreground_build_plan(
+        &self,
+        runtime: RuntimeContext,
+        file_or_folder: Option<PathBuf>,
+    ) -> Result<
+        RuntimeServiceFuture<Result<runmat_runtime::execution::RootedValue, RuntimeError>>,
+        RuntimeError,
+    > {
+        let captured = self.capture_from_foreground_build_tool(
+            runtime.clone(),
+            Some(file_or_folder.unwrap_or_else(|| PathBuf::from("."))),
+        )?;
+        Ok(Box::pin(async move {
+            captured
+                .await?
+                .compile(runtime.clone())?
+                .await?
+                .load_plan(runtime)?
+                .await
+        }))
+    }
+
+    pub(super) fn run_foreground_build_plan(
+        &self,
+        runtime: RuntimeContext,
+        plan: &runmat_value::Value,
+        requested: Vec<String>,
+        skip: Vec<String>,
+    ) -> Result<
+        RuntimeServiceFuture<Result<runmat_runtime::execution::RootedValue, RuntimeError>>,
+        RuntimeError,
+    > {
+        let frame = self
+            .build_tool_frame
+            .borrow()
+            .clone()
+            .ok_or_else(frame_required)?;
+        frame.check(&runtime)?;
+        let (owner, graph) = self
+            .select_retained_build_plan(&runtime, plan)?
+            .ok_or_else(|| {
+                build_file_error("Plan.run requires a Plan loaded in this session".into())
+            })?;
+        let frame = Rc::downgrade(&frame);
+        Ok(Box::pin(async move {
+            poll_in_frame(&frame, &runtime, async {
+                let (file, retained) = owner.retained_interpreter().ok_or_else(|| {
+                    build_file_error("the Plan has no selected foreground interpreter".into())
+                })?;
+                require_project_authority(file, &runtime)?;
+                let caller = frame.upgrade().ok_or_else(frame_required)?;
+                let child = PreparedBuildToolChild::restore(&caller, &runtime, file, retained)?;
+                drop(caller);
+                let receipt = child
+                    .drive(&frame, &runtime, file, &graph, &requested, &skip, true)
+                    .await?
+                    .expect("an observed Plan run records a receipt");
+                for task in receipt.tasks() {
+                    if let crate::build_tool::BuildTaskRunOutcome::Failed(error) = &task.outcome {
+                        runmat_runtime::console::record_console_line(
+                            runmat_runtime::console::ConsoleStream::Stderr,
+                            format!("Task '{}' failed: {error}", task.name),
+                        )?;
+                    }
+                }
+                receipt.project_in(&runtime)
+            })
+            .await
+        }))
+    }
 }
 
 struct CapturedBuildToolSource {
@@ -245,6 +317,36 @@ impl RuntimeCompiledBuildFile for CompiledBuildToolSource {
             .check(runtime)
     }
 
+    fn load_plan(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+    ) -> Result<
+        RuntimeServiceFuture<Result<runmat_runtime::execution::RootedValue, RuntimeError>>,
+        RuntimeError,
+    > {
+        self.check_selected(&runtime)?;
+        let Self { frame, file } = *self;
+        Ok(Box::pin(async move {
+            poll_in_frame(&frame, &runtime, async {
+                require_project_authority(&file, &runtime)?;
+                let caller = frame.upgrade().ok_or_else(frame_required)?;
+                let service = caller.service.upgrade().ok_or_else(frame_required)?;
+                let child = PreparedBuildToolChild::prepare(&caller, &runtime, &file)?;
+                drop(caller);
+                child
+                    .author(&service, &file, true, |guard, runtime, plan| {
+                        guard.finish_loaded_with_interpreter(
+                            runtime,
+                            plan,
+                            Rc::clone(&child.retained),
+                        )
+                    })
+                    .await
+            })
+            .await
+        }))
+    }
+
     fn author(
         self: Box<Self>,
         runtime: RuntimeContext,
@@ -267,7 +369,9 @@ impl RuntimeCompiledBuildFile for CompiledBuildToolSource {
                 let service = caller.service.upgrade().ok_or_else(frame_required)?;
                 let child = PreparedBuildToolChild::prepare(&caller, &runtime, &file)?;
                 drop(caller);
-                let plan = child.author(&service, &file).await?;
+                let plan = child
+                    .author(&service, &file, false, super::BuildFileGuard::finish)
+                    .await?;
                 Ok((child, plan))
             })
             .await?;
@@ -284,6 +388,13 @@ impl RuntimeCompiledBuildFile for CompiledBuildToolSource {
 
 struct PreparedBuildToolChild {
     runtime: RuntimeContext,
+    retained: Rc<RetainedBuildToolChild>,
+}
+
+/// The admitted definitions/source for a loaded Plan, without any caller's
+/// RuntimeContext, invocation services or cancellation generation.
+pub(super) struct RetainedBuildToolChild {
+    selected: Rc<SelectedGraphPrimary>,
     registry: Rc<runmat_vm::FunctionRegistry>,
 }
 
@@ -293,8 +404,41 @@ impl PreparedBuildToolChild {
         runtime: &RuntimeContext,
         file: &SelectedBuildFile,
     ) -> Result<Self, RuntimeError> {
-        caller.check(runtime)?;
         let unit = file.executable();
+        let base = Self::child_context(caller, runtime, unit)?;
+        let runtime = unit.bind_runtime_sources(base).map_err(build_file_error)?;
+        let mut bytecode = unit.runtime_bytecode(&runtime).map_err(build_file_error)?;
+        let selected = Rc::new(
+            prepare_local_build_tool_graph(unit, &runtime, &mut bytecode).map_err(capture_error)?,
+        );
+        let retained = Rc::new(RetainedBuildToolChild {
+            selected,
+            registry: Rc::new(bytecode.function_registry),
+        });
+        Self::bind(caller, runtime, unit, retained)
+    }
+
+    fn restore(
+        caller: &ForegroundBuildToolFrame,
+        runtime: &RuntimeContext,
+        file: &SelectedBuildFile,
+        retained: &Rc<RetainedBuildToolChild>,
+    ) -> Result<Self, RuntimeError> {
+        let unit = file.executable();
+        let runtime = retained
+            .selected
+            .source_owner()
+            .bind_runtime(Self::child_context(caller, runtime, unit)?)
+            .map_err(|_| frame_required())?;
+        Self::bind(caller, runtime, unit, Rc::clone(retained))
+    }
+
+    fn child_context(
+        caller: &ForegroundBuildToolFrame,
+        runtime: &RuntimeContext,
+        unit: &ExecutableUnit,
+    ) -> Result<RuntimeContext, RuntimeError> {
+        caller.check(runtime)?;
         // The child installs only the exact local product. It must not
         // borrow the caller's workspace, graph, loader or foreign receipt.
         let ports = runtime
@@ -305,31 +449,30 @@ impl PreparedBuildToolChild {
             .without_callable_artifacts()
             .without_foreign()
             .without_source_evaluation();
-        let runtime = unit
-            .bind_runtime_sources(
-                runtime
-                    .clone()
-                    .without_selected_graph_program()
-                    .with_selected_native_route(None)
-                    .without_session_source_lookup()
-                    .with_service_ports(ports)
-                    .with_child_program_revision(unit.revision().program_revision.clone())
-                    .with_language_policy(RuntimeLanguagePolicy {
-                        language_mode: runtime.language_mode(),
-                        extensions_enabled: runtime.runmat_extensions_enabled(),
-                        top_level_await_enabled: false,
-                        dynamic_eval_enabled: false,
-                    }),
-            )
-            .map_err(build_file_error)?;
-        let mut bytecode = unit.runtime_bytecode(&runtime).map_err(build_file_error)?;
-        let selected = Rc::new(
-            prepare_local_build_tool_graph(unit, &runtime, &mut bytecode).map_err(capture_error)?,
-        );
-        let registry = Rc::new(bytecode.function_registry);
+        Ok(runtime
+            .clone()
+            .without_selected_graph_program()
+            .with_selected_native_route(None)
+            .without_session_source_lookup()
+            .with_service_ports(ports)
+            .with_child_program_revision(unit.revision().program_revision.clone())
+            .with_language_policy(RuntimeLanguagePolicy {
+                language_mode: runtime.language_mode(),
+                extensions_enabled: runtime.runmat_extensions_enabled(),
+                top_level_await_enabled: false,
+                dynamic_eval_enabled: false,
+            }))
+    }
+
+    fn bind(
+        caller: &ForegroundBuildToolFrame,
+        runtime: RuntimeContext,
+        unit: &ExecutableUnit,
+        retained: Rc<RetainedBuildToolChild>,
+    ) -> Result<Self, RuntimeError> {
         let runtime = caller.compiler.source_evaluator.bind_selected_foreign(
             runtime,
-            Rc::clone(&selected),
+            Rc::clone(&retained.selected),
             None,
             None,
             None,
@@ -337,18 +480,24 @@ impl PreparedBuildToolChild {
         let runtime = crate::session::source_evaluation::bind_function_resolvers(
             runtime,
             unit,
-            Rc::clone(&registry),
-            selected.static_targets().to_vec(),
+            Rc::clone(&retained.registry),
+            retained.selected.static_targets().to_vec(),
         )
         .map_err(build_file_error)?;
-        Ok(Self { runtime, registry })
+        Ok(Self { runtime, retained })
     }
 
-    async fn author(
+    async fn author<T>(
         &self,
         service: &Rc<SessionProgramService>,
         file: &SelectedBuildFile,
-    ) -> Result<SelectedBuildPlan, RuntimeError> {
+        use_build_file_directory: bool,
+        publish: impl FnOnce(
+            super::BuildFileGuard,
+            &RuntimeContext,
+            &runmat_value::Value,
+        ) -> Result<T, RuntimeError>,
+    ) -> Result<T, RuntimeError> {
         let runtime = &self.runtime;
         let unit = file.executable();
         let function = unit
@@ -362,30 +511,141 @@ impl PreparedBuildToolChild {
             .captured_path()
             .and_then(Path::parent)
             .ok_or_else(|| build_file_error("BuildFile has no selected authoring root".into()))?;
+        let author = async {
+            let authoring = service.select_build_file(file)?;
+            let output = {
+                let _program =
+                    service.enter_exact_execution(unit, runtime, &self.retained.registry)?;
+                let empty =
+                    runmat_runtime::execution::RootedValues::in_context(Vec::new(), runtime)?;
+                self.invoke(
+                    function,
+                    runmat_runtime::call::RootedFunctionArguments::ordinary(empty),
+                    1,
+                    None,
+                )
+                .await?
+            };
+            let [plan] = output.as_slice() else {
+                return Err(build_file_error(
+                    "BuildFile must return one Plan value".into(),
+                ));
+            };
+            publish(authoring, runtime, plan)
+        };
         runtime
-            .scope(filesystem.run_with_default_directory(root, async {
-                let authoring = service.select_build_file(file)?;
-                let output = {
-                    let _program = service.enter_exact_execution(unit, runtime, &self.registry)?;
-                    let empty =
-                        runmat_runtime::execution::RootedValues::in_context(Vec::new(), runtime)?;
-                    self.invoke(
-                        function,
-                        runmat_runtime::call::RootedFunctionArguments::ordinary(empty),
-                        1,
-                        None,
-                    )
-                    .await?
-                };
-                let [plan] = output.as_slice() else {
-                    return Err(build_file_error(
-                        "BuildFile must return one Plan value".into(),
-                    ));
-                };
-                authoring.finish(runtime, plan)
-            }))
+            .scope(async {
+                if use_build_file_directory {
+                    filesystem
+                        .run_with_selected_read_directory(root, author)
+                        .await
+                } else {
+                    filesystem.run_with_default_directory(root, author).await
+                }
+            })
             .await
             .map_err(|error| build_file_error(error.to_string()))?
+    }
+
+    async fn drive(
+        &self,
+        frame: &Weak<ForegroundBuildToolFrame>,
+        runtime: &RuntimeContext,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        requested: &[String],
+        skip: &[String],
+        observe: bool,
+    ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RuntimeError> {
+        if !plan.matches_captured_file(file) || !plan.is_issued_in(&self.runtime) {
+            return Err(build_file_error(
+                "authored plan lost its selected BuildFile".into(),
+            ));
+        }
+        let check = || frame.upgrade().ok_or_else(frame_required)?.check(runtime);
+        let selected = requested.iter().map(String::as_str).collect::<Vec<_>>();
+        plan.drive_serial(
+            &selected,
+            skip,
+            observe,
+            || Ok(check()?),
+            async |task| {
+                let filesystem = task_filesystem(file, runtime).await?;
+                check()?;
+                if observe {
+                    runmat_runtime::console::record_console_line(
+                        runmat_runtime::console::ConsoleStream::Stdout,
+                        format!("Running task '{task}'."),
+                    )?;
+                }
+                let start = observe.then(runmat_time::Instant::now);
+                let result = self
+                    .task_effect(check, &filesystem, file, plan, task)
+                    .await?;
+                Ok((
+                    result.map_err(RunError::from),
+                    start.map(|start| start.elapsed()).unwrap_or_default(),
+                ))
+            },
+        )
+        .await
+        .map_err(capture_error)
+    }
+
+    async fn task_effect(
+        &self,
+        check: impl Fn() -> Result<(), RuntimeError>,
+        filesystem: &runmat_filesystem::CapturedExecutionScope,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        task: &str,
+    ) -> Result<Result<(), RuntimeError>, RuntimeError> {
+        if plan
+            .task(task)
+            .is_some_and(|task| task.actions().len() == 0)
+        {
+            return Ok(Ok(()));
+        }
+        let (actions, context) = {
+            let _scope = self.runtime.enter();
+            plan.prepare_selected_task(self.runtime.clone(), task)?
+        };
+        for action in actions {
+            check()?;
+            let effect = self
+                .runtime
+                .scope(filesystem.run(async {
+                    let (selected, function) = crate::executable::callback::select_owned(
+                        file.executable(),
+                        &self.runtime,
+                        &self.retained.registry,
+                        action.callback().clone(),
+                    )?;
+                    let lexical = match selected.selected_target() {
+                        runmat_runtime::call::descriptor::CallableTarget::BoundLexical {
+                            closure,
+                            ..
+                        } => closure.as_closure().lexical_environment.clone(),
+                        _ => None,
+                    };
+                    let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+                        std::slice::from_ref(context.value()),
+                        Some(&self.runtime),
+                    )?;
+                    let arguments = selected.prepare_arguments(Some(&self.runtime), arguments)?;
+                    Ok::<_, RuntimeError>(
+                        self.invoke(function, arguments, 0, lexical)
+                            .await
+                            .map(|_| ()),
+                    )
+                }))
+                .await
+                .map_err(|error| build_file_error(error.to_string()))??;
+            if effect.is_err() {
+                return Ok(effect);
+            }
+        }
+        Ok(Ok(()))
     }
 
     async fn invoke(
@@ -408,7 +668,7 @@ impl PreparedBuildToolChild {
             function.0,
             arguments,
             outputs,
-            &self.registry,
+            &self.retained.registry,
             self.runtime.clone(),
             lexical,
             None,
@@ -476,60 +736,17 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         }
         Ok(Box::pin(async move {
             poll_in_frame(&self.frame, &runtime, async {
-                let selected = requested.iter().map(String::as_str).collect::<Vec<_>>();
-                let ordered = self
-                    .plan
-                    .ordered_tasks_skipping(&selected, &skip)
-                    .map_err(|error| build_file_error(error.to_string()))?;
-                for task in ordered {
-                    self.check_selected(&runtime)?;
-                    let filesystem = task_filesystem(&self.file, &runtime).await?;
-                    self.check_selected(&runtime)?;
-                    if self
-                        .plan
-                        .task(task)
-                        .is_some_and(|task| task.actions().len() == 0)
-                    {
-                        continue;
-                    }
-                    let child = &self.child;
-                    let (actions, context) = {
-                        let _scope = child.runtime.enter();
-                        self.plan
-                            .prepare_selected_task(child.runtime.clone(), task)?
-                    };
-                    for action in actions {
-                        self.check_selected(&runtime)?;
-                        child
-                            .runtime
-                            .scope(filesystem.run(async {
-                                let (selected, function) =
-                                    crate::executable::callback::select_owned(
-                                        self.file.executable(),
-                                        &child.runtime,
-                                        &child.registry,
-                                        action.callback().clone(),
-                                    )?;
-                                let lexical = match selected.selected_target() {
-                                runmat_runtime::call::descriptor::CallableTarget::BoundLexical {
-                                    closure, ..
-                                } => closure.as_closure().lexical_environment.clone(),
-                                _ => None,
-                            };
-                                let arguments =
-                                    runmat_runtime::call::BuiltinArguments::from_borrowed(
-                                        std::slice::from_ref(context.value()),
-                                        Some(&child.runtime),
-                                    )?;
-                                let arguments =
-                                    selected.prepare_arguments(Some(&child.runtime), arguments)?;
-                                child.invoke(function, arguments, 0, lexical).await?;
-                                Ok::<(), RuntimeError>(())
-                            }))
-                            .await
-                            .map_err(|error| build_file_error(error.to_string()))??;
-                    }
-                }
+                self.child
+                    .drive(
+                        &self.frame,
+                        &runtime,
+                        &self.file,
+                        &self.plan,
+                        &requested,
+                        &skip,
+                        false,
+                    )
+                    .await?;
                 self.check_selected(&runtime)
             })
             .await

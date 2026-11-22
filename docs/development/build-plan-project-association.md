@@ -201,21 +201,70 @@ with the original interpreter. A later call cannot reuse that frame.
 `Plan.load()` [starts in the current folder](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.load.html).
 It does not search parents the way a bare BuildTool command does. An
 explicit file or directory selects the actual file before compilation.
-The returned editable Plan must retain the original BuildFile and callback
-origins in the session's program owner, independently of the caller's
-generation. Any execution of that value must acquire a fresh foreground
-invocation with the original admitted filesystem and runtime session. A
-cached path or reconstructed callable name cannot supply that authority.
+The selected native Core loader authors in the selected BuildFile folder
+through the original read-only filesystem view. It returns an editable Plan
+that retains the original BuildFile and admitted callbacks. The value carries its
+retention outside the public properties, so copying the Plan keeps the
+source while copying its `RootFolder` text does not. The original session
+must still be live. A later selected run validates the current value's
+defaults, named task replacements, descriptions, and dependencies against
+the retained authored plan. It then acquires a fresh invocation with the
+original filesystem selection and runs the original callbacks. It never
+reopens the BuildFile or derives authority from its pathname.
+
+The loader accepts a BuildFile whose lack of a Project is established by
+the captured read. A Project-associated capture must already carry its
+exact admitted open Project. A descriptor alone cannot open a Project or
+run startup. A loaded Plan is not portable or accepted in
+generic MAT or durable-workspace serialization. The ordinary detached
+`buildplan()` value still has no executable source lease. In a selected
+native foreground script, `matlab.buildtool.Plan.load` uses the ordinary
+static method resolver, with or without parentheses. This language route
+retains the admitted interpreter definitions with the Plan, without
+retaining the invocation or its cancellation state.
 
 [`Plan.run`](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.run.html)
 uses the current Plan's task names and dependencies, including edits made
 after load. It also returns a `BuildResult` with the observed build and
-task outcomes and durations. The current command runner reports task
-failure as a language error and returns no result on success. Before
-registering the method, preserve those command semantics while collecting
-authentic task outcomes for the typed method result. A Project opened for
-`Plan.run` must retire when that run ends; a Project retained by an
-approved load must remain open with the session.
+task outcomes and durations. The native Core graph runner can return an
+internal observation of the tasks that ran, explicit skips, and tasks
+left pending after a failure. It measures elapsed time and retains the
+original action error. Argument validation, graph admission, and
+cancellation still return errors without a receipt. The command stops
+at the first failure and returns that error.
+
+The graph receipt can now project a scalar `matlab.buildtool.BuildResult`
+in its issuing session. It exposes logical `Failed`, the measured scalar
+`duration`, and a row of `matlab.buildtool.TaskResult` values, including
+an empty typed row when no task was scheduled. Each task reports its
+name, outcome, duration, and typed
+[`TaskSkipReason`](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.diagnostics.taskskipreason-class.html).
+An explicit skip reports `UserRequested`; a proved transitive dependency
+on a failed task reports `DependencyFailed`. A task that ran has an empty
+enumeration. The serial runner does not check incremental inputs, so it
+does not emit `UpToDate` skips. The runner keeps the original action error
+in its internal receipt. The result classes have no direct constructor
+and no generic durable-workspace or MAT codec.
+
+Core refuses to project an unrelated task left pending by fail-fast
+execution: an earlier failure alone does not establish its skip reason.
+Environment setup and teardown failures still pass through the existing
+error path; the serial receipt does not supply their BuildResult fields.
+In the selected native foreground interpreter, `plan.run()` and
+`run(plan)` run default tasks; pass one task-name vector, character vector,
+or cell vector of character vectors to select tasks instead. The runner
+reports each actual start and reported task failure through the normal
+console and returns the typed result. The build reuses the loaded Plan's
+captured executable and original callbacks. It never searches for a file
+named by `RootFolder` or by a task. No source path is passed to this method.
+
+Task arguments, `Skip` and `ContinueOnFailure` options, the full
+setup/teardown report, and incremental results are outside this selected
+language route. The separate BuildTool command still supports its serial
+skip option. A Project opened for `Plan.run` must retire when that run
+ends; a Project retained by an approved load must remain open with the
+session. These language methods do not open a Project without a host
+grant and are unavailable on hosts that lack the foreground admission.
 
 ## Retain fixed-path startup inputs without opening the project
 

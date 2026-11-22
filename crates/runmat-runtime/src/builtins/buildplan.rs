@@ -90,6 +90,109 @@ fn required() -> crate::RuntimeError {
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Plan.load",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn plan_load(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let invalid = || error(
+        "RunMat:buildplan:InvalidLoadInput",
+        "Plan.load accepts no input or one nonempty string scalar or character vector",
+    );
+    let path = match arguments.len() {
+        0 => None,
+        1 => Some(std::path::PathBuf::from(
+            value_text_scalar_string(arguments.first().ok_or_else(invalid)?)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(invalid)?,
+        )),
+        _ => return Err(invalid()),
+    };
+    let service = runtime
+        .service_ports()
+        .require_program("Plan.load")
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    service.load_build_plan(runtime.clone(), path)?.await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Plan.run",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn plan_run(
+    runtime: Option<RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    let runtime = plan_method_context(runtime)?;
+    validate_plan_method_outputs(requested_outputs)?;
+    let mut values = arguments.iter();
+    let first = values.next();
+    let second = values.next();
+    let Some(plan @ Value::Object(object)) = first else {
+        return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
+    };
+    if !object.is_class(runmat_types::standard::BUILD_PLAN) {
+        return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
+    }
+    if values.next().is_some() {
+        return Err(error(
+            "RunMat:buildplan:RunOptionsUnavailable",
+            "the selected Plan.run supports default or named tasks without task arguments or options",
+        ));
+    }
+    let selected = if let Some(names) = second {
+        let selected = crate::context::decode_task_names(names, "taskName")?;
+        if selected.is_empty() {
+            return Err(error(
+                "RunMat:buildplan:InvalidRunInput",
+                "omit taskName for default tasks or supply at least one task name",
+            ));
+        }
+        selected
+    } else {
+        Vec::new()
+    };
+    let service = runtime
+        .service_ports()
+        .require_program("Plan.run")
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    service.run_build_plan(runtime.clone(), plan, selected, Vec::new())?.await
+}
+
+fn validate_plan_method_outputs(count: Option<usize>) -> BuiltinResult<()> {
+    if count.is_some_and(|count| count > 1) {
+        return Err(error("RunMat:buildplan:TooManyOutputs", "Plan methods return one value"));
+    }
+    Ok(())
+}
+
+fn plan_method_context(runtime: Option<RuntimeContext>) -> BuiltinResult<RuntimeContext> {
+    let runtime = runtime.ok_or_else(|| error(
+        "RunMat:BuildTool:ActiveInterpreter",
+        "Plan methods require a selected foreground interpreter",
+    ))?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(&runtime),
+        "selected Plan methods",
+        "Plan methods require unrestricted workspace",
+    )?;
+    Ok(runtime)
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.project.Project.isLoaded",
     binding_variant = "default",
     context = true,
@@ -259,6 +362,11 @@ async fn plan_subsasgn(
             .await
         }
         ObjectIndexKind::Member => {
+            let original = if matches!(&plan, Value::Object(plan) if plan.loaded_build_plan_lease().is_some()) {
+                Some(RootedValue::in_context(plan.clone(), runtime)?)
+            } else {
+                None
+            };
             let proposal = protocol::assign_builtin_subscript_path(
                 Some(runtime),
                 plan,
@@ -267,7 +375,11 @@ async fn plan_subsasgn(
                 ObjectAccessContext::default(),
             )
             .await?;
-            crate::context::normalize_plan_default_tasks(runtime, proposal.value())
+            let proposal = crate::context::normalize_plan_default_tasks(runtime, proposal.value())?;
+            if let Some(original) = original {
+                validate_plan_proposal(runtime, original.value(), proposal.value())?;
+            }
+            Ok(proposal)
         }
         ObjectIndexKind::Brace => Err(invalid_key()),
     }
@@ -287,14 +399,23 @@ async fn write_named_task(
         ));
     };
     let proposal = crate::context::propose_named_task(runtime, &plan, key, rhs)?;
+    validate_plan_proposal(runtime, &plan, proposal.value())?;
+    Ok(proposal)
+}
+
+fn validate_plan_proposal(
+    runtime: &RuntimeContext,
+    plan: &Value,
+    proposal: &Value,
+) -> BuiltinResult<()> {
     let validated_by_build_file = match runtime.service_ports().require_program("edit build plan") {
-        Ok(service) => service.validate_build_plan_edit(runtime, &plan, proposal.value())?,
+        Ok(service) => service.validate_build_plan_edit(runtime, plan, proposal)?,
         Err(_) => false,
     };
     if !validated_by_build_file {
-        crate::context::validate_detached_build_plan_edit(runtime, &plan, proposal.value())?;
+        crate::context::validate_detached_build_plan_edit(runtime, plan, proposal)?;
     }
-    Ok(proposal)
+    Ok(())
 }
 
 #[runmat_macros::runtime_builtin(

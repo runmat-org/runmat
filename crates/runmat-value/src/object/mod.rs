@@ -3,6 +3,7 @@ mod fea_mesh_location;
 pub use fea_mesh_location::FeaMeshLocation;
 mod array;
 mod builder;
+mod build_plan_lease;
 mod containers_map;
 mod dynamic_property;
 mod graphics_callback;
@@ -35,6 +36,7 @@ pub use builder::{
     ExactObjectBuilder, ExactObjectQuote, ObjectClassPreparationError, ObjectEditInput,
     ObjectEditPreparationError, PreparedObjectClassName, UnboundedObjectBuilder,
 };
+pub use build_plan_lease::BuildPlanSourceLease;
 pub use containers_map::{
     ContainersMapEntry, ContainersMapKey, ContainersMapKeyType, ContainersMapStorage,
     ContainersMapValueClass, ContainersMapValueType,

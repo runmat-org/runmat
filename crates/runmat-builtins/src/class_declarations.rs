@@ -33,6 +33,35 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if identity.is(standard::BUILD_PLAN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: false,
+            properties: ["RootFolder", "DefaultTasks", "Tasks", "Project"].into_iter()
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        set_access: if name == "DefaultTasks" { MemberAccess::Public } else { MemberAccess::Private },
+                        ..Default::default()
+                    },
+                })
+                .collect(),
+            methods: ["load", "run", "subsref", "subsasgn"].into_iter()
+                .map(|method| ExternalMethodDeclaration {
+                    name: method.into(),
+                    is_static: method == "load",
+                    attributes: MethodAttributes { is_sealed: true, ..Default::default() },
+                    callable: CallableIdentity::Builtin(BuiltinId(format!("matlab.buildtool.Plan.{method}"))),
+                    implicit_class_argument: None,
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::MEXCEPTION) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

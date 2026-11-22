@@ -11,6 +11,10 @@ use std::path::PathBuf;
 use runmat_runtime::context::MatlabProjectInspectionLease;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
+#[cfg(not(target_arch = "wasm32"))]
+use runmat_runtime::RuntimeError;
+#[cfg(not(target_arch = "wasm32"))]
+use runmat_value::Value;
 
 use crate::build_tool::{
     check_task_admission, probe_build_project, require_task_admission_workspace,
@@ -328,6 +332,86 @@ impl RunMatSession {
         file: &SelectedBuildFile,
         control: &InvocationControl,
     ) -> Result<SelectedBuildPlan, RunError> {
+        self.finish_selected_build_file(
+            file,
+            control,
+            false,
+            super::super::program::BuildFileGuard::finish,
+        )
+        .await
+    }
+
+    /// Load one editable Plan in the original native session. The default
+    /// path is the current directory itself; it never searches ancestors.
+    /// A descriptor alone never authorizes opening a project or its scripts.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn load_selected_build_plan_value(
+        &mut self,
+        file_or_folder: Option<&Path>,
+        control: &InvocationControl,
+    ) -> Result<RootedValue, RunError> {
+        self.require_build_tool_foreground(control)?;
+        let selected = self.select_build_file_source(
+            Some(file_or_folder.unwrap_or_else(|| Path::new("."))),
+            control,
+        )
+        .await?;
+        require_loaded_plan_project(&selected.project, &self.runtime_context)?;
+        let file = self.compile_selected_build_file_source(selected, control).await?;
+        self.finish_selected_build_file(
+            &file,
+            control,
+            true,
+            super::super::program::BuildFileGuard::finish_loaded,
+        )
+        .await
+    }
+
+    /// Observe the exact loaded value in a later invocation. Revalidate the
+    /// current value's edits, then invoke the retained graph without another
+    /// path lookup or BuildFile authoring.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn observe_loaded_build_plan(
+        &mut self,
+        value: &Value,
+        requested: &[&str],
+        skip: &[String],
+        control: &InvocationControl,
+    ) -> Result<crate::build_tool::BuildPlanRunReceipt, RunError> {
+        self.require_build_tool_foreground(control)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .runtime_context
+            .clone()
+            .with_cancellation_token(admission.token());
+        let (file, graph) = self
+            .program_service
+            .resolve_loaded_build_plan(&runtime, value)?
+            .ok_or_else(|| build_file_error("the Plan does not retain an admitted BuildFile"))?;
+        require_loaded_plan_project(
+            file.project_association()
+                .ok_or_else(|| build_file_error("loaded Plan lost its project observation"))?,
+            &runtime,
+        )?;
+        self.observe_selected_build_plan(&file, &graph, requested, skip, control)
+            .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn finish_selected_build_file<T>(
+        &mut self,
+        file: &SelectedBuildFile,
+        control: &InvocationControl,
+        use_build_file_directory: bool,
+        publish: impl FnOnce(
+            super::super::program::BuildFileGuard,
+            &RuntimeContext,
+            &Value,
+        ) -> Result<T, RuntimeError>,
+    ) -> Result<T, RunError> {
         ensure_invocation_allowed(control, &self.runtime_context)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -350,14 +434,20 @@ impl RunMatSession {
             arguments: Vec::new().into(),
             requested_outputs: 1,
         };
-        // An absolute source capture has no ambient CWD. Authored code still
-        // needs relative resolution (including the ordinary name resolver).
+        // Plan.load authors in the BuildFile folder; earlier BuildTool
+        // callers retain their selected CWD when one is already admitted.
+        let invoke = self.invoke_executable(unit, invocation, control);
         let output = runtime
             .cpu_cooperation()
-            .await_cancellable(filesystem.run_with_default_directory(
-                root,
-                self.invoke_executable(unit, invocation, control),
-            ))
+            .await_cancellable(async {
+                if use_build_file_directory {
+                    filesystem
+                        .run_with_selected_read_directory(root, invoke)
+                        .await
+                } else {
+                    filesystem.run_with_default_directory(root, invoke).await
+                }
+            })
             .await
             .map_err(|error| {
                 RunError::Runtime(error.into_runtime_error_in_context(Some(&runtime)))
@@ -367,7 +457,7 @@ impl RunMatSession {
         let [plan] = output.as_slice() else {
             return Err(build_file_error("BuildFile must return one Plan value"));
         };
-        Ok(scope.finish(&runtime, plan)?)
+        Ok(publish(scope, &runtime, plan)?)
     }
 
     /// Compile an explicit build file through the selected filesystem.
@@ -546,6 +636,37 @@ impl RunMatSession {
         skip: &[String],
         control: &InvocationControl,
     ) -> Result<(), RunError> {
+        self.drive_selected_build_plan(file, plan, requested, skip, control, false)
+            .await
+            .map(|_| ())
+    }
+
+    /// Observe one original serial execution for a future typed BuildResult.
+    /// The task graph and effects are the same as the command runner. This
+    /// does not open a Project or retain its lease.
+    #[doc(hidden)]
+    pub async fn observe_selected_build_plan(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        requested: &[&str],
+        skip: &[String],
+        control: &InvocationControl,
+    ) -> Result<crate::build_tool::BuildPlanRunReceipt, RunError> {
+        self.drive_selected_build_plan(file, plan, requested, skip, control, true)
+            .await
+            .map(|receipt| receipt.expect("the admitted observer recorded this build"))
+    }
+
+    async fn drive_selected_build_plan(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        requested: &[&str],
+        skip: &[String],
+        control: &InvocationControl,
+        observe: bool,
+    ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RunError> {
         ensure_invocation_allowed(control, &self.runtime_context)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -564,30 +685,33 @@ impl RunMatSession {
             .root_folder()
             .ok_or_else(|| build_file_error("selected BuildFile has no captured directory"))?;
         runtime
-            .scope(async {
-                check_task_admission(&runtime)?;
-                require_task_admission_workspace(&runtime)?;
-                let ordered = plan
-                    .ordered_tasks_skipping(requested, skip)
-                    .map_err(|error| build_file_error(error.to_string()))?;
-                for task in ordered {
+            .scope(plan.drive_serial(
+                requested,
+                skip,
+                observe,
+                || {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;
+                    require_task_admission_workspace(&runtime)?;
+                    Ok(())
+                },
+                async |task| {
                     let filesystem = runtime
                         .cpu_cooperation()
                         .await_cancellable(original.isolated_execution_at(root))
                         .await
                         .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
                         .map_err(|error| build_file_error(error.to_string()))?;
-                    filesystem
-                        .run(self.invoke_prepared_build_task(file, plan, task, control, &runtime))
+                    let start = observe.then(runmat_time::Instant::now);
+                    let result = filesystem
+                        .run(self.invoke_prepared_build_task_effect(
+                            file, plan, task, control, &runtime,
+                        ))
                         .await
                         .map_err(|error| build_file_error(error.to_string()))??;
-                }
-                ensure_invocation_allowed(control, &runtime)?;
-                check_task_admission(&runtime)?;
-                Ok(())
-            })
+                    Ok((result, start.map(|start| start.elapsed()).unwrap_or_default()))
+                },
+            ))
             .await
     }
 
@@ -599,6 +723,20 @@ impl RunMatSession {
         control: &InvocationControl,
         runtime: &RuntimeContext,
     ) -> Result<(), RunError> {
+        self.invoke_prepared_build_task_effect(file, plan, task, control, runtime)
+            .await?
+    }
+
+    /// Separate task/context admission from the result of invoking its
+    /// retained actions, so the observer cannot turn rejection into a run.
+    async fn invoke_prepared_build_task_effect(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        task: &str,
+        control: &InvocationControl,
+        runtime: &RuntimeContext,
+    ) -> Result<Result<(), RunError>, RunError> {
         check_task_admission(runtime)?;
         require_task_admission_workspace(runtime)?;
         ensure_invocation_allowed(control, runtime)?;
@@ -606,7 +744,7 @@ impl RunMatSession {
             .task(task)
             .is_some_and(|task| task.actions().len() == 0)
         {
-            return Ok(());
+            return Ok(Ok(()));
         }
         let (actions, context) = plan.prepare_selected_task(runtime.clone(), task)?;
         for action in actions {
@@ -616,16 +754,23 @@ impl RunMatSession {
                 std::slice::from_ref(context.value()),
                 Some(runtime),
             )?;
-            self.invoke_executable(
-                file.executable(),
-                crate::ProcedureInvocation::retained_callable(action.callback().clone(), arguments),
-                control,
-            )
-            .await?;
+            let result = self
+                .invoke_executable(
+                    file.executable(),
+                    crate::ProcedureInvocation::retained_callable(
+                        action.callback().clone(),
+                        arguments,
+                    ),
+                    control,
+                )
+                .await;
+            if let Err(error) = result {
+                return Ok(Err(error));
+            }
         }
         ensure_invocation_allowed(control, runtime)?;
         check_task_admission(runtime)?;
-        Ok(())
+        Ok(Ok(()))
     }
 
     /// Select real callable descriptors for the file's declared task
@@ -821,4 +966,25 @@ async fn locate_build_file(
 
 fn build_file_error(message: impl Into<String>) -> RunError {
     runtime_error("RunMat:BuildTool:SelectedBuildFile", message.into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn require_loaded_plan_project(
+    project: &BuildProjectAssociation,
+    runtime: &RuntimeContext,
+) -> Result<(), RunError> {
+    use runmat_runtime::context::MatlabProjectLoadState;
+    match project {
+        BuildProjectAssociation::Absent => Ok(()),
+        BuildProjectAssociation::Present(project)
+            if project.retained_local_project().is_some_and(|selected| {
+                selected
+                    .read(runtime)
+                    .is_ok_and(|view| view.state.load_state == MatlabProjectLoadState::Open)
+            }) => Ok(()),
+        _ => Err(runtime_error(
+            "RunMat:buildplan:ProjectUnavailable",
+            "loading or running this Plan requires verified Project absence or an admitted open Project",
+        )),
+    }
 }

@@ -232,6 +232,61 @@ end
         .contains("command syntax cannot invoke the workspace variable 'buildtool'"));
     assert!(!marker.exists() && !consumed.exists());
 
+    let missing_current = run_language("plan = matlab.buildtool.Plan.load;\n");
+    assert!(!missing_current.status.success(), "{missing_current:#?}");
+    let missing_diagnostic = String::from_utf8_lossy(&missing_current.stderr);
+    assert!(missing_diagnostic.contains("cannot open") && missing_diagnostic.contains("buildfile.m"),
+        "{missing_current:#?}");
+    let current_buildfile = nested.join("buildfile.m");
+    std::fs::write(&current_buildfile, buildfile_source).unwrap();
+    let current = run_language(
+        "plan = matlab.buildtool.Plan.load;\nassert(isa(plan,'matlab.buildtool.Plan'));\nassert(strcmp(plan.DefaultTasks,'make'));",
+    );
+    std::fs::remove_file(&current_buildfile).unwrap();
+    assert!(current.status.success(), "{current:#?}");
+    assert!(!marker.exists() && !consumed.exists());
+
+    let methods = run_language(r#"
+original = matlab.buildtool.Plan.load('../buildfile.m');
+fromFolder = matlab.buildtool.Plan.load("..");
+assert(strcmp(original.RootFolder,fromFolder.RootFolder));
+edited = original;
+edited("consume").Dependencies = "prepare";
+edited.DefaultTasks = "consume";
+assert(strcmp(original.DefaultTasks,'make'));
+optionsRejected = false;
+try
+    ignored = run(edited, 'consume', {1});
+catch e
+    optionsRejected = strcmp(e.identifier,'RunMat:buildplan:RunOptionsUnavailable');
+end
+assert(optionsRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
+fid = fopen('../buildfile.m','w');
+assert(fid >= 0);
+fprintf(fid,'error(''loaded plan reopened its BuildFile'');');
+fclose(fid);
+result = edited.run();
+assert(isa(result,'matlab.buildtool.BuildResult') && ~result.Failed);
+assert(isa(result.Duration,'duration'));
+assert(isa(result.TaskResults,'matlab.buildtool.TaskResult'));
+assert(numel(result.TaskResults)==2);
+assert(strcmp(result.TaskResults(1).Name,'prepare'));
+assert(strcmp(result.TaskResults(2).Name,'consume'));
+failed = run(edited, {'fail'});
+assert(isa(failed,'matlab.buildtool.BuildResult') && failed.Failed);
+assert(numel(failed.TaskResults)==1);
+assert(strcmp(failed.TaskResults(1).Name,'fail'));
+assert(failed.TaskResults(1).Failed && ~failed.TaskResults(1).Skipped);
+"#);
+    std::fs::write(&buildfile, buildfile_source).unwrap();
+    assert!(methods.status.success(), "{methods:#?}");
+    assert!(String::from_utf8_lossy(&methods.stdout).contains("Running task 'consume'."));
+    assert!(String::from_utf8_lossy(&methods.stderr).contains("fixture task failure"));
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare ");
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::remove_file(&consumed).unwrap();
+
     let standalone_path = nested.join("standalone_plan.m");
     std::fs::write(
         &standalone_path,
@@ -319,6 +374,12 @@ assert(loadStateUnavailable);
     assert!(!closed_language.status.success(), "{closed_language:#?}");
     assert!(String::from_utf8_lossy(&closed_language.stderr)
         .contains("requires an admitted open MATLAB Project or verified absence"));
+    let closed_plan = run_language("plan = matlab.buildtool.Plan.load('..');\n");
+    assert!(!closed_plan.status.success(), "{closed_plan:#?}");
+    let closed_plan_diagnostic = String::from_utf8_lossy(&closed_plan.stderr);
+    assert!(closed_plan_diagnostic
+        .contains("requires an admitted open MATLAB Project or verified absence"));
+    assert!(!closed_plan_diagnostic.contains("must not execute project startup"));
     let project_unavailable = || {
         let output = standalone();
         assert_eq!(output.status.code(), Some(1), "{output:#?}");

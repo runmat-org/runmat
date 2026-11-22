@@ -10,7 +10,7 @@ use super::optimization_model::{
 use super::warm_start::ActiveSetWarmStartData;
 use super::{
     optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
-    ContainersMapStorage, DeferredTallPlan, FileSetCursor, GraphicsReceiverRef,
+    BuildPlanSourceLease, ContainersMapStorage, DeferredTallPlan, FileSetCursor, GraphicsReceiverRef,
     MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData, ObjectInstance,
     ParquetDatastoreCursor,
 };
@@ -137,6 +137,7 @@ pub(super) enum NativeObjectPayload {
     WebViewerReceiver,
     MatlabProjectInspection(MatlabProjectInspection),
     AuthoredPortfolio(AuthoredPortfolioState),
+    LoadedBuildPlan(BuildPlanSourceLease),
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     FeaMeshLocations(std::sync::Arc<[super::FeaMeshLocation]>),
@@ -303,6 +304,7 @@ impl NativeObjectPayload {
             Self::WebViewerReceiver => Self::WebViewerReceiver,
             Self::MatlabProjectInspection(value) => Self::MatlabProjectInspection(value.clone()),
             Self::AuthoredPortfolio(value) => Self::AuthoredPortfolio(value.clone()),
+            Self::LoadedBuildPlan(value) => Self::LoadedBuildPlan(value.clone()),
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::FeaMeshLocations(value) => Self::FeaMeshLocations(value.clone()),
@@ -336,6 +338,7 @@ pub enum ObjectPersistencePayloadKind {
     WebViewerReceiver,
     MatlabProjectInspection,
     AuthoredPortfolio,
+    LoadedBuildPlan,
     NumericFactor,
     AnalyzerReport,
     FeaMeshLocations,
@@ -362,6 +365,7 @@ impl Trace for NativeObjectPayload {
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
             | Self::MatlabProjectInspection(_)
+            | Self::LoadedBuildPlan(_)
             | Self::WebViewerReceiver
             | Self::AuthoredPortfolio(_) => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
@@ -443,7 +447,8 @@ impl ObjectInstance {
             Some(
                 NativeObjectPayload::DeferredTall(_)
                 | NativeObjectPayload::RowFilter(_)
-                | NativeObjectPayload::FileSet(_),
+                | NativeObjectPayload::FileSet(_)
+                | NativeObjectPayload::LoadedBuildPlan(_),
             ) => false,
             Some(NativeObjectPayload::ParquetDatastore(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::Half(storage)) => storage.has_retained_claim(),
@@ -468,7 +473,8 @@ impl ObjectInstance {
                 .map_or((0, 0), PortfolioCovarianceCertificate::unclaimed_quote)),
             NativeObjectPayload::DeferredTall(_)
             | NativeObjectPayload::RowFilter(_)
-            | NativeObjectPayload::FileSet(_) => {
+            | NativeObjectPayload::FileSet(_)
+            | NativeObjectPayload::LoadedBuildPlan(_) => {
                 Err(ExactHostNumericAllocationError::UnsupportedClass)
             }
             NativeObjectPayload::ParquetDatastore(storage) if !storage.has_retained_claim() => {
@@ -530,7 +536,8 @@ impl ObjectInstance {
                 | NativeObjectPayload::EquationProblem(_)
                 | NativeObjectPayload::RowFilter(_)
                 | NativeObjectPayload::FileSet(_)
-                | NativeObjectPayload::DeferredTall(_),
+                | NativeObjectPayload::DeferredTall(_)
+                | NativeObjectPayload::LoadedBuildPlan(_),
             ) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.try_admit_exact(0, permit),
             Some(NativeObjectPayload::Half(storage)) if !storage.has_retained_claim() => {
@@ -607,6 +614,9 @@ impl ObjectInstance {
             }
             Some(NativeObjectPayload::AuthoredPortfolio(_)) => {
                 ObjectPersistencePayloadKind::AuthoredPortfolio
+            }
+            Some(NativeObjectPayload::LoadedBuildPlan(_)) => {
+                ObjectPersistencePayloadKind::LoadedBuildPlan
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
@@ -1002,6 +1012,39 @@ impl ObjectInstance {
     }
     pub fn has_native_payload(&self) -> bool {
         self.generation().native_payload.is_some()
+    }
+
+    /// Attach only to an unpublished ordinary Plan. Copying a Plan's
+    /// properties never turns a detached value into an admitted Plan.
+    #[doc(hidden)]
+    pub fn attach_loaded_build_plan_unbounded(
+        &mut self,
+        lease: BuildPlanSourceLease,
+    ) -> bool {
+        if !self.is_class(runmat_types::standard::BUILD_PLAN) {
+            return false;
+        }
+        let Some(payload) = self.generation_mut_unique() else {
+            return false;
+        };
+        if payload.payload_claim.is_some()
+            || payload.class_name.has_retained_claim()
+            || payload.selected_class.is_some()
+            || payload.bootstrapped_value_class.is_some()
+            || payload.native_payload.is_some()
+        {
+            return false;
+        }
+        payload.native_payload = Some(NativeObjectPayload::LoadedBuildPlan(lease));
+        true
+    }
+
+    #[doc(hidden)]
+    pub fn loaded_build_plan_lease(&self) -> Option<&BuildPlanSourceLease> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::LoadedBuildPlan(lease) => Some(lease),
+            _ => None,
+        }
     }
 
     pub fn for_each_native_value<'a>(&'a self, mut visitor: impl FnMut(&'a Value)) {

@@ -264,31 +264,51 @@ async fn stored<A: std::borrow::Borrow<super::super::ObjectAccessContext>>(
     Ok(Some(result))
 }
 
-/// Keep explicit calls to the standard duration's unary methods out of its
-/// indexing-only builtin. A stored member read, ordinary `subsref` path, or
-/// authored indexing override must still use its original indexing protocol.
+/// Route known builtin methods before an indexing-only builtin serializes
+/// away the dotted-call origin. A stored member read, ordinary `subsref`
+/// path, or authored indexing override keeps its original indexing protocol.
 pub(super) fn precedes_builtin_subsref(
     base: &Value,
     steps: &[ObjectSubscript],
     subsref: &super::super::ResolvedObjectMethod,
 ) -> bool {
     use super::super::ResolvedObjectMethodTarget;
-    use runmat_types::{standard, CallableIdentity};
-    let [member, arguments, ..] = steps else {
+    use runmat_types::{standard, CallableFallbackPolicy, CallableIdentity};
+    let (
+        Value::Object(object),
+        ResolvedObjectMethodTarget::Named(CallableIdentity::Builtin(index_builtin)),
+        [member, arguments, ..],
+    ) = (base, &subsref.target, steps)
+    else {
         return false;
     };
-    matches!(base, Value::Object(object) if object.is_class(standard::DURATION)
-        && object.selected_class().is_none() && !object.has_native_payload())
-        && subsref.declaring_class.is(standard::DURATION)
-        && subsref.fallback == runmat_types::CallableFallbackPolicy::None
-        && matches!(&subsref.target,
-            ResolvedObjectMethodTarget::Named(CallableIdentity::Builtin(id))
-            if id.0 == "duration.subsref")
-        && member.origin() == ObjectSubscriptOrigin::DottedInvokeMember
-        && arguments.origin() == ObjectSubscriptOrigin::DottedInvokeArguments
-        && is_prefix(steps)
-        && matches!(member.selector(), ObjectIndexSelector::Member(name)
-            if matches!(name.as_str(), "uminus" | "uplus"))
+    if object.selected_class().is_some()
+        || subsref.fallback != CallableFallbackPolicy::None
+        || member.origin() != ObjectSubscriptOrigin::DottedInvokeMember
+        || arguments.origin() != ObjectSubscriptOrigin::DottedInvokeArguments
+        || !is_prefix(steps)
+    {
+        return false;
+    }
+    let ObjectIndexSelector::Member(name) = member.selector() else {
+        return false;
+    };
+    match (index_builtin.0.as_str(), name.as_str()) {
+        ("duration.subsref", "uminus" | "uplus") => {
+            object.is_class(standard::DURATION)
+                && !object.has_native_payload()
+                && subsref.declaring_class.is(standard::DURATION)
+        }
+        ("matlab.buildtool.Plan.subsref", "run") => {
+            // The stored Task indexing protocol cannot represent a method
+            // invocation. Loaded Plans do carry a native source lease; the
+            // normal declared method and program service validate that lease.
+            object.is_class(standard::BUILD_PLAN)
+                && subsref.declaring_class.is(standard::BUILD_PLAN)
+                && object.property("run").is_none()
+        }
+        _ => false,
+    }
 }
 
 fn is_prefix(steps: &[ObjectSubscript]) -> bool {

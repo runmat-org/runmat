@@ -583,8 +583,14 @@ end
 
         let outside = tempfile::tempdir().unwrap();
         let buildfile = outside.path().join("buildfile.m");
+        std::fs::write(
+            outside.path().join("loaded-authoring-canary.txt"),
+            "selected BuildFile directory",
+        )
+        .unwrap();
         std::fs::write(&buildfile, r#"
 function plan = buildfile()
+assert(strcmp(fileread('loaded-authoring-canary.txt'),'selected BuildFile directory'));
 plan = buildplan(localfunctions);
 assertNoProject(plan);
 plan.DefaultTasks = "verify";
@@ -600,6 +606,14 @@ assertNoProject(plan);
 end
 function verifyTask(context)
 assertNoProject(context.Plan);
+end
+function retainedTask(context)
+assert(strcmp(context.Task.Name,'aliased'));
+assert(strcmp(context.Task.Description,'edited after load'));
+fid = fopen('retained-plan-receipt.txt','w');
+assert(fid >= 0);
+fprintf(fid,'original BuildFile action');
+fclose(fid);
 end
 function assertNoProject(plan)
 project = plan.Project;
@@ -628,18 +642,168 @@ end
             .run_selected_build_plan(&file, &plan, &[], &control)
             .await
             .unwrap();
+
+        let child = outside.path().join("child");
+        std::fs::create_dir(&child).unwrap();
+        let scope = runmat_filesystem::CapturedReadScope::capture_selected(&[child.as_path()], None)
+            .unwrap().0;
+        let absent = scope.run_with_default_directory(
+            &child, session.load_selected_build_plan_value(None, &control),
+        ).await.unwrap();
+        let absent = absent.unwrap_err();
+        assert!(matches!(absent, runmat_core::RunError::Runtime(error)
+            if error.identifier() == Some("RunMat:BuildTool:SelectedBuildFile")
+                && error.message().contains(&child.join(".").join("buildfile.m").display().to_string())),
+            "Plan.load() must diagnose the missing current-folder BuildFile");
+        let loaded = session.load_selected_build_plan_value(Some(outside.path()), &control)
+            .await.unwrap();
+        let Value::Object(initial) = loaded.value() else {
+            panic!("the selected loader must return a language Plan");
+        };
+        assert!(initial.is_class(runmat_types::standard::BUILD_PLAN));
+        assert!(initial.loaded_build_plan_lease().is_some());
+        let root_only = initial.property("RootFolder").unwrap().clone();
+        let original_bytes = std::fs::read(&buildfile).unwrap();
+        let mut detached = runmat_value::UnboundedObjectBuilder::new(runmat_types::standard::BUILD_PLAN);
+        for (field, value) in initial.properties().iter() {
+            detached.insert(field.to_owned(), value.clone());
+        }
+        let same_properties_without_authority = Value::Object(detached.finish());
+        std::fs::write(&buildfile, "error('a loaded Plan reopened its BuildFile');").unwrap();
+        let edit = session.compile_executable_unit(
+            ExecutableSource::new("loaded-plan-edit", "retainedEdit.m", r#"
+function plan = retainedEdit(plan)
+plan("aliased") = plan("retained");
+plan("aliased").Description = "edited after load";
+plan.DefaultTasks = "aliased";
+assert(strcmp(plan("aliased").Description,'edited after load'));
+try
+    plan.DefaultTasks = "unknown";
+    error('invalid defaults accepted');
+catch e
+    assert(strcmp(e.identifier,'RunMat:BuildTool:PlanAuthoring'));
+end
+assert(strcmp(plan.DefaultTasks,'aliased'));
+end
+"#), None,
+        ).await.unwrap();
+        let mut edit_call = ProcedureInvocation::function("retainedEdit", vec![loaded.value().clone()]);
+        edit_call.requested_outputs = 1;
+        let edited = session.invoke_executable(&edit, edit_call, &control).await.unwrap();
+        let [edited] = edited.as_slice() else {
+            panic!("the loaded Plan edit must return a successor value");
+        };
+        assert_ne!(initial.property("DefaultTasks"),
+            match edited { Value::Object(value) => value.property("DefaultTasks"), _ => None });
+        let mut foreign = RunMatSession::with_options(false, false).unwrap();
+        assert!(foreign.observe_loaded_build_plan(edited, &[], &[], &control).await.is_err());
+        assert!(session.observe_loaded_build_plan(&root_only, &[], &[], &control).await.is_err());
+        let detached = session.observe_loaded_build_plan(
+            &same_properties_without_authority, &[], &[], &control,
+        ).await.unwrap_err();
+        assert!(matches!(detached, runmat_core::RunError::Runtime(error)
+            if error.identifier() == Some("RunMat:BuildTool:SelectedBuildFile")
+                && error.message() == "the Plan does not retain an admitted BuildFile"));
+        let receipt = session.observe_loaded_build_plan(edited, &[], &[], &control)
+            .await.unwrap();
+        assert!(receipt.tasks().iter().map(|task| task.name.as_str()).eq(["aliased"]));
+        assert!(matches!(&receipt.tasks()[0].outcome,
+            runmat_core::build_tool::BuildTaskRunOutcome::Completed));
+        assert_eq!(std::fs::read_to_string(outside.path().join("retained-plan-receipt.txt")).unwrap(),
+            "original BuildFile action");
+        assert!(runmat_runtime::execution::value_codec::encode_durable_value(edited).is_err());
+        // The language route must borrow a new foreground frame to run a
+        // value loaded by an earlier request. Its original frame has ended.
+        std::fs::remove_file(outside.path().join("retained-plan-receipt.txt")).unwrap();
+        std::fs::write(&buildfile, original_bytes).unwrap();
+        let escaped = buildfile.to_str().unwrap().replace('\'', "''");
+        let workspace = session.workspace_handle();
+        let request = |text| runmat_core::abi::ExecutionRequest::for_source(
+            runmat_core::abi::SourceInput::Text { name: "<plan-fixture>".into(), text },
+            runmat_parser::CompatMode::Matlab,
+            runmat_core::abi::HostExecutionPolicy::default(),
+            workspace,
+        );
+        session.execute_request(request(format!(
+            "loadedPlan = matlab.buildtool.Plan.load('{escaped}');"
+        ))).await.result.unwrap();
+        std::fs::write(&buildfile, "error('a loaded language Plan reopened its BuildFile');").unwrap();
+        session.execute_request(request(r#"
+loadedPlan("aliased") = loadedPlan("retained");
+loadedPlan("aliased").Description = "edited after load";
+loadedPlan.DefaultTasks = "aliased";
+result = run(loadedPlan);
+assert(isa(result,'matlab.buildtool.BuildResult') && ~result.Failed);
+"#.to_owned())).await.result.unwrap();
+        assert_eq!(std::fs::read_to_string(outside.path().join("retained-plan-receipt.txt")).unwrap(),
+            "original BuildFile action");
+        let denied = session.load_selected_build_plan_value(Some(&nested.join("buildfile.m")), &control)
+            .await.unwrap_err();
+        assert!(matches!(denied, runmat_core::RunError::Runtime(error)
+            if error.identifier() == Some("RunMat:buildplan:ProjectUnavailable")));
+        assert!(session.selected_native_build_project().is_none());
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
-    use runmat_core::build_tool::{BuildToolAction, BuildToolOutcome};
+    use runmat_core::build_tool::{BuildTaskRunOutcome, BuildToolAction, BuildToolOutcome};
     use runmat_parser::{
         build_tool::parse_build_tool_arguments, parse_with_options, CompatMode, Expr,
         ParserOptions, Stmt,
     };
     use std::{path::Path, sync::Arc};
+
+    fn result_fields(value: &Value) -> (&runmat_value::ObjectInstance, &runmat_value::ObjectArray) {
+        let Value::Object(build) = value else {
+            panic!("expected a scalar BuildResult value");
+        };
+        assert!(build.is_class(runmat_types::standard::BUILD_RESULT));
+        let Some(Value::ObjectArray(tasks)) = build.property("TaskResults") else {
+            panic!("expected the typed TaskResult row");
+        };
+        assert!(tasks.class_name().is(runmat_types::standard::BUILD_TASK_RESULT));
+        (build, tasks)
+    }
+
+    fn result_task(value: &Value) -> &runmat_value::ObjectInstance {
+        let Value::Object(task) = value else {
+            panic!("expected a TaskResult value");
+        };
+        assert!(task.is_class(runmat_types::standard::BUILD_TASK_RESULT));
+        assert_eq!(task.property("UpToDate"), Some(&Value::Bool(false)));
+        task
+    }
+
+    fn assert_duration(value: &Value, recorded: std::time::Duration) {
+        let Value::Object(duration) = value else {
+            panic!("expected a duration scalar");
+        };
+        assert!(duration.is_class(runmat_types::standard::DURATION));
+        let Some(Value::Tensor(days)) = duration.property(runmat_builtins::DURATION_DAYS_PROPERTY) else {
+            panic!("expected the canonical duration backing");
+        };
+        assert_eq!(days.shape(), &[1, 1]);
+        assert_eq!(days.numeric_value_at(0), Some(runmat_value::NumericScalar::F64(recorded.as_secs_f64() / 86_400.0)));
+    }
+
+    fn assert_empty_skip_reason(task: &runmat_value::ObjectInstance) {
+        let Some(Value::ObjectArray(reason)) = task.property("SkipReason") else {
+            panic!("expected a typed empty enumeration");
+        };
+        assert!(reason.class_name().is(runmat_types::standard::BUILD_TASK_SKIP_REASON));
+        assert!(reason.is_empty());
+    }
+
+    fn assert_skip_reason(task: &runmat_value::ObjectInstance, member: &str) {
+        let Some(Value::Object(reason)) = task.property("SkipReason") else {
+            panic!("expected a typed scalar enumeration member");
+        };
+        assert!(reason.is_class(runmat_types::standard::BUILD_TASK_SKIP_REASON));
+        assert_eq!(reason.property("__enum_member__"), Some(&Value::string(member)));
+    }
+
     let _serial = runmat_filesystem::provider_override_lock();
     let original = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
         "/workspace",
@@ -793,6 +957,9 @@ end
 function blockedTask(context)
 error('RunMat:BuildToolFixture:UnexpectedDependent','dependent callback ran');
 end
+function cascadeTask(context)
+error('RunMat:BuildToolFixture:UnexpectedDependent','transitive dependent callback ran');
+end
 "#;
     original
         .write_project_path("/workspace/buildfile.m", source)
@@ -922,6 +1089,10 @@ end
                 BuildTaskDependencies {
                     task: "blocked",
                     depends_on: &["failure"],
+                },
+                BuildTaskDependencies {
+                    task: "cascade",
+                    depends_on: &["blocked"],
                 },
             ],
         })
@@ -1084,10 +1255,61 @@ end
         .eq(["fence"]));
     assert_eq!(edited_plan.task("fence").unwrap().actions().len(), 0);
     assert_eq!(edited_plan.task("package").unwrap().actions().len(), 2);
-    session
-        .run_selected_build_plan(&graph_file, &edited_plan, &[], &control)
+    let observed = session
+        .observe_selected_build_plan(&graph_file, &edited_plan, &[], &[], &control)
         .await
         .unwrap();
+    assert!(observed
+        .tasks()
+        .iter()
+        .map(|task| task.name.as_str())
+        .eq(["generate", "fence", "package"]));
+    assert!(observed.tasks().iter().all(|task| {
+        matches!(&task.outcome, BuildTaskRunOutcome::Completed)
+            && task.duration <= observed.duration()
+    }));
+    let result_runtime =
+        session.execution_runtime_context(graph_file.executable().revision().program_revision.clone());
+    assert!(observed.project_in(&runtime).is_err(), "foreign issuing session");
+    let projected = observed.project_in(&result_runtime).unwrap();
+    let (build, tasks) = result_fields(projected.value());
+    assert_eq!(build.property("Failed"), Some(&Value::Bool(false)));
+    assert_duration(build.property("Duration").unwrap(), observed.duration());
+    assert_eq!(tasks.shape(), &[1, 3]);
+    for (task, record) in tasks.data().iter().zip(observed.tasks()) {
+        let task = result_task(task);
+        assert_eq!(task.property("Name"), Some(&Value::string(&record.name)));
+        assert_eq!(task.property("Failed"), Some(&Value::Bool(false)));
+        assert_eq!(task.property("Skipped"), Some(&Value::Bool(false)));
+        assert_empty_skip_reason(task);
+        assert_duration(task.property("Duration").unwrap(), record.duration);
+    }
+    let constructor = result_runtime.scope(runmat_runtime::create_class_object(
+        runmat_types::standard::BUILD_RESULT.display_name().into(),
+    )).await.unwrap_err();
+    assert_eq!(constructor.identifier(), Some("RunMat:BuildTool:SnapshotConstruction"));
+    let durability = runmat_runtime::execution::value_codec::encode_durable_value(projected.value())
+        .unwrap_err();
+    assert!(durability.to_string().contains("runner-issued build results"));
+    let mat = runmat_runtime::call_builtin_async_in_context(
+        &result_runtime,
+        "saveobj",
+        std::slice::from_ref(projected.value()),
+    )
+    .await
+    .unwrap_err();
+    assert!(mat.message().contains("runner-issued build results"));
+    {
+        let _scope = result_runtime.enter();
+        assert!(runmat_runtime::class_registry::class_has_enumeration_member(
+            &runmat_types::standard::BUILD_TASK_SKIP_REASON.owned(),
+            "UpToDate",
+        ));
+        assert!(!runmat_runtime::class_registry::class_has_enumeration_member(
+            &runmat_types::standard::BUILD_TASK_SKIP_REASON.owned(),
+            "FromCache",
+        ));
+    }
     assert_eq!(
         original
             .read_project_path("/workspace/outputs.txt")
@@ -1123,6 +1345,87 @@ end
         .unwrap_err();
     assert!(matches!(failure, runmat_core::RunError::Runtime(error)
         if error.identifier() == Some("RunMat:BuildToolFixture:Failed")));
+    let observed_failure = session
+        .observe_selected_build_plan(
+            &graph_file,
+            &graph,
+            &["blocked", "check"],
+            &["check".to_owned()],
+            &control,
+        )
+        .await
+        .unwrap();
+    let [failed, blocked, unrelated_task, skipped] = observed_failure.tasks() else {
+        panic!("expected the original task order in the receipt");
+    };
+    assert_eq!(failed.name, "failure");
+    assert!(matches!(
+        &failed.outcome,
+        BuildTaskRunOutcome::Failed(runmat_core::RunError::Runtime(error))
+            if error.identifier() == Some("RunMat:BuildToolFixture:Failed")
+                && error.message() == "task failed"
+    ));
+    assert_eq!(blocked.name, "blocked");
+    assert_eq!(unrelated_task.name, "generate");
+    assert!(matches!(&blocked.outcome, BuildTaskRunOutcome::DependencyFailed));
+    assert!(matches!(&unrelated_task.outcome, BuildTaskRunOutcome::NotRunAfterFailure));
+    assert_eq!(skipped.name, "check");
+    assert!(matches!(&skipped.outcome, BuildTaskRunOutcome::UserSkipped));
+    assert!(skipped.duration.is_zero());
+    assert!(observed_failure.project_in(&result_runtime).is_err());
+
+    let observed_dependent = session
+        .observe_selected_build_plan(&graph_file, &graph, &["cascade"], &[], &control)
+        .await
+        .unwrap();
+    let projected = observed_dependent.project_in(&result_runtime).unwrap();
+    let (build, tasks) = result_fields(projected.value());
+    assert_eq!(build.property("Failed"), Some(&Value::Bool(true)));
+    assert_eq!(tasks.shape(), &[1, 3]);
+    let failed = result_task(&tasks.data()[0]);
+    assert_eq!(failed.property("Failed"), Some(&Value::Bool(true)));
+    assert_empty_skip_reason(failed);
+    for task in &tasks.data()[1..] {
+        let task = result_task(task);
+        assert_eq!(task.property("Failed"), Some(&Value::Bool(false)));
+        assert_eq!(task.property("Skipped"), Some(&Value::Bool(true)));
+        assert_skip_reason(task, "DependencyFailed");
+        assert_duration(task.property("Duration").unwrap(), std::time::Duration::ZERO);
+    }
+
+    let observed_skipped = session
+        .observe_selected_build_plan(&graph_file, &edited_plan, &["fence"], &["generate".into()], &control)
+        .await
+        .unwrap();
+    let projected = observed_skipped.project_in(&result_runtime).unwrap();
+    let (build, tasks) = result_fields(projected.value());
+    assert_eq!(build.property("Failed"), Some(&Value::Bool(false)));
+    assert_eq!(tasks.shape(), &[1, 2]);
+    let skipped = result_task(&tasks.data()[0]);
+    assert_eq!(skipped.property("Skipped"), Some(&Value::Bool(true)));
+    assert_skip_reason(skipped, "UserRequested");
+    assert_duration(skipped.property("Duration").unwrap(), std::time::Duration::ZERO);
+    assert_empty_skip_reason(result_task(&tasks.data()[1]));
+
+    let empty_plan = session
+        .discover_build_file_task_functions(&graph_file, &control)
+        .unwrap()
+        .into_plan(BuildPlanConfiguration::default())
+        .unwrap();
+    let observed_empty = session
+        .observe_selected_build_plan(&graph_file, &empty_plan, &[], &[], &control)
+        .await
+        .unwrap();
+    let projected = observed_empty.project_in(&result_runtime).unwrap();
+    let (build, tasks) = result_fields(projected.value());
+    assert_eq!(build.property("Failed"), Some(&Value::Bool(false)));
+    assert_eq!(tasks.shape(), &[1, 0]);
+    let cancelled_observation = session
+        .observe_selected_build_plan(&graph_file, &graph, &["blocked"], &[], &cancelled)
+        .await
+        .unwrap_err();
+    assert!(matches!(cancelled_observation, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:ExecutionCancelled")));
     assert_eq!(
         runmat_filesystem::current_dir().unwrap(),
         Path::new("/parent")

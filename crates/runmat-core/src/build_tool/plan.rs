@@ -502,6 +502,10 @@ impl SelectedBuildPlan {
         self.source.is_live()
     }
 
+    pub(crate) fn source_owner(&self) -> &SelectedProgramSourceOwner {
+        &self.source
+    }
+
     /// Session lifetime check. Executing a task still requires its original
     /// callback and the selected executable, not just a matching session.
     pub fn is_issued_in(&self, runtime: &RuntimeContext) -> bool {
@@ -569,23 +573,18 @@ impl SelectedBuildPlan {
         Ok(ordered)
     }
 
-    pub(crate) fn ordered_tasks_skipping(
+    pub(crate) fn validate_skip_names<'a>(
         &self,
-        requested: &[&str],
-        skip: &[String],
-    ) -> Result<Vec<&str>, BuildPlanError> {
-        let mut ordered = self.ordered_tasks(requested)?;
-        if !skip.is_empty() {
-            let mut skipped = HashSet::with_capacity(skip.len());
-            for name in skip {
-                if !self.by_name.contains_key(name) {
-                    return Err(BuildPlanError::UnknownSkippedTaskName(name.clone()));
-                }
-                skipped.insert(name.as_str());
+        skip: &'a [String],
+    ) -> Result<HashSet<&'a str>, BuildPlanError> {
+        let mut skipped = HashSet::with_capacity(skip.len());
+        for name in skip {
+            if !self.by_name.contains_key(name) {
+                return Err(BuildPlanError::UnknownSkippedTaskName(name.clone()));
             }
-            ordered.retain(|task| !skipped.contains(task));
+            skipped.insert(name.as_str());
         }
-        Ok(ordered)
+        Ok(skipped)
     }
 }
 

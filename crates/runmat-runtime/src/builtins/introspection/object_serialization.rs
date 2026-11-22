@@ -588,6 +588,13 @@ pub(crate) async fn resolve_mat_object_class(
             format!("invalid serialized class identity: {error}"),
         )
     })?;
+    if runmat_types::standard::is_runner_issued_build_result(&class) {
+        return Err(serialization_error(
+            LOADOBJ_METHOD.display_name(),
+            &SERIALIZATION_ERROR_ARGUMENT,
+            "runner-issued build results require a typed MAT codec",
+        ));
+    }
     if class.is(runmat_types::standard::INTEGER_CONSTRAINT) {
         let _entry = runtime.map(crate::context::RuntimeContext::enter);
         crate::builtins::math::optim::integer_constraint::ensure_registered();

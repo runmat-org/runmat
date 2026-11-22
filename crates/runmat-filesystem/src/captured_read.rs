@@ -307,6 +307,30 @@ impl CapturedReadScope {
         if self.selected.directory.is_some() {
             return self.run(future).await;
         }
+        self.run_in_read_directory(directory, future).await
+    }
+
+    /// Run relative reads from an explicitly admitted directory rather than
+    /// the caller's CWD. A different directory needs an original read capture
+    /// and an isolated entry, just like default-directory derivation.
+    pub async fn run_with_selected_read_directory<F: Future>(
+        &self,
+        directory: &Path,
+        future: F,
+    ) -> io::Result<F::Output> {
+        if self.selected.directory.as_ref().is_some_and(|current| {
+            current.captured_dir() == directory
+        }) {
+            return self.run(future).await;
+        }
+        self.run_in_read_directory(directory, future).await
+    }
+
+    async fn run_in_read_directory<F: Future>(
+        &self,
+        directory: &Path,
+        future: F,
+    ) -> io::Result<F::Output> {
         if !self.original_selection
             || !self.selected.readonly
             || self.selected.invocation_owner.is_some()
@@ -829,6 +853,7 @@ mod tests {
         let _serial = provider_override_lock();
         let first = Arc::new(MemoryFsProvider::with_current_dir("/first"));
         first.write_project_path("/first/a.m", b"first").unwrap();
+        first.write_project_path("/first/sub/a.m", b"selected").unwrap();
         let first: Arc<dyn FsProvider> = first;
         let _restore = replace_provider(first.clone());
         let (scope, paths) = CapturedReadScope::capture(&[Path::new("a.m")], None).unwrap();
@@ -854,6 +879,16 @@ mod tests {
             },
         ))
         .unwrap();
+        futures::executor::block_on(scope.run_with_selected_read_directory(
+            Path::new("/first/sub"),
+            async {
+                assert_eq!(crate::current_dir().unwrap(), Path::new("/first/sub"));
+                assert_eq!(crate::read_async("a.m").await.unwrap(), b"selected");
+                assert!(crate::write_async("a.m", b"denied").await.is_err());
+                assert!(crate::set_current_dir_async("/").await.is_err());
+            },
+        ))
+        .unwrap();
         futures::executor::block_on(scope.run(async {
             assert!(absolute
                 .run_with_default_directory(Path::new("/first"), async {
@@ -861,6 +896,11 @@ mod tests {
                 })
                 .await
                 .is_err());
+            assert!(
+                scope.run_with_selected_read_directory(Path::new("/first/sub"), async {
+                    panic!("an explicit directory displaced the active read selection");
+                }).await.is_err()
+            );
         }))
         .unwrap();
         assert_eq!(crate::current_dir().unwrap(), ambient_directory);

@@ -294,7 +294,10 @@ impl RuntimeClassState {
         let mut state = Self::default();
         // Fixed value metadata belongs to session startup. Keep the separate
         // primitive baseline for checked products and authored class ancestry.
-        for definition in standard_methods::bootstrapped_value_definitions() {
+        let definitions = standard_methods::bootstrapped_value_definitions().into_iter();
+        #[cfg(not(target_arch = "wasm32"))]
+        let definitions = definitions.chain([crate::context::builtin_build_plan_definition()]);
+        for definition in definitions {
             let definition = definition.into_registered();
             state
                 .method_bindings

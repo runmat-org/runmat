@@ -325,6 +325,22 @@ pub mod standard {
     pub const HANDLE: StaticClassIdentity = StaticClassIdentity::new("handle");
     pub const MATLAB_PROJECT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.project.Project");
+    pub const BUILD_PLAN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.Plan");
+    pub const BUILD_RESULT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.BuildResult");
+    pub const BUILD_TASK_RESULT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.TaskResult");
+    pub const BUILD_TASK_SKIP_REASON: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.buildtool.diagnostics.TaskSkipReason");
+    pub const BUILD_TASK_SKIP_REASON_MEMBERS: [&str; 3] =
+        ["UpToDate", "DependencyFailed", "UserRequested"];
+
+    pub fn is_runner_issued_build_result(class: &ClassIdentity) -> bool {
+        [BUILD_RESULT, BUILD_TASK_RESULT, BUILD_TASK_SKIP_REASON]
+            .into_iter()
+            .any(|kind| class.is(kind))
+    }
     pub const DYNAMIC_PROPERTIES: StaticClassIdentity = StaticClassIdentity::new("dynamicprops");
     pub const EVENT_DATA: StaticClassIdentity = StaticClassIdentity::new("event.EventData");
     pub const FIGURE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.Figure");

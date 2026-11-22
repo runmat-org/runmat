@@ -412,6 +412,36 @@ fn typed_dotted_invoke_distinguishes_callable_member_from_member_indexing() {
     .unwrap()
     .expect("a stored scalar callable still has a statement result");
     assert_eq!(value.value(), &Value::Num(3.0));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _entry = runtime.enter();
+        let plan = runtime
+            .empty_build_plan_at("/plan", crate::context::BuildPlanProjectProjection::ConfirmedAbsent)
+            .expect("ordinary detached Plan");
+        let dot_call =
+            ObjectSubscriptPath::new(ObjectSubscript::dotted_invoke("run", vec![]).to_vec()).unwrap();
+        let error = block_on(read_subscript_path_in_context(
+            &runtime,
+            plan.value().clone(),
+            dot_call,
+            None,
+        ))
+        .expect_err("the selected method still requires a host program");
+        assert_eq!(
+            error.identifier(),
+            Some(crate::context::RuntimeCapabilityError::IDENTIFIER),
+        );
+        let property = ObjectSubscriptPath::new(vec![ObjectSubscript::member("run")]).unwrap();
+        let error = block_on(read_subscript_path_in_context(
+            &runtime,
+            plan.value().clone(),
+            property,
+            None,
+        ))
+        .expect_err("an ordinary member does not become a method call");
+        assert!(error.message().contains("Undefined property 'run'"));
+    }
 }
 
 #[test]

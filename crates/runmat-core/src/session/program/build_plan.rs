@@ -35,7 +35,9 @@ pub(super) async fn standalone_location(
         require_task_admission_workspace(&runtime)?;
         check_task_admission(&runtime)?;
         for effect in [EffectKind::EnvironmentRead, EffectKind::FilesystemRead] {
-            runtime.service_ports().require_selected_local_effect(effect)?;
+            runtime
+                .service_ports()
+                .require_selected_local_effect(effect)?;
         }
         let (filesystem, _) =
             runmat_filesystem::CapturedReadScope::capture_selected(&[Path::new(".")], None)
@@ -63,6 +65,8 @@ pub(super) struct BuildFileAuthoring {
     file: SelectedBuildFile,
     drafts: RefCell<Vec<SelectedBuildPlanAuthoring>>,
     explicit_actions: RefCell<Vec<AdmittedBuildTaskFunction>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    interpreter: std::cell::OnceCell<Rc<super::build_tool::RetainedBuildToolChild>>,
 }
 
 impl BuildFileAuthoring {
@@ -186,9 +190,68 @@ impl BuildFileAuthoring {
         .with_identifier("RunMat:buildplan:ReturnedPlan")
         .build())
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finalize(
+        &self,
+        runtime: &RuntimeContext,
+        value: &Value,
+    ) -> Result<SelectedBuildPlan, RuntimeError> {
+        crate::build_tool::check_task_admission(runtime)?;
+        let drafts = self.drafts.borrow();
+        self.matching_draft(runtime, value, &drafts)?.finalize(
+            runtime,
+            value,
+            &drafts,
+            &self.explicit_actions.borrow(),
+        )
+    }
 }
 
 impl SessionProgramService {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session) fn resolve_loaded_build_plan(
+        &self,
+        runtime: &RuntimeContext,
+        plan: &Value,
+    ) -> Result<Option<(SelectedBuildFile, SelectedBuildPlan)>, RuntimeError> {
+        self.select_retained_build_plan(runtime, plan)
+            .map(|selection| selection.map(|(owner, graph)| (owner.file.clone(), graph)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn select_retained_build_plan(
+        &self,
+        runtime: &RuntimeContext,
+        plan: &Value,
+    ) -> Result<Option<(Rc<BuildFileAuthoring>, SelectedBuildPlan)>, RuntimeError> {
+        let Some(owner) = runtime.retained_loaded_build_plan::<BuildFileAuthoring>(plan)? else {
+            return Ok(None);
+        };
+        let current = owner.finalize(runtime, plan)?;
+        Ok(Some((owner, current)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn validate_loaded_build_plan_edit(
+        &self,
+        runtime: &RuntimeContext,
+        original: &Value,
+        proposal: &Value,
+    ) -> Result<bool, RuntimeError> {
+        let Some(owner) = runtime.retained_loaded_build_plan::<BuildFileAuthoring>(original)?
+        else {
+            return Ok(false);
+        };
+        let successor = runtime
+            .retained_loaded_build_plan::<BuildFileAuthoring>(proposal)?
+            .ok_or_else(build_file_required)?;
+        if !Rc::ptr_eq(&owner, &successor) {
+            return Err(build_file_required());
+        }
+        owner.finalize(runtime, proposal)?;
+        Ok(true)
+    }
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::session) fn can_select_foreground_build_file(&self) -> bool {
         self.build_file_authoring.borrow().is_none() && self.active.borrow().is_empty()
@@ -206,6 +269,7 @@ impl SessionProgramService {
             file: file.clone(),
             drafts: RefCell::new(Vec::new()),
             explicit_actions: RefCell::new(Vec::new()),
+            interpreter: std::cell::OnceCell::new(),
         });
         self.build_file_authoring
             .replace(Some(Rc::clone(&selected)));
@@ -236,16 +300,47 @@ impl BuildFileGuard {
         runtime: &RuntimeContext,
         value: &Value,
     ) -> Result<SelectedBuildPlan, RuntimeError> {
-        crate::build_tool::check_task_admission(runtime)?;
-        let drafts = self.selected.drafts.take();
+        self.selected.finalize(runtime, value)
+    }
+
+    pub(in crate::session) fn finish_loaded(
+        self,
+        runtime: &RuntimeContext,
+        value: &Value,
+    ) -> Result<RootedValue, RuntimeError> {
+        let graph = self.selected.finalize(runtime, value)?;
+        // The stored drafts were authored before this token existed. They
+        // retain root/callback receipts without retaining a copy of the token.
+        let lease = runmat_value::BuildPlanSourceLease::from_retained_owner(
+            graph.source_owner().session_lease(),
+            Rc::clone(&self.selected),
+        );
+        runtime.attach_loaded_build_plan(value, lease)
+    }
+
+    pub(super) fn finish_loaded_with_interpreter(
+        self,
+        runtime: &RuntimeContext,
+        value: &Value,
+        interpreter: Rc<super::build_tool::RetainedBuildToolChild>,
+    ) -> Result<RootedValue, RuntimeError> {
         self.selected
-            .matching_draft(runtime, value, &drafts)?
-            .finalize(
-                runtime,
-                value,
-                &drafts,
-                &self.selected.explicit_actions.borrow(),
-            )
+            .interpreter
+            .set(interpreter)
+            .map_err(|_| build_file_required())?;
+        self.finish_loaded(runtime, value)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl BuildFileAuthoring {
+    pub(super) fn retained_interpreter(
+        &self,
+    ) -> Option<(
+        &SelectedBuildFile,
+        &Rc<super::build_tool::RetainedBuildToolChild>,
+    )> {
+        self.interpreter.get().map(|child| (&self.file, child))
     }
 }
 

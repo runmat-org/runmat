@@ -22,8 +22,10 @@ use runmat_value::{BoundFunctionAuthority, LocalExport, Value};
 
 use crate::ExecutableUnit;
 
+mod observation;
 mod plan;
 mod project;
+pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
     SelectedBuildPlanAuthoring,

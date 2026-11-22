@@ -1851,6 +1851,10 @@ pub trait RuntimeCompiledBuildFile {
     fn path(&self) -> &std::path::Path;
     fn revision(&self) -> &runmat_execution::ProgramRevision;
     fn check_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError>;
+    fn load_plan(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError>;
     fn author(
         self: Box<Self>,
         runtime: RuntimeContext,
@@ -1891,6 +1895,31 @@ pub struct RuntimeBuildToolTask {
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
+    /// Static Plan.load after normal class resolution; requires a live
+    /// foreground program and owns the exact resulting loaded value.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn load_build_plan(
+        &self,
+        _runtime: RuntimeContext,
+        _file_or_folder: Option<std::path::PathBuf>,
+    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
+        Err(unavailable_build_plan_method())
+    }
+
+    /// Instance Plan.run receives a live value rather than a request path.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn run_build_plan(
+        &self,
+        _runtime: RuntimeContext,
+        _plan: &Value,
+        _requested: Vec<String>,
+        _skip: Vec<String>,
+    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
+        Err(unavailable_build_plan_method())
+    }
+
     /// Identify the exact compiler-projected BuildTool command in the live
     /// foreground caller, independently of ordinary function resolution.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1989,6 +2018,13 @@ pub trait RuntimeProgramService {
         origin: runmat_execution::FunctionBindingOrigin,
         display_name: &str,
     ) -> Result<RuntimeProgramCallable, crate::RuntimeError>;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn unavailable_build_plan_method() -> RuntimeError {
+    crate::build_runtime_error("Plan methods require a selected foreground interpreter")
+        .with_identifier("RunMat:BuildTool:ActiveInterpreter")
+        .build()
 }
 
 /// Narrow, typed ports composed by the host. An absent port is meaningful and

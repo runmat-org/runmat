@@ -247,6 +247,36 @@ pub fn invoke_resolved_object_method_in_context<'runtime, 'method>(
     invoke_resolved_object_method_with_context(Some(runtime), method, arguments, requested_outputs)
 }
 
+/// Workspace intrinsics may share a spelling with a receiver method. Select
+/// the declared first receiver before the intrinsic interprets it as source
+/// text. Once selected, method errors cannot fall back to the script path.
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub async fn try_invoke_workspace_builtin_receiver(
+    runtime: &RuntimeContext,
+    method: &runmat_types::MethodName,
+    arguments: crate::call::FunctionArgumentView<'_>,
+    requested_outputs: usize,
+) -> Result<Option<RootedValue>, RuntimeError> {
+    let Some(receiver) = arguments.first() else {
+        return Ok(None);
+    };
+    let selected = {
+        let _scope = runtime.enter();
+        super::resolve_declared_object_method(receiver, method, &super::ObjectAccessContext::default())?
+    };
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let arguments = initialize_arguments(Some(runtime), arguments.len(), |index| {
+        Ok(arguments[index].clone())
+    })?;
+    let result = invoke_resolved_object_method_retained(
+        Some(runtime), &selected, arguments, requested_outputs,
+    ).await?;
+    Ok(Some(result.into_legacy_value_with_roots()))
+}
+
 /// Invoke the method selected for a bare source statement. A declared
 /// no-output method has no value to publish to `ans`; an ordinary method
 /// still owes the statement one scalar result. Explicit output requests must

@@ -477,6 +477,12 @@ async fn execute_dynamic_workspace_builtin(
                 )
                 .await;
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(result) = runmat_runtime::object::protocol::try_invoke_workspace_builtin_receiver(
+                runtime, &runmat_types::StaticMethodName::new("run").owned(), args, requested_outputs,
+            ).await? {
+                return Ok(result);
+            }
             validate_intrinsic_arg_count(builtin.name(), args.len(), 1)?;
             if requested_outputs > 0 {
                 return Err(runmat_runtime::builtins::io::repl_fs::run::too_many_outputs_error());

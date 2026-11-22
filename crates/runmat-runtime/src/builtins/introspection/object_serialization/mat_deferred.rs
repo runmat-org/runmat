@@ -191,8 +191,25 @@ impl MatDeferredPreflight {
             // the synchronous Value visitor.
             let mut handles = [None; SCAN_QUANTUM];
             let mut len = 0;
+            let mut unavailable_object = None;
             let progress = workspace
                 .try_trace_chunk(SCAN_QUANTUM, &mut IgnoreOtherRoots, |value| match value {
+                    Value::Object(object) if object.loaded_build_plan_lease().is_some() => {
+                        unavailable_object = Some("a loaded Plan retains nonportable BuildFile authority");
+                        ValueTraceVisit::Match
+                    }
+                    Value::Object(object)
+                        if runmat_types::standard::is_runner_issued_build_result(object.class_name()) =>
+                    {
+                        unavailable_object = Some("runner-issued build results require a typed MAT codec");
+                        ValueTraceVisit::Match
+                    }
+                    Value::ObjectArray(array)
+                        if runmat_types::standard::is_runner_issued_build_result(array.class_name()) =>
+                    {
+                        unavailable_object = Some("runner-issued build results require a typed MAT codec");
+                        ValueTraceVisit::Match
+                    }
                     Value::Object(object) if object.deferred_tall().is_some() => {
                         ValueTraceVisit::Match
                     }
@@ -222,6 +239,13 @@ impl MatDeferredPreflight {
             cooperate(work).await?;
             self.check_current()?;
             if matches!(progress, ValueTraceProgress::Matched(_)) {
+                if let Some(message) = unavailable_object {
+                    return Err(super::serialization_error(
+                        "saveobj",
+                        &super::SERIALIZATION_ERROR_ARGUMENT,
+                        message,
+                    ));
+                }
                 return Err(refuse());
             }
             for handle in handles.into_iter().take(len).flatten() {

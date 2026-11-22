@@ -179,6 +179,9 @@ impl ObjectInstance {
         &self,
         permit: &dyn ExactHostAllocationPermit,
     ) -> Result<(), ExactHostNumericAllocationError> {
+        if self.loaded_build_plan_lease().is_some() {
+            return Err(ExactHostNumericAllocationError::UnsupportedClass);
+        }
         let generation = self.generation();
         generation
             .class_name
