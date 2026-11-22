@@ -1,9 +1,11 @@
 # Qualify Portfolio through the normal call owner
 
 The staged `Portfolio` constructor and two read methods use the existing
-selected Runtime builtin dispatcher. No default class declaration or builtin
-entry is installed. The scoped qualification fixture supplies the exact
-binding; names remain unavailable when the fixture's scope is absent.
+selected Runtime builtin dispatcher. Enable the developer-only
+`portfolio-qualification` feature to exercise them through normal compiled
+expressions. It installs no default class declaration or builtin entry.
+The selected service is valid only for its original session and cancellation
+generation; a replaced service cannot inherit its grant.
 
 The [MathWorks Portfolio reference](https://www.mathworks.com/help/finance/portfolio.html)
 documents the empty constructor, property name/value pairs, and updates to a
@@ -16,12 +18,12 @@ dimension inference edge cases, and the exact diagnostics need pinned
 observations. The staged implementation rejects duplicate fields.
 
 The Runtime constructor reads the existing retained arguments and constructs
-one authored value. The shared HIR call-argument lowering already transforms
-`Name=Value` into a text name followed by its value. The selected Runtime
-fixture checks those positional pairs; it does not execute that source
-syntax or the bare constructor through the compiler. The authored receiver
-seal, rather than a matching name on an ordinary object, authorizes the
-read methods. They return the authored entries in the documented order:
+one authored value. The shared HIR call-argument lowering transforms
+`Name=Value` into a text name followed by its value. The selected compiler
+marks `Portfolio` as eligible for a bare call after ordinary variable
+resolution; it supplies no runtime authority. The authored receiver seal
+authorizes the read methods. They return the authored entries in the
+documented order:
 
 - [`getBudget`](https://www.mathworks.com/help/finance/portfolio.getbudget.html):
   lower, then upper budget.
@@ -29,11 +31,10 @@ read methods. They return the authored entries in the documented order:
   asset mean, then covariance.
 
 The selected binding can return the requested prefix and admits two-result
-storage under the original finite allocation policy. Runtime tests invoke
-the class-qualified binding identities. MATLAB's documented function and
-dotted forms still need the standard class-method declaration, exact
-receiver binding and compiled VM/Core coverage; the fixture does not
-claim those forms already resolve.
+storage under the original finite allocation policy. One compiled VM fixture
+uses `getBudget(p)`, `p.getBudget()` and `p.getAssetMoments()`. The documented
+no-parenthesis dotted form still needs a class-method read path that
+preserves ordinary stored-property resolution.
 
 ## Remaining before activation
 
@@ -69,3 +70,14 @@ Use the existing Runtime suite and select
 It covers the empty constructor, aliases, copy isolation, finite output
 prefixes, excessive output and an unissued same-named receiver without
 enabling the public command.
+
+Qualify the compiled route with:
+
+```sh
+cargo test --locked -p runmat-vm --features portfolio-qualification --test basics \
+  compiled_portfolio_uses_the_selected_constructor_and_receiver_methods -- --exact
+```
+
+This selector uses both constructor syntaxes, verifies the original and
+copied budget values, and checks a variable shadow, too many outputs, and
+refusal without the original runtime selection.

@@ -45,6 +45,8 @@ pub enum ResolvedObjectMethodTarget {
         runmat_value::BoundFunctionBinding,
     ),
     SelectedHost(Rc<SelectedObjectClassFacts>, runmat_types::BuiltinId),
+    #[cfg(feature = "portfolio-qualification")]
+    PortfolioQualification(crate::builtin::SelectedPortfolioMethod),
 }
 
 /// A use of the receiver's immutable declaration, without constructing a
@@ -99,6 +101,10 @@ pub(crate) fn select_retained_instance_method<'a>(
 pub type ProtocolResolution = Option<ResolvedObjectMethod>;
 
 pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
+    #[cfg(feature = "portfolio-qualification")]
+    if let ResolvedObjectMethodTarget::PortfolioQualification(selected) = &method.target {
+        return crate::context::legacy::active().is_some_and(|runtime| selected.is_current(&runtime));
+    }
     if matches!(
         method.target,
         ResolvedObjectMethodTarget::Selected(..) | ResolvedObjectMethodTarget::SelectedHost(..)
@@ -529,6 +535,10 @@ fn resolve_declared_object_method_kind(
             kind.validate(false, method_name.display_name())?;
         }
         return Ok(method);
+    }
+    #[cfg(feature = "portfolio-qualification")]
+    if is_authored_portfolio_receiver(base) && matches!(kind, DeclaredMethodKind::Instance) {
+        return crate::builtin::SelectedPortfolioMethod::resolve(base, method_name);
     }
     if is_deferred_tall_receiver(base)
         || is_authored_portfolio_receiver(base)

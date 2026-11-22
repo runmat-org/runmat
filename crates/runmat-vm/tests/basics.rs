@@ -27,6 +27,102 @@ fn execute_source_result(
     interpret(&bytecode).map_err(Box::new)
 }
 
+#[cfg(feature = "portfolio-qualification")]
+#[test]
+fn compiled_portfolio_uses_the_selected_constructor_and_receiver_methods() {
+    use runmat_execution::cancellation::CancellationSource;
+    use runmat_runtime::builtin::{portfolio_qualification_bare_calls, qualify_portfolio};
+    use runmat_runtime::context::RuntimeContext;
+    use runmat_runtime::execution::RuntimeExecutionService;
+    use std::rc::Rc;
+    use test_helpers::{compile_source_with_lowering_context, interpret_in_context};
+
+    let unselected = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let runtime = qualify_portfolio(&unselected).expect("admit Portfolio callable scope");
+    let compile = |source: &str| {
+        let context = runmat_hir::LoweringContext::empty()
+            .with_selected_bare_calls(portfolio_qualification_bare_calls(&runtime));
+        compile_source_with_lowering_context(source, &context).expect("compile Portfolio source")
+    };
+    let bytecode = compile(
+        r#"
+emptyModel = Portfolio;
+original = Portfolio(Mean=[0.25, 0.5], Covar=1, budget=1);
+copy = Portfolio(original, "LowerBudget", 0.5);
+[originalLower, originalUpper] = getBudget(original);
+[copyLower, copyUpper] = copy.getBudget();
+[meanOut, covarianceOut] = copy.getAssetMoments();
+budgetProperty = copy.LowerBudget;
+"#,
+    );
+    let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
+    let read = |name: &str| {
+        let slot = bytecode
+            .var_names
+            .iter()
+            .find_map(|(&slot, binding)| (binding == name).then_some(slot))
+            .expect("compiled workspace slot");
+        values.get(slot).expect("selected workspace value")
+    };
+    assert!(matches!(read("emptyModel"), Value::Object(value) if value.is_authored_portfolio()));
+    assert_eq!(read("originalLower"), &Value::Num(1.0));
+    assert_eq!(read("originalUpper"), &Value::Num(1.0));
+    assert_eq!(read("copyLower"), &Value::Num(0.5));
+    assert_eq!(read("copyUpper"), &Value::Num(1.0));
+    assert_eq!(read("budgetProperty"), read("copyLower"));
+    let Value::Object(copy) = read("copy") else {
+        panic!("copy must still be an authored Portfolio");
+    };
+    assert_eq!(read("meanOut"), copy.property("AssetMean").unwrap());
+    assert_eq!(read("covarianceOut"), copy.property("AssetCovar").unwrap());
+
+    assert!(interpret_in_context(&bytecode, unselected).is_err());
+    let cancellation = CancellationSource::new();
+    let replaced = runtime.clone().with_cancellation_token(cancellation.token());
+    assert!(portfolio_qualification_bare_calls(&replaced).is_empty());
+    let error = interpret_in_context(&compile("result = Portfolio();"), replaced)
+        .expect_err("a new cancellation generation cannot reuse the grant");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Portfolio:QualificationScope")
+    );
+    let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let foreign = foreign.clone().with_service_ports(
+        foreign
+            .service_ports()
+            .clone()
+            .with_builtin(runtime.service_ports().builtin().unwrap().clone()),
+    );
+    assert!(portfolio_qualification_bare_calls(&foreign).is_empty());
+    let error = interpret_in_context(&compile("result = Portfolio();"), foreign)
+        .expect_err("a foreign session cannot reuse the grant");
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Portfolio:QualificationScope")
+    );
+    let error = interpret_in_context(
+        &compile("p = Portfolio(); [first, second, third] = p.getBudget();"),
+        runtime.clone(),
+    )
+    .expect_err("the selected getter has at most two outputs");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:TooManyOutputs"));
+    let error = interpret_in_context(
+        &compile("p = Portfolio(); result = p.getBudget(1);"),
+        runtime.clone(),
+    )
+    .expect_err("the selected getter takes no input after its receiver");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:InvalidInput"));
+
+    let shadowed = compile("Portfolio = 7; result = Portfolio;");
+    let values = interpret_in_context(&shadowed, runtime).expect("ordinary variable shadows call");
+    let slot = shadowed
+        .var_names
+        .iter()
+        .find_map(|(&slot, name)| (name == "result").then_some(slot))
+        .unwrap();
+    assert_eq!(values.get(slot), Some(&Value::Num(7.0)));
+}
+
 #[test]
 fn character_array_slices_preserve_rows_columns_and_linear_order() {
     let input = "chars = ['abcd'; 'wxyz']; row = chars(2,:); column = chars(:,3); linear = chars([1 4]); last = chars(end,:)";

@@ -150,14 +150,15 @@ fn receiver_args(model: &RootedValue) -> FunctionArgumentView<'_> {
 
 #[test]
 fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() {
-    use crate::context::RuntimeBuiltinService;
     use crate::dispatcher::{
         call_builtin_sequence_async_in_context, call_builtin_sequence_async_with_outputs_in_context,
     };
     use runmat_builtins::PortfolioCall;
 
+    #[cfg(not(feature = "portfolio-qualification"))]
     struct ScopedPortfolio;
-    impl RuntimeBuiltinService for ScopedPortfolio {
+    #[cfg(not(feature = "portfolio-qualification"))]
+    impl crate::context::RuntimeBuiltinService for ScopedPortfolio {
         fn bindings_by_name(&self, name: &str) -> Vec<crate::builtin::RuntimeBuiltinBinding> {
             [
                 PortfolioCall::Constructor,
@@ -174,11 +175,15 @@ fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() 
     let ledger = ManagedHostEffectLedger::new(1024 * 1024);
     let unselected = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
         .with_service_ports(RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger))));
-    let ports = unselected
-        .service_ports()
-        .clone()
-        .with_builtin(Rc::new(ScopedPortfolio));
-    let runtime = unselected.clone().with_service_ports(ports);
+    #[cfg(not(feature = "portfolio-qualification"))]
+    let runtime = unselected.clone().with_service_ports(
+        unselected
+            .service_ports()
+            .clone()
+            .with_builtin(Rc::new(ScopedPortfolio)),
+    );
+    #[cfg(feature = "portfolio-qualification")]
+    let runtime = super::qualification::qualify_portfolio(&unselected).unwrap();
     let constructor = PortfolioCall::Constructor.identity().name;
     let original = block_on(call_builtin_sequence_async_in_context(
         &runtime,

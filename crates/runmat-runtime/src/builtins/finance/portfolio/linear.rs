@@ -1,23 +1,27 @@
 //! Authored linear constraints retain the original dense or sparse matrix.
 //! The shared pair admits constructor updates and selected solver lowering.
 
+#[cfg(test)]
 use super::{
-    authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
-    read_authored_pair, Fields, FunctionArgumentView, Property, Real, RootedValue,
-    RootedValueLease, RuntimeContext, Work,
+    authored_fields, fixed_asset_count, publish_authored_fields, read_authored_pair,
+    FunctionArgumentView, RootedValue, RootedValueLease, RuntimeContext,
 };
+use super::{invalid, is_empty, optional_real, Fields, Property, Real, Work};
 use crate::BuiltinResult;
 use runmat_value::{SparseCscValidation, SparseTensor, Value};
 
+#[cfg(test)]
 #[path = "linear/append.rs"]
 mod append;
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Equality,
     Inequality,
 }
 
+#[cfg(test)]
 impl Kind {
     fn properties(self) -> (Property, Property) {
         match self {
@@ -45,6 +49,7 @@ impl Kind {
 
 /// Replace the selected pair without reprojecting the other authored fields.
 /// The existing Rows owner validates and normalizes input for both solvers.
+#[cfg(test)]
 pub(super) async fn set(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -54,6 +59,7 @@ pub(super) async fn set(
 }
 
 /// Append to the selected pair in original row order, or set the initial pair.
+#[cfg(test)]
 pub(super) async fn add(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -62,12 +68,14 @@ pub(super) async fn add(
     update(runtime, args, kind, Update::Append).await
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 enum Update {
     Replace,
     Append,
 }
 
+#[cfg(test)]
 async fn update(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -138,6 +146,7 @@ async fn update(
 
 /// Return the actual retained matrix and optional RHS under the original
 /// selection. Neither converting sparse storage nor walking rows is needed.
+#[cfg(test)]
 pub(super) fn get(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -233,10 +242,12 @@ impl<'a> Rows<'a> {
         self.coefficients.shape()[1]
     }
 
+    #[cfg(test)]
     pub(super) fn column(&self, column: usize) -> Column<'_> {
         self.coefficients.column(column)
     }
 
+    #[cfg(test)]
     pub(super) fn rhs(&self, row: usize) -> f64 {
         self.rhs.vector_value(row)
     }
@@ -301,6 +312,7 @@ impl<'a> Coefficients<'a> {
         Ok(coefficients)
     }
 
+    #[cfg(test)]
     pub(super) fn column(self, column: usize) -> Column<'a> {
         match self {
             Coefficients::Dense {
@@ -347,11 +359,13 @@ pub(super) async fn validate_sparse_matrix(
     }
 }
 
+#[cfg(test)]
 pub(super) enum Column<'a> {
     Dense(&'a [f64]),
     Sparse(&'a [usize], &'a [f64]),
 }
 
+#[cfg(test)]
 pub(super) async fn stack_coefficients(
     top: Coefficients<'_>,
     bottom: Coefficients<'_>,
@@ -360,6 +374,7 @@ pub(super) async fn stack_coefficients(
     append::stack_coefficients(top, bottom, work).await
 }
 
+#[cfg(test)]
 impl Column<'_> {
     pub(super) fn len(&self) -> usize {
         match self {

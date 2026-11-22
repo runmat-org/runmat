@@ -193,6 +193,9 @@ test-classes = []
 
 # Internal selected-graphics qualification; never enable in release assets.
 menu-qualification = ["plot-core"]
+# Compile the scoped Portfolio constructor and read-method qualification path.
+# No stock class, catalog entry, solver, or host service is installed.
+portfolio-qualification = []
 
 # Enable WGPU-backed tests (tests enable runmat-accelerate's feature through dev-dependencies)
 wgpu = []

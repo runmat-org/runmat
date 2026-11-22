@@ -63,6 +63,13 @@ async fn execute(
             .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
             .build()
     })?;
+    #[cfg(feature = "portfolio-qualification")]
+    if !super::qualification::PortfolioQualification::active(runtime) {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:Portfolio:QualificationScope",
+            "staged Portfolio requires the originally admitted local invocation",
+        ));
+    }
     let requested = input.requested_outputs.unwrap_or(1);
     let args = input.args.view();
     match call {

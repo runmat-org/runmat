@@ -1,11 +1,15 @@
+#[cfg(test)]
 use super::{
     authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
-    read_authored_pair, validate_budget_order, BuiltinResult, FunctionArgumentView, Property,
-    RootedValue, RootedValueLease, RuntimeContext, Value, Work,
+    validate_budget_order, RootedValueLease, Value, Work,
+};
+use super::{
+    read_authored_pair, BuiltinResult, FunctionArgumentView, Property, RootedValue, RuntimeContext,
 };
 
 /// Set the continuous long-only fully invested defaults on the exact
 /// selected value object. Publication does not reproject any other field.
+#[cfg(test)]
 pub(super) async fn set_default_constraints(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -40,6 +44,7 @@ pub(super) async fn set_default_constraints(
 /// Set or clear the two continuous budget inequalities. An explicit empty
 /// input clears its bound. Keep the omitted-upper case on an already
 /// upper-bounded portfolio gated until its replacement rule is verified.
+#[cfg(test)]
 pub(super) fn set_budget(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -85,6 +90,7 @@ pub(super) fn set_budget(
     publish_authored_fields(&work, receiver, fields)
 }
 
+#[cfg(test)]
 pub(super) fn get_bounds(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,

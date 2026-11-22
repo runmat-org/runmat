@@ -42,6 +42,7 @@ stacker = "0.1"
 [features]
 default = ["native-accel", "plot-core"]
 test-classes = ["runmat-runtime/test-classes"]
+portfolio-qualification = ["runmat-runtime/portfolio-qualification"]
 native-accel = ["runmat-accelerate"]
 wgpu = ["native-accel", "runmat-accelerate/wgpu"]
 plot-core = ["runmat-runtime/plot-core"]

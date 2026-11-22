@@ -170,6 +170,7 @@ impl<'a> Rows<'a> {
         Ok(result)
     }
 
+    #[cfg(test)]
     async fn append(
         &self,
         next: &Rows<'_>,
@@ -206,6 +207,7 @@ impl<'a> Rows<'a> {
         Ok(result)
     }
 
+    #[cfg(test)]
     pub(super) async fn lower(&self, work: &mut Work<'_>) -> BuiltinResult<Option<Lowered<'a>>> {
         if self.bounds.iter().all(Option::is_none) {
             return Ok(None);
@@ -245,12 +247,14 @@ impl<'a> Rows<'a> {
     }
 }
 
+#[cfg(test)]
 pub(super) struct Lowered<'a> {
     coefficients: linear::Coefficients<'a>,
     indices: Vec<[Option<usize>; 2]>,
     rhs: Vec<f64>,
 }
 
+#[cfg(test)]
 impl Lowered<'_> {
     pub(super) fn rhs(&self) -> &[f64] {
         &self.rhs
@@ -266,6 +270,7 @@ impl Lowered<'_> {
     }
 }
 
+#[cfg(test)]
 pub(super) async fn set(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -273,6 +278,7 @@ pub(super) async fn set(
     update(runtime, args, Update::Replace).await
 }
 
+#[cfg(test)]
 pub(super) async fn add(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -281,11 +287,13 @@ pub(super) async fn add(
 }
 
 #[derive(Clone, Copy)]
+#[cfg(test)]
 enum Update {
     Replace,
     Append,
 }
 
+#[cfg(test)]
 async fn update(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -371,6 +379,7 @@ async fn update(
     publish_authored_fields(&work, receiver, fields)
 }
 
+#[cfg(test)]
 pub(super) fn get(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,

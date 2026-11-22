@@ -16,10 +16,12 @@ use runmat_types::standard;
 use runmat_value::{NumericDType, ObjectInstance, PortfolioCovarianceCertificate, Tensor, Value};
 use std::ops::AsyncFnMut;
 
+#[cfg(test)]
 #[path = "portfolio/frontier.rs"]
 mod frontier;
 #[path = "portfolio/asset_names.rs"]
 mod asset_names;
+#[cfg(test)]
 #[path = "portfolio/bounds.rs"]
 mod bounds;
 #[path = "portfolio/box_budget.rs"]
@@ -28,16 +30,21 @@ mod box_budget;
 mod linear;
 #[path = "portfolio/moments.rs"]
 mod moments;
+#[cfg(test)]
 #[path = "portfolio/evaluation.rs"]
 mod evaluation;
 #[path = "portfolio/costs.rs"]
 mod costs;
 #[path = "portfolio/groups.rs"]
 mod groups;
+#[cfg(test)]
 #[path = "portfolio/turnover.rs"]
 mod turnover;
 #[path = "portfolio/invocation.rs"]
 mod invocation;
+#[cfg(feature = "portfolio-qualification")]
+#[path = "portfolio/qualification.rs"]
+pub(crate) mod qualification;
 
 use runmat_builtins::PortfolioProperty as Property;
 
@@ -76,6 +83,7 @@ fn has_asset_contents(fields: &Fields<'_>) -> bool {
         .any(|property| fields[property as usize].is_some_and(|value| !is_empty(value)))
 }
 
+#[cfg(test)]
 fn fixed_asset_count(
     fields: &Fields<'_>,
     requested: Option<&Value>,
@@ -114,6 +122,7 @@ fn publish_fields<'a>(
     )
 }
 
+#[cfg(test)]
 fn publish_authored_fields(
     work: &Work<'_>,
     receiver: &ObjectInstance,
@@ -123,6 +132,7 @@ fn publish_authored_fields(
     publish_fields_with_certificate(work, fields, proof)
 }
 
+#[cfg(test)]
 fn publish_fields_with_certificate(
     work: &Work<'_>,
     fields: Fields<'_>,
@@ -497,6 +507,7 @@ fn asset_count(value: &Value) -> BuiltinResult<Option<usize>> {
     Ok(Some(n as usize))
 }
 
+#[cfg(test)]
 fn retained_tensor(value: &Value, shape: [usize; 2]) -> BuiltinResult<Option<&Tensor>> {
     if is_empty(value) {
         return Ok(None);
@@ -515,6 +526,7 @@ fn retained_tensor(value: &Value, shape: [usize; 2]) -> BuiltinResult<Option<&Te
     Ok(Some(tensor))
 }
 
+#[cfg(test)]
 fn doubles(tensor: &Tensor) -> &[f64] {
     tensor.as_f64_slice().expect("validated retained double")
 }
