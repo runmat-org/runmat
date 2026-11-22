@@ -441,6 +441,7 @@ impl<'window> PlotWindow<'window> {
             presentation_count: Default::default(),
             app_geometry: None,
             app_geometry_scene: None,
+            app_wheel_pointer: None,
             on_app_gesture: None,
             context_popup: None,
             context_opening: None,
@@ -583,6 +584,7 @@ impl<'window> PlotWindow<'window> {
     }
 
     pub(super) fn invalidate_app_geometry(&mut self) {
+        self.app_wheel_pointer = None;
         self.context_opening = None;
         self.context_line = None;
         self.native_context_release = None;
@@ -663,6 +665,33 @@ impl<'window> PlotWindow<'window> {
             && scale.is_finite()
             && scale > 0.0)
             .then_some((size, scale))
+    }
+
+    fn queue_app_grid_wheel(&self, delta: &winit::event::MouseScrollDelta) -> bool {
+        let queue = || {
+            if self.plot_overlay.app_grid_wheel_is_priority_blocked()
+                || self.context_opening.is_some()
+                || self.active_drag_axes.is_some()
+            {
+                return None;
+            }
+            self.active_app_viewport()?;
+            let scene = self.app_geometry_scene.as_ref()?;
+            let surface = self.app_geometry.as_ref()?;
+            let ppp = self.pixels_per_point.max(0.5);
+            let point = self.app_wheel_pointer?.map(|coordinate| coordinate / ppp);
+            let delta = match delta {
+                winit::event::MouseScrollDelta::LineDelta(x, y) => {
+                    let unit = f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
+                    [-f64::from(*x) * unit, -f64::from(*y) * unit]
+                }
+                winit::event::MouseScrollDelta::PixelDelta(delta) => {
+                    [-delta.x / f64::from(ppp), -delta.y / f64::from(ppp)]
+                }
+            };
+            Some(surface.queue_grid_wheel(&scene.figure, &scene.scene, point, delta))
+        };
+        queue().unwrap_or(false)
     }
 
     pub(super) fn present_explicit_context_popup(
@@ -849,7 +878,24 @@ impl<'window> PlotWindow<'window> {
                 }
                 if window_id == window.id() {
                     match event {
-                        WindowEvent::Focused(false) => self.native_menu_key = None,
+                        WindowEvent::CursorMoved { position, .. } => {
+                            self.app_wheel_pointer = Some([position.x as f32, position.y as f32]);
+                        }
+                        WindowEvent::CursorLeft { .. } | WindowEvent::Moved(_) => {
+                            self.app_wheel_pointer = None;
+                        }
+                        WindowEvent::Focused(false) => {
+                            self.app_wheel_pointer = None;
+                            self.native_menu_key = None;
+                        }
+                        WindowEvent::MouseWheel { delta, .. }
+                            if !modifiers.control_key()
+                                && !modifiers.super_key()
+                                && self.queue_app_grid_wheel(delta) =>
+                        {
+                            window.request_redraw();
+                            return;
+                        }
                         WindowEvent::KeyboardInput {
                             event: key,
                             is_synthetic: false,

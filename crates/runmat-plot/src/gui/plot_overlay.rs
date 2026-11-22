@@ -1546,6 +1546,11 @@ impl PlotOverlay {
     }
 
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
+    pub(crate) fn app_grid_wheel_is_priority_blocked(&self) -> bool {
+        self.has_context_popup() || self.menu_bar_state.is_open() || self.cad_overlay.pointer_captured()
+    }
+
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
     pub(crate) fn context_popup_is_current(&self) -> bool {
         self.context_popup.as_ref().is_some_and(OpenContextPopup::is_current)
     }

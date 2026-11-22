@@ -239,7 +239,11 @@ pub(crate) fn paint_tree_with_editors(
                 let viewport = layout.project_scroll(
                     offset, request, parent_relative(bounds, clipped), reveal_cell,
                 );
-                self.geometry.record_grid_scroll(frame.slot, viewport);
+                let scroll_parent = (grid.scrollable && self.scroll.is_some()).then(|| {
+                    let parent = self.geometry.secondary.replace_grid_scroll_owner(Some(frame.slot));
+                    self.geometry.record_grid_scroll(frame.slot, viewport, parent);
+                    parent
+                });
                 self.record_secondary(frame, clipped, parent_viewport);
                 let [left, bottom, right, top] = grid.padding;
                 self.geometry.record(
@@ -323,6 +327,9 @@ pub(crate) fn paint_tree_with_editors(
                             }
                         }
                     }
+                }
+                if let Some(parent) = scroll_parent {
+                    self.geometry.secondary.replace_grid_scroll_owner(parent);
                 }
                 return;
             }
@@ -1155,6 +1162,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         row_spacing: 0.0,
         column_spacing: 0.0,
         padding: [0.0; 4],
+        scrollable: false,
     });
     let child = |slot: u8| {
         let mut frame = AppControlFrame::defaults(u32::from(slot), AppControlKind::PushButton);
@@ -1310,6 +1318,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         let spec = grid.grid.as_mut().unwrap();
         spec.rows = vec![GridTrack::Fixed(140.0); 2];
         spec.columns = vec![GridTrack::Fixed(160.0); 3];
+        spec.scrollable = true;
         let mut last = child(2);
         last.grid_cell = Some(GridCell { row: [2, 2], column: [3, 3] });
         let controls = [grid, child(1), last];
@@ -1317,21 +1326,30 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             parent_slot: 0,
             cell: GridCell { row: [2, 2], column: [2, 2] },
         })];
-        let paint = |attempt: &AppGeometryAttempt| {
+        let paint_controls = |attempt: &AppGeometryAttempt, controls: &[AppControlFrame], axes: &[(usize, AppGridPlacement)]| {
             let mut observation = None;
             let _ = context.run(egui::RawInput { screen_rect: Some(viewport), ..Default::default() }, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let id = ui.id();
                     observation = Some(paint_tree_with_editors(
-                        ui, viewport, id, &controls, &[], &axes, Some(attempt), true,
+                        ui, viewport, id, controls, &[], axes, Some(attempt), true,
                         |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                     ));
                 });
             });
             let mut geometry = observation.unwrap();
             geometry.secondary.set_viewport([0.0, 0.0, 280.0, 170.0]);
+            for cell in &geometry.axes_grid_cells {
+                if let Some(hit) = cell.input {
+                    let inner = cell.outer.shrink(4.0);
+                    geometry.secondary.measure_grid_axes(
+                        hit, cell.index, [inner.left(), inner.top(), inner.right(), inner.bottom()], None,
+                    );
+                }
+            }
             geometry
         };
+        let paint = |attempt| paint_controls(attempt, &controls, &axes);
         let submit = |attempt| {
             let geometry = paint(&attempt);
             assert!(surface.presented(attempt, geometry));
@@ -1374,6 +1392,41 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             &figure, &GraphicsSceneLease::candidate(43), &grid_receiver, top,
         ).is_none());
         assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap().offset, missing.offset);
+
+        // Physical wheel uses the acknowledged frontmost hit, including an
+        // axes cell. Queue deltas without claiming an unpainted position.
+        let point = [20.0, 150.0];
+        let attempt = surface.begin(&figure, &scene).unwrap();
+        let mut foreground = paint(&attempt);
+        foreground.secondary.push([0.0, 140.0, 40.0, 169.0], None);
+        assert!(surface.presented(attempt, foreground));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0, 40.0]));
+        submit(surface.begin(&figure, &scene).unwrap());
+        assert_eq!(surface.grid_axes_at(point), Some(7));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0; 2]));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, [300.0, 150.0], [0.0, 40.0]));
+        assert!(!surface.queue_grid_wheel(
+            &figure, &GraphicsSceneLease::candidate(43), point, [0.0, 40.0],
+        ));
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, 40.0]));
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, 1000.0]));
+        assert!(!surface.queue_grid_wheel(&figure, &scene, point, [0.0, 10.0]));
+        assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap().offset, missing.offset);
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
+        assert!(surface.queue_grid_wheel(&figure, &scene, point, [0.0, -40.0]));
+        let superseded = surface.begin(&figure, &scene).unwrap();
+        let superseded_geometry = paint(&superseded);
+        surface.invalidate_grid_pointer_frame(&figure, &scene);
+        assert!(!surface.presented(superseded, superseded_geometry));
+        assert!(surface.read_grid_scroll(&figure, &scene, 0).is_none());
+        assert_eq!(submit(surface.begin(&figure, &scene).unwrap()).offset, [200.0, 110.0]);
+
+        let empty = GraphicsSceneLease::candidate(43);
+        let attempt = surface.begin(&figure, &empty).unwrap();
+        let geometry = paint_controls(&attempt, &controls[..1], &[]);
+        assert!(surface.presented(attempt, geometry));
+        assert_eq!(surface.read_grid_scroll(&figure, &empty, 0).unwrap().limits, [0.0; 2]);
+        assert!(!surface.queue_grid_wheel(&figure, &empty, point, [0.0, 40.0]));
     }
 
     // Two equal-length overlapping spans used to distribute their deficits
@@ -1384,6 +1437,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         row_spacing: 0.0,
         column_spacing: 0.0,
         padding: [0.0; 4],
+        scrollable: false,
     };
     let cell = |column| GridCell { row: [1, 1], column };
     let left = (cell([1, 2]), 100.0);
@@ -1578,6 +1632,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         row_spacing: 0.0,
         column_spacing: 0.0,
         padding: [0.0; 4],
+        scrollable: false,
     });
     leaf.parent_slot = Some(nested.slot);
     leaf.text = "M".into();

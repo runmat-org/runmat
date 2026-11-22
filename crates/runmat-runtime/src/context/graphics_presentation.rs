@@ -369,6 +369,14 @@ pub trait RuntimeGraphicsPresentationService {
         mode == runmat_plot::plots::app_control::AppEditorInputMode::SingleLine
     }
 
+    /// Whether the selected host can give a painted Grid first refusal
+    /// of actual wheel input before it reaches chart navigation.
+    #[cfg(feature = "menu-qualification")]
+    #[doc(hidden)]
+    fn supports_app_grid_scroll(&self, _runtime: &super::RuntimeContext) -> bool {
+        false
+    }
+
     /// Prepare keyboard focus on the exact already presented control. A
     /// host must use its selected input owner, and may acknowledge only
     /// after that owner observes focus on the original widget. A draw,

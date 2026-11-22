@@ -579,6 +579,33 @@ impl WebRenderer {
 
     pub fn handle_event(&mut self, event: PlotEvent) -> bool {
         #[cfg(feature = "egui-overlay")]
+        if let PlotEvent::MouseWheel { position, delta, modifiers } = &event {
+            if !modifiers.ctrl
+                && !modifiers.meta
+                && self.camera_controller.active_button.is_none()
+                && self.context_opening.is_none()
+                && self.overlay.as_ref().is_some_and(|overlay| {
+                    !overlay.plot_overlay.app_grid_wheel_is_priority_blocked()
+                })
+                && self.has_current_app_viewport()
+                && self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
+                    let ppp = self.pixels_per_point.max(0.5);
+                    let unit = f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
+                    self.app_geometry.queue_grid_wheel(
+                        figure,
+                        scene,
+                        [position.x / ppp, position.y / ppp],
+                        [-f64::from(delta.x) * unit, -f64::from(delta.y) * unit],
+                    )
+                })
+            {
+                self.context_line = None;
+                self.context_line_issued = None;
+                self.last_pointer_position = *position;
+                return true;
+            }
+        }
+        #[cfg(feature = "egui-overlay")]
         let overlay_pointer_captured = self
             .overlay
             .as_mut()
@@ -1084,7 +1111,11 @@ impl WebRenderer {
         if matches!(&event, SelectedAppInput::Pointer(PlotEvent::MouseLeave)) {
             // Cancel the original gesture, rather than treating DOM pointer
             // cancellation as a synthetic button release on the app scene.
-            self.app_geometry.invalidate();
+            if let Some((figure, scene)) = &self.app_geometry_scene {
+                self.app_geometry.invalidate_grid_pointer_frame(figure, scene);
+            } else {
+                self.app_geometry.invalidate();
+            }
             self.app_interaction_presented = false;
             if let Some(overlay) = &mut self.overlay {
                 overlay.pointer_active = false;

@@ -609,6 +609,11 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         !self.0.opener.is_closed()
     }
 
+    #[cfg(feature = "menu-qualification")]
+    fn supports_app_grid_scroll(&self, runtime: &super::RuntimeContext) -> bool {
+        self.admits_staged_menu_qualification(runtime) && !self.0.opener.is_closed()
+    }
+
     fn prepare_native_figure_wait<'a>(
         &'a self,
         runtime: &'a super::RuntimeContext,

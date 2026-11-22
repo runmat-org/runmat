@@ -572,6 +572,11 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             && (self.0.opener.is_some() || self.0.routes.borrow().live_routes().next().is_some())
     }
 
+    #[cfg(feature = "menu-qualification")]
+    fn supports_app_grid_scroll(&self, runtime: &RuntimeContext) -> bool {
+        self.admits_staged_menu_qualification(runtime)
+    }
+
     fn prepare_explicit_context_popup<'a>(
         &'a self,
         runtime: &'a RuntimeContext,

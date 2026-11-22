@@ -40,6 +40,12 @@ pub struct GridSpec {
     pub row_spacing: f64,
     pub column_spacing: f64,
     pub padding: [f64; 4],
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scrollable: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Default for GridSpec {
@@ -50,6 +56,7 @@ impl Default for GridSpec {
             row_spacing: 10.0,
             column_spacing: 10.0,
             padding: [10.0; 4],
+            scrollable: false,
         }
     }
 }
