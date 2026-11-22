@@ -1,6 +1,6 @@
 //! Executable projection of immutable standard-class method declarations.
 //!
-//! Domain owners still provide live property defaults and registration timing.
+//! Fixed value classes carry their methods into each Runtime session.
 
 use std::collections::HashMap;
 
@@ -12,13 +12,34 @@ use super::{
     RuntimeProperty,
 };
 
-pub(super) const BOOTSTRAPPED_VALUE_CLASSES: [StaticClassIdentity; 2] =
-    [standard::DATETIME, standard::MATLAB_RELEASE];
+pub(super) const BOOTSTRAPPED_VALUE_CLASSES: [StaticClassIdentity; 4] = [
+    standard::DATETIME,
+    standard::MATLAB_RELEASE,
+    standard::DURATION,
+    standard::CALENDAR_DURATION,
+];
 static DATETIME_REGISTRATION: ClassRegistration = ClassRegistration::new(standard::DATETIME);
 static RELEASE_REGISTRATION: ClassRegistration = ClassRegistration::new(standard::MATLAB_RELEASE);
 
-pub(super) fn bootstrapped_value_definitions() -> [RuntimeClass; 2] {
-    [datetime_definition(), matlab_release_definition()]
+pub(super) fn bootstrapped_value_definitions() -> [RuntimeClass; 4] {
+    [
+        datetime_definition(),
+        matlab_release_definition(),
+        elapsed_time_definition(
+            standard::DURATION,
+            [(
+                "Format",
+                Value::string(crate::builtins::duration::DEFAULT_DURATION_FORMAT),
+            )],
+        ),
+        elapsed_time_definition(
+            standard::CALENDAR_DURATION,
+            [
+                (runmat_builtins::CALENDAR_MONTHS_PROPERTY, Value::Num(0.0)),
+                (runmat_builtins::CALENDAR_DAYS_PROPERTY, Value::Num(0.0)),
+            ],
+        ),
+    ]
 }
 
 pub(crate) fn standard_release_object_revisions(
@@ -107,6 +128,38 @@ pub(crate) fn ensure_matlab_release_registered() {
     RELEASE_REGISTRATION.ensure(|| {
         register_builtin_class(standard::MATLAB_RELEASE, matlab_release_definition());
     });
+}
+
+fn elapsed_time_definition(
+    class: StaticClassIdentity,
+    defaults: impl IntoIterator<Item = (&'static str, Value)>,
+) -> RuntimeClass {
+    let properties = defaults
+        .into_iter()
+        .map(|(name, value)| {
+            (
+                name.into(),
+                RuntimeProperty {
+                    display: None,
+                    name: name.into(),
+                    is_static: false,
+                    is_constant: false,
+                    is_dependent: false,
+                    get_access: MemberAccess::Public,
+                    set_access: MemberAccess::Public,
+                    default_value: Some(value),
+                },
+            )
+        })
+        .collect();
+    RuntimeClass {
+        display: None,
+        events: Default::default(),
+        name: class.into(),
+        parent: None,
+        properties,
+        methods: standard_runtime_methods(class),
+    }
 }
 
 fn datetime_definition() -> RuntimeClass {

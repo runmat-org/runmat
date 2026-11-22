@@ -42,7 +42,7 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
     // A miss only observes the borrowed selectors: do not allocate a dotted
     // invocation owner for ordinary indexing. Selection retains the same
     // mutable borrow, so no caller can change this prefix before polling.
-    if !is_prefix(steps) {
+    if !is_prefix(steps.as_slice()) {
         return futures::future::Either::Left(std::future::ready(Ok(None)));
     }
     // Own the selected dotted operation with canonical path admission.
@@ -264,8 +264,35 @@ async fn stored<A: std::borrow::Borrow<super::super::ObjectAccessContext>>(
     Ok(Some(result))
 }
 
-fn is_prefix(steps: &ExactArrayIntoIter<ObjectSubscript>) -> bool {
-    let (Some(member_step), Some(paren_step)) = (steps.as_slice().first(), steps.as_slice().get(1))
+/// Keep explicit calls to the standard duration's unary methods out of its
+/// indexing-only builtin. A stored member read, ordinary `subsref` path, or
+/// authored indexing override must still use its original indexing protocol.
+pub(super) fn precedes_builtin_subsref(
+    base: &Value,
+    steps: &[ObjectSubscript],
+    subsref: &super::super::ResolvedObjectMethod,
+) -> bool {
+    use super::super::ResolvedObjectMethodTarget;
+    use runmat_types::{standard, CallableIdentity};
+    let [member, arguments, ..] = steps else {
+        return false;
+    };
+    matches!(base, Value::Object(object) if object.is_class(standard::DURATION)
+        && object.selected_class().is_none() && !object.has_native_payload())
+        && subsref.declaring_class.is(standard::DURATION)
+        && subsref.fallback == runmat_types::CallableFallbackPolicy::None
+        && matches!(&subsref.target,
+            ResolvedObjectMethodTarget::Named(CallableIdentity::Builtin(id))
+            if id.0 == "duration.subsref")
+        && member.origin() == ObjectSubscriptOrigin::DottedInvokeMember
+        && arguments.origin() == ObjectSubscriptOrigin::DottedInvokeArguments
+        && is_prefix(steps)
+        && matches!(member.selector(), ObjectIndexSelector::Member(name)
+            if matches!(name.as_str(), "uminus" | "uplus"))
+}
+
+fn is_prefix(steps: &[ObjectSubscript]) -> bool {
+    let (Some(member_step), Some(paren_step)) = (steps.first(), steps.get(1))
     else {
         return false;
     };

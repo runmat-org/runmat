@@ -223,24 +223,28 @@ where
         let runtime = runtime.as_ref();
         let _base_root = crate::execution::RootedValueLease::for_values(std::iter::once(&base))
             .map_err(|error| error.into_runtime_error())?;
-        let output =
-            match resolve_object_protocol(&base, ObjectProtocol::Subsref, request.access())? {
-                Some(method) => invoke_prepared_subsref(runtime, base, path, method, &request)
-                    .await
-                    .map(Some),
-                None => {
-                    read_default_steps(
-                        runtime,
-                        base,
-                        path.into_steps_in_context(runtime)?.into_iter(),
-                        request,
-                        caller_function_name,
-                        ProtocolDispatch::Resolve,
-                        output_use,
-                    )
-                    .await
-                }
-            }?;
+        let output = match resolve_subsref_for_path(
+            ProtocolDispatch::Resolve,
+            &base,
+            path.steps(),
+            request.access(),
+        )? {
+            Some(method) => invoke_prepared_subsref(runtime, base, path, method, &request)
+                .await
+                .map(Some),
+            None => {
+                read_default_steps(
+                    runtime,
+                    base,
+                    path.into_steps_in_context(runtime)?.into_iter(),
+                    request,
+                    caller_function_name,
+                    ProtocolDispatch::Resolve,
+                    output_use,
+                )
+                .await
+            }
+        }?;
         project(output)
     })
 }
@@ -346,9 +350,12 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
     super::context::admit_future_with(runtime, move || async move {
         let mut base = RootedValue::new(base).map_err(|error| error.into_runtime_error())?;
         while steps.len() != 0 {
-            if let Some(method) = std::mem::replace(&mut dispatch, ProtocolDispatch::Resolve)
-                .resolve(base.value(), ObjectProtocol::Subsref, request.access())?
-            {
+            if let Some(method) = resolve_subsref_for_path(
+                std::mem::replace(&mut dispatch, ProtocolDispatch::Resolve),
+                base.value(),
+                steps.as_slice(),
+                request.access(),
+            )? {
                 let remaining = ObjectSubscriptPath::from_remaining_in_context(runtime, steps)?;
                 return invoke_prepared_subsref(
                     runtime,
@@ -476,6 +483,16 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
         )
         .map(Some)
     })
+}
+
+fn resolve_subsref_for_path(
+    dispatch: ProtocolDispatch,
+    base: &Value,
+    steps: &[ObjectSubscript],
+    access: &super::ObjectAccessContext,
+) -> Result<Option<super::ResolvedObjectMethod>, RuntimeError> {
+    let selected = dispatch.resolve(base, ObjectProtocol::Subsref, access)?;
+    Ok(selected.filter(|method| !dotted_invoke::precedes_builtin_subsref(base, steps, method)))
 }
 
 async fn invoke_prepared_subsref<A: std::borrow::Borrow<super::ObjectAccessContext>>(
