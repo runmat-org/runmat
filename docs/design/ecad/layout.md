@@ -57,7 +57,7 @@ circuit sensor {
 ```
 
 ```circuit.layout file=sensor.circuit.layout
-use circuit sensor
+import { sensor } from "./sensor.circuit"
 
 layout sensor {
     outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
@@ -101,7 +101,7 @@ package R0402 = {
 
 | Statement | Declares |
 |---|---|
-| `use circuit <name>` | the circuit the board belongs to (at file level), declared by a `.circuit` file in the same folder; add `from "./<folder>"` for another folder |
+| `import { <name> } from "./<name>.circuit"` | the circuit the board belongs to (at file level): the file that declares it, or a folder holding that file |
 | `stackup <name> { finish, layer … }` | the layer stack: copper, prepreg, core and mask layers with thickness, copper weight and material (`fr4`, or a record with `dk`, `df`, thermal conductivity, density and heat capacity) |
 | `region <name> = { stackup, outline, bends }` | a rigid-flex region with its own stackup and bend lines |
 | `outline`, `cutout` | the board edge and holes in it, as point rings |

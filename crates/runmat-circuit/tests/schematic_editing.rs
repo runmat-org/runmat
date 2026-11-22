@@ -731,7 +731,9 @@ fn outline_on_a_circuit_without_a_board_starts_its_layout() {
             .expect("writes the layout");
         assert!(layout.reprinted, "a new file");
         assert!(
-            layout.text.starts_with("use circuit reg\n\nlayout reg {"),
+            layout
+                .text
+                .starts_with("import { reg } from \"./reg.circuit\"\n\nlayout reg {"),
             "{}",
             layout.text
         );

@@ -261,12 +261,12 @@ fn a_nearer_package_shadows_an_outer_one() {
     assert!(scope.problems().is_empty(), "{:?}", scope.problems());
 }
 
-/// An override's replacement names its design the same way an occurrence does: by name in this
-/// folder, or `from` a folder or package. It binds to the file and prints back by name, with
-/// the file when it is in another folder.
+/// An override's replacement names its design the way an instance does: by the local name an
+/// import gives, pinned on the import line. It binds to the file and prints back by that name;
+/// a name no import gives is an error, even when the folder holds the design.
 #[test]
 fn a_replacement_names_its_design_by_symbol() {
-    let text = "import { row } from \"./row.assembly\"\n\nassembly cabin {\n    instance row : row = {\n        overrides = {\n            seat = { replace = part(galley) }\n            bolt = { replace = part(rivet, from = hardware, revision = \"B\") }\n        }\n    }\n}\n";
+    let text = "import { row } from \"./row.assembly\"\nimport { galley } from \"./galley.part\"\nimport { rivet } from \"../+hardware/rivet.part\" @ \"B\"\n\nassembly cabin {\n    instance row : row = {\n        overrides = {\n            seat = { replace = galley }\n            bolt = { replace = rivet }\n        }\n    }\n}\n";
     let row =
         "import { seat_frame } from \"./seat_frame.part\"\n\nassembly row {\n    instance seat : seat_frame\n    instance bolt : seat_frame\n}\n";
     let scope = scope_with(&[
@@ -292,11 +292,15 @@ fn a_replacement_names_its_design_by_symbol() {
     );
     let printed = print_assembly(&doc, &[]).unwrap();
     assert!(
-        printed.contains("seat = { replace = part(galley) }\n"),
+        printed.contains("seat = { replace = galley }\n"),
         "{printed}"
     );
     assert!(
-        printed.contains("bolt = { replace = part(rivet, from = hardware, revision = \"B\") }\n"),
+        printed.contains("bolt = { replace = rivet }\n"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("import { rivet } from \"../+hardware/rivet.part\" @ \"B\"\n"),
         "{printed}"
     );
     let again = parse_assembly_in("/p/cabin/cabin.assembly", &printed, &scope);
@@ -305,6 +309,70 @@ fn a_replacement_names_its_design_by_symbol() {
         doc.occurrences,
         "{printed}"
     );
+    // `galley.part` sits in the folder, but nothing imports it.
+    let unimported = text.replace("import { galley } from \"./galley.part\"\n", "");
+    let refused = parse_assembly_in("/p/cabin/cabin.assembly", &unimported, &scope);
+    assert!(
+        refused
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("`galley` is not imported")),
+        "{:?}",
+        refused.diagnostics
+    );
+}
+
+/// A written definition record (a mirror's opposite hand) names an imported design; the
+/// folder is not searched, and a written `from` is refused.
+#[test]
+fn a_written_definition_names_an_imported_design() {
+    let row = "import { seat_frame } from \"./seat_frame.part\"\n\nassembly row {\n    instance seat : seat_frame\n}\n";
+    let text = |imports: &str, record: &str| {
+        format!(
+            "{imports}\nassembly cabin {{\n    instance seat : seat_frame\n    mirror seat_port = {{ seeds = [seat], plane = {{ plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }}, hand = opposite(source = {{ definition = {record} }}, configuration = {{ select = named, name = port }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]) }}\n}}\n"
+        )
+    };
+    let imports = "import { seat_frame } from \"./seat_frame.part\"\nimport { galley } from \"./galley.part\"\n";
+    let good = text(imports, "{ kind = part, name = galley }");
+    let scope = scope_with(&[("/p/cabin/row.assembly", row)]);
+    let parsed = parse_assembly_in("/p/cabin/cabin.assembly", &good, &scope);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let printed = print_assembly(&parsed.document.unwrap(), &[]).unwrap();
+    assert!(
+        printed.contains("definition = { kind = part, name = galley }"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("import { galley } from \"./galley.part\"\n"),
+        "{printed}"
+    );
+    for (imports, record, message) in [
+        (
+            "import { seat_frame } from \"./seat_frame.part\"\n",
+            "{ kind = part, name = galley }",
+            "`galley` is not imported",
+        ),
+        (
+            imports,
+            "{ kind = part, name = galley, from = \"./galley.part\" }",
+            "names an imported design",
+        ),
+        (
+            imports,
+            "{ kind = assembly, name = galley }",
+            "not an assembly",
+        ),
+    ] {
+        let refused = parse_assembly_in("/p/cabin/cabin.assembly", &text(imports, record), &scope);
+        assert!(
+            refused
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(message)),
+            "{record}: {:?}",
+            refused.diagnostics
+        );
+    }
 }
 
 /// The sandbox puts a launched project at the workspace root (`/cabin/cabin.assembly`,
@@ -369,7 +437,7 @@ fn a_design_named_by_a_file_key_is_an_error_that_says_to_name_the_design() {
         .collect();
     assert!(
         messages.contains(
-            &"name the design: write `model = { part = bracket }`, not the file \"bracket.part\""
+            &"name the design: write `import { bracket } from \"./bracket.part\"`, then `model = bracket`, not the file \"bracket.part\""
         ),
         "{messages:?}"
     );

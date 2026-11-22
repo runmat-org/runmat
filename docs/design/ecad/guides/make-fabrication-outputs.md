@@ -64,7 +64,7 @@ circuit baro {
 ```
 
 ```circuit.layout file=baro.circuit.layout
-use circuit baro
+import { baro } from "./baro.circuit"
 
 layout baro {
     outline = [[0, 0], [20, 0], [20, 15], [0, 15]]

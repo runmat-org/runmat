@@ -151,14 +151,11 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
     let mut board = None;
     for item in syntax.file().items() {
         match item {
-            Item::Use(u) => match use_item(&u) {
-                Ok(item) => reader.out.uses.push(item),
+            Item::Use(u) => reader.out.diagnostics.push(use_refused(&u)),
+            Item::Import(i) => match import_uses(&i) {
+                Ok(items) => reader.out.uses.extend(items),
                 Err(e) => reader.out.diagnostics.push(e),
             },
-            Item::Import(i) => reader.out.diagnostics.push(diagnostic(
-                i.span(),
-                "a layout reads other files with `use`",
-            )),
             Item::Declaration(d) if d.keyword() == words::LAYOUT => {
                 if board.is_some() {
                     reader
@@ -185,36 +182,85 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
     (out, board)
 }
 
-pub(crate) fn use_item(u: &ast::UseDeclaration) -> Read<UseItem> {
-    let from = match u.source() {
-        Some(ast::UseSource::Path(path)) => path,
-        Some(ast::UseSource::Package(segments)) => segments.join("."),
-        // `use circuit esc as board`: a design of this folder.
-        None if u.symbol().is_some() => String::new(),
-        None => return Err(diagnostic(u.span(), "`use` needs a source")),
-    };
-    if let Some((kind, name)) = u.symbol() {
-        let kind = kind.text();
-        if kind != "library" && crate::runtime::modules::is_file_form(&from) {
-            return Err(diagnostic(
-                u.span(),
-                crate::runtime::modules::file_form_message(&kind, &name.text(), &from),
-            ));
-        }
+/// A layout's import of its circuit `name`, declared by the `.circuit` file `circuit_file`
+/// beside the layout (`stem.circuit` or a path): `import { io } from "./io.circuit"`.
+pub fn circuit_import(circuit_file: &str, name: &str) -> UseItem {
+    let file = circuit_file.rsplit('/').next().unwrap_or(circuit_file);
+    UseItem {
+        symbol: Some((String::new(), name.to_owned())),
+        from: format!("./{file}"),
+        alias: None,
+        revision: None,
+        span: Span::default(),
     }
-    if u.overrides().is_some() {
+}
+
+/// The error for a `use` line, which 0.7.4 replaces with `import`: the import to write.
+pub(crate) fn use_refused(u: &ast::UseDeclaration) -> FeaSyntaxDiagnostic {
+    let from = match u.source() {
+        Some(ast::UseSource::Path(path)) => Some(path),
+        Some(ast::UseSource::Package(segments)) => Some(segments.join(".")),
+        None => None,
+    };
+    let pin = u
+        .pin()
+        .map(|r| format!(" @ {}", runmat_language::json::quote(&r)))
+        .unwrap_or_default();
+    let import = match (u.symbol(), from) {
+        (Some((_, name)), from) => {
+            let name = name.text();
+            let spec = match u.alias() {
+                Some(alias) => format!("{name} as {}", alias.text()),
+                None => name.clone(),
+            };
+            let from = from.unwrap_or_else(|| format!("./{name}.circuit"));
+            format!(
+                "import {{ {spec} }} from {}{pin}",
+                runmat_language::json::quote(&from)
+            )
+        }
+        (None, Some(from)) if from.to_ascii_lowercase().ends_with(".circuit") => format!(
+            "import {{ <entries> }} from {}{pin}",
+            runmat_language::json::quote(&from)
+        ),
+        (None, Some(from)) => format!(
+            "import * as {} from {}{pin}",
+            u.alias().map(|a| a.text()).unwrap_or_else(|| "lib".into()),
+            runmat_language::json::quote(&from)
+        ),
+        (None, None) => "import { <name> } from \"<path>\"".into(),
+    };
+    diagnostic(
+        u.span(),
+        format!("`use` is replaced by `import` since 0.7.4: write `{import}`"),
+    )
+}
+
+/// The names an `import` line gives a circuit or a layout. A name keeps the kind it is declared
+/// with: the item's kind is empty until the file is read (`crate::runtime::modules`).
+pub(crate) fn import_uses(import: &ast::Import) -> Read<Vec<UseItem>> {
+    if !import.is_list_form() || import.is_export() {
         return Err(diagnostic(
-            u.span(),
-            "a `use` here takes no `{ … }` overrides",
+            import.span(),
+            "expected `import { <name> } from \"<path>\"` or `import * as <name> from \"<folder>\"`",
         ));
     }
-    Ok(UseItem {
-        symbol: u.symbol().map(|(kind, name)| (kind.text(), name.text())),
-        from,
-        alias: u.alias().map(|a| a.text()),
-        revision: u.pin(),
-        span: u.span(),
-    })
+    let items = runmat_language::document::import_items(import);
+    if items.is_empty() {
+        return Err(diagnostic(
+            import.span(),
+            "expected `import { <name> } from \"<path>\"`",
+        ));
+    }
+    Ok(items
+        .into_iter()
+        .map(|mut item| {
+            if let Some((kind, _)) = item.symbol.as_mut() {
+                kind.clear();
+            }
+            item
+        })
+        .collect())
 }
 
 impl Reader<'_> {

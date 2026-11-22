@@ -59,7 +59,7 @@ fn build_from_plan() {
         .filter(|w| !w.is_empty())
         .collect();
 
-    let mut start = format!("use circuit {name}\n\nlayout {name} {{\n");
+    let mut start = format!("import {{ {name} }} from \"./{name}.circuit\"\n\nlayout {name} {{\n");
     for w in &lines {
         match w[0] {
             "outline" => {

@@ -400,7 +400,7 @@ impl<'a> Editor<'a> {
         sheet_def_of(self.project, instance)
     }
 
-    /// The sheet `name` as this file declares it (sheets brought in by `use` are read-only here).
+    /// The sheet `name` as this file declares it (sheets brought in by an import are read-only here).
     pub fn own_sheet(&self, name: &str) -> Result<&'a SheetDef, EditError> {
         self.project.own.sheets.get(name).ok_or_else(|| {
             EditError::new(format!(

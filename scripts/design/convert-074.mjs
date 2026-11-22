@@ -36,6 +36,7 @@ export const RULES = [
   ['assign', 'A body\'s own material is a relation: `material = { body = feature.x.body, material = material.pex }` becomes `assign material.pex to feature.x.body`.'],
   ['columns', 'A BOM column with no settings is a call: `{ column = { column = item } }` becomes `{ column = item() }`.'],
   ['paths', 'A design named from another folder names its file: `use part arm from "./parts" as a` becomes `use part arm from "./parts/arm.part" as a`, and `model = { part = arm, from = "../arm" }` becomes `model = { part = arm, from = "../arm/arm.part" }`. A design in the same folder and a package (`from hardware`) stay as written.'],
+  ['circuit_imports', 'A circuit\'s or board\'s `use` lines become imports: `use circuit io` becomes `import { io } from "./io.circuit"`, `use sheet buck from "./power" as reg` becomes `import { buck as reg } from "./power"`, a library file `use "lib/parts.circuit"` becomes an import of the entries the file names (`import { "LDO-3V3", sot23 } from "lib/parts.circuit"`), and a folder `use "lib/conn" as conn` becomes `import * as conn from "lib/conn"`.'],
   ['imports', 'A design another file holds comes in through an import at the top of the file: `use part arm from "./parts/arm.part" as a { … }` becomes `import { arm } from "./parts/arm.part"` and `instance a : arm = { … }`, with `override <target> { … }` blocks gathered into `overrides = { <target> = { … } }` and `input.x = v` written `inputs = { x = v }`. A file-level `use material aluminum from "./materials"` becomes `import { aluminum } from "./materials"`, `use "./lib" as lib` becomes `import * as lib from "./lib"`, a drawing\'s `model = { part = arm, from = "./arm.part" }` becomes `model = arm`, an interface frame\'s `part = skeleton, from = "…"` becomes `part = skeleton`, and a fastener `family = { kind = part, name = hi_lok, from = "…" }` becomes `family = hi_lok`. A design in the same folder or a package is imported from its file.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
@@ -575,6 +576,11 @@ export function convertDesignSource(text, dialect, file = null) {
     if (assigned !== out) converter.note('assign');
     out = assigned;
   }
+  if (dialect === 'circuit' || dialect === 'circuit.layout') {
+    const imported = circuitImportsRule(out, file, fileFolders);
+    if (imported !== out) converter.note('circuit_imports');
+    out = imported;
+  }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     // Designs in other folders by file first (needs the file's place), then imports.
     if (file) out = designPaths(out, file, fileFolders);
@@ -1092,6 +1098,78 @@ export function importsRule(text, file, folders = fileFolders) {
     result.splice(at, 0, ...importLines);
   }
   return result.join('\n');
+}
+
+/** The names a library `.circuit` declares: part MPNs, footprints and symbols. */
+function libraryNames(text) {
+  const names = [];
+  const re = /^(?:part|footprint|symbol)\s+("(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*)\s*=/gm;
+  for (let m; (m = re.exec(text)); ) names.push(m[1].startsWith('"') ? JSON.parse(m[1]) : m[1]);
+  return names;
+}
+
+/** `name` as an import list writes it: quoted when it is not an identifier. */
+const importName = (name) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : JSON.stringify(name));
+
+/**
+ * Rule `circuit_imports`: a circuit's or board's `use` lines become imports. `use circuit io`
+ * becomes `import { io } from "./io.circuit"` (the file in the folder that declares it); `use
+ * sheet buck from "./power" as reg` becomes `import { buck as reg } from "./power"`; `use
+ * "lib/parts.circuit"` becomes an import of the library entries the file names (`import {
+ * "LDO-3V3", sot23 } from "lib/parts.circuit"`); `use "lib/conn" as conn` and `use library
+ * passives from "lib/passives"` become `import * as …`.
+ */
+export function circuitImportsRule(text, file, folders = fileFolders) {
+  const here = file ? path.dirname(file) : null;
+  const NAME = '[A-Za-z_][A-Za-z0-9_]*';
+  const SRC = '("[^"]*"|[A-Za-z_][A-Za-z0-9_.]*)';
+  const named = new RegExp(`^use (circuit|sheet|interface|net_class) (${NAME})(?: from ${SRC})?(?: @ ("[^"]*"))?(?: as (${NAME}))?\\s*$`);
+  const library = new RegExp(`^use library (${NAME}) from ${SRC}(?: @ ("[^"]*"))?(?: as (${NAME}))?\\s*$`);
+  const folder = new RegExp(`^use ("[^"]*")(?: @ ("[^"]*"))?(?: as (${NAME}))?\\s*$`);
+  const pinText = (pin) => (pin ? ` @ ${pin}` : '');
+  const srcText = (src) => (src.startsWith('"') ? JSON.parse(src) : `./+${src.split('.').join('/+')}`);
+  let changed = false;
+  const lines = text.split('\n').map((line) => {
+    let m = named.exec(line);
+    if (m) {
+      const [, kind, name, src, pin, alias] = m;
+      let from;
+      if (kind === 'circuit') {
+        from = importPath(folders, here, 'circuit', name, src);
+        if (from === '.') from = `./${name}.circuit`;
+      } else {
+        from = src === undefined ? '.' : srcText(src);
+      }
+      changed = true;
+      const spec = alias && alias !== name ? `${name} as ${alias}` : name;
+      return `import { ${spec} } from ${JSON.stringify(from)}${pinText(pin)}`;
+    }
+    m = library.exec(line);
+    if (m) {
+      const [, name, src, pin, alias] = m;
+      changed = true;
+      return `import * as ${alias ?? name} from ${JSON.stringify(srcText(src))}${pinText(pin)}`;
+    }
+    m = folder.exec(line);
+    if (!m) return line;
+    const [, src, pin, alias] = m;
+    const from = JSON.parse(src);
+    if (!from.endsWith('.circuit')) {
+      changed = true;
+      return `import * as ${alias ?? 'lib'} from ${src}${pinText(pin)}`;
+    }
+    // A library file: import the entries this file names.
+    const libText = here === null ? null
+      : (folders.list(path.dirname(path.join(here, from))).find(([f]) => f === path.basename(from)) ?? [])[1];
+    if (!libText) return line;
+    const used = new Set();
+    for (const t of text.matchAll(/"((?:[^"\\]|\\.)*)"|([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(t[1] ?? t[2]);
+    const names = libraryNames(libText).filter((n) => used.has(n));
+    if (!names.length) return line;
+    changed = true;
+    return `import { ${names.map(importName).join(', ')} } from ${src}${pinText(pin)}`;
+  });
+  return changed ? lines.join('\n') : text;
 }
 
 export function dialectOf(file) {

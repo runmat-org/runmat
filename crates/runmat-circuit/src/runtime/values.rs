@@ -187,7 +187,7 @@ fn fill(doc: &str, param: &mut Param, files: &Files, values: &Values, out: &mut 
     }
 }
 
-/// Fills every computed param of `design` (the circuit `doc`'s, before `use` lines bring other
+/// Fills every computed param of `design` (the circuit `doc`'s, before its imports bring other
 /// circuits in) from `values`, listing the calls still to run and the ones that fail.
 pub fn fill_values(design: &mut Design, doc: &str, files: &Files, values: &Values) -> Outcome {
     let mut out = Outcome::default();

@@ -1,14 +1,15 @@
-//! Library `.circuit` files and `use "<path>.circuit"`.
+//! Library `.circuit` files and the entries a file imports from them.
 //!
 //! A `.circuit` with no `circuit` block is a library of `footprint`, `symbol` and `part`
-//! declarations. `use "lib/sensors.circuit"` brings its declarations into the using file's
-//! scope by name (parts by MPN, footprints and symbols by identifier), and a library may use
-//! other libraries. Resolution is depth-first in `use` order, each file read once, so the same
-//! files always give the same scope.
+//! declarations. `import { "LDO-3V3", sot23 } from "lib/regulators.circuit"` brings the named
+//! entries into the importing file's scope (parts by MPN, footprints and symbols by name),
+//! with the footprints and symbols those parts use. A library may import from other libraries.
+//! Resolution is depth-first in import order, each file read once, so the same files always
+//! give the same scope.
 //!
 //! A name declared in two files is an error that names both; a library reached twice through
-//! different paths is the same file, not a second declaration. A cycle of `use` lines is an
-//! error listing the chain, and a file that can't be read is an error naming its path.
+//! different paths is the same file, not a second declaration. A cycle of imports is an error
+//! listing the chain, and a file that can't be read is an error naming its path.
 
 use super::{resolve_path, Files};
 use crate::ir::{CircuitUse, Design};
@@ -17,7 +18,7 @@ use crate::library::checks;
 use crate::syntax::parse_circuit;
 use std::collections::BTreeMap;
 
-/// A problem resolving libraries, reported in `file` at the byte range of the `use` line's
+/// A problem resolving libraries, reported in `file` at the byte range of the import's
 /// path (or at the start when it has none).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryError {
@@ -41,7 +42,8 @@ fn gather(
     done: &mut Vec<String>,
     out: &mut Vec<(String, Design)>,
 ) -> Result<(), LibraryError> {
-    for u in design.uses.iter().filter(|u| u.is_library_file()) {
+    let mut seen: Vec<String> = Vec::new();
+    for u in design.uses.iter().filter(|u| u.imports_file()) {
         let path = resolve_path(doc, &u.from);
         let at = use_span(text, u);
         let err = |message: String| LibraryError {
@@ -58,16 +60,22 @@ fn gather(
                 chain.join(" → ")
             )));
         }
-        if done.contains(&path) {
+        if done.contains(&path) || seen.contains(&path) {
             continue;
         }
+        seen.push(path.clone());
         let Some(lib_text) = files.get(&path) else {
-            return Err(err(format!(
-                "the library \"{}\" can't be read: no file {path}",
-                u.from
-            )));
+            return Err(err(format!("\"{}\" can't be read: no file {path}", u.from)));
+        };
+        // An imported circuit (not a library) reports its own errors where it is compiled.
+        let is_circuit = |text: &str| {
+            text.lines()
+                .any(|line| line.trim_start().starts_with("circuit "))
         };
         let parsed = parse_circuit(&path, lib_text);
+        if parsed.design.is_none() && is_circuit(lib_text) {
+            continue;
+        }
         let Some(lib) = parsed.design else {
             let first = parsed
                 .diagnostics
@@ -79,11 +87,9 @@ fn gather(
                 u.from
             )));
         };
+        // A circuit's import of another circuit's sheets is `crate::syntax::resolve_uses`'s.
         if !lib.library {
-            return Err(err(format!(
-                "\"{}\" is a design (it has a `circuit` block); `use \"….circuit\"` takes a library of footprints, symbols and parts",
-                u.from
-            )));
+            continue;
         }
         stack.push(path.clone());
         gather(&path, lib_text, &lib, files, stack, done, out)?;
@@ -94,7 +100,7 @@ fn gather(
     Ok(())
 }
 
-/// The byte range of a `use` line's quoted path in `text`.
+/// The byte range of an import's quoted path in `text`.
 fn use_span(text: &str, u: &CircuitUse) -> (usize, usize) {
     let quoted = format!("\"{}\"", u.from);
     text.find(&quoted)
@@ -145,12 +151,21 @@ pub fn resolve(
     for name in design.parts.keys() {
         claim("part", name, doc, &mut origins).map_err(own_err)?;
     }
+    let wanted = wanted(doc, design, &used).map_err(|(u, message)| {
+        let span = use_span(text, u);
+        LibraryError {
+            file: doc.to_owned(),
+            start: span.0,
+            end: span.1,
+            message,
+        }
+    })?;
     for (path, lib) in used {
         let at = |message: String| {
             let span = design
                 .uses
                 .iter()
-                .find(|u| u.is_library_file())
+                .find(|u| u.imports_file())
                 .map(|u| use_span(text, u))
                 .unwrap_or((0, 0));
             LibraryError {
@@ -160,20 +175,73 @@ pub fn resolve(
                 message,
             }
         };
+        let wants = |name: &str| wanted.contains(&(path.clone(), name.to_owned()));
         for (name, f) in lib.footprints {
-            claim("footprint", &name, &path, &mut origins).map_err(at)?;
-            out.footprints.insert(name, f);
+            if wants(&name) {
+                claim("footprint", &name, &path, &mut origins).map_err(at)?;
+                out.footprints.insert(name, f);
+            }
         }
         for (name, s) in lib.symbols {
-            claim("symbol", &name, &path, &mut origins).map_err(at)?;
-            out.symbols.insert(name, s);
+            if wants(&name) {
+                claim("symbol", &name, &path, &mut origins).map_err(at)?;
+                out.symbols.insert(name, s);
+            }
         }
         for (name, p) in lib.parts {
-            claim("part", &name, &path, &mut origins).map_err(at)?;
-            out.parts.insert(name, p);
+            if wants(&name) {
+                claim("part", &name, &path, &mut origins).map_err(at)?;
+                out.parts.insert(name, p);
+            }
         }
     }
     Ok((out, origins))
+}
+
+/// The library entries `design` (the file `doc`) brings into scope, as `(library file, name)`:
+/// each entry it imports by name, and the footprints and symbols those parts (and the file's own
+/// parts) use, from any library reached. An imported name no library declares is an error.
+fn wanted<'a>(
+    doc: &str,
+    design: &'a Design,
+    used: &[(String, Design)],
+) -> Result<std::collections::BTreeSet<(String, String)>, (&'a CircuitUse, String)> {
+    use std::collections::BTreeSet;
+    let mut out: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut parts: Vec<crate::library::catalog::PartRecord> =
+        design.parts.values().cloned().collect();
+    for u in design.uses.iter().filter(|u| u.imports_file()) {
+        let path = resolve_path(doc, &u.from);
+        let Some((_, lib)) = used.iter().find(|(p, _)| *p == path) else {
+            continue;
+        };
+        let Some((_, name)) = &u.symbol else {
+            continue;
+        };
+        if let Some(part) = lib.parts.get(name) {
+            parts.push(part.clone());
+        } else if !lib.footprints.contains_key(name) && !lib.symbols.contains_key(name) {
+            return Err((
+                u,
+                format!("the library \"{}\" declares no `{name}`", u.from),
+            ));
+        }
+        out.insert((path, name.clone()));
+    }
+    // What the parts use: their symbols and footprints, wherever a library declares them.
+    for part in &parts {
+        let mut needs: Vec<&str> = vec![part.package.as_str()];
+        needs.extend(part.footprint.as_deref());
+        needs.extend(part.symbol.as_deref());
+        for need in needs {
+            for (path, lib) in used {
+                if lib.footprints.contains_key(need) || lib.symbols.contains_key(need) {
+                    out.insert((path.clone(), need.to_owned()));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The checks a library passes on its own, for the declarations the file `doc` holds (those
@@ -207,12 +275,12 @@ pub fn library_findings(doc: &str, own: &Design, scope: &Design, files: &Files) 
     out
 }
 
-/// The library files `doc`'s `use` lines name, resolved to paths, for the host to read.
+/// The `.circuit` files `doc` imports from, resolved to paths, for the host to read.
 pub fn library_dependencies(doc: &str, design: &Design) -> Vec<String> {
     design
         .uses
         .iter()
-        .filter(|u| u.is_library_file())
+        .filter(|u| u.imports_file())
         .map(|u| resolve_path(doc, &u.from))
         .collect()
 }

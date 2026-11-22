@@ -41,7 +41,7 @@ circuit baro {
 ```
 
 ```circuit.layout file=baro.circuit.layout
-use circuit baro
+import { baro } from "./baro.circuit"
 
 layout baro {
     outline = [[0, 0], [20, 0], [20, 15], [0, 15]]
@@ -56,7 +56,7 @@ layout baro {
 }
 ```
 
-- `use circuit baro` finds the circuit that a `.circuit` file in the same folder declares. A board in another folder adds `from "./<folder>"`.
+- `import { baro } from "./baro.circuit"` names the circuit the board lays out. A board in another folder writes that folder's path.
 - `outline` is the board edge as a ring of points, in millimeters.
 - `limits` holds the fabricator's minimums: clearance, track width, via and drill sizes, annular ring, hole spacing, copper-to-edge and silk-to-pad. Every design-rule finding names the limit it broke and where that limit is written.
 - `stackup` lists the layers top to bottom. The Layer stack command writes a stackup for a layer count and a board thickness.

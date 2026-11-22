@@ -1,14 +1,12 @@
-//! How a `.circuit` or `.circuit.layout` names the circuits it uses: by symbol, through the
-//! folder scope, as parts and assemblies name designs (report 12 §3).
+//! How a `.circuit` or `.circuit.layout` names the circuits it imports: by name, from a file
+//! or a folder, as parts and assemblies name designs (0.7.4 language §3.3).
 //!
-//! - `use circuit esc as board`: the circuit `esc` declared by a `.circuit` file in this folder;
-//! - `use circuit power from "./power"`: one declared in the folder `./power`;
-//! - `use sheet buck from "./power" as reg`: the sheet `buck` of whichever circuit in that
-//!   folder declares it (an interface or net class is found the same way);
-//! - `use circuit esc from hardware`: a `+hardware` package in this folder or one above it.
+//! - `import { esc } from "./esc.circuit"`: the circuit, sheet, interface or net class `esc`
+//!   declared by that file, or a library entry when the file is a library;
+//! - `import { power } from "./power"`: the one declared by a `.circuit` file in that folder;
+//! - `import { buck as reg } from "./power/power.circuit"`: one sheet, under a local name.
 //!
-//! A design named by its file (`from "./esc.circuit"`) is an error that says how to name it.
-//! Library folders (`use library passives from "lib/passives"`) keep their paths.
+//! An import names no kind: each name keeps the kind it is declared with.
 
 use super::{resolve_path, Files, CIRCUIT_SUFFIX};
 use crate::syntax::parse_circuit;
@@ -27,7 +25,7 @@ fn is_path(from: &str) -> bool {
     from.starts_with('.') || from.starts_with('/') || from.contains('/')
 }
 
-/// Whether `from` names one design file (the refused file form).
+/// Whether `from` names one file rather than a folder.
 pub fn is_file_form(from: &str) -> bool {
     let lower = from.to_ascii_lowercase();
     [
@@ -39,17 +37,6 @@ pub fn is_file_form(from: &str) -> bool {
     ]
     .iter()
     .any(|ext| lower.ends_with(ext))
-}
-
-/// The error for a `use <kind> <name> from "<file>"` line: the symbol form to write instead.
-pub fn file_form_message(kind: &str, name: &str, from: &str) -> String {
-    let folder = folder_of(from).trim_start_matches("./");
-    let module = if folder.is_empty() || folder == "." {
-        String::new()
-    } else {
-        format!(" from \"./{folder}\"")
-    };
-    format!("name the design: write `use {kind} {name}{module} as …`, not the file \"{from}\"")
 }
 
 /// The folders, nearest first, where `from` (as written in the file `doc`) looks: the file's
@@ -80,8 +67,8 @@ pub fn folders(doc: &str, from: &str) -> Vec<String> {
         .collect()
 }
 
-/// The folder listings (`<folder>/`) a host reads so the uses of `doc` can resolve; for a
-/// library file (`use "lib/parts.circuit"`), the file itself.
+/// The folder listings (`<folder>/`) a host reads so the imports of `doc` can resolve; for an
+/// import from a file (`import { io } from "./io.circuit"`), the file itself.
 pub fn folder_dependencies(doc: &str, from: &str) -> Vec<String> {
     if from.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) {
         return vec![resolve_path(doc, from)];
@@ -107,7 +94,8 @@ fn declares_circuit(text: &str, name: &str) -> bool {
     })
 }
 
-/// Whether the circuit file `path` declares the `kind name` a `use` line asks for.
+/// Whether the circuit file `path` declares the `kind name` an import asks for; with no kind,
+/// whether it declares `name` as anything an import can name ([`declared_kind`]).
 fn declares(path: &str, text: &str, kind: &str, name: &str) -> bool {
     if kind == "circuit" {
         return declares_circuit(text, name);
@@ -116,10 +104,30 @@ fn declares(path: &str, text: &str, kind: &str, name: &str) -> bool {
         return false;
     };
     match kind {
-        "sheet" => design.sheets.contains_key(name),
-        "interface" => design.interfaces.contains_key(name),
-        "net_class" => design.net_classes.contains_key(name),
-        _ => false,
+        "" => declared_kind(&design, name).is_some(),
+        kind => declared_kind(&design, name) == Some(kind),
+    }
+}
+
+/// The kind `design` declares `name` as: `circuit`, `sheet`, `interface` or `net_class`, or
+/// `library` for an entry (part, footprint or symbol) of a library file.
+pub fn declared_kind(design: &crate::ir::Design, name: &str) -> Option<&'static str> {
+    if design.library {
+        let entry = design.parts.contains_key(name)
+            || design.footprints.contains_key(name)
+            || design.symbols.contains_key(name);
+        return entry.then_some("library");
+    }
+    if design.name == name {
+        Some("circuit")
+    } else if design.sheets.contains_key(name) {
+        Some("sheet")
+    } else if design.interfaces.contains_key(name) {
+        Some("interface")
+    } else if design.net_classes.contains_key(name) {
+        Some("net_class")
+    } else {
+        None
     }
 }
 
@@ -132,8 +140,25 @@ pub fn locate(
     from: &str,
     files: &Files,
 ) -> Result<String, String> {
+    let what = if kind.is_empty() {
+        format!("`{name}`")
+    } else {
+        format!("`{kind} {name}`")
+    };
     if is_file_form(from) {
-        return Err(file_form_message(kind, name, from));
+        if !from.to_ascii_lowercase().ends_with(CIRCUIT_SUFFIX) {
+            return Err(format!(
+                "\"{from}\" is not a `.circuit` file; a circuit imports circuits, sheets, interfaces, net classes and library entries from `.circuit` files"
+            ));
+        }
+        let path = resolve_path(doc, from);
+        let Some(text) = files.get(&path) else {
+            return Err(format!("\"{from}\" can't be read: no file {path}"));
+        };
+        if declares(&path, text, kind, name) {
+            return Ok(path);
+        }
+        return Err(format!("\"{from}\" declares no {what}"));
     }
     for folder in folders(doc, from) {
         let found: Vec<&String> = files
@@ -149,7 +174,7 @@ pub fn locate(
             [one] => return Ok((*one).clone()),
             [a, b, ..] => {
                 return Err(format!(
-                    "`{kind} {name}` is declared twice in one folder: {a} and {b}"
+                    "{what} is declared twice in one folder: {a} and {b}"
                 ))
             }
             [] => {}
@@ -160,7 +185,7 @@ pub fn locate(
     } else {
         format!("`{from}`")
     };
-    Err(format!("no `{kind} {name}` in {place}"))
+    Err(format!("no {what} in {place}"))
 }
 
 #[cfg(test)]
@@ -205,20 +230,33 @@ mod tests {
             folder_dependencies("/p/esc/main.circuit", "parts"),
             ["/p/esc/+parts/", "/p/+parts/", "/+parts/"]
         );
-        assert!(locate(
-            "/p/a.circuit.layout",
-            "circuit",
-            "esc",
-            "./esc/main.circuit",
-            &f
-        )
-        .unwrap_err()
-        .starts_with("name the design"));
+        // A file path names the file; an import names no kind.
+        assert_eq!(
+            locate(
+                "/p/a.circuit.layout",
+                "circuit",
+                "esc",
+                "./esc/main.circuit",
+                &f
+            ),
+            Ok("/p/esc/main.circuit".into())
+        );
+        assert_eq!(
+            locate("/p/a.circuit.layout", "", "esc", "./esc/main.circuit", &f),
+            Ok("/p/esc/main.circuit".into())
+        );
+        assert_eq!(
+            locate("/p/a.circuit", "", "esc", "./esc", &f),
+            Ok("/p/esc/main.circuit".into())
+        );
+        assert!(locate("/p/a.circuit", "", "nope", "./esc/main.circuit", &f)
+            .unwrap_err()
+            .contains("declares no `nope`"));
     }
 
     #[test]
     fn a_library_use_depends_on_its_file() {
-        // The browser server marks a `use "<lib>.circuit"` line "not loaded yet" while this path
+        // The browser server marks an import of a library file "not loaded yet" while this path
         // is pending.
         assert_eq!(
             folder_dependencies("/p/electrical/fc/fc.circuit", "../library/parts.circuit"),

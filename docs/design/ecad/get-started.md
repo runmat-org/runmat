@@ -73,7 +73,7 @@ The check runs the electrical rules, the design-review suites and every simulati
 Create `sensor.circuit.layout` with its outline and the fabricator's limits:
 
 ```circuit.layout file=sensor.circuit.layout
-use circuit sensor
+import { sensor } from "./sensor.circuit"
 
 layout sensor {
     outline = [[0, 0], [40, 0], [40, 25], [0, 25]]

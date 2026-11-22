@@ -395,18 +395,22 @@ pub struct VariantDef {
     pub overrides: BTreeMap<String, Fitting>,
 }
 
-/// A `use` line of a `.circuit` file: what the file takes from another circuit or a library.
+/// One name an `import` line of a `.circuit` file gives: what the file takes from another
+/// circuit or a library.
 ///
-/// - `use circuit power`: every sheet, interface and net class of the circuit `power`, declared
-///   by a `.circuit` file of this folder (`from "./power"` for another folder);
-/// - `use sheet buck from "./power" as reg`: one sheet of a circuit in that folder, under a
-///   local name;
-/// - `use interface usb2 from "./lib"`: one interface;
-/// - `use library passives from "lib/passives" @ "R3"`: a part library, pinned to a revision;
-/// - `use "lib/connectors" as conn`: a whole library folder.
+/// - `import { power } from "./power/power.circuit"`: every sheet, interface and net class of
+///   the circuit `power`;
+/// - `import { buck as reg } from "./power"`: one sheet of the circuit in that folder that
+///   declares it, under a local name (an interface or net class the same way);
+/// - `import { "LDO-3V3", sot23 } from "./lib/regulators.circuit"`: entries of a library file
+///   (parts by MPN, footprints, symbols);
+/// - `import * as conn from "./lib/connectors"`: a whole library folder.
+///
+/// An import names no kind: `symbol.0` is empty until the file is read, and each name keeps
+/// the kind it is declared with (`crate::runtime::modules::declared_kind`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CircuitUse {
-    /// `Some((kind, name))`: one symbol; `None`: a whole folder under `alias`.
+    /// `Some((kind, name))`: one name; `None`: a whole folder under `alias`.
     pub symbol: Option<(String, String)>,
     pub from: String,
     pub alias: Option<String>,
@@ -414,14 +418,10 @@ pub struct CircuitUse {
 }
 
 impl CircuitUse {
-    /// Whether the line uses a library file: `use "<path>.circuit"`.
-    pub fn is_library_file(&self) -> bool {
-        self.symbol.is_none() && self.from.to_ascii_lowercase().ends_with(".circuit")
+    /// Whether the import names one `.circuit` file (a design or a library).
+    pub fn imports_file(&self) -> bool {
+        self.symbol.is_some() && self.from.to_ascii_lowercase().ends_with(".circuit")
     }
-
-    /// The kinds a circuit takes from other files.
-    pub const KINDS: &'static [&'static str] =
-        &["circuit", "sheet", "interface", "net_class", "library"];
 
     /// The name the file refers to it by.
     pub fn local_name(&self) -> Option<&str> {
@@ -434,7 +434,7 @@ impl CircuitUse {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Design {
     pub name: String,
-    /// The file's `use` lines, in order.
+    /// The file's imports, one per name, in order.
     pub uses: Vec<CircuitUse>,
     pub sheets: BTreeMap<String, SheetDef>,
     pub root: String,
@@ -451,7 +451,7 @@ pub struct Design {
     /// The file's `symbol` declarations, by name.
     pub symbols: BTreeMap<String, crate::library::Symbol>,
     /// A library: a `.circuit` with no `circuit` block, holding only `footprint`, `symbol` and
-    /// `part` declarations (and the `use` lines of the libraries it builds on).
+    /// `part` declarations (and the imports of the libraries it builds on).
     pub library: bool,
 }
 

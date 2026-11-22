@@ -1,4 +1,4 @@
-use circuit usb_bridge
+import { usb_bridge } from "./usb_bridge.circuit"
 
 layout usb_bridge {
     outline = [[-15, -10], [15, -10], [15, 10], [-15, 10]]

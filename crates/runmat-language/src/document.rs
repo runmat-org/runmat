@@ -548,9 +548,14 @@ pub fn print_imports(items: &[UseItem]) -> Vec<String> {
                 ),
             )),
             Some((_, name)) => {
+                let written = if is_identifier(name) {
+                    name.clone()
+                } else {
+                    quote(name)
+                };
                 let spec = match &item.alias {
-                    Some(alias) if alias != name => format!("{name} as {alias}"),
-                    _ => name.clone(),
+                    Some(alias) if alias != name => format!("{written} as {alias}"),
+                    _ => written,
                 };
                 let key = (item.from.clone(), item.revision.clone());
                 match lines.iter_mut().find(|(k, _)| *k == key) {

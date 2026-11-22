@@ -59,7 +59,7 @@ circuit sensor {
 Its board, before placement:
 
 ```circuit.layout file=sensor.circuit.layout
-use circuit sensor
+import { sensor } from "./sensor.circuit"
 
 layout sensor {
     outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
@@ -99,15 +99,15 @@ Inside a sheet:
 | `blanket <name> = { nets, class, <params> }` | one class and set of parameters over several nets, such as `blanket rails = { nets = [VIN, GND], class = power }`; a net's own `class` wins |
 | `text <name> = "<words>"` | a note drawn on the sheet, such as `text note1 = "5 V in from J1"`; it has no electrical meaning |
 
-## Library files and `use`
+## Library files and imports
 
-A library `.circuit` holds `footprint`, `symbol` and `part` declarations at file level and no `circuit` block. A circuit or another library brings them into scope with `use "<path>.circuit"`, with the path relative to the file:
+A library `.circuit` holds `footprint`, `symbol` and `part` declarations at file level and no `circuit` block. A circuit or another library imports the entries it uses by name, with the path relative to the file. A part MPN that is not an identifier is quoted:
 
 ```circuit fragment
-use "../library/parts.circuit"
+import { "GPS-M12", "ADC-12B-QFN24" } from "../library/parts.circuit"
 ```
 
-`use` lines go at the top of the file. Other `use` forms name designs in other folders: `use circuit power from "./power"` and `use sheet buck from "./power" as reg`. See [Footprints](/docs/ecad/footprints#libraries) for how library names resolve.
+Imports go at the top of the file. The same form brings in circuits, sheets, interfaces and net classes from other files: `import { power } from "./power/power.circuit"`, or `import { buck as reg } from "./power"` for the sheet `buck` of the circuit in the folder `power`. An imported part's footprint and symbol come with it. See [Footprints](/docs/ecad/footprints#libraries) for how library names resolve.
 
 ## Project layout
 

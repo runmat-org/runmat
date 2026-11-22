@@ -707,7 +707,8 @@ impl FeaParser {
                         cursor += 1;
                         break;
                     }
-                    if !is_name_token_at(self, index) {
+                    // A name that is not a word is quoted: a library entry `"LDO-3V3"`.
+                    if !is_name_token_at(self, index) && !self.at(index, FeaTokenKind::String) {
                         return fail(self, index);
                     }
                     self.tree.node(NodeKind::Name, index, index + 1);

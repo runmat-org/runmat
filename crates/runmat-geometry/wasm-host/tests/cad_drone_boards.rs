@@ -1,5 +1,5 @@
 //! The camera drone's boards in its assembly, on OCCT through `runmat_cad_call` (the Desktop and
-//! browser worker's entry): `use circuit esc` and `use circuit flight_controller` draw each
+//! browser worker's entry): the `esc` and `flight_controller` circuit instances draw each
 //! board's 3D model with its components at the occurrence's placement.
 //! `RUNMAT_DRONE_SRC=<folder>` compiles another copy of the project instead.
 

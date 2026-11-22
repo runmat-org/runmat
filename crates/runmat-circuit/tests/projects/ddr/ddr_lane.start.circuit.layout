@@ -1,4 +1,4 @@
-use circuit ddr_lane
+import { ddr_lane } from "./ddr_lane.circuit"
 
 layout ddr_lane {
     outline = [[-20, -12], [20, -12], [20, 12], [-20, 12]]

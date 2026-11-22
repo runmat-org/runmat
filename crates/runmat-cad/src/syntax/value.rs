@@ -156,8 +156,13 @@ impl ValueSyntax for DocumentValues<'_> {
         if let Some(text) = imported_design(key, value, self) {
             return Some(text);
         }
-        // Other design references (a mirror's opposite hand, `{ definition = { kind, name } }`)
-        // print by name, with the folder when it is not this file's.
+        // A written definition record (a mirror's opposite hand) names its design by the local
+        // name its import gives: `{ kind = part, name = rib }`.
+        if key == "definition" {
+            if let Some(text) = imported_definition(value, self) {
+                return Some(text);
+            }
+        }
         if let Some(symbolic) = crate::modules::unbound(key, value, self.path) {
             return Some(runmat_language::json::print_json(&symbolic, self, 1));
         }
@@ -581,6 +586,39 @@ fn print_bare(expr: &ValueExpr) -> Option<String> {
             format!("{kind}.{stem}.{}{pin}", xref.name.0)
         }
     })
+}
+
+/// A definition record (`{ kind, file, part? }`) as `{ kind = part, name = <local> }`, its
+/// design imported at the head of the file.
+fn imported_definition(value: &Json, values: &DocumentValues<'_>) -> Option<String> {
+    let Json::Object(entries) = value else {
+        return None;
+    };
+    let file = entries
+        .iter()
+        .find(|(k, _)| k == "file")
+        .and_then(|(_, v)| v.as_str())?;
+    crate::modules::kind_of_file(file)?;
+    let name = match entries.iter().find(|(k, _)| k == "part").map(|(_, v)| v) {
+        Some(Json::String(part)) => part.clone(),
+        Some(_) => return None,
+        None => crate::modules::stem_name(file),
+    };
+    let from = crate::modules::import_path(values.path, file);
+    let local = runmat_language::document::import_name(&name, &from, None);
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    for (k, v) in entries {
+        match k.as_str() {
+            "file" => fields.push(("name".into(), Json::String(local.clone()))),
+            "part" => {}
+            _ => fields.push((k.clone(), v.clone())),
+        }
+    }
+    Some(runmat_language::json::print_json(
+        &Json::Object(fields),
+        values,
+        1,
+    ))
 }
 
 /// A design a value names by file (a view's `model`, a fastener `family`, an interface frame),

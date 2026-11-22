@@ -114,14 +114,10 @@ pub fn import_kicad(
         report.count("vias", b.vias.len());
         report.count("zones", b.zones.len());
         report.count("copper layers", b.stackup.copper_count() as usize);
-        let uses = [runmat_language::document::UseItem {
-            symbol: Some(("circuit".into(), circuit_name.clone())),
-            // The circuit is written beside the layout, in the same folder.
-            from: String::new(),
-            alias: None,
-            revision: None,
-            span: Default::default(),
-        }];
+        let uses = [crate::syntax::board::circuit_import(
+            &format!("{target_stem}.circuit"),
+            &circuit_name,
+        )];
         // The layout takes the circuit's name, as its file does.
         let mut board = read.board.clone();
         board.name = circuit_name.clone();

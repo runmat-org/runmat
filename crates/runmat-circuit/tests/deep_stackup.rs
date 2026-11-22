@@ -27,7 +27,7 @@ circuit deep {
 }
 "#;
 
-const LAYOUT_TEXT: &str = r#"use circuit deep
+const LAYOUT_TEXT: &str = r#"import { deep } from "./deep.circuit"
 
 layout deep {
     outline = [[0, 0], [40, 0], [40, 20], [0, 20]]

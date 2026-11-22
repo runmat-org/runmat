@@ -6,10 +6,7 @@
 //! package blocks is one line, so a board with 10k tracks diffs line by line.
 //!
 //! ```text
-//! runmat 0.7
-//! std 1
-//!
-//! use circuit ctl
+//! import { ctl } from "./ctl.circuit"
 //!
 //! layout ctl {
 //!     stackup main {
@@ -167,7 +164,7 @@ pub struct ParsedBoard {
     /// The board, when the source is free of errors.
     pub board: Option<Board>,
     pub name: Option<String>,
-    /// The file's `use` lines.
+    /// The file's imports, one per name.
     pub uses: Vec<UseItem>,
     /// Every statement the reader took, in source order.
     pub statements: Vec<BoardStatement>,

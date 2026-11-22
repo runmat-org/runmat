@@ -612,6 +612,7 @@ assembly rig {
 }
 
 const OVERRIDES: &str = r#"import { wing } from "./wing.assembly" @ "R3"
+import { spar } from "./parts/spar_b.part" @ "B"
 
 assembly rig {
     instance port : wing = {
@@ -619,7 +620,7 @@ assembly rig {
         // The heavy clip on the third rib.
         overrides = {
             "rib@ribs[3]/clip" = { configuration = { select = named, name = heavy }, inputs = { thickness = 2 mm } }
-            spar = { replace = part(spar, from = "./parts", revision = "B") }
+            spar = { replace = spar }
             "rib@ribs[7]" = { suppressed = true }
             "box@grid[1,2]/lid" = { representation = envelope, flexible = true }
         }
@@ -659,7 +660,8 @@ fn occurrence_overrides_read_and_print_as_an_overrides_record() {
     for line in [
         "            \"rib@ribs[3]/clip\" = { configuration = ",
         "inputs = { thickness = 2 mm } }\n",
-        "            spar = { replace = part(spar, from = \"./parts/spar_b.part\", revision = \"B\") }\n",
+        "            spar = { replace = spar }\n",
+        "import { spar } from \"./parts/spar_b.part\" @ \"B\"\n",
         "            \"rib@ribs[7]\" = { suppressed = true }\n",
     ] {
         assert!(printed.contains(line), "{line}\n---\n{printed}");
@@ -671,6 +673,8 @@ fn occurrence_overrides_read_and_print_as_an_overrides_record() {
         "spar = { colour = red }",
         "spar = { }",
         "spar = { replace = part(spar) }",
+        "spar = { replace = galley }",
+        "spar = { replace = \"./parts/spar_b.part\" }",
     ] {
         let text = OVERRIDES.replace("\"rib@ribs[7]\" = { suppressed = true }", bad);
         assert!(!parse_rig(&text).diagnostics.is_empty(), "{bad}");

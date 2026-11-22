@@ -111,10 +111,10 @@ part `GPS-M12`: its footprint has 12 pads and its pins land on 10; pads `10`, `1
 
 ## Libraries
 
-A `.circuit` file with no `circuit` block is a library. It holds `footprint`, `symbol` and `part` declarations in any mix. A file uses a library with `use "<path>.circuit"`, with the path relative to the file, and a library can use other libraries:
+A `.circuit` file with no `circuit` block is a library. It holds `footprint`, `symbol` and `part` declarations in any mix. A file imports the entries it uses by name, with the path relative to the file, and a library can import from other libraries:
 
 ```circuit file=electrical/library/parts.circuit
-use "footprints/gps_lcc12.circuit"
+import { gps_lcc12 } from "./footprints/gps_lcc12.circuit"
 
 part "GPS-M12" = {
     manufacturer = "Sample Catalog"
@@ -152,7 +152,7 @@ part "ADC-12B-QFN24" = {
 A board names the parts by MPN as it names built-in ones:
 
 ```circuit file=electrical/sensor/sensor.circuit
-use "../library/parts.circuit"
+import { "GPS-M12", "ADC-12B-QFN24" } from "../library/parts.circuit"
 
 circuit sensor {
     sheet main {
@@ -173,11 +173,12 @@ circuit sensor {
 
 Names resolve the same way every time:
 
-- Parts are named by MPN, footprints and symbols by identifier.
-- `use` lines are followed in order, depth first, and each file is read once, so two libraries that both use a third see the same declarations.
-- A name declared in two files is an error that names both files. That includes a file's own declaration and a used one: rename one or remove one.
-- Libraries that use each other in a cycle are an error that lists the chain.
-- A `use` line whose file can't be read is an error that names the path. In the browser, a library that hasn't loaded yet says so on its `use` line, and the file is checked again when it arrives.
+- Parts are named by MPN, footprints and symbols by identifier. A name that is not an identifier is quoted on the import line.
+- A file gets the entries it imports by name, and the footprints and symbols those parts use. An imported name the library doesn't declare is an error.
+- Imports are followed in order, depth first, and each file is read once, so two libraries that both import from a third see the same declarations.
+- A name declared in two files is an error that names both files. That includes a file's own declaration and an imported one: rename one or remove one.
+- Libraries that import from each other in a cycle are an error that lists the chain.
+- An import whose file can't be read is an error that names the path. In the browser, a library that hasn't loaded yet says so on its import line, and the file is checked again when it arrives.
 - A declared part replaces a built-in part of the same MPN.
 
 The standard project layout keeps libraries in `electrical/library/`: one file per custom footprint in `footprints/`, and parts in `parts/` or one `parts.circuit`.

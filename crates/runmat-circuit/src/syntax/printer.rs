@@ -247,15 +247,15 @@ fn declarations(design: &Design) -> Result<Vec<String>, PrintError> {
     Ok(out)
 }
 
-/// A library `.circuit`: its `use` lines, then its declarations at file level.
+/// A library `.circuit`: its import lines, then its declarations at file level.
 fn print_library(design: &Design) -> Print {
     let mut out = String::new();
-    for u in &design.uses {
-        out.push_str(&use_text(u));
+    for line in super::import_lines(&design.uses) {
+        out.push_str(&line);
         out.push('\n');
     }
     for statement in declarations(design)? {
-        // A blank line between statements, and after the `use` lines; none at the top.
+        // A blank line between statements, and after the import lines; none at the top.
         if !out.is_empty() {
             out.push('\n');
         }
@@ -328,8 +328,8 @@ pub fn print_circuit(design: &Design) -> Print {
         body.push(simulation_print::print(sim));
     }
     let mut out = String::new();
-    for u in &design.uses {
-        out.push_str(&use_text(u));
+    for line in super::import_lines(&design.uses) {
+        out.push_str(&line);
         out.push('\n');
     }
     if !design.uses.is_empty() {

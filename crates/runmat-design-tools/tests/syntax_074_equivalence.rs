@@ -206,7 +206,9 @@ fn cad_names(
     out.into_iter().collect::<Vec<_>>().join("\n")
 }
 
-/// The files a circuit or board names through its `use` lines, resolved.
+/// The files a circuit or board names through its `use` lines or imports, resolved. An import
+/// names no kind, so each name reads with the kind its file declares it as, and a library
+/// entry reads as the library file it comes from, as a `use "<library>.circuit"` line did.
 fn circuit_names(
     path: &str,
     uses: &[(Option<(String, String)>, String)],
@@ -218,14 +220,33 @@ fn circuit_names(
         let file_path = from.ends_with(".circuit");
         let joined = || normalize(&format!("{}/{from}", folder_of(path)));
         match symbol {
-            Some((kind, name)) if file_path => {
-                out.insert(format!("{kind} {name} in {}", joined()));
-            }
             Some((kind, name)) => {
-                let found =
+                let found = if file_path {
+                    Ok(joined())
+                } else {
                     runmat_circuit::runtime::modules::locate(path, kind, name, from, &ws.files)
-                        .unwrap_or_else(|e| format!("unresolved ({e})"));
-                out.insert(format!("{kind} {name} in {found}"));
+                };
+                let Ok(file) = found else {
+                    let e = found.unwrap_err();
+                    out.insert(format!("{kind} {name} in unresolved ({e})"));
+                    continue;
+                };
+                let declared = ws
+                    .files
+                    .get(&file)
+                    .and_then(|text| runmat_circuit::syntax::parse_circuit(&file, text).design)
+                    .and_then(|d| runmat_circuit::runtime::modules::declared_kind(&d, name));
+                match (kind.as_str(), declared) {
+                    ("", Some("library")) | ("library", _) => {
+                        out.insert(format!("library {file}"));
+                    }
+                    ("", Some(declared)) => {
+                        out.insert(format!("{declared} {name} in {file}"));
+                    }
+                    (kind, _) => {
+                        out.insert(format!("{kind} {name} in {file}"));
+                    }
+                }
             }
             None if file_path => {
                 out.insert(format!("library {}", joined()));

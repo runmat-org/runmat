@@ -412,7 +412,7 @@ impl DesignDocumentAnalysis {
 
     fn file_location(&self, written: &str) -> Option<Location> {
         let mut target = workspace_path::resolve_path(self.uri.path(), written);
-        // `use circuit io from "./io"` and other extension-free paths name the kind's file.
+        // A path with no design extension (a folder) names no file.
         Dialect::for_path(&target)?;
         if !target.starts_with('/') {
             target = format!("/{target}");

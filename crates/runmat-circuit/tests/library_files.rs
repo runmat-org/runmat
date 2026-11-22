@@ -1,6 +1,6 @@
 //! Library `.circuit` files: the `footprint`, `symbol` and `part` declarations read and print
 //! back exactly, a generated package prints as a footprint declaration, and a design compiles
-//! against libraries it reaches through `use`, gathered the way the browser host gathers them.
+//! against the library entries it imports, gathered the way the browser host gathers them.
 
 use runmat_circuit::library::footprint::from_string;
 use runmat_circuit::runtime::{check, compile, dependencies, CompileOptions, Files};
@@ -169,10 +169,10 @@ fn declaration_errors_name_the_footprint_and_pad() {
 fn project() -> Files {
     let footprint = LIBRARY.split("symbol buffer").next().unwrap().to_string();
     let parts = format!(
-        "use \"footprints/gps_lcc6.circuit\"\n\nsymbol buffer{}",
+        "import {{ gps_lcc6 }} from \"./footprints/gps_lcc6.circuit\"\n\nsymbol buffer{}",
         LIBRARY.split("symbol buffer").nth(1).unwrap()
     );
-    let board = r#"use "../library/parts.circuit"
+    let board = r#"import { "ADC-QFN24", "GPS-M6" } from "../library/parts.circuit"
 
 circuit sensor_board {
     sheet main {
@@ -265,7 +265,10 @@ fn a_library_that_isnt_loaded_or_is_wrong_says_so_on_the_use_line() {
         &CompileOptions::default(),
     );
     let d = &out.diagnostics[0];
-    assert_eq!(d.message, "the library \"../library/parts.circuit\" can't be read: no file /p/electrical/library/parts.circuit");
+    assert_eq!(
+        d.message,
+        "\"../library/parts.circuit\" can't be read: no file /p/electrical/library/parts.circuit"
+    );
     // A pad left without a pin is a finding on the part, in the library.
     let parts = "/p/electrical/library/parts.circuit";
     let text = disk[parts].replace("\n    nc = [\"4\", \"5\"]", "");

@@ -5,7 +5,6 @@ use super::{large, LargeParams};
 use crate::runtime::Files;
 use crate::syntax::board::print_board;
 use crate::syntax::print_circuit;
-use runmat_language::document::UseItem;
 
 /// Where [`large_files`] puts the design.
 pub const LARGE_CIRCUIT: &str = "/p/big.circuit";
@@ -22,13 +21,7 @@ pub fn large_files(params: &LargeParams) -> (Files, usize) {
         + board.vias.len()
         + board.zones.len()
         + board.all_pads().len();
-    let uses = vec![UseItem {
-        symbol: Some(("circuit".into(), "big".into())),
-        from: String::new(),
-        alias: None,
-        revision: None,
-        span: Default::default(),
-    }];
+    let uses = vec![crate::syntax::board::circuit_import(LARGE_CIRCUIT, "big")];
     let mut files = Files::new();
     files.insert(
         LARGE_CIRCUIT.into(),

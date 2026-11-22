@@ -40,6 +40,10 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `model = { part = arm, from = "../arm" }` in a drawing view | `model = arm`, with `import { arm } from "../arm/arm.part"` |
 | `{ frame = interface, part = skeleton, from = "../wing", name = top }` | `{ frame = interface, part = skeleton, name = top }`, with `skeleton` imported |
 | `family = { kind = part, name = hi_lok, from = "../library" }` | `family = hi_lok`, with `hi_lok` imported |
+| `replace = part(galley, from = "./galley", revision = "B")` in an override | `replace = galley`, with `import { galley } from "./galley/galley.part" @ "B"`. Write this one by hand; the converter leaves it. |
+| `use circuit io` at the top of a board | `import { io } from "./io.circuit"` |
+| `use sheet buck from "./power" as reg` in a circuit | `import { buck as reg } from "./power"` |
+| `use "../library/parts.circuit"` in a circuit | `import { "GPS-M12", sot23 } from "../library/parts.circuit"`: the converter imports the library entries the file names. |
 | `;` between two statements on one line | A line break |
 
 A variant inside a value is written as a call to the variant: `placement`, `rotation`, `spacing`, `when`, `anchor`, `motion` and the feature options (`extent`, `mode`, `layout`, `end`) take this form. A record whose fields name another record's kind stays a record.

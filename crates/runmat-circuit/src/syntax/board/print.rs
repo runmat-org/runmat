@@ -580,11 +580,11 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     out
 }
 
-/// The file's head: the version header and the `use` lines.
+/// The file's head: its import lines.
 pub fn print_head(uses: &[UseItem]) -> String {
     let mut out = String::new();
-    for u in uses {
-        out.push_str(&u.print());
+    for line in runmat_language::document::print_imports(uses) {
+        out.push_str(&line);
         out.push('\n');
     }
     if !uses.is_empty() {

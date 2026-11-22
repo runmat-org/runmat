@@ -66,7 +66,7 @@ A package no family covers, such as a module or an odd connector, gets a `footpr
 
 ## Libraries
 
-A `.circuit` file with no `circuit` block is a library of `footprint`, `symbol` and `part` declarations. A circuit uses one with `use "../library/parts.circuit"`, and its parts are then placed by MPN like built-in ones. Before declaring a new part, check whether a library the project uses already has it. [Footprints](/docs/ecad/footprints#libraries) covers how names resolve and the checks a library passes.
+A `.circuit` file with no `circuit` block is a library of `footprint`, `symbol` and `part` declarations. A circuit imports the parts it places by MPN, `import { "GPS-M12" } from "../library/parts.circuit"`, and places them like built-in ones. Before declaring a new part, check whether a library the project already imports from has it. [Footprints](/docs/ecad/footprints#libraries) covers how names resolve and the checks a library passes.
 
 ## Part data from vendors
 
