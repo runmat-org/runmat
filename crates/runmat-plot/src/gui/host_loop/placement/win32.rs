@@ -3,7 +3,7 @@
 use super::{
     NativePlacementError as Error, NativePlacementReceipt, PlacementRequest, Win32Extent, Window,
 };
-use crate::presentation::window_placement::DesktopRect;
+use crate::presentation::window_placement::{maximized_onscreen_frame, DesktopRect};
 use crate::presentation::WindowPlacement;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
@@ -42,8 +42,12 @@ fn hwnd(window: &Window) -> Result<HWND, Error> {
 
 fn is_placeable(window: &Window, hwnd: HWND) -> bool {
     // SAFETY: HWND belongs to this live winit window on its owner thread.
-    window.fullscreen().is_none()
-        && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 && IsZoomed(hwnd) == 0 }
+    window.fullscreen().is_none() && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+}
+
+fn is_zoomed(hwnd: HWND) -> bool {
+    // SAFETY: the caller obtained this exact live HWND on the owner thread.
+    unsafe { IsZoomed(hwnd) != 0 }
 }
 
 fn native_dpi_coordinates(hwnd: HWND) -> bool {
@@ -76,6 +80,24 @@ fn positive_size(rect: RECT) -> Option<[u32; 2]> {
 
 fn edges(rect: RECT) -> [i32; 4] {
     [rect.left, rect.top, rect.right, rect.bottom]
+}
+
+fn desktop_rect(rect: [i32; 4]) -> DesktopRect {
+    let [left, top, right, bottom] = rect.map(f64::from);
+    DesktopRect {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+fn coordinate(value: f64) -> Result<i32, Error> {
+    let rounded = value.round();
+    (f64::from(i32::MIN)..=f64::from(i32::MAX))
+        .contains(&rounded)
+        .then_some(rounded as i32)
+        .ok_or(Error::Geometry)
 }
 
 fn sample(window: &Window, hwnd: HWND) -> Option<Sample> {
@@ -149,9 +171,48 @@ impl Sample {
     }
 }
 
+#[derive(Clone, Copy)]
+enum PlacementTarget {
+    Origin {
+        position: [i32; 2],
+        previous_extent: Win32Extent,
+    },
+    MaximizedOnscreen {
+        outer: [i32; 4],
+        monitor: HMONITOR,
+        work_area: [i32; 4],
+        dpi: u32,
+    },
+}
+
+impl PlacementTarget {
+    fn accepts(self, hwnd: HWND, sample: Sample) -> bool {
+        match self {
+            Self::Origin {
+                position,
+                previous_extent,
+            } => {
+                !is_zoomed(hwnd)
+                    && [sample.outer[0], sample.outer[1]] == position
+                    && sample.extent.retains_size(previous_extent)
+            }
+            Self::MaximizedOnscreen {
+                outer,
+                monitor,
+                work_area,
+                dpi,
+            } => {
+                sample.outer == outer
+                    && sample.monitor == monitor
+                    && sample.extent.dpi == dpi
+                    && monitor_info(monitor).is_some_and(|info| edges(info.rcWork) == work_area)
+            }
+        }
+    }
+}
+
 pub(super) struct Observation {
-    position: [i32; 2],
-    previous_extent: Win32Extent,
+    target: PlacementTarget,
     earlier: Option<Sample>,
     deadline: Instant,
 }
@@ -170,16 +231,19 @@ impl Observation {
         if !is_placeable(window, hwnd) {
             return Some(Err(Error::Unconfirmed));
         }
-        let current = sample(window, hwnd).filter(|current| {
-            [current.outer[0], current.outer[1]] == self.position
-                && current.extent.retains_size(self.previous_extent)
-        });
+        if matches!(self.target, PlacementTarget::Origin { .. }) && is_zoomed(hwnd) {
+            return Some(Err(Error::Unconfirmed));
+        }
+        let current = sample(window, hwnd).filter(|&current| self.target.accepts(hwnd, current));
         let earlier = std::mem::replace(&mut self.earlier, current);
         // Observe the same HWND geometry and DPI on separate host turns.
         // Never retry the effect on disagreement, retirement or timeout.
         let current = current.filter(|&current| Some(current) == earlier)?;
         let content_pixels = current.observed_position(window);
-        if sample(window, hwnd) != Some(current) {
+        if !is_placeable(window, hwnd)
+            || sample(window, hwnd) != Some(current)
+            || !self.target.accepts(hwnd, current)
+        {
             self.earlier = None;
             return None;
         }
@@ -195,60 +259,94 @@ pub(super) fn dispatch(window: &Window, request: &PlacementRequest) -> Result<Ob
     if !is_placeable(window, hwnd) {
         return Err(Error::WindowState);
     }
+    let zoomed = is_zoomed(hwnd);
+    if zoomed && request.placement != WindowPlacement::Onscreen {
+        return Err(Error::WindowState);
+    }
     let before = sample(window, hwnd).ok_or(Error::Geometry)?;
-    let work_area = monitor_info(before.monitor).ok_or(Error::Geometry)?.rcWork;
-    let [left, top, right, bottom] = before.outer.map(f64::from);
-    let placement = match request.placement {
-        WindowPlacement::Edges { x, y } => {
-            let scale = before.extent.scale();
-            WindowPlacement::Edges {
+    let work_area = edges(monitor_info(before.monitor).ok_or(Error::Geometry)?.rcWork);
+    let area = desktop_rect(work_area);
+    let frame = desktop_rect(before.outer);
+    let scale = before.extent.scale();
+    let (target, position, size, needs_placement) = if zoomed {
+        // One nominal 96-DPI pixel of clearance, rounded up to physical pixels.
+        // Fit the entire outer frame, including Win32's invisible borders.
+        let fitted =
+            maximized_onscreen_frame(area, frame, scale.ceil()).map_err(|_| Error::Geometry)?;
+        let outer = [
+            coordinate(fitted.left)?,
+            coordinate(fitted.top)?,
+            coordinate(fitted.right)?,
+            coordinate(fitted.bottom)?,
+        ];
+        let width = outer[2]
+            .checked_sub(outer[0])
+            .filter(|&width| width > 0)
+            .ok_or(Error::Geometry)?;
+        let height = outer[3]
+            .checked_sub(outer[1])
+            .filter(|&height| height > 0)
+            .ok_or(Error::Geometry)?;
+        (
+            PlacementTarget::MaximizedOnscreen {
+                outer,
+                monitor: before.monitor,
+                work_area,
+                dpi: before.extent.dpi,
+            },
+            [outer[0], outer[1]],
+            Some([width, height]),
+            outer != before.outer,
+        )
+    } else {
+        let placement = match request.placement {
+            WindowPlacement::Edges { x, y } => WindowPlacement::Edges {
                 x: x * scale,
                 y: y * scale,
-            }
-        }
-        other => other,
-    };
-    let [x, y] = placement
-        .origin(
-            DesktopRect {
-                left: f64::from(work_area.left),
-                top: f64::from(work_area.top),
-                right: f64::from(work_area.right),
-                bottom: f64::from(work_area.bottom),
             },
-            DesktopRect {
-                left,
-                top,
-                right,
-                bottom,
+            other => other,
+        };
+        let [x, y] = placement.origin(area, frame).map_err(|_| Error::Geometry)?;
+        let position = [coordinate(x)?, coordinate(y)?];
+        (
+            PlacementTarget::Origin {
+                position,
+                previous_extent: before.extent,
             },
+            position,
+            None,
+            position != [before.outer[0], before.outer[1]],
         )
-        .map_err(|_| Error::Geometry)?;
-    let coordinate = |value: f64| {
-        let rounded = value.round();
-        (f64::from(i32::MIN)..=f64::from(i32::MAX))
-            .contains(&rounded)
-            .then_some(rounded as i32)
-            .ok_or(Error::Geometry)
     };
-    let position = [coordinate(x)?, coordinate(y)?];
-    if sample(window, hwnd) != Some(before) {
+    if !is_placeable(window, hwnd) || is_zoomed(hwnd) != zoomed {
+        return Err(Error::WindowState);
+    }
+    if sample(window, hwnd) != Some(before)
+        || !monitor_info(before.monitor).is_some_and(|info| edges(info.rcWork) == work_area)
+    {
         return Err(Error::Geometry);
     }
     request.begin()?;
-    if position != [before.outer[0], before.outer[1]] {
-        // SAFETY: exact borrowed HWND on the owning thread. These flags
-        // never resize, activate or raise the window. A different monitor
-        // may separately cause Win32 to issue a DPI transition.
+    if needs_placement {
+        let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER;
+        let flags = if size.is_none() {
+            flags | SWP_NOSIZE
+        } else {
+            flags
+        };
+        let [width, height] = size.unwrap_or([0, 0]);
+        // SAFETY: exact borrowed HWND on the owner thread. The only resize is
+        // the maximized onscreen fit. Neither path restores, activates or raises
+        // the window. A later Win32 DPI transition is separately observed.
         let moved = unsafe {
             SetWindowPos(
                 hwnd,
                 std::ptr::null_mut(),
                 position[0],
                 position[1],
-                0,
-                0,
-                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                width,
+                height,
+                flags,
             )
         };
         if moved == 0 {
@@ -256,8 +354,7 @@ pub(super) fn dispatch(window: &Window, request: &PlacementRequest) -> Result<Ob
         }
     }
     Ok(Observation {
-        position,
-        previous_extent: before.extent,
+        target,
         earlier: None,
         deadline: Instant::now() + OBSERVATION_LIMIT,
     })

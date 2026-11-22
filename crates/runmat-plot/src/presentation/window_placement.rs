@@ -151,8 +151,8 @@ impl WindowPlacement {
     }
 }
 
-#[cfg(any(test, all(target_os = "macos", feature = "gui")))]
-fn maximized_onscreen_frame(
+#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+pub(crate) fn maximized_onscreen_frame(
     mut area: DesktopRect,
     frame: DesktopRect,
     corner_gap: f64,
@@ -408,6 +408,23 @@ fn placement_uses_work_area_edges_and_keeps_the_closest_onscreen_origin() {
         Onscreen.origin(area, oversize),
         Err(PlacementError::CannotFit)
     );
+
+    // Win32 can include invisible borders outside a maximized work area.
+    // At 144 DPI, the chosen nominal-pixel clearance rounds up to two
+    // physical pixels. Keep the selected negative-origin monitor and usable
+    // bottom/right edges while fitting the complete outer frame.
+    let win32_zoomed = DesktopRect {
+        left: -1208.0,
+        top: 16.0,
+        right: -192.0,
+        bottom: 672.0,
+    };
+    let fit = maximized_onscreen_frame(area, win32_zoomed, (144.0_f64 / 96.0).ceil()).unwrap();
+    assert_eq!(
+        [fit.left, fit.top, fit.right, fit.bottom],
+        [-1198.0, 26.0, -200.0, 664.0]
+    );
+    assert_eq!(fit.size(), Some([998.0, 638.0]));
     assert_eq!(
         Edges {
             x: f64::NAN,

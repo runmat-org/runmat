@@ -61,6 +61,27 @@ confirmed without that conversion. Live Win32 acceptance still needs
 secondary monitors with unequal DPI, work-area edge and invisible-border
 checks, and verification of the primary-relative coordinate conversion.
 
+A maximized Win32 window accepts `onscreen` or the omitted location. The
+host fits the complete outer frame, including invisible borders, into the
+same monitor's work area. It reserves one nominal 96-DPI pixel at the left
+and top, rounding each up to a physical pixel. It submits one frame without
+requesting a restore or a change in activation or Z order. Success requires
+the exact fitted outer frame, original monitor, DPI and work area to agree
+across two host turns. If Windows redirects or ignores that frame, the
+move remains unconfirmed. A confirmed frame does not promise whether
+Windows retains the maximized state.
+
+To qualify these host changes through the language, first pair them with
+the existing `movegui` dispatch candidate in an isolated build. On a
+Windows qualification desktop, maximize the selected Figure without
+entering fullscreen. Call `movegui(fig, 'onscreen')` and repeat with
+`movegui(fig)`. Compare the
+observed outer frame with its monitor's work area and check both clearances.
+Repeat on a nonprimary monitor with a different DPI; the move can be
+confirmed without changing the language `Position` when its coordinate
+conversion is unavailable. Confirm that an ordinary restored window keeps
+its size and that fullscreen or maximized named/vector moves stay gated.
+
 On macOS, the window's own screen supplies the visible frame, which excludes
 the Dock and menu bar. The host converts the offsets to 72-per-inch AppKit
 points, independent of backing scale. It records the observed outer frame
@@ -95,8 +116,8 @@ the change. A redirected or ignored move cannot produce a success receipt.
 The hosts move visible, restored windows without requesting a resize,
 activating them or raising them. They refuse hidden, minimized or
 fullscreen windows and windows outside the active macOS Space or X11
-desktop. Only AppKit's zoomed `onscreen` case is implemented. Other
-maximized calls, including Win32 and X11 `onscreen`, remain gated. The
+desktop. AppKit and Win32 implement zoomed `onscreen`. X11 `onscreen`
+and other maximized calls remain gated. The
 MATLAB description does not specify how named and numeric locations
 combine with taskbar-relative displacement. Check MATLAB R2026a with
 named, vector and `onscreen` requests, including final `WindowState`,
