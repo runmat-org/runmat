@@ -141,6 +141,14 @@ pub const EMPTY_GLOBAL_EXTENSIONS: [BuiltinExtensionDescriptor; 3] = [
 pub const EMPTY_STATIC_EXTENSIONS: [BuiltinExtensionDescriptor; 1] =
     [EMPTY_RESIDENT_SIZE_EXTENSION];
 
+pub const EMPTY_INTEGER_SIZE_INPUT: BuiltinIntegerInputCapability = BuiltinIntegerInputCapability {
+    name: "size dimensions",
+    classes: &ALL_INTEGER_CLASSES,
+    availability: BuiltinIntegerInputAvailability::Documented,
+    scalar_double: BuiltinIntegerScalarDoubleRule::Allowed,
+    notes: "Integer scalar dimensions and row size vectors are decoded from authoritative storage; signed negatives clamp to zero.",
+};
+
 pub const EMPTY_INTEGER_INPUTS: [BuiltinIntegerInputCapability; 2] = [
     BuiltinIntegerInputCapability {
         name: "IntegerClass receiver",
@@ -149,13 +157,7 @@ pub const EMPTY_INTEGER_INPUTS: [BuiltinIntegerInputCapability; 2] = [
         scalar_double: BuiltinIntegerScalarDoubleRule::Rejected,
         notes: "Each of the eight integer primitive classes exposes ClassName.empty and determines the exact output storage class.",
     },
-    BuiltinIntegerInputCapability {
-        name: "size dimensions",
-        classes: &ALL_INTEGER_CLASSES,
-        availability: BuiltinIntegerInputAvailability::Documented,
-        scalar_double: BuiltinIntegerScalarDoubleRule::Allowed,
-        notes: "Integer scalar dimensions and row size vectors are decoded from authoritative storage; signed negatives clamp to zero.",
-    },
+    EMPTY_INTEGER_SIZE_INPUT,
 ];
 pub const EMPTY_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescriptor; 1] =
     [BuiltinIntegerCapabilityDescriptor {

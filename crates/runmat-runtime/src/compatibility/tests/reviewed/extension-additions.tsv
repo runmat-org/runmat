@@ -104,6 +104,7 @@ gaplotselection	ga-single-to-double
 gaplotstopping	ga-integer-option
 gaplotstopping	ga-native-numeric
 gaplotstopping	ga-single-to-double
+half.empty	empty-resident-size
 intlinprog	intlinprog-native-integer-numeric
 intlinprog	intlinprog-single-data
 linprog	linprog-integer-option
