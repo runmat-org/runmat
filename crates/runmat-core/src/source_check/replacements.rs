@@ -7,7 +7,9 @@ use runmat_filesystem::{
         WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
         WorkspaceSnapshot, MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
     },
-    workspace_access::{StreamedWorkspaceFileCapture, WorkspaceTransaction},
+    workspace_access::{
+        validate_workspace_publication_receipt, StreamedWorkspaceFileCapture, WorkspaceTransaction,
+    },
     FsProvider,
 };
 use runmat_runtime::{context::AnalyzerSourceEdits, RuntimeError};
@@ -46,10 +48,7 @@ fn io_failure(error: io::Error) -> RuntimeError {
         return failure("RunMat:Cancelled", error);
     }
     if unverified_commit(&error).is_some() {
-        return failure(
-            "RunMat:CodeAnalyzer:FixPublicationUnconfirmed",
-            "could not confirm source edit publication",
-        );
+        return publication_unconfirmed("could not confirm source edit publication");
     }
     failure("RunMat:CodeAnalyzer:FixWriteFailed", error)
 }
@@ -63,6 +62,10 @@ fn stale() -> RuntimeError {
         "RunMat:CodeAnalyzer:StaleSource",
         "source changed after analysis; run codeIssues again",
     )
+}
+
+fn publication_unconfirmed(detail: impl std::fmt::Display) -> RuntimeError {
+    failure("RunMat:CodeAnalyzer:FixPublicationUnconfirmed", detail)
 }
 
 pub(super) async fn apply(
@@ -136,7 +139,9 @@ async fn apply_on(
                 .map_err(io_failure)?;
             let publication = prepare(inventory, ".".into(), name, request)?;
             check().map_err(io_failure)?;
-            access.publish(publication, MAX_BYTES).map_err(io_failure)?
+            let id = publication.id;
+            let outcome = access.publish(publication, MAX_BYTES).map_err(io_failure)?;
+            validate_workspace_publication_receipt(id, outcome).map_err(publication_unconfirmed)?
         }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
             let streamed = WorkspaceTransaction::capture_streamed_file_for_edit(
@@ -239,7 +244,9 @@ async fn apply_local_transaction(
         Some(local) => local.publish_local(publication.clone()),
         None => provider.publish_workspace(publication.clone()).await,
     };
-    match published {
+    match published
+        .and_then(|outcome| validate_workspace_publication_receipt(publication.id, outcome))
+    {
         Ok(outcome) => Ok(outcome),
         Err(error) => {
             if check_recovery_lease().is_ok() {
@@ -249,14 +256,17 @@ async fn apply_local_transaction(
                 };
                 if check_recovery_lease().is_ok() {
                     if let Ok(Some(outcome)) = result {
-                        return Ok(outcome);
+                        if let Ok(outcome) =
+                            validate_workspace_publication_receipt(publication.id, outcome)
+                        {
+                            return Ok(outcome);
+                        }
                     }
                 }
             }
-            Err(failure(
-                "RunMat:CodeAnalyzer:FixPublicationUnconfirmed",
-                format_args!("could not confirm source edit publication: {error}"),
-            ))
+            Err(publication_unconfirmed(format_args!(
+                "could not confirm source edit publication: {error}"
+            )))
         }
     }
 }

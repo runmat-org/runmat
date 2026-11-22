@@ -14,6 +14,7 @@ pub use resource::{resource_limit, WorkspaceResourceLimit};
 use std::{io, path::Path};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use transaction::browser_scratch::{ScratchBacking, SelectedScratch};
+pub use transaction::validate_receipt as validate_workspace_publication_receipt;
 pub use transaction::{
     SealedWorkspaceCommitKey, StreamedWorkspaceFileCapture, StreamedWorkspacePublication,
     StreamedWorkspaceReceiptKey, StreamedWorkspaceSnapshot, WorkspaceTransaction,
@@ -287,7 +288,9 @@ impl WorkspaceAccess for NativeAccess {
                 Some(maximum_resident_bytes.min(self.maximum_resident_bytes)),
             )
             .now_or_never()
-            .ok_or_else(|| io::Error::other("native workspace publication unexpectedly suspended"))?
+            .ok_or_else(|| {
+                io::Error::other("native workspace publication unexpectedly suspended")
+            })?
         })
     }
     fn read(&self, path: &Path, maximum_bytes: u64) -> io::Result<Vec<u8>> {

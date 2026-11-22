@@ -72,6 +72,145 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
     });
 }
 
+#[test]
+fn selected_local_source_fix_recovers_only_its_exact_receipt() {
+    use runmat_filesystem::workspace::WorkspacePublicationReceipt;
+    use runmat_filesystem::{DirEntry, FileHandle, FsMetadata, FsPathNamespace, OpenFlags};
+    use std::sync::Mutex;
+
+    struct LocalHost {
+        base: MemoryFsProvider,
+        original: Mutex<Option<WorkspacePublicationRequest>>,
+        exact_lookup: bool,
+    }
+
+    fn unrelated_receipt() -> WorkspacePublicationOutcome {
+        WorkspacePublicationOutcome::Published {
+            receipt: WorkspacePublicationReceipt {
+                id: WorkspacePublicationId::new(),
+                revision: WorkspaceRevision([0; 32]),
+            },
+        }
+    }
+
+    #[async_trait::async_trait(?Send)]
+    impl FsProvider for LocalHost {
+        fn supports_local_async_workspace(&self) -> bool {
+            true
+        }
+        fn path_namespace(&self) -> FsPathNamespace {
+            self.base.path_namespace()
+        }
+        async fn capture_workspace(
+            &self,
+            request: WorkspaceCaptureRequest,
+        ) -> io::Result<WorkspaceSnapshot> {
+            self.base.capture_workspace(request).await
+        }
+        async fn publish_workspace(
+            &self,
+            request: WorkspacePublicationRequest,
+        ) -> io::Result<WorkspacePublicationOutcome> {
+            assert!(self
+                .original
+                .lock()
+                .unwrap()
+                .replace(request.clone())
+                .is_none());
+            self.base.publish_workspace(request).await?;
+            Ok(unrelated_receipt())
+        }
+        async fn lookup_workspace_publication(
+            &self,
+            request: &WorkspacePublicationRequest,
+        ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+            assert_eq!(self.original.lock().unwrap().as_ref(), Some(request));
+            if self.exact_lookup {
+                self.base.lookup_workspace_publication(request).await
+            } else {
+                Ok(Some(unrelated_receipt()))
+            }
+        }
+        fn open(&self, _: &Path, _: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
+            unreachable!("source fixes do not bypass workspace publication")
+        }
+        async fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+            unreachable!("source fixes use the captured inventory")
+        }
+        async fn write(&self, _: &Path, _: &[u8]) -> io::Result<()> {
+            unreachable!("source fixes do not write directly")
+        }
+        async fn remove_file(&self, _: &Path) -> io::Result<()> {
+            unreachable!()
+        }
+        async fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
+            self.base.metadata(path).await
+        }
+        async fn symlink_metadata(&self, _: &Path) -> io::Result<FsMetadata> {
+            unreachable!()
+        }
+        async fn read_dir(&self, _: &Path) -> io::Result<Vec<DirEntry>> {
+            unreachable!()
+        }
+        async fn canonicalize(&self, _: &Path) -> io::Result<PathBuf> {
+            unreachable!()
+        }
+        async fn create_dir(&self, _: &Path) -> io::Result<()> {
+            unreachable!()
+        }
+        async fn create_dir_all(&self, _: &Path) -> io::Result<()> {
+            unreachable!()
+        }
+        async fn remove_dir(&self, _: &Path) -> io::Result<()> {
+            unreachable!()
+        }
+        async fn remove_dir_all(&self, _: &Path) -> io::Result<()> {
+            unreachable!()
+        }
+        async fn rename(&self, _: &Path, _: &Path) -> io::Result<()> {
+            unreachable!()
+        }
+        async fn set_readonly(&self, _: &Path, _: bool) -> io::Result<()> {
+            unreachable!()
+        }
+    }
+
+    for exact_lookup in [true, false] {
+        let path = PathBuf::from("/study/values.m");
+        let base = MemoryFsProvider::new();
+        base.write_project_path(&path, b"x = 1\n").unwrap();
+        let host: Arc<dyn FsProvider> = Arc::new(LocalHost {
+            base: base.clone(),
+            original: Mutex::new(None),
+            exact_lookup,
+        });
+        let request = AnalyzerSourceEdits {
+            path: path.clone(),
+            source_revision: Digest::sha256(b"x = 1\n"),
+            edits: vec![AnalyzerReplacement {
+                range: 5..5,
+                text: ";".into(),
+            }],
+        };
+        let result = futures::executor::block_on(apply_on(
+            &host,
+            path.clone(),
+            request,
+            || Ok(()),
+            || Ok(()),
+        ));
+        if exact_lookup {
+            result.expect("recover the exact same request after an invalid reply");
+        } else {
+            assert_eq!(
+                result.unwrap_err().identifier(),
+                Some("RunMat:CodeAnalyzer:FixPublicationUnconfirmed")
+            );
+        }
+        assert_eq!(base.read_project_path(&path).unwrap(), b"x = 1;\n");
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod streamed {
     use super::*;
