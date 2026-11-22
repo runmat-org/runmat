@@ -182,7 +182,7 @@ pub(super) async fn estimate_by_risk(
     let Some((targets, options)) = rest.split_first() else {
         return Err(invalid("estimateFrontierByRisk requires TargetRisk"));
     };
-    risk::require_iterative(options, &work)?;
+    let method = risk::Method::parse(options, &work)?;
     let targets = optional_real(Some(targets), Property::AssetMean)?
         .ok_or_else(|| invalid("TargetRisk must be a nonempty real double vector"))?;
     targets
@@ -191,8 +191,25 @@ pub(super) async fn estimate_by_risk(
     targets.validate(Property::AssetMean, &mut work).await?;
     let (targets, _) = targets.parts();
     let mut model = Model::admit(source, true, &mut work).await?;
-    let weights = risk::sample(&mut model, targets, &mut work).await?;
-    publish(weights, targets.len(), &model, products, &mut work).await
+    let (weights, clamped) = match method {
+        risk::Method::Direct => {
+            risk::sample_direct(&mut model, targets, products, &mut work).await?
+        }
+        risk::Method::Iterative => (risk::sample(&mut model, targets, &mut work).await?, false),
+    };
+    let result = publish(weights, targets.len(), &model, products, &mut work).await?;
+    if clamped {
+        work.check()?;
+        let _scope = runtime.enter();
+        crate::warnings::emit(crate::warnings::WarningRequest {
+            builtin: BY_RISK,
+            identifier: "RunMat:Portfolio:TargetRiskOutOfRange",
+            message: "target risks outside the efficient range used the nearest endpoint",
+            show_identifier: true,
+        })?;
+    }
+    work.check()?;
+    Ok(result)
 }
 
 #[derive(Clone, Copy)]
@@ -900,22 +917,7 @@ async fn maximum(
     trade_costs: Option<&costs::Proportional<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
-    // A fixed budget makes cash return constant. Otherwise a nonzero rate
-    // gets its own original coefficient rather than forming rounded m-rfr.
-    let cash = risk_free != 0. && feasible.fixed_budget().is_none();
-    let dimension = mean
-        .len()
-        .checked_add(usize::from(cash))
-        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-    let mut f = backing(dimension, work.runtime)?;
-    for chunk in mean.chunks(Work::CHUNK) {
-        f.extend(chunk.iter().map(|mean| -mean));
-        work.completed(chunk.len()).await?;
-    }
-    if cash {
-        f.push(-risk_free);
-    }
-    let (problem, compact) = feasible.lower(f, cash, None, work).await?;
+    let (problem, cash, compact) = maximum_problem(feasible, mean, risk_free, work).await?;
     work.check()?;
     let outcome = match trade_costs {
         Some(costs) => net::solve_maximum(problem, costs, work).await?,
@@ -934,6 +936,31 @@ async fn maximum(
         )),
         lp::Termination::Unverified(message) => Err(failure("Unverified", &message)),
     }
+}
+
+async fn maximum_problem(
+    feasible: &FeasibleSet<'_>,
+    mean: &[f64],
+    risk_free: f64,
+    work: &mut Work<'_>,
+) -> BuiltinResult<(lp::Problem, bool, bool)> {
+    // A fixed budget makes cash return constant. Otherwise a nonzero rate
+    // gets its own original coefficient rather than forming rounded m-rfr.
+    let cash = risk_free != 0. && feasible.fixed_budget().is_none();
+    let dimension = mean
+        .len()
+        .checked_add(usize::from(cash))
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+    let mut f = backing(dimension, work.runtime)?;
+    for chunk in mean.chunks(Work::CHUNK) {
+        f.extend(chunk.iter().map(|mean| -mean));
+        work.completed(chunk.len()).await?;
+    }
+    if cash {
+        f.push(-risk_free);
+    }
+    let (problem, compact) = feasible.lower(f, cash, None, work).await?;
+    Ok((problem, cash, compact))
 }
 
 async fn checked_point(

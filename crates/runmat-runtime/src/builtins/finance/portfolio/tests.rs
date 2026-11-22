@@ -1668,17 +1668,110 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         &[0.075, 0.05, 0.05, 0.075, 0.09375, 0.03125],
     );
     check(sales, [2, 3], &[0.; 6]);
-    let missing_direct = block_on(frontier::estimate_by_risk(
+    let [weights, purchases, sales] = block_on(frontier::estimate_by_risk(
         &runtime,
         FunctionArgumentView::from_slice(&risk_args[..2]),
+        3,
+    ))
+    .unwrap();
+    let [risks, returns] = measure(
+        &runtime,
+        &net_max,
+        weights.as_ref().unwrap().value(),
+        evaluation::Measure::Moments,
+        2,
+    )
+    .unwrap();
+    let Value::Tensor(direct_risks) = risks.as_ref().unwrap().value() else {
+        panic!("direct risk readback")
+    };
+    assert!(direct_risks.as_f64_slice().unwrap()[0] <= target_risk);
+    check(
+        risks,
+        [3, 1],
+        &[target_risk, 0.8_f64.sqrt(), 0.8095703125_f64.sqrt()],
+    );
+    check(returns, [3, 1], &[0.138671875, 0.13671875, 0.14013671875]);
+    check(weights, [2, 3], &[0.825, 0.175, 0.8, 0.2, 0.84375, 0.15625]);
+    check(
+        purchases,
+        [2, 3],
+        &[0.075, 0.05, 0.05, 0.075, 0.09375, 0.03125],
+    );
+    check(sales, [2, 3], &[0.; 6]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetRiskOutOfRange"
+        );
+    }
+    let singular = set_moments(
+        &runtime,
+        &[
+            original.value().clone(),
+            tensor([2, 1], &[0.125, 0.25]),
+            tensor([2, 2], &[1., -1., -1., 1.]),
+        ],
+    )
+    .unwrap();
+    let direct_args = [
+        singular.value().clone(),
+        tensor([2, 1], &[0.5, 0.]),
+        Value::string("Method"),
+        Value::string("direct"),
+    ];
+    let [weights, _, _] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&direct_args),
+        1,
+    ))
+    .unwrap();
+    let [risks, _] = measure(
+        &runtime,
+        &singular,
+        weights.as_ref().unwrap().value(),
+        evaluation::Measure::Risk,
+        1,
+    )
+    .unwrap();
+    let Value::Tensor(risks) = risks.as_ref().unwrap().value() else {
+        panic!("singular risk readback")
+    };
+    assert_eq!(risks.as_f64_slice().unwrap()[1], 0.);
+    check(weights, [2, 2], &[0.25, 0.75, 0.5, 0.5]);
+
+    // The rational optimizer may certify 1/3, but no binary64 publication
+    // can satisfy the original 3*w=1 row exactly.
+    let nondyadic = run(
+        &runtime,
+        &[
+            Value::string("AssetMean"),
+            Value::Num(1.),
+            Value::string("AssetCovar"),
+            Value::Num(1.),
+            Value::string("lb"),
+            Value::Num(0.),
+            Value::string("ub"),
+            Value::Num(1.),
+            Value::string("ae"),
+            Value::Num(3.),
+            Value::string("be"),
+            Value::Num(1.),
+        ],
+    )
+    .unwrap();
+    let nondyadic_args = [nondyadic.value().clone(), Value::Num(0.5)];
+    let rejected = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&nondyadic_args),
         1,
     ))
     .err()
-    .expect("default direct method needs the distinct quadratic constraint");
-    assert_eq!(
-        missing_direct.identifier(),
-        Some("RunMat:Portfolio:UnsupportedRiskMethod")
-    );
+    .expect("a rounded holding cannot impersonate an exact constrained point");
+    assert_eq!(rejected.identifier(), Some("RunMat:Portfolio:Unverified"));
     // Zero covariance leaves the entire feasible segment at minimum risk.
     // Exact net targets lie on opposite sides of the initial-holdings knot.
     let flat_risk = set_moments(

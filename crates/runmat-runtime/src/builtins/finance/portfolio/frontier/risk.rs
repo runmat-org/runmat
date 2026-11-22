@@ -1,38 +1,48 @@
-//! The iterative target-risk method searches the certified return frontier.
-//! The direct method instead needs a solver for the original quadratic cap.
+//! The iterative method searches the return frontier; the direct method
+//! solves and certifies a single original quadratic risk cap per target.
 
 use super::*;
 use moments::CovarianceKind;
+#[path = "risk/direct.rs"]
+mod direct;
 
-pub(super) fn require_iterative(
-    options: FunctionArgumentView<'_>,
-    work: &Work<'_>,
-) -> BuiltinResult<()> {
-    const METHOD: &str = "Method must be direct or iterative";
-    let direct = || {
-        failure(
-            "UnsupportedRiskMethod",
-            "the direct target-risk method requires a certified quadratic risk constraint",
-        )
-    };
-    if options.is_empty() {
-        return Err(direct());
-    }
-    if options.len() != 2 || !is_text(&options[0]) || !is_text(&options[1]) {
-        return Err(invalid(METHOD));
-    }
-    let text =
-        |value| crate::call::argument_text::convert_captured(value, work.runtime, &work.captured);
-    if !text(&options[0])?.as_str().eq_ignore_ascii_case("Method") {
-        return Err(invalid(METHOD));
-    }
-    let method = text(&options[1])?;
-    if method.as_str().eq_ignore_ascii_case("iterative") {
-        Ok(())
-    } else if method.as_str().eq_ignore_ascii_case("direct") {
-        Err(direct())
-    } else {
-        Err(invalid(METHOD))
+pub(super) async fn sample_direct(
+    model: &mut Model<'_>,
+    targets: &[f64],
+    products: usize,
+    work: &mut Work<'_>,
+) -> BuiltinResult<(Vec<f64>, bool)> {
+    direct::sample(model, targets, products, work).await
+}
+
+pub(super) enum Method {
+    Direct,
+    Iterative,
+}
+
+impl Method {
+    pub(super) fn parse(options: FunctionArgumentView<'_>, work: &Work<'_>) -> BuiltinResult<Self> {
+        const METHOD: &str = "Method must be direct or iterative";
+        if options.is_empty() {
+            return Ok(Self::Direct);
+        }
+        if options.len() != 2 || !is_text(&options[0]) || !is_text(&options[1]) {
+            return Err(invalid(METHOD));
+        }
+        let text = |value| {
+            crate::call::argument_text::convert_captured(value, work.runtime, &work.captured)
+        };
+        if !text(&options[0])?.as_str().eq_ignore_ascii_case("Method") {
+            return Err(invalid(METHOD));
+        }
+        let method = text(&options[1])?;
+        if method.as_str().eq_ignore_ascii_case("iterative") {
+            Ok(Self::Iterative)
+        } else if method.as_str().eq_ignore_ascii_case("direct") {
+            Ok(Self::Direct)
+        } else {
+            Err(invalid(METHOD))
+        }
     }
 }
 
@@ -65,6 +75,52 @@ pub(super) async fn sample(
         .checked_mul(targets.len())
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let mut output = backing(len, work.runtime)?;
+    let Endpoints {
+        min,
+        max,
+        upper_return,
+        fixed_return,
+        kind,
+        risk_tolerance,
+        return_tolerance,
+    } = endpoints(model, work).await?;
+    let search = Search {
+        min: &min,
+        upper_return,
+        kind,
+        risk_tolerance,
+        return_tolerance,
+    };
+    for &target in targets {
+        work.check()?;
+        let target = target.max(min.risk);
+        if fixed_return {
+            // If the minimum-variance QP already attains the LP's
+            // maximum return, only its risk is on the efficient frontier.
+            append_weights(&mut output, &min.weights, work).await?;
+        } else if target >= max.risk {
+            append_weights(&mut output, &max.weights, work).await?;
+        } else if let Some(point) = search.at(model, target, work).await? {
+            append_weights(&mut output, &point.weights, work).await?;
+        } else {
+            append_weights(&mut output, &min.weights, work).await?;
+        }
+    }
+    Ok(output)
+}
+
+struct Endpoints {
+    min: Measured,
+    max: Measured,
+    upper_return: f64,
+    fixed_return: bool,
+    kind: CovarianceKind,
+    risk_tolerance: f64,
+    return_tolerance: f64,
+}
+
+async fn endpoints(model: &mut Model<'_>, work: &mut Work<'_>) -> BuiltinResult<Endpoints> {
+    let count = model.feasible.count;
     let (risk_tolerance, return_tolerance) = qp::readback_tolerances(&mut work.cooperation).await?;
     work.check()?;
     // This QP certifies the original covariance as well as the minimum.
@@ -107,29 +163,15 @@ pub(super) async fn sample(
         max
     };
 
-    let search = Search {
-        min: &min,
+    Ok(Endpoints {
+        min,
+        max,
         upper_return,
+        fixed_return,
         kind,
         risk_tolerance,
         return_tolerance,
-    };
-    for &target in targets {
-        work.check()?;
-        let target = target.max(min.risk);
-        if fixed_return {
-            // If the minimum-variance QP already attains the LP's
-            // maximum return, only its risk is on the efficient frontier.
-            append_weights(&mut output, &min.weights, work).await?;
-        } else if target >= max.risk {
-            append_weights(&mut output, &max.weights, work).await?;
-        } else if let Some(point) = search.at(model, target, work).await? {
-            append_weights(&mut output, &point.weights, work).await?;
-        } else {
-            append_weights(&mut output, &min.weights, work).await?;
-        }
-    }
-    Ok(output)
+    })
 }
 
 struct Search<'a> {

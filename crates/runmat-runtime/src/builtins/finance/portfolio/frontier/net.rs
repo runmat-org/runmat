@@ -31,7 +31,7 @@ pub(super) async fn require_convex_rates(
 }
 
 #[derive(Clone, Copy)]
-struct TradeLayout {
+pub(super) struct TradeLayout {
     assets: usize,
     original: usize,
     columns: usize,
@@ -327,7 +327,7 @@ pub(super) async fn solve_target(
     })
 }
 
-async fn lower(
+pub(super) async fn lower(
     mut problem: lp::Problem,
     costs: &costs::Proportional<'_>,
     target: Option<ReturnTarget<'_>>,
@@ -420,7 +420,7 @@ async fn lower(
     Ok((layout, problem))
 }
 
-async fn extend_zeros(
+pub(super) async fn extend_zeros(
     mut matrix: CscMatrix<f64>,
     rows: usize,
     columns: usize,

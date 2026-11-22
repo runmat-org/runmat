@@ -17,6 +17,46 @@ pub(in crate::builtins) enum Feasibility {
     Unverified,
 }
 
+/// Original rows retained in their normal LP order for an authentic
+/// continuous cap supplied by another optimizer client.
+#[cfg(test)]
+pub(in crate::builtins) struct LinearRows {
+    model: super::model::ConicModel,
+    cones: Vec<clarabel::solver::SupportedConeT<f64>>,
+    identity: runmat_builtins::BuiltinCatalogIdentity,
+}
+
+#[cfg(test)]
+impl LinearRows {
+    pub(in crate::builtins) async fn new(
+        problem: Problem,
+        identity: runmat_builtins::BuiltinCatalogIdentity,
+        work: &mut ScalarCooperation,
+    ) -> BuiltinResult<Self> {
+        let model = super::model::ConicModel::new(problem, work).await?;
+        let cones = model.cones();
+        Ok(Self {
+            model,
+            cones,
+            identity,
+        })
+    }
+
+    pub(in crate::builtins) fn view(
+        &self,
+    ) -> crate::builtins::math::optim::common::conic::Model<'_> {
+        crate::builtins::math::optim::common::conic::Model {
+            p: None,
+            a: &self.model.a,
+            b: &self.model.b,
+            f: &self.model.f,
+            cones: &self.cones,
+            identity: self.identity,
+            objective_scale: self.model.objective_scale,
+        }
+    }
+}
+
 pub(in crate::builtins) async fn solve(
     problem: Problem,
     cooperation: &mut ScalarCooperation,
