@@ -27,7 +27,7 @@ mod matrix;
 mod model;
 mod options;
 mod solve;
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(in crate::builtins) mod supplied;
 #[cfg(test)]
 mod backend_tests;

@@ -207,7 +207,7 @@ impl<'a> Rows<'a> {
         Ok(result)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) async fn lower(&self, work: &mut Work<'_>) -> BuiltinResult<Option<Lowered<'a>>> {
         if self.bounds.iter().all(Option::is_none) {
             return Ok(None);
@@ -247,14 +247,14 @@ impl<'a> Rows<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(super) struct Lowered<'a> {
     coefficients: linear::Coefficients<'a>,
     indices: Vec<[Option<usize>; 2]>,
     rhs: Vec<f64>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 impl Lowered<'_> {
     pub(super) fn rhs(&self) -> &[f64] {
         &self.rhs

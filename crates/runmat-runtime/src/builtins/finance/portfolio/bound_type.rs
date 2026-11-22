@@ -200,7 +200,7 @@ fn retained_view(value: &Value) -> BuiltinResult<crate::builtins::table::Categor
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(super) async fn require_continuous(
     value: &Value,
     assets: usize,

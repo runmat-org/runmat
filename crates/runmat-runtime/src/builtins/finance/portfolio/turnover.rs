@@ -4,10 +4,13 @@ use super::*;
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 
+#[cfg(test)]
 const SET: &str = "setTurnover";
 const TURNOVER: Property = Property::Turnover;
+#[cfg(test)]
 const INITIAL: Property = Property::InitPort;
 
+#[cfg(test)]
 pub(super) async fn set(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,

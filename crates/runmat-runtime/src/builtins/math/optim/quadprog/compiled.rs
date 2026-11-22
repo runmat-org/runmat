@@ -42,7 +42,7 @@ impl Prepared {
         self.controls.algorithm
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) fn constraint_tolerance(&self) -> f64 {
         self.controls.feasibility
     }

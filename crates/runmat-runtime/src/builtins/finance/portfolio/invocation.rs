@@ -2,8 +2,8 @@
 //! does not install these bindings or declare this class.
 
 use super::{
-    allocation, asset_names, bounds, box_budget, construct, costs, evaluation, moments,
-    BuiltinResult, RootedValue, RuntimeContext, Work,
+    allocation, asset_names, bounds, box_budget, construct, costs, evaluation, frontier, invalid,
+    moments, BuiltinResult, FunctionArgumentView, RootedValue, RuntimeContext, Work,
 };
 use crate::builtin::{
     admitted_builtin_future_with, continuation_layout_for, rejected_builtin_future,
@@ -36,6 +36,16 @@ pub(super) fn staged_binding(call: PortfolioCall) -> RuntimeBuiltinBinding {
         PortfolioCall::EstimatePortMoments => {
             |input| invoke(input, PortfolioCall::EstimatePortMoments)
         }
+        PortfolioCall::EstimateFrontierLimits => {
+            |input| invoke(input, PortfolioCall::EstimateFrontierLimits)
+        }
+        PortfolioCall::EstimateFrontier => |input| invoke(input, PortfolioCall::EstimateFrontier),
+        PortfolioCall::EstimateFrontierByReturn => {
+            |input| invoke(input, PortfolioCall::EstimateFrontierByReturn)
+        }
+        PortfolioCall::EstimateFrontierByRisk => {
+            |input| invoke(input, PortfolioCall::EstimateFrontierByRisk)
+        }
     };
     RuntimeBuiltinBinding::new(
         BuiltinBindingIdentity {
@@ -44,7 +54,27 @@ pub(super) fn staged_binding(call: PortfolioCall) -> RuntimeBuiltinBinding {
         },
         implementation,
     )
-    .with_continuation_layout(layout)
+    .with_continuation_layout(if is_frontier(call) {
+        frontier_layout
+    } else {
+        layout
+    })
+}
+
+fn is_frontier(call: PortfolioCall) -> bool {
+    matches!(
+        call,
+        PortfolioCall::EstimateFrontierLimits
+            | PortfolioCall::EstimateFrontier
+            | PortfolioCall::EstimateFrontierByReturn
+            | PortfolioCall::EstimateFrontierByRisk
+    )
+}
+
+fn frontier_layout() -> Result<u64, HostAllocationError> {
+    // Keep the larger solver future out of finite constructor and
+    // measurement continuation accounting.
+    continuation_layout_for(|input| execute_frontier(input, PortfolioCall::EstimateFrontierLimits))
 }
 
 fn layout() -> Result<u64, HostAllocationError> {
@@ -66,13 +96,19 @@ fn invoke(invocation: RuntimeBuiltinInvocation<'_>, call: PortfolioCall) -> Runt
         Ok(input) => input,
         Err(error) => return rejected_builtin_future(error),
     };
-    admitted_builtin_future_with(input.context.clone(), name, move |_| execute(input, call))
+    if is_frontier(call) {
+        admitted_builtin_future_with(input.context.clone(), name, move |_| {
+            execute_frontier(input, call)
+        })
+    } else {
+        admitted_builtin_future_with(input.context.clone(), name, move |_| execute(input, call))
+    }
 }
 
-async fn execute(
-    input: BuiltinContinuationInput,
+fn selected_runtime(
+    input: &BuiltinContinuationInput,
     call: PortfolioCall,
-) -> BuiltinResult<RootedValueSequence> {
+) -> BuiltinResult<&RuntimeContext> {
     let runtime = input.context.as_ref().ok_or_else(|| {
         crate::build_runtime_error("Portfolio requires a selected Runtime session")
             .with_builtin(call.identity().name)
@@ -87,6 +123,14 @@ async fn execute(
             "staged Portfolio requires the originally admitted local invocation",
         ));
     }
+    Ok(runtime)
+}
+
+async fn execute(
+    input: BuiltinContinuationInput,
+    call: PortfolioCall,
+) -> BuiltinResult<RootedValueSequence> {
+    let runtime = selected_runtime(&input, call)?;
     let requested = input.requested_outputs.unwrap_or(1);
     let args = input.args.view();
     let value = match call {
@@ -108,7 +152,7 @@ async fn execute(
                 _ => unreachable!("selected Portfolio measurement"),
             };
             let outputs = evaluation::evaluate(runtime, args, method, requested.max(1)).await?;
-            return publish_pair(runtime, call, outputs, requested);
+            return publish_prefix(runtime, call, outputs, requested);
         }
         PortfolioCall::GetBudget
         | PortfolioCall::GetAssetMoments
@@ -121,8 +165,12 @@ async fn execute(
                 PortfolioCall::GetCosts => costs::get(runtime, args, requested.max(1)),
                 _ => unreachable!("selected bound/moment getter"),
             }?;
-            return publish_pair(runtime, call, outputs, requested);
+            return publish_prefix(runtime, call, outputs, requested);
         }
+        PortfolioCall::EstimateFrontierLimits
+        | PortfolioCall::EstimateFrontier
+        | PortfolioCall::EstimateFrontierByReturn
+        | PortfolioCall::EstimateFrontierByRisk => unreachable!("frontier has a separate layout"),
     };
     if requested == 0 {
         Ok(RootedValueSequence::empty())
@@ -131,39 +179,103 @@ async fn execute(
     }
 }
 
-fn publish_pair(
+async fn execute_frontier(
+    input: BuiltinContinuationInput,
+    call: PortfolioCall,
+) -> BuiltinResult<RootedValueSequence> {
+    let runtime = selected_runtime(&input, call)?;
+    let requested = input.requested_outputs.unwrap_or(1);
+    let outputs = invoke_frontier(runtime, call, input.args.view(), requested.max(1)).await?;
+    publish_prefix(runtime, call, outputs, requested)
+}
+
+async fn invoke_frontier(
     runtime: &RuntimeContext,
     call: PortfolioCall,
-    [first, second]: [Option<RootedValue>; 2],
+    args: FunctionArgumentView<'_>,
+    count: usize,
+) -> BuiltinResult<[Option<RootedValue>; 3]> {
+    if call == PortfolioCall::EstimateFrontierByRisk {
+        return frontier::estimate_by_risk(runtime, args, count).await;
+    }
+    let Some((model, rest)) = args.split_first() else {
+        return Err(invalid("a Portfolio receiver is required"));
+    };
+    match (call, rest.len()) {
+        (PortfolioCall::EstimateFrontierLimits, 0..=1) => {
+            frontier::estimate(runtime, model, rest.first(), count).await
+        }
+        (PortfolioCall::EstimateFrontier, 0..=1) => {
+            frontier::estimate_frontier(runtime, model, rest.first(), count).await
+        }
+        (PortfolioCall::EstimateFrontierByReturn, 1) => {
+            frontier::estimate_by_return(runtime, model, &rest[0], count).await
+        }
+        (PortfolioCall::EstimateFrontierLimits, _) => {
+            Err(invalid("estimateFrontierLimits expects an optional Choice"))
+        }
+        (PortfolioCall::EstimateFrontier, _) => {
+            Err(invalid("estimateFrontier expects an optional NumPorts"))
+        }
+        (PortfolioCall::EstimateFrontierByReturn, _) => {
+            Err(invalid("estimateFrontierByReturn expects a TargetReturn"))
+        }
+        _ => unreachable!("selected Portfolio frontier"),
+    }
+}
+
+fn publish_prefix<const N: usize>(
+    runtime: &RuntimeContext,
+    call: PortfolioCall,
+    mut outputs: [Option<RootedValue>; N],
     requested: usize,
 ) -> BuiltinResult<RootedValueSequence> {
     if requested == 0 {
         return Ok(RootedValueSequence::empty());
     }
-    let first = first.expect("verified Portfolio output prefix");
-    let Some(second) = second else {
-        return first.try_into_sequence();
+    if outputs
+        .get(..requested)
+        .is_none_or(|prefix| prefix.iter().any(Option::is_none))
+    {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:Portfolio:IncompleteResults",
+            "the selected Portfolio operation did not produce its requested result prefix",
+        ));
+    }
+    if requested == 1 {
+        return outputs[0]
+            .take()
+            .expect("verified Portfolio single output")
+            .try_into_sequence();
+    }
+    let outputs = &outputs[..requested];
+    let value = |index: usize| {
+        outputs[index]
+            .as_ref()
+            .expect("verified Portfolio output prefix")
+            .value()
+            .clone()
     };
     let work = Work::capture_for(runtime, call.identity().name)?;
     work.check()?;
     let admit = |error| allocation(runtime, error);
-    let bytes = OutputListStorage::requested_bytes(2).map_err(|source| admit(source.into()))?;
+    let bytes =
+        OutputListStorage::requested_bytes(requested).map_err(|source| admit(source.into()))?;
     let bytes = u64::try_from(bytes).map_err(|_| admit(HostAllocationError::Overflow))?;
     let retained = HostAllocationPlan::retained_exact_output_bytes(bytes, 1).map_err(admit)?;
     let plan = HostAllocationPlan::new(0, retained).map_err(admit)?;
     let receipt = work.captured.admit(runtime, plan).map_err(admit)?;
     let storage = if let Some(receipt) = receipt {
         let permit = receipt.output_permit(runtime).map_err(admit)?;
-        let values = [first.value(), second.value()];
-        OutputListStorage::try_initialize(2, &permit, |index| {
-            Ok::<_, std::convert::Infallible>(values[index].clone())
+        OutputListStorage::try_initialize(requested, &permit, |index| {
+            Ok::<_, std::convert::Infallible>(value(index))
         })
         .map_err(|error| match error {
             OutputListInitializationError::Allocation(source) => admit(source.into()),
             OutputListInitializationError::Element(never) => match never {},
         })?
     } else {
-        OutputListStorage::unbounded(vec![first.value().clone(), second.value().clone()])
+        OutputListStorage::unbounded((0..requested).map(value).collect())
     };
     work.check()?;
     let sequence = ValueSequence::from_output_storage(storage)

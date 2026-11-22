@@ -69,7 +69,7 @@ pub(super) async fn sample(
     model: &mut Model<'_>,
     targets: &[f64],
     work: &mut Work<'_>,
-) -> BuiltinResult<Vec<f64>> {
+) -> BuiltinResult<(Vec<f64>, bool)> {
     let count = model.feasible.count;
     let len = count
         .checked_mul(targets.len())
@@ -91,8 +91,11 @@ pub(super) async fn sample(
         risk_tolerance,
         return_tolerance,
     };
+    let mut clamped = false;
+    let maximum_risk = if fixed_return { min.risk } else { max.risk };
     for &target in targets {
         work.check()?;
+        clamped |= target < min.risk || target > maximum_risk;
         let target = target.max(min.risk);
         if fixed_return {
             // If the minimum-variance QP already attains the LP's
@@ -106,7 +109,7 @@ pub(super) async fn sample(
             append_weights(&mut output, &min.weights, work).await?;
         }
     }
-    Ok(output)
+    Ok((output, clamped))
 }
 
 struct Endpoints {

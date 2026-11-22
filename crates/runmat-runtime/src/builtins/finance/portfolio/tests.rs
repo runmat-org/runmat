@@ -304,6 +304,13 @@ fn selected_portfolio_calls_use_constructor_and_rooted_method_output_prefixes() 
             .identifier(),
         Some("RunMat:Portfolio:TooManyOutputs"),
     );
+    assert_eq!(
+        read(PortfolioCall::EstimateFrontierLimits, &original, 3)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence"),
+        "selected compiled dispatch must not run an unbounded solver on a finite host",
+    );
 
     let empty = block_on(call_builtin_sequence_async_in_context(
         &runtime,
@@ -2168,6 +2175,15 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         &[0.075, 0.05, 0.05, 0.075, 0.09375, 0.03125],
     );
     check(sales, [2, 3], &[0.; 6]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetRiskOutOfRange"
+        );
+    }
     let [weights, purchases, sales] = block_on(frontier::estimate_by_risk(
         &runtime,
         FunctionArgumentView::from_slice(&risk_args[..2]),

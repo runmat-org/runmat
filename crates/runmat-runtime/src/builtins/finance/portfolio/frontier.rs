@@ -164,8 +164,8 @@ pub(super) async fn estimate_frontier(
     publish(weights, columns, &model, products, &mut work).await
 }
 
-/// Stage the explicitly requested iterative form. The documented default
-/// direct method is a distinct optimization with a quadratic risk cap.
+/// Select either the default certified quadratic risk cap or the requested
+/// iterative search through certified fixed-return points.
 pub(super) async fn estimate_by_risk(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -200,7 +200,7 @@ pub(super) async fn estimate_by_risk(
         risk::Method::Direct => {
             risk::sample_direct(&mut model, targets, products, &mut work).await?
         }
-        risk::Method::Iterative => (risk::sample(&mut model, targets, &mut work).await?, false),
+        risk::Method::Iterative => risk::sample(&mut model, targets, &mut work).await?,
     };
     let result = publish(weights, targets.len(), &model, products, &mut work).await?;
     if clamped {

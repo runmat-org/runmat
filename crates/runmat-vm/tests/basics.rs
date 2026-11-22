@@ -71,6 +71,17 @@ riskOnly = estimatePortRisk(measured, w);
 returnOnly = measured.estimatePortReturn(w);
 [riskPair, returnPair] = estimatePortMoments(measured, w);
 riskPrefix = measured.estimatePortMoments(w);
+frontierModel = defaulted.setInitPort(0.5);
+[allLimits, purchases, sales] = estimateFrontierLimits(frontierModel);
+minOnly = frontierModel.estimateFrontierLimits("Min");
+maxOnly = frontierModel.estimateFrontierLimits('Max');
+explicitBoth = frontierModel.estimateFrontierLimits([]);
+grid = frontierModel.estimateFrontier(3);
+defaultGrid = estimateFrontier(frontierModel);
+onePoint = frontierModel.estimateFrontier(1);
+byReturn = estimateFrontierByReturn(frontierModel, [0.4375, 0.375]);
+byRisk = frontierModel.estimateFrontierByRisk(sqrt(0.625));
+iterativeRisk = estimateFrontierByRisk(frontierModel, sqrt(0.625), Method="iterative");
 "#,
     );
     let values = interpret_in_context(&bytecode, runtime.clone()).expect("execute selected source");
@@ -146,6 +157,32 @@ riskPrefix = measured.estimatePortMoments(w);
     assert_eq!(read("riskOnly"), read("riskPair"));
     assert_eq!(read("riskPrefix"), read("riskPair"));
     assert_eq!(read("returnOnly"), read("returnPair"));
+    let expect_frontier = |name, shape, expected: &[f64]| {
+        let Value::Tensor(value) = read(name) else {
+            panic!("expected the real frontier matrix {name}");
+        };
+        assert_eq!(value.shape(), shape, "{name}");
+        let actual = value.as_f64_slice().expect("double frontier weights");
+        assert_eq!(actual.len(), expected.len(), "{name}");
+        for (&actual, &expected) in actual.iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{name}: {actual} vs {expected}"
+            );
+        }
+    };
+    expect_frontier("allLimits", [2, 2], &[0.5, 0.5, 0., 1.]);
+    expect_frontier("explicitBoth", [2, 2], &[0.5, 0.5, 0., 1.]);
+    expect_frontier("purchases", [2, 2], &[0., 0., 0., 0.5]);
+    expect_frontier("sales", [2, 2], &[0., 0., 0.5, 0.]);
+    expect_frontier("minOnly", [2, 1], &[0.5, 0.5]);
+    expect_frontier("maxOnly", [2, 1], &[0., 1.]);
+    expect_frontier("onePoint", [2, 1], &[0.5, 0.5]);
+    expect_frontier("grid", [2, 3], &[0.5, 0.5, 0.25, 0.75, 0., 1.]);
+    assert!(matches!(read("defaultGrid"), Value::Tensor(value) if value.shape() == [2, 10]));
+    expect_frontier("byReturn", [2, 2], &[0.25, 0.75, 0.5, 0.5]);
+    expect_frontier("byRisk", [2, 1], &[0.25, 0.75]);
+    expect_frontier("iterativeRisk", [2, 1], &[0.25, 0.75]);
 
     assert!(interpret_in_context(&bytecode, unselected).is_err());
     let cancellation = CancellationSource::new();

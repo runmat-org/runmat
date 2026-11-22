@@ -58,6 +58,43 @@ retrieved. MathWorks documents these argument and result shapes in both its
 current reference and earlier Financial Toolbox guide. The treatment of
 zero-column input still needs a pinned executable observation.
 
+## Solve the continuous efficient frontier
+
+The selected call owner supports these forms with or without dotted syntax:
+
+- [`estimateFrontierLimits(p,Choice)`](https://ch.mathworks.com/help/finance/portfolio.estimatefrontierlimits.html)
+  returns minimum-risk and maximum-return weights by default. Omit
+  `Choice`, pass `[]`, or specify `Both` for both columns. `Min` and
+  `Max` select one.
+- [`estimateFrontier(p,NumPorts)`](https://www.mathworks.com/help/finance/portfolio.estimatefrontier.html)
+  returns points equally spaced in efficient return. The selected model
+  uses the documented stock defaults: ten points, or the minimum-risk
+  point when one is requested. Overrides of the hidden MATLAB settings
+  `defaultNumPorts` and `defaultFrontierLimit` still need a pinned
+  reference observation and property admission.
+- [`estimateFrontierByReturn(p,TargetReturn)`](https://www.mathworks.com/help/finance/portfolio.estimatefrontierbyreturn.html)
+  and [`estimateFrontierByRisk(p,TargetRisk)`](https://www.mathworks.com/help/finance/portfolio.estimatefrontierbyrisk.html)
+  retain target order and replace out-of-range targets with the nearest
+  endpoint. The risk method defaults to direct optimization with the
+  original quadratic cap. Pass `Method="iterative"` to search the return
+  frontier instead.
+
+Each method can return weights, purchases, and sales, in that order.
+Rows follow asset order; columns follow the selected solutions. Purchases
+and sales are relative to `InitPort` or zero when it is absent. The
+selected invocation requests and publishes only the requested prefix.
+The solvers still require an unbounded workspace grant. The Runtime
+uses the original LP and QP certificates and checks direct risk results
+against the unmodified covariance and authored constraints. It does
+not fall back to iterative search when a direct solve can't be certified.
+
+The archived R2026a URLs were unavailable. These forms agree between the
+[R2025b Financial Toolbox guide](https://www.mathworks.com/help/pdf_doc/finance/fintbx.pdf)
+and the current individual references. Before public activation, check
+tie behavior on the maximum-return face, empty target inputs, and
+hidden setting overrides against R2026a. Current tests do not establish
+those cases or MATLAB solver-option compatibility.
+
 ## Bound constraints
 
 The constructor accepts the [documented BoundType text inputs](https://www.mathworks.com/help/finance/portfolio.html):
@@ -128,7 +165,9 @@ cargo test --locked -p runmat-vm --features portfolio-qualification --test basic
 This selector uses both constructor syntaxes, verifies the original and
 copied budget values, and checks a variable shadow, too many outputs, and
 refusal without the original runtime selection. It also reads methods and
-typed bound properties through the same selected Runtime dispatch.
+typed bound properties through the same selected Runtime dispatch. It
+checks the full three-result endpoint form, both risk methods, default
+and explicit counts, and a target-return list in caller order.
 
 ## Asset names, holdings and costs
 

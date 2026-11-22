@@ -22,10 +22,14 @@ pub enum PortfolioCall {
     EstimatePortRisk,
     EstimatePortReturn,
     EstimatePortMoments,
+    EstimateFrontierLimits,
+    EstimateFrontier,
+    EstimateFrontierByReturn,
+    EstimateFrontierByRisk,
 }
 
 impl PortfolioCall {
-    pub const STAGED: [Self; 13] = [
+    pub const STAGED: [Self; 17] = [
         Self::Constructor,
         Self::GetBudget,
         Self::GetAssetMoments,
@@ -39,6 +43,10 @@ impl PortfolioCall {
         Self::EstimatePortRisk,
         Self::EstimatePortReturn,
         Self::EstimatePortMoments,
+        Self::EstimateFrontierLimits,
+        Self::EstimateFrontier,
+        Self::EstimateFrontierByReturn,
+        Self::EstimateFrontierByRisk,
     ];
 
     pub fn method_name(self) -> Option<&'static str> {
@@ -61,6 +69,10 @@ impl PortfolioCall {
                 Self::EstimatePortRisk => "Portfolio.estimatePortRisk",
                 Self::EstimatePortReturn => "Portfolio.estimatePortReturn",
                 Self::EstimatePortMoments => "Portfolio.estimatePortMoments",
+                Self::EstimateFrontierLimits => "Portfolio.estimateFrontierLimits",
+                Self::EstimateFrontier => "Portfolio.estimateFrontier",
+                Self::EstimateFrontierByReturn => "Portfolio.estimateFrontierByReturn",
+                Self::EstimateFrontierByRisk => "Portfolio.estimateFrontierByRisk",
             },
         }
     }
@@ -80,6 +92,10 @@ impl PortfolioCall {
             Self::EstimatePortRisk => &ESTIMATE_RISK,
             Self::EstimatePortReturn => &ESTIMATE_RETURN,
             Self::EstimatePortMoments => &ESTIMATE_MOMENTS,
+            Self::EstimateFrontierLimits => &FRONTIER_LIMITS,
+            Self::EstimateFrontier => &FRONTIER_GRID,
+            Self::EstimateFrontierByReturn => &FRONTIER_BY_RETURN,
+            Self::EstimateFrontierByRisk => &FRONTIER_BY_RISK,
         }
     }
 
@@ -183,6 +199,43 @@ const PORT_RETURN: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "A column of expected portfolio returns in input portfolio order.",
     ..PORT_WEIGHTS
 };
+const PURCHASES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "pbuy",
+    description: "Purchases by asset and solution, relative to the starting holdings.",
+    ..PORT_WEIGHTS
+};
+const SALES: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "psell",
+    description: "Sales by asset and solution, relative to the starting holdings.",
+    ..PORT_WEIGHTS
+};
+const CHOICE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Choice",
+    ty: BuiltinParamType::StringScalar,
+    arity: BuiltinParamArity::Optional,
+    description: "Min, Max or Both endpoints; defaults to Both.",
+    ..PORTFOLIO
+};
+const POINT_COUNT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "NumPorts",
+    description: "Positive count of equally spaced efficient return points.",
+    ..ASSET_COUNT
+};
+const TARGET_RETURN: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "TargetReturn",
+    description: "Vector of expected return targets, in caller order.",
+    ..PORT_WEIGHTS
+};
+const TARGET_RISK: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "TargetRisk",
+    description: "Vector of standard deviation targets, in caller order.",
+    ..PORT_WEIGHTS
+};
+const METHOD: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    description: "Optional Method name/value pair: direct or iterative.",
+    ..PAIRS
+};
+const FRONTIER_RESULTS: &[BuiltinParamDescriptor] = &[PORT_WEIGHTS, PURCHASES, SALES];
 const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PORTFOLIO.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:Portfolio:TooManyOutputs"),
@@ -255,6 +308,38 @@ const ESTIMATE_MOMENTS: BuiltinDescriptor = BuiltinDescriptor {
         label: "[prsk,pret] = estimatePortMoments(p,pwgt)",
         inputs: &[PORTFOLIO, PORT_WEIGHTS],
         outputs: &[PORT_RISK, PORT_RETURN],
+    }],
+    ..ESTIMATE_RISK
+};
+const FRONTIER_LIMITS: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[pwgt,pbuy,psell] = estimateFrontierLimits(p,Choice)",
+        inputs: &[PORTFOLIO, CHOICE],
+        outputs: FRONTIER_RESULTS,
+    }],
+    ..ESTIMATE_RISK
+};
+const FRONTIER_GRID: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[pwgt,pbuy,psell] = estimateFrontier(p,NumPorts)",
+        inputs: &[PORTFOLIO, POINT_COUNT],
+        outputs: FRONTIER_RESULTS,
+    }],
+    ..ESTIMATE_RISK
+};
+const FRONTIER_BY_RETURN: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[pwgt,pbuy,psell] = estimateFrontierByReturn(p,TargetReturn)",
+        inputs: &[PORTFOLIO, TARGET_RETURN],
+        outputs: FRONTIER_RESULTS,
+    }],
+    ..ESTIMATE_RISK
+};
+const FRONTIER_BY_RISK: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "[pwgt,pbuy,psell] = estimateFrontierByRisk(p,TargetRisk,Name,Value)",
+        inputs: &[PORTFOLIO, TARGET_RISK, METHOD],
+        outputs: FRONTIER_RESULTS,
     }],
     ..ESTIMATE_RISK
 };

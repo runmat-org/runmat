@@ -242,12 +242,12 @@ impl<'a> Rows<'a> {
         self.coefficients.shape()[1]
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) fn column(&self, column: usize) -> Column<'_> {
         self.coefficients.column(column)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) fn rhs(&self, row: usize) -> f64 {
         self.rhs.vector_value(row)
     }
@@ -312,7 +312,7 @@ impl<'a> Coefficients<'a> {
         Ok(coefficients)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) fn column(self, column: usize) -> Column<'a> {
         match self {
             Coefficients::Dense {
@@ -359,7 +359,7 @@ pub(super) async fn validate_sparse_matrix(
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(super) enum Column<'a> {
     Dense(&'a [f64]),
     Sparse(&'a [usize], &'a [f64]),
@@ -374,7 +374,7 @@ pub(super) async fn stack_coefficients(
     append::stack_coefficients(top, bottom, work).await
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 impl Column<'_> {
     pub(super) fn len(&self) -> usize {
         match self {

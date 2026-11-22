@@ -15,7 +15,7 @@ mod output;
 mod parse;
 mod psd;
 mod solve;
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(in crate::builtins) mod supplied;
 #[cfg(test)]
 mod tests;

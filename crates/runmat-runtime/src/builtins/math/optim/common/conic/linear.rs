@@ -10,9 +10,9 @@ use num_traits::{Signed, Zero};
 mod tests;
 mod contradiction;
 use contradiction::Contradiction;
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 mod enclosure;
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(crate) use enclosure::CoordinateEnclosure;
 
 #[derive(Clone)]
@@ -287,7 +287,7 @@ impl<'view, 'data> LinearCertificates<'view, 'data> {
 
     /// Verify a caller's exact linear objective on these same issued rows.
     /// A tangent objective can contain coefficients that are not binary64.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) async fn lower_bound_for_exact_cost(
         &self,
         dual: &[f64],

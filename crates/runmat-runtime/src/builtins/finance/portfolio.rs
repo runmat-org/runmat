@@ -16,7 +16,7 @@ use runmat_types::standard;
 use runmat_value::{NumericDType, ObjectInstance, PortfolioCovarianceCertificate, Tensor, Value};
 use std::ops::AsyncFnMut;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 #[path = "portfolio/frontier.rs"]
 mod frontier;
 #[path = "portfolio/asset_names.rs"]
@@ -39,7 +39,7 @@ mod evaluation;
 mod costs;
 #[path = "portfolio/groups.rs"]
 mod groups;
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 #[path = "portfolio/turnover.rs"]
 mod turnover;
 #[path = "portfolio/invocation.rs"]

@@ -191,12 +191,12 @@ fn retained<'a>(
 }
 
 impl<'a> Proportional<'a> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) fn initial(&self) -> &'a [f64] {
         self.initial
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) fn rates(&self, index: usize) -> [f64; 2] {
         [
             self.buy.map_or(0., |values| values[index]),
@@ -204,7 +204,7 @@ impl<'a> Proportional<'a> {
         ]
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(super) async fn has_nonzero(&self, work: &mut Work<'_>) -> BuiltinResult<bool> {
         for values in self.buy.into_iter().chain(self.sell) {
             for chunk in values.chunks(Work::CHUNK) {

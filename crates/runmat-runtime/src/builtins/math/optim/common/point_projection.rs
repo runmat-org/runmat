@@ -21,10 +21,10 @@ impl PointProjection for KeepPoint {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 pub(in crate::builtins::math::optim) struct ProjectPoint<P>(pub P);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 impl<P> PointProjection for ProjectPoint<P>
 where
     P: std::ops::AsyncFnMut(&mut [f64], &mut ScalarCooperation) -> BuiltinResult<bool>,
