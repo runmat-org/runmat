@@ -2637,6 +2637,20 @@ mod tests {
                 assert_eq!(&commands.borrow()[before..], ["drawnow_start", "drawnow_end", "busy_action_incoming"]);
 
                 #[cfg(feature = "menu-qualification")]
+                let check_grid_yield = |before, interruptible, [first, second]: [_; 2]| {
+                    assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
+                    if interruptible {
+                        assert_eq!(second, Ok(GraphicsCallbackResult::Completed));
+                        assert_eq!(&commands.borrow()[before..],
+                            ["drawnow_start", "queued_after_drawnow", "busy_action_incoming", "drawnow_end"]);
+                    } else {
+                        assert_eq!(second, Err(GraphicsCallbackHostFailure::BusyActionCancelled));
+                        assert_eq!(&commands.borrow()[before..],
+                            ["drawnow_start", "drawnow_end", "queued_after_drawnow"]);
+                    }
+                };
+
+                #[cfg(feature = "menu-qualification")]
                 for interruptible in [false, true] {
                     let before = commands.borrow().len();
                     // Creating the Grid publishes a new scene. Keep these
@@ -2653,20 +2667,62 @@ mod tests {
                             &runtime, "uigridlayout", &args, 1,
                         ),
                     )).unwrap().unwrap();
-                    assert_eq!(get(&select(grid.value()), "Interruptible").unwrap(), Value::Bool(interruptible));
+                    let grid_selection = select(grid.value());
+                    assert_eq!(super::super::app_control::read(
+                        Some(&runtime), &grid_selection, Some("Interruptible"), "get",
+                    ).unwrap(), Value::Bool(interruptible));
                     futures::executor::block_on(queue.process()).unwrap();
-                    let [first, second] = pending.map(futures::executor::block_on);
-                    assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
-                    if interruptible {
-                        assert_eq!(second, Ok(GraphicsCallbackResult::Completed));
-                        assert_eq!(&commands.borrow()[before..],
-                            ["drawnow_start", "queued_after_drawnow", "busy_action_incoming", "drawnow_end"]);
-                    } else {
-                        assert_eq!(second, Err(GraphicsCallbackHostFailure::BusyActionCancelled));
-                        assert_eq!(&commands.borrow()[before..],
-                            ["drawnow_start", "drawnow_end", "queued_after_drawnow"]);
-                    }
+                    check_grid_yield(before, interruptible, pending.map(futures::executor::block_on));
                     close_figure(Some(grid_figure)).unwrap();
+                }
+                #[cfg(feature = "menu-qualification")]
+                for (interruptible, close_parent) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    let app = futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                        Some(runtime.clone()),
+                        BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+                    )).unwrap();
+                    let app_selection = select(app.value());
+                    let args = [
+                        app.value().clone(),
+                        Value::from("DeleteFcn"), Value::from("grid_delete_drawnow"),
+                        Value::from("Interruptible"), Value::Bool(interruptible),
+                    ];
+                    let grid = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                        &runtime, "uigridlayout", &args, 1,
+                    )).unwrap();
+                    let grid_selection = select(grid.value());
+                    assert!(grid_selection.figure_receiver().shares_lease(app_selection.receiver()));
+                    assert_eq!(super::super::app_control::read(
+                        Some(&runtime), &grid_selection, Some("BeingDeleted"), "get",
+                    ).unwrap(), Value::Bool(false));
+                    *opening_context.borrow_mut() = Some(grid_selection.receiver().clone());
+
+                    // These are real Menu activations on a separate live Figure.
+                    // Retiring the Grid scene must not retire that input.
+                    let pending = [submit(queued.value()), submit(cancelled.value())];
+                    let before = commands.borrow().len();
+                    let (command, target) = if close_parent {
+                        ("close", app.value())
+                    } else {
+                        ("delete", grid.value())
+                    };
+                    let output = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
+                        crate::call_builtin_sequence_async_with_outputs_in_context(
+                            &runtime, command, std::slice::from_ref(target), 0,
+                        ),
+                    )).unwrap().unwrap();
+                    assert!(output.value().is_empty());
+                    futures::executor::block_on(queue.process()).unwrap();
+                    check_grid_yield(before, interruptible, pending.map(futures::executor::block_on));
+                    assert!(!graphics_receiver_valid(grid_selection.receiver()));
+                    assert_eq!(graphics_receiver_valid(app_selection.receiver()), !close_parent);
+                    assert!(graphics_receiver_valid(select(parent.value()).figure_receiver()));
+                    if !close_parent {
+                        close_figure(Some(app_selection.figure_handle())).unwrap();
+                    }
+                    *opening_context.borrow_mut() = None;
                 }
                 close_figure(Some(figure)).unwrap();
             }
@@ -2881,25 +2937,54 @@ mod tests {
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
                 }
-                if request.source() == "grid_selected_drawnow" {
-                    assert_eq!(request.source_label(), "<grid CreateFcn>");
-                } else {
-                    assert_eq!(request.source_label(), "<menu callback>");
-                }
+                assert_eq!(request.source_label(), match request.source() {
+                    "grid_selected_drawnow" => "<grid CreateFcn>",
+                    "grid_delete_drawnow" => "<grid DeleteFcn>",
+                    _ => "<menu callback>",
+                });
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
                 ))]
-                if matches!(request.source(), "selected_drawnow" | "selected_drawnow_nocallbacks" | "grid_selected_drawnow") {
+                if matches!(request.source(),
+                    "selected_drawnow" | "selected_drawnow_nocallbacks"
+                        | "grid_selected_drawnow" | "grid_delete_drawnow"
+                ) {
                     let control = (request.source() == "selected_drawnow_nocallbacks")
                         .then(|| Value::from("nocallbacks"));
+                    let deleting = (request.source() == "grid_delete_drawnow")
+                        .then(|| self.opening_context.borrow().clone().expect("exact deleting Grid"));
                     let commands = self.commands.clone();
                     return Box::pin(async move {
+                        let check_deletion = |receiver: &GraphicsReceiverRef| {
+                            let selection = GraphicsPropertySelection::capture(receiver.clone()).unwrap();
+                            assert!(graphics_receiver_valid(selection.figure_receiver()));
+                            assert_eq!(super::super::app_control::read(
+                                Some(&runtime), &selection, Some("BeingDeleted"), "get",
+                            ).unwrap(), Value::Bool(true));
+                        };
+                        if let Some(receiver) = &deleting {
+                            check_deletion(receiver);
+                            let selected_queue = runtime.service_ports().graphics_callback_queue()
+                                .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
+                                .expect("selected graphics callback queue");
+                            let other_invocation = runmat_execution::cancellation::CancellationSource::new();
+                            let foreign = runtime.clone().with_cancellation_token(other_invocation.token());
+                            let denied = selected_queue.process_selected_drawnow(&foreign).await
+                                .unwrap_err().into_runtime_error();
+                            assert_eq!(denied.identifier(), Some("RunMat:graphics:CallbackFrameMismatch"));
+                            let target = graphics_receiver_object(receiver.clone()).unwrap().unwrap();
+                            assert!(super::super::app_control::try_delete(Some(&runtime), &target).await?);
+                            check_deletion(receiver);
+                        }
                         commands.borrow_mut().push("drawnow_start".into());
                         let value = crate::call_builtin_sequence_async_with_outputs_in_context(
                             &runtime, "drawnow", control.as_slice(), 0,
                         ).await?;
                         assert!(value.value().is_empty());
+                        if let Some(receiver) = &deleting {
+                            check_deletion(receiver);
+                        }
                         commands.borrow_mut().push("drawnow_end".into());
                         Ok(crate::execution::RootedValueSequence::empty())
                     });

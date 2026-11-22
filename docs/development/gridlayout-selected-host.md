@@ -111,6 +111,13 @@ the active Grid lifecycle to exit. A same-Figure child must use the
 suspended scene; the callback resumes only on that scene or its admitted
 successor. No host input receipt is created for the Grid lifecycle.
 
+Direct deletion and Figure close reserve the Grid until its `DeleteFcn`
+returns. The callback can read `BeingDeleted` and suspend at `drawnow`
+while the original Grid and Figure are live. Recursive deletion of that
+Grid reuses the reservation; it does not invoke `DeleteFcn` again.
+Closing the parent retires both handles after the callback. Direct
+deletion retires the Grid and keeps its Figure.
+
 GridLayout itself does not accept `BusyAction` yet: its foreground
 creation and deletion do not enter as pending host events. Native and
 Browser product evidence and processing commands other than `drawnow`

@@ -57,12 +57,17 @@ fn owned_control(
     guard: &PlotRegistry,
     runtime: &RuntimeContext,
     selection: &GraphicsPropertySelection,
+    phase: Deletion,
     name: &'static str,
 ) -> BuiltinResult<()> {
     let state = selection
         .validate(guard)
         .map_err(|cause| map_figure_error(name, cause))?;
-    owned_slot(runtime, selection, state, name)?;
+    let slot = owned_slot(runtime, selection, state, name)?;
+    let entry = &state.app_controls[&slot];
+    if entry.deletion != phase || !entry.is_live_receiver(selection.receiver()) {
+        return Err(failure(name, "control lifecycle selection changed"));
+    }
     Ok(())
 }
 
@@ -120,7 +125,7 @@ pub(super) async fn created(
     if let Some(action) = action {
         action
             .invoke(runtime, selection.receiver(), |guard, current| {
-                owned_control(guard, runtime, current, "CreateFcn")
+                owned_control(guard, runtime, current, Deletion::Live, "CreateFcn")
             })
             .await?;
     }
@@ -534,7 +539,7 @@ async fn deleting(
     }
     action
         .invoke(runtime, receiver, |guard, current| {
-            owned_control(guard, runtime, current, "DeleteFcn")
+            owned_control(guard, runtime, current, Deletion::Callback, "DeleteFcn")
         })
         .await
 }
