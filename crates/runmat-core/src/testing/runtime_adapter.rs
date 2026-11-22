@@ -182,7 +182,7 @@ async fn run_arguments(
     project: Option<runmat_package::FrozenProjectHandoff>,
     caller: Option<runmat_runtime::context::RuntimeContext>,
     args: runmat_runtime::call::BuiltinArguments,
-    options: MatlabRunOptions,
+    mut options: MatlabRunOptions,
     #[cfg(not(target_arch = "wasm32"))]
     child_tasks: runmat_runtime::context::RuntimeLocalTaskChildFactory,
     #[cfg(not(target_arch = "wasm32"))] parent_mex_lane: Option<
@@ -212,7 +212,7 @@ async fn run_arguments(
         project.as_ref(),
         args,
         caller.as_ref(),
-        options.exact_suite.as_ref().is_some_and(Vec::is_empty),
+        options.exact_suite.as_deref_mut(),
     )
     .await?;
     validate_suite_sources(&snapshot, &options.suite_source_revisions)?;
@@ -346,7 +346,7 @@ async fn discover_arguments(
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let (snapshot, filters, _, _) =
-        snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref(), false)
+        snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref(), None)
             .await
             .map_err(|source| {
                 let identifier = source
@@ -444,7 +444,7 @@ async fn snapshot_from_arguments(
     project: Option<&runmat_package::FrozenProjectHandoff>,
     args: runmat_runtime::call::BuiltinArguments,
     runtime: Option<&runmat_runtime::context::RuntimeContext>,
-    empty_suite: bool,
+    exact_suite: Option<&mut [SuiteEntry]>,
 ) -> runmat_runtime::BuiltinResult<(
     FrozenTestRunSnapshot,
     MatlabTestFilters,
@@ -454,7 +454,7 @@ async fn snapshot_from_arguments(
     use runmat_runtime::builtins::diagnostics::runtests::{
         resolve_runtests_targets, ResolvedTestTargets,
     };
-    let resolved = if empty_suite {
+    let resolved = if exact_suite.as_ref().is_some_and(|suite| suite.is_empty()) {
         // An explicit empty TestSuite never triggers runtests' default
         // current-directory discovery; reporters still receive a terminal run.
         ResolvedTestTargets {
@@ -466,6 +466,9 @@ async fn snapshot_from_arguments(
     } else {
         resolve_runtests_targets(args, runtime).await?
     };
+    if let Some(suite) = exact_suite {
+        bind_function_suite_sources(suite, &resolved.targets)?;
+    }
     let mut sources = BTreeMap::new();
     let filters = resolved.filters;
     let coverage = resolved.coverage;
@@ -523,6 +526,60 @@ async fn snapshot_from_arguments(
     )
     .map_err(domain_error)?;
     Ok((snapshot, filters, coverage, resolved.runner_text))
+}
+
+/// Project local factory entries into the frozen discovery path space. A
+/// Windows provider may identify the exact same selected file with a
+/// verbatim spelling. Neither path shape nor a matching basename authorizes
+/// the projection: the same resolution must have observed the access path,
+/// and the captured bytes must match the factory's original source.
+fn bind_function_suite_sources(
+    suite: &mut [SuiteEntry],
+    selected: &[runmat_runtime::builtins::diagnostics::runtests::ResolvedTestTarget],
+) -> runmat_runtime::BuiltinResult<()> {
+    if !suite
+        .iter()
+        .any(|entry| matches!(entry, SuiteEntry::LocalFunction { .. }))
+    {
+        return Ok(());
+    }
+    let stale = || {
+        runtime_error(
+            "RunMat:Testing:StaleSuiteSource",
+            "the selected functiontests source changed; recreate the TestSuite",
+        )
+    };
+    let mut by_access_path = BTreeMap::new();
+    for target in selected {
+        for access in target.access_paths() {
+            if by_access_path
+                .insert(access, target)
+                .is_some_and(|previous| previous.source_path != target.source_path)
+            {
+                return Err(stale());
+            }
+        }
+    }
+    let mut revisions = BTreeMap::new();
+    for entry in suite {
+        let SuiteEntry::LocalFunction {
+            file,
+            source_revision,
+            ..
+        } = entry
+        else {
+            continue;
+        };
+        let target = by_access_path.get(file.as_path()).ok_or_else(stale)?;
+        let digest = revisions
+            .entry(target.source_path.as_path())
+            .or_insert_with(|| runmat_execution::Digest::sha256(target.source.as_bytes()));
+        if *digest != *source_revision {
+            return Err(stale());
+        }
+        file.clone_from(&target.source_path);
+    }
+    Ok(())
 }
 
 /// Construct the selected project-install future inside its admitted owner.
@@ -979,12 +1036,19 @@ fn suite_targets(
             let Some(Value::String(Text(name))) = object.property("ProcedureName") else {
                 return Err(invalid_suite());
             };
+            let Some(Value::String(Text(revision))) =
+                object.property("__runmat_functiontests_source_revision")
+            else {
+                return Err(invalid_suite());
+            };
+            let source_revision = revision.as_str().parse().map_err(|_| invalid_suite())?;
             if seen.insert(path.as_str()) {
                 files.push(file.clone());
             }
             identities.push(SuiteEntry::LocalFunction {
-                file: path.clone(),
+                file: std::path::PathBuf::from(path.as_str()),
                 name: name.clone(),
+                source_revision,
             });
         } else {
             return Err(invalid_suite());
@@ -1115,16 +1179,58 @@ mod tests {
             None,
             args,
             None,
-            false,
+            None,
         ))
         .unwrap();
         assert_eq!(snapshot.sources.len(), 1);
         assert_eq!(snapshot.sources[0].content, source);
+
+        // Preserve an access spelling that resolves to a different path key,
+        // just as a native Windows provider can return a verbatim path.
+        let access = "/suite/../suite/functionTests.m";
+        let factory_args = || {
+            runmat_runtime::call::BuiltinArguments::from_borrowed(
+                &[Value::String(access.into())],
+                None,
+            )
+            .unwrap()
+        };
+        let factory_suite = || {
+            [SuiteEntry::LocalFunction {
+                file: std::path::PathBuf::from(access),
+                name: "testAlpha".into(),
+                source_revision: runmat_execution::Digest::sha256(source.as_bytes()),
+            }]
+        };
+        let mut factory = factory_suite();
+        let (factory_snapshot, _, _, _) = futures::executor::block_on(snapshot_from_arguments(
+            CompatMode::RunMat,
+            None,
+            factory_args(),
+            None,
+            Some(&mut factory),
+        ))
+        .unwrap();
+        let SuiteEntry::LocalFunction { file, .. } = &factory[0] else {
+            panic!("factory suite remains a local function");
+        };
+        assert_eq!(file, Path::new("/suite/functionTests.m"));
         futures::executor::block_on(provider.write(
             Path::new("/suite/functionTests.m"),
             b"error('source replaced');",
         ))
         .unwrap();
+        let mut stale = factory_suite();
+        let error = futures::executor::block_on(snapshot_from_arguments(
+            CompatMode::RunMat,
+            None,
+            factory_args(),
+            None,
+            Some(&mut stale),
+        ))
+        .err()
+        .expect("a canonical path alone cannot authorize a replacement source");
+        assert_eq!(error.identifier(), Some("RunMat:Testing:StaleSuiteSource"));
         assert_eq!(
             snapshot.sources[0].content, source,
             "freeze must not reopen the source"
@@ -1140,6 +1246,11 @@ mod tests {
             .flat_map(|suite| suite.tests.iter().map(|test| test.display_name.as_str()))
             .collect();
         assert_eq!(names, ["functionTests/testAlpha"]);
+        let rediscovered = session.discover_tests(&factory_snapshot).unwrap();
+        let (_, order) = super::super::run::TestSelection::ExactSuite(&factory)
+            .select(rediscovered, super::super::run::SuiteOccurrence::Serial)
+            .expect("exact factory procedure matches the captured discovery revision");
+        assert_eq!(order.unwrap().len(), 1);
     }
 
     fn site(id: &str, owner: &str, path: &str) -> CoverageSite {

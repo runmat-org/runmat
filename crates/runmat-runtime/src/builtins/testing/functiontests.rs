@@ -74,6 +74,17 @@ fn build_function_suite(
         .and_then(|stem| stem.to_str())
         .unwrap_or("functiontests")
         .to_string();
+    // The factory names procedures from the exact source being executed.
+    // Core may canonicalize the saved path differently at discovery time;
+    // require those newly captured bytes to match this original revision.
+    let source_revision = source
+        .as_ref()
+        .map(|source| {
+            let revision = runmat_execution::Digest::sha256(source.text.as_bytes()).to_string();
+            crate::call::argument_text::copy_str(&revision, runtime)
+                .map(|revision| Value::String(revision.into()))
+        })
+        .transpose()?;
     let source_path = source
         .map(|source| {
             source
@@ -110,11 +121,17 @@ fn build_function_suite(
                     ("setup", "__runmat_fixture_setup"),
                     ("teardown", "__runmat_fixture_teardown"),
                 ];
-                let properties = fields.iter().map(|(name, value)| (*name, value)).chain(
-                    fixture_names.iter().filter_map(|(name, property)| {
+                let properties = fields
+                    .iter()
+                    .map(|(name, value)| (*name, value))
+                    .chain(
+                        source_revision
+                            .as_ref()
+                            .map(|value| ("__runmat_functiontests_source_revision", value)),
+                    )
+                    .chain(fixture_names.iter().filter_map(|(name, property)| {
                         fixtures.get(*name).map(|value| (*property, value))
-                    }),
-                );
+                    }));
                 crate::execution::object::construct_object_from_borrowed_fields(
                     runtime,
                     crate::testing::TEST_SUITE_CLASS.display_name(),
