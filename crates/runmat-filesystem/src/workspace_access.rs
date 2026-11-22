@@ -15,8 +15,8 @@ use std::{io, path::Path};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use transaction::browser_scratch::{ScratchBacking, SelectedScratch};
 pub use transaction::{
-    SealedWorkspaceCommitKey, StreamedWorkspacePublication, StreamedWorkspaceReceiptKey,
-    StreamedWorkspaceSnapshot, WorkspaceTransaction,
+    SealedWorkspaceCommitKey, StreamedWorkspaceFileCapture, StreamedWorkspacePublication,
+    StreamedWorkspaceReceiptKey, StreamedWorkspaceSnapshot, WorkspaceTransaction,
 };
 
 /// The in-process owner of coherent snapshots and atomic publication. These

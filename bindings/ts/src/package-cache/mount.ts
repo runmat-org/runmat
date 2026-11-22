@@ -163,12 +163,21 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
   /** Packages are resolved separately from captured project files. Reserve the
    * whole namespace, and retain the original provider generation. */
   readonly workspaceTransfer?: RunMatWorkspaceTransfer;
+  readonly localWorkspaceTransactions?: true;
   readonly lookupPinnedInput?: NonNullable<RunMatFilesystemProvider["lookupPinnedInput"]>;
   readonly readPinnedInputDirectoryPage?: NonNullable<RunMatFilesystemProvider["readPinnedInputDirectoryPage"]>;
   readonly readVersionRange?: NonNullable<RunMatFilesystemProvider["readVersionRange"]>;
   private readonly readWorkspaceVersion: RunMatFilesystemProvider["readVersion"];
+  private readonly captureWorkspaceLocal: RunMatFilesystemProvider["captureWorkspace"];
+  private readonly lookupWorkspaceLocal: RunMatFilesystemProvider["lookupWorkspacePublication"];
+  private readonly publishWorkspaceLocal: RunMatFilesystemProvider["publishWorkspace"];
 
   constructor(private readonly workspace: RunMatFilesystemProvider) {
+    this.captureWorkspaceLocal = workspace.captureWorkspace?.bind(workspace);
+    this.lookupWorkspaceLocal = workspace.lookupWorkspacePublication?.bind(workspace);
+    this.publishWorkspaceLocal = workspace.publishWorkspace?.bind(workspace);
+    if (workspace.localWorkspaceTransactions && this.captureWorkspaceLocal
+      && this.lookupWorkspaceLocal && this.publishWorkspaceLocal) this.localWorkspaceTransactions = true;
     this.readWorkspaceVersion = workspace.readVersion?.bind(workspace);
     const readRange = workspace.readVersionRange?.bind(workspace);
     if (readRange) {
@@ -228,20 +237,20 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
 
   async captureWorkspace(request: WorkspaceCaptureRequest) {
     this.assertMutable(request.root);
-    if (!this.workspace.captureWorkspace) throw new Error("Workspace capture is unavailable");
-    return this.workspace.captureWorkspace(request);
+    if (!this.captureWorkspaceLocal) throw new Error("Workspace capture is unavailable");
+    return this.captureWorkspaceLocal(request);
   }
 
   async lookupWorkspacePublication(request: WorkspacePublicationRequest) {
     this.assertMutablePublication(request);
-    if (!this.workspace.lookupWorkspacePublication) throw new Error("Workspace receipt lookup is unavailable");
-    return this.workspace.lookupWorkspacePublication(request);
+    if (!this.lookupWorkspaceLocal) throw new Error("Workspace receipt lookup is unavailable");
+    return this.lookupWorkspaceLocal(request);
   }
 
   async publishWorkspace(request: WorkspacePublicationRequest) {
     this.assertMutablePublication(request);
-    if (!this.workspace.publishWorkspace) throw new Error("Conditional workspace publication is unavailable");
-    return this.workspace.publishWorkspace(request);
+    if (!this.publishWorkspaceLocal) throw new Error("Conditional workspace publication is unavailable");
+    return this.publishWorkspaceLocal(request);
   }
 
   private assertMutablePublication(request: WorkspacePublicationRequest): void {

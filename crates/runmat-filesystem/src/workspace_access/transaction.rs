@@ -23,7 +23,7 @@ pub(crate) mod browser_scratch;
 pub use publication::{
     SealedWorkspaceCommitKey, StreamedWorkspacePublication, StreamedWorkspaceReceiptKey,
 };
-pub use snapshot::StreamedWorkspaceSnapshot;
+pub use snapshot::{StreamedWorkspaceFileCapture, StreamedWorkspaceSnapshot};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;

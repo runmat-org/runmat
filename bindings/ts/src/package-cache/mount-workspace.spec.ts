@@ -11,6 +11,8 @@ it("delegates coherent workspace publication and exact receipts through package 
   const workspace = createInMemoryFsProvider();
   await workspace.writeFile("/study.fea", encoder.encode("original"));
   const mounted = new BrowserPackageMountFilesystem(workspace);
+  expect(mounted.localWorkspaceTransactions).toBe(true);
+  workspace.captureWorkspace = vi.fn(() => { throw new Error("replacement must not acquire local transaction authority"); });
   const before = await mounted.captureWorkspace(capture);
   const request: WorkspacePublicationRequest = {
     id: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -48,6 +50,7 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
   workspace.captureWorkspace = undefined;
   const mounted = new BrowserPackageMountFilesystem(workspace);
   expect(mounted.workspaceTransfer).toBeUndefined();
+  expect(mounted.localWorkspaceTransactions).toBeUndefined();
   expect(mounted.lookupPinnedInput).toBeUndefined();
   await expect(mounted.captureWorkspace(capture)).rejects.toThrow(/capture is unavailable/);
 

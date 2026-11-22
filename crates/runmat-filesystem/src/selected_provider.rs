@@ -187,6 +187,10 @@ impl FsProvider for SelectedFsProvider {
         self.read && self.write && self.inner.supports_workspace_transactions()
     }
 
+    fn supports_local_async_workspace(&self) -> bool {
+        self.read && self.write && self.inner.supports_local_async_workspace()
+    }
+
     fn path_namespace(&self) -> FsPathNamespace {
         self.inner.path_namespace()
     }

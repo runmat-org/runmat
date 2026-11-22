@@ -83,6 +83,10 @@ impl FsProvider for JsFsProvider {
     fn supports_workspace_transactions(&self) -> bool {
         self.funcs.supports_workspace_transactions()
     }
+
+    fn supports_local_async_workspace(&self) -> bool {
+        self.funcs.supports_local_async_workspace()
+    }
     async fn capture_workspace(
         &self,
         request: crate::workspace::WorkspaceCaptureRequest,

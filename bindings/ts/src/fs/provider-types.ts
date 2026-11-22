@@ -108,6 +108,8 @@ export interface RunMatWorkspaceTransfer {
 
 export interface RunMatFilesystemProvider {
   workspaceTransfer?: RunMatWorkspaceTransfer;
+  /** Only for a trusted, in-process capture/publish/lookup implementation. */
+  readonly localWorkspaceTransactions?: true;
   /** Both inventory methods and immutable reads must bind to the same selected store. */
   lookupPinnedInput?(snapshotId: string, path: string): RunMatMaybePromise<PinnedInputLookup>;
   readPinnedInputDirectoryPage?(snapshotId: string, directory: string, after: string | null): RunMatMaybePromise<PinnedInputPage>;
