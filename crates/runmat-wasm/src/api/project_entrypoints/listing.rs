@@ -31,11 +31,11 @@ impl RunMatWasm {
         filesystem.read.run(async {
             let project = capture(&paths[0]).await?;
             let local_config = self.config_for_named_project(project.project_document.clone(), context.user_settings_json);
-            let policy = cluster_policy(&project)?;
+            cluster_policy(&project)?;
             let mut descriptions = Vec::new();
             for declared in &project.manifest.entrypoints {
                 let selected = project.resolve(&declared.name).await.map_err(|error| failure("project.entrypoint.resolve", error))?;
-                let source_path = path(&selected)?;
+                path(&selected)?;
                 let (kind, local, cluster) = if is_fea(&selected) {
                     let config = local_config.as_ref().map_err(|error| failure("project.entrypoint.policy", error))?;
                     let mut session = runmat_core::RunMatSession::with_options(false, false).map_err(|error| failure("project.entrypoint.session", error))?;
@@ -56,10 +56,10 @@ impl RunMatWasm {
                     };
                     // Independent project-only compilation; laptop compatibility
                     // and availability never stand in for the cluster producer.
-                    let cluster_unit = super::super::cluster_program::compile_project_program(&project.handoff, &source_path, selected.function.as_deref(), &policy).await;
+                    let cluster_unit = runmat_core::cluster_settings::prepare_named_program(&filesystem.read, &project, &selected).await;
                     let kind = match (&local_unit, &cluster_unit) {
                         (Ok(unit), _) => code_kind(unit.entrypoint_identity(selected.function.as_deref()).map_err(|error| failure("project.entrypoint.compile", error))?.0)?,
-                        (_, Ok((envelope, _))) => code_kind(envelope.manifest.identity.entrypoint_kind)?,
+                        (_, Ok(program)) => code_kind(program.envelope().manifest.identity.entrypoint_kind)?,
                         (Err(error), Err(_)) => return Err(error.clone()),
                     };
                     let local = match (local_unit, local_config.as_ref()) {
@@ -71,11 +71,11 @@ impl RunMatWasm {
                         (_, Err(error)) => Support::unavailable("project.entrypoint.localUnavailable", error.clone()),
                     };
                     let cluster = match cluster_unit {
-                        Ok((envelope, _)) => match crate::runtime::settings::validate_browser_interop(&envelope.manifest.interop).and_then(|_| runmat_execution::resource::accelerator_requirements_for_capabilities(&envelope.manifest.capabilities).map(|_| ()).map_err(|error| error.to_string())) {
+                        Ok(program) => match crate::runtime::settings::validate_browser_interop(&program.envelope().manifest.interop).and_then(|_| runmat_execution::resource::accelerator_requirements_for_capabilities(&program.envelope().manifest.capabilities).map(|_| ()).map_err(|error| error.to_string())) {
                             Ok(()) => Support::available(),
                             Err(error) => Support::unavailable("project.entrypoint.clusterUnavailable", error),
                         },
-                        Err(error) => Support::unavailable("project.entrypoint.clusterUnavailable", crate::wire::errors::js_value_to_string(error)),
+                        Err(error) => Support::unavailable("project.entrypoint.clusterUnavailable", error),
                     };
                     (kind, local, cluster)
                 };

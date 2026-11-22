@@ -450,8 +450,9 @@ impl RunMatSession {
         self.publish_project_source_handoff(handoff)
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn publish_project_source_handoff(
+    /// Publish only the source catalog on a fresh compile-only session.
+    /// Other native callers must use the normal project/foreign lifecycle.
+    pub(crate) fn publish_project_source_handoff(
         &mut self,
         handoff: runmat_package::FrozenProjectHandoff,
     ) -> std::result::Result<

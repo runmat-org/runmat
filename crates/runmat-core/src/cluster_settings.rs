@@ -4,6 +4,12 @@ use runmat_config::runtime::{ClusterRuntimePolicy, LanguageCompatMode, RunMatRun
 use runmat_execution::ProgramRevision;
 use runmat_execution_artifact::{ExecutionBundle, LogicalObject};
 
+mod program;
+pub use program::{
+    prepare_captured_program, prepare_named_program, prepare_program_in_read_scope,
+    read_project_policy, ClusterProgramArtifacts, CompiledClusterProgram,
+};
+
 /// Narrow immutable execution projection; it never initializes a process provider.
 pub fn acceleration_policy(
     config: &RunMatRuntimeConfig,

@@ -34,8 +34,8 @@ const reads = [];
 const capturedPackageBytes = new Map();
 const clusterPath = "/cluster-app/src/main.m";
 const clusterManifest = "/cluster-app/runmat.toml";
-const clusterCapture = "captured-cluster-input";
-const missingClusterSource = "captured-cluster-input-without-main";
+const clusterCapture = "snap_0123456789abcdef0123456789abcdef";
+const missingClusterSource = "snap_1123456789abcdef0123456789abcdef";
 const clusterInventory = new Map(["/", "/cluster-app", "/cluster-app/src"].map(path => [path, { path, content: { kind: "directory" } }]));
 const encoder = new TextEncoder();
 const clusterConfig = "[package]\nname='cluster-app'\nversion='1.0.0'\n[sources]\nroots=['src']\n";
@@ -45,16 +45,21 @@ for (const [path, text] of [[clusterManifest, clusterConfig], [clusterPath, "cap
   capturedPackageBytes.set(versionId, bytes);
   clusterInventory.set(path, { path, content: { kind: "file", versionId, size: bytes.length } });
 }
+await filesystem.createDirAll(posix.dirname(clusterPath));
 await filesystem.writeFile(clusterManifest, encoder.encode(clusterConfig));
 await filesystem.writeFile(clusterPath, encoder.encode("live_answer = 99;"));
 const clusterEntries = (snapshotId) => {
   assert.ok([clusterCapture, missingClusterSource].includes(snapshotId));
   return [...clusterInventory.values()].filter(entry => snapshotId !== missingClusterSource || entry.path !== clusterPath);
 };
-filesystem.lookupPinnedInput = async (snapshotId, path) => ({
-  snapshotId,
-  entry: clusterEntries(snapshotId).find(entry => entry.path === path) ?? null,
-});
+const clusterLookups = [];
+filesystem.lookupPinnedInput = async (snapshotId, path) => {
+  clusterLookups.push({ snapshotId, path });
+  return {
+    snapshotId,
+    entry: clusterEntries(snapshotId).find(entry => entry.path === path) ?? null,
+  };
+};
 filesystem.readPinnedInputDirectoryPage = async (snapshotId, directory, after) => {
   assert.equal(after, null);
   const entries = clusterEntries(snapshotId).filter(entry => entry.path !== directory && posix.dirname(entry.path) === directory);
@@ -96,6 +101,7 @@ try {
     assert.ok(reads.some(read => read.path === path && read.snapshotId === clusterCapture && read.versionId === clusterInventory.get(path).content.versionId));
   }
   await assert.rejects(() => prepareClusterProgram({ sourcePath: clusterPath, inputManifest: { snapshotId: missingClusterSource } }), "A live source cannot replace a missing snapshot entry");
+  assert.ok(clusterLookups.some(lookup => lookup.snapshotId === missingClusterSource && lookup.path === clusterPath), "The rejection must come from the selected snapshot");
   const result = await session.executeRequest(request);
   assert.equal(result.error, undefined);
   assert.deepEqual(result.workspace.values.find(value => value.name === "captured_value")?.preview?.values, [7]);

@@ -66,6 +66,11 @@ All forms compile under project-only cluster policy. The producer checks the
 typed Java, MEX, native FFI, and Python requirements for the cluster; the browser
 does not install native adapters.
 
+Core also exposes this portable producer to native hosts with an admitted
+immutable input scope. Compilation reads only the pin's inventory, excluding
+owned outputs and auxiliary mounts. The resulting archive and descriptor use
+the compiled closure and project policy without reopening source files.
+
 All named paths capture provider and CWD once. Filesystem-owned per-poll scopes
 retain immutable inputs without changing the process-global provider. Selection
 and compilation use read attenuation; execution reuses Core's cached canonical
