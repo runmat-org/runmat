@@ -3510,6 +3510,113 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 None,
             ))
         };
+        // A GridLayout Children permutation changes stack order, not cell
+        // assignments. Nested descendants and hidden children retain their
+        // exact ownership; host refusal leaves the original scene in place.
+        {
+            use crate::execution::object_array::{Class, ObjectArrayConstruction};
+            let descendant = futures::executor::block_on(create_label(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(nested_grid.value())),
+            ))
+            .unwrap();
+            let assign = |children: &Value| {
+                futures::executor::block_on(store_member_traced_in_context(
+                    &runtime,
+                    grid.value().clone(),
+                    "Children".into(),
+                    children.clone(),
+                    None,
+                ))
+            };
+            let make_children = |values: [&Value; 3]| {
+                let family = runmat_value::BuiltinObjectArrayFamily::GraphicsHandle;
+                let class = family
+                    .common_class(values.iter().copied().map(Some))
+                    .unwrap();
+                let mut builder = ObjectArrayConstruction::with_capacity(
+                    Some(&runtime),
+                    Class::BuiltinFamily(family, class),
+                    values.len(),
+                    &[values.len(), 1],
+                    0,
+                    false,
+                )
+                .unwrap();
+                for value in values {
+                    builder.push(value.clone()).unwrap();
+                }
+                builder.finish().unwrap()
+            };
+            let hidden = |visibility: &str| {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &selected(below.value()),
+                    FunctionArgumentView::from_slice(&[
+                        Value::from("HandleVisibility"),
+                        Value::from(visibility),
+                    ]),
+                    "set",
+                ))
+                .unwrap();
+            };
+            hidden("off");
+            let before = member(grid.value(), "Children").unwrap();
+            let good = make_children([left.value(), nested_grid.value(), right.value()]);
+            let duplicate = make_children([left.value(), nested_grid.value(), left.value()]);
+            let unrelated = make_children([left.value(), nested_grid.value(), descendant.value()]);
+            let hidden_input = make_children([left.value(), nested_grid.value(), below.value()]);
+            let presented = host.presented_scene_count();
+            assign(before.value()).unwrap();
+            assert!(assign(duplicate.value()).is_err());
+            assert!(assign(unrelated.value()).is_err());
+            assert!(assign(hidden_input.value()).is_err());
+            host.refuse_scene_updates(true);
+            assert!(assign(good.value()).is_err());
+            host.refuse_scene_updates(false);
+            assert_eq!(host.presented_scene_count(), presented);
+            assert_eq!(
+                member(grid.value(), "Children").unwrap().value(),
+                before.value()
+            );
+            let cells = [
+                cell(&left),
+                cell(&right),
+                cell(&below),
+                cell(&nested_grid),
+                cell(&descendant),
+            ];
+            assign(good.value()).unwrap();
+            assert_eq!(host.presented_scene_count(), presented + 1);
+            assert_eq!(
+                member(grid.value(), "Children").unwrap().value(),
+                good.value()
+            );
+            assert_eq!(
+                [
+                    cell(&left),
+                    cell(&right),
+                    cell(&below),
+                    cell(&nested_grid),
+                    cell(&descendant),
+                ],
+                cells
+            );
+            assert_eq!(
+                member(nested_grid.value(), "Children").unwrap().value(),
+                descendant.value()
+            );
+            hidden("on");
+            assert!(
+                matches!(member(grid.value(), "Children").unwrap().value(), Value::ObjectArray(array)
+                if array.data() == &[
+                    left.value().clone(), below.value().clone(), nested_grid.value().clone(),
+                    right.value().clone()
+                ])
+            );
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), descendant.value()))
+                .unwrap());
+        }
         let options = member(left.value(), "Layout").unwrap();
         let Value::HandleObject(handle) = options.value() else {
             panic!("expected live grid layout options");
