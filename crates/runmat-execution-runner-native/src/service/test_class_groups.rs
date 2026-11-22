@@ -23,7 +23,8 @@ use runmat_test_runner_execution::{
 
 use super::NativeExecutionService;
 use crate::driver::{
-    LocalDriver, LocalProgramSubmission, LocalWorkerSubmission, TaskCompletion, TransferFailure,
+    LocalDriver, LocalPoolSubmission, LocalProgramSubmission, LocalWorkerSubmission, TaskCompletion,
+    TransferFailure,
 };
 
 struct OwnedWave<'a> {
@@ -78,6 +79,7 @@ pub(super) async fn execute(
     if runtime.execution().scope_id() != service.scope_id {
         return Err(ExecutionServiceError::ForeignScope);
     }
+    let pool_epoch = service.driver.pool_work_epoch();
     let current = service.inspect_pool(&pool)?;
     // Per-wave staging holds one exact frozen snapshot per worker request.
     // The caller may present additional waves after settling this one.
@@ -239,12 +241,17 @@ pub(super) async fn execute(
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
-    // No service-await between checking the generation and publication. This
-    // uses the existing scheduler's atomic wave submission and worker slots.
+    let admission = LocalPoolSubmission {
+        epoch: pool_epoch,
+        attachments: service.pool_attachments_for(Some(&pool))?,
+    };
     let completions = service
         .driver
-        .submit_local_workers_with_control(tasks, controls)
-        .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
+        .submit_local_workers_with_control(tasks, controls, admission)
+        .map_err(|error| match error {
+            crate::NativeExecutionError::Cancelled => ExecutionServiceError::Cancelled,
+            other => ExecutionServiceError::Infrastructure(other.to_string()),
+        })?;
     let mut owned = OwnedWave {
         driver: &service.driver,
         tasks: ids.into_iter().zip(completions).collect(),
