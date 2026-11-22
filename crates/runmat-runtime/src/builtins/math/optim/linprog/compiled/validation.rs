@@ -1,6 +1,9 @@
 //! Domain evidence supplements, never replaces, the canonical LP validators.
 pub(in crate::builtins::math::optim) use super::super::model::RowRole;
 use super::*;
+#[cfg(test)]
+use crate::builtins::math::optim::common::point_projection::ProjectPoint;
+use crate::builtins::math::optim::common::point_projection::{KeepPoint, PointProjection};
 use num_rational::BigRational;
 use std::future::Future;
 pub(in crate::builtins::math::optim) enum CertificateCandidate<'a> {
@@ -17,6 +20,20 @@ pub(in crate::builtins::math::optim) enum CertificateCandidate<'a> {
     Feasible(&'a [BigRational]),
 }
 pub(in crate::builtins::math::optim) trait Validation {
+    /// A feasibility decision can require an exact rational witness even
+    /// when the ordinary numerical optimality checks accept the point.
+    fn requires_exact_point(&self) -> bool {
+        false
+    }
+    /// Canonicalize redundant coordinates before checking the original
+    /// model. A changed candidate never inherits the backend's acceptance.
+    fn project_solution<'a>(
+        &'a mut self,
+        _: &'a mut [f64],
+        _: &'a mut ScalarCooperation,
+    ) -> impl Future<Output = BuiltinResult<bool>> + 'a {
+        async { Ok(true) }
+    }
     fn solution<'a>(
         &'a mut self,
         point: &'a [f64],
@@ -38,8 +55,47 @@ pub(in crate::builtins::math::optim) trait Validation {
 /// Public linprog has no additional domain beyond its supplied, already
 /// checked original LP rows. It still runs every canonical primal/KKT/exact
 /// certificate check; a compiled-model consumer must provide its own validator.
-pub(in crate::builtins::math::optim::linprog) struct SuppliedRows;
-impl Validation for SuppliedRows {
+pub(in crate::builtins::math::optim::linprog) struct SuppliedRows<P = KeepPoint> {
+    exact_point: bool,
+    projection: P,
+}
+impl Default for SuppliedRows<KeepPoint> {
+    fn default() -> Self {
+        Self {
+            exact_point: false,
+            projection: KeepPoint,
+        }
+    }
+}
+impl SuppliedRows<KeepPoint> {
+    #[cfg(test)]
+    pub(in crate::builtins::math::optim::linprog) fn exact_feasibility() -> Self {
+        Self {
+            exact_point: true,
+            projection: KeepPoint,
+        }
+    }
+    #[cfg(test)]
+    pub(in crate::builtins::math::optim::linprog) fn projected<P>(
+        projection: P,
+    ) -> SuppliedRows<ProjectPoint<P>> {
+        SuppliedRows {
+            exact_point: false,
+            projection: ProjectPoint(projection),
+        }
+    }
+}
+impl<P: PointProjection> Validation for SuppliedRows<P> {
+    fn requires_exact_point(&self) -> bool {
+        self.exact_point
+    }
+    async fn project_solution(
+        &mut self,
+        point: &mut [f64],
+        cooperation: &mut ScalarCooperation,
+    ) -> BuiltinResult<bool> {
+        self.projection.apply(point, cooperation).await
+    }
     async fn solution(
         &mut self,
         _: &[f64],

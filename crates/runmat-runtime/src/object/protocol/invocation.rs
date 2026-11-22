@@ -411,6 +411,10 @@ async fn invoke_resolved_object_method_in_scope(
         ));
     }
     match &method.target {
+        #[cfg(feature = "portfolio-qualification")]
+        ResolvedObjectMethodTarget::PortfolioQualification(selected) => {
+            selected.invoke(runtime, arguments, requested_outputs).await
+        }
         ResolvedObjectMethodTarget::Selected(facts, owner, binding) => {
             let method = facts
                 .method_by_owner(owner)

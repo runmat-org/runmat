@@ -34,6 +34,12 @@ use selected_timing::RuntimeTimingPort;
 pub trait RuntimeBuiltinService {
     fn bindings_by_name(&self, name: &str) -> Vec<RuntimeBuiltinBinding>;
 
+    #[cfg(feature = "portfolio-qualification")]
+    #[doc(hidden)]
+    fn portfolio_qualification(&self) -> Option<&crate::builtin::PortfolioQualification> {
+        None
+    }
+
     /// Stable generation for this exact selected scoped binding while it
     /// remains installed. A mutable service must change this when the binding
     /// or registration changes. None declines session-local timing feedback.
