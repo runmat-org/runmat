@@ -12,7 +12,7 @@ use zbus::{
         transport::{Unix, UnixSocket},
         Transport,
     },
-    Address, AuthMechanism,
+    Address, AuthMechanism, Guid,
 };
 
 /// A bus selected by the host. Neither capture nor connection reads the
@@ -63,7 +63,7 @@ impl LocalSessionBus {
         let transport = Transport::Unix(Unix::new(UnixSocket::File(socket.clone())));
         let mut address = Address::new(transport);
         if let Some(guid) = guid {
-            address = address.set_guid(guid.to_owned()).ok()?;
+            address = address.set_guid(Guid::try_from(guid).ok()?).ok()?;
         }
         Some(Self {
             runtime: runtime.to_owned(),
