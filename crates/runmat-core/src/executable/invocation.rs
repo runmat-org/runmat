@@ -16,6 +16,8 @@ pub(crate) enum ExecutableBackendPolicy {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProcedureTarget {
     Entrypoint,
+    /// A published name or an exact top-level declaration of this unit's
+    /// primary source. This does not publish file-local names to the session.
     Function(String),
     /// Exact compiler identity; display names are not callable authority.
     SemanticFunction(runmat_types::ProgramFunctionId),

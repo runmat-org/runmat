@@ -109,12 +109,15 @@ impl RunMatSession {
                 )
             }
             crate::ProcedureTarget::Function(name) => {
-                let function = unit.functions().resolve_name(&name).ok_or_else(|| {
-                    runtime_error(
-                        "RunMat:UndefinedExecutableProcedure",
-                        format!("executable unit does not contain semantic procedure '{name}'"),
-                    )
-                })?;
+                let function = unit
+                    .named_procedure(&name)
+                    .map_err(|error| runtime_error("RunMat:UndefinedExecutableProcedure", error))?
+                    .ok_or_else(|| {
+                        runtime_error(
+                            "RunMat:UndefinedExecutableProcedure",
+                            format!("executable unit does not contain semantic procedure '{name}'"),
+                        )
+                    })?;
                 self.select_procedure(
                     context,
                     ResolvedProcedure {

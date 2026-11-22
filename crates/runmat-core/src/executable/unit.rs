@@ -24,6 +24,11 @@ pub struct ExecutableFunctionInterface {
     pub capabilities: runmat_types::CapabilitySet,
 }
 
+struct PrimaryNamedFunction<'a> {
+    metadata: &'a runmat_mir::MirFunctionMetadata,
+    bytecode: &'a runmat_vm::FunctionBytecode,
+}
+
 #[path = "unit/compiled_owners.rs"]
 mod compiled_owners;
 use compiled_owners::compiled_function_owners;
@@ -366,6 +371,51 @@ impl ExecutableUnit {
         Ok(source)
     }
 
+    /// Select an explicit procedure against this sealed unit only. Keep
+    /// published names and aliases first; otherwise admit an exact ordinary
+    /// declaration of the primary source, without publishing a new name.
+    pub(crate) fn named_procedure(&self, name: &str) -> Result<Option<FunctionId>, String> {
+        if let Some(function) = self.functions.resolve_name(name) {
+            return Ok(Some(function));
+        }
+        Ok(self
+            .primary_named_function(name)?
+            .map(|primary| primary.bytecode.function))
+    }
+
+    fn primary_named_function(
+        &self,
+        name: &str,
+    ) -> Result<Option<PrimaryNamedFunction<'_>>, String> {
+        let primary_source = self.primary_source_id()?;
+        let mut matches = self.mir.functions.iter().filter(|(_, metadata)| {
+            metadata.parent.is_none()
+                && matches!(metadata.kind, runmat_hir::FunctionKind::Named)
+                && metadata.name.0 == name
+                && metadata.source == primary_source
+        });
+        let Some((&function, metadata)) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(format!(
+                "primary source `{}` defines top-level function `{name}` more than once",
+                self.source.relative_path
+            ));
+        }
+        let bytecode = self
+            .functions
+            .get(function)
+            .ok_or_else(|| format!("function `{name}` has no executable interface"))?;
+        let origin = bytecode
+            .binding_origin
+            .ok_or("function has no original binding identity")?;
+        if self.local_function_for_origin(origin)? != Some(function) {
+            return Err("function interface is not owned by this executable revision".into());
+        }
+        Ok(Some(PrimaryNamedFunction { metadata, bytecode }))
+    }
+
     /// Return the exact compiler facts for one named, top-level function defined by the primary
     /// source of this executable. Companion-project functions with the same name are never used as
     /// a substitute.
@@ -373,44 +423,14 @@ impl ExecutableUnit {
         &self,
         name: &str,
     ) -> Result<ExecutableFunctionInterface, String> {
-        let primary_source = self.primary_source_id()?;
-        let matches = self
-            .mir
-            .functions
-            .iter()
-            .filter(|(_, metadata)| {
-                metadata.parent.is_none()
-                    && matches!(metadata.kind, runmat_hir::FunctionKind::Named)
-                    && metadata.name.0 == name
-                    && metadata.source == primary_source
-            })
-            .collect::<Vec<_>>();
-        let (function, metadata) = match matches.as_slice() {
-            [entry] => *entry,
-            [] => {
-                return Err(format!(
+        let PrimaryNamedFunction { metadata, bytecode } =
+            self.primary_named_function(name)?.ok_or_else(|| {
+                format!(
                     "primary source `{}` does not define top-level function `{name}`",
                     self.source.relative_path
-                ))
-            }
-            _ => {
-                return Err(format!(
-                    "primary source `{}` defines top-level function `{name}` more than once",
-                    self.source.relative_path
-                ))
-            }
-        };
-        let bytecode = self
-            .functions
-            .get(*function)
-            .ok_or_else(|| format!("function `{name}` has no executable interface"))?;
+                )
+            })?;
         let program_function = bytecode.portable_function;
-        let origin = bytecode
-            .binding_origin
-            .ok_or("function has no original binding identity")?;
-        if self.local_function_for_origin(origin)? != Some(*function) {
-            return Err("function interface is not owned by this executable revision".into());
-        }
         let analysis = self
             .function_analysis(program_function)
             .ok_or_else(|| format!("function `{name}` has no static analysis facts"))?;
@@ -591,6 +611,7 @@ impl ExecutableUnit {
             .or_else(|| self.mir.entrypoints.first().copied())
     }
 
+    /// The names and aliases published by this unit's registry.
     pub fn procedure_names(&self) -> Vec<String> {
         let mut names = self.functions.names.keys().cloned().collect::<Vec<_>>();
         names.sort();
