@@ -1046,6 +1046,32 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     assert_eq!(wide.get(1).unwrap().position, [0.0, 0.0, 100.0, 160.0]);
     assert!(wide.get(2).unwrap().position[2] > narrow.get(2).unwrap().position[2]);
     assert!(wide.get(3).unwrap().position[0] > narrow.get(3).unwrap().position[0]);
+
+    // Two equal-length overlapping spans used to distribute their deficits
+    // in paint order. Reassigning Children then moved the measured cells.
+    let overlapping = GridSpec {
+        rows: vec![GridTrack::Fixed(32.0)],
+        columns: vec![GridTrack::Fit; 3],
+        row_spacing: 0.0,
+        column_spacing: 0.0,
+        padding: [0.0; 4],
+    };
+    let cell = |column| GridCell { row: [1, 1], column };
+    let left = (cell([1, 2]), 100.0);
+    let right = (cell([2, 3]), 100.0);
+    for children in [[left, right], [right, left]] {
+        let measured = overlapping
+            .resolve(200.0, 32.0, children.into_iter(), |width, _| Some(*width))
+            .unwrap();
+        for (column, expected) in [
+            (1, [0.0, 0.0, 50.0, 32.0]),
+            (2, [50.0, 0.0, 75.0, 32.0]),
+            (3, [125.0, 0.0, 25.0, 32.0]),
+        ] {
+            assert_eq!(measured.rect(cell([column, column])), Some(expected));
+        }
+    }
+
     let mut label_frames = frames.clone();
     label_frames[1].kind = AppControlKind::Label;
     let label = click_with_geometry(&label_frames, true, pos2(50.0, 80.0), vec2(500.0, 160.0))

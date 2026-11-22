@@ -389,7 +389,14 @@ impl Axis {
         // only its remaining intrinsic need after fixed lengths, spacing and
         // existing intrinsic sizes; distribute that deficit among its fit
         // tracks. Weighted tracks share the remaining space afterwards.
-        fit.sort_by_key(|need| need.span[1] - need.span[0]);
+        // Order equal-length spans by track, not the children's paint order.
+        // For identical spans the largest demand covers all smaller ones.
+        let span_order = |need: &FitNeed| (need.span[1] - need.span[0], need.span[0]);
+        fit.sort_unstable_by(|left, right| {
+            span_order(left)
+                .cmp(&span_order(right))
+                .then_with(|| right.length.total_cmp(&left.length))
+        });
         for need in fit {
             let [first, last] = need.span.map(|index| usize::from(index - 1));
             let assigned =
