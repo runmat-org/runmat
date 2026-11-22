@@ -27,13 +27,13 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: OUTPUT,
         },
         BuiltinSignatureDescriptor {
-            label: "str = formattedDisplayText(X, Name, Value, ...)",
+            label: "str = formattedDisplayText(X, Name=Value, ...)",
             inputs: &[INPUT, BuiltinParamDescriptor {
                 name: "options",
                 ty: BuiltinParamType::Any,
                 arity: BuiltinParamArity::Variadic,
                 default: None,
-                description: "Choose NumericFormat, LineSpacing, SuppressMarkup, or UseTrueFalseforLogical.",
+                description: "Choose NumericFormat, LineSpacing, SuppressMarkup, or UseTrueFalseForLogical.",
             }],
             outputs: OUTPUT,
         },
@@ -65,11 +65,14 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[
         BuiltinDocumentationSection {
             heading: "Set the numeric style or spacing",
-            paragraphs: &["NumericFormat defaults to the current format. Choose short, long, shortE, longE, shortG, longG, shortEng, longEng, bank, +, hex, or rational. Set LineSpacing to compact or loose to control blank lines around generated headings."],
+            paragraphs: &[
+                "Pass options after X, for example NumericFormat='bank'. Quoted name-value pairs such as 'NumericFormat', 'bank' also work.",
+                "NumericFormat defaults to the current format. Choose short, long, shortE, longE, shortG, longG, shortEng, longEng, bank, +, hex, or rational. Set LineSpacing to compact or loose to control blank lines around generated headings.",
+            ],
         },
         BuiltinDocumentationSection {
             heading: "Render logical values and markup",
-            paragraphs: &["Use UseTrueFalseforLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit generated table-heading markup. Markup in an input string is preserved."],
+            paragraphs: &["Set UseTrueFalseForLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit generated table-heading markup. Markup in an input string is preserved."],
         },
         BuiltinDocumentationSection {
             heading: "Capture output from a class",
@@ -88,7 +91,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     examples: &[BuiltinExample {
         id: "formatted-display-bank",
         title: "Capture a number with two decimal places",
-        program: "str = formattedDisplayText(12.5, 'NumericFormat', 'bank');",
+        program: "str = formattedDisplayText(12.5, NumericFormat='bank');",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
         harness: BuiltinExampleHarness::Native,
