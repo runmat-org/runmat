@@ -117,11 +117,12 @@ fn log_effects_output_and_supported_forms_are_explicit() {
         &call(vec![receiver, unknown()], vec![], 1),
         &TEST_CASE_LOG_CATALOG_ENTRY,
     );
-    assert!(assigned.outputs.is_empty());
-    assert!(assigned
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.code == "RM-TYPE-CALL-ARITY"));
+    assert_eq!(
+        assigned.outputs,
+        [ValueFact::unknown(DynamicReason::UnsupportedRepresentation)]
+    );
+    assert_eq!(assigned.diagnostics.len(), 1);
+    assert_eq!(assigned.diagnostics[0].code, "RM-TYPE-CALL-ARITY");
 }
 
 #[test]
