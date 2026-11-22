@@ -1332,11 +1332,11 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
                 Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
             ],
         );
-        let Value::Object(zoned_axis) = zoned_axis else {
+        let Value::Object(zoned_axis) = zoned_axis.value() else {
             panic!("expected a timetable with zoned row times");
         };
         assert_eq!(
-            timetable_row_times(&zoned_axis).unwrap().as_ref(),
+            timetable_row_times(zoned_axis).unwrap().as_ref(),
             Some(input.value())
         );
     }
