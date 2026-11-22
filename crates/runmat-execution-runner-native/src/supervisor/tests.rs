@@ -1192,7 +1192,7 @@ async fn verify_empty_attached_hook_inventory(
     if check_shared_roots {
         let refusal = super::driver_files::load_driver_invocation(&directory, None).err().unwrap();
         assert!(refusal.to_string().contains(
-            "detached native drivers cannot receive selected shared directory handles yet",
+            "selected shared directories require the original detached bootstrap",
         ));
     }
     store.assign_program(job, &super::DurableProgramAttempt {

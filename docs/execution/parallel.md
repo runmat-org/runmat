@@ -170,17 +170,20 @@ Kernel-confined reads on a `nodev` mount reject symlinks and nested mounts;
 the provider never reopens a root by name. Only a certified miss advances
 the search. Other native platforms do not yet have this backend.
 
-On Linux, a selected Graph driver can send those descriptors to its exact
-worker over the existing private control sockets. The worker verifies the
-parent, the staged ticket, expiry and received directory identities before
-accepting the transfer; received descriptors are close-on-exec.
+On Linux, the selected supervisor delivers the original descriptors to
+the assigned detached Graph driver with a private, one-shot startup
+exchange. The driver verifies the retained job and attempt before it
+accepts release, then relays the same ticket and descriptors to its exact
+worker without renewing the deadline. Both hops check the original
+process peers and ordered directory identities. Received descriptors
+are close-on-exec. A lost release acknowledgement stays uncertain until
+the existing attempt lease and completion records resolve it.
 
-`AdditionalPaths` remains disabled in stock execution. The supervisor
-cannot yet deliver the selected profile's descriptors to the detached
-driver. The worker also needs managed allocation admission and a way to
-use the received directories for both relative source and data. Until
-then, a worker that verifies a transfer stops before running the task.
-A directory name in task input does not grant access.
+`AdditionalPaths` remains disabled in stock execution. The worker still
+needs managed allocation admission and must use the received directories
+for both relative source lookup and data opens. Until then, a worker
+that verifies a transfer stops before running the task. A directory
+name in task input does not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

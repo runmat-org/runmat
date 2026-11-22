@@ -7,14 +7,18 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::Digest;
 use runmat_filesystem::ConfinedNativeReadRoot;
 use runmat_runtime::context::{ProgramExecutionJobGuard, RuntimeContext};
-use std::{collections::BTreeMap, fs::File};
+use std::{collections::BTreeMap, fs::File, sync::Arc};
 
 /// Descriptor issuer for one live selected local supervisor and its frozen
 /// profile. Reopening a metadata record cannot recreate the issuer.
 pub struct SelectedSharedRootProfile<'a> {
     supervisor: &'a LocalSupervisor,
+    issuer: Arc<LinuxSharedRootIssuer>,
+}
+
+pub(in crate::supervisor) struct LinuxSharedRootIssuer {
     profile: Digest,
-    issuer: uuid::Uuid,
+    generation: uuid::Uuid,
     roots: BTreeMap<Digest, ConfiguredDirectory>,
 }
 
@@ -49,14 +53,42 @@ impl LocalSupervisor {
         }
         Ok(SelectedSharedRootProfile {
             supervisor: self,
-            profile,
-            issuer: uuid::Uuid::new_v4(),
-            roots: admitted,
+            issuer: Arc::new(LinuxSharedRootIssuer {
+                profile,
+                generation: uuid::Uuid::new_v4(),
+                roots: admitted,
+            }),
         })
     }
 }
 
 impl SelectedSharedRootProfile<'_> {
+    /// Submit through the existing durable Graph scheduler under this explicit
+    /// profile. The supervisor owns the approved descriptors even if this
+    /// caller returns while the original task is still queued.
+    pub async fn submit_graph(
+        &self,
+        submission: super::super::GraphBatchSubmission,
+        ordered_grants: &[Digest],
+    ) -> NativeExecutionResult<(super::super::LocalJobRecord, bool)> {
+        let selection = self.select(ordered_grants)?;
+        let installed = self
+            .supervisor
+            .shared_root_issuer
+            .get_or_init(|| self.issuer.clone());
+        if !Arc::ptr_eq(installed, &self.issuer) {
+            return Err(invalid());
+        }
+        self.supervisor
+            .submit_graph_selected(
+                submission,
+                runmat_runtime::analysis::fea_run_admission::current_local_fea_organization_hint(),
+                false,
+                Some(selection),
+            )
+            .await
+    }
+
     /// Prepare ordered opaque identifiers for the original request. This
     /// step does not grant reads or create a job.
     pub fn select(
@@ -66,14 +98,14 @@ impl SelectedSharedRootProfile<'_> {
         if ordered_grants.is_empty()
             || ordered_grants.len() > MAX_WORKER_SHARED_ROOTS
             || ordered_grants.iter().enumerate().any(|(index, id)| {
-                ordered_grants[..index].contains(id) || !self.roots.contains_key(id)
+                ordered_grants[..index].contains(id) || !self.issuer.roots.contains_key(id)
             })
         {
             return Err(invalid());
         }
         Ok(RetainedGraphSharedRoots {
-            profile: self.profile,
-            issuer: self.issuer,
+            profile: self.issuer.profile,
+            issuer: self.issuer.generation,
             ordered_grants: ordered_grants.to_vec(),
         })
     }
@@ -92,7 +124,7 @@ impl SelectedSharedRootProfile<'_> {
             .ordered_grants
             .iter()
             .map(|&id| {
-                let root = self.roots.get(&id).ok_or_else(invalid)?;
+                let root = self.issuer.roots.get(&id).ok_or_else(invalid)?;
                 Ok((id, &root.root))
             })
             .collect::<NativeExecutionResult<_>>()?;
@@ -106,27 +138,9 @@ impl SelectedSharedRootProfile<'_> {
         lease: &'r DurableAttemptLease,
     ) -> NativeExecutionResult<AuthorizedSharedRootTransfer<'r>> {
         let (job, retained, submission) = self.recover(lease).await?;
-        let files = retained
-            .ordered_grants
-            .iter()
-            .map(|&id| {
-                let root = self.roots.get(&id).ok_or_else(invalid)?;
-                if !root.root.resource_lease().is_valid() {
-                    return Err(invalid());
-                }
-                Ok((id, &root.transport))
-            })
-            .collect::<NativeExecutionResult<Vec<_>>>()?;
         let (assignment, deadline) = lease.select_shared_root_delivery()?;
-        AuthorizedSharedRootTransfer::issue(
-            job,
-            assignment,
-            submission,
-            retained.profile,
-            retained.issuer,
-            deadline,
-            &files,
-        )
+        self.issuer
+            .offer(&retained, job, assignment, submission, deadline)
     }
 
     async fn recover(
@@ -149,7 +163,8 @@ impl SelectedSharedRootProfile<'_> {
                 return Err(invalid());
             };
             let retained = original.graph_shared_roots.as_ref().ok_or_else(invalid)?;
-            if retained.profile != self.profile || retained.issuer != self.issuer {
+            if retained.profile != self.issuer.profile || retained.issuer != self.issuer.generation
+            {
                 return Err(invalid());
             }
             let retained = retained.clone();
@@ -158,6 +173,41 @@ impl SelectedSharedRootProfile<'_> {
             (retained, submission)
         };
         Ok((job, retained, submission))
+    }
+}
+
+impl LinuxSharedRootIssuer {
+    pub(in crate::supervisor) fn offer(
+        &self,
+        retained: &RetainedGraphSharedRoots,
+        job: runmat_execution::JobId,
+        assignment: runmat_execution::ProgramExecutionAssignment,
+        submission: Digest,
+        deadline: Option<u64>,
+    ) -> NativeExecutionResult<AuthorizedSharedRootTransfer<'_>> {
+        if retained.profile != self.profile || retained.issuer != self.generation {
+            return Err(invalid());
+        }
+        let files = retained
+            .ordered_grants
+            .iter()
+            .map(|&id| {
+                let root = self.roots.get(&id).ok_or_else(invalid)?;
+                if !root.root.resource_lease().is_valid() {
+                    return Err(invalid());
+                }
+                Ok((id, &root.transport))
+            })
+            .collect::<NativeExecutionResult<Vec<_>>>()?;
+        AuthorizedSharedRootTransfer::issue(
+            job,
+            assignment,
+            submission,
+            self.profile,
+            self.generation,
+            deadline,
+            &files,
+        )
     }
 }
 

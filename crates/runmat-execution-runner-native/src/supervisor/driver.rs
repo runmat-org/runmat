@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use super::driver_files::{load_driver_invocation, write_completion, write_driver_marker};
+use super::driver_files::{write_completion, write_driver_marker};
 use super::model::{
     BatchDriverInvocation, DriverCompletion, DurableProgramAttempt, GraphBatchSubmission,
     ProgramBatchExecution, ProgramBatchSubmission,
@@ -31,13 +31,20 @@ pub fn prepare_batch_driver() -> NativeExecutionResult<BatchDriverInvocation> {
                 ));
             }
         };
-    let invocation = load_driver_invocation(&job_directory, assigned)?;
+    #[cfg(target_os = "linux")]
+    let (invocation, commit) = super::driver_files::load_driver_invocation_with_bootstrap(&job_directory, assigned)?;
+    #[cfg(not(target_os = "linux"))]
+    let invocation = super::driver_files::load_driver_invocation(&job_directory, assigned)?;
     let attempt_id = match &invocation {
         BatchDriverInvocation::Program { attempt, .. }
         | BatchDriverInvocation::GraphTask { attempt, .. } => Some(attempt.request.id),
         BatchDriverInvocation::Script { .. } | BatchDriverInvocation::Graph { .. } => None,
     };
     write_driver_marker(&job_directory, std::process::id(), attempt_id)?;
+    #[cfg(target_os = "linux")]
+    if let Some(commit) = commit {
+        commit.committed()?;
+    }
     Ok(invocation)
 }
 
@@ -104,10 +111,18 @@ pub async fn execute_and_complete_graph_batch(
     submission: GraphBatchSubmission,
     lease: super::DurableAttemptLease,
 ) -> NativeExecutionResult<ProgramBatchExecution> {
+    #[cfg(target_os = "linux")]
+    let (lease, received) = {
+        let mut lease = lease;
+        let received = lease.take_driver_shared_roots();
+        (lease, received)
+    };
+    #[cfg(target_os = "linux")]
+    let relay = received.as_ref().map(crate::shared_root_transfer::ReceivedDriverSharedRoots::relay);
     execute_and_complete_graph_batch_inner(
         attempt, submission, &lease,
         #[cfg(target_os = "linux")]
-        None,
+        relay.as_ref(),
     ).await
 }
 
@@ -122,7 +137,6 @@ pub async fn execute_and_complete_graph_batch_with_shared_roots(
     lease: &super::DurableAttemptLease,
     shared_roots: super::AuthorizedSharedRootTransfer<'_>,
 ) -> NativeExecutionResult<ProgramBatchExecution> {
-    shared_roots.ticket.check_submission(submission.request_digest()?)?;
     execute_and_complete_graph_batch_inner(attempt, submission, lease, Some(&shared_roots)).await
 }
 
@@ -142,6 +156,10 @@ async fn execute_and_complete_graph_batch_inner(
         )
     })?;
     submission.validate_retained()?;
+    #[cfg(target_os = "linux")]
+    if let Some(transfer) = shared_roots {
+        transfer.ticket.check_submission(submission.request_digest()?)?;
+    }
     lease.validate_graph_hook_capture(submission.attached_task_hooks.as_ref())?;
     attempt
         .config
@@ -170,6 +188,14 @@ async fn execute_and_complete_graph_batch_inner(
     let control = super::control::DurableControl::for_attempt(&attempt, lease)?;
     let cancellation =
         super::program_store::cancel_path(&attempt.job_directory, attempt.request.id);
+    #[cfg(target_os = "linux")]
+    if shared_roots.is_some() {
+        match super::control::pending(&cancellation, &attempt.request) {
+            Ok(None) => {}
+            Ok(Some(reason)) => control.stop(Ok(reason)),
+            Err(error) => control.stop(Err(error)),
+        }
+    }
     let script_grant = if submission.is_script_workspace() {
         match lease.script_worker_grant(&attempt, &submission) {
             Ok(grant) => Some(grant),

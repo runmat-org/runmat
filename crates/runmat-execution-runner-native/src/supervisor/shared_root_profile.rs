@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::SelectedSharedRootProfile;
+#[cfg(target_os = "linux")]
+pub(super) use linux::LinuxSharedRootIssuer;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +22,14 @@ pub struct RetainedGraphSharedRoots {
 }
 
 impl RetainedGraphSharedRoots {
+    #[cfg(target_os = "linux")]
+    pub(super) fn check_ticket(
+        &self,
+        ticket: &crate::shared_root_transfer::SharedRootTicket,
+    ) -> NativeExecutionResult<()> {
+        ticket.check_profile_selection(self.profile, self.issuer, &self.ordered_grants)
+    }
+
     pub(super) fn bind_request(&self, digest: Digest) -> NativeExecutionResult<Digest> {
         let grants = &self.ordered_grants;
         if grants.is_empty()

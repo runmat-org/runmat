@@ -10,6 +10,8 @@ mod console_journal;
 mod control;
 mod driver;
 mod driver_files;
+#[cfg(target_os = "linux")]
+mod driver_shared_roots;
 mod execution;
 pub(crate) mod filesystem;
 pub(crate) use filesystem::unix_millis;

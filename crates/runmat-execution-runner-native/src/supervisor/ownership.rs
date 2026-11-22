@@ -25,6 +25,8 @@ pub struct DurableAttemptLease {
     job_id: Option<runmat_execution::JobId>,
     #[cfg(target_os = "linux")]
     shared_root_transfer_selected: std::sync::OnceLock<()>,
+    #[cfg(target_os = "linux")]
+    received_driver_shared_roots: Option<crate::shared_root_transfer::ReceivedDriverSharedRoots>,
     _guard: ExclusiveFileLock,
 }
 
@@ -120,6 +122,8 @@ impl DurableAttemptLease {
             job_id: None,
             #[cfg(target_os = "linux")]
             shared_root_transfer_selected: std::sync::OnceLock::new(),
+            #[cfg(target_os = "linux")]
+            received_driver_shared_roots: None,
             _guard: guard,
         })
     }

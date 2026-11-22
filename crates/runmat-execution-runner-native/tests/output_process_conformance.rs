@@ -40,6 +40,9 @@ mod parquet;
 mod portable_units;
 #[path = "output_process_conformance/publisher_exit.rs"]
 mod publisher_exit;
+#[cfg(target_os = "linux")]
+#[path = "output_process_conformance/shared_roots.rs"]
+mod shared_roots;
 
 #[path = "support/native_host.rs"]
 mod native_host;
@@ -304,6 +307,11 @@ async fn await_in_context(
 }
 
 async fn witness() {
+    #[cfg(target_os = "linux")]
+    if std::env::args().any(|argument| argument == "--selected-shared-roots-only") {
+        shared_roots::witness().await;
+        return;
+    }
     if std::env::args().any(|argument| argument == "--pool-attached-files-only") {
         verify_pool_attachments().await;
         return;

@@ -17,7 +17,7 @@ use std::{
 };
 
 const TTL_MILLIS: u64 = 30_000;
-const MAX_TICKET_BYTES: u64 = 16 * 1024;
+pub(crate) const MAX_TICKET_BYTES: u64 = 16 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -45,6 +45,31 @@ pub struct AuthorizedSharedRootTransfer<'a> {
     pub(crate) ticket: SharedRootTicket,
     files: Vec<&'a File>,
     sent: AtomicBool,
+}
+
+pub(crate) struct ReceivedDriverSharedRoots {
+    pub(crate) ticket: SharedRootTicket,
+    files: Vec<File>,
+}
+
+impl ReceivedDriverSharedRoots {
+    pub(crate) fn receive(
+        ticket: SharedRootTicket,
+        control: &mut BlockingControl,
+    ) -> NativeExecutionResult<Self> {
+        let files = ticket.receive(control)?;
+        Ok(Self { ticket, files })
+    }
+
+    /// The worker receives the same ticket and original deadline. No renewal,
+    /// new profile lookup or pathname is involved in the relay.
+    pub(crate) fn relay(&self) -> AuthorizedSharedRootTransfer<'_> {
+        AuthorizedSharedRootTransfer {
+            ticket: self.ticket.clone(),
+            files: self.files.iter().collect(),
+            sent: AtomicBool::new(false),
+        }
+    }
 }
 
 impl<'a> AuthorizedSharedRootTransfer<'a> {
@@ -106,6 +131,26 @@ impl<'a> AuthorizedSharedRootTransfer<'a> {
 }
 
 impl SharedRootTicket {
+    pub(crate) fn check_profile_selection(
+        &self,
+        profile: Digest,
+        issuer: uuid::Uuid,
+        ordered: &[Digest],
+    ) -> NativeExecutionResult<()> {
+        if self.profile != profile
+            || self.issuer != issuer
+            || !self
+                .roots
+                .iter()
+                .map(|root| root.grant)
+                .eq(ordered.iter().copied())
+        {
+            return Err(invalid(
+                "private directory ticket differs from its retained profile selection",
+            ));
+        }
+        Ok(())
+    }
     pub(crate) fn check_submission(&self, request: Digest) -> NativeExecutionResult<()> {
         if self.request != request {
             return Err(invalid(
@@ -133,7 +178,7 @@ impl SharedRootTicket {
         Ok(Digest::sha256(bytes))
     }
 
-    fn remaining(&self) -> NativeExecutionResult<Duration> {
+    pub(crate) fn remaining(&self) -> NativeExecutionResult<Duration> {
         let now = crate::supervisor::unix_millis();
         if self.assignment.backend != runmat_execution::PoolBackend::LocalProcesses
             || self.roots.is_empty()

@@ -25,6 +25,23 @@ impl<'a> DurableSelectedSharedRoots<'a> {
 }
 
 impl DurableAttemptLease {
+    pub(in crate::supervisor) fn install_driver_shared_roots(
+        &mut self,
+        roots: crate::shared_root_transfer::ReceivedDriverSharedRoots,
+    ) -> NativeExecutionResult<()> {
+        let (assignment, _) = self.select_shared_root_delivery()?;
+        let job = self.job_id.ok_or_else(invalid)?;
+        roots.ticket.check_attempt(job, &assignment)?;
+        self.received_driver_shared_roots = Some(roots);
+        Ok(())
+    }
+
+    pub(in crate::supervisor) fn take_driver_shared_roots(
+        &mut self,
+    ) -> Option<crate::shared_root_transfer::ReceivedDriverSharedRoots> {
+        self.received_driver_shared_roots.take()
+    }
+
     pub(in crate::supervisor) fn select_shared_root_delivery(
         &self,
     ) -> NativeExecutionResult<(runmat_execution::ProgramExecutionAssignment, Option<u64>)> {
