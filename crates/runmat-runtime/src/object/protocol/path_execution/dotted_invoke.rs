@@ -72,6 +72,7 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                         )
                     })?;
                     let input_callsite = paren_step.input_callsite().cloned();
+                    let authored_arguments = paren_step.dotted_authored_arguments().cloned();
                     let (ObjectIndexSelector::IndexValues { components }, _) =
                         paren_step.into_parts()
                     else {
@@ -100,6 +101,16 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             crate::execution::RootedValue::in_optional_context(base, runtime)?,
                             runtime,
                         )?;
+                        let arguments = match authored_arguments
+                            .as_ref()
+                            .filter(|_| consumes_authored_arguments(&method))
+                        {
+                            Some(layout) => arguments
+                                .into_function_arguments()
+                                .with_authored_arguments(layout.expanded()?, 1, runtime)?
+                                .into(),
+                            None => arguments,
+                        };
                         SelectedCall::Declared { method, arguments }
                     } else if matches!(&base, Value::Foreign(reference)
                         if crate::foreign::dotted_member_role(reference, member.as_str())
@@ -200,6 +211,15 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
             )
         },
     ))
+}
+
+fn consumes_authored_arguments(method: &super::super::ResolvedObjectMethod) -> bool {
+    use super::super::ResolvedObjectMethodTarget;
+    use runmat_types::{standard, CallableFallbackPolicy, CallableIdentity};
+    method.declaring_class.is(standard::BUILD_PLAN)
+        && method.fallback == CallableFallbackPolicy::None
+        && matches!(&method.target, ResolvedObjectMethodTarget::Named(CallableIdentity::Builtin(id))
+            if id.0 == "matlab.buildtool.Plan.run")
 }
 
 async fn stored<A: std::borrow::Borrow<super::super::ObjectAccessContext>>(
@@ -312,8 +332,7 @@ pub(super) fn precedes_builtin_subsref(
 }
 
 fn is_prefix(steps: &[ObjectSubscript]) -> bool {
-    let (Some(member_step), Some(paren_step)) = (steps.first(), steps.get(1))
-    else {
+    let (Some(member_step), Some(paren_step)) = (steps.first(), steps.get(1)) else {
         return false;
     };
     let (ObjectIndexSelector::Member(_), ObjectIndexSelector::IndexValues { .. }) =

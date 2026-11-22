@@ -464,6 +464,10 @@ pub enum HirSequenceTarget {
 pub struct HirCall {
     pub callee: HirCallableRef,
     pub args: Vec<HirExpr>,
+    /// Present for fresh calls that can reach a syntax-sensitive builtin.
+    /// Its indexes refer to `args`, before any comma-list expansion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authored_arguments: Option<runmat_types::AuthoredCallLayout>,
     pub syntax: CallSyntax,
     pub requested_outputs: RequestedOutputCount,
     #[serde(default)]
@@ -619,6 +623,9 @@ pub enum HirSubscriptStep {
     DottedInvoke {
         member: MemberName,
         arguments: Vec<HirDottedInvokeArgument>,
+        /// Source argument origins, independent of method/index fallback.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        authored_arguments: Option<runmat_types::AuthoredCallLayout>,
         /// A lexically resolved function is eligible only after receiver
         /// method/member dispatch. Never re-resolve its name at execution.
         semantic_fallback: Option<runmat_types::CallableIdentity>,

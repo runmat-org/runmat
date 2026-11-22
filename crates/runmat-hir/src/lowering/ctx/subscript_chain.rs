@@ -72,6 +72,8 @@ impl LoweringCtx {
                     crate::HirSubscriptStep::DottedInvoke {
                         member: MemberName(member.to_owned()),
                         arguments,
+                        authored_arguments: (member == RUN_BUILTIN_NAME)
+                            .then(|| authored_call_arguments(indices)),
                         semantic_fallback: self
                             .resolve_scoped_function_name(member)
                             .map(runmat_types::CallableIdentity::BoundFunction)

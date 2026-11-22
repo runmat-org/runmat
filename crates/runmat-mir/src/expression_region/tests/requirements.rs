@@ -25,6 +25,7 @@ fn native_metadata_includes_hidden_region_constructs_and_requirements() {
                     workspace_first_name: None,
                     bare_identifier: false,
                     local_script_secret: None,
+                    authored_arguments: None,
                     async_behavior: crate::AsyncBehaviorFact::MaySuspend,
                     effects: call_effects,
                     workspace_effect: None,

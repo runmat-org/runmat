@@ -13,8 +13,8 @@ mod function_arguments;
 pub mod identity;
 pub mod lexical;
 pub use function_arguments::{
-    ArgumentRangeError, BuiltinArguments, BuiltinArgumentsIntoIter, CapturedValueLease,
-    FunctionArgumentChunksExact, FunctionArgumentIter, FunctionArgumentView,
+    ArgumentRangeError, AuthoredArgumentWindow, BuiltinArguments, BuiltinArgumentsIntoIter,
+    CapturedValueLease, FunctionArgumentChunksExact, FunctionArgumentIter, FunctionArgumentView,
     RetainedCallableTarget, RootedArgumentValue, RootedFunctionArguments,
     RootedFunctionArgumentsIntoIter,
 };

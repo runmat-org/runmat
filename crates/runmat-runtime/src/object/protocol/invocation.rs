@@ -255,9 +255,10 @@ pub fn invoke_resolved_object_method_in_context<'runtime, 'method>(
 pub async fn try_invoke_workspace_builtin_receiver(
     runtime: &RuntimeContext,
     method: &runmat_types::MethodName,
-    arguments: crate::call::FunctionArgumentView<'_>,
+    inputs: WorkspaceBuiltinArguments<'_>,
     requested_outputs: usize,
 ) -> Result<Option<RootedValue>, RuntimeError> {
+    let arguments = inputs.view();
     let Some(receiver) = arguments.first() else {
         return Ok(None);
     };
@@ -268,13 +269,34 @@ pub async fn try_invoke_workspace_builtin_receiver(
     let Some(selected) = selected else {
         return Ok(None);
     };
-    let arguments = initialize_arguments(Some(runtime), arguments.len(), |index| {
-        Ok(arguments[index].clone())
-    })?;
+    let arguments = match inputs {
+        WorkspaceBuiltinArguments::Legacy(arguments) => initialize_arguments(
+            Some(runtime), arguments.len(), |index| Ok(arguments[index].clone()),
+        )?,
+        WorkspaceBuiltinArguments::Retained(arguments) => arguments.fork(),
+    };
     let result = invoke_resolved_object_method_retained(
         Some(runtime), &selected, arguments, requested_outputs,
     ).await?;
     Ok(Some(result.into_legacy_value_with_roots()))
+}
+
+/// Borrow either the existing value-only invocation or the exact retained
+/// compiler argument collection. The receiver is the first value in that same
+/// owner; callers cannot provide a separate receiver view and layout.
+#[doc(hidden)]
+pub enum WorkspaceBuiltinArguments<'a> {
+    Legacy(crate::call::FunctionArgumentView<'a>),
+    Retained(&'a crate::call::BuiltinArguments),
+}
+
+impl<'a> WorkspaceBuiltinArguments<'a> {
+    pub fn view(&self) -> crate::call::FunctionArgumentView<'a> {
+        match self {
+            Self::Legacy(arguments) => *arguments,
+            Self::Retained(arguments) => (*arguments).view(),
+        }
+    }
 }
 
 /// Invoke the method selected for a bare source statement. A declared

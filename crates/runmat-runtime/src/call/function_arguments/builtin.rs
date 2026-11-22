@@ -10,6 +10,12 @@ pub struct BuiltinArguments {
     source: RootedFunctionArguments,
 }
 impl BuiltinArguments {
+    pub fn authored_arguments(
+        &self,
+    ) -> Result<Option<super::AuthoredArgumentWindow<'_>>, crate::RuntimeError> {
+        self.source.authored_arguments()
+    }
+
     /// The single borrowed embedding ingress. Contextual calls initialize
     /// their exact final slots before publication; language calls use owners.
     pub fn from_borrowed(

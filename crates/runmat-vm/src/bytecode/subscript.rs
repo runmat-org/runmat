@@ -28,10 +28,52 @@ pub enum BytecodeSubscriptStep {
         member: runmat_types::MemberName,
         arguments: Vec<BytecodeDottedInvokeArgument>,
         semantic_fallback: Option<std::sync::Arc<runmat_types::CallableIdentity>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        authored_arguments: Option<std::sync::Arc<runmat_types::AuthoredCallLayout>>,
     },
 }
 
 impl BytecodeSubscriptStep {
+    pub(crate) fn has_authored_arguments(&self) -> bool {
+        matches!(
+            self,
+            Self::DottedInvoke {
+                authored_arguments: Some(_),
+                ..
+            }
+        )
+    }
+
+    pub(crate) fn validate_authored_arguments(&self) -> Result<(), &'static str> {
+        use runmat_runtime::call::arguments::ArgumentSpec;
+        let Self::DottedInvoke {
+            member,
+            arguments,
+            authored_arguments: Some(layout),
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if member.0 != "run" || layout.validate(arguments.len()).is_err() {
+            return Err("invalid authored dotted-call argument positions");
+        }
+        if arguments.iter().any(|arg| {
+            matches!(
+                arg,
+                BytecodeDottedInvokeArgument::Call(ArgumentSpec::Expansion(_))
+            )
+        }) || layout.named_pair_starts().iter().any(|&slot| {
+            !matches!(
+                arguments[slot],
+                BytecodeDottedInvokeArgument::Call(ArgumentSpec::Single)
+            )
+        }) {
+            return Err("authored dotted-call key and capture roles do not match their operands");
+        }
+        Ok(())
+    }
+
     pub fn operand_count(&self) -> usize {
         match self {
             Self::Parentheses { selectors } | Self::Braces { selectors } => selectors

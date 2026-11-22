@@ -28,6 +28,7 @@ fn subscript_chain_rejects_invalid_contextual_dotted_argument() {
         root: MirOperand::Local(MirLocalId(0)),
         steps: vec![crate::MirSubscriptStep::DottedInvoke {
             semantic_fallback: None,
+            authored_arguments: None,
             member: runmat_hir::MemberName("method".to_owned()),
             arguments: vec![crate::MirDottedInvokeArgument::Contextual(invalid)],
         }],

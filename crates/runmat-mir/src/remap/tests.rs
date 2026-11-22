@@ -33,6 +33,7 @@ fn assembly() -> MirAssembly {
                         member: MemberName("helper".into()),
                         arguments: vec![],
                         semantic_fallback: Some(std::sync::Arc::new(external(source))),
+                        authored_arguments: None,
                     }],
                     sequence_use: SequenceUse::RequireSingle,
                     context: ObjectIndexingContext::Expression,

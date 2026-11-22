@@ -149,6 +149,7 @@ pub(super) async fn materialize_ordered_selector_arguments<'a>(
         runmat_runtime::execution::RootedValueLease,
     >,
     state: &super::SequenceState,
+    mut authored_widths: Option<&mut runmat_runtime::context::host_allocation::PreparedHostArray<usize>>,
 ) -> Result<
     runmat_value::ExactArrayStorage<runmat_runtime::object::indexing::ObjectIndexComponent>,
     RuntimeError,
@@ -168,6 +169,7 @@ pub(super) async fn materialize_ordered_selector_arguments<'a>(
     let mut segments = state.frame_vector(selectors.clone().count())?;
     let mut width = 0usize;
     for selector in selectors {
+        let before = width;
         let segment = if matches!(selector, Selector::Colon) {
             width = width.checked_add(1).ok_or_else(selector_layout_error)?;
             None
@@ -210,6 +212,9 @@ pub(super) async fn materialize_ordered_selector_arguments<'a>(
             Some(argument)
         };
         segments.push(segment);
+        if let Some(widths) = authored_widths.as_deref_mut() {
+            widths.try_push(width - before).map_err(|_| selector_layout_error())?;
+        }
         cooperation
             .checkpoint(1)
             .await
@@ -313,7 +318,15 @@ async fn execute_subscript_path(
             .ok_or_else(selector_layout_error)
     })?;
     let mut argument_roots = state.frame_vector(root_capacity)?;
-    let (root, path, _roots) = if let [Step::DottedInvoke { member, arguments, semantic_fallback }] = steps {
+    if let [step] = steps {
+        step.validate_authored_arguments().map_err(|message| {
+            runmat_runtime::runtime_error::semantic_error("RunMat:Call:AuthoredArguments", message)
+        })?;
+    }
+    let (root, path, _roots) = if let [Step::DottedInvoke { member, arguments, semantic_fallback, authored_arguments }] = steps {
+        let mut widths = authored_arguments.as_ref().map(|_| {
+            runmat_runtime::context::host_allocation::prepare_host_array(runtime, arguments.len())
+        }).transpose()?;
         let inputs = runmat_runtime::execution::RootedValueLease::for_value_slices_in_context(&[stack.as_slice()], runtime)?;
         let selectors = arguments.iter().map(|argument| match argument {
             Argument::Colon => PreparedSelectorSource::Colon,
@@ -327,11 +340,19 @@ async fn execute_subscript_path(
         let mut arguments = arguments.into_iter();
         let mut path = runmat_runtime::object::indexing::prepare_subscripts_in_context(runtime, 2)?;
         let components = materialize_ordered_selector_arguments(
-            runtime, &mut arguments, selectors, &mut argument_roots, state).await?;
+            runtime, &mut arguments, selectors, &mut argument_roots, state, widths.as_mut()).await?;
         if arguments.next().is_some() { return Err(selector_layout_error()); }
         let member = runmat_runtime::call::argument_text::copy_str(&member.0, Some(runtime))?;
-        for step in ObjectSubscript::dotted_invoke_retained_with_fallback(
-            member, components, semantic_fallback.clone()) {
+        let [member_step, argument_step] = ObjectSubscript::dotted_invoke_retained_with_fallback(
+            member, components, semantic_fallback.clone());
+        let argument_step = match (authored_arguments, widths) {
+            (Some(layout), Some(widths)) => argument_step.with_dotted_authored_arguments(
+                layout.clone(), widths.try_finish().map_err(|_| selector_layout_error())?,
+            )?,
+            (None, None) => argument_step,
+            _ => return Err(selector_layout_error()),
+        };
+        for step in [member_step, argument_step] {
             path.try_push(step).map_err(|_| selector_layout_error())?;
         }
         let path = ObjectSubscriptPath::from_storage(path.try_finish().map_err(|_| selector_layout_error())?)?;
@@ -366,7 +387,7 @@ async fn execute_subscript_path(
                 }
                 Step::Parentheses { selectors } | Step::Braces { selectors } => {
                     let components = materialize_ordered_selector_arguments(
-                        runtime, &mut arguments, selectors.iter().map(selector_source), &mut argument_roots, state).await?;
+                        runtime, &mut arguments, selectors.iter().map(selector_source), &mut argument_roots, state, None).await?;
                     let selector = ObjectIndexSelector::IndexValues { components };
                     if matches!(step, Step::Parentheses { .. }) { ObjectSubscript::parentheses(selector) }
                     else { ObjectSubscript::braces(selector) }

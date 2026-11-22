@@ -1,4 +1,4 @@
-use super::{Bytecode, FunctionRegistry, Instr};
+use super::{Bytecode, BytecodeSubscriptStep, FunctionRegistry, Instr};
 
 /// Exact paired instruction/component revision. This is transport provenance,
 /// not executable or receiver authority; it is never a serialized body field.
@@ -9,34 +9,43 @@ pub enum InstructionWireRevision {
     #[default]
     AutomaticStatement,
     DirectSuperclasses,
+    // The unpublished free-only checkpoint and its dotted successor share
+    // one authored-argument wire. Older stock pairs cannot carry either.
+    AuthoredArguments,
 }
 
 impl InstructionWireRevision {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Legacy,
         Self::DisplayFacts,
         Self::AutomaticStatement,
         Self::DirectSuperclasses,
+        Self::AuthoredArguments,
     ];
 
     /// Choose the paired wire for fresh compiler output. Imported artifacts
     /// must instead preserve their separately admitted original revision.
-    pub fn for_compiled_instructions<'a>(
-        mut instructions: impl Iterator<Item = &'a Instr>,
-    ) -> Self {
-        if instructions.any(|instruction| {
-            matches!(
-                instruction,
+    pub fn for_compiled_instructions<'a>(instructions: impl Iterator<Item = &'a Instr>) -> Self {
+        let mut revision = Self::default();
+        for instruction in instructions {
+            if subscript_steps(instruction)
+                .iter()
+                .any(BytecodeSubscriptStep::has_authored_arguments)
+            {
+                return Self::AuthoredArguments;
+            }
+            match instruction {
+                Instr::CallAuthoredFree { .. } => return Self::AuthoredArguments,
                 Instr::RegisterClass {
                     direct_superclasses: Some(_),
                     ..
+                } => {
+                    revision = Self::DirectSuperclasses;
                 }
-            )
-        }) {
-            Self::DirectSuperclasses
-        } else {
-            Self::default()
+                _ => {}
+            }
         }
+        revision
     }
 
     pub fn from_pair(bytecode: u16, registry: u16) -> Option<Self> {
@@ -56,6 +65,7 @@ impl InstructionWireRevision {
             Self::DisplayFacts => 28,
             Self::AutomaticStatement => 33,
             Self::DirectSuperclasses => 34,
+            Self::AuthoredArguments => 35,
         }
     }
 
@@ -65,6 +75,7 @@ impl InstructionWireRevision {
             Self::DisplayFacts => 20,
             Self::AutomaticStatement => 25,
             Self::DirectSuperclasses => 26,
+            Self::AuthoredArguments => 27,
         }
     }
 
@@ -91,21 +102,22 @@ impl InstructionWireRevision {
             ) {
                 return Err("interpreter transport cannot carry local script vault instructions");
             }
-            if !matches!(self, Self::AutomaticStatement | Self::DirectSuperclasses)
-                && matches!(
-                    instruction,
-                    Instr::CallAutomaticStatement { .. }
-                        | Instr::PublishAutomaticStatement { .. }
-                        | Instr::ReadSubscriptPath {
-                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
-                            ..
-                        }
-                        | Instr::CaptureSubscriptPath {
-                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
-                            ..
-                        }
-                )
-            {
+            if !matches!(
+                self,
+                Self::AutomaticStatement | Self::DirectSuperclasses | Self::AuthoredArguments
+            ) && matches!(
+                instruction,
+                Instr::CallAutomaticStatement { .. }
+                    | Instr::PublishAutomaticStatement { .. }
+                    | Instr::ReadSubscriptPath {
+                        context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                        ..
+                    }
+                    | Instr::CaptureSubscriptPath {
+                        context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                        ..
+                    }
+            ) {
                 return Err("older interpreter transport cannot carry automatic statement results");
             }
             if let Instr::RegisterClass {
@@ -113,10 +125,39 @@ impl InstructionWireRevision {
                 ..
             } = instruction
             {
-                if self != Self::DirectSuperclasses {
+                if !matches!(self, Self::DirectSuperclasses | Self::AuthoredArguments) {
                     return Err("older interpreter transport cannot carry direct superclass lists");
                 }
                 instruction.class_parents()?;
+            }
+            if let Instr::CallAuthoredFree { .. } = instruction {
+                if self != Self::AuthoredArguments {
+                    return Err(
+                        "older interpreter transport cannot carry authored free-call arguments",
+                    );
+                }
+                instruction.validate_authored_free_call()?;
+            }
+            let steps = subscript_steps(instruction);
+            if steps
+                .iter()
+                .any(BytecodeSubscriptStep::has_authored_arguments)
+            {
+                if self != Self::AuthoredArguments {
+                    return Err(
+                        "older interpreter transport cannot carry authored dotted-call arguments",
+                    );
+                }
+                let [step] = steps else {
+                    return Err("authored dotted arguments require a single prepared invocation");
+                };
+                if !matches!(
+                    instruction,
+                    Instr::ReadSubscriptPath { .. } | Instr::CaptureSubscriptPath { .. }
+                ) {
+                    return Err("authored dotted arguments cannot occur in a receiver prefix");
+                }
+                step.validate_authored_arguments()?;
             }
             if self != Self::Legacy {
                 continue;
@@ -141,5 +182,13 @@ impl InstructionWireRevision {
             }
         }
         Ok(())
+    }
+}
+
+fn subscript_steps(instruction: &Instr) -> &[BytecodeSubscriptStep] {
+    match instruction {
+        Instr::ReadSubscriptPath { steps, .. } | Instr::CaptureSubscriptPath { steps, .. } => steps,
+        Instr::BeginSubscriptEndReceiver { prefix } => prefix,
+        _ => &[],
     }
 }

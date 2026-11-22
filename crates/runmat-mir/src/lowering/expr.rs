@@ -353,12 +353,9 @@ fn lower_subscript_chain(
                 member,
                 arguments,
                 semantic_fallback,
-            } => crate::MirSubscriptStep::DottedInvoke {
-                member: member.clone(),
-                semantic_fallback: semantic_fallback
-                    .as_ref()
-                    .map(|identity| std::sync::Arc::new(identity.clone())),
-                arguments: arguments
+                authored_arguments,
+            } => {
+                let arguments = arguments
                     .iter()
                     .map(|argument| match argument {
                         runmat_hir::HirDottedInvokeArgument::Colon => {
@@ -387,8 +384,27 @@ fn lower_subscript_chain(
                             ))
                         }
                     })
-                    .collect::<Result<_, HirError>>()?,
-            },
+                    .collect::<Result<Vec<_>, HirError>>()?;
+                // Contextual end selects the stored member's indexing
+                // receiver; it is not the declared-method input path.
+                let contextual_index = arguments.iter().any(|argument| match argument {
+                    crate::MirDottedInvokeArgument::Contextual(_) => true,
+                    crate::MirDottedInvokeArgument::Call(region) => region.contains_unscoped_end(),
+                    crate::MirDottedInvokeArgument::Colon => false,
+                });
+                crate::MirSubscriptStep::DottedInvoke {
+                    member: member.clone(),
+                    semantic_fallback: semantic_fallback
+                        .as_ref()
+                        .map(|identity| std::sync::Arc::new(identity.clone())),
+                    authored_arguments: if contextual_index {
+                        None
+                    } else {
+                        authored_arguments.clone().map(std::sync::Arc::new)
+                    },
+                    arguments,
+                }
+            }
         });
     }
     Ok(crate::MirSubscriptChain {
@@ -1332,6 +1348,7 @@ fn lower_command_call(call: &HirCommandCall) -> Result<MirRvalue, HirError> {
         workspace_first_name: None,
         bare_identifier: false,
         local_script_secret: None,
+        authored_arguments: None,
         async_behavior: map_async_behavior(semantics.async_behavior),
         effects: semantics.effects,
         workspace_effect: semantics.workspace_effect,
@@ -1386,6 +1403,7 @@ fn call_rvalue(
         workspace_first_name: call.workspace_first_name.clone(),
         bare_identifier: call.bare_identifier,
         local_script_secret: None,
+        authored_arguments: call.authored_arguments.clone().map(std::sync::Arc::new),
         async_behavior: map_async_behavior(semantics.async_behavior),
         effects: semantics.effects,
         workspace_effect: semantics.workspace_effect,
@@ -1414,6 +1432,7 @@ fn dynamic_call_rvalue(
         workspace_first_name: call.workspace_first_name.clone(),
         bare_identifier: call.bare_identifier,
         local_script_secret: None,
+        authored_arguments: None,
         async_behavior: map_async_behavior(semantics.async_behavior),
         effects: semantics.effects,
         workspace_effect: semantics.workspace_effect,

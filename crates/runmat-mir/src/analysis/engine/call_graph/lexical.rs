@@ -334,6 +334,7 @@ mod tests {
                             workspace_first_name: None,
                             bare_identifier: false,
                             local_script_secret: None,
+                            authored_arguments: None,
                             async_behavior: crate::AsyncBehaviorFact::MaySuspend,
                             effects: runmat_builtins::BuiltinEffects::none(),
                             workspace_effect: None,

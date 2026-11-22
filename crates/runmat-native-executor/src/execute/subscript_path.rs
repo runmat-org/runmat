@@ -163,6 +163,7 @@ fn read_inner(
                 member,
                 arguments,
                 semantic_fallback,
+                authored_arguments,
             } => {
                 // Resolve the preceding path before evaluating this call's
                 // arguments. The cached prepared receiver survives suspension
@@ -184,7 +185,17 @@ fn read_inner(
                     access.clone(),
                 )?;
                 root = prepared.receiver().clone();
-                let components = arguments::materialize(state, arguments, &prepared)?;
+                let mut widths = authored_arguments
+                    .as_ref()
+                    .map(|_| {
+                        runmat_runtime::context::host_allocation::prepare_host_array(
+                            &runtime,
+                            arguments.len(),
+                        )
+                    })
+                    .transpose()?;
+                let components =
+                    arguments::materialize(state, arguments, &prepared, widths.as_mut())?;
                 let input_callsite = arguments::input_callsite(state, arguments)?;
                 let [member_step, paren_step] =
                     ObjectSubscript::dotted_invoke_retained_with_fallback(
@@ -195,6 +206,23 @@ fn read_inner(
                         components,
                         semantic_fallback.clone(),
                     );
+                let paren_step = match (authored_arguments, widths) {
+                    (Some(layout), Some(widths)) => paren_step.with_dotted_authored_arguments(
+                        layout.clone(),
+                        widths.try_finish().map_err(|_| {
+                            NativeExecutorError::Host(
+                                "dotted argument widths do not fill their admitted source arity"
+                                    .into(),
+                            )
+                        })?,
+                    )?,
+                    (None, None) => paren_step,
+                    _ => {
+                        return Err(NativeExecutorError::Host(
+                            "dotted argument widths disagree with their source".into(),
+                        ))
+                    }
+                };
                 append_steps(
                     &mut steps,
                     [member_step, paren_step.with_input_callsite(input_callsite)],

@@ -732,6 +732,29 @@ end
 loadedPlan("aliased") = loadedPlan("retained");
 loadedPlan("aliased").Description = "edited after load";
 loadedPlan.DefaultTasks = "aliased";
+try
+    invalid = run(loadedPlan, "Skip", {'aliased'});
+    error('positional task arguments were treated as a named option');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:RunOptionsUnavailable'));
+end
+skipped = run(loadedPlan, Skip={'aliased'});
+assert(~skipped.Failed && numel(skipped.TaskResults)==1);
+assert(strcmp(skipped.TaskResults(1).Name,'aliased') && skipped.TaskResults(1).Skipped);
+try
+    invalid = loadedPlan.run("Skip", {'aliased'});
+    error('dotted positional task arguments were treated as an option');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:RunOptionsUnavailable'));
+end
+omittedTasks = cell(1,0);
+dotted = loadedPlan.run(omittedTasks{:}, Skip={'aliased'});
+assert(~dotted.Failed && numel(dotted.TaskResults)==1 && dotted.TaskResults(1).Skipped);
+stored = struct('run',[10,20,30]);
+assert(stored.run(end)==30);
+"#.to_owned())).await.result.unwrap();
+        assert!(!outside.path().join("retained-plan-receipt.txt").exists());
+        session.execute_request(request(r#"
 result = run(loadedPlan);
 assert(isa(result,'matlab.buildtool.BuildResult') && ~result.Failed);
 "#.to_owned())).await.result.unwrap();
@@ -959,6 +982,28 @@ error('RunMat:BuildToolFixture:UnexpectedDependent','dependent callback ran');
 end
 function cascadeTask(context)
 error('RunMat:BuildToolFixture:UnexpectedDependent','transitive dependent callback ran');
+end
+function argsPrerequisiteTask(context)
+assert(nargin == 1 && strcmp(context.Task.Name,'argsPrerequisite'));
+fid = fopen('task-args.txt','a');
+assert(fid >= 0);
+fprintf(fid,'prerequisite ');
+fclose(fid);
+end
+function argsFirstTask(context,item,count)
+writeArgs(context,item,count);
+end
+function argsSecondTask(context,item,count)
+writeArgs(context,item,count);
+end
+function writeArgs(context,item,count)
+assert(isa(context,'matlab.buildtool.TaskContext'));
+assert(iscell(item) && isa(count,'uint16'));
+assert(isscalar(item) && ischar(item{1}) && isscalar(count));
+fid = fopen('task-args.txt','a');
+assert(fid >= 0);
+fprintf(fid,'%s=%s/%d ',context.Task.Name,item{1},count);
+fclose(fid);
 end
 "#;
     original
@@ -1467,6 +1512,84 @@ end
         .unwrap_err();
     assert!(matches!(cancelled_observation, runmat_core::RunError::Runtime(error)
         if error.identifier() == Some("RunMat:ExecutionCancelled")));
+
+    let args_plan = session
+        .discover_build_file_task_functions(&graph_file, &control)
+        .unwrap()
+        .into_plan(BuildPlanConfiguration {
+            default_tasks: &[],
+            dependencies: &[BuildTaskDependencies {
+                task: "argsSecond",
+                depends_on: &["argsPrerequisite"],
+            }],
+        })
+        .unwrap();
+    let cell = |values: Vec<Value>, shape| {
+        Value::Cell(runmat_value::CellArray::from_column_major(values, shape).unwrap())
+    };
+    let group = |label: &str, count, shape| {
+        let item = cell(vec![Value::CharArray(runmat_value::CharArray::new_row(label))], vec![1, 1]);
+        cell(vec![item, Value::Int(runmat_value::IntValue::U16(count))], shape)
+    };
+    let selected = ["argsSecond", "argsFirst"];
+    let explicitly_all = ["argsSecond", "argsFirst", "argsPrerequisite"];
+    let retain = |value: &Value, task_count| {
+        runmat_runtime::context::RuntimeBuildTaskArguments::retain(
+            &result_runtime, value, task_count,
+        )
+    };
+    let shared = retain(&group("shared", 7, vec![2, 1]), selected.len()).unwrap();
+    let mismatched = cell(
+        vec![group("second", 2, vec![1, 2]), group("first", 1, vec![2, 1])],
+        vec![2, 1],
+    );
+    assert_eq!(
+        retain(&mismatched, 1).err().unwrap().identifier(),
+        Some("RunMat:buildplan:InvalidRunInput")
+    );
+    let invalid_group = cell(vec![cell(vec![Value::Bool(false); 4], vec![2, 2])], vec![1, 1]);
+    assert!(retain(&invalid_group, 1).is_err());
+    let grouped = cell(
+        vec![group("second", 2, vec![1, 2]), group("first", 1, vec![2, 1]), cell(vec![], vec![0, 0])],
+        vec![3, 1],
+    );
+    let grouped = retain(&grouped, explicitly_all.len()).unwrap();
+    let one_task = retain(&group("unsupported", 1, vec![1, 2]), 1).unwrap();
+    let prior_outputs = original.read_project_path("/workspace/outputs.txt").unwrap();
+    let multiple_actions = session
+        .observe_selected_build_plan_with_arguments(&graph_file, &edited_plan, &["package"], &one_task, &control)
+        .await.unwrap_err();
+    assert!(matches!(multiple_actions, runmat_core::RunError::Runtime(error)
+        if error.message().contains("one selected action")));
+    assert_eq!(original.read_project_path("/workspace/outputs.txt").unwrap(), prior_outputs);
+    let canceled_args_run = session
+        .observe_selected_build_plan_with_arguments(&graph_file, &args_plan, &selected, &shared, &cancelled)
+        .await.unwrap_err();
+    assert!(matches!(canceled_args_run, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:ExecutionCancelled")));
+    let repeated_args_run = session
+        .observe_selected_build_plan_with_arguments(
+            &graph_file, &args_plan, &["argsSecond", "argsSecond", "argsPrerequisite"], &grouped, &control,
+        )
+        .await.unwrap_err();
+    assert!(matches!(repeated_args_run, runmat_core::RunError::Runtime(error)
+        if error.message().contains("more than one group")));
+    assert!(original.read_project_path("/workspace/task-args.txt").is_err());
+    for (requested, arguments) in [(&selected[..], &shared), (&explicitly_all[..], &grouped)] {
+        let receipt = session
+            .observe_selected_build_plan_with_arguments(&graph_file, &args_plan, requested, arguments, &control)
+            .await
+            .unwrap();
+        assert!(receipt.tasks().iter().map(|task| task.name.as_str())
+            .eq(["argsPrerequisite", "argsSecond", "argsFirst"]));
+        assert!(receipt.tasks().iter().all(|task| matches!(&task.outcome, BuildTaskRunOutcome::Completed)),
+            "{:?}", receipt.tasks());
+    }
+    assert_eq!(
+        original.read_project_path("/workspace/task-args.txt").unwrap(),
+        b"prerequisite argsSecond=shared/7 argsFirst=shared/7 prerequisite argsSecond=second/2 argsFirst=first/1 ",
+    );
+    assert!(unrelated.read_project_path("/workspace/task-args.txt").is_err());
     assert_eq!(
         runmat_filesystem::current_dir().unwrap(),
         Path::new("/parent")

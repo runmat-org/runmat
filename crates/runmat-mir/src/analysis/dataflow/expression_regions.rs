@@ -163,6 +163,7 @@ mod tests {
                     span,
                 })],
                 semantic_fallback: None,
+                authored_arguments: None,
             }],
             sequence_use: runmat_types::SequenceUse::RequireSingle,
             context: runmat_types::ObjectIndexingContext::Expression,

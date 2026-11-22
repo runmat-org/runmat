@@ -209,6 +209,12 @@ impl Instr {
             }
             Instr::PublishAutomaticStatement { ans_slot } => visit(*ans_slot, VmSlotAccess::Other),
             Instr::CallAutomaticStatement { specs, .. } => visit_specs(specs, &mut visit),
+            Instr::CallAuthoredFree { specs, outputs, .. } => {
+                if let super::AuthoredFreeCallOutputs::FromSlot(slot) = outputs {
+                    visit(*slot, VmSlotAccess::Other);
+                }
+                visit_specs(specs, &mut visit);
+            }
             Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot {
                 specs,
                 out_count_slot,

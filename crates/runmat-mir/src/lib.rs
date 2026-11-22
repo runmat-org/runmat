@@ -56,4 +56,4 @@ pub use terminator::*;
 /// Version 21 retains ordered direct-superclass declarations for staged code.
 /// Version 22 uses the selected method catalog for function-syntax statements.
 /// Version 23 combines those statements with dotted calls and superclass lists.
-pub const MIR_SCHEMA_VERSION: u16 = 23;
+pub const MIR_SCHEMA_VERSION: u16 = 24;

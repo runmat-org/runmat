@@ -206,6 +206,7 @@ fn every_static_dependency_shape_uses_the_same_remap() {
         member: MemberName("method".into()),
         arguments: vec![BytecodeDottedInvokeArgument::Colon],
         semantic_fallback: Some(std::sync::Arc::new(identity())),
+        authored_arguments: None,
     };
     let mut instructions = vec![
         Instr::CreateExternalBoundFunctionHandle(old, "helper".into(), FunctionSourceRole::Primary),

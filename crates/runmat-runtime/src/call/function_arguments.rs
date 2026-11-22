@@ -11,8 +11,11 @@ use crate::execution::{RetainedValueReadLease, RootedValues};
 use crate::runtime_error::{semantic_error, semantic_error_with_source};
 use crate::RuntimeError;
 use std::ops::Range;
+mod authored;
 mod view;
 mod builtin;
+use authored::{invalid_authored_arguments, RetainedAuthoredArguments};
+pub use authored::AuthoredArgumentWindow;
 pub use builtin::{BuiltinArguments, BuiltinArgumentsIntoIter};
 #[cfg(test)]
 mod range_tests;
@@ -29,6 +32,7 @@ pub struct RootedFunctionArguments {
     callable: Option<RetainedCallableTarget>,
     supplied: RootedValues,
     ranges: [Range<usize>; 3],
+    authored: Option<RetainedAuthoredArguments>,
 }
 
 /// One immutable capture projected from the original callable generation.
@@ -238,6 +242,7 @@ impl RootedFunctionArguments {
             callable: None,
             supplied,
             ranges: [0..0, 0..0, 0..count],
+            authored: None,
         }
     }
 
@@ -262,6 +267,7 @@ impl RootedFunctionArguments {
             callable: Some(callable),
             supplied,
             ranges: [0..0, 0..captures, 0..count],
+            authored: None,
         })
     }
 
@@ -271,7 +277,51 @@ impl RootedFunctionArguments {
             callable: self.callable.clone(),
             supplied: self.supplied.fork(),
             ranges: self.ranges.clone(),
+            authored: self.authored.clone(),
         }
+    }
+
+    /// Attach already validated compiler positions to the final supplied
+    /// collection. Dotted dispatch can prepend its selected receiver before
+    /// attaching the layout and count it as a positional prefix. No Values or
+    /// GC roots are copied, nor is a layout synthesized for legacy callers.
+    pub fn with_authored_arguments(
+        mut self,
+        layout: runmat_types::ExpandedCallLayout<'_>,
+        positional_prefix: usize,
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> Result<Self, RuntimeError> {
+        if self.authored.is_some()
+            || self.ranges != [0..0, 0..0, 0..self.supplied.len()]
+            || layout.value_count().checked_add(positional_prefix) != Some(self.supplied.len())
+        {
+            return Err(invalid_authored_arguments());
+        }
+        let mut starts = layout.named_pair_starts();
+        self.authored = Some(if starts.len() == 0 {
+            RetainedAuthoredArguments::empty()
+        } else {
+            crate::context::host_allocation::initialize_host_array(runtime, starts.len(), |_| {
+                starts
+                    .next()
+                    .map(|slot| slot + positional_prefix)
+                    .ok_or_else(invalid_authored_arguments)
+            })?
+        });
+        Ok(self)
+    }
+
+    pub fn authored_arguments(&self) -> Result<Option<AuthoredArgumentWindow<'_>>, RuntimeError> {
+        self.authored
+            .as_ref()
+            .map(|layout| {
+                AuthoredArgumentWindow::selected(
+                    layout.as_slice(),
+                    self.ranges[2].clone(),
+                    self.routing().len() + self.capture_count(),
+                )
+            })
+            .transpose()
     }
     pub(crate) fn retain_existing_roots(
         &self,
@@ -432,7 +482,13 @@ impl RootedFunctionArguments {
                 callable,
                 supplied: self.supplied,
                 ranges: [0..0, 0..captures, self.ranges[2].clone()],
+                authored: self.authored,
             });
+        }
+        // The authored owner describes the original supplied segment, not
+        // values from a different callee's capture or routing prefix.
+        if self.authored.is_some() {
+            return Err(invalid_authored_arguments());
         }
         let count = self.len();
         let supplied = RootedValues::transform_arguments(&self, count, None, runtime, |index| {
@@ -446,6 +502,7 @@ impl RootedFunctionArguments {
             callable,
             supplied,
             ranges: [0..0, 0..captures, 0..count],
+            authored: None,
         })
     }
 
@@ -545,6 +602,7 @@ impl RootedFunctionArguments {
     pub fn try_into_ordinary(self) -> Result<RootedValues, Self> {
         if self.callable.is_some()
             || self.routing.is_some()
+            || self.authored.is_some()
             || self.ranges[2] != (0..self.supplied.len())
         {
             return Err(self);
@@ -565,6 +623,7 @@ impl RootedFunctionArguments {
             callable,
             supplied,
             ranges,
+            ..
         } = self;
         Ok(RootedFunctionArgumentsIntoIter {
             routing: routing.map(RootedValues::try_into_values).transpose()?,
@@ -624,6 +683,7 @@ impl RootedFunctionArguments {
             callable,
             supplied,
             ranges,
+            ..
         } = self;
         if routing.is_some() {
             return Err(semantic_error(

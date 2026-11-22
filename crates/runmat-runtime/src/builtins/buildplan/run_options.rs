@@ -1,18 +1,35 @@
-//! Decode the ordinary flattened name-value arguments for selected Plan.run.
+//! Decode authored Plan.run options and the unambiguous legacy forms.
 
 use super::error;
-use crate::call::FunctionArgumentView;
-use crate::context::{decode_task_names, RuntimeBuildPlanRunOptions};
+use crate::call::BuiltinArguments;
+use crate::context::{
+    decode_task_names, RuntimeBuildPlanRunOptions, RuntimeBuildTaskArguments, RuntimeContext,
+};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{NumericScalar, Value};
 
 pub(super) fn parse(
-    arguments: FunctionArgumentView<'_>,
+    arguments: &BuiltinArguments,
+    runtime: &RuntimeContext,
 ) -> BuiltinResult<(Vec<String>, RuntimeBuildPlanRunOptions)> {
-    // The receiver is always present. An odd suffix has one explicit task
-    // selection followed by pairs. An even suffix may also be the unsupported
-    // taskName/taskArgs form; do not guess when its first pair could be one.
-    let explicit = arguments.len().saturating_sub(1) % 2 == 1;
+    let authored = arguments.authored_arguments()?;
+    let arguments = arguments.view();
+    let first_pair = if let Some(authored) = authored {
+        let positions = authored.named_pair_starts();
+        let width = positions.len().checked_mul(2).ok_or_else(unavailable)?;
+        let start = arguments.len().checked_sub(width).ok_or_else(unavailable)?;
+        // After the selected Plan, the only positional inputs are taskName
+        // and its optional taskArgs. Authored options form a distinct suffix.
+        if !(1..=3).contains(&start) || !positions.eq((start..arguments.len()).step_by(2)) {
+            return Err(unavailable());
+        }
+        start
+    } else {
+        // Older native artifacts and value-only embedding calls do not have
+        // source positions. Preserve the unambiguous historical forms.
+        1 + arguments.len().saturating_sub(1) % 2
+    };
+    let explicit = first_pair > 1;
     let requested = if explicit {
         let names = decode_task_names(&arguments[1], "taskName")?;
         if names.is_empty() {
@@ -25,7 +42,6 @@ pub(super) fn parse(
     } else {
         Vec::new()
     };
-    let first_pair = 1 + usize::from(explicit);
     let mut skip = None;
     let mut continue_on_failure = None;
     for index in (first_pair..arguments.len()).step_by(2) {
@@ -33,7 +49,11 @@ pub(super) fn parse(
             .ok_or_else(unavailable)?;
         let value = &arguments[index + 1];
         if name.eq_ignore_ascii_case("Skip") {
-            if !explicit && index == first_pair && matches!(value, Value::Cell(_)) {
+            if authored.is_none()
+                && !explicit
+                && index == first_pair
+                && matches!(value, Value::Cell(_))
+            {
                 return Err(error(
                     "RunMat:buildplan:AmbiguousRunOptions",
                     "use a string vector for the first Skip option, or supply taskName before a cell Skip option",
@@ -57,11 +77,21 @@ pub(super) fn parse(
             return Err(unavailable());
         }
     }
+    let task_arguments = if first_pair == 3 {
+        Some(RuntimeBuildTaskArguments::retain(
+            runtime,
+            &arguments[2],
+            requested.len(),
+        )?)
+    } else {
+        None
+    };
     Ok((
         requested,
         RuntimeBuildPlanRunOptions {
             skip: skip.unwrap_or_default(),
             continue_on_failure: continue_on_failure.unwrap_or_default(),
+            task_arguments,
         },
     ))
 }
@@ -69,7 +99,7 @@ pub(super) fn parse(
 fn unavailable() -> RuntimeError {
     error(
         "RunMat:buildplan:RunOptionsUnavailable",
-        "the selected Plan.run accepts Skip and ContinueOnFailure but does not accept task arguments",
+        "the selected Plan.run requires explicit name-value options after the positional task inputs",
     )
 }
 
@@ -110,5 +140,83 @@ fn continue_flag(value: &Value) -> Option<bool> {
             value => integer(&value.into_int_value()?),
         },
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::execution::RootedValues;
+    use runmat_types::AuthoredCallLayout;
+    use runmat_value::{CellArray, CharArray};
+
+    #[test]
+    fn authored_cell_skip_differs_from_positional_task_args_and_legacy() {
+        let values = || {
+            RootedValues::new(vec![
+                // The method has already validated the receiver.
+                Value::Num(0.),
+                Value::String("Skip".into()),
+                Value::Cell(
+                    CellArray::new(vec![Value::CharArray(CharArray::new_row("a"))], 1, 1).unwrap(),
+                ),
+            ])
+            .unwrap()
+        };
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let named = AuthoredCallLayout::from_syntax([true]);
+        let arguments = crate::call::RootedFunctionArguments::ordinary(values())
+            .with_authored_arguments(named.expand(&[1, 1]).unwrap(), 1, None)
+            .unwrap();
+        let builtins = BuiltinArguments::new(arguments);
+        let (tasks, options) = parse(&builtins.fork(), &runtime).unwrap();
+        assert!(tasks.is_empty());
+        assert_eq!(options.skip, ["a"]);
+        assert!(options.task_arguments.is_none());
+        assert!(builtins
+            .range(1..)
+            .unwrap()
+            .authored_arguments()
+            .unwrap()
+            .is_some());
+        assert!(builtins.range(2..).unwrap().authored_arguments().is_err());
+
+        let positional = AuthoredCallLayout::from_syntax([false, false, false]);
+        let arguments = crate::call::RootedFunctionArguments::ordinary(values())
+            .with_authored_arguments(positional.expand(&[1, 1, 1]).unwrap(), 0, None)
+            .unwrap();
+        let (tasks, options) = parse(&arguments.into(), &runtime).unwrap();
+        assert_eq!(tasks, ["Skip"]);
+        assert!(options.skip.is_empty());
+        assert_eq!(options.task_arguments.unwrap().task_count(), 1);
+
+        let with_options = AuthoredCallLayout::from_syntax([false, false, false, true]);
+        let values_with_options = RootedValues::new(vec![
+            Value::Num(0.),
+            Value::string("compile"),
+            Value::Cell(CellArray::new(vec![Value::Num(7.)], 1, 1).unwrap()),
+            Value::string("Skip"),
+            Value::Cell(
+                CellArray::new(vec![Value::CharArray(CharArray::new_row("check"))], 1, 1).unwrap(),
+            ),
+        ])
+        .unwrap();
+        let arguments = crate::call::RootedFunctionArguments::ordinary(values_with_options)
+            .with_authored_arguments(with_options.expand(&[1; 5]).unwrap(), 0, None)
+            .unwrap();
+        let (tasks, options) = parse(&arguments.into(), &runtime).unwrap();
+        assert_eq!(tasks, ["compile"]);
+        assert_eq!(options.skip, ["check"]);
+        assert_eq!(options.task_arguments.unwrap().task_count(), 1);
+
+        let error = parse(&values().into(), &runtime)
+            .err()
+            .expect("legacy input is ambiguous");
+        assert_eq!(
+            error.identifier.as_deref(),
+            Some("RunMat:buildplan:AmbiguousRunOptions")
+        );
     }
 }

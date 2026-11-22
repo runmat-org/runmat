@@ -15,11 +15,12 @@ use std::sync::Arc;
 mod assignin_args;
 
 /// One already-resolved dynamic-workspace builtin invocation. Arguments stay
-/// borrowed from the selected call owner through completion; the service must
-/// not rediscover or reselect a callable by name.
+/// borrowed from the selected rooted call owner through completion, including
+/// any compiler-provided argument roles. The service must not rediscover or
+/// reselect a callable by name.
 pub struct DynamicWorkspaceInvocation<'a> {
     pub builtin: runmat_builtins::DynamicWorkspaceBuiltin,
-    pub arguments: crate::call::FunctionArgumentView<'a>,
+    pub arguments: &'a crate::call::BuiltinArguments,
     pub requested_outputs: usize,
     pub callsite: Option<crate::callsite::CallsiteInfo>,
 }
@@ -171,7 +172,7 @@ pub async fn execute_selected_dynamic_workspace_retained(
         .map_err(super::RuntimeCapabilityError::into_runtime_error)?;
     let invocation = DynamicWorkspaceInvocation {
         builtin,
-        arguments: arguments.view(),
+        arguments: &arguments,
         requested_outputs,
         callsite: crate::callsite::current_callsite(),
     };

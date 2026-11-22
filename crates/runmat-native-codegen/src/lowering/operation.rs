@@ -38,6 +38,13 @@ pub(super) fn lower_rvalue(
         .at_point(site.point)
         .for_construct(construct));
     }
+    if let runmat_mir::MirRvalue::Call(call) = value {
+        call.validate_authored_free_arguments().map_err(|message| {
+            NativeCodegenError::new("native.ir.authored_call_arguments", message)
+                .at_point(site.point)
+                .for_construct(construct)
+        })?;
+    }
     if construct.native_lowering_class() == runmat_mir::NativeLoweringClass::CapabilityRejection {
         return Err(NativeCodegenError::new(
             "native.capability.distributed_core_pending",

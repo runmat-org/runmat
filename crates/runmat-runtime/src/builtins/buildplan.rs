@@ -146,7 +146,7 @@ async fn plan_run(
     if !object.is_class(runmat_types::standard::BUILD_PLAN) {
         return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
     }
-    let (selected, options) = run_options::parse(arguments.view())?;
+    let (selected, options) = run_options::parse(&arguments, &runtime)?;
     let service = runtime
         .service_ports()
         .require_program("Plan.run")

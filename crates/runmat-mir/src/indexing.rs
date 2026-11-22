@@ -4,22 +4,21 @@ use serde::{Deserialize, Serialize};
 
 /// Transparent source-metadata backing; serialization keeps the established
 /// identity schema, without requiring serde's optional Arc feature in MIR.
-mod retained_fallback {
-    use runmat_types::CallableIdentity;
+pub(crate) mod retained_metadata {
     use serde::{Deserialize, Serialize};
     use std::sync::Arc;
 
-    pub fn serialize<S: serde::Serializer>(
-        value: &Option<Arc<CallableIdentity>>,
+    pub fn serialize<T: Serialize, S: serde::Serializer>(
+        value: &Option<Arc<T>>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         value.as_deref().serialize(serializer)
     }
 
-    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+    pub fn deserialize<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Option<Arc<CallableIdentity>>, D::Error> {
-        Option::<CallableIdentity>::deserialize(deserializer).map(|value| value.map(Arc::new))
+    ) -> Result<Option<Arc<T>>, D::Error> {
+        Option::<T>::deserialize(deserializer).map(|value| value.map(Arc::new))
     }
 }
 use std::fmt;
@@ -43,10 +42,44 @@ pub enum MirSubscriptStep {
     DottedInvoke {
         member: runmat_types::MemberName,
         arguments: Vec<MirDottedInvokeArgument>,
-        #[serde(with = "retained_fallback")]
+        #[serde(with = "retained_metadata")]
         semantic_fallback: Option<std::sync::Arc<runmat_types::CallableIdentity>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "retained_metadata"
+        )]
+        authored_arguments: Option<std::sync::Arc<runmat_types::AuthoredCallLayout>>,
     },
     PreparedDynamicMember(crate::MirPreparedExpressionRegion),
+}
+
+impl MirSubscriptStep {
+    pub fn validate_authored_arguments(&self) -> Result<(), MirSubscriptChainError> {
+        let Self::DottedInvoke {
+            member,
+            arguments,
+            authored_arguments: Some(layout),
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if member.0 != "run"
+            || layout.validate(arguments.len()).is_err()
+            || arguments.iter().any(|argument| match argument {
+                MirDottedInvokeArgument::Contextual(_) => true,
+                MirDottedInvokeArgument::Call(region) => region.contains_unscoped_end(),
+                MirDottedInvokeArgument::Colon => false,
+            })
+            || layout.named_pair_starts().iter().any(|&slot| {
+                !matches!(&arguments[slot], MirDottedInvokeArgument::Call(region) if matches!(region.argument, crate::MirCallArg::Single(_)))
+            })
+        {
+            return Err(MirSubscriptChainError::InvalidDottedArgumentRegion);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +209,7 @@ impl MirSubscriptChain {
             return Err(MirSubscriptChainError::Empty);
         }
         for step in &self.steps {
+            step.validate_authored_arguments()?;
             match step {
                 MirSubscriptStep::Index(indexing) => validate_index_step(indexing)?,
                 MirSubscriptStep::PreparedDynamicMember(region) => {

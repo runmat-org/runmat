@@ -15,8 +15,9 @@ pub(crate) use build_task_context::{
     validate_plan_index_receiver, validate_task_index_receiver,
 };
 pub use build_task_context::{
-    build_task_callback_key, AuthoredBuildPlan, AuthoredBuildTask, BuildPlanProjectProjection,
-    BuildPlanSnapshot, BuildTaskResultState, BuildTaskResultView, BuildTaskSnapshot,
+    build_task_callback_key, prepare_build_task_invocation_arguments, AuthoredBuildPlan,
+    AuthoredBuildTask, BuildPlanProjectProjection, BuildPlanSnapshot, BuildTaskResultState,
+    BuildTaskResultView, BuildTaskSnapshot, RuntimeBuildTaskArgumentGroup, RuntimeBuildTaskArguments,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use build_task_context::StandaloneBuildPlanLocation;

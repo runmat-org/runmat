@@ -97,6 +97,7 @@ impl Compiler {
                     member,
                     arguments,
                     semantic_fallback,
+                    authored_arguments,
                 } => {
                     let contextual = arguments.iter().any(|argument| match argument {
                         MirDottedInvokeArgument::Contextual(_) => true,
@@ -204,11 +205,15 @@ impl Compiler {
                                 .collect(),
                         }]
                     } else {
-                        vec![BytecodeSubscriptStep::DottedInvoke {
+                        let step = BytecodeSubscriptStep::DottedInvoke {
                             member: member.clone(),
                             arguments: compiled,
                             semantic_fallback: semantic_fallback.clone(),
-                        }]
+                            authored_arguments: authored_arguments.clone(),
+                        };
+                        step.validate_authored_arguments()
+                            .map_err(|error| self.compile_error(error))?;
+                        vec![step]
                     };
                     if position + 1 == chain.steps.len() {
                         self.emit_terminal_subscript_path(

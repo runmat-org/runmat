@@ -141,5 +141,9 @@ fn is_output_slot_call(instruction: &Instr) -> bool {
             | Instr::CallSemanticFunctionMultiUsingOutputSlot(..)
             | Instr::CallSemanticNestedFunctionMultiUsingOutputSlot { .. }
             | Instr::CallWorkspaceFirstExpandMultiOutputUsingOutputSlot { .. }
+            | Instr::CallAuthoredFree {
+                outputs: crate::bytecode::instr::AuthoredFreeCallOutputs::FromSlot(_),
+                ..
+            }
     )
 }

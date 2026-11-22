@@ -78,6 +78,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CallSuperMethodMulti { .. }
         | Instr::CallFunctionMulti { .. }
         | Instr::CallAutomaticStatement { .. }
+        | Instr::CallAuthoredFree { .. }
         | Instr::CallFunctionMultiUsingOutputSlot { .. }
         | Instr::CallWorkspaceFirstMulti { .. }
         | Instr::CallWorkspaceFirstMultiUsingOutputSlot { .. }

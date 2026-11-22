@@ -366,6 +366,25 @@ impl RunMatSession {
         let Some(published) = published else {
             return Ok(TieredInteractiveInvocation::Cold(placement));
         };
+        let _build_tool_frame = if self.foreground_script_host
+            && unit.bytecode().artifact_revision
+                == runmat_vm::InstructionWireRevision::AuthoredArguments
+        {
+            let Some(frame) = self.program_service.enter_native_foreground_build_tool(
+                unit,
+                runtime,
+                published.entrypoint,
+            ) else {
+                // Native has not run. Do not report a selected native route
+                // as executed or attempt to restore authority after effects.
+                log::debug!(target: "runmat_core::native_tiering",
+                    "native interactive admission skipped reason=foreground_build_tool_frame_unavailable");
+                return Ok(TieredInteractiveInvocation::Cold(None));
+            };
+            Some(frame)
+        } else {
+            None
+        };
         self.stats.jit_compiled += 1;
         let execution = crate::generic_native::invoke(
             unit,

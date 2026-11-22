@@ -15,7 +15,7 @@ use crate::{
     PlaceMutation, PlaceMutationKind, PropertyDeclaration, QualifiedName, ReferenceKind,
     ReferenceResolution, RequestedOutputCount, ScriptVaultCallPolicy, SourceUnitKind, Span, StmtId,
     StringLiteral, SymbolName, WorkspaceExportPolicy, WorkspaceVisibility, AWAIT_EXTENSION_NAME,
-    NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
+    NARGIN_BUILTIN_NAME, NARGOUT_BUILTIN_NAME, RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME,
 };
 use runmat_parser::{BinOp, Expr as AstExpr, Program as AstProgram, Stmt as AstStmt, UnOp};
 use runmat_types::{
@@ -51,6 +51,12 @@ const IDENT_FUNCTION_ARGUMENT_VALIDATION_UNKNOWN_VALIDATOR: &str =
     "RunMat:FunctionArgumentValidationUnknownValidator";
 const IDENT_FUNCTION_ARGUMENT_DEFAULT_UNSUPPORTED: &str =
     "RunMat:FunctionArgumentDefaultUnsupported";
+
+fn authored_call_arguments(args: &[AstExpr]) -> runmat_types::AuthoredCallLayout {
+    runmat_types::AuthoredCallLayout::from_syntax(
+        args.iter().map(|arg| matches!(arg, AstExpr::NameValueArg(..))),
+    )
+}
 
 fn class_method_role(
     class_name: &str,
@@ -1068,6 +1074,7 @@ impl LoweringCtx {
             HirExprKind::Call(HirCall {
                 callee: HirCallableRef::DynamicExpr(Box::new(base)),
                 args,
+                authored_arguments: None,
                 syntax: CallSyntax::Plain,
                 requested_outputs,
                 workspace_first_name: None,
@@ -2985,11 +2992,11 @@ impl LoweringCtx {
                         .with_identifier(IDENT_UNDEFINED_VARIABLE));
                 }
             }
-            AstExpr::FuncCall(name, args, _) => {
-                let has_name_value_args = args
+            AstExpr::FuncCall(name, authored_args, _) => {
+                let has_name_value_args = authored_args
                     .iter()
                     .any(|arg| matches!(arg, AstExpr::NameValueArg(_, _, _)));
-                let args: Vec<HirExpr> = self.lower_call_arguments_for_name(name, args)?;
+                let args: Vec<HirExpr> = self.lower_call_arguments_for_name(name, authored_args)?;
                 if name == AWAIT_EXTENSION_NAME && args.len() == 1 {
                     if !self.runmat_extensions_enabled {
                         return Err(HirError::new(
@@ -3043,6 +3050,9 @@ impl LoweringCtx {
                 } else {
                     let mut call =
                         self.call_for_name(name, args, CallSyntax::Plain, requested_outputs, span)?;
+                    if matches!(&call.callee, HirCallableRef::Builtin(id) if id.0 == RUN_BUILTIN_NAME) {
+                        call.authored_arguments = Some(authored_call_arguments(authored_args));
+                    }
                     if self.current_scope().external_bindings_visible {
                         call.workspace_first_name = Some(SymbolName(name.clone()));
                     }
@@ -3078,6 +3088,7 @@ impl LoweringCtx {
                         ),
                     },
                     args: lowered_args,
+                    authored_arguments: None,
                     syntax: CallSyntax::Plain,
                     requested_outputs,
                     workspace_first_name: None,
@@ -3104,6 +3115,7 @@ impl LoweringCtx {
                         method: SymbolName(method.clone()),
                     },
                     args: lowered_args,
+                    authored_arguments: None,
                     syntax: CallSyntax::Method,
                     requested_outputs,
                     workspace_first_name: None,
@@ -3784,6 +3796,7 @@ impl LoweringCtx {
         Ok(HirCall {
             callee,
             args,
+            authored_arguments: None,
             syntax,
             requested_outputs,
             workspace_first_name: None,

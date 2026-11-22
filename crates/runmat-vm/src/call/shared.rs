@@ -22,6 +22,25 @@ pub async fn build_expanded_args_from_specs(
     runmat_runtime::call::arguments::expand_arguments(runtime, arguments).await
 }
 
+pub(crate) async fn build_authored_args_from_specs(
+    stack: &mut crate::interpreter::stack::InterpreterStack,
+    specs: &[ArgumentSpec],
+    layout: &runmat_types::AuthoredCallLayout,
+    sequence_state: &mut crate::interpreter::dispatch::SequenceState,
+    runtime: &runmat_runtime::context::RuntimeContext,
+) -> Result<runmat_runtime::call::BuiltinArguments, RuntimeError> {
+    layout
+        .validate(specs.len())
+        .map_err(runmat_runtime::call::arguments::authored_layout_error)?;
+    let _input_roots = runmat_runtime::execution::RootedValueLease::for_value_slices_in_context(
+        &[stack.as_slice()],
+        runtime,
+    )?;
+    let arguments =
+        take_materialized_args_from_specs(stack, specs.iter(), sequence_state, runtime)?;
+    runmat_runtime::call::arguments::expand_authored_arguments(runtime, arguments, layout).await
+}
+
 /// Remove prepared operands and captured sequences in stack order. The caller
 /// retains roots for the input stack until the returned arguments are handed
 /// to the Runtime expansion owner.
@@ -387,5 +406,63 @@ mod tests {
         ))
         .expect("expanded args");
         assert_eq!(expanded, vec![Value::Num(9.0), Value::Num(2.0)]);
+    }
+
+    #[test]
+    fn authored_arguments_use_retained_expansion_widths() {
+        use runmat_runtime::call::arguments::ArgumentExpansionSpec;
+        let cell = || {
+            Value::Cell(
+                runmat_value::CellArray::new(vec![Value::Num(9.0), Value::Num(2.0)], 1, 2).unwrap(),
+            )
+        };
+        let all = || {
+            ArgumentSpec::Expansion(ArgumentExpansionSpec::CellContents {
+                num_indices: 0,
+                expand_all: true,
+            })
+        };
+        let name = || Value::CharArray(runmat_value::CharArray::new_row("Skip"));
+        let mut sequences = crate::interpreter::dispatch::SequenceState::default();
+        let context = ExecutionContext::default();
+        let named = runmat_types::AuthoredCallLayout::from_syntax([false, true]);
+        let mut stack = crate::interpreter::stack::InterpreterStack::from_unbounded(vec![
+            cell(),
+            name(),
+            Value::Bool(true),
+        ]);
+        let arguments = block_on(super::build_authored_args_from_specs(
+            &mut stack,
+            &[all(), ArgumentSpec::Single, ArgumentSpec::Single],
+            &named,
+            &mut sequences,
+            &context.runtime,
+        ))
+        .unwrap();
+        assert_eq!(arguments.len(), 4);
+        assert_eq!(
+            arguments
+                .authored_arguments()
+                .unwrap()
+                .unwrap()
+                .named_pair_starts()
+                .collect::<Vec<_>>(),
+            [2]
+        );
+
+        let mut stack = crate::interpreter::stack::InterpreterStack::from_unbounded(vec![
+            Value::Num(0.0),
+            name(),
+            cell(),
+        ]);
+        let error = block_on(super::build_authored_args_from_specs(
+            &mut stack,
+            &[ArgumentSpec::Single, ArgumentSpec::Single, all()],
+            &named,
+            &mut sequences,
+            &context.runtime,
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:Call:AuthoredArguments"));
     }
 }

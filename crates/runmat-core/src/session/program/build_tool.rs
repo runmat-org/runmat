@@ -8,7 +8,8 @@ use std::task::Poll;
 
 use runmat_execution::{CancellationToken, ProgramRevision};
 use runmat_runtime::context::{
-    legacy, RuntimeAuthoredBuildPlan, RuntimeBuildPlanRunOptions, RuntimeBuildToolIntent,
+    legacy, prepare_build_task_invocation_arguments, RuntimeAuthoredBuildPlan,
+    RuntimeBuildPlanRunOptions, RuntimeBuildTaskArgumentGroup, RuntimeBuildToolIntent,
     RuntimeBuildToolSource, RuntimeBuildToolTask, RuntimeCompiledBuildFile, RuntimeContext,
     RuntimeContextLocalId, RuntimeLanguagePolicy, RuntimeProgramService, RuntimeServiceFuture,
 };
@@ -133,6 +134,28 @@ impl SessionProgramService {
         })
     }
 
+    /// Called only for an admitted foreground native script publication.
+    /// Native HostState selects the immutable current file from this exact
+    /// entrypoint's source ordinal before polling any language effects.
+    pub(in crate::session) fn enter_native_foreground_build_tool(
+        self: &Rc<Self>,
+        unit: &ExecutableUnit,
+        runtime: &RuntimeContext,
+        entrypoint: runmat_types::FunctionId,
+    ) -> Option<ForegroundBuildToolGuard> {
+        if unit.has_local_script_vault_code()
+            || unit.script_entrypoint() != Some(entrypoint)
+            || !unit.mir().functions.get(&entrypoint).is_some_and(|metadata| {
+                metadata.kind == runmat_hir::FunctionKind::SyntheticEntrypoint
+                    && metadata.source == PRIMARY
+            })
+        {
+            return None;
+        }
+        runtime.admitted_program_source_id(PRIMARY).ok().flatten()?;
+        self.enter_foreground_build_tool(unit, runtime)
+    }
+
     pub(super) fn capture_from_foreground_build_tool(
         &self,
         runtime: RuntimeContext,
@@ -221,7 +244,7 @@ impl SessionProgramService {
                         file,
                         &graph,
                         &requested,
-                        &options.skip,
+                        &options,
                         SerialBuildReporting::Observe {
                             continue_on_failure: options.continue_on_failure,
                         },
@@ -556,7 +579,7 @@ impl PreparedBuildToolChild {
         file: &SelectedBuildFile,
         plan: &SelectedBuildPlan,
         requested: &[String],
-        skip: &[String],
+        options: &RuntimeBuildPlanRunOptions,
         reporting: SerialBuildReporting,
     ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RuntimeError> {
         if !plan.matches_captured_file(file) || !plan.is_issued_in(&self.runtime) {
@@ -565,14 +588,18 @@ impl PreparedBuildToolChild {
             ));
         }
         let check = || frame.upgrade().ok_or_else(frame_required)?.check(runtime);
+        if let Some(arguments) = &options.task_arguments {
+            arguments.check_runtime(runtime)?;
+        }
         let selected = requested.iter().map(String::as_str).collect::<Vec<_>>();
         let observe = reporting.observes();
         plan.drive_serial(
             &selected,
-            skip,
+            &options.skip,
+            options.task_arguments.as_ref(),
             reporting,
             || Ok(check()?),
-            async |task| {
+            async |task, group| {
                 let filesystem = task_filesystem(file, runtime).await?;
                 check()?;
                 if observe {
@@ -583,7 +610,7 @@ impl PreparedBuildToolChild {
                 }
                 let start = observe.then(runmat_time::Instant::now);
                 let result = self
-                    .task_effect(check, &filesystem, file, plan, task)
+                    .task_effect(check, &filesystem, file, plan, task, group)
                     .await?;
                 let duration = start.map(|start| start.elapsed()).unwrap_or_default();
                 if observe {
@@ -609,6 +636,7 @@ impl PreparedBuildToolChild {
         file: &SelectedBuildFile,
         plan: &SelectedBuildPlan,
         task: &str,
+        group: Option<RuntimeBuildTaskArgumentGroup<'_>>,
     ) -> Result<Result<(), RuntimeError>, RuntimeError> {
         if plan
             .task(task)
@@ -638,9 +666,10 @@ impl PreparedBuildToolChild {
                         } => closure.as_closure().lexical_environment.clone(),
                         _ => None,
                     };
-                    let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
-                        std::slice::from_ref(context.value()),
-                        Some(&self.runtime),
+                    let arguments = prepare_build_task_invocation_arguments(
+                        &self.runtime,
+                        &context,
+                        group,
                     )?;
                     let arguments = selected.prepare_arguments(Some(&self.runtime), arguments)?;
                     Ok::<_, RuntimeError>(
@@ -746,6 +775,10 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         }
         Ok(Box::pin(async move {
             poll_in_frame(&self.frame, &runtime, async {
+                let options = RuntimeBuildPlanRunOptions {
+                    skip,
+                    ..Default::default()
+                };
                 self.child
                     .drive(
                         &self.frame,
@@ -753,7 +786,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
                         &self.file,
                         &self.plan,
                         &requested,
-                        &skip,
+                        &options,
                         SerialBuildReporting::ReturnFirstFailure,
                     )
                     .await?;

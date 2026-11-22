@@ -10,6 +10,21 @@ pub struct ObjectSubscript {
     pub(super) origin: ObjectSubscriptOrigin,
     pub(super) semantic_fallback: Option<std::sync::Arc<runmat_types::CallableIdentity>>,
     input_callsite: Option<crate::callsite::CallsiteInfo>,
+    authored_arguments: Option<DottedAuthoredArguments>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DottedAuthoredArguments {
+    layout: std::sync::Arc<runmat_types::AuthoredCallLayout>,
+    widths: runmat_value::ExactArrayStorage<usize>,
+}
+
+impl DottedAuthoredArguments {
+    pub(crate) fn expanded(&self) -> Result<runmat_types::ExpandedCallLayout<'_>, RuntimeError> {
+        self.layout
+            .expand(self.widths.as_slice())
+            .map_err(crate::call::arguments::authored_layout_error)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +42,7 @@ impl ObjectSubscript {
             origin: ObjectSubscriptOrigin::Ordinary,
             semantic_fallback: None,
             input_callsite: None,
+            authored_arguments: None,
         }
     }
 
@@ -37,6 +53,7 @@ impl ObjectSubscript {
             origin: ObjectSubscriptOrigin::Ordinary,
             semantic_fallback: None,
             input_callsite: None,
+            authored_arguments: None,
         }
     }
 
@@ -51,6 +68,7 @@ impl ObjectSubscript {
             origin: ObjectSubscriptOrigin::Ordinary,
             semantic_fallback: None,
             input_callsite: None,
+            authored_arguments: None,
         }
     }
 
@@ -94,6 +112,7 @@ impl ObjectSubscript {
                 origin: ObjectSubscriptOrigin::DottedInvokeMember,
                 semantic_fallback,
                 input_callsite: None,
+                authored_arguments: None,
             },
             Self {
                 kind: ObjectIndexKind::Paren,
@@ -103,6 +122,7 @@ impl ObjectSubscript {
                 origin: ObjectSubscriptOrigin::DottedInvokeArguments,
                 semantic_fallback: None,
                 input_callsite: None,
+                authored_arguments: None,
             },
         ]
     }
@@ -117,6 +137,37 @@ impl ObjectSubscript {
 
     pub(crate) fn input_callsite(&self) -> Option<&crate::callsite::CallsiteInfo> {
         self.input_callsite.as_ref()
+    }
+
+    /// Retain the original argument-slot layout on an actual invocation step.
+    /// Do not interpret pair widths until a consuming method has been selected:
+    /// this same segment can still resolve to ordinary member indexing.
+    pub fn with_dotted_authored_arguments(
+        mut self,
+        layout: std::sync::Arc<runmat_types::AuthoredCallLayout>,
+        widths: runmat_value::ExactArrayStorage<usize>,
+    ) -> Result<Self, RuntimeError> {
+        layout
+            .validate(widths.len())
+            .map_err(crate::call::arguments::authored_layout_error)?;
+        let width = widths
+            .iter()
+            .try_fold(0usize, |total, &width| total.checked_add(width));
+        if self.authored_arguments.is_some()
+            || self.origin != ObjectSubscriptOrigin::DottedInvokeArguments
+            || !matches!(&self.selector, ObjectIndexSelector::IndexValues { components } if width == Some(components.len()))
+        {
+            return Err(semantic_error(
+                "RunMat:Call:AuthoredArguments",
+                "authored arguments require their original dotted segment",
+            ));
+        }
+        self.authored_arguments = Some(DottedAuthoredArguments { layout, widths });
+        Ok(self)
+    }
+
+    pub(crate) fn dotted_authored_arguments(&self) -> Option<&DottedAuthoredArguments> {
+        self.authored_arguments.as_ref()
     }
     pub const fn selector(&self) -> &ObjectIndexSelector {
         &self.selector

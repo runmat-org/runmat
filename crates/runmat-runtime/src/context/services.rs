@@ -1892,6 +1892,7 @@ pub enum RuntimeBuildToolIntent {
 pub struct RuntimeBuildPlanRunOptions {
     pub skip: Vec<String>,
     pub continue_on_failure: bool,
+    pub task_arguments: Option<super::RuntimeBuildTaskArguments>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]

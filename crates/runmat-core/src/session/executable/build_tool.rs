@@ -636,7 +636,7 @@ impl RunMatSession {
         skip: &[String],
         control: &InvocationControl,
     ) -> Result<(), RunError> {
-        self.drive_selected_build_plan(file, plan, requested, skip, control, false)
+        self.drive_selected_build_plan(file, plan, requested, skip, None, control, false)
             .await
             .map(|_| ())
     }
@@ -653,9 +653,32 @@ impl RunMatSession {
         skip: &[String],
         control: &InvocationControl,
     ) -> Result<crate::build_tool::BuildPlanRunReceipt, RunError> {
-        self.drive_selected_build_plan(file, plan, requested, skip, control, true)
+        self.drive_selected_build_plan(file, plan, requested, skip, None, control, true)
             .await
             .map(|receipt| receipt.expect("the admitted observer recorded this build"))
+    }
+
+    /// Observe the same selected graph with explicitly supplied task inputs.
+    #[doc(hidden)]
+    pub async fn observe_selected_build_plan_with_arguments(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        requested: &[&str],
+        arguments: &runmat_runtime::context::RuntimeBuildTaskArguments,
+        control: &InvocationControl,
+    ) -> Result<crate::build_tool::BuildPlanRunReceipt, RunError> {
+        self.drive_selected_build_plan(
+            file,
+            plan,
+            requested,
+            &[],
+            Some(arguments),
+            control,
+            true,
+        )
+        .await
+        .map(|receipt| receipt.expect("the admitted observer recorded this build"))
     }
 
     async fn drive_selected_build_plan(
@@ -664,6 +687,7 @@ impl RunMatSession {
         plan: &SelectedBuildPlan,
         requested: &[&str],
         skip: &[String],
+        task_arguments: Option<&runmat_runtime::context::RuntimeBuildTaskArguments>,
         control: &InvocationControl,
         observe: bool,
     ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RunError> {
@@ -679,6 +703,9 @@ impl RunMatSession {
                 "task plan differs from the original BuildFile selection",
             ));
         }
+        if let Some(arguments) = task_arguments {
+            arguments.check_runtime(&runtime)?;
+        }
         let original = file
             .read_scope()
             .ok_or_else(|| build_file_error("selected BuildFile has no captured filesystem"))?;
@@ -689,6 +716,7 @@ impl RunMatSession {
             .scope(plan.drive_serial(
                 requested,
                 skip,
+                task_arguments,
                 if observe {
                     SerialBuildReporting::Observe { continue_on_failure: false }
                 } else {
@@ -700,7 +728,7 @@ impl RunMatSession {
                     require_task_admission_workspace(&runtime)?;
                     Ok(())
                 },
-                async |task| {
+                async |task, group| {
                     let filesystem = runtime
                         .cpu_cooperation()
                         .await_cancellable(original.isolated_execution_at(root))
@@ -710,7 +738,7 @@ impl RunMatSession {
                     let start = observe.then(runmat_time::Instant::now);
                     let result = filesystem
                         .run(self.invoke_prepared_build_task_effect(
-                            file, plan, task, control, &runtime,
+                            file, plan, task, group, control, &runtime,
                         ))
                         .await
                         .map_err(|error| build_file_error(error.to_string()))??;
@@ -728,7 +756,7 @@ impl RunMatSession {
         control: &InvocationControl,
         runtime: &RuntimeContext,
     ) -> Result<(), RunError> {
-        self.invoke_prepared_build_task_effect(file, plan, task, control, runtime)
+        self.invoke_prepared_build_task_effect(file, plan, task, None, control, runtime)
             .await?
     }
 
@@ -739,6 +767,7 @@ impl RunMatSession {
         file: &SelectedBuildFile,
         plan: &SelectedBuildPlan,
         task: &str,
+        group: Option<runmat_runtime::context::RuntimeBuildTaskArgumentGroup<'_>>,
         control: &InvocationControl,
         runtime: &RuntimeContext,
     ) -> Result<Result<(), RunError>, RunError> {
@@ -755,9 +784,10 @@ impl RunMatSession {
         for action in actions {
             ensure_invocation_allowed(control, runtime)?;
             check_task_admission(runtime)?;
-            let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
-                std::slice::from_ref(context.value()),
-                Some(runtime),
+            let arguments = runmat_runtime::context::prepare_build_task_invocation_arguments(
+                runtime,
+                &context,
+                group,
             )?;
             let result = self
                 .invoke_executable(

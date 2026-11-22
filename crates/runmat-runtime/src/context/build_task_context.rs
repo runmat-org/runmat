@@ -1,8 +1,13 @@
 //! Runner-issued class snapshots for one original selected build task.
 
+mod arguments;
 mod project;
 mod result;
 
+pub use arguments::{
+    prepare_build_task_invocation_arguments, RuntimeBuildTaskArgumentGroup,
+    RuntimeBuildTaskArguments,
+};
 pub use result::{BuildTaskResultState, BuildTaskResultView};
 
 use super::RuntimeContext;

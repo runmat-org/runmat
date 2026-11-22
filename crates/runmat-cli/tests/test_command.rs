@@ -62,6 +62,8 @@ plan = buildplan(localfunctions);
 plan.DefaultTasks = "make";
 plan("make").Dependencies = "prepare";
 plan("consume").Dependencies = ["prepare" "guard"];
+plan("argOne").Dependencies = "argPrerequisite";
+plan("argTwo").Dependencies = "argPrerequisite";
 end
 function prepareTask(context)
 assert(strcmp(context.Task.Name,'prepare'));
@@ -92,6 +94,27 @@ assert(strcmp(context.Task.Name,'consume'));
 fid = fopen('consumed.txt','w');
 assert(fid >= 0);
 fprintf(fid,'consumer ran');
+fclose(fid);
+end
+function argPrerequisiteTask(context)
+assert(strcmp(context.Task.Name,'argPrerequisite'));
+fid = fopen('arguments.txt','a');
+assert(fid >= 0);
+fprintf(fid,'prerequisite ');
+fclose(fid);
+end
+function argOneTask(context,value)
+assert(strcmp(context.Task.Name,'argOne') && isa(value,'uint16'));
+fid = fopen('arguments.txt','a');
+assert(fid >= 0);
+fprintf(fid,'one:%d ',value);
+fclose(fid);
+end
+function argTwoTask(context,value)
+assert(strcmp(context.Task.Name,'argTwo') && isa(value,'char'));
+fid = fopen('arguments.txt','a');
+assert(fid >= 0);
+fprintf(fid,'two:%s ',value);
 fclose(fid);
 end
 "#;
@@ -257,20 +280,28 @@ edited = original;
 edited("consume").Dependencies = "prepare";
 edited.DefaultTasks = "consume";
 assert(strcmp(original.DefaultTasks,'make'));
-optionsRejected = false;
+groupRejected = false;
 try
-    ignored = run(edited, 'consume', {1});
+    ignored = run(edited, ["argTwo","argOne"], {{'only one group'}});
 catch e
-    optionsRejected = strcmp(e.identifier,'RunMat:buildplan:RunOptionsUnavailable');
+    groupRejected = strcmp(e.identifier,'RunMat:buildplan:InvalidRunInput');
 end
-assert(optionsRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
-ambiguousRejected = false;
+assert(groupRejected && ~isfile('../arguments.txt'));
+positional = run(edited, 'argOne', {uint16(101)});
+assert(~positional.Failed && numel(positional.TaskResults)==2);
+grouped = run(edited, ["argTwo","argOne"], {{'second'},{uint16(202)}});
+assert(~grouped.Failed && numel(grouped.TaskResults)==3);
+dottedArgs = edited.run("argTwo", {'dotted'}, Skip={'argPrerequisite'});
+assert(~dottedArgs.Failed && numel(dottedArgs.TaskResults)==2);
+assert(strcmp(dottedArgs.TaskResults(1).Name,'argPrerequisite') && dottedArgs.TaskResults(1).Skipped);
+assert(strcmp(fileread('../arguments.txt'),'prerequisite one:101 prerequisite two:second one:202 two:dotted '));
+positionalNameRejected = false;
 try
     ignored = run(edited, "Skip", {'prepare'});
 catch e
-    ambiguousRejected = strcmp(e.identifier,'RunMat:buildplan:AmbiguousRunOptions');
+    positionalNameRejected = strcmp(e.identifier,'RunMat:BuildTool:SelectedBuildFile');
 end
-assert(ambiguousRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
+assert(positionalNameRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
 fid = fopen('../buildfile.m','w');
 assert(fid >= 0);
 fprintf(fid,'error(''loaded plan reopened its BuildFile'');');
@@ -292,6 +323,9 @@ assert(~skipped.Failed && numel(skipped.TaskResults)==2);
 assert(strcmp(skipped.TaskResults(1).Name,'prepare'));
 assert(skipped.TaskResults(1).Skipped && ~skipped.TaskResults(2).Skipped);
 assert(isa(skipped.TaskResults(1).SkipReason,'matlab.buildtool.diagnostics.TaskSkipReason'));
+freeSkipped = run(edited,Skip={'prepare'});
+assert(~freeSkipped.Failed && freeSkipped.TaskResults(1).Skipped);
+assert(isequal(freeSkipped.TaskResults(1).SkipReason,skipped.TaskResults(1).SkipReason));
 assert(strcmp(fileread('../marker.txt'),'prepare '));
 edited("guard").Dependencies = "fail";
 edited("consume").Dependencies = "guard";

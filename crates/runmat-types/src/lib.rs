@@ -1,3 +1,5 @@
+mod authored_call;
+pub use authored_call::{AuthoredCallLayout, AuthoredCallLayoutError, ExpandedCallLayout};
 pub mod codec;
 pub mod convolution;
 pub mod contract;

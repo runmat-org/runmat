@@ -1,6 +1,9 @@
 mod deferred;
 
-use crate::bytecode::instr::{BytecodeClassMethod, BytecodeClassProperty, PropertyDefaultLiteral};
+use crate::bytecode::instr::{
+    AuthoredFreeCallOutputs, AuthoredFreeCallTarget, BytecodeClassMethod, BytecodeClassProperty,
+    PropertyDefaultLiteral,
+};
 use crate::bytecode::StochasticSourceOperand;
 use crate::call::builtins::is_vm_intrinsic_builtin;
 use crate::compiler::CompileError;
@@ -1298,6 +1301,11 @@ impl Compiler {
                 self.compile_automatic_statement_subscript_chain(chain)
             }
             MirRvalue::Call(call) => {
+                if call.authored_arguments.is_some() {
+                    return Err(self.compile_error(
+                        "authored free-call arguments do not select automatic statement dispatch",
+                    ));
+                }
                 let MirCallee::Static(identity) = &call.callee else {
                     return Err(self.compile_error("automatic named statement lacks a static name"));
                 };
@@ -2135,6 +2143,10 @@ impl Compiler {
                     .compile_error("MIR multi-assign call output count does not match targets")
                     .with_identifier(IDENT_MIR_MULTI_ASSIGN_OUTPUT_COUNT_MISMATCH));
             }
+        }
+        if call.authored_arguments.is_some() {
+            return self
+                .compile_authored_free_call(call, ResolvedCallOutputCount::Fixed(output_count));
         }
         if self.try_compile_parallel_call(call)? {
             return Ok(());
@@ -3553,7 +3565,7 @@ impl Compiler {
     }
 
     fn compile_mir_call(&mut self, call: &MirCall) -> Result<(), CompileError> {
-        if self.try_compile_parallel_call(call)? {
+        if call.authored_arguments.is_none() && self.try_compile_parallel_call(call)? {
             return Ok(());
         }
         let requested_outputs = self.resolved_call_output_count(call)?;
@@ -3561,11 +3573,57 @@ impl Compiler {
         self.compile_mir_call_with_output_count(call, requested_outputs)
     }
 
+    fn compile_authored_free_call(
+        &mut self,
+        call: &MirCall,
+        requested_outputs: ResolvedCallOutputCount,
+    ) -> Result<(), CompileError> {
+        let invalid = || {
+            self.compile_error("invalid authored free-call argument provenance")
+                .with_identifier("RunMat:Call:AuthoredArguments")
+        };
+        let Some(layout) = &call.authored_arguments else {
+            return Err(invalid());
+        };
+        call.validate_authored_free_arguments().map_err(|message| {
+            self.compile_error(message)
+                .with_identifier("RunMat:Call:AuthoredArguments")
+        })?;
+        let target = match &call.callee {
+            MirCallee::Static(CallableIdentity::Builtin(id)) if id.0 == "run" => {
+                AuthoredFreeCallTarget::WorkspaceRun
+            }
+            _ => return Err(invalid()),
+        };
+        let (specs, _) = self.mir_call_arg_specs(&call.args)?;
+        let instruction = Instr::CallAuthoredFree {
+            target,
+            workspace_first: call.workspace_first_name.is_some(),
+            specs,
+            layout: layout.as_ref().clone(),
+            outputs: match requested_outputs {
+                ResolvedCallOutputCount::Fixed(count) => AuthoredFreeCallOutputs::Fixed(count),
+                ResolvedCallOutputCount::FromSlot(slot) => AuthoredFreeCallOutputs::FromSlot(slot),
+            },
+        };
+        instruction
+            .validate_authored_free_call()
+            .map_err(|error| self.compile_error(error))?;
+        for arg in &call.args {
+            self.compile_mir_call_arg(arg)?;
+        }
+        self.emit_call(instruction, call);
+        Ok(())
+    }
+
     fn compile_mir_call_with_output_count(
         &mut self,
         call: &MirCall,
         requested_outputs: ResolvedCallOutputCount,
     ) -> Result<(), CompileError> {
+        if call.authored_arguments.is_some() {
+            return self.compile_authored_free_call(call, requested_outputs);
+        }
         let script_secret = matches!(&call.callee, MirCallee::Static(CallableIdentity::Builtin(id))
             if id.0 == runmat_mir::SCRIPT_SECRET_BUILTIN);
         if script_secret || call.local_script_secret.is_some() {

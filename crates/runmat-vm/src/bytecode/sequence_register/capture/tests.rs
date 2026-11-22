@@ -14,6 +14,7 @@ fn invoke(slots: &[usize]) -> Instr {
         steps: vec![BytecodeSubscriptStep::DottedInvoke {
             member: MemberName::from("method"),
             semantic_fallback: None,
+            authored_arguments: None,
             arguments: slots
                 .iter()
                 .map(|slot| {

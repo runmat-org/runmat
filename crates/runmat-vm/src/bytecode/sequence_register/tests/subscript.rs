@@ -88,6 +88,7 @@ fn dotted_invocation_requires_matching_immediate_execution_segment() {
         steps: vec![crate::bytecode::BytecodeSubscriptStep::DottedInvoke {
             member: runmat_types::MemberName::from("method"),
             semantic_fallback: None,
+            authored_arguments: None,
             arguments: vec![crate::bytecode::BytecodeDottedInvokeArgument::Call(
                 runmat_runtime::call::arguments::ArgumentSpec::Single,
             )],
@@ -108,6 +109,7 @@ fn dotted_invocation_requires_matching_immediate_execution_segment() {
     let automatic_steps = vec![crate::bytecode::BytecodeSubscriptStep::DottedInvoke {
         member: runmat_types::MemberName::from("addPlugin"),
         semantic_fallback: None,
+        authored_arguments: None,
         arguments: vec![crate::bytecode::BytecodeDottedInvokeArgument::Call(
             runmat_runtime::call::arguments::ArgumentSpec::Single,
         )],

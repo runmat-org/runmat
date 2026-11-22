@@ -269,8 +269,22 @@ from a task named `Skip` with positional task arguments. An explicit task
 name or an earlier unambiguous option permits a cell vector of character
 vectors.
 
-Task arguments, the full setup/teardown report, and incremental results
-remain unavailable. The separate BuildTool command retains its serial
+The selected runner can bind task arguments when its caller supplies authored
+argument positions. A flat cell vector supplies the same inputs to each named
+task. A vector of nested cell vectors supplies one group per named task in
+request order; use an empty group to pass no extra inputs. Only explicitly
+named tasks receive arguments. Dependencies that were not named receive their
+usual `TaskContext` input. When the graph invokes a named task as a prerequisite,
+it uses that task's original requested group. Repeating a name with grouped
+arguments is rejected because the graph invokes each task once. MATLAB R2026a
+behavior for duplicate names with conflicting groups has not been verified.
+Nonempty argument groups require one selected action per task. The reference
+examples cover that form; distribution across multiple actions is unverified.
+
+Compiled language calls still need to deliver these positions to the runner
+before those task argument forms are available in stock. Legacy calls keep the
+existing ambiguity check. The full setup/teardown report and incremental
+results remain unavailable. The separate BuildTool command retains its serial
 skip and fail-fast behavior. A Project opened for `Plan.run` must retire
 when that run ends; a Project retained by an approved load must remain
 open with the session. These language methods do not open a Project

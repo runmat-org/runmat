@@ -1614,6 +1614,7 @@ impl FunctionRegistry {
             };
 
         match instruction {
+            Instr::CallAuthoredFree { .. } => runmat_types::ExecutionStackRequirement::Process,
             Instr::CallBuiltinMulti(name, ..)
             | Instr::CallBuiltinMultiUsingOutputSlot(name, ..)
             | Instr::CallBuiltinExpandMultiOutput(name, ..)

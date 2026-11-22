@@ -301,6 +301,26 @@ pub struct BytecodeDirectSuperclasses {
     pub handle_compatible: Option<bool>,
 }
 
+/// Canonical free-call owners that consume source-authored argument roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AuthoredFreeCallTarget {
+    WorkspaceRun,
+}
+
+impl AuthoredFreeCallTarget {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::WorkspaceRun => "run",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AuthoredFreeCallOutputs {
+    Fixed(usize),
+    FromSlot(usize),
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Instr {
     // Constant and variable loads.
@@ -858,6 +878,13 @@ pub enum Instr {
     PublishAutomaticStatement {
         ans_slot: usize,
     },
+    CallAuthoredFree {
+        target: AuthoredFreeCallTarget,
+        workspace_first: bool,
+        specs: Vec<runmat_runtime::call::arguments::ArgumentSpec>,
+        layout: runmat_types::AuthoredCallLayout,
+        outputs: AuthoredFreeCallOutputs,
+    },
 }
 
 #[cfg(feature = "native-accel")]
@@ -867,6 +894,33 @@ mod slot_references;
 pub(crate) use slot_references::VmSlotAccess;
 
 impl Instr {
+    pub(crate) fn validate_authored_free_call(&self) -> Result<(), &'static str> {
+        use runmat_runtime::call::arguments::ArgumentSpec;
+        let Self::CallAuthoredFree { specs, layout, .. } = self else {
+            return Err("instruction is not an authored free call");
+        };
+        layout
+            .validate(specs.len())
+            .map_err(|_| "invalid authored free-call argument positions")?;
+        // HIR/MIR evaluate each expansion at its source position and
+        // transfer a capture. A decoded call may not defer a side-effecting
+        // expansion until after it has selected a shadow or receiver.
+        if specs
+            .iter()
+            .any(|spec| matches!(spec, ArgumentSpec::Expansion(_)))
+        {
+            return Err("authored free-call expansion must already be captured");
+        }
+        if layout
+            .named_pair_starts()
+            .iter()
+            .any(|&index| !matches!(specs[index], ArgumentSpec::Single))
+        {
+            return Err("authored free-call keyword must be a single operand");
+        }
+        Ok(())
+    }
+
     pub(crate) fn class_parents(&self) -> Result<(&[ClassIdentity], Option<bool>), &'static str> {
         let Self::RegisterClass {
             name,
@@ -961,6 +1015,21 @@ impl Instr {
             Instr::CallAutomaticStatement { specs, .. } => {
                 effect(specs.iter().map(|spec| spec.stack_operand_count()).sum(), 0)
             }
+            Instr::CallAuthoredFree { specs, outputs, .. } => effect(
+                {
+                    self.validate_authored_free_call().ok()?;
+                    specs
+                        .iter()
+                        .filter(|spec| {
+                            matches!(spec, runmat_runtime::call::arguments::ArgumentSpec::Single)
+                        })
+                        .count()
+                },
+                match outputs {
+                    AuthoredFreeCallOutputs::Fixed(count) => *count,
+                    AuthoredFreeCallOutputs::FromSlot(_) => 0,
+                },
+            ),
             Instr::CaptureScalarSequence => effect(1, 0),
             Instr::ReadSubscriptPath {
                 steps,

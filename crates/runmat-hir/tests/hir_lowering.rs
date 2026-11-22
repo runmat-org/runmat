@@ -414,11 +414,50 @@ fn name_value_call_arguments_lower_to_name_value_pairs() {
     };
     assert!(matches!(call.callee, HirCallableRef::Function(id) if id == function_id));
     assert_eq!(call.args.len(), 5);
+    assert!(call.authored_arguments.is_none());
     assert!(matches!(call.args[0].kind, HirExprKind::Number(ref value) if value == "1"));
     assert!(matches!(call.args[1].kind, HirExprKind::String(ref value) if value.0 == "Mode"));
     assert!(matches!(call.args[2].kind, HirExprKind::String(ref value) if value.0 == "\"fast\""));
     assert!(matches!(call.args[3].kind, HirExprKind::String(ref value) if value.0 == "Count"));
     assert!(matches!(call.args[4].kind, HirExprKind::Number(ref value) if value == "2"));
+}
+
+#[test]
+fn plan_run_candidates_keep_authored_pairs_before_argument_expansion() {
+    let assembly = lower_semantic(
+        r#"p = struct(); C = {"task"}; a = run(p, C{:}, Skip={'a'});
+           b = p.run(C{:}, Skip={'a'}); c = run(p, "Skip", {'a'});
+           d = p.run("Skip", {'a'});"#,
+    );
+    let entry = assembly.modules[0].synthetic_entry_function.unwrap();
+    let statements = &assembly.functions[entry.0].body.statements;
+    for (index, expected) in [(2, &[2][..]), (3, &[1][..]), (4, &[][..]), (5, &[][..])] {
+        let HirStmtKind::Assign(_, expr, _) = &statements[index].kind else {
+            panic!("expected assignment");
+        };
+        let (layout, count) = match &expr.kind {
+            HirExprKind::Call(call) => {
+                assert!(matches!(&call.callee, HirCallableRef::Builtin(id) if id.0 == "run"));
+                (&call.authored_arguments, call.args.len())
+            }
+            HirExprKind::SubscriptChain(chain) => match &chain.steps[..] {
+                [runmat_hir::HirSubscriptStep::DottedInvoke {
+                    member,
+                    arguments,
+                    authored_arguments,
+                    ..
+                }] => {
+                    assert_eq!(member.0, "run");
+                    (authored_arguments, arguments.len())
+                }
+                _ => panic!("expected one dotted invoke"),
+            },
+            _ => panic!("expected Plan.run candidate"),
+        };
+        let layout = layout.as_ref().expect("freshly authored arguments");
+        layout.validate(count).unwrap();
+        assert_eq!(layout.named_pair_starts(), expected);
+    }
 }
 
 #[test]

@@ -2,7 +2,10 @@
 
 use crate::RunError;
 use runmat_runtime::{
-    context::{BuildTaskResultState, BuildTaskResultView, RuntimeContext},
+    context::{
+        BuildTaskResultState, BuildTaskResultView, RuntimeBuildTaskArgumentGroup,
+        RuntimeBuildTaskArguments, RuntimeContext,
+    },
     execution::RootedValue,
     source_context::SelectedProgramSourceOwner,
     BuiltinResult,
@@ -25,13 +28,17 @@ impl super::SelectedBuildPlan {
     /// Walk and observe the same graph for both foreground execution owners.
     /// The owner supplies exact task invocation and distinguishes admission
     /// failure from a task action that ran and failed.
-    pub(crate) async fn drive_serial(
+    pub(crate) async fn drive_serial<'args>(
         &self,
         requested: &[&str],
         skip: &[String],
+        task_arguments: Option<&'args RuntimeBuildTaskArguments>,
         reporting: SerialBuildReporting,
         check: impl Fn() -> Result<(), RunError>,
-        mut invoke: impl AsyncFnMut(&str) -> Result<(Result<(), RunError>, Duration), RunError>,
+        mut invoke: impl AsyncFnMut(
+            &str,
+            Option<RuntimeBuildTaskArgumentGroup<'args>>,
+        ) -> Result<(Result<(), RunError>, Duration), RunError>,
     ) -> Result<Option<BuildPlanRunReceipt>, RunError> {
         let start = reporting.observes().then(runmat_time::Instant::now);
         check()?;
@@ -44,6 +51,31 @@ impl super::SelectedBuildPlan {
         };
         let ordered = self.ordered_tasks(requested).map_err(graph_error)?;
         let skipped = self.validate_skip_names(skip).map_err(graph_error)?;
+        let requested_indices = if let Some(arguments) = task_arguments {
+            if arguments.task_count() != requested.len() {
+                return Err(invalid_task_arguments("taskArgs does not match the requested tasks"));
+            }
+            let mut indices = std::collections::HashMap::with_capacity(requested.len());
+            for (index, &name) in requested.iter().enumerate() {
+                check()?;
+                if indices.insert(name, index).is_some() && arguments.is_grouped() {
+                    return Err(invalid_task_arguments(
+                        "grouped taskArgs cannot assign more than one group to the same task",
+                    ));
+                }
+                if !skipped.contains(name)
+                    && !arguments.for_task(index)?.is_empty()
+                    && self.task(name).is_some_and(|task| task.actions().len() != 1)
+                {
+                    return Err(invalid_task_arguments(
+                        "task arguments currently require a task with one selected action",
+                    ));
+                }
+            }
+            Some(indices)
+        } else {
+            None
+        };
         let mut receipt = start.map(|start| (start, Vec::with_capacity(ordered.len())));
         let mut failed_dependencies = std::collections::HashSet::new();
         let mut halted = false;
@@ -61,7 +93,16 @@ impl super::SelectedBuildPlan {
             } else if halted {
                 (BuildTaskRunOutcome::NotRunAfterFailure, Duration::ZERO)
             } else {
-                let (result, duration) = invoke(task).await?;
+                // Bind against the explicit request, never its sorted closure.
+                // A prerequisite receives args only if also named explicitly.
+                let group = match (&requested_indices, task_arguments) {
+                    (Some(indices), Some(arguments)) => indices
+                        .get(task)
+                        .map(|&index| arguments.for_task(index))
+                        .transpose()?,
+                    _ => None,
+                };
+                let (result, duration) = invoke(task, group).await?;
                 let SerialBuildReporting::Observe {
                     continue_on_failure,
                 } = reporting
@@ -92,6 +133,15 @@ impl super::SelectedBuildPlan {
             BuildPlanRunReceipt::observed(self.source_owner().clone(), start.elapsed(), tasks)
         }))
     }
+}
+
+fn invalid_task_arguments(detail: &'static str) -> RunError {
+    RunError::Runtime(
+        runmat_runtime::build_runtime_error(detail)
+            .with_identifier("RunMat:buildplan:InvalidRunInput")
+            .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+            .build(),
+    )
 }
 
 /// Original runner observations. Argument, authority and cancellation

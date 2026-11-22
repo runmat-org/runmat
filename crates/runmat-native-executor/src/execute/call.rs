@@ -48,12 +48,6 @@ fn evaluate_automatic_statement_inner(
         execute_retained_callable_for_statement_in_context, rooted_automatic_output_sequence,
         CallableCallKind, CallableDescriptor,
     };
-    use runmat_runtime::object::indexing::{
-        prepare_components_in_context, ObjectIndexSelector, ObjectSubscript, ObjectSubscriptPath,
-    };
-    use runmat_runtime::object::protocol::{
-        read_subscript_path_sequence_with_access_in_context, SubscriptReadRequest,
-    };
     if let Some(result) = super::call_suspension::take_completed_subscript_path(state, embedded)? {
         return Ok(result);
     }
@@ -62,6 +56,11 @@ fn evaluate_automatic_statement_inner(
             "automatic statement has no selected callable name".into(),
         ));
     };
+    if call.authored_arguments.is_some() {
+        return Err(NativeExecutorError::Host(
+            "authored free-call roles do not select automatic statement dispatch".into(),
+        ));
+    }
     let arguments = materialize_arguments(state, &call.args)?;
     let access = super::subscript_path::frame_access(state)?;
     let runtime = state.runtime.clone();
@@ -84,28 +83,8 @@ fn evaluate_automatic_statement_inner(
                 (workspace_name, runtime.service_ports().workspace())
             {
                 if let Some(base) = workspace.try_lookup_with_context(&runtime, &name.0)? {
-                    let mut components =
-                        prepare_components_in_context(&runtime, arguments.values().len())?;
-                    for value in arguments.values() {
-                        components.try_push(value.clone().into()).map_err(|_| {
-                            runmat_runtime::runtime_error::semantic_error(
-                                "InvalidStatementOutput",
-                                "workspace call arguments exceed their selected shape",
-                            )
-                        })?;
-                    }
-                    let path = ObjectSubscriptPath::single_in_context(
-                        Some(&runtime),
-                        ObjectSubscript::parentheses(ObjectIndexSelector::IndexValues {
-                            components: components.finish_initialized(),
-                        })
-                        .with_input_callsite(Some(callsite)),
-                    )?;
-                    let values = read_subscript_path_sequence_with_access_in_context(
-                        &runtime,
-                        base,
-                        path,
-                        SubscriptReadRequest::select_outputs(1, access),
+                    let values = dispatch::index_workspace_value(
+                        &runtime, base, &arguments, 1, access, callsite,
                     )
                     .await?;
                     return rooted_automatic_output_sequence(
@@ -139,15 +118,18 @@ fn evaluate_inner(
     if let Some(outputs) = super::call_suspension::take_completed(state, embedded)? {
         return Ok(OutputListStorage::unbounded(outputs));
     }
+    if call.authored_arguments.is_some() {
+        let input_callsite = input_callsite(state, call)?;
+        return dispatch::prepared_authored(
+            state,
+            call,
+            requested_outputs,
+            embedded,
+            input_callsite,
+        );
+    }
     let arguments = materialize_arguments(state, &call.args)?;
-    let source_id = state
-        .runtime
-        .program_source_id(state.function.source)
-        .ok_or_else(|| {
-            NativeExecutorError::Host("native source is absent from invocation binding".into())
-        })?;
-    let input_callsite =
-        CallsiteInfo::from_borrowed_in_context(Some(source_id), &call.arg_spans, &state.runtime)?;
+    let input_callsite = input_callsite(state, call)?;
     dispatch::prepared(
         state,
         call,
@@ -156,6 +138,20 @@ fn evaluate_inner(
         arguments,
         input_callsite,
     )
+}
+
+fn input_callsite(state: &HostState, call: &MirCall) -> NativeExecutorResult<CallsiteInfo> {
+    let source_id = state
+        .runtime
+        .program_source_id(state.function.source)
+        .ok_or_else(|| {
+            NativeExecutorError::Host("native source is absent from invocation binding".into())
+        })?;
+    Ok(CallsiteInfo::from_borrowed_in_context(
+        Some(source_id),
+        &call.arg_spans,
+        &state.runtime,
+    )?)
 }
 
 pub(super) fn materialize_arguments(
@@ -193,6 +189,26 @@ fn materialize_arguments_inner(
         state.reconcile_external_workspace()?;
         return Ok(values);
     }
+    let (roots, materialized) = prepare_materialized_arguments(state, arguments)?;
+    let runtime = state.runtime.clone();
+    super::call_suspension::begin_expanded_call_arguments(state, embedded.cloned(), || async move {
+        let _roots = roots;
+        runtime
+            .scope(runmat_runtime::call::arguments::expand_arguments(
+                &runtime,
+                materialized,
+            ))
+            .await
+    })
+}
+
+fn prepare_materialized_arguments(
+    state: &mut HostState,
+    arguments: &[MirCallArg],
+) -> NativeExecutorResult<(
+    RootedValueLease,
+    runmat_value::OwnedExactArrayValues<MaterializedArgument>,
+)> {
     let mut materialized =
         runmat_runtime::call::arguments::prepare_materialized_arguments_in_context(
             &state.runtime,
@@ -217,16 +233,7 @@ fn materialize_arguments_inner(
     let materialized = materialized.try_into_owned().map_err(|_| {
         NativeExecutorError::Host("native prepared arguments lost unique source ownership".into())
     })?;
-    let runtime = state.runtime.clone();
-    super::call_suspension::begin_expanded_call_arguments(state, embedded.cloned(), || async move {
-        let _roots = roots;
-        runtime
-            .scope(runmat_runtime::call::arguments::expand_arguments(
-                &runtime,
-                materialized,
-            ))
-            .await
-    })
+    Ok((roots, materialized))
 }
 
 pub(super) fn materialize_argument(
