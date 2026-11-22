@@ -550,6 +550,8 @@ fn staged_graph_launch(
                 resources: request.task.resources.clone(),
                 console_budget,
                 fea_grant: None,
+                #[cfg(target_os = "linux")]
+                shared_root_ticket: None,
             },
         },
     )))

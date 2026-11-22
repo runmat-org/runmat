@@ -184,6 +184,9 @@ pub(crate) struct StagedGraphWorkerReference {
     pub fea_grant: Option<crate::fea_delegation::WorkerFeaGrant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool_attachments: Option<Box<PoolAttachmentSnapshot>>,
+    #[cfg(target_os = "linux")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_root_ticket: Option<Box<crate::shared_root_transfer::SharedRootTicket>>,
 }
 
 pub const NATIVE_WORKER_MESSAGE_SCHEMA_V2: u16 = 2;
@@ -337,6 +340,9 @@ pub struct StoredGraphProgram {
     pub request: runmat_execution_artifact::GraphExecutionRequest,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
+    #[cfg(target_os = "linux")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) shared_root_transfer: Option<runmat_execution::Digest>,
 }
 
 /// One serialization owner for the ordinary wire and the retained attachment
@@ -346,6 +352,9 @@ pub(crate) struct BorrowedStoredGraph<'a> {
     pub request: &'a runmat_execution_artifact::GraphExecutionRequest,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached_task_hooks: Option<&'a crate::supervisor::ExplicitGraphTaskHooks>,
+    #[cfg(target_os = "linux")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared_root_transfer: Option<runmat_execution::Digest>,
 }
 
 #[cfg(test)]

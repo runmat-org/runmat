@@ -194,6 +194,8 @@ impl LocalSupervisor {
                         &crate::protocol::BorrowedStoredGraph {
                             request,
                             attached_task_hooks,
+                            #[cfg(target_os = "linux")]
+                            shared_root_transfer: None,
                         },
                         runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
                     )?;

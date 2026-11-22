@@ -1,4 +1,5 @@
 use super::{RetainedGraphSharedRoots, MAX_WORKER_SHARED_ROOTS};
+use crate::shared_root_transfer::AuthorizedSharedRootTransfer;
 use crate::supervisor::{
     filesystem::io_error, DurableAttemptLease, DurableSelectedSharedRoots, LocalSupervisor,
 };
@@ -14,7 +15,12 @@ pub struct SelectedSharedRootProfile<'a> {
     supervisor: &'a LocalSupervisor,
     profile: Digest,
     issuer: uuid::Uuid,
-    roots: BTreeMap<Digest, ConfinedNativeReadRoot>,
+    roots: BTreeMap<Digest, ConfiguredDirectory>,
+}
+
+struct ConfiguredDirectory {
+    root: ConfinedNativeReadRoot,
+    transport: File,
 }
 
 impl LocalSupervisor {
@@ -37,8 +43,9 @@ impl LocalSupervisor {
         let mut admitted = BTreeMap::new();
         for (id, root) in roots {
             // Probe exact confinement before any request can name this grant.
+            let transport = root.try_clone().map_err(io_error)?;
             let root = ConfinedNativeReadRoot::from_preopened(root, || true).map_err(io_error)?;
-            admitted.insert(id, root);
+            admitted.insert(id, ConfiguredDirectory { root, transport });
         }
         Ok(SelectedSharedRootProfile {
             supervisor: self,
@@ -80,8 +87,54 @@ impl SelectedSharedRootProfile<'_> {
         runtime: &'r RuntimeContext,
         guard: &'r ProgramExecutionJobGuard,
     ) -> NativeExecutionResult<DurableSelectedSharedRoots<'r>> {
+        let (_, retained, _) = self.recover(lease).await?;
+        let configured = retained
+            .ordered_grants
+            .iter()
+            .map(|&id| {
+                let root = self.roots.get(&id).ok_or_else(invalid)?;
+                Ok((id, &root.root))
+            })
+            .collect::<NativeExecutionResult<_>>()?;
+        lease.select_graph_shared_roots(runtime, guard, &retained.ordered_grants, configured)
+    }
+
+    /// Prepare the one private descriptor delivery for the durable attempt.
+    /// The original profile remains alive while the selected driver launches.
+    pub async fn authorize_worker_transfer<'r>(
+        &'r self,
+        lease: &'r DurableAttemptLease,
+    ) -> NativeExecutionResult<AuthorizedSharedRootTransfer<'r>> {
+        let (job, retained, submission) = self.recover(lease).await?;
+        let files = retained
+            .ordered_grants
+            .iter()
+            .map(|&id| {
+                let root = self.roots.get(&id).ok_or_else(invalid)?;
+                if !root.root.resource_lease().is_valid() {
+                    return Err(invalid());
+                }
+                Ok((id, &root.transport))
+            })
+            .collect::<NativeExecutionResult<Vec<_>>>()?;
+        let (assignment, deadline) = lease.select_shared_root_delivery()?;
+        AuthorizedSharedRootTransfer::issue(
+            job,
+            assignment,
+            submission,
+            retained.profile,
+            retained.issuer,
+            deadline,
+            &files,
+        )
+    }
+
+    async fn recover(
+        &self,
+        lease: &DurableAttemptLease,
+    ) -> NativeExecutionResult<(runmat_execution::JobId, RetainedGraphSharedRoots, Digest)> {
         let job = lease.job_id().ok_or_else(invalid)?;
-        let retained = {
+        let (retained, submission) = {
             let store = self.supervisor.store.lock().await;
             let snapshot = self.supervisor.prepare_request(&store, job).await?;
             // The request's own checksum is not authority to amend the job.
@@ -91,23 +144,20 @@ impl SelectedSharedRootProfile<'_> {
             }
             lease.validate_shared_root_assignment(&store, job)?;
             let original = store.validated_request(job)?;
+            let super::super::store::PersistedWorkload::Graph { submission } = &original.workload
+            else {
+                return Err(invalid());
+            };
             let retained = original.graph_shared_roots.as_ref().ok_or_else(invalid)?;
             if retained.profile != self.profile || retained.issuer != self.issuer {
                 return Err(invalid());
             }
             let retained = retained.clone();
+            let submission = submission.request_digest()?;
             drop(snapshot);
-            retained
+            (retained, submission)
         };
-        let configured = retained
-            .ordered_grants
-            .iter()
-            .map(|&id| {
-                let root = self.roots.get(&id).ok_or_else(invalid)?;
-                Ok((id, root))
-            })
-            .collect::<NativeExecutionResult<_>>()?;
-        lease.select_graph_shared_roots(runtime, guard, &retained.ordered_grants, configured)
+        Ok((job, retained, submission))
     }
 }
 

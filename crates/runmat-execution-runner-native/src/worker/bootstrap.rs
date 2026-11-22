@@ -66,14 +66,35 @@ impl PrivateWorkerBootstrap {
             .map_err(|error| protocol(error.to_string()))?;
         let started_unix_millis =
             u64::try_from(now.as_millis()).map_err(|error| protocol(error.to_string()))?;
-        let control = runmat_process_host::ipc::private_control::connect_host_blocking()
+        let mut control = runmat_process_host::ipc::private_control::connect_host_blocking()
             .map_err(runmat_process_host::ProcessHostError::Io)?;
         // No numerical work is active on this one-request process. Read on its
         // existing startup thread without another blocking-thread stack.
-        let mut reader = control.reader;
-        let payload = runmat_process_host::ipc::read_payload_blocking(&mut reader, limits)?;
+        let payload = runmat_process_host::ipc::read_payload_blocking(&mut control.reader, limits)?;
         let initial_launch = decode_launch(&payload, role);
         drop(payload);
+        #[cfg(target_os = "linux")]
+        let initial_launch = initial_launch.and_then(|request| {
+            if let WorkerLaunchRequest::StagedGraph(staged) = &request {
+                let reference = &staged.staged_graph_v10;
+                if let Some(ticket) = reference.shared_root_ticket.as_deref() {
+                    control.check_exact_linux_parent().map_err(runmat_process_host::ProcessHostError::Io)?;
+                    ticket.check_attempt(ticket.job, &reference.assignment)?;
+                    // Verify the parent-issued artifact's digest before the
+                    // process can touch the descriptor payload or user code.
+                    let opened = super::open_staged_graph(reference.clone())?;
+                    if opened.program.request.job_id != Some(ticket.job) || opened.script_grant.is_some() {
+                        return Err(protocol("shared directory ticket differs from its durable Graph job"));
+                    }
+                    let _received = ticket.receive(&mut control)?;
+                    return Err(protocol(
+                        "private shared directories were received; managed Graph source and file admission are not enabled",
+                    ));
+                }
+            }
+            Ok(request)
+        });
+        let reader = control.reader;
         // Retire the initial wire payload before any trailing-frame allocation
         // or nested scope/provider. Meshing has no collective-result role.
         let lease_observer = Arc::new(crate::fea_delegation::LeaseObserver::default());

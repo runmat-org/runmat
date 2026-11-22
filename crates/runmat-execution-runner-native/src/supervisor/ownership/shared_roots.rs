@@ -25,6 +25,20 @@ impl<'a> DurableSelectedSharedRoots<'a> {
 }
 
 impl DurableAttemptLease {
+    pub(in crate::supervisor) fn select_shared_root_delivery(
+        &self,
+    ) -> NativeExecutionResult<(runmat_execution::ProgramExecutionAssignment, Option<u64>)> {
+        if !matches!(self.graph_hook_capture, GraphHookCapture::Verified(_))
+            || self.shared_root_transfer_selected.set(()).is_err()
+        {
+            return Err(invalid());
+        }
+        Ok((
+            crate::driver::process::graph::native_graph_assignment(&self.request),
+            self.request.task.deadline_unix_millis,
+        ))
+    }
+
     pub(in crate::supervisor) fn validate_shared_root_assignment(
         &self,
         store: &crate::supervisor::store::JobStore,

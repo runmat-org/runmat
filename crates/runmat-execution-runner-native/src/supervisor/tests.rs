@@ -1219,6 +1219,28 @@ async fn verify_empty_attached_hook_inventory(
         artifacts: &artifacts,
         objects: &objects,
     };
+    #[cfg(target_os = "linux")]
+    if let Some(profile) = &profile {
+        let transfer = profile.authorize_worker_transfer(&lease).await.unwrap();
+        assert!(profile.authorize_worker_transfer(&lease).await.is_err());
+        let (selected, _) = crate::driver::process::graph::prepare_graph(
+            &provider,
+            &assigned,
+            task,
+            submission.request.clone(),
+            job,
+            None,
+            None,
+            Some(&transfer),
+        ).unwrap();
+        let crate::protocol::WorkerLaunchRequest::StagedGraph(selected_graph) = &selected else {
+            panic!("expected selected staged Graph");
+        };
+        let mut omitted = selected_graph.staged_graph_v10.clone();
+        omitted.shared_root_ticket = None;
+        assert!(crate::worker::open_staged_graph_in_store(omitted, &artifacts).is_err());
+        verify_selected_shared_roots_child(&artifacts, &selected, transfer).await;
+    }
     let (launch, _) = crate::driver::process::graph::prepare(
         &provider, &assigned, task, submission.request.clone(), job, None, None,
     ).unwrap();
@@ -1262,6 +1284,8 @@ async fn verify_empty_attached_hook_inventory(
     let ordinary = artifacts.put_streamed_graph(&crate::protocol::BorrowedStoredGraph {
         request: &submission.request,
         attached_task_hooks: None,
+        #[cfg(target_os = "linux")]
+        shared_root_transfer: None,
     }, runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES).unwrap();
     let mut ordinary_ref = reference;
     ordinary_ref.artifact_id = ordinary.id;
@@ -1277,6 +1301,74 @@ struct ConfinedRootsFixture {
     first: std::path::PathBuf,
     second: std::path::PathBuf,
     identifiers: [runmat_execution::Digest; 2],
+}
+
+#[cfg(target_os = "linux")]
+const SHARED_ROOT_FIXTURE_CHILD_ENV: &str = "RUNMAT_TEST_SELECTED_SHARED_ROOT_CHILD";
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn selected_shared_roots_graph_child() {
+    if std::env::var_os(SHARED_ROOT_FIXTURE_CHILD_ENV).is_none() {
+        return;
+    }
+    crate::worker::run_worker_stdio().await.unwrap();
+}
+
+#[cfg(target_os = "linux")]
+async fn verify_selected_shared_roots_child(
+    artifacts: &crate::local_store::ArtifactStore,
+    launch: &crate::protocol::WorkerLaunchRequest,
+    transfer: super::AuthorizedSharedRootTransfer<'_>,
+) {
+    use runmat_process_host::{
+        ipc::{private_control::PrivateControlListener, read_payload, write_payload, FrameLimits,
+            IpcByteCounter, MeteredIo},
+        HostCommand, StdioPolicy,
+    };
+    use std::time::Duration;
+
+    let listener = PrivateControlListener::bind().unwrap();
+    let mut command = HostCommand::new(std::env::current_exe().unwrap());
+    command.arguments = vec![
+        "--exact".into(),
+        "supervisor::tests::selected_shared_roots_graph_child".into(),
+        "--nocapture".into(),
+    ];
+    command.environment.insert(SHARED_ROOT_FIXTURE_CHILD_ENV.into(), "1".into());
+    command.environment.insert(
+        crate::driver::NATIVE_ARTIFACT_STORE_ROOT_ENV.into(),
+        artifacts.root().to_str().unwrap().into(),
+    );
+    command.stdio = StdioPolicy::PrivateControl(listener.endpoint().clone());
+    let mut child = command.spawn().await.unwrap();
+    let pid = child.id().unwrap();
+    let limits = FrameLimits { max_message_bytes: crate::worker::WORKER_MAX_MESSAGE_BYTES };
+    let completion = tokio::time::timeout(Duration::from_secs(15), async {
+        let control = listener.accept().await.unwrap();
+        control.check_exact_linux_child(pid).unwrap();
+        let mut reader = control.reader;
+        let mut writer = MeteredIo::new(control.writer, IpcByteCounter::default());
+        write_payload(&mut writer, &serde_json::to_vec(launch).unwrap(), limits).await.unwrap();
+        transfer.send(&mut writer, pid).await.unwrap();
+        let payload = read_payload(&mut reader, limits).await.unwrap();
+        let message: crate::protocol::WorkerProcessMessage = serde_json::from_slice(&payload).unwrap();
+        let crate::protocol::WorkerProcessMessage::InfrastructureFailure { message } = message else {
+            panic!("selected roots must not permit ordinary task execution");
+        };
+        assert!(message.contains(
+            "private shared directories were received; managed Graph source and file admission are not enabled",
+        ));
+        child.wait_and_retire_tree().await.unwrap()
+    }).await;
+    let exit = match completion {
+        Ok(exit) => exit,
+        Err(error) => {
+            child.terminate_tree().await.unwrap();
+            panic!("selected Graph bootstrap did not settle: {error}");
+        }
+    };
+    assert!(exit.success);
 }
 
 #[cfg(target_os = "linux")]

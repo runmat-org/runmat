@@ -24,6 +24,22 @@ struct Root {
 }
 
 impl ConfinedNativeReadRoot {
+    /// Mount identity for a retained Linux descriptor. The caller keeps the
+    /// original descriptor open while comparing a duplicate received from
+    /// the private worker channel, so the mount ID cannot be recycled.
+    pub fn transport_mount_id(directory: &File) -> io::Result<u64> {
+        use rustix::fs::{statx, AtFlags, StatxFlags};
+        let result = statx(directory, "", AtFlags::EMPTY_PATH, StatxFlags::MNT_ID)
+            .map_err(io::Error::from)?;
+        if result.stx_mask & StatxFlags::MNT_ID.bits() == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Linux did not report the original directory mount",
+            ));
+        }
+        Ok(result.stx_mnt_id)
+    }
+
     pub fn from_preopened(
         directory: File,
         live: impl Fn() -> bool + Send + Sync + 'static,

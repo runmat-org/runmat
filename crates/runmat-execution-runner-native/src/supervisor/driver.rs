@@ -104,6 +104,35 @@ pub async fn execute_and_complete_graph_batch(
     submission: GraphBatchSubmission,
     lease: super::DurableAttemptLease,
 ) -> NativeExecutionResult<ProgramBatchExecution> {
+    execute_and_complete_graph_batch_inner(
+        attempt, submission, &lease,
+        #[cfg(target_os = "linux")]
+        None,
+    ).await
+}
+
+/// Selected embedding hosts use the original durable attempt and already
+/// authorized directory offer. The worker fails before language execution
+/// until managed source and file consumption are installed.
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub async fn execute_and_complete_graph_batch_with_shared_roots(
+    attempt: DurableProgramAttempt,
+    submission: GraphBatchSubmission,
+    lease: &super::DurableAttemptLease,
+    shared_roots: super::AuthorizedSharedRootTransfer<'_>,
+) -> NativeExecutionResult<ProgramBatchExecution> {
+    shared_roots.ticket.check_submission(submission.request_digest()?)?;
+    execute_and_complete_graph_batch_inner(attempt, submission, lease, Some(&shared_roots)).await
+}
+
+async fn execute_and_complete_graph_batch_inner(
+    attempt: DurableProgramAttempt,
+    submission: GraphBatchSubmission,
+    lease: &super::DurableAttemptLease,
+    #[cfg(target_os = "linux")]
+    shared_roots: Option<&super::AuthorizedSharedRootTransfer<'_>>,
+) -> NativeExecutionResult<ProgramBatchExecution> {
     use crate::process_provider::ProcessControl;
     use std::sync::atomic::Ordering;
     lease.validate(&attempt.job_directory, &attempt.request)?;
@@ -138,7 +167,7 @@ pub async fn execute_and_complete_graph_batch(
         artifacts: &artifacts,
         objects: &objects,
     };
-    let control = super::control::DurableControl::for_attempt(&attempt, &lease)?;
+    let control = super::control::DurableControl::for_attempt(&attempt, lease)?;
     let cancellation =
         super::program_store::cancel_path(&attempt.job_directory, attempt.request.id);
     let script_grant = if submission.is_script_workspace() {
@@ -169,6 +198,8 @@ pub async fn execute_and_complete_graph_batch(
             submission.attached_task_hooks,
             &control,
             script_grant.as_ref(),
+            #[cfg(target_os = "linux")]
+            shared_roots,
         );
         tokio::pin!(execution);
         tokio::select! {
@@ -237,7 +268,6 @@ pub async fn execute_and_complete_graph_batch(
         latest_progress: control.latest_progress(),
     };
     super::program_store::write_program_completion(&attempt.job_directory, completed.clone())?;
-    drop(lease);
     Ok(completed)
 }
 

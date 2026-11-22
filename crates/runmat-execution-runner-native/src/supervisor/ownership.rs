@@ -23,6 +23,8 @@ pub struct DurableAttemptLease {
     graph_hook_capture: GraphHookCapture,
     directory: PathBuf,
     job_id: Option<runmat_execution::JobId>,
+    #[cfg(target_os = "linux")]
+    shared_root_transfer_selected: std::sync::OnceLock<()>,
     _guard: ExclusiveFileLock,
 }
 
@@ -116,6 +118,8 @@ impl DurableAttemptLease {
             graph_hook_capture: GraphHookCapture::Unbound,
             directory: directory.to_path_buf(),
             job_id: None,
+            #[cfg(target_os = "linux")]
+            shared_root_transfer_selected: std::sync::OnceLock::new(),
             _guard: guard,
         })
     }

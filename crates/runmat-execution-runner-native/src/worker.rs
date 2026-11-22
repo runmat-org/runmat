@@ -313,6 +313,7 @@ async fn execute_staged_graph(
         program: StoredGraphProgram {
             request,
             attached_task_hooks,
+            ..
         },
         script_grant,
         empty_attachment_inventory,
@@ -493,6 +494,14 @@ pub(crate) fn open_staged_graph_in_store(
         reference.stored_length,
         runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
     )?;
+    #[cfg(target_os = "linux")]
+    if stored.shared_root_transfer
+        != reference.shared_root_ticket.as_deref().map(crate::shared_root_transfer::SharedRootTicket::fingerprint).transpose()?
+    {
+        return Err(NativeExecutionError::Protocol(
+            "private shared directory ticket differs from the exact staged Graph".into(),
+        ));
+    }
     if stored.request.assignment.is_some()
         || (stored.attached_task_hooks.is_some()
             && (stored.request.job_id.is_none()
