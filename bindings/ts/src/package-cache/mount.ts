@@ -183,10 +183,27 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     }
     const transfer = workspace.workspaceTransfer;
     if (!transfer) return;
+    const seals = transfer.workspaceSeals;
+    const workspaceSeals: RunMatWorkspaceTransfer["workspaceSeals"] = seals ? {
+      retired: seals.retired,
+      resolveAuthority: seals.resolveAuthority.bind(seals),
+      retain(key, signal) {
+        key = streamedWorkspaceSchemas.sealedCommitKey.parse(key);
+        requirePackageFreeScope(key.start.selection);
+        // Rust reopens both original scopes. Forward the proof unchanged.
+        return seals.retain(key, signal);
+      },
+      confirm(key, signal) {
+        key = streamedWorkspaceSchemas.sealedCommitKey.parse(key);
+        requirePackageFreeScope(key.start.selection);
+        return seals.confirm(key, signal);
+      },
+    } : undefined;
     this.workspaceTransfer = {
       reservedWorkspaceRoots: [...new Set([...(transfer.reservedWorkspaceRoots ?? []), PACKAGE_MOUNT_ROOT])],
       ...(transfer.transactionScratch ? { transactionScratch: transfer.transactionScratch } : {}),
       ...(transfer.draftAuthority ? { draftAuthority: transfer.draftAuthority } : {}),
+      ...(workspaceSeals ? { workspaceSeals } : {}),
       manifest(request, signal) {
         requirePackageFreeScope(request.selection);
         return transfer.manifest(request, signal);

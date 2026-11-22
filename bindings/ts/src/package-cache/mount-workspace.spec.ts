@@ -72,6 +72,7 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
   const adapted = selected.workspaceTransfer;
   if (!adapted) throw new Error("missing workspace transfer");
   expect(adapted.reservedWorkspaceRoots).toEqual(["/internal", "/__runmat/packages"]);
+  expect(adapted.workspaceSeals).toBeUndefined();
   const signal = new AbortController().signal;
   const request = { selection: { root: "/", excluded_subtrees: ["internal", "__runmat/packages"] }, cursor: null };
   expect(() => adapted.manifest({ ...request, selection: { ...request.selection, excluded_subtrees: [] } }, signal))
@@ -86,6 +87,30 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
   expect(manifest).toHaveBeenCalledWith(request, signal);
   expect(nextManifest).not.toHaveBeenCalled();
   expect(adapted.draftAuthority).toBe(transfer.draftAuthority);
+  const retired = new AbortController().signal;
+  const retain = vi.fn();
+  const confirm = vi.fn().mockReturnValue(true);
+  workspace.workspaceTransfer = { ...transfer, workspaceSeals: {
+    retired, resolveAuthority: wrongMethod, retain, confirm,
+  } };
+  const seals = new BrowserPackageMountFilesystem(workspace).workspaceTransfer?.workspaceSeals;
+  if (!seals) throw new Error("missing selected seal authority");
+  expect(seals.retired).toBe(retired);
+  const bytes = Array(32).fill(1);
+  const id = Array(16).fill(2);
+  const logical = { root: "/", excluded_subtrees: [] };
+  const key = {
+    authority: bytes, logical,
+    start: { id, selection: request.selection, expected_revision: bytes },
+    finish: { id, edit_count: 1, fingerprint: bytes },
+  };
+  expect(() => seals.retain({ ...key, start: { ...key.start, selection: logical } }, signal))
+    .toThrow(/must exclude the package mount/);
+  expect(retain).not.toHaveBeenCalled();
+  await seals.retain(key, signal);
+  expect(await seals.confirm(key, signal)).toBe(true);
+  expect(retain.mock.calls).toEqual([[key, signal]]);
+  expect(confirm.mock.calls).toEqual([[key, signal]]);
   expect(mounted.workspaceTransfer).toBeUndefined();
 });
 

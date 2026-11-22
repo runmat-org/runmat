@@ -31,6 +31,7 @@ export type {
   RunMatFilesystemMetadata,
   RunMatFilesystemProvider,
   RunMatWorkspaceTransfer,
+  RunMatWorkspaceSealPort,
   RunMatWorkspaceScratch,
   RunMatWorkspaceScratchBacking,
   RunMatWorkspaceDownload,
