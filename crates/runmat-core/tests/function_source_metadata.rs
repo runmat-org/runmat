@@ -518,7 +518,11 @@ end
         assert!(session.selected_native_build_project().is_none());
 
         let to_open = session.select_build_file_source(Some(&buildfile), &control).await.unwrap();
-        std::fs::write(&first_path, b"error('fixture replacement startup failure');").unwrap();
+        std::fs::write(
+            &first_path,
+            b"error('Fixture:StartupFailed','fixture replacement startup failure');",
+        )
+        .unwrap();
         assert!(matches!(
             session.execute_captured_build_tool_with_project_open(to_open, BuildToolAction::Run(Vec::new()), &control).await.unwrap(),
             BuildToolOutcome::Ran
@@ -535,6 +539,10 @@ end
         let Err(error) = session.execute_captured_build_tool_with_project_open(failing, BuildToolAction::List, &control).await else {
             panic!("failed startup must prevent BuildFile authoring");
         };
+        let runmat_core::RunError::Runtime(error) = error else {
+            panic!("expected the original startup runtime error");
+        };
+        assert_eq!(error.identifier(), Some("Fixture:StartupFailed"));
         assert!(error.to_string().contains("fixture replacement startup failure"));
         assert!(!receipt.exists());
         assert!(session.selected_native_build_project().is_none());
