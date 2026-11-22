@@ -20,6 +20,7 @@ pub enum StochasticSourceOperand {
     Integer(IntValue),
     Bool(bool),
     String(String),
+    CharRow(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +222,7 @@ impl PartialEq for PropertyDefaultLiteral {
             Self::Int(value) => matches!(other, Self::Int(other) if value == other),
             Self::Bool(value) => matches!(other, Self::Bool(other) if value == other),
             Self::String(value) => matches!(other, Self::String(other) if value == other),
+            Self::CharRow(value) => matches!(other, Self::CharRow(other) if value == other),
         }
     }
 }

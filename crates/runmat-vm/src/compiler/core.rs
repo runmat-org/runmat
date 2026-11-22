@@ -283,6 +283,9 @@ fn hir_class_registrations_for_source(
                             runmat_mir::MirClassDefaultLiteral::String(value) => {
                                 PropertyDefaultLiteral::String(value.clone())
                             }
+                            runmat_mir::MirClassDefaultLiteral::CharRow(value) => {
+                                PropertyDefaultLiteral::CharRow(value.clone())
+                            }
                         });
                     BytecodeClassProperty {
                         name: name.clone(),
@@ -5503,6 +5506,7 @@ end
         let (_, constant_instruction) = project(concat!(
             "classdef ConstantDisplaySource\n properties (Constant)\n",
             " Numeric = 37.5\n Logical = true\n Text = \"frozen\"\n",
+            " Quoted = \"say \"\"hi\"\"\"\n Characters = 'don''t'\n",
             " Unsupported = 1e308 * 1e308\n end\n",
             " properties (Constant, Hidden)\n Hidden = 17.5\n end\n end",
         ));
@@ -5689,10 +5693,14 @@ end
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ));
         let _entry = runtime.enter();
-        let constants = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
-            register(constant_instruction),
-        ])
-        .unwrap();
+        let registration = register(constant_instruction);
+        assert_eq!(
+            registration.class.properties["Characters"].default_value,
+            Some(Value::CharArray(runmat_value::CharArray::new_row("don't")))
+        );
+        let constants =
+            runmat_runtime::class_registry::prepare_selected_class_projection(vec![registration])
+                .unwrap();
         let constants = constants
             .receiver_declarations(&"ConstantDisplaySource".into())
             .unwrap();
@@ -5701,6 +5709,7 @@ end
             ("Numeric", Value::Num(37.5)),
             ("Logical", Value::Bool(true)),
             ("Text", Value::string("frozen")),
+            ("Quoted", Value::string("say \"hi\"")),
         ] {
             assert_eq!(
                 constants[name].constant.as_ref().unwrap().to_value(),

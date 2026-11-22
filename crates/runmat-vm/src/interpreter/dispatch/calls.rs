@@ -720,6 +720,9 @@ pub(crate) fn checked_class_registration(
             PropertyDefaultLiteral::Int(value) => Value::Int(value),
             PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
             PropertyDefaultLiteral::String(value) => Value::String(value.into()),
+            PropertyDefaultLiteral::CharRow(value) => {
+                Value::CharArray(runmat_value::CharArray::new_row(&value))
+            }
         });
         crate::object::class_def::RuntimeClassPropertyRegistration {
             is_hidden: property.is_hidden,
