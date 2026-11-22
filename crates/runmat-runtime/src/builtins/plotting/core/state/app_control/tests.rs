@@ -1035,6 +1035,7 @@ impl RuntimeParallelService for CancelReparentPolicy {
 pub(in super::super) struct Host {
     refuse: Cell<bool>,
     reparent_policy: RefCell<Option<Rc<CancelReparentPolicy>>>,
+    cancel_on_stage: RefCell<Option<runmat_execution::CancellationSource>>,
     presented: Cell<usize>,
     editor_surface: Option<runmat_plot::plots::app_geometry::AppGeometrySurface>,
     editor_multiline: Cell<bool>,
@@ -1370,6 +1371,9 @@ impl RuntimeGraphicsPresentationService for Host {
         self.present_scene_update(scene)
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
+        if let Some(source) = self.cancel_on_stage.borrow_mut().take() {
+            assert!(source.cancel(runmat_execution::CancellationReason::User));
+        }
         Ok(GraphicsSceneStaging::DeferredToFlush)
     }
     fn retire_scene(&self, receiver: &GraphicsReceiverRef) {
@@ -4528,5 +4532,114 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(state.figure.name.is_none());
         assert!(state.tag.is_empty());
         assert_eq!(state.figure.position, position);
+        drop(guard);
+
+        // Grid-backed and direct axes are separate selected scene paths.
+        // Use the reset Figure for the Grid phase, with the losing axes
+        // plotted first so protected charts have to change dense indices.
+        let new_grid = || futures::executor::block_on(create_grid_layout(
+            &runtime,
+            FunctionArgumentView::from_slice(std::slice::from_ref(figure.value())),
+        )).unwrap();
+        let visible_grid = new_grid();
+        let protected_grid = new_grid();
+        let new_axes = |parent: &Value| crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            Some(runtime.clone()), args(std::slice::from_ref(parent)),
+        ).unwrap();
+        let visible_axes = new_axes(visible_grid.value());
+        let first = new_axes(protected_grid.value());
+        let second = new_axes(protected_grid.value());
+        let axis = |value: &Value| {
+            let selected = selected(value);
+            let GraphicsReceiverKind::Axes { index, .. } = selected.receiver().kind() else {
+                panic!("expected exact grid axes");
+            };
+            (index, selected.receiver().clone())
+        };
+        let (visible_index, visible_receiver) = axis(visible_axes.value());
+        let (first_index, first_receiver) = axis(first.value());
+        let (second_index, second_receiver) = axis(second.value());
+        let line = |axes: &Value, sample: f64| {
+            let values = Value::Tensor(Tensor::new(vec![sample, sample + 1.0], vec![1, 2]).unwrap());
+            futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin_registered(
+                Some(runtime.clone()), args(&[axes.clone(), values]),
+            )).unwrap() as u64
+        };
+        let ids = [
+            line(visible_axes.value(), 10.0),
+            line(first.value(), 30.0),
+            line(second.value(), 50.0),
+        ];
+        let charts = ids.map(|id| plot_child_graphics_receiver(id).unwrap().unwrap());
+        let title = crate::builtins::plotting::title::title_builtin(
+            args(&[first.value().clone(), Value::from("Retained grid chart")]),
+        ).unwrap();
+        let title_receiver = plot_child_graphics_receiver(title as u64).unwrap().unwrap();
+        let handle = current.figure_handle();
+        link_axes(
+            vec![(handle, visible_index), (handle, first_index), (handle, second_index)],
+            Some(LinkAxesMode::X),
+        ).unwrap();
+        select_axes_for_figure(handle, second_index).unwrap();
+        let first_layout = super::super::app_axes::read_grid_property(
+            Some(&runtime), &selected(first.value()), "layout", "get",
+        ).unwrap();
+        let first_layout_receiver = selected(&first_layout).receiver().clone();
+        let first_alias = encode_axes_handle(handle, first_index);
+        let visible_alias = encode_axes_handle(handle, visible_index);
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(protected_grid.value()),
+            FunctionArgumentView::from_slice(&[Value::from("HandleVisibility"), Value::from("off")]),
+            "test",
+        )).unwrap();
+        let before = selected(figure.value());
+        let data_indices = |expected: [Option<usize>; 3], active: usize, linked: &[usize]| {
+            let guard = registry();
+            assert_eq!(ids.map(|id| guard.plot_children.get(&id).and_then(PlotChildHandleState::plot_index)), expected);
+            let state = &guard.figures[&handle];
+            assert_eq!(state.active_axes, active);
+            assert_eq!(state.figure.active_axes_index, active);
+            assert_eq!(guard.link_axes_groups.len(), 1);
+            assert_eq!(
+                guard.link_axes_groups[0].targets,
+                linked.iter().map(|&index| (handle, index)).collect::<Vec<_>>(),
+            );
+        };
+        data_indices([Some(0), Some(1), Some(2)], second_index, &[visible_index, first_index, second_index]);
+        host.refuse.set(true);
+        assert!(clear(false).is_err());
+        host.refuse.set(false);
+        let cancellation = runmat_execution::CancellationSource::new();
+        let cancellable = runtime.clone().with_cancellation_token(cancellation.token());
+        host.cancel_on_stage.replace(Some(cancellation));
+        assert!(futures::executor::block_on(crate::builtins::plotting::clf::clf_builtin(
+            Some(cancellable.clone()),
+            crate::call::BuiltinArguments::from_borrowed(std::slice::from_ref(figure.value()), Some(&cancellable)).unwrap(),
+        )).is_err());
+        assert!(before.ensure_current().is_ok());
+        assert!(charts.iter().all(graphics_receiver_valid));
+        assert!(graphics_receiver_valid(&title_receiver));
+        data_indices([Some(0), Some(1), Some(2)], second_index, &[visible_index, first_index, second_index]);
+
+        assert_eq!(clear(false).unwrap(), *figure.value());
+        assert!(!graphics_receiver_valid(&visible_receiver));
+        assert!(!graphics_receiver_valid(&charts[0]));
+        assert!(decode_axes_handle(visible_alias).is_err());
+        assert_eq!(decode_axes_handle(first_alias).unwrap(), (handle, first_index));
+        for retained in [&first_receiver, &second_receiver, &charts[1], &charts[2], &title_receiver, &first_layout_receiver] {
+            assert!(graphics_receiver_valid(retained));
+        }
+        data_indices([None, Some(0), Some(1)], second_index, &[first_index, second_index]);
+        let snapshot = clone_figure(handle).unwrap();
+        assert_eq!(snapshot.plot_axes_indices(), &[first_index, second_index]);
+        assert_eq!(snapshot.axes_metadata(first_index).unwrap().title.as_deref(), Some("Retained grid chart"));
+
+        assert_eq!(clear(true).unwrap(), *figure.value());
+        assert!(charts.iter().all(|receiver| !graphics_receiver_valid(receiver)));
+        for retired in [&first_receiver, &second_receiver, &title_receiver, &first_layout_receiver] {
+            assert!(!graphics_receiver_valid(retired));
+        }
+        assert!(registry().link_axes_groups.is_empty());
     });
 }

@@ -109,11 +109,19 @@ its chart children keep their handles; read `ax.Layout` again because the
 new parent issues a new layout-options handle.
 
 The selected figure cannot yet mix direct Figure axes with grid axes.
-Transitions to other parent classes or Figures and preserving chart data
-through ordinary clear of a protected grid remain open. The existing
+Transitions to other parent classes or Figures remain open. The existing
 context-menu path still requires separate exact chart-object hit evidence.
 GPU tile dimensions and frame texture storage are bounded. A frame that
 exceeds either limit fails without acknowledging a presented scene.
+
+An ordinary `clf(f)` keeps axes in a protected direct child subtree of
+`f`, such as a grid with `HandleVisibility` off. Their layout, chart and
+decoration handles stay valid. Links between surviving axes keep working.
+`clf(f,"reset")` also deletes protected descendants. If the host refuses
+the selected clear or the invocation is cancelled before publication,
+the original grid scene and its handles remain live.
+Run `selected_app_clear_preserves_protected_subtree_until_reset` to
+qualify these rules, including chart-index compaction and link membership.
 
 Deleting the axes or its containing Grid retires the original axes,
 Layout, and registered chart children. The focused Runtime and Plot

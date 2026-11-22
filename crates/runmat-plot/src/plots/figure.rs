@@ -584,6 +584,23 @@ impl Figure {
         }
     }
 
+    /// Bound a selected clear's copy of the old scene plus any change to
+    /// the active-axes mirror and the defaults installed in retired slots.
+    pub fn grid_clear_retention_upper_bound(
+        &self,
+        active_axes: usize,
+        retired_slots: usize,
+    ) -> Option<usize> {
+        let original = self.metadata_overlay();
+        let mut overlay = original;
+        overlay.active_axes = Some(active_axes);
+        let projected = self.retained_snapshot_bytes_with_metadata([original, overlay])?;
+        let defaults = Self::default_axes_metadata()
+            .retained_snapshot_bytes()?
+            .checked_add(self.default_colormap.retained_snapshot_bytes()?)?;
+        projected.checked_add(defaults.checked_mul(retired_slots)?)
+    }
+
     /// Heap bytes retained by an immutable snapshot of this figure.
     ///
     /// Shared GPU buffers are cheap resident handles. Reference-counted host
@@ -994,6 +1011,12 @@ impl Figure {
                 frames.iter().any(|frame| frame.slot == placement.parent_slot)
             })
         });
+    }
+
+    /// A Figure's ordinary clear retains tables only through protected
+    /// containers. Direct tables are Figure children and clear separately.
+    pub fn remove_direct_ui_tables(&mut self) {
+        self.ui_tables.retain(|table| table.grid_placement().is_some());
     }
 
     /// Drop ordering preferences for children that left this exact

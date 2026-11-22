@@ -36,7 +36,11 @@ pub async fn clf_builtin(
     };
     let args = arguments.view();
     if let Some((target @ Value::HandleObject(_), controls)) = args.split_first() {
-        return work.finish(clf_app_figure(runtime.as_ref(), &work, target, controls).await);
+        // The selected transaction checks the captured invocation at commit.
+        // Do not report a subsequent cancellation after retiring live handles.
+        return clf_app_figure(runtime.as_ref(), &work, target, controls)
+            .await
+            .map_err(super::coordinate_admission::terminal);
     }
     let _scope = runtime.as_ref().map(|runtime| runtime.enter());
     work.finish(clf_impl(args, &work).map(Value::Num))

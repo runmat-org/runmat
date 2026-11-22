@@ -668,10 +668,18 @@ impl FigureState {
         receiver: Option<(GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner)>,
         mut figure: Figure,
     ) -> Self {
-        let (figure_receiver, figure_receiver_owner) = receiver.unzip();
         // This Figure starts with no live menus. A retained paint snapshot
         // from another receiver cannot supply its menu-bar projection.
         figure.replace_app_menu_bar(None);
+        Self::new_with_prepared_scene(handle, receiver, figure)
+    }
+
+    fn new_with_prepared_scene(
+        handle: FigureHandle,
+        receiver: Option<(GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner)>,
+        figure: Figure,
+    ) -> Self {
+        let (figure_receiver, figure_receiver_owner) = receiver.unzip();
         Self {
             figure: figure.into(),
             control_owner: None,
@@ -2359,10 +2367,18 @@ fn remove_link_axes_targets(
 }
 
 fn purge_link_axes_for_figure(registry: &mut PlotRegistry, handle: FigureHandle) {
+    retain_figure_link_axes(registry, handle, |_| false);
+}
+
+fn retain_figure_link_axes(
+    registry: &mut PlotRegistry,
+    handle: FigureHandle,
+    retain: impl Fn(usize) -> bool,
+) {
     for group in &mut registry.link_axes_groups {
         group
             .targets
-            .retain(|(target_handle, _)| *target_handle != handle);
+            .retain(|(target_handle, axes)| *target_handle != handle || retain(*axes));
     }
     registry
         .link_axes_groups
