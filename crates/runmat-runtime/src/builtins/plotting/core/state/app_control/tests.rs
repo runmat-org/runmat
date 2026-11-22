@@ -2540,6 +2540,52 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(selected(&child)
             .receiver()
             .shares_lease(grouped_receiver.receiver()));
+        let make_group_label = |runtime: &RuntimeContext, args: &[Value]| {
+            futures::executor::block_on(create_label(
+                runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
+        };
+        let grouped_label_args = [
+            group.value().clone(),
+            Value::from("Text"),
+            Value::from("Group label"),
+        ];
+        assert!(make_group_label(&foreign, &grouped_label_args).is_err());
+        let positional_label = make_group_label(&runtime, &grouped_label_args).unwrap();
+        let named_label = make_group_label(
+            &runtime,
+            &[
+                Value::from("Text"),
+                Value::from("Named group label"),
+                Value::from("Parent"),
+                group.value().clone(),
+            ],
+        )
+        .unwrap();
+        let label_identity = |label: &RootedValue, parent| {
+            let current = selected(label.value());
+            assert_eq!(current.figure_handle(), ordinary_handle);
+            let actual_parent = read(Some(&runtime), &current, Some("Parent"), "get").unwrap();
+            assert!(selected(&actual_parent).receiver().shares_lease(parent));
+            current.receiver().clone()
+        };
+        let positional_identity = label_identity(&positional_label, group_selection.receiver());
+        let named_identity = label_identity(&named_label, group_selection.receiver());
+        for (parent, parent_receiver) in [
+            (&ordinary, &ordinary_receiver),
+            (group.value(), group_selection.receiver()),
+        ] {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(named_label.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Parent"), parent.clone()]),
+                "set",
+            ))
+            .unwrap();
+            assert!(label_identity(&named_label, parent_receiver).shares_lease(&named_identity));
+        }
+        assert_eq!(clone_figure(ordinary_handle).unwrap().kind(), FigureKind::Plot);
         let start = |selection: &GraphicsPropertySelection| {
             let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
                 panic!("expected a check box");
@@ -2552,7 +2598,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 .unwrap()
                 .unwrap()
         };
-        let pending = start(&grouped_receiver);
+        let pending = start(&selected(grouped.value()));
         assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
         futures::executor::block_on(queue.process()).unwrap();
         assert_eq!(
@@ -2560,6 +2606,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Err(GraphicsCallbackHostFailure::Retired)
         );
         assert!(!graphics_receiver_valid(grouped_receiver.receiver()));
+        assert!(!graphics_receiver_valid(&positional_identity));
+        assert!(!graphics_receiver_valid(&named_identity));
         let direct = selected(direct.value());
         let pending = start(&direct);
         clear_figure(Some(ordinary_handle)).unwrap();

@@ -103,11 +103,13 @@ rectangle from `Position`, `InnerPosition`, and `OuterPosition`. Labels
 outside a grid use their assigned rectangle. A missing measured rectangle
 produces an error.
 
-The internal label constructor accepts the exact parent positionally or as a
-`Parent` name-value argument. `Enable` accepts the shared on/off inputs and
-dims disabled labels in both native and browser rendering. Runtime readback
-currently represents the on/off state as logical. These forms use the existing
-selected Figure owner; they do not enable public label registration.
+On a selected Figure host, pass a live Figure, Panel, Tab, ButtonGroup, or
+GridLayout to `uilabel`, either positionally or as the `Parent` name-value
+argument. Omitting the parent asks the host to mount a new app Figure. Labels
+in a ButtonGroup are passive children and do not change its selection.
+`Enable` accepts the shared on/off inputs and dims a disabled label in both
+native and browser rendering. Runtime returns the on/off state as logical.
+These forms use the existing Figure owner in the selected profile.
 
 The shared renderer aligns label text at the top, center, or bottom of
 the assigned rectangle. It uses the same italic text layout for painting
@@ -139,8 +141,8 @@ value in this property, preserving its type and shape. The originating
 Runtime retains it until replacement or deletion. A `UserData`-only update
 does not repaint the Figure, and scene snapshots never include the value.
 
-Assign `Parent` on its own to move a live label to its app Figure or
-another panel, tab, or grid in that same Figure. The label keeps its
+Assign `Parent` on its own to move a live label to its Figure or to
+another panel, tab, button group, or grid in that same Figure. The label keeps its
 receiver and slot. Assigning its current parent leaves the order and
 `Layout` unchanged. Entering a new grid uses that grid's automatic placement
 and a new `Layout` object. A precommit refusal leaves the old parent and
@@ -178,8 +180,10 @@ position and identity. The selected host stages the new scene for the next
 flush. Numeric and implicit `clf` targets still use the legacy path. See
 [MathWorks' clear semantics](https://www.mathworks.com/help/matlab/ref/clf.html).
 
-Public `uilabel` still needs the remaining parent forms, text interpreters,
-and accessibility, appearance, and lifecycle properties. See the
+Stock `uilabel` registration still requires text interpreters, the remaining
+appearance and callback properties, and native and Browser acceptance.
+Moving a label between separate Figures is outside the current scene
+transaction. See the
 [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
 and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 

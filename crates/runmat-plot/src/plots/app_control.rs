@@ -497,9 +497,10 @@ impl AppControlKind {
     pub fn accepts_parent(self, parent: Option<Self>) -> bool {
         match self {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
-            // Check boxes are ordinary children of a ButtonGroup. They do
-            // not participate in its radio/toggle selection semantics.
+            // Labels and check boxes are ordinary ButtonGroup children.
+            // Neither participates in its radio/toggle selection.
             Self::CheckBox { .. }
+            | Self::Label
             | Self::GridLayout
             | Self::TextEditField
             | Self::NumericEditField => matches!(
@@ -512,7 +513,6 @@ impl AppControlKind {
             ),
             Self::Panel
             | Self::ButtonGroup
-            | Self::Label
             | Self::PushButton
             | Self::StateButton { .. } => {
                 matches!(

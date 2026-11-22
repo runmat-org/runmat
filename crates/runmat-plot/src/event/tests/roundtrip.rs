@@ -596,12 +596,8 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     let button_group = AppControlFrame::defaults(0, AppControlKind::ButtonGroup);
     let mut check_box = AppControlFrame::defaults(1, AppControlKind::CheckBox { value: true });
     check_box.parent_slot = Some(0);
-    let label = AppControlFrame::defaults(2, AppControlKind::Label);
-    let mut grouped_label = label.clone();
+    let mut grouped_label = AppControlFrame::defaults(2, AppControlKind::Label);
     grouped_label.parent_slot = Some(0);
-    assert!(ordinary
-        .replace_app_control_frames(vec![button_group.clone(), grouped_label])
-        .is_err());
     assert!(ordinary
         .replace_app_control_frames(vec![
             button_group.clone(),
@@ -612,7 +608,11 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         ])
         .is_err());
     ordinary
-        .replace_app_control_frames(vec![button_group.clone(), check_box.clone(), label.clone()])
+        .replace_app_control_frames(vec![
+            button_group.clone(),
+            check_box.clone(),
+            grouped_label.clone(),
+        ])
         .unwrap();
     let mut scene = FigureScene::capture(&ordinary);
     assert_eq!(
@@ -627,7 +627,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     assert!(restored.axes_is_live(0));
     assert_eq!(
         restored.app_control_frames(),
-        &[button_group, check_box, label]
+        &[button_group, check_box, grouped_label]
     );
     scene.schema_version = FigureScene::APP_CHECK_BOX_SCHEMA_VERSION;
     assert!(scene.into_figure().unwrap_err().contains("button group"));
