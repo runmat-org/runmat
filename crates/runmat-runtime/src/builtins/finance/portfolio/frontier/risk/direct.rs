@@ -5,6 +5,7 @@ use super::*;
 use crate::builtins::math::optim::common::conic::{
     self, linear, quadratic_cap::QuadraticCap, solve, terminal,
 };
+use crate::execution::await_fenced_operation;
 use clarabel::{
     algebra::BlockConcatenate,
     solver::{DefaultInfo, SecondOrderConeT, SupportedConeT, ZeroConeT},
@@ -1029,19 +1030,7 @@ async fn proposal_factor(
         let max_iterations = assets
             .checked_mul(128)
             .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-        work.check()?;
-        let result = SymmetricEigen::try_new(
-            DMatrix::from_vec(assets, assets, entries),
-            f64::EPSILON,
-            max_iterations,
-        )
-        .ok_or_else(|| {
-            failure(
-                "Unverified",
-                "shared covariance eigensolver did not converge",
-            )
-        })?;
-        work.completed(0).await?;
+        let result = proposal_eigen(assets, entries, max_iterations, work).await?;
         Some((result, scale.sqrt()))
     };
     let count = if diagonal { assets } else { covariance.len() };
@@ -1083,4 +1072,156 @@ async fn proposal_factor(
         work.completed(1).await?;
     }
     Ok(CscMatrix::new(rows, width, ptr, indices, coefficients))
+}
+
+async fn proposal_eigen(
+    assets: usize,
+    entries: Vec<f64>,
+    max_iterations: usize,
+    work: &mut Work<'_>,
+) -> BuiltinResult<SymmetricEigen<f64, nalgebra::Dyn>> {
+    work.completed(0).await?;
+    let runtime = work.runtime;
+    let captured = &work.captured;
+    let (_, budget) = work.cooperation.runtime_budget();
+    let budget = budget.expect("Portfolio execution owns a CPU budget");
+    // The native lane owns the matrix until physical kernel exit. Browser
+    // Wasm runs this opaque kernel inline and fences it at entry and exit.
+    let result = await_fenced_operation(
+        runtime,
+        captured.cancellation_token(),
+        || {
+            captured
+                .check(runtime)
+                .map_err(|source| allocation(runtime, source))
+        },
+        async {
+            budget
+                .run_owned_blocking_in_context(
+                    runtime,
+                    runtime
+                        .service_ports()
+                        .blocking_cpu()
+                        .map(|service| service.as_ref()),
+                    (),
+                    move || {
+                        SymmetricEigen::try_new(
+                            DMatrix::from_vec(assets, assets, entries),
+                            f64::EPSILON,
+                            max_iterations,
+                        )
+                    },
+                )
+                .await
+                .map_err(|source| source.into_runtime_error_in_context(Some(runtime)))
+        },
+    )
+    .await?;
+    work.completed(0).await?;
+    result.ok_or_else(|| {
+        failure(
+            "Unverified",
+            "shared covariance eigensolver did not converge",
+        )
+    })
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn correlated_factor_retires_with_its_original_invocation() {
+    use crate::context::RuntimeServicePorts;
+    use crate::execution::{
+        admit_optional_hostcall_with, ExecutionServiceError, OwnedCpuJob, OwnedCpuSubmission,
+        RuntimeBlockingCpuService, RuntimeExecutionService,
+    };
+    use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+    use std::{
+        cell::RefCell,
+        future::Future,
+        rc::Rc,
+        task::{Context, Poll},
+    };
+
+    #[derive(Default)]
+    struct HeldJob(RefCell<Option<OwnedCpuJob>>);
+
+    impl RuntimeBlockingCpuService for HeldJob {
+        fn submit(&self, runtime: Option<&RuntimeContext>, job: OwnedCpuJob) -> OwnedCpuSubmission {
+            let admitted = admit_optional_hostcall_with(
+                runtime,
+                ExecutionServiceError::HostAllocation,
+                || async { Ok(()) },
+            )?;
+            assert!(self.0.borrow_mut().replace(job).is_none());
+            Ok(admitted)
+        }
+    }
+
+    for retirement in [None, Some(true), Some(false)] {
+        let original = CancellationSource::new();
+        let held = Rc::new(HeldJob::default());
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(RuntimeExecutionService::new()),
+            original.token(),
+        )
+        .with_service_ports(RuntimeServicePorts::default().with_blocking_cpu(held.clone()));
+        runtime.set_error_namespace("PortfolioFixture");
+        let mut work = capture(&runtime, BY_RISK).unwrap();
+        let coordinates = Coordinates {
+            assets: 2,
+            cash: false,
+            holding_budget: None,
+            initial: None,
+            display_initial: None,
+            products: 1,
+        };
+        let mut pending = Box::pin(proposal_factor(
+            &[1., -1., -1., 1.],
+            &coordinates,
+            2,
+            &mut work,
+        ));
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(pending.as_mut().poll(&mut cx).is_pending());
+        let job = held.0.borrow_mut().take().expect("selected kernel job");
+        let replacement = CancellationSource::new();
+        match retirement {
+            None => {
+                job.run();
+                let Poll::Ready(Ok(factor)) = pending.as_mut().poll(&mut cx) else {
+                    panic!("the selected job must deliver its factor");
+                };
+                assert_eq!((factor.m, factor.n), (3, 2));
+                for col in factor.colptr.windows(2) {
+                    let norm_squared = factor.nzval[col[0]..col[1]]
+                        .iter()
+                        .map(|value| value * value)
+                        .sum::<f64>();
+                    assert!((norm_squared - 1.).abs() <= 1e-12);
+                }
+            }
+            Some(true) => {
+                original.cancel(CancellationReason::User);
+                let Poll::Ready(Err(error)) = pending.as_mut().poll(&mut cx) else {
+                    panic!("the continuation must retire without waiting for the kernel");
+                };
+                assert_eq!(error.identifier(), Some("PortfolioFixture:Cancelled"));
+                drop(pending);
+                job.run();
+            }
+            Some(false) => {
+                // An unchanged, uncancelled old token cannot publish a real
+                // completion once the live invocation has been replaced.
+                runtime.replace_cancellation_token(replacement.token());
+                job.run();
+                let Poll::Ready(Err(error)) = pending.as_mut().poll(&mut cx) else {
+                    panic!("the replaced invocation must discard the ready factor");
+                };
+                assert_eq!(
+                    error.identifier(),
+                    Some("RunMat:parallel:InfrastructureFailure")
+                );
+            }
+        }
+    }
 }
