@@ -107,17 +107,19 @@ pub(crate) fn paint_tree_with_editors(
             let enabled = self.secondary_enabled(frame);
             let rect = [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y];
             if enabled {
-                // Qualify direct ordinary controls first. Nested container
-                // content and decorations need their own origin witness.
-                let parent = (frame.parent_slot.is_none()
-                    && matches!(
-                        frame.kind,
-                        AppControlKind::Label
-                            | AppControlKind::PushButton
-                            | AppControlKind::StateButton { .. }
-                            | AppControlKind::CheckBox { .. }
-                    ))
-                .then(|| {
+                // A grid receives the actual parent viewport used by the
+                // layout pass, even when it fills only a clipped nested cell.
+                // Other nested controls still need their own origin witness.
+                let measure_parent = frame.kind == AppControlKind::GridLayout
+                    || (frame.parent_slot.is_none()
+                        && matches!(
+                            frame.kind,
+                            AppControlKind::Label
+                                | AppControlKind::PushButton
+                                | AppControlKind::StateButton { .. }
+                                | AppControlKind::CheckBox { .. }
+                        ));
+                let parent = measure_parent.then(|| {
                     [
                         parent_viewport.left(),
                         parent_viewport.top(),
@@ -1220,6 +1222,47 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     };
     assert_eq!(ordered_hit(true), Some(7));
     assert_eq!(ordered_hit(false), None);
+
+    // A real painted grid claims the blank cell, without stealing a
+    // foreground child's hit. Release coordinates use its measured parent.
+    {
+        use crate::plots::app_geometry::{AppGeometrySurface, SecondaryContact, SecondaryContacts};
+        use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
+        let context = egui::Context::default();
+        let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 180.0));
+        let surface = AppGeometrySurface::default();
+        let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 42 }, 1);
+        let scene = GraphicsSceneLease::candidate(42);
+        let point = [270.0, 151.0];
+        let screen = [310.0, 700.0];
+        let publish = |contact: Option<SecondaryContact>| {
+            let mut geometry = None;
+            let _ = context.run(egui::RawInput { screen_rect: Some(viewport), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    geometry = Some(paint_tree(ui, viewport, ui.id(), &frames[..2], true, |_| {}));
+                });
+            });
+            let mut geometry = geometry.expect("paint actual grid");
+            geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
+            assert_eq!(geometry.secondary.target(point), Some(SecondaryTarget::AppControl(0)));
+            assert_eq!(geometry.secondary.target([50.0, 80.0]), Some(SecondaryTarget::AppControl(1)));
+            geometry.secondary_contacts = SecondaryContacts::selected();
+            if let Some(contact) = contact {
+                geometry.secondary_contacts.push(contact);
+                geometry.secondary_contacts.record_native_release(point, screen);
+            }
+            assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
+        };
+        publish(None);
+        publish(Some(SecondaryContact::Press(point)));
+        publish(Some(SecondaryContact::Release { point, clicked: true }));
+        let trigger = surface.take_context_trigger(&figure, &scene).unwrap();
+        assert_eq!(trigger.target(), SecondaryTarget::AppControl(0));
+        let interaction = trigger.interaction_coordinates().unwrap();
+        assert_eq!(interaction.location, [270.0, 29.0]);
+        assert_eq!(interaction.screen_location, screen);
+        assert!(interaction.table.is_none());
+    }
 
     // Two equal-length overlapping spans used to distribute their deficits
     // in paint order. Reassigning Children then moved the measured cells.

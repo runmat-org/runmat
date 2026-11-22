@@ -38,13 +38,21 @@ the current scene. `CreateFcn`, `DeleteFcn`, and `BeingDeleted` use
 the same retained lifecycle owner as labels. `Scrollable` is off;
 requesting on fails because these presenters do not yet own grid offsets.
 
+Set `ContextMenu` at construction or afterward to attach a menu from the
+same Figure. Right-click a blank part of the grid to open it. Children
+retain their own input targets. A function-handle opening callback for a
+grid containing only UI components gets the GridLayout as
+`ContextObject` when the host proves the pointer's parent-relative and
+screen coordinates. This selected path does not supply typed opening
+data for grids containing axes or in a browser without screen coordinates.
+
 ## Keep the release boundary visible
 
 Before registering in stock, qualify the compiled script and actual
 presented geometry on the native and Browser hosts. Some of the supported parent types still
 need their own stock constructors. This path also lacks scroll input and the
 `scroll` operation, cross-Figure transfer, complete Grid context-menu
-hit qualification, and the documented callback queue policies. The
+hit and callback qualification, and the documented callback queue policies. The
 ordinary finite managed-coordinate refusal still applies.
 
 ## Place a live table

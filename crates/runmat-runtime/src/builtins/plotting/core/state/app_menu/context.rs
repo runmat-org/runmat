@@ -595,6 +595,10 @@ fn has_context_input(children: &PlotChildRegistry, state: &FigureState) -> bool 
         return false;
     }
     attached_menu(children, state, ContextOwner::Figure).is_some()
+        || state.app_controls.iter().any(|(&slot, control)| {
+            control.is_live_receiver(&control.receiver)
+                && attached_menu(children, state, ContextOwner::Control(slot)).is_some()
+        })
         || state.axes_receivers.keys().any(|&index| {
             state.figure.axes_is_live(index) && attached_menu(children, state, ContextOwner::Axes(index)).is_some()
         })

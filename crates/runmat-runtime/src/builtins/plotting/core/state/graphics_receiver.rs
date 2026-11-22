@@ -1498,6 +1498,7 @@ mod tests {
                     ("menu_fixture_ui_axes_open", 29_504),
                     ("menu_fixture_ui_axes_select", 29_505),
                     ("menu_fixture_label_open", 29_506),
+                    ("menu_fixture_grid_open", 29_507),
                 ],
             )
             .unwrap();
@@ -1591,8 +1592,24 @@ mod tests {
                 panic!("expected exact typed Label");
             };
             let label_target = label_handle.target;
+            let create_grid = |menu: &Value| {
+                let args = [app.value().clone(), Value::from("ContextMenu"), menu.clone()];
+                futures::executor::block_on(super::super::app_control::create_grid_layout(
+                    &runtime, FunctionArgumentView::from_slice(&args),
+                ))
+            };
+            let before = select(app.value());
+            assert!(create_grid(context.value()).is_err());
+            assert!(before.ensure_current().is_ok(), "a foreign menu must not publish a Grid");
+            let selected_grid = create_grid(app_open.value()).unwrap();
+            let Value::HandleObject(grid_handle) = selected_grid.value() else {
+                panic!("expected exact typed GridLayout");
+            };
+            let grid_target = grid_handle.target;
             let label_calls = Arc::new(AtomicU64::new(0));
             let label_observed = Arc::clone(&label_calls);
+            let grid_calls = Arc::new(AtomicU64::new(0));
+            let grid_observed = Arc::clone(&grid_calls);
             let point = runmat_value::ContextInteractionCoordinates {
                 location: [17., 24.],
                 screen_location: [195., 360.],
@@ -1609,14 +1626,14 @@ mod tests {
                         source.target,
                         match function {
                             29_503 => expected_opening_target,
-                            29_504 | 29_506 => expected_app_opening_target,
+                            29_504 | 29_506 | 29_507 => expected_app_opening_target,
                             29_505 => expected_app_item_target,
                             _ => expected_target,
                         }
                     );
-                    if function == 29_506 {
+                    if matches!(function, 29_506 | 29_507) {
                         let Value::Object(event) = &args[1] else {
-                            panic!("expected a typed Label context opening event");
+                            panic!("expected a typed component context opening event");
                         };
                         assert_eq!(event.class_name().display_name(), "matlab.ui.eventdata.ContextMenuOpeningData");
                         assert_eq!(event.property("Source"), Some(&args[0]));
@@ -1626,9 +1643,9 @@ mod tests {
                         );
                         let Some(Value::HandleObject(target)) = event.property("ContextObject")
                         else {
-                            panic!("context event should carry the real Label");
+                            panic!("context event should carry the real component");
                         };
-                        assert_eq!(target.target, label_target);
+                        assert_eq!(target.target, if function == 29_506 { label_target } else { grid_target });
                         let Some(Value::Struct(location)) = event.property("InteractionInformation")
                         else {
                             panic!("context event should carry measured interaction");
@@ -1644,8 +1661,13 @@ mod tests {
                         }
                         assert_eq!(location.fields.len(), 2);
                         assert_eq!(outputs, 0);
-                        assert_eq!(&args[2..], [Value::Num(11.)]);
-                        label_observed.fetch_add(1, Ordering::SeqCst);
+                        if function == 29_506 {
+                            assert_eq!(&args[2..], [Value::Num(11.)]);
+                            label_observed.fetch_add(1, Ordering::SeqCst);
+                        } else {
+                            assert_eq!(args.len(), 2);
+                            grid_observed.fetch_add(1, Ordering::SeqCst);
+                        }
                         return Box::pin(async { Ok(crate::execution::RootedValueSequence::empty()) });
                     }
                     let Value::Tensor(event) = &args[1] else {
@@ -2117,6 +2139,34 @@ mod tests {
             futures::executor::block_on(queue.process()).unwrap();
             assert_eq!(futures::executor::block_on(stale), Err(GraphicsCallbackHostFailure::Retired));
             assert_eq!(label_calls.load(Ordering::SeqCst), 1);
+
+            set_on_opening(
+                &select(app_open.value()), &Value::FunctionHandle("menu_fixture_grid_open".into()),
+            ).unwrap();
+            attach(app.value(), None).unwrap();
+            attach(ui_axes.value(), None).unwrap();
+            let grid = select(selected_grid.value());
+            let grid_context = select(app_open.value());
+            assert_eq!(
+                app_menu::selected_context(&runtime, &grid).unwrap(),
+                Some(grid_context.receiver().clone()),
+            );
+            assert!(app_menu::needs_selected_context_input(grid.figure_receiver(), grid.scene_lease()));
+            assert!(app_menu::capture_context_opening(&runtime, &grid, grid_context.receiver()).is_err());
+            let (ingress, payload) = app_menu::capture_context_opening_at(
+                &runtime, &grid, grid_context.receiver(), Some(point),
+            ).unwrap();
+            let ticket = ingress.request_menu_fixture(
+                GraphicsCallbackHostEvent { figure: grid.scene_lease().figure(), ..opening }, payload,
+            ).unwrap();
+            futures::executor::block_on(queue.process()).unwrap();
+            assert!(matches!(
+                futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::ContextMenuOpened(_)),
+            ));
+            assert_eq!(grid_calls.load(Ordering::SeqCst), 1);
+            attach(selected_grid.value(), None).unwrap();
+            let grid = select(selected_grid.value());
+            assert!(!app_menu::needs_selected_context_input(grid.figure_receiver(), grid.scene_lease()));
 
             let original = new_figure_handle();
             let destination = new_figure_handle();

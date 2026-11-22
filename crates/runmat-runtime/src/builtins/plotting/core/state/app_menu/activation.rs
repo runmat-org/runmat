@@ -47,7 +47,7 @@ impl MenuCallback {
         interaction: Option<ContextInteractionCoordinates>,
     ) -> bool {
         self.accepts_context_hit(state.figure.kind(), Some(target))
-            || label_opening_coordinates(state, target, interaction).is_some()
+            || component_opening_coordinates(state, target, interaction).is_some()
     }
 }
 
@@ -234,7 +234,7 @@ pub(super) fn prepare_callback(
                 let work = CoordinateWork::admit(Some(&runtime), name)?;
                 if let Some(source) = source {
                     source.evaluate(runtime.clone()).await?;
-                } else if let Some((target, coordinates)) = label_opening_hit(&payload) {
+                } else if let Some((target, coordinates)) = component_opening_hit(&payload) {
                     invoke_callable_with_event(
                         &runtime,
                         &work,
@@ -283,7 +283,7 @@ fn context_target(payload: &GraphicsCallbackRolePayload) -> Option<&GraphicsRece
     }
 }
 
-fn label_opening_coordinates(
+fn component_opening_coordinates(
     state: &FigureState,
     target: &GraphicsReceiverRef,
     interaction: Option<ContextInteractionCoordinates>,
@@ -293,10 +293,20 @@ fn label_opening_coordinates(
     };
     let point = interaction?;
     let entry = state.app_controls.get(&slot)?;
+    let approved_type = entry.class == runmat_types::standard::UI_LABEL
+        || (entry.class == runmat_types::standard::UI_GRID_LAYOUT
+            // OpeningData is documented for a container only when it
+            // contains UI components, not graphics objects. A real Grid
+            // UIAxes may be nested anywhere under this exact selected slot.
+            && !state.figure.app_grid_axes().any(|(_, placement)| {
+                runmat_plot::plots::app_control::is_in_subtree(
+                    state.figure.app_control_frames(), placement.parent_slot, slot,
+                )
+            }));
     (figure == state.scene_lease.figure()
         && state.figure.kind() == FigureKind::Ui
-        && entry.class == runmat_types::standard::UI_LABEL
-        && entry.receiver.shares_lease(target)
+        && approved_type
+        && entry.is_live_receiver(target)
         && point.table.is_none()
         && point
             .location
@@ -307,7 +317,7 @@ fn label_opening_coordinates(
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-fn label_opening_hit(
+fn component_opening_hit(
     payload: &GraphicsCallbackRolePayload,
 ) -> Option<(&GraphicsReceiverRef, ContextInteractionCoordinates)> {
     let GraphicsCallbackRolePayload::ContextMenuOpening {
@@ -327,7 +337,7 @@ fn label_opening_hit(
     if !state.figure_receiver.as_ref()?.shares_lease(figure) {
         return None;
     }
-    Some((target, label_opening_coordinates(state, target, *interaction)?))
+    Some((target, component_opening_coordinates(state, target, *interaction)?))
 }
 
 fn is_ordinary_graphics_target(target: Option<&GraphicsReceiverRef>) -> bool {
@@ -385,12 +395,12 @@ async fn invoke_callable_with_event(
         .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?
         .ok_or_else(|| error(name, "menu retired before callback"))?;
     let source = RootedValue::in_context(source, runtime)?;
-    let event = label_opening_event(runtime, source.value(), target, coordinates, name)?;
+    let event = component_opening_event(runtime, source.value(), target, coordinates, name)?;
     callbacks::lifecycle::invoke_bound(runtime, work, source.value(), event.value(), callable, name).await
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-fn label_opening_event(
+fn component_opening_event(
     runtime: &RuntimeContext,
     source: &Value,
     target: &GraphicsReceiverRef,
@@ -399,7 +409,7 @@ fn label_opening_event(
 ) -> BuiltinResult<RootedValue> {
     let context_object = graphics_receiver::graphics_receiver_object(target.clone())
         .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?
-        .ok_or_else(|| error(name, "the selected Label retired before opening"))?;
+        .ok_or_else(|| error(name, "the selected UI component retired before opening"))?;
     let context_object = RootedValue::in_context(context_object, runtime)?;
     let point = |point: [f64; 2]| {
         Tensor::new(point.to_vec(), vec![1, 2])

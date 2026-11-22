@@ -776,7 +776,10 @@ fn edit<'a>(
                     )
                 )
             ))]
-            "contextmenu" if frame.kind == AppControlKind::Label && construction_parent.is_some() => {
+            "contextmenu"
+                if matches!(frame.kind, AppControlKind::Label | AppControlKind::GridLayout)
+                    && construction_parent.is_some() =>
+            {
                 if edited.context_menu.replace(value).is_some() {
                     return Err(failure(name, "provide ContextMenu once"));
                 }
