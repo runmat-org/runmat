@@ -617,12 +617,26 @@ mod tests {
     use super::AotObjectDataOptions;
     use crate::{execute_text_request_for_testing, ExecutableSource, RunMatSession};
 
+    fn selected_local(
+        unit: &crate::ExecutableUnit,
+        display_name: &str,
+        role: runmat_types::FunctionSourceRole,
+    ) -> runmat_types::FunctionId {
+        let mut candidates = unit.functions().functions.values().filter(|body| {
+            body.display_name == display_name && body.source_role == role
+        });
+        let body = candidates.next().expect("fixture's compiler-owned local body");
+        assert!(candidates.next().is_none(), "fixture body must be unique");
+        assert!(unit.functions().resolve_name(display_name).is_none());
+        body.function
+    }
+
     #[test]
     fn native_entrypoint_projects_compiler_identity_without_rewriting_portable_origin() {
         let mut session = RunMatSession::with_options(false, false).expect("session init");
         let seed = execute_text_request_for_testing(
             &mut session,
-            "seed = 0;\nfunction y = nativeIdentitySeed(x)\ny = x;\nend",
+            "function y = nativeIdentitySeed(x)\ny = x;\nend",
         )
         .expect("publish preceding session definition");
         assert!(
@@ -710,10 +724,7 @@ mod tests {
         assert_eq!(program.entrypoint, compiled);
         assert_eq!(program.executable.entrypoint_function, Some(portable));
 
-        let decoy = unit
-            .functions()
-            .resolve_name("nativeIdentityDecoy")
-            .expect("decoy compiled identity");
+        let decoy = selected_local(&unit, "nativeIdentityDecoy", runmat_types::FunctionSourceRole::Local);
         let mut wrong = unit
             .prepare_native_compilation_for(Some("nativeIdentityProbe"))
             .expect("prepare adversarial native input");
@@ -746,6 +757,8 @@ end
             None,
         ))
         .expect("compile nonfinite capture fixture");
+        let helper = selected_local(&unit, "helper", runmat_types::FunctionSourceRole::Local);
+        let unused = selected_local(&unit, "unused_nested", runmat_types::FunctionSourceRole::Nested);
         let retained = unit
             .reachability_analysis()
             .1
@@ -756,6 +769,7 @@ end
             .expect("capture all functions");
         let complete = runmat_vm::decode_interpreter_program_v2(&input.program_capture)
             .expect("decode before pruning unreachable nonfinite function");
+        assert!(complete.get_current(helper).is_some() && complete.get_current(unused).is_some());
         let constants = |registry: &runmat_vm::FunctionRegistry| {
             registry
                 .functions
@@ -777,8 +791,10 @@ end
             .expect("retain reachable functions");
         let registry = runmat_vm::decode_interpreter_program_v2(&input.program_capture)
             .expect("decode retained native capture");
-        assert!(registry.names.contains_key("helper"));
-        assert!(!registry.names.contains_key("unused_nested"));
+        let body = registry.get_current(helper).expect("retained exact local helper");
+        assert_eq!(body.binding_origin, complete.get_current(helper).unwrap().binding_origin);
+        assert!(registry.get_current(unused).is_none());
+        assert!(registry.resolve_name("helper").is_none());
         let retained_constants = constants(&registry);
         assert!(retained_constants.contains(&f64::INFINITY.to_bits()));
         assert!(!retained_constants
@@ -810,6 +826,8 @@ end
             None,
         ))
         .expect("compile retention fixture");
+        let helper = selected_local(&unit, "helper", runmat_types::FunctionSourceRole::Local);
+        let unused = selected_local(&unit, "unused_nested", runmat_types::FunctionSourceRole::Nested);
         let report = unit.reachability_report();
         assert!(report
             .nodes
@@ -855,8 +873,11 @@ end
             runmat_vm::decode_interpreter_program_v2(&input.program_capture)
                 .expect("decode retained registry");
         assert_eq!(registry.functions.len(), 1);
-        assert!(registry.names.contains_key("helper"));
-        assert!(!registry.names.contains_key("unused_nested"));
+        let body = registry.get_current(helper).expect("retained exact local helper");
+        let original = unit.functions().get_current(helper).expect("original helper");
+        assert_eq!(body.portable_function, original.portable_function);
+        assert!(registry.get_current(unused).is_none());
+        assert!(registry.resolve_name("helper").is_none());
         let assembly = input
             .lower(runmat_native_codegen::NativeTarget::current())
             .expect("lower retained Native IR");
