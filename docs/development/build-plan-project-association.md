@@ -169,6 +169,43 @@ also specifies opening before authoring. In contrast, [`Plan.run`](https://www.m
 closes a project that it opened for the build. The explicit RunMat CLI
 inspection does not implement these behaviors.
 
+## Retain fixed-path startup inputs without opening the project
+
+An R2026a [example collection pointer](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/root/KAXfQgCar2Yb8zOxgvf9hdmLP1Ep.xml)
+selects the project's root `EntryPoints` collection. Its
+[startup record](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/KAXfQgCar2Yb8zOxgvf9hdmLP1E/lmkKOmlh5SWy80kV1YKwVkJwrBUd.xml)
+contains a project-relative `File` and a `StartUpPrev` extension. The
+[pinned MathWorks reader](https://github.com/mathworks/data-explorer-core/blob/v1.60.0/src/datamodel/parser/ProjectParser.ts)
+describes both an explicit `HEAD` and an omitted link on the first entry.
+Core follows the predecessor chain. It refuses multiple heads, forks,
+unknown predecessors and cycles instead of using directory order.
+
+The fixed-path name and startup reads share the bounded sidecar reader and
+the same root pointer capture. Each directory is capped at 256 direct entries
+and each metadata document at 16 KiB. The startup capture accepts up to 16
+UTF-8 `.m` files of at most 256 KiB each. The original provider must admit
+each normalized project-relative path; files, metadata and intermediate
+directories cannot redirect through symlinks. The capture retains the bytes,
+their digests and the entry-point metadata digests in order. A known basic
+shortcut or shutdown entry does not become a startup input. An incomplete
+store, unsupported layout or target type, or denied input leaves the startup
+sequence unavailable without changing the verified project identity or name.
+The readback is internal to the original live session. It does not publish
+the language `StartupFiles` property or authorize a load.
+
+The [R2026a startup reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.addstartupfile.html)
+distinguishes running `.m` and `.p` files, loading `.mat` files, and
+opening models. Only bounded `.m` input capture is implemented here. To add
+automatic opening, the native foreground command must bind the original
+BuildFile and captured inputs to a real session-owned Project lifecycle.
+The command can bind that identity before package setup; startup must
+finish before authoring. That owner must keep a project opened by
+`buildtool` alive in a persistent session and retire a temporary
+`Plan.run` opening only when that call opened it. A closed inspection does
+not become an open project, and dropping its lease does not run shutdown.
+The exact already-open, failure, cancellation, and close/reopen behavior
+still needs the pinned reference witness.
+
 The `function_file_excludes_primary_from_localfunctions` fixture checks native
 discovery and then exercises the empty property during actual selected
 BuildFile authoring and task execution, including after edits. The
@@ -181,6 +218,10 @@ The CLI fixture `buildtool_lists_and_runs_the_nearest_selected_buildfile` checks
 inspection through the normal executable, property and load-status reads during
 authoring and task execution, a malformed name record, clearing a handle
 variable, refusal of an unrelated marker,
-and a fresh invocation against the same descriptor. Its ordinary script uses the
+and a fresh invocation against the same descriptor. The fixture's intentional
+erroring startup script must not run. The Core capture fixture also checks the
+two startup head spellings, linked order, immutable source replacement, and
+refusal of a cycle, escaping path, unsupported type, and foreign session.
+The CLI fixture's ordinary script uses the
 same CLI binary to check standalone typed-empty readback and to distinguish
 an unprojected folder from one with a detected or invalid descriptor.

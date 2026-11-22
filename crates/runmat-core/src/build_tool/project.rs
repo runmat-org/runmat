@@ -1,7 +1,9 @@
 //! Describe the MATLAB project selected by a captured BuildFile. The probe
 //! reads descriptor evidence; it does not open a project or interpret hooks.
 
+mod fixed_path;
 mod name;
+mod startup;
 
 use quick_xml::{
     events::{BytesStart, Event},
@@ -10,7 +12,7 @@ use quick_xml::{
 };
 use runmat_execution::Digest;
 use runmat_filesystem::{FsFileType, FsProvider};
-use runmat_runtime::context::RuntimeContext;
+use runmat_runtime::context::{MatlabProjectReadback, RuntimeContext};
 use std::{
     future::Future,
     io::{self, Read},
@@ -218,9 +220,26 @@ async fn probe_root(
         })?;
     let layout = parse_descriptor(&definition_bytes, definition_layout)
         .map_err(|cause| (definition.clone(), cause))?;
-    let name = name::capture(filesystem, provider, root, layout, &definition_bytes)
+    let fixed_root = if layout == BuildProjectLayout::FixedPathMultiFile {
+        fixed_path::FixedPathDirectory::open(
+            filesystem,
+            provider,
+            root.join("resources/project/root"),
+        )
+        .await
+        .ok()
+    } else {
+        None
+    };
+    let name = name::capture(filesystem, provider, root, layout, &definition_bytes, fixed_root.as_ref())
         .await
         .ok();
+    let startup = match &fixed_root {
+        Some(fixed_root) => startup::capture(filesystem, provider, runtime, root, fixed_root)
+            .await
+            .ok(),
+        None => None,
+    };
     Ok(Some(BuildProjectDescriptor::from_verified_descriptor(
         runtime,
         root.to_path_buf(),
@@ -228,7 +247,7 @@ async fn probe_root(
         layout,
         Digest::sha256(&marker_bytes),
         Digest::sha256(&definition_bytes),
-        name,
+        MatlabProjectReadback { name, startup },
     )))
 }
 

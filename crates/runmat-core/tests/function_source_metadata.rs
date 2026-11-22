@@ -290,12 +290,33 @@ async fn function_file_excludes_primary_from_localfunctions() {
         std::fs::write(fixed_names.join("record_sp.xml"), pointer).unwrap();
         let name_path = fixed_names.join("record_sd.xml");
         std::fs::write(&name_path, fixed_name).unwrap();
+        let startup_pointer = br#"<Info location="Root" type="EntryPoints"/>"#;
+        std::fs::write(fixed_names.join("startupsp.xml"), startup_pointer).unwrap();
+        let entry_store = store.join("startups");
+        std::fs::create_dir(&entry_store).unwrap();
+        let scripts = project_root.join("Scripts");
+        std::fs::create_dir(&scripts).unwrap();
+        let first_source = b"error('startup source is not executed by descriptor capture');\n";
+        let second_source = b"error('second startup source is also inert');\n";
+        let first_path = scripts.join("z-first.m");
+        std::fs::write(&first_path, first_source).unwrap();
+        std::fs::write(scripts.join("a-second.m"), second_source).unwrap();
+        let first_pointer = br#"<Info location="first" type="EntryPoint"/>"#;
+        let first_definition = br#"<Info Type="StartUp" File="Scripts/z-first.m"/>"#;
+        let second_definition = br#"<Info Type="StartUp" File="Scripts/a-second.m"><Extension Name="StartUpPrev" Value="first"/></Info>"#;
+        std::fs::write(entry_store.join("zp.xml"), first_pointer).unwrap();
+        std::fs::write(entry_store.join("zd.xml"), first_definition).unwrap();
+        std::fs::write(entry_store.join("ap.xml"), br#"<Info location="second" type="EntryPoint"/>"#).unwrap();
+        std::fs::write(entry_store.join("ad.xml"), second_definition).unwrap();
+        std::fs::write(entry_store.join("basicp.xml"), br#"<Info location="shortcut" type="EntryPoint"/>"#).unwrap();
+        std::fs::write(entry_store.join("basicd.xml"), br#"<Info Type="Basic" File="no-such-shortcut.slx"/>"#).unwrap();
         let source = session
             .select_build_file_source(Some(&path), &control)
             .await
             .unwrap();
         std::fs::write(&definition, distributed).unwrap();
         std::fs::write(&name_path, br#"<Info Name="Replaced"/>"#).unwrap();
+        std::fs::write(&first_path, b"error('this replacement is not the original');").unwrap();
         let distributed_name = br#"<Info Name="Distributed name"/>"#;
         std::fs::write(store.join("ProjectData.type.Info.xml"), distributed_name).unwrap();
         let captured = session
@@ -340,6 +361,20 @@ async fn function_file_excludes_primary_from_localfunctions() {
         assert_eq!(name.pointer_digest(), Some(runmat_execution::Digest::sha256(pointer)));
         let project_runtime = session
             .execution_runtime_context(captured.executable().revision().program_revision.clone());
+        let startup = project.captured_startup_inputs(&project_runtime).unwrap();
+        let [first, second] = startup else {
+            panic!("only the two startup files belong to the recorded sequence");
+        };
+        let first_relative = std::path::Path::new("Scripts").join("z-first.m");
+        assert_eq!(first.path(), first_relative.as_path());
+        assert_eq!(first.source(), first_source);
+        assert_eq!(first.source_digest(), runmat_execution::Digest::sha256(first_source));
+        assert_eq!(first.pointer_digest(), runmat_execution::Digest::sha256(first_pointer));
+        assert_eq!(first.definition_digest(), runmat_execution::Digest::sha256(first_definition));
+        let second_relative = std::path::Path::new("Scripts").join("a-second.m");
+        assert_eq!(second.path(), second_relative.as_path());
+        assert_eq!(second.source(), second_source);
+        assert!(project.captured_startup_inputs(&other_runtime).is_err());
         assert!(
             earlier
                 .select_captured_project(&project_runtime)
@@ -367,6 +402,7 @@ async fn function_file_excludes_primary_from_localfunctions() {
         assert_eq!(name.text(), "Distributed name");
         assert_eq!(name.definition_digest(), runmat_execution::Digest::sha256(distributed_name));
         assert_eq!(name.pointer_digest(), None);
+        assert!(distributed_project.captured_startup_inputs(&project_runtime).is_err());
         assert_eq!(
             fresh.task_declarations()[0].description(),
             Some("Replacement help.")
@@ -397,6 +433,31 @@ async fn function_file_excludes_primary_from_localfunctions() {
         assert_eq!(name.pointer_digest(), None);
 
         std::fs::write(&definition, fixed).unwrap();
+        std::fs::write(entry_store.join("zd.xml"), br#"<Info Type="StartUp" File="Scripts/z-first.m"><Extension Name="StartUpPrev" Value="HEAD"/></Info>"#).unwrap();
+        let explicit_head = session.select_build_file_source(Some(&path), &control).await.unwrap();
+        let BuildProjectAssociation::Present(explicit_head) = explicit_head.project_association() else {
+            panic!("the fixed-path project association remains available");
+        };
+        assert_eq!(explicit_head.captured_startup_inputs(&project_runtime).unwrap().len(), 2);
+        for invalid_first in [
+            br#"<Info Type="StartUp" File="Scripts/z-first.m"><Extension Name="StartUpPrev" Value="second"/></Info>"#.as_slice(),
+            br#"<Info Type="StartUp" File="../outside.m"/>"#.as_slice(),
+            br#"<Info Type="StartUp" File="Scripts/data.mat"/>"#.as_slice(),
+        ] {
+            std::fs::write(entry_store.join("zd.xml"), invalid_first).unwrap();
+            let invalid_startup = session.select_build_file_source(Some(&path), &control).await.unwrap();
+            let BuildProjectAssociation::Present(invalid_startup) = invalid_startup.project_association() else {
+                panic!("invalid startup must not erase a verified project association");
+            };
+            assert!(invalid_startup.captured_startup_inputs(&project_runtime).is_err());
+            assert!(invalid_startup.name_evidence().is_some());
+        }
+        std::fs::remove_file(fixed_names.join("startupsp.xml")).unwrap();
+        let empty_startup = session.select_build_file_source(Some(&path), &control).await.unwrap();
+        let BuildProjectAssociation::Present(empty_startup) = empty_startup.project_association() else {
+            panic!("no startup collection is a completed empty observation");
+        };
+        assert!(empty_startup.captured_startup_inputs(&project_runtime).unwrap().is_empty());
         std::fs::write(fixed_names.join("duplicatep.xml"), pointer).unwrap();
         std::fs::write(fixed_names.join("duplicated.xml"), fixed_name).unwrap();
         let duplicate = session.select_build_file_source(Some(&path), &control).await.unwrap();

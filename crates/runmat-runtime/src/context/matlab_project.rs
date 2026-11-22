@@ -48,6 +48,55 @@ pub struct MatlabProjectNameEvidence {
     pointer_digest: Option<Digest>,
 }
 
+/// Original bytes of one retained project-root-relative startup input.
+/// This is read evidence, not permission to compile or run the source.
+pub struct MatlabProjectStartupInput {
+    path: PathBuf,
+    source_digest: Digest,
+    source: Box<[u8]>,
+    pointer_digest: Digest,
+    definition_digest: Digest,
+}
+
+impl MatlabProjectStartupInput {
+    #[doc(hidden)]
+    pub fn from_verified_source(
+        path: PathBuf,
+        source_digest: Digest,
+        source: Box<[u8]>,
+        pointer_digest: Digest,
+        definition_digest: Digest,
+    ) -> Self {
+        Self { path, source_digest, source, pointer_digest, definition_digest }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn source(&self) -> &[u8] {
+        &self.source
+    }
+
+    pub fn source_digest(&self) -> Digest {
+        self.source_digest
+    }
+
+    pub fn pointer_digest(&self) -> Digest {
+        self.pointer_digest
+    }
+
+    pub fn definition_digest(&self) -> Digest {
+        self.definition_digest
+    }
+}
+
+#[doc(hidden)]
+pub struct MatlabProjectReadback {
+    pub name: Option<MatlabProjectNameEvidence>,
+    pub startup: Option<Box<[MatlabProjectStartupInput]>>,
+}
+
 impl MatlabProjectNameEvidence {
     #[doc(hidden)]
     pub fn from_verified_record(
@@ -106,6 +155,7 @@ impl MatlabProjectDescriptor {
 /// after rejection or retirement. No RuntimeContext or host is retained.
 pub struct CapturedMatlabProject {
     descriptor: MatlabProjectDescriptor,
+    startup: Option<Box<[MatlabProjectStartupInput]>>,
     session: SessionLease<()>,
     selection: OnceCell<Selection>,
     selecting: Cell<bool>,
@@ -135,7 +185,7 @@ impl CapturedMatlabProject {
         layout: MatlabProjectLayout,
         marker_digest: Digest,
         definition_digest: Digest,
-        name: Option<MatlabProjectNameEvidence>,
+        readback: MatlabProjectReadback,
     ) -> Self {
         Self {
             descriptor: MatlabProjectDescriptor(Rc::new(Descriptor {
@@ -144,12 +194,29 @@ impl CapturedMatlabProject {
                 layout,
                 marker_digest,
                 definition_digest,
-                name,
+                name: readback.name,
             })),
+            startup: readback.startup,
             session: runtime.session_lease(),
             selection: OnceCell::new(),
             selecting: Cell::new(false),
         }
+    }
+
+    /// Read the fully verified startup sequence only within the originating
+    /// live session. Unavailable metadata is distinct from a verified empty
+    /// sequence. The result grants no opening or execution authority.
+    pub fn captured_startup_inputs(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<&[MatlabProjectStartupInput]> {
+        check_session(&self.session, runtime)?;
+        runtime
+            .service_ports()
+            .require_selected_local_effect(runmat_types::EffectKind::FilesystemRead)?;
+        self.startup
+            .as_deref()
+            .ok_or_else(|| unavailable("no verified project startup input sequence"))
     }
 
     /// Bind this exact verified capture for an explicit native command.
@@ -655,11 +722,14 @@ mod tests {
             MatlabProjectLayout::FixedPathMultiFile,
             Digest::sha256(b"marker"),
             Digest::sha256(b"definition"),
-            Some(MatlabProjectNameEvidence::from_verified_record(
-                "Captured project".to_owned(),
-                Digest::sha256(b"name-definition"),
-                Some(Digest::sha256(b"name-pointer")),
-            )),
+            MatlabProjectReadback {
+                name: Some(MatlabProjectNameEvidence::from_verified_record(
+                    "Captured project".to_owned(),
+                    Digest::sha256(b"name-definition"),
+                    Some(Digest::sha256(b"name-pointer")),
+                )),
+                startup: None,
+            },
         )
     }
 

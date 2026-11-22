@@ -198,6 +198,28 @@ assert(loadStateUnavailable);
     let name_definition = name_store.join("captured.xml");
     let name_bytes = r#"<Info Name="A&amp;B &quot;µ&quot;"/>"#;
     std::fs::write(&name_definition, name_bytes).unwrap();
+    std::fs::write(
+        name_store.join("startupsp.xml"),
+        r#"<Info location="Root" type="EntryPoints"/>"#,
+    )
+    .unwrap();
+    let startup_store = definition.join("startups");
+    std::fs::create_dir(&startup_store).unwrap();
+    std::fs::write(
+        startup_store.join("examplep.xml"),
+        r#"<Info location="startup" type="EntryPoint"/>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        startup_store.join("exampled.xml"),
+        r#"<Info File="project_startup.m" Type="StartUp"><Extension Name="StartUpPrev" Value="HEAD"/></Info>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("project_startup.m"),
+        "error('closed BuildTool inspection must not execute project startup');",
+    )
+    .unwrap();
     let project_marker = std::fs::canonicalize(&project_marker).unwrap();
     let project_unavailable = || {
         let output = standalone();

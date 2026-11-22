@@ -151,8 +151,8 @@ mod matlab_project;
 pub use matlab_project::MatlabProjectInspectionLease;
 pub use matlab_project::{
     CapturedMatlabProject, MatlabProjectDescriptor, MatlabProjectLayout, MatlabProjectLifecycleOwner,
-    MatlabProjectLoadState, MatlabProjectNameEvidence, MatlabProjectProperties, MatlabProjectState,
-    SelectedMatlabProject,
+    MatlabProjectLoadState, MatlabProjectNameEvidence, MatlabProjectProperties, MatlabProjectReadback,
+    MatlabProjectStartupInput, MatlabProjectState, SelectedMatlabProject,
 };
 mod native_continuation;
 pub(crate) mod output_projection;
