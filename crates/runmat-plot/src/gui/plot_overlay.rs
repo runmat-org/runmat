@@ -1660,7 +1660,7 @@ impl PlotOverlay {
                 let grid_owned = plot_renderer.last_figure.as_ref()
                     .is_some_and(|figure| figure.axes_app_grid_placement(i).is_some());
                 let (cell_rect, panel_layout, grid) = if grid_owned {
-                    let Some(cell) = app_geometry.axes_grid_cells.iter().find(|cell| cell.index == i) else {
+                    let Some(cell) = app_geometry.grid_axes_cells().iter().find(|cell| cell.index == i) else {
                         rendered_axes_rects.push(Rect::ZERO);
                         visible_axes_rects.push(Rect::ZERO);
                         continue;

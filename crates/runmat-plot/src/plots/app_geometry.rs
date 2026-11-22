@@ -62,13 +62,7 @@ pub struct GridAxesGeometry {
 /// A renderer's bounded observation, without presentation authority.
 #[derive(Debug, Default)]
 pub struct AppFrameGeometry {
-    measured: Vec<(u32, AppControlGeometry)>,
-    table_positions: Vec<(u32, [f64; 4])>,
-    axes_positions: Vec<(usize, GridAxesGeometry)>,
-    #[cfg(feature = "egui-overlay")]
-    grid_scroll: Vec<GridScrollObservation>,
-    #[cfg(feature = "egui-overlay")]
-    pub(crate) axes_grid_cells: Vec<GridAxesCell>,
+    layout: LayoutReadback,
     input_regions: Vec<(u32, [f32; 4])>,
     editors: Vec<editor::EditorRegion>,
     painted_menu_bar: Option<MenuBarObservation>,
@@ -81,6 +75,43 @@ pub struct AppFrameGeometry {
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) request_focused_context: bool,
     pub(crate) figure_viewport: Option<[f32; 4]>,
+}
+
+/// Layout of the last acknowledged pixels, independent of input admission.
+#[derive(Debug, Default)]
+struct LayoutReadback {
+    measured: Vec<(u32, AppControlGeometry)>,
+    table_positions: Vec<(u32, [f64; 4])>,
+    axes_positions: Vec<(usize, GridAxesGeometry)>,
+    #[cfg(feature = "egui-overlay")]
+    grid_scroll: Vec<GridScrollObservation>,
+    #[cfg(feature = "egui-overlay")]
+    axes_grid_cells: Vec<GridAxesCell>,
+}
+
+impl LayoutReadback {
+    fn get(&self, slot: u32) -> Option<AppControlGeometry> {
+        self.measured.iter().find_map(|&(owner, geometry)| {
+            (owner == slot).then_some(geometry)
+        })
+    }
+
+    fn axes_geometry(&self, index: usize) -> Option<GridAxesGeometry> {
+        self.axes_positions.iter().find_map(|&(owner, geometry)| {
+            (owner == index).then_some(geometry)
+        })
+    }
+
+    fn table_position(&self, id: u32) -> Option<[f64; 4]> {
+        self.table_positions.iter().find_map(|&(owner, position)| {
+            (owner == id).then_some(position)
+        })
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    fn grid_scroll(&self, slot: u32) -> Option<&GridScrollObservation> {
+        self.grid_scroll.iter().find(|painted| painted.slot == slot)
+    }
 }
 
 #[cfg(feature = "egui-overlay")]
@@ -133,38 +164,47 @@ impl AppFrameGeometry {
         projection: GridScrollProjection,
         parent: Option<u32>,
     ) {
-        if self.grid_scroll.len() < MAX_APP_CONTROLS_PER_FIGURE {
-            self.grid_scroll.push(GridScrollObservation { slot, projection, parent });
+        if self.layout.grid_scroll.len() < MAX_APP_CONTROLS_PER_FIGURE {
+            self.layout.grid_scroll.push(GridScrollObservation { slot, projection, parent });
         }
     }
 
     #[cfg(feature = "egui-overlay")]
     fn grid_scroll(&self, slot: u32) -> Option<&GridScrollObservation> {
-        self.grid_scroll.iter().find(|painted| painted.slot == slot)
+        self.layout.grid_scroll(slot)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn record_grid_axes_cell(&mut self, cell: GridAxesCell) {
+        self.layout.axes_grid_cells.push(cell);
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn grid_axes_cells(&self) -> &[GridAxesCell] {
+        &self.layout.axes_grid_cells
     }
 
     #[cfg(any(feature = "egui-overlay", test))]
     pub(crate) fn record_axes_geometry(&mut self, index: usize, geometry: GridAxesGeometry) {
-        self.axes_positions.push((index, geometry));
+        self.layout.axes_positions.push((index, geometry));
     }
 
     pub fn axes_geometry(&self, index: usize) -> Option<GridAxesGeometry> {
-        self.axes_positions.iter().find(|(slot, _)| *slot == index).map(|(_, geometry)| *geometry)
+        self.layout.axes_geometry(index)
     }
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn record_table_position(&mut self, id: u32, position: [f64; 4]) {
-        if self.table_positions.len() < super::figure::UiTablePresentation::MAX_COMPONENTS
+        if self.layout.table_positions.len() < super::figure::UiTablePresentation::MAX_COMPONENTS
             && position.into_iter().all(f64::is_finite)
             && position[2] > 0.0 && position[3] > 0.0
         {
-            self.table_positions.push((id, position));
+            self.layout.table_positions.push((id, position));
         }
     }
 
     /// A measured Table position, separate from the app-control slot map.
     pub fn table_position(&self, id: u32) -> Option<[f64; 4]> {
-        self.table_positions.iter()
-            .find(|(painted, _)| *painted == id).map(|(_, position)| *position)
+        self.layout.table_position(id)
     }
 
     /// A presenter records the full Figure viewport in logical pixels,
@@ -239,14 +279,12 @@ impl AppFrameGeometry {
             && geometry.inner_position.is_none_or(valid)
             && self.get(slot).is_none()
         {
-            self.measured.push((slot, geometry));
+            self.layout.measured.push((slot, geometry));
         }
     }
 
     pub fn get(&self, slot: u32) -> Option<AppControlGeometry> {
-        self.measured
-            .iter()
-            .find_map(|&(measured, geometry)| (measured == slot).then_some(geometry))
+        self.layout.get(slot)
     }
 
     #[cfg(any(feature = "egui-overlay", test))]
@@ -291,6 +329,7 @@ struct Frame {
     figure: GraphicsReceiverRef,
     scene: GraphicsSceneLease,
     presented: Option<AppFrameGeometry>,
+    repaint_readback: Option<LayoutReadback>,
     #[cfg(feature = "egui-overlay")]
     grid_scroll_offsets: GridScrollOffsets,
     #[cfg(feature = "egui-overlay")]
@@ -338,6 +377,11 @@ struct EditorSuccessor {
 }
 
 impl Frame {
+    fn acknowledged_layout(&self) -> Option<&LayoutReadback> {
+        self.presented.as_ref().map(|frame| &frame.layout)
+            .or(self.repaint_readback.as_ref())
+    }
+
     fn retire_context_popup(&self) -> Option<std::task::Waker> {
         self.visible_context_popup
             .as_ref()?
@@ -1040,6 +1084,7 @@ impl AppGeometrySurface {
             let frame = Frame {
                 attempt: Arc::new(()),
                 presented: None,
+                repaint_readback: None,
                 queued_grid_wheel: [None; MAX_APP_CONTROLS_PER_FIGURE],
                 programmatic_grid_scroll: None,
                 presented_grid_scroll: None,
@@ -1294,12 +1339,11 @@ impl AppGeometrySurface {
         let scrolls = requested_grid_scroll.is_some();
         #[cfg(feature = "egui-overlay")]
         let scrolls = scrolls || queued_grid_wheel.iter().any(Option::is_some);
-        let previous = current.take();
-        #[cfg(any(feature = "egui-overlay", test))]
-        let mut previous = previous;
-        let same_frame = !scrolls && previous.as_ref().is_some_and(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene) && frame.presented.is_some()
+        let mut previous = current.take();
+        let same_scene = !scrolls && previous.as_ref().is_some_and(|frame| {
+            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
         });
+        let same_frame = same_scene && previous.as_ref().is_some_and(|frame| frame.presented.is_some());
         let previous_menu = previous.as_ref().filter(|_| same_frame).and_then(|frame| {
             let geometry = frame.presented.as_ref()?;
             geometry.painted_menu_bar.clone()
@@ -1331,6 +1375,14 @@ impl AppGeometrySurface {
         let secondary_press = previous
             .as_mut().filter(|_| same_frame)
             .and_then(|frame| frame.secondary_press.take());
+        // A routine redraw does not unpaint the last acknowledged layout.
+        // Carry only its measurements; hit maps, editor/menu receipts and
+        // pending scroll commands still require their own presented frame.
+        let repaint_readback = previous.as_mut().filter(|_| same_scene).and_then(|frame| {
+            frame.presented.as_mut()
+                .map(|presented| std::mem::take(&mut presented.layout))
+                .or_else(|| frame.repaint_readback.take())
+        });
         let mut input_epoch = None;
         let mut preserved_editor_epoch = None;
         let mut visible_context_popup = None;
@@ -1370,6 +1422,7 @@ impl AppGeometrySurface {
             figure: figure.clone(),
             scene: scene.clone(),
             presented: None,
+            repaint_readback,
             #[cfg(feature = "egui-overlay")]
             grid_scroll_offsets: prior_grid_scroll,
             #[cfg(feature = "egui-overlay")]
@@ -1632,12 +1685,13 @@ impl AppGeometrySurface {
                 .as_ref().map(|request| Arc::downgrade(&request.0));
         }
         #[cfg(feature = "egui-overlay")]
-        for painted in &geometry.grid_scroll {
+        for painted in &geometry.layout.grid_scroll {
             if let Some(offset) = current.grid_scroll_offsets.get_mut(painted.slot as usize) {
                 *offset = painted.projection.offset;
             }
         }
         current.presented = Some(geometry);
+        current.repaint_readback = None;
         let gesture = selected.map(|(slot, origin)| AppSurfaceGesture {
             figure: current.figure.clone(),
             scene: current.scene.clone(),
@@ -1665,7 +1719,7 @@ impl AppGeometrySurface {
         if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
             return None;
         }
-        frame.presented.as_ref()?.get(slot)
+        frame.acknowledged_layout()?.get(slot)
     }
 
     pub fn read_table_position(
@@ -1679,7 +1733,7 @@ impl AppGeometrySurface {
         if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
             return None;
         }
-        frame.presented.as_ref()?.table_position(id)
+        frame.acknowledged_layout()?.table_position(id)
     }
 
     /// Read the exact view that actually presented, not an enqueued request.
@@ -1694,7 +1748,7 @@ impl AppGeometrySurface {
         let frame = guard.as_ref().filter(|frame| {
             frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
         })?;
-        Some(frame.presented.as_ref()?.grid_scroll(slot)?.projection)
+        Some(frame.acknowledged_layout()?.grid_scroll(slot)?.projection)
     }
 
     /// Report all components from one acknowledged paint. Membership in the
@@ -1720,7 +1774,7 @@ impl AppGeometrySurface {
         if !binding.grid.shares_lease(request.grid) {
             return None;
         }
-        let painted = frame.presented.as_ref()?;
+        let painted = frame.acknowledged_layout()?;
         Some(request.components.iter().map(|component| u8::from(match *component {
             GraphicsGridChild::AppControl(slot) => painted.get(slot).is_some(),
             GraphicsGridChild::UiTable(id) => painted.table_position(id).is_some(),
@@ -1739,7 +1793,7 @@ impl AppGeometrySurface {
         if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
             return None;
         }
-        frame.presented.as_ref()?.axes_geometry(index)
+        frame.acknowledged_layout()?.axes_geometry(index)
     }
 
     #[cfg(feature = "egui-overlay")]
@@ -2011,14 +2065,32 @@ mod tests {
         assert!(menu_receipt.admits(&figure, &scene, &menu));
         let without_menu = surface.begin(&figure, &scene).unwrap();
         assert!(!menu_receipt.admits(&figure, &scene, &menu));
+        assert!(!input.matches(&figure, &scene, 3));
+        assert_eq!(surface.read(&figure, &scene, 3), Some(geometry));
+        assert_eq!(surface.read_axes_geometry(&figure, &scene, 0), Some(axes));
         assert!(surface.presented(without_menu, AppFrameGeometry::default()));
         assert!(!menu_receipt.admits(&figure, &scene, &menu));
+        assert!(surface.read(&figure, &scene, 3).is_none());
+        assert!(surface.read_axes_geometry(&figure, &scene, 0).is_none());
+
+        let before_reparent = surface.begin(&figure, &scene).unwrap();
+        assert!(surface.presented(before_reparent, sample()));
+        let old_parent_repaint = surface.begin(&figure, &scene).unwrap();
+        assert_eq!(surface.read(&figure, &scene, 3), Some(geometry));
+        let reparented = GraphicsSceneLease::candidate(4);
+        let new_parent = surface.begin(&figure, &reparented).unwrap();
+        assert!(surface.read(&figure, &scene, 3).is_none());
+        assert!(surface.read(&figure, &reparented, 3).is_none());
+        assert!(!surface.presented(old_parent_repaint, sample()));
+        assert!(surface.presented(new_parent, sample()));
+        assert_eq!(surface.read(&figure, &reparented, 3), Some(geometry));
         surface.invalidate();
         assert!(!menu_receipt.admits(&figure, &scene, &menu));
         assert!(!menu_gesture.is_live());
         assert!(!gesture.is_live());
         assert!(!input.matches(&figure, &scene, 3));
         assert!(surface.read(&figure, &scene, 3).is_none());
+        assert!(surface.read(&figure, &reparented, 3).is_none());
         let pressed = [10.0, 12.0];
         let parent = std::cell::Cell::new([4.0, 5.0, 30.0, 32.0]);
         let native = std::cell::Cell::new(None);

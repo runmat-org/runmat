@@ -331,7 +331,7 @@ pub(crate) fn paint_tree_with_editors(
                                     self.geometry.secondary.push(hit, None);
                                     None
                                 };
-                                self.geometry.axes_grid_cells.push(
+                                self.geometry.record_grid_axes_cell(
                                     crate::plots::app_geometry::GridAxesCell {
                                         index,
                                         outer: child_bounds,
@@ -1266,7 +1266,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                 cells = paint_tree_with_editors(
                     ui, viewport, id, &controls, &[], &axes, &palette, None, false,
                     |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
-                ).axes_grid_cells;
+                ).grid_axes_cells().to_vec();
             });
         });
         cells
@@ -1303,7 +1303,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                     |_| {}, |_, _, _, _, _, _| {}, |_, _, _, _, _, _, _| {},
                 );
                 geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
-                let measured = geometry.axes_grid_cells[0];
+                let measured = geometry.grid_axes_cells()[0];
                 let inner = measured.outer.shrink(4.0);
                 geometry.secondary.measure_grid_axes(measured.input.unwrap(), 7,
                     [inner.left(), inner.top(), inner.right(), inner.bottom()], None);
@@ -1404,7 +1404,8 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             });
             let mut geometry = observation.unwrap();
             geometry.secondary.set_viewport([viewport.left(), viewport.top(), viewport.right(), viewport.bottom()]);
-            for cell in &geometry.axes_grid_cells {
+            for index in 0..geometry.grid_axes_cells().len() {
+                let cell = geometry.grid_axes_cells()[index];
                 if let Some(hit) = cell.input {
                     let inner = cell.outer.shrink(4.0);
                     geometry.secondary.measure_grid_axes(
@@ -1428,16 +1429,21 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         assert_eq!(initial.limits, [200.0, 110.0]);
         assert_eq!(in_view(&scene), Some(vec![1, 0, 1]));
         assert!(surface.read(&figure, &scene, 2).is_none());
+        let repaint = begin();
+        assert_eq!(in_view(&scene), Some(vec![1, 0, 1]));
+        assert_eq!(surface.read_grid_scroll(&figure, &scene, 0), Some(initial));
+        assert_eq!(submit(repaint), initial);
         assert!(surface.begin_grid_scroll(
             &figure, &scene, &grid_receiver, GridScrollCommand::Pixels { x: -1.0, y: 30.0 },
         ).is_none());
         assert_eq!(surface.read_grid_scroll(&figure, &scene, 0).unwrap(), initial);
 
         let attempt = request(GridScrollCommand::Pixels { x: 100.0, y: -30.0 });
+        assert!(in_view(&scene).is_none(), "a scroll needs its own acknowledged paint");
         let geometry = paint(&attempt);
         assert_eq!(geometry.get(2).unwrap().position, [220.0, -80.0, 160.0, 140.0]);
         assert_eq!(geometry.secondary.target([250.0, 130.0]), Some(SecondaryTarget::AppControl(2)));
-        let chart = geometry.axes_grid_cells[0];
+        let chart = geometry.grid_axes_cells()[0];
         assert_eq!(chart.outer, Rect::from_min_size(pos2(60.0, 110.0), vec2(160.0, 140.0)));
         assert!(chart.clip.bottom() <= viewport.bottom());
         assert!(surface.presented(attempt, geometry));
