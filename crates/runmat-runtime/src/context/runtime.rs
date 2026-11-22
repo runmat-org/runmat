@@ -114,6 +114,15 @@ pub struct ProgramExecutionAssignmentGuard {
 pub struct ProgramExecutionJobGuard {
     state: Rc<RuntimeContextState>,
     previous: Option<runmat_execution::JobId>,
+    #[cfg(not(target_arch = "wasm32"))]
+    selected: Option<runmat_execution::JobId>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ProgramExecutionJobGuard {
+    pub(super) fn owns(&self, runtime: &RuntimeContext, job: runmat_execution::JobId) -> bool {
+        Rc::ptr_eq(&self.state, runtime.state()) && self.selected == Some(job)
+    }
 }
 
 impl Drop for ProgramExecutionJobGuard {
@@ -2378,6 +2387,8 @@ impl RuntimeContext {
         ProgramExecutionJobGuard {
             state: Rc::clone(&self.state),
             previous,
+            #[cfg(not(target_arch = "wasm32"))]
+            selected: job_id,
         }
     }
 

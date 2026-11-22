@@ -754,39 +754,55 @@ async fn verify_language_attachments(
     client: &LocalSupervisorClient,
     config: &NativeExecutionConfig,
 ) {
-    let call = submit_language_attachments(config, false).await;
+    let call = submit_language_attachments(config, AttachedHookCase::DataOnly).await;
     let terminal = await_hook_job(client, &call).await;
     assert!(
         matches!(
             terminal.response,
             Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
         ),
-        "ordinary attachments must reach the worker without hook execution: {:?}",
+        "same-named pinned files outside AttachedFiles must not execute: {:?}",
         terminal.record.message
     );
 
-    // Repeat with hooks. The same body must read its data before the existing
-    // selected finish hook can reach its deliberately distinct failure.
-    let call = submit_language_attachments(config, true).await;
-    let terminal = await_hook_job(client, &call).await;
-    let Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure { failure }) =
-        terminal.response
-    else {
-        panic!("expected finish hook failure from the public batch route");
-    };
-    assert_eq!(
-        failure.identifier.as_deref(),
-        Some("Fixture:AttachedFinish")
-    );
-    println!("public batch staged exact pinned binary data, nested/empty folders and preserved the original task-hook failure");
+    // Each distinct failure proves that the explicit file wins over the
+    // unselected, same-named pinned file. In the finish case, the main
+    // function must also read and verify its attachment data successfully.
+    for (case, expected) in [
+        (AttachedHookCase::StartupFailure, "Fixture:AttachedStartup"),
+        (AttachedHookCase::FinishFailure, "Fixture:AttachedFinish"),
+    ] {
+        let call = submit_language_attachments(config, case).await;
+        let terminal = await_hook_job(client, &call).await;
+        let Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure { failure }) =
+            terminal.response
+        else {
+            panic!("expected {expected} from the selected attached hook");
+        };
+        assert_eq!(failure.identifier.as_deref(), Some(expected));
+    }
+    println!("public batch staged exact pinned data and selected only the explicitly attached startup and finish hooks");
+}
+
+#[derive(Clone, Copy)]
+enum AttachedHookCase {
+    DataOnly,
+    StartupFailure,
+    FinishFailure,
 }
 
 async fn submit_language_attachments(
     config: &NativeExecutionConfig,
-    with_hooks: bool,
+    case: AttachedHookCase,
 ) -> runmat_execution::JobHandle {
+    let with_hooks = !matches!(case, AttachedHookCase::DataOnly);
+    let startup = if matches!(case, AttachedHookCase::StartupFailure) {
+        "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); error('Fixture:AttachedStartup','startup reached'); end % languageRoute"
+    } else {
+        "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); end % languageRoute"
+    };
     let (provider, inputs) = task_hook_inputs([
-        "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); end % languageRoute",
+        startup,
         "function taskFinish(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); error('Fixture:AttachedFinish','finish reached'); end",
     ], true)
     .await;
@@ -807,7 +823,7 @@ async fn submit_language_attachments(
 function job = hook_submitter(withHooks)
     paths = {'/loose.bin','/tree'};
     if withHooks
-        paths = {'/loose.bin','/tree','/taskStartup.m','/taskFinish.m'};
+        paths = {'/loose.bin','/tree','/selected/taskStartup.m','/selected/taskFinish.m'};
     end
     job = batch(@hook_payload,1,{withHooks},'AttachedFiles',paths);
 end
@@ -876,7 +892,12 @@ async fn task_hook_inputs(
     use std::{path::Path, sync::Arc};
     let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
     let mut entries = Vec::new();
-    let mut files: Vec<(&str, &[u8])> = ["/taskStartup.m", "/taskFinish.m"]
+    let hook_paths = if include_data {
+        ["/selected/taskStartup.m", "/selected/taskFinish.m"]
+    } else {
+        ["/taskStartup.m", "/taskFinish.m"]
+    };
+    let mut files: Vec<(&str, &[u8])> = hook_paths
         .into_iter()
         .zip(sources.map(str::as_bytes))
         .collect();
@@ -884,6 +905,8 @@ async fn task_hook_inputs(
         files.extend([
             ("/loose.bin", [0, 255, 128, 10].as_slice()),
             ("/tree/inner/nested.bin", [42, 17, 0].as_slice()),
+            ("/taskStartup.m", b"function taskStartup(task), error('Fixture:UnselectedStartup','unselected startup'); end".as_slice()),
+            ("/taskFinish.m", b"function taskFinish(task), error('Fixture:UnselectedFinish','unselected finish'); end".as_slice()),
         ]);
         entries.push(PinnedEntry {
             path: "/tree/empty".into(),

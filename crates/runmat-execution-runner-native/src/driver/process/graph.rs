@@ -238,20 +238,11 @@ pub(crate) fn prepare(
             .response_authority()
             .map_err(|error| invalid(error.to_string()))?,
     };
-    let assignment = runmat_execution::ProgramExecutionAssignment {
-        scope_id: request.scope_id,
-        pool_id: request.task.pool_id,
-        task_id: request.task_id,
-        attempt_id: request.id,
-        worker_id: request.worker_id,
-        backend: runmat_execution::PoolBackend::LocalProcesses,
-        resources: request.resource_assignment.clone(),
-    };
     Ok((
         staged_graph_launch(
             request,
             &authority,
-            assignment,
+            native_graph_assignment(request),
             request
                 .task
                 .console
@@ -261,4 +252,18 @@ pub(crate) fn prepare(
         )?,
         authority,
     ))
+}
+
+pub(crate) fn native_graph_assignment(
+    request: &AttemptRequest,
+) -> runmat_execution::ProgramExecutionAssignment {
+    runmat_execution::ProgramExecutionAssignment {
+        scope_id: request.scope_id,
+        pool_id: request.task.pool_id,
+        task_id: request.task_id,
+        attempt_id: request.id,
+        worker_id: request.worker_id,
+        backend: runmat_execution::PoolBackend::LocalProcesses,
+        resources: request.resource_assignment.clone(),
+    }
 }

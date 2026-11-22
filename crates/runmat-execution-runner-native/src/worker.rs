@@ -1,4 +1,6 @@
 use runmat_process_host::ipc::FrameLimits;
+use runmat_runtime::context::CapturedWorkerAttachments;
+use std::rc::Rc;
 
 use crate::protocol::{
     StagedGraphWorkerReference, StoredGraphProgram, WorkerDriverMessage, WorkerLaunchRequest,
@@ -307,13 +309,14 @@ async fn execute_staged_graph(
         NativeExecutionError::Protocol("Graph wire length exceeds this worker address space".into())
     })?;
     let assignment = reference.assignment.clone();
-    let (
-        StoredGraphProgram {
+    let VerifiedOpenedGraph {
+        program: StoredGraphProgram {
             request,
             attached_task_hooks,
         },
         script_grant,
-    ) = open_staged_graph(reference)?;
+        empty_attachment_inventory,
+    } = open_staged_graph(reference)?;
     if pool_attachments.is_some() && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some()) {
         return Err(NativeExecutionError::Protocol(
             "pool attachments cannot share a durable Graph invocation".into(),
@@ -382,6 +385,7 @@ async fn execute_staged_graph(
         std::path::Path::new(&scratch),
         console_host.clone(),
         script_grant,
+        empty_attachment_inventory,
     );
     tokio::pin!(execution);
     let mut control_open = true;
@@ -429,9 +433,15 @@ async fn execute_staged_graph(
     }
 }
 
-fn open_staged_graph(
-    reference: StagedGraphWorkerReference,
-) -> NativeExecutionResult<(StoredGraphProgram, Option<VerifiedStagedScriptGrant>)> {
+/// Result of the existing private staged launch verification. The optional
+/// empty inventory is an invocation receipt, never a field on the wire.
+pub(crate) struct VerifiedOpenedGraph {
+    pub(crate) program: StoredGraphProgram,
+    pub(crate) script_grant: Option<VerifiedStagedScriptGrant>,
+    pub(crate) empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
+}
+
+fn open_staged_graph(reference: StagedGraphWorkerReference) -> NativeExecutionResult<VerifiedOpenedGraph> {
     use runmat_execution::identity::ArtifactId;
 
     let expected_id =
@@ -455,7 +465,7 @@ fn open_staged_graph(
 pub(crate) fn open_staged_graph_in_store(
     reference: StagedGraphWorkerReference,
     store: &crate::local_store::ArtifactStore,
-) -> NativeExecutionResult<(StoredGraphProgram, Option<VerifiedStagedScriptGrant>)> {
+) -> NativeExecutionResult<VerifiedOpenedGraph> {
     use runmat_execution::identity::ArtifactId;
     if reference.artifact_id
         != ArtifactId::derive(&[b"graph-worker-request-v10", reference.stored_digest.bytes()])
@@ -516,7 +526,29 @@ pub(crate) fn open_staged_graph_in_store(
     } else {
         None
     };
-    Ok((stored, script_grant))
+    // A missing attachment manifest is evidence only inside this verified
+    // durable local Graph launch. The normal pool and direct routes cannot
+    // supply a persisted job identity; Script grants do not authorize hooks.
+    let empty_attachment_inventory = if script_grant.is_none()
+        && stored.attached_task_hooks.is_none()
+        && reference.assignment.backend == runmat_execution::PoolBackend::LocalProcesses
+    {
+        stored.request.job_id.map(|job| {
+            CapturedWorkerAttachments::from_certified_empty_graph_hook_inventory(
+                reference.assignment.clone(),
+                job,
+            )
+            .map(Rc::new)
+            .map_err(NativeExecutionError::Protocol)
+        }).transpose()?
+    } else {
+        None
+    };
+    Ok(VerifiedOpenedGraph {
+        program: stored,
+        script_grant,
+        empty_attachment_inventory,
+    })
 }
 
 pub(crate) async fn execute(request: WorkerRequest) -> WorkerResponse {

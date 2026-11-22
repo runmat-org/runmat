@@ -135,17 +135,26 @@ fn selected_retained_hook_invokes_its_exact_compiler_body_and_task() {
         std::fs::write(destination, "error('Fixture:NeverReopen', 'live replacement');").unwrap();
     }
     let invocation = WorkerAttachmentInvocation::new(Some(assignment.clone()), Some(job)).unwrap();
-    let attachments = CapturedWorkerAttachments::from_host_root_with_task_hooks(
+    let root = Rc::new(Root { dir, files });
+    assert!(CapturedWorkerAttachments::from_certified_graph_hook_inventory(
+        invocation.clone(), root.clone(), vec![sources[0].clone()]
+    ).is_err(), "a listed finish hook cannot be left out of a complete manifest");
+    let attachments = CapturedWorkerAttachments::from_certified_graph_hook_inventory(
         invocation,
-        Rc::new(Root { dir, files }),
+        root,
         sources,
     )
     .unwrap();
     let _assignment = runtime.enter_execution_assignment(Some(assignment.clone()));
     let _job = runtime.enter_execution_job(Some(job));
+    assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Startup).is_err());
     let receipt = runtime.enter_worker_attachments(Some(Rc::new(attachments)));
+    let selected = runtime
+        .resolve_certified_attached_task_hook(WorkerTaskHook::Startup)
+        .unwrap()
+        .expect("the current manifest contains the captured startup");
     let startup =
-        block_on(session.prepare_attached_worker_task_hook(&runtime, WorkerTaskHook::Startup))
+        block_on(session.prepare_selected_attached_worker_task_hook(&runtime, selected))
             .unwrap();
     let replacement = runtime.clone().with_cancellation_token(Default::default());
     assert!(block_on(startup.invoke(&replacement)).is_err());
@@ -161,6 +170,7 @@ fn selected_retained_hook_invokes_its_exact_compiler_body_and_task() {
         block_on(session.prepare_attached_worker_task_hook(&runtime, WorkerTaskHook::Finish))
             .unwrap();
     drop(receipt);
+    assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
     assert!(block_on(unretired.invoke(&runtime)).is_err());
     let transcript = host.finish(true).unwrap();
     assert_eq!(

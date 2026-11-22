@@ -49,4 +49,7 @@ pub use store::SupervisorPaths;
 pub use task_hook_attachments::{ExplicitGraphTaskHooks, ExplicitTaskHookFile};
 
 pub use ownership::DurableAttemptLease;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use ownership::DurableSelectedSharedRoots;
 pub(crate) use ownership::DurableScriptWorkerGrant;

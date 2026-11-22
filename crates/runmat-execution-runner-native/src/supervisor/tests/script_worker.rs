@@ -84,6 +84,8 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         &assigned,
         record.handle.id,
     )
+    .unwrap()
+    .with_original_graph_hook_capture(submission.attached_task_hooks.as_ref())
     .unwrap();
     super::super::driver_files::write_driver_marker(
         &attempt.job_directory,
@@ -190,9 +192,10 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     assert!(crate::worker::open_staged_graph_in_store(wrong_resources, &artifacts).is_err());
     let scratch = tempfile::tempdir().unwrap();
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
-    let (changed, changed_receipt) =
+    let changed =
         crate::worker::open_staged_graph_in_store(reference.clone(), &artifacts).unwrap();
-    let mut changed_request = changed.request;
+    assert!(changed.empty_attachment_inventory.is_none());
+    let mut changed_request = changed.program.request;
     changed_inputs(&mut changed_request);
     changed_request.validate().unwrap();
     let rejected = crate::test_workload::execute_host_graph_request_in_parent_scratch(
@@ -202,7 +205,8 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         cancellation.token(),
         scratch.path(),
         None,
-        changed_receipt,
+        changed.script_grant,
+        changed.empty_attachment_inventory,
     )
     .await;
     assert!(
@@ -211,18 +215,20 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         "changed projection must refuse before worker effects"
     );
     assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
-    let (stored, receipt) =
+    let opened =
         crate::worker::open_staged_graph_in_store(reference, &artifacts).unwrap();
-    assert!(stored.attached_task_hooks.is_none());
-    assert!(receipt.is_some());
+    assert!(opened.program.attached_task_hooks.is_none());
+    assert!(opened.script_grant.is_some());
+    assert!(opened.empty_attachment_inventory.is_none());
     let executed = crate::test_workload::execute_host_graph_request_in_parent_scratch(
-        stored.request,
+        opened.program.request,
         None,
         None,
         cancellation.token(),
         scratch.path(),
         None,
-        receipt,
+        opened.script_grant,
+        opened.empty_attachment_inventory,
     )
     .await;
     let crate::test_workload::GraphHostExecution::Completed(response) = executed else {

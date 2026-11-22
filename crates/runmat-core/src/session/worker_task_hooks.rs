@@ -32,6 +32,18 @@ impl RunMatSession {
         runtime: &RuntimeContext,
         kind: WorkerTaskHook,
     ) -> Result<PreparedWorkerTaskHook, RunError> {
+        let owner = runtime.select_attached_task_hook(kind).map_err(hook_error)?;
+        self.prepare_selected_attached_worker_task_hook(runtime, owner).await
+    }
+
+    /// Compile the receipt already selected by the worker's precedence
+    /// decision. No second path or name selection can replace that winner.
+    #[doc(hidden)]
+    pub async fn prepare_selected_attached_worker_task_hook(
+        &mut self,
+        runtime: &RuntimeContext,
+        owner: SelectedAttachedTaskHook,
+    ) -> Result<PreparedWorkerTaskHook, RunError> {
         if runtime.local_identity() != self.runtime_context.local_identity()
             || runtime.language_mode() != super::runtime_language_mode(self.compat_mode)
             || runtime.runmat_extensions_enabled() != self.compat_mode.allows_runmat_extensions()
@@ -41,11 +53,9 @@ impl RunMatSession {
                 "retained hook compiler does not match the selected worker session",
             ));
         }
-        let owner = runtime
-            .select_attached_task_hook(kind)
-            .map_err(hook_error)?;
         check_invocation(&owner, runtime, runtime)?;
         let source = owner.source(runtime).map_err(hook_error)?;
+        let kind = source.kind;
         if source.logical_name != kind.file_name() {
             return Err(hook_error(
                 "retained hook is not an exact explicit attachment",

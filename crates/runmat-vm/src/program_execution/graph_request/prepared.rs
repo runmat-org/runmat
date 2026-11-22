@@ -4,7 +4,7 @@ use super::*;
 use runmat_execution::value::ValueLimits;
 use runmat_execution::{JobId, ProgramExecutionAssignment};
 use runmat_execution_artifact::{AdmittedGraphUnitBundle, ArchiveAdmittedGraphExecutionRequest};
-use runmat_runtime::context::{RuntimeContext, WorkerTaskHook};
+use runmat_runtime::context::{RuntimeContext, SelectedAttachedTaskHook, WorkerTaskHook};
 use std::future::Future;
 use std::pin::Pin;
 #[path = "prepared/script.rs"]
@@ -252,11 +252,10 @@ pub async fn execute_prepared_graph_request(
 /// Retained native host callback. The Graph executor owns phase ordering and
 /// hands the callback the same selected task context used by the body.
 pub trait SelectedGraphTaskHooks {
-    fn has(&self, hook: WorkerTaskHook) -> bool;
-
     fn invoke<'a>(
         &'a mut self,
         hook: WorkerTaskHook,
+        selected: SelectedAttachedTaskHook,
         runtime: &'a RuntimeContext,
     ) -> Pin<Box<dyn Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>>;
 }
@@ -423,7 +422,7 @@ async fn invoke_task_hook(
     hook: WorkerTaskHook,
     runtime: &RuntimeContext,
 ) -> Result<(), runmat_runtime::RuntimeError> {
-    let Some(hooks) = hooks.as_deref_mut().filter(|hooks| hooks.has(hook)) else {
+    let Some(hooks) = hooks.as_deref_mut() else {
         return Ok(());
     };
     let ensure_live = || {
@@ -435,9 +434,11 @@ async fn invoke_task_hook(
         }
     };
     ensure_live()?;
-    runtime
-        .select_attached_task_hook(hook)
-        .map_err(graph_error)?;
+    let candidate = runtime.resolve_certified_attached_task_hook(hook);
+    ensure_live()?;
+    let Some(candidate) = candidate.map_err(graph_error)? else {
+        return Ok(());
+    };
     runmat_runtime::context::host_allocation::require_unbounded_workspace(
         Some(runtime),
         "task hook",
@@ -446,7 +447,7 @@ async fn invoke_task_hook(
     // Scope only polls. No selected Runtime guard remains installed while
     // a host callback is suspended.
     let result = runtime
-        .scope(async { hooks.invoke(hook, runtime).await })
+        .scope(async { hooks.invoke(hook, candidate, runtime).await })
         .await;
     result?;
     ensure_live()

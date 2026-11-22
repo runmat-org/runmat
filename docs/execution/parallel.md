@@ -129,10 +129,52 @@ function succeeds and its outputs pass validation. Both receive the same
 task that the function sees through `getCurrentTask()`.
 
 Pass a text scalar, string vector, or cell vector of text paths. Use project
-paths with `/` separators. An empty vector attaches no hooks. The native
-retained function worker accepts up to one file for each hook. This option
-currently does not attach arbitrary files, search `AdditionalPaths`, or run
-hooks for a script, a remote job, or a failed or cancelled function.
+paths with `/` separators. The retained function worker accepts one explicit
+file per hook. The same `AttachedFiles` option can also carry pinned data and
+folders. Attach hook files individually; RunMat rejects a folder attachment
+that contains a task hook. A same-named file elsewhere in the project
+snapshot does not become a hook. RunMat does not run task hooks for script
+jobs or remote jobs, and it skips finish when the function fails or is
+cancelled.
+
+[MATLAB R2026a](https://www.mathworks.com/help/releases/R2026a/parallel-computing/share-code-with-the-workers.html)
+looks for each task hook in `AttachedFiles`, then `AdditionalPaths`, then
+the worker installation. RunMat currently supports explicit hook files in
+`AttachedFiles`. The other tiers require new worker host capabilities:
+
+- `AdditionalPaths` needs ordered directory roots from the selected worker
+  filesystem. The host must bind those read-only grants to the submitted
+  job and install the same scoped view before startup, the task
+  body, and finish. The task body must also see the roots when it resolves
+  relative code and data. A project snapshot or client search path alone
+  does not give the worker this authority.
+- Installation hooks need an explicit, trusted worker installation source.
+  RunMat does not search host installation paths for hook files.
+
+The native retained Graph worker checks the complete attached manifest at
+each hook phase. A missing hook in that validated manifest ends the current
+attached-only search. A missing, partial, or wrong-attempt receipt cannot
+establish absence. The worker passes the selected hook's original source to
+the compiler; it does not reopen its staged destination.
+For a retained local Graph job without attachments, the worker verifies the
+original durable job and exact staged attempt before recording the first
+tier as empty. This decision has no filesystem root and does not grant
+`getAttachedFilesFolder` access.
+
+The native profile does not yet issue confined shared-directory grants or
+retain their identities in the durable request. The worker validator can
+verify that host-issued roots match the retained order and original job,
+attempt and cancellation generation. It accepts only an opened file under
+the exact root lease; only a root-certified miss can advance the search.
+On Linux, the native attempt owner can adopt already-opened directories
+from a trusted host. The filesystem uses kernel-confined reads on a
+`nodev` mount and rejects symlinks and nested mounts. It does not reopen
+the root by name. Other native platforms do not yet have this backend.
+`AdditionalPaths` remains disabled: the stock profile must authorize and
+retain the ordered grant identities, transfer the directory authority to
+the worker, admit managed allocation, and route both relative source and
+data reads through the selection. A directory name in task input does
+not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and
