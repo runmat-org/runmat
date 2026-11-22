@@ -1,4 +1,4 @@
-//! Exercise the public wait entry and its admitted issuing-service boundary.
+//! Exercise the admitted issuing-service boundary shared by Job observers.
 use super::*;
 use crate::context::host_effect::ManagedHostEffectLedger;
 use crate::context::{
@@ -272,6 +272,74 @@ fn fixture(capacity: u64) -> (RuntimeContext, Rc<Jobs>, ManagedHostEffectLedger)
         );
     jobs.owner.set(Some(context.local_identity()));
     (context, jobs, ledger)
+}
+
+#[test]
+fn selected_job_details_reports_one_current_state_without_partial_publication() {
+    use crate::builtins::io::disp::DETAILS_STAGED_BINDING;
+    use crate::dispatcher::call_selected_builtin_async_with_outputs;
+
+    let (runtime, jobs, ledger) = fixture(1 << 20);
+    let arguments = [Value::Job(jobs.job.clone())];
+    let details = |runtime: &RuntimeContext| {
+        futures::executor::block_on(call_selected_builtin_async_with_outputs(
+            DETAILS_STAGED_BINDING,
+            &arguments,
+            0,
+            Some(runtime.clone()),
+        ))
+    };
+
+    let foreign = RuntimeContext::new(jobs.clone());
+    {
+        let _scope = foreign.enter();
+        let capture = crate::console::begin_capture().unwrap();
+        assert_eq!(
+            details(&foreign).unwrap_err().identifier(),
+            Some("RunMat:parallel:ExecutionService")
+        );
+        assert!(capture.finish_entries().is_empty());
+        assert_eq!(jobs.inspection_requests.get(), 0);
+    }
+
+    let _scope = runtime.enter();
+    for (state, expected) in [
+        (ExecutionHandleState::Running, "running"),
+        (ExecutionHandleState::Cancelled, "finished"),
+    ] {
+        jobs.state.set(state);
+        let ordinary =
+            futures::executor::block_on(crate::parallel::introspection::load_member_in_context(
+                &runtime,
+                &arguments[0],
+                "State",
+            ));
+        assert_eq!(ordinary.unwrap().unwrap(), Value::string(expected));
+        let previous = jobs.inspection_requests.get();
+        let capture = crate::console::begin_capture().unwrap();
+        assert!(details(&runtime).unwrap().is_empty());
+        let entries = capture.finish_entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].stream, crate::console::ConsoleStream::Stdout);
+        assert_eq!(
+            entries[0].text.as_str(),
+            format!("parallel.Job with supported properties:\n  State: \"{expected}\"\n")
+        );
+        assert!(entries[0].text.has_managed_backing());
+        assert_eq!(jobs.inspection_requests.get(), previous + 1);
+        assert_eq!(jobs.inspected.get(), jobs.inspection_requests.get());
+        assert_eq!(jobs.retired.get(), jobs.inspection_requests.get());
+    }
+    let baseline = ledger.snapshot().live_reserved_bytes;
+    let previous = jobs.inspection_requests.get();
+    let capture = crate::console::begin_capture().unwrap();
+    jobs.cancel_on_inspection.set(true);
+    assert!(details(&runtime).is_err());
+    assert_eq!(jobs.inspection_requests.get(), previous + 1);
+    assert_eq!(jobs.retired.get(), previous + 1);
+    assert!(capture.finish_entries().is_empty());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+    assert_eq!(jobs.cancelled.get(), 0, "reporting never cancels the Job");
 }
 
 #[test]

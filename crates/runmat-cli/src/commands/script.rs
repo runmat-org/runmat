@@ -33,6 +33,10 @@ use crate::AlreadyReportedCliError;
 #[path = "script/lifecycle.rs"]
 mod lifecycle;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "script/vault/mod.rs"]
+mod vault;
+
 pub async fn execute_script(
     script: PathBuf,
     emit_bytecode_path: Option<PathBuf>,
