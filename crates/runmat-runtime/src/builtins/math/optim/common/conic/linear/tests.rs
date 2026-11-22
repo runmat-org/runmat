@@ -114,6 +114,78 @@ fn original_row_enclosure_is_exact_and_uses_both_equality_orientations() {
 }
 
 #[test]
+fn positive_definite_cap_bounds_an_unbounded_shortable_affine_set() {
+    use super::super::{convexity::cap_coordinate_square_bound, quadratic_cap::QuadraticCap};
+
+    block_on(async {
+        // w1 + w2 = 1 and neither weight has a sign/bound restriction.
+        // With H = [[1, 2], [2, 5]], variance is (1 + w2)^2 + w2^2.
+        // A unit cap needs -1 <= w2 <= 0, so max w1 is exactly [2,-1].
+        let fixture = Fixture {
+            a: CscMatrix::new(1, 2, vec![0, 1, 2], vec![0, 0], vec![1., 1.]),
+            b: vec![1.],
+            f: vec![-1., 0.],
+            cones: vec![ZeroConeT(1)],
+        };
+        let original = fixture.view();
+        let mut work = cooperation();
+        let linear = LinearCertificates::borrow(&original, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(linear
+            .coordinate_enclosure(&mut work)
+            .await
+            .unwrap()
+            .iter()
+            .all(|bound| bound.lower.is_none() && bound.upper.is_none()));
+
+        let covariance = |last_diagonal| {
+            CscMatrix::new(
+                2,
+                2,
+                vec![0, 1, 3],
+                vec![0, 0, 1],
+                vec![1., 2., last_diagonal],
+            )
+        };
+        let upper = covariance(5.);
+        let bound = cap_coordinate_square_bound(&upper, 1., original.identity, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        // The exact Schur pivots are both one and U^-1 has row sum three.
+        assert_eq!(bound, BigRational::from_integer(9.into()));
+        let cap = QuadraticCap::borrow(&original, &upper, 1., &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        let exact = |value: i32| BigRational::from_integer(value.into());
+        let optimum = [exact(2), exact(-1)];
+        assert!(cap.satisfies_cap(&optimum, &mut work).await.unwrap());
+        assert!(optimum.iter().all(|weight| weight * weight <= bound));
+        assert!(!cap
+            .satisfies_cap(&[exact(3), exact(-2)], &mut work)
+            .await
+            .unwrap());
+
+        // A zero pivot cannot issue a positive-definite coordinate bound;
+        // neither can an indefinite original covariance.
+        for last_diagonal in [4., 3.] {
+            assert!(cap_coordinate_square_bound(
+                &covariance(last_diagonal),
+                1.,
+                original.identity,
+                &mut work,
+            )
+            .await
+            .unwrap()
+            .is_none());
+        }
+    });
+}
+
+#[test]
 fn original_quadratic_cap_bounds_rank_deficient_holdings_and_zero_risk_trades() {
     use super::super::quadratic_cap::QuadraticCap;
 

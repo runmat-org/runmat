@@ -99,6 +99,23 @@ positive-definite covariance and requested risk cap give finite holdings.
 That case needs a bound proved from the original quadratic cap and must
 not assume a finite maximum-return endpoint for the uncapped set.
 
+The exact Schur certificate now has a test-only proof for the risky
+covariance block. It rejects nonpositive pivots and uses rational
+arithmetic to bound the inverse triangular factor. Together with the
+smallest pivot and requested cap this gives a bound on each squared
+holding. The analytic fixture uses the unbounded budget equation
+`w1 + w2 = 1` and covariance `[1 2; 2 5]`. A unit cap bounds both
+holdings and admits the exact optimum `[2; -1]` for mean `[1; 0]`.
+
+To wire this proof into direct risk, obtain a feasible anchor on the
+original linear rows. Its certified risk supplies a cap that contains
+the minimum. Use that cap and the requested targets to derive outward
+coordinate bounds, then derive cash and trades from the original
+relations. Carry the bound into the numerical proposal and exact
+certificate as a consequence of the cap. The retained minimum can
+still anchor recovery and prove a below-range request. Without a
+certified uncapped maximum, do not clamp or warn at the upper end.
+
 The archived R2026a URLs were unavailable. These forms agree between the
 [R2025b Financial Toolbox guide](https://www.mathworks.com/help/pdf_doc/finance/fintbx.pdf)
 and the current individual references. Before public activation, check
