@@ -109,3 +109,18 @@ fn linux_portal_requires_an_acknowledgement_and_uses_original_cancellation() {
         Err(OpenFailure::Authorization("original invocation retired"))
     ));
 }
+
+#[test]
+fn linux_portal_file_uses_an_fd_and_a_chooser_capable_version() {
+    let document = tempfile::tempfile().unwrap();
+    let uri = url::Url::parse("https://example.test/").unwrap();
+    assert_eq!(PortalTarget::Uri(&uri).minimum_version(), 1);
+    assert_eq!(PortalTarget::File(&document).minimum_version(), 3);
+
+    // In D-Bus, a file descriptor is a distinct type, not a numeric or
+    // string spelling of an OS path.
+    fn signature<T: zbus::zvariant::Type>(_: T) -> &'static zbus::zvariant::Signature {
+        T::SIGNATURE
+    }
+    assert_eq!(signature(Fd::from(document.as_fd())).to_string(), "h");
+}

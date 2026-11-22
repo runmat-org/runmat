@@ -317,6 +317,8 @@ fn invalid(message: &'static str) -> RuntimeError {
 pub struct ExternalWebFile {
     grant: runmat_filesystem::CapturedNativePath,
     url: url::Url,
+    #[cfg(target_os = "linux")]
+    portal_input: std::fs::File,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -348,6 +350,7 @@ impl ExternalWebFile {
         if url.has_host() || url.path().starts_with("//") {
             return Err(invalid("the native browser requires a local file URL"));
         }
+        let metadata = std::fs::symlink_metadata(grant.path()).map_err(file_error)?;
         if !grant
             .path()
             .extension()
@@ -357,18 +360,23 @@ impl ExternalWebFile {
                     .iter()
                     .any(|valid| extension.eq_ignore_ascii_case(valid))
             })
-            || !std::fs::symlink_metadata(grant.path())
-                .map_err(file_error)?
-                .is_file()
+            || !metadata.is_file()
         {
             return Err(invalid("the selected location must be a regular HTML file"));
         }
+        #[cfg(target_os = "linux")]
+        let portal_input = open_portal_input(grant.path(), &metadata)?;
         grant.check_current().map_err(file_error)?;
         if let WebFileLocation::AbsoluteFileUrl(original) = location {
             url.set_query(original.query());
             url.set_fragment(original.fragment());
         }
-        Ok(Self { grant, url })
+        Ok(Self {
+            grant,
+            url,
+            #[cfg(target_os = "linux")]
+            portal_input,
+        })
     }
 
     pub fn url(&self) -> &url::Url {
@@ -378,6 +386,43 @@ impl ExternalWebFile {
     pub fn check_current(&self) -> Result<(), RuntimeError> {
         self.grant.check_current().map_err(file_error)
     }
+
+    /// XDG cannot reopen a file URL. Borrow the exact read-only ordinary
+    /// file captured under the selected provider, never a new path lookup.
+    #[cfg(target_os = "linux")]
+    pub fn linux_portal_input(&self) -> Result<&std::fs::File, RuntimeError> {
+        self.check_current()?;
+        if self.url.query().is_some() || self.url.fragment().is_some() {
+            return Err(invalid(
+                "the Linux desktop file opener does not accept a query or fragment",
+            ));
+        }
+        Ok(&self.portal_input)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn open_portal_input(
+    path: &std::path::Path,
+    selected: &std::fs::Metadata,
+) -> Result<std::fs::File, RuntimeError> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    // Reject final symlink swaps and do not block if a non-regular file
+    // replaces the selected pathname between lstat and this open.
+    let input = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(file_error)?;
+    let opened = input.metadata().map_err(file_error)?;
+    if !opened.is_file() || (opened.dev(), opened.ino()) != (selected.dev(), selected.ino()) {
+        return Err(file_error(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the selected HTML file changed before it was opened",
+        )));
+    }
+    Ok(input)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -404,6 +449,29 @@ mod tests {
     use runmat_execution::CancellationToken;
     use std::task::{Context, Poll};
     use std::{cell::Cell, rc::Rc};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_portal_file_keeps_the_original_opened_object() {
+        use std::io::Read;
+
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("report.html");
+        let original = root.path().join("original.html");
+        std::fs::write(&path, b"original report").unwrap();
+        let selected = std::fs::symlink_metadata(&path).unwrap();
+        let mut fd = open_portal_input(&path, &selected).unwrap();
+        std::fs::rename(&path, &original).unwrap();
+        std::fs::write(&path, b"replacement report").unwrap();
+        assert!(open_portal_input(&path, &selected).is_err());
+        let mut bytes = Vec::new();
+        fd.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"original report");
+
+        let alias = root.path().join("alias.html");
+        std::os::unix::fs::symlink(original, &alias).unwrap();
+        assert!(open_portal_input(&alias, &selected).is_err());
+    }
 
     struct Tab;
     impl RuntimeWebViewerTab for Tab {

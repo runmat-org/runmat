@@ -7,12 +7,13 @@ use runmat_process_host::{
 };
 use runmat_runtime::{
     context::{
-        ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService, RuntimeServiceFuture,
+        ExternalWebFile, ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService,
+        RuntimeServiceFuture,
     },
     execution::ExecutionServiceError,
     RuntimeError,
 };
-use std::{env, path::Path};
+use std::{env, path::Path, rc::Rc};
 
 pub(super) struct Launcher(LocalPortal);
 
@@ -37,27 +38,59 @@ impl RuntimeExternalWebService for Launcher {
     ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
         let portal = self.0.clone();
         Box::pin(async move {
-            let result = portal
-                .open(target.url(), || {
-                    if cancellation.is_cancelled() {
-                        Err(ExecutionServiceError::Cancelled.into_runtime_error())
-                    } else {
-                        Ok(())
-                    }
-                })
-                .await;
-            match result {
-                Ok(LaunchOutcome::Submitted) => Ok(ExternalWebLaunch::Opened),
-                Ok(LaunchOutcome::NoHandler) => Ok(ExternalWebLaunch::NoBrowser),
-                Ok(LaunchOutcome::Rejected) => Ok(ExternalWebLaunch::LaunchFailed),
-                Err(PortalError::Unavailable) => Err(runmat_runtime::build_runtime_error(
-                    "The local desktop does not provide the XDG OpenURI portal",
-                )
-                .with_identifier("RunMat:host:ExternalWebUnavailable")
-                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
-                .build()),
-                Err(PortalError::Authorization(error)) => Err(error),
-            }
+            project(
+                portal
+                    .open(target.url(), || check_cancellation(&cancellation))
+                    .await,
+            )
         })
+    }
+
+    fn supports_external_web_file(&self) -> bool {
+        true
+    }
+
+    fn launch_external_web_file(
+        &self,
+        file: Rc<ExternalWebFile>,
+        cancellation: CancellationToken,
+    ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+        let portal = self.0.clone();
+        Box::pin(async move {
+            check_cancellation(&cancellation)?;
+            project(
+                portal
+                    .open_file(file.linux_portal_input()?, || {
+                        check_cancellation(&cancellation)?;
+                        file.check_current()
+                    })
+                    .await,
+            )
+        })
+    }
+}
+
+fn project(
+    result: Result<LaunchOutcome, PortalError<RuntimeError>>,
+) -> Result<ExternalWebLaunch, RuntimeError> {
+    match result {
+        Ok(LaunchOutcome::Submitted) => Ok(ExternalWebLaunch::Opened),
+        Ok(LaunchOutcome::NoHandler) => Ok(ExternalWebLaunch::NoBrowser),
+        Ok(LaunchOutcome::Rejected) => Ok(ExternalWebLaunch::LaunchFailed),
+        Err(PortalError::Unavailable) => Err(runmat_runtime::build_runtime_error(
+            "The local desktop does not provide the required XDG OpenURI portal capability",
+        )
+        .with_identifier("RunMat:host:ExternalWebUnavailable")
+        .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+        .build()),
+        Err(PortalError::Authorization(error)) => Err(error),
+    }
+}
+
+fn check_cancellation(cancellation: &CancellationToken) -> Result<(), RuntimeError> {
+    if cancellation.is_cancelled() {
+        Err(ExecutionServiceError::Cancelled.into_runtime_error())
+    } else {
+        Ok(())
     }
 }
