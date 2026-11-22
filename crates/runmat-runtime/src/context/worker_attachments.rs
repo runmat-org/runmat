@@ -41,7 +41,7 @@ impl WorkerAttachmentInvocation {
         }
         Ok(Self { assignment, job })
     }
-    fn matches(&self, runtime: &RuntimeContext) -> bool {
+    pub(super) fn matches(&self, runtime: &RuntimeContext) -> bool {
         self.assignment.as_ref() == runtime.state().execution_assignment.borrow().as_ref()
             && self.job == runtime.execution_job()
     }
@@ -123,14 +123,7 @@ impl CapturedWorkerAttachments {
         let mut metadata_bytes = root.root().as_os_str().len();
         for entry in root.top_level_entries() {
             let name = &entry.logical_name;
-            if name.is_empty()
-                || name.len() > 4096
-                || name.contains(['\\', '\0', ':'])
-                || name.starts_with('/')
-                || name
-                    .split('/')
-                    .any(|part| part.is_empty() || matches!(part, "." | ".."))
-            {
+            if !is_portable_relative(name) {
                 return Err(
                     "attachment logical name must be a normalized portable relative path".into(),
                 );
@@ -179,6 +172,14 @@ impl CapturedWorkerAttachments {
 fn normal_absolute(path: &Path) -> bool {
     path.components()
         .all(|part| !matches!(part, Component::ParentDir | Component::CurDir))
+}
+
+pub(super) fn is_portable_relative(name: &str) -> bool {
+    name.len() <= 4096
+        && !name.contains(['\\', '\0', ':'])
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && !matches!(part, "." | ".."))
 }
 
 #[must_use]

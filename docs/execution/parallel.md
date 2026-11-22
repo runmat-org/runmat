@@ -143,8 +143,8 @@ the worker installation. RunMat currently supports explicit hook files in
 `AttachedFiles`. The other tiers require new worker host capabilities:
 
 - `AdditionalPaths` needs ordered directory roots from the selected worker
-  filesystem. The host must bind those roots and their pinned contents to the
-  submitted job and install the same scoped view before startup, the task
+  filesystem. The host must bind those read-only grants to the submitted
+  job and install the same scoped view before startup, the task
   body, and finish. The task body must also see the roots when it resolves
   relative code and data. A project snapshot or client search path alone
   does not give the worker this authority.
@@ -161,14 +161,15 @@ original durable job and exact staged attempt before recording the first
 tier as empty. This decision has no filesystem root and does not grant
 `getAttachedFilesFolder` access.
 
-To add the second tier, the worker host must issue ordered read-only roots
-under the selected profile and job, then bind them to the assigned attempt
-before either hook or the task body runs. Code and relative data reads must
-use the same rooted view and distinguish absent files from denied, stale,
-or unreadable sources. A host that already admits a worker path can give it
-an exact provider lease; the task's path text cannot create that lease.
-RunMat does not install a search-path tier merely because a worker can name
-a directory.
+The native profile does not yet issue confined shared-directory grants or
+retain their identities in the durable request. The worker validator can
+verify that host-issued roots match the retained order and original job,
+attempt and cancellation generation. It accepts only an opened file under
+the exact root lease; only a root-certified miss can advance the search.
+The host still needs to supply confined opens, managed allocation admission,
+and route both relative source and data reads through the selection.
+`AdditionalPaths` is not enabled. A directory name in task input does not
+grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

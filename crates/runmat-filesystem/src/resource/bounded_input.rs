@@ -73,6 +73,14 @@ impl FsBoundedInput {
         self.lease.lease().is_valid() && self.lease.lease().contract() == self.contract
     }
 
+    /// Verify that an already-opened source retained the very same owned
+    /// lease selected by the caller. A matching provider revision alone does
+    /// not prove that two grants cover the same directory.
+    pub fn uses_owned_resource_lease(&self, selected: &Arc<dyn FsResourceLease>) -> bool {
+        matches!(&self.lease, FsResourceLeaseHandle::Owned(opened) if Arc::ptr_eq(opened, selected))
+            && self.is_valid()
+    }
+
     pub async fn metadata_async(&self) -> io::Result<FsMetadata> {
         self.check_valid()?;
         Ok(self.opened_metadata.clone())
