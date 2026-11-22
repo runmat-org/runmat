@@ -69,7 +69,7 @@ pub(crate) use language::set;
 #[cfg(test)]
 use language::{
     create_button, create_button_group, create_check_box, create_classic_control,
-    create_edit_field, create_grid_layout, create_panel, create_tab,
+    create_edit_field, create_panel, create_tab,
     create_tab_group,
 };
 #[cfg(any(
@@ -82,7 +82,7 @@ use language::{
         )
     )
 ))]
-pub(super) use language::create_label;
+pub(super) use language::{create_grid_layout, create_label};
 #[path = "app_control/activation.rs"]
 mod activation;
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -974,7 +974,10 @@ pub(crate) fn read(
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?
         }
-        property @ ("text" | "tooltip" | "userdata") if frame.kind.has_styled_text() => {
+        property @ ("text" | "tooltip" | "userdata")
+            if frame.kind.has_styled_text()
+                || (property == "userdata" && frame.kind == AppControlKind::GridLayout) =>
+        {
             match label_value {
                 Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
                     failure(builtin, "control value belongs to a retired runtime")
@@ -1236,6 +1239,7 @@ fn update_frame_with_properties<T>(
     work.check()?;
     let (scene, displaced) = commit_control_update(
         runtime,
+        work,
         selection,
         &source,
         candidate,
@@ -1267,6 +1271,7 @@ fn selected_control_source(
 /// registry guard before its old roots are released.
 fn commit_control_update<T>(
     runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     source: &FigureOwner,
     candidate: Figure,
@@ -1291,6 +1296,9 @@ fn commit_control_update<T>(
     let parent = selection.figure_receiver();
     let predecessor = state.scene_lease.clone();
     let mutation = admitted_mutation(runtime, selection, state, name)?;
+    // All host calls finish before this lock. Check the original invocation
+    // at publication without consulting the allocation provider again.
+    work.check_invocation()?;
     let state = get_state_mut(&mut guard, figure);
     let old = replace_entry(
         state

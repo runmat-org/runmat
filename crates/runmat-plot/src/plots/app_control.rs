@@ -382,6 +382,7 @@ impl AppControlKind {
                 self,
                 Self::Label
                     | Self::ButtonGroup
+                    | Self::GridLayout
                     | Self::TabGroup { .. }
                     | Self::Tab
                     | Self::TextEditField
@@ -396,7 +397,10 @@ impl AppControlKind {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
             // Check boxes are ordinary children of a ButtonGroup. They do
             // not participate in its radio/toggle selection semantics.
-            Self::CheckBox { .. } | Self::TextEditField | Self::NumericEditField => matches!(
+            Self::CheckBox { .. }
+            | Self::GridLayout
+            | Self::TextEditField
+            | Self::NumericEditField => matches!(
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),
@@ -406,7 +410,6 @@ impl AppControlKind {
             ),
             Self::Panel
             | Self::ButtonGroup
-            | Self::GridLayout
             | Self::Label
             | Self::PushButton
             | Self::StateButton { .. } => {
