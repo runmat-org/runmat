@@ -1,6 +1,8 @@
 //! Borrow string, cellstr, and character queries without converting their payloads.
 
 use super::*;
+use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
+use runmat_value::Utf8Text;
 
 pub(super) enum LevelQueries<'a> {
     Text(&'a StringElement),
@@ -53,8 +55,8 @@ impl<'a> LevelQueries<'a> {
 
     pub(super) fn at(&self, index: usize) -> BuiltinResult<LevelQuery<'a>> {
         match self {
-            Self::Text(text) => Ok(LevelQuery::Text(text.as_str())),
-            Self::Strings(array) => Ok(LevelQuery::Text(array.data()[index].as_str())),
+            Self::Text(text) => Ok(LevelQuery::Text(text.text_ref())),
+            Self::Strings(array) => Ok(LevelQuery::Text(array.data()[index].text_ref())),
             Self::Cells(array) => match array.data().get(index) {
                 Some(Value::CharArray(chars)) if nominal_character_vector(chars) => {
                     LevelQuery::characters(chars.data())
@@ -70,7 +72,7 @@ impl<'a> LevelQueries<'a> {
 }
 
 pub(super) enum LevelQuery<'a> {
-    Text(Option<&'a str>),
+    Text(Option<&'a Utf8Text>),
     Characters(&'a [runmat_value::Utf16CodeUnit]),
 }
 
@@ -94,8 +96,30 @@ impl<'a> LevelQuery<'a> {
 
     pub(super) fn matches(&self, label: &str) -> bool {
         match self {
-            Self::Text(query) => *query == Some(label),
+            Self::Text(query) => query.map(|text| text.as_str()) == Some(label),
             Self::Characters(units) => units.iter().map(|unit| unit.raw()).eq(label.encode_utf16()),
+        }
+    }
+
+    pub(super) fn to_label(
+        &self,
+        runtime: Option<&RuntimeContext>,
+        captured: Option<&CapturedHostAllocation>,
+    ) -> BuiltinResult<Utf8Text> {
+        match (self, runtime.zip(captured)) {
+            (Self::Text(Some(text)), Some((runtime, captured))) if !text.as_str().is_empty() => {
+                super::dictionary::selected_categorical_text(text, runtime, captured)
+            }
+            (Self::Text(Some(text)), None) if !text.as_str().is_empty() => Ok((*text).clone()),
+            (Self::Characters(units), Some((runtime, captured))) if !units.is_empty() => {
+                crate::call::argument_text::copy_chars_captured(units, runtime, captured)
+            }
+            (Self::Characters(units), None) if !units.is_empty() => {
+                crate::call::argument_text::copy_chars(units, None)
+            }
+            _ => Err(invalid_argument(
+                "nominal level labels must be nonempty and nonmissing",
+            )),
         }
     }
 }

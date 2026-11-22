@@ -127,7 +127,7 @@ impl<'a> CategoricalLabelView<'a> {
     ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
         projection_workspace(runtime)?;
         let mut seen = HashSet::with_capacity(self.categories.len());
-        self.validate_dictionary(runtime, || projection_workspace(runtime), |label| seen.insert(label)).await
+        Self::validate_dictionary(self.categories, runtime, || projection_workspace(runtime), |label| seen.insert(label)).await
     }
 
     /// Validate the original dictionary using exact scratch under the
@@ -138,8 +138,21 @@ impl<'a> CategoricalLabelView<'a> {
         runtime: &crate::context::RuntimeContext,
         captured: &CapturedHostAllocation,
     ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
+        Self::validate_dictionary_values_captured(self.categories, Some(runtime), Some(captured)).await
+    }
+
+    pub(super) async fn validate_dictionary_values_captured(
+        categories: &'a [StringElement],
+        runtime: Option<&crate::context::RuntimeContext>,
+        captured: Option<&CapturedHostAllocation>,
+    ) -> BuiltinResult<&'a [StringElement]> {
         use crate::context::host_allocation::frame_hash_table_retained_bytes;
 
+        let Some((runtime, captured)) = runtime.zip(captured) else {
+            projection_workspace(runtime)?;
+            let mut seen = HashSet::with_capacity(categories.len());
+            return Self::validate_dictionary(categories, runtime, || projection_workspace(runtime), |label| seen.insert(label)).await;
+        };
         let error = |cause| host_allocation_runtime_error(
             Some(runtime),
             "RunMat:categorical:AllocationFailed",
@@ -149,32 +162,32 @@ impl<'a> CategoricalLabelView<'a> {
         let check = || captured.check(runtime).map_err(error);
         check()?;
         if !captured.is_managed() {
-            let mut seen = HashSet::with_capacity(self.categories.len());
-            return self.validate_dictionary(Some(runtime), check, |label| seen.insert(label)).await;
+            let mut seen = HashSet::with_capacity(categories.len());
+            return Self::validate_dictionary(categories, Some(runtime), check, |label| seen.insert(label)).await;
         }
-        if self.categories.is_empty() {
-            return Ok(self.categories);
+        if categories.is_empty() {
+            return Ok(categories);
         }
-        let bytes = frame_hash_table_retained_bytes::<&str, ()>(self.categories.len()).map_err(error)?;
+        let bytes = frame_hash_table_retained_bytes::<&str, ()>(categories.len()).map_err(error)?;
         let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
         let receipt = captured.admit(runtime, plan).map_err(error)?
             .ok_or_else(|| error(HostAllocationError::StaleAuthority))?;
         let allocator = receipt.collection_allocator(runtime).map_err(error)?;
         let mut seen = hashbrown::HashSet::with_hasher_in(std::collections::hash_map::RandomState::new(), allocator);
-        seen.try_reserve(self.categories.len()).map_err(|_| error(HostAllocationError::Numeric(
+        seen.try_reserve(categories.len()).map_err(|_| error(HostAllocationError::Numeric(
             runmat_value::ExactHostNumericAllocationError::AllocationFailed,
         )))?;
-        self.validate_dictionary(Some(runtime), check, |label| seen.insert(label)).await
+        Self::validate_dictionary(categories, Some(runtime), check, |label| seen.insert(label)).await
     }
 
     async fn validate_dictionary(
-        &self,
+        categories: &'a [StringElement],
         runtime: Option<&crate::context::RuntimeContext>,
         check: impl Fn() -> BuiltinResult<()>,
         mut insert: impl FnMut(&'a str) -> bool,
     ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
         let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
-        for category in self.categories {
+        for category in categories {
             check()?;
             let label = category
                 .as_str()
@@ -197,7 +210,7 @@ impl<'a> CategoricalLabelView<'a> {
             }
         }
         check()?;
-        Ok(self.categories)
+        Ok(categories)
     }
 
     /// Project observations through the same exact typed decoder. None selects

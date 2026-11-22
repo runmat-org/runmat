@@ -9,6 +9,7 @@ use crate::context::host_allocation::{
 };
 use crate::context::RuntimeContext;
 use crate::execution::{object::replacement, CpuCooperationBudget, RootedValue};
+use runmat_value::Utf8Text;
 
 pub(in crate::builtins::table) async fn nominal_levels(
     runtime: Option<&RuntimeContext>,
@@ -171,20 +172,7 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
 ) -> BuiltinResult<RootedValue> {
     let mut work = LevelRead::capture(runtime)?;
     let source = work.root(value)?;
-    let (object, labels) = work.view(&source, "droplevels").await?;
-    // Nominal construction and encoding guarantee only these plain fields.
-    // Reject a forged object whose state a fresh nominal result cannot keep.
-    if object.property_count() != 4
-        || object.dynamic_property_count() != 0
-        || object.selected_class().is_some()
-        || object.has_native_payload()
-        || !matches!(object.property("Ordinal"), Some(Value::Bool(false)))
-        || !matches!(object.property("Protected"), Some(Value::Bool(false)))
-    {
-        return Err(invalid_variable(
-            "droplevels requires canonical nominal storage",
-        ));
-    }
+    let (object, labels) = work.mutation_view(&source, "droplevels").await?;
     let dictionary = dictionary(object)?;
     let owner = work
         .captured
@@ -242,49 +230,138 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
             }),
     )
     .await?;
-    let shape = labels.shape();
     let codes = work
-        .tensor(
-            shape.len(),
-            labels.len(),
-            |axis| shape[axis],
-            async |data, work| {
-                for (index, code) in data.iter_mut().enumerate() {
-                    let target = labels
-                        .observation_index_at(index)?
-                        .map_or(0, |level| mapping[level]);
-                    *code = if target == 0 { f64::NAN } else { target as f64 };
-                    work.completed().await?;
-                }
-                Ok(())
-            },
-        )
+        .remap_codes(&labels, |level| mapping[level].checked_sub(1))
         .await?;
     drop(mapping);
-    // Build fresh class and property metadata with the output owner. Generic
-    // replacement can promote the input's metadata, which would survive a
-    // cancelled output through any still-live source aliases.
-    let fields = categorical_code_fields(codes, dictionary, false, false);
-    let fields = fields.iter().map(|(name, value)| (*name, value));
-    let output = match work.runtime.zip(work.captured.as_ref()) {
-        Some((runtime, captured)) => {
-            crate::execution::object::construct_object_with_metadata_in_captured_context(
-                runtime,
-                captured,
-                NOMINAL_CLASS.display_name(),
-                fields,
-                None,
-                None,
-            )?
+    work.publish_nominal(codes, dictionary)
+}
+
+pub(in crate::builtins::table) async fn nominal_add_levels(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    new_levels: Value,
+) -> BuiltinResult<RootedValue> {
+    let mut work = LevelRead::capture(runtime)?;
+    let source = work.root(value)?;
+    let new_levels = work.root(new_levels)?;
+    let (object, labels) = work.mutation_view(&source, "addlevels").await?;
+    let queries = LevelQueries::from_value(new_levels.value())?;
+    if queries.len() == 0 {
+        return Ok(source);
+    }
+    let original = dictionary(object)?;
+    let count = original
+        .len()
+        .checked_add(queries.len())
+        .ok_or_else(|| work.allocation(HostAllocationError::Overflow))?;
+    if !u64::try_from(count).is_ok_and(|count| count <= (1_u64 << 53)) {
+        return Err(invalid_variable(
+            "nominal dictionary exceeds exact code storage",
+        ));
+    }
+    let owner = work
+        .captured
+        .as_ref()
+        .and_then(CapturedHostAllocation::control_owner);
+    let mut additions = HostControlVec::with_capacity(queries.len(), owner.as_ref())
+        .map_err(|cause| work.allocation(cause))?;
+    for index in 0..queries.len() {
+        let label = queries
+            .at(index)?
+            .to_label(runtime, work.captured.as_ref())?;
+        additions
+            .try_push(label)
+            .map_err(|_| invalid_variable("nominal label count changed"))?;
+        work.completed().await?;
+    }
+    let result = selected_categorical_dictionary(
+        runtime,
+        work.captured.as_ref(),
+        count,
+        original.iter().map(dictionary_text).chain(additions.iter()),
+    )
+    .await?;
+    drop(additions);
+    work.finish_dictionary_edit(&labels, result).await
+}
+
+pub(in crate::builtins::table) async fn nominal_set_labels(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    new_labels: Value,
+    selected: Option<&Value>,
+) -> BuiltinResult<RootedValue> {
+    let mut work = LevelRead::capture(runtime)?;
+    let source = work.root(value)?;
+    let new_labels = work.root(new_labels)?;
+    let (object, labels) = work.mutation_view(&source, "setlabels").await?;
+    let renamed = LevelQueries::from_value(new_labels.value())?;
+    let selected = selected.map(LevelQueries::from_value).transpose()?;
+    let original = dictionary(object)?;
+    let selected_count = selected.as_ref().map_or(original.len(), LevelQueries::len);
+    if renamed.len() != selected_count {
+        return Err(invalid_argument(
+            "setlabels requires one new label for every selected level",
+        ));
+    }
+    if selected_count == 0 {
+        return Ok(source);
+    }
+    let owner = work
+        .captured
+        .as_ref()
+        .and_then(CapturedHostAllocation::control_owner);
+    let mut replacements =
+        HostControlVec::<Option<Utf8Text>>::with_capacity(original.len(), owner.as_ref())
+            .map_err(|cause| work.allocation(cause))?;
+    for _ in original {
+        replacements
+            .try_push(None)
+            .map_err(|_| invalid_variable("nominal label count changed"))?;
+        work.completed().await?;
+    }
+    for index in 0..selected_count {
+        // Resolve against the original dictionary, so renames are simultaneous.
+        let target = if let Some(selected) = &selected {
+            work.locate(original, &selected.at(index)?)
+                .await?
+                .ok_or_else(|| invalid_argument("setlabels: levels must name declared levels"))?
+        } else {
+            index
+        };
+        if replacements[target].is_some() {
+            return Err(invalid_argument(
+                "setlabels: a level may be selected only once",
+            ));
         }
-        None => crate::execution::object::construct_object_from_borrowed_fields(
-            None,
-            NOMINAL_CLASS.display_name(),
-            fields,
-        )?,
-    };
-    work.check()?;
-    Ok(output)
+        replacements[target] = Some(
+            renamed
+                .at(index)?
+                .to_label(runtime, work.captured.as_ref())?,
+        );
+        work.completed().await?;
+    }
+    let result = selected_categorical_dictionary(
+        runtime,
+        work.captured.as_ref(),
+        original.len(),
+        original
+            .iter()
+            .zip(replacements.iter())
+            .map(|(prior, replacement)| {
+                replacement
+                    .as_ref()
+                    .unwrap_or_else(|| dictionary_text(prior))
+            }),
+    )
+    .await?;
+    drop(replacements);
+    work.finish_dictionary_edit(&labels, result).await
+}
+
+fn dictionary_text(element: &StringElement) -> &Utf8Text {
+    element.text_ref().expect("checked categorical dictionary")
 }
 
 fn dictionary(object: &ObjectInstance) -> BuiltinResult<&[StringElement]> {
@@ -340,6 +417,104 @@ impl<'a> LevelRead<'a> {
         }
         self.check()?;
         Ok((object, view))
+    }
+
+    async fn mutation_view<'value>(
+        &self,
+        source: &'value RootedValue,
+        name: &str,
+    ) -> BuiltinResult<(&'value ObjectInstance, CategoricalLabelView<'value>)> {
+        let (object, labels) = self.view(source, name).await?;
+        // Fresh nominal values have these four canonical fields. Preserve
+        // the plain class and reject forged state this edit cannot keep.
+        if object.property_count() != 4
+            || object.dynamic_property_count() != 0
+            || object.selected_class().is_some()
+            || object.has_native_payload()
+            || !matches!(object.property("Ordinal"), Some(Value::Bool(false)))
+            || !matches!(object.property("Protected"), Some(Value::Bool(false)))
+        {
+            return Err(invalid_variable(format!(
+                "{name} requires canonical nominal storage"
+            )));
+        }
+        Ok((object, labels))
+    }
+
+    async fn finish_dictionary_edit(
+        &mut self,
+        labels: &CategoricalLabelView<'_>,
+        dictionary: StringArray,
+    ) -> BuiltinResult<RootedValue> {
+        CategoricalLabelView::validate_dictionary_values_captured(
+            dictionary.data(),
+            self.runtime,
+            self.captured.as_ref(),
+        )
+        .await?;
+        let codes = if self
+            .captured
+            .as_ref()
+            .is_some_and(CapturedHostAllocation::is_managed)
+        {
+            self.remap_codes(labels, Some).await?
+        } else {
+            labels.checked_code_component(self.runtime).await?.clone()
+        };
+        self.publish_nominal(codes, dictionary)
+    }
+
+    async fn remap_codes(
+        &mut self,
+        labels: &CategoricalLabelView<'_>,
+        selected: impl Fn(usize) -> Option<usize>,
+    ) -> BuiltinResult<Tensor> {
+        let shape = labels.shape();
+        self.tensor(
+            shape.len(),
+            labels.len(),
+            |axis| shape[axis],
+            async |data, work| {
+                for (index, code) in data.iter_mut().enumerate() {
+                    *code = labels
+                        .observation_index_at(index)?
+                        .and_then(&selected)
+                        .map_or(f64::NAN, |level| (level + 1) as f64);
+                    work.completed().await?;
+                }
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    fn publish_nominal(
+        &self,
+        codes: Tensor,
+        dictionary: StringArray,
+    ) -> BuiltinResult<RootedValue> {
+        // Fresh metadata cannot leave claims on still-live source aliases.
+        let fields = categorical_code_fields(codes, dictionary, false, false);
+        let fields = fields.iter().map(|(name, value)| (*name, value));
+        let output = match self.runtime.zip(self.captured.as_ref()) {
+            Some((runtime, captured)) => {
+                crate::execution::object::construct_object_with_metadata_in_captured_context(
+                    runtime,
+                    captured,
+                    NOMINAL_CLASS.display_name(),
+                    fields,
+                    None,
+                    None,
+                )?
+            }
+            None => crate::execution::object::construct_object_from_borrowed_fields(
+                None,
+                NOMINAL_CLASS.display_name(),
+                fields,
+            )?,
+        };
+        self.check()?;
+        Ok(output)
     }
 
     fn allocation(&self, error: HostAllocationError) -> crate::RuntimeError {

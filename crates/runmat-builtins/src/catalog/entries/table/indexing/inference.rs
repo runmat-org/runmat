@@ -185,6 +185,28 @@ pub(super) fn nominal_droplevels(request: &CallRequest, entry: &BuiltinCatalogEn
     finish_fixed(entry, request, nominal_result(shape), diagnostics)
 }
 
+pub(super) fn nominal_addlevels(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    nominal_edit(request, entry, 2)
+}
+
+pub(super) fn nominal_setlabels(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    nominal_edit(request, entry, 3)
+}
+
+fn nominal_edit(request: &CallRequest, entry: &BuiltinCatalogEntry, max: usize) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !(2..=max).contains(&request.arguments.len()) {
+        diagnostics.push(argument_error("RM-NOMINAL-READ-ARITY", "expected a nominal array and label arguments", 0));
+    }
+    diagnostics.extend(nominal_receiver(request, 0));
+    for position in 1..max {
+        diagnostics.extend(nominal_query(request, position));
+    }
+    let shape = request.arguments.first()
+        .map_or(ShapeFact::Unknown, |argument| argument.shape.clone());
+    finish_fixed(entry, request, nominal_result(shape), diagnostics)
+}
+
 pub(super) fn nominal_islevel(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.len() != 2 {

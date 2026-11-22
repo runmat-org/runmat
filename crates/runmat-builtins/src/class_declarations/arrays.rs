@@ -88,7 +88,7 @@ fn build_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaratio
             standard::NOMINAL,
             real_property("Codes"),
             Vec::new(),
-            vec!["droplevels", "getlabels", "getlevels", "isundefined", "levelcounts", "subsref"],
+            vec!["addlevels", "droplevels", "getlabels", "getlevels", "isundefined", "levelcounts", "setlabels", "subsref"],
         )
     } else if identity.is(standard::DL_ARRAY) {
         (

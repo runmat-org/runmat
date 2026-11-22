@@ -38,7 +38,7 @@ fn path() -> ValueFact {
 
 #[test]
 fn methods_have_distinct_canonical_bindings_and_signatures() {
-    assert_eq!(ENTRIES.len(), 11);
+    assert_eq!(ENTRIES.len(), 13);
     for entry in ENTRIES {
         assert_eq!(entry.bindings, &REQUIRED_DEFAULT_BINDING);
         assert_eq!(
@@ -198,6 +198,16 @@ fn nominal_labels_are_cell_character_rows_and_general_paths_remain_unknown() {
     let dropped = infer_catalog_call(&nominal::DROPLEVELS_ENTRY, &call(vec![input.clone(), labels], 1));
     assert!(dropped.diagnostics.is_empty());
     assert_eq!(dropped.outputs[0].shape, input.shape);
+    let args = vec![input.clone(), ValueFact::scalar(ValueKindFact::String)];
+    for entry in [&nominal::ADDLEVELS_ENTRY, &nominal::SETLABELS_ENTRY] {
+        let changed = infer_catalog_call(entry, &call(args.clone(), 1));
+        assert!(changed.diagnostics.is_empty());
+        assert_eq!(changed.outputs[0].shape, input.shape);
+    }
+    let mut subset = args.clone();
+    subset.push(ValueFact::scalar(ValueKindFact::Character));
+    assert!(infer_catalog_call(&nominal::SETLABELS_ENTRY, &call(subset.clone(), 1)).diagnostics.is_empty());
+    assert!(!infer_catalog_call(&nominal::ADDLEVELS_ENTRY, &call(subset, 1)).diagnostics.is_empty());
     assert!(!infer_catalog_call(
         &nominal::GETLABELS_ENTRY,
         &call(vec![receiver(standard::CATEGORICAL)], 1)

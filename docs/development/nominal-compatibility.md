@@ -33,6 +33,13 @@ the original finite host authority. Cancellation releases the tentative
 output and its scratch without charging the live input. Dotted method lookup
 still requires unrestricted host workspace.
 
+`addlevels(A,newlevels)` appends unused levels in the supplied order.
+`setlabels(A,labels)` replaces every label in dictionary order. Use
+`setlabels(A,labels,levels)` to rename selected levels together; the third
+argument refers to the original labels. Both edits preserve the observation
+shape and codes. Direct calls admit the tentative dictionary under finite host
+authority. RunMat requires nonempty, unique final labels.
+
 The table/indexing catalog gives the receiver-first methods and
 `nominal.subsref` method-only bindings. The separate `islevel` binding
 checks the receiver in the second argument. The constructor calls the existing table class registration owner;
@@ -97,6 +104,8 @@ textMatrix = islevel(['low ';'none'],A);
 characterColumn = islevel(['l';'h'],A);
 emptyNames = islevel('',A);
 dropped = droplevels(A,{'high'});
+added = addlevels(A,{'new'});
+swapped = setlabels(A,{'high','low'},{'low','high'});
 unknownRemoval = droplevels(A,{'absent'});
 ```
 
@@ -111,8 +120,14 @@ claiming parity for those cases.
 Compare empty and padded character membership, the exact missing-label
 diagnostic, and repeated labels in explicit removal lists with R2026a.
 
-The remaining legacy methods include `addlevels`,
-`mergelevels`, `reorderlevels` and `setlabels`. Assignment, concatenation,
+The current [addlevels reference](https://www.mathworks.com/help/stats/nominal.addlevels.html)
+specifies ordered append, and the [setlabels reference](https://www.mathworks.com/help/stats/nominal.setlabels.html)
+specifies full and selective renaming. Verify conflicting or missing labels,
+repeated selectors and padded character rows against R2026a. The release
+archive pages could not be read during this review.
+
+The remaining legacy methods include `mergelevels` and `reorderlevels`.
+Assignment, concatenation,
 conversions, summary and grouping still need their legacy dispatch contracts.
 RunMat's current ordinal constructor produces an ordinal categorical value.
 These methods accept only the distinct nominal class.

@@ -27,7 +27,7 @@ const UPDATED: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Nominal array with the original shape and the remaining levels.",
+    description: "Nominal array with the original observation shape and the updated dictionary.",
 };
 const S: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "S",
@@ -105,6 +105,30 @@ const DROPLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor { label: "B = nominal.droplevels(A)", inputs: &[A], outputs: &[UPDATED] },
         BuiltinSignatureDescriptor { label: "B = nominal.droplevels(A, oldlevels)", inputs: &[A, BuiltinParamDescriptor { name: "oldlevels", ..QUERY }], outputs: &[UPDATED] },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const ADDLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "B = nominal.addlevels(A, newlevels)",
+        inputs: &[A, BuiltinParamDescriptor { name: "newlevels", ..QUERY }], outputs: &[UPDATED],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: ERRORS,
+};
+const SETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "B = nominal.setlabels(A, labels)",
+            inputs: &[A, BuiltinParamDescriptor { name: "labels", ..QUERY }], outputs: &[UPDATED],
+        },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal.setlabels(A, labels, levels)",
+            inputs: &[A, BuiltinParamDescriptor { name: "labels", ..QUERY }, QUERY], outputs: &[UPDATED],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
@@ -260,6 +284,54 @@ const DROPLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
+const ADDLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.addlevels"), slug: Some("nominal.addlevels"),
+    summary: "Append levels to a nominal array.",
+    description: "`addlevels(A,newlevels)` appends declared levels in the supplied order. No existing observation changes, and the new levels start unused.",
+    keywords: &["nominal", "addlevels", "dictionary"],
+    related: &["nominal", "nominal.droplevels", "nominal.levelcounts"],
+    sections: &[BuiltinDocumentationSection { heading: "Add labels", paragraphs: &[
+        "Use a string array, a cell array of character vectors, or character rows. Each label must be nonempty and distinct from the existing and other new labels.",
+        "Direct calls support finite host memory through measured output and dictionary remapping. Dotted lookup currently requires unrestricted host workspace.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "add-unused-nominal-level", title: "Append an unused level",
+        program: "A = nominal([3 1], {'low','high'}, [1 3]); B = addlevels(A,{'new'});",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(getlabels(B),{'low','high','new'})); assert(isequal(levelcounts(B),[1 1 0]));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks addlevels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.addlevels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+const SETLABELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("nominal.setlabels"), slug: Some("nominal.setlabels"),
+    summary: "Rename levels of a nominal array.",
+    description: "`setlabels(A,labels)` renames all levels in dictionary order. Pass the old labels as the third argument to rename only those levels.",
+    keywords: &["nominal", "setlabels", "rename"],
+    related: &["nominal", "nominal.addlevels", "nominal.getlabels"],
+    sections: &[BuiltinDocumentationSection { heading: "Rename together", paragraphs: &[
+        "Supply one new label for each level being renamed. RunMat resolves all selected levels against the input dictionary before renaming, so two selected levels can swap names. The result keeps the input shape, level order and undefined observations.",
+        "RunMat requires distinct, nonempty final labels. Direct calls support finite host memory; dotted lookup requires unrestricted workspace.",
+    ]}],
+    examples: &[BuiltinExample {
+        id: "rename-selected-nominal-level", title: "Rename one level",
+        program: "A = nominal([3 1], {'low','high'}, [1 3]); B = setlabels(A,{'upper'},{'high'});",
+        display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(getlabels(B),{'low','upper'})); assert(isequal(size(B),size(A)));" },
+    }],
+    example_exemption: None, faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MathWorks setlabels reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/stats/nominal.setlabels.html") }, IMPLEMENTATION],
+    media: &[], evidence: EVIDENCE, introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
 const LEVELCOUNTS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("nominal.levelcounts"), slug: Some("nominal.levelcounts"),
@@ -354,6 +426,14 @@ pub(super) const ISLEVEL_ENTRY: BuiltinCatalogEntry = super::entry(
 pub(super) const DROPLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.droplevels",
     DROPLEVELS_DOCUMENTATION, &DROPLEVELS_DESCRIPTOR, super::inference::nominal_droplevels, false, &[],
+);
+pub(super) const ADDLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.addlevels",
+    ADDLEVELS_DOCUMENTATION, &ADDLEVELS_DESCRIPTOR, super::inference::nominal_addlevels, false, &[],
+);
+pub(super) const SETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
+    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.setlabels",
+    SETLABELS_DOCUMENTATION, &SETLABELS_DESCRIPTOR, super::inference::nominal_setlabels, false, &[],
 );
 pub(super) const LEVELCOUNTS_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.levelcounts",

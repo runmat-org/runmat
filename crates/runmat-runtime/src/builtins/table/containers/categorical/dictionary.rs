@@ -8,6 +8,18 @@ use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
 use runmat_value::{ExactArrayStorage, SharedShape, Utf8Text};
 
+pub(super) fn selected_categorical_text(
+    text: &Utf8Text,
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+) -> BuiltinResult<Utf8Text> {
+    if text.has_retained_claim() || !captured.is_managed() {
+        Ok(text.clone())
+    } else {
+        crate::call::argument_text::copy_parts_captured(&[text.as_str()], runtime, captured)
+    }
+}
+
 /// Allocate a new dictionary in declared order. The new slots and shape
 /// retain their own claims. An unclaimed source label is copied so abandoned
 /// construction cannot leave a new claim on the original dictionary.
@@ -62,11 +74,7 @@ pub(super) async fn selected_categorical_dictionary<'a>(
             ExactArrayStorage::try_begin(count, &permit).map_err(|cause| error(cause.into()))?;
         for text in texts {
             check()?;
-            let output = if text.has_retained_claim() {
-                text.clone()
-            } else {
-                crate::call::argument_text::copy_parts_captured(&[text.as_str()], runtime, owner)?
-            };
+            let output = selected_categorical_text(text, runtime, owner)?;
             slots.try_push(StringElement::Text(output)).map_err(|_| {
                 invalid_variable("categorical dictionary slots exceeded their selected extent")
             })?;
