@@ -72,7 +72,7 @@ pub fn title_layouts(
 mod tests {
     use super::*;
 
-    const LOGO_DRAWING: &str = "drawing plate {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = \"Title\", source = { source = literal, text = \"Plate\" } },\n            { label = \"\", source = { source = image, file = \"runmat-logo.svg\" } },\n        ]\n    }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n    }\n}\n";
+    const LOGO_DRAWING: &str = "drawing plate {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = \"Title\", source = { source = literal, text = \"Plate\" } },\n            { label = \"\", source = { source = image, file = \"runmat-logo.svg\" } },\n        ]\n    }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n    }\n}\n";
 
     #[test]
     fn a_logo_field_draws_the_svg_outline_in_its_cell_and_a_missing_file_warns() {

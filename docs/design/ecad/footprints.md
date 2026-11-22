@@ -42,23 +42,23 @@ A `footprint` declaration is the full land pattern: pads, courtyard, silkscreen,
 footprint gps_lcc12 = {
     description = "12-pad LCC GPS module, 10.1 x 9.7 mm"
     pads = [
-        { number = "1", shape = rect, size = [1.5, 0.8], at = [-4.3, 3.175], layers = smd },
-        { number = "2", shape = rect, size = [1.5, 0.8], at = [-4.3, 1.905], layers = smd },
-        { number = "3", shape = rect, size = [1.5, 0.8], at = [-4.3, 0.635], layers = smd },
-        { number = "4", shape = rect, size = [1.5, 0.8], at = [-4.3, -0.635], layers = smd },
-        { number = "5", shape = rect, size = [1.5, 0.8], at = [-4.3, -1.905], layers = smd },
-        { number = "6", shape = rect, size = [1.5, 0.8], at = [-4.3, -3.175], layers = smd },
-        { number = "7", shape = rect, size = [1.5, 0.8], at = [4.3, -3.175], layers = smd },
-        { number = "8", shape = rect, size = [1.5, 0.8], at = [4.3, -1.905], layers = smd },
-        { number = "9", shape = rect, size = [1.5, 0.8], at = [4.3, -0.635], layers = smd },
-        { number = "10", shape = rect, size = [1.5, 0.8], at = [4.3, 0.635], layers = smd },
-        { number = "11", shape = rect, size = [1.5, 0.8], at = [4.3, 1.905], layers = smd },
-        { number = "12", shape = rect, size = [1.5, 0.8], at = [4.3, 3.175], layers = smd },
+        { number = "1", shape = rect, size = [1.5, 0.8] mm, at = [-4.3, 3.175] mm, layers = smd },
+        { number = "2", shape = rect, size = [1.5, 0.8] mm, at = [-4.3, 1.905] mm, layers = smd },
+        { number = "3", shape = rect, size = [1.5, 0.8] mm, at = [-4.3, 0.635] mm, layers = smd },
+        { number = "4", shape = rect, size = [1.5, 0.8] mm, at = [-4.3, -0.635] mm, layers = smd },
+        { number = "5", shape = rect, size = [1.5, 0.8] mm, at = [-4.3, -1.905] mm, layers = smd },
+        { number = "6", shape = rect, size = [1.5, 0.8] mm, at = [-4.3, -3.175] mm, layers = smd },
+        { number = "7", shape = rect, size = [1.5, 0.8] mm, at = [4.3, -3.175] mm, layers = smd },
+        { number = "8", shape = rect, size = [1.5, 0.8] mm, at = [4.3, -1.905] mm, layers = smd },
+        { number = "9", shape = rect, size = [1.5, 0.8] mm, at = [4.3, -0.635] mm, layers = smd },
+        { number = "10", shape = rect, size = [1.5, 0.8] mm, at = [4.3, 0.635] mm, layers = smd },
+        { number = "11", shape = rect, size = [1.5, 0.8] mm, at = [4.3, 1.905] mm, layers = smd },
+        { number = "12", shape = rect, size = [1.5, 0.8] mm, at = [4.3, 3.175] mm, layers = smd },
     ]
-    courtyard = rect([-5.3, -5.1], [5.3, 5.1])
-    silk = [line([-5.05, 4.85], [5.05, 4.85]), line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, 4.1], 0.15, fill = true)]
-    fab = [rect([-5.05, -4.85], [5.05, 4.85]), text([0, 0], "${REFERENCE}")]
-    body = { height = 2.4, model = "gps_module.step" }
+    courtyard = rect([-5.3, -5.1] mm, [5.3, 5.1] mm)
+    silk = [line([-5.05, 4.85] mm, [5.05, 4.85] mm), line([-5.05, -4.85] mm, [5.05, -4.85] mm), circle([-5.6, 4.1] mm, 0.15 mm, fill = true)]
+    fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm), text([0, 0] mm, "${REFERENCE}")]
+    body = { height = 2.4 mm, model = "gps_module.step" }
 }
 ```
 
@@ -190,11 +190,11 @@ A part's schematic symbol is generated from its pins unless the part names a `sy
 
 ```circuit fragment
 symbol buffer = {
-    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])]
+    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]] mm)]
     pins = [
-        { name = IN, at = [-5.08, 0], dir = right },
-        { name = OUT, at = [5.08, 0], dir = left },
-        { name = VCC, at = [0, 5.08], dir = down },
+        { name = IN, at = [-5.08, 0] mm, dir = right },
+        { name = OUT, at = [5.08, 0] mm, dir = left },
+        { name = VCC, at = [0, 5.08] mm, dir = down },
     ]
 }
 ```

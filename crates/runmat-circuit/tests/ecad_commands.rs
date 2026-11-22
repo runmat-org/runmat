@@ -386,8 +386,8 @@ fn at(layout: &str, designator: &str) -> (f64, f64) {
 fn place_brings_staged_footprints_inside_the_outline() {
     let mut staged = files();
     let text = staged[LAYOUT].replace(
-        "footprint R900 = { package = R_0402_1005Metric_IPCN, at = [88, 10]",
-        "footprint R900 = { package = R_0402_1005Metric_IPCN, at = [130, 10]",
+        "footprint R900 = { package = R_0402_1005Metric_IPCN, at = [88, 10] mm",
+        "footprint R900 = { package = R_0402_1005Metric_IPCN, at = [130, 10] mm",
     );
     staged.insert(LAYOUT.into(), text);
     for from in [CIRCUIT, LAYOUT] {

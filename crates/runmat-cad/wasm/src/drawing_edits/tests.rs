@@ -8,7 +8,7 @@ const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part
 const PART: &str = "/p/bracket.part";
 const PATH: &str = "/p/bracket.drawing";
 
-const EMPTY: &str = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n    }\n}\n";
+const EMPTY: &str = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n    }\n}\n";
 
 struct Bench {
     files: Files,
@@ -153,7 +153,7 @@ fn a_drawing_is_built_by_hand_from_an_empty_sheet() {
         b.text
     );
     assert!(
-        b.text.contains("scale = [4, 1]") && b.text.contains("radius = 6 mm"),
+        b.text.contains("scale = 4/1") && b.text.contains("radius = 6 mm"),
         "{}",
         b.text
     );
@@ -486,7 +486,7 @@ fn items_move_align_relabel_and_delete_with_what_is_drawn_from_them() {
         &["table:revisions"],
     );
     assert_eq!(b.document().tables[0].at, Some([0.0, 0.0]));
-    assert!(b.text.contains("at = [0, 0]"), "{}", b.text);
+    assert!(b.text.contains("at = [0, 0] mm"), "{}", b.text);
     let placed = b.compiled()["projection"]["data"]["layouts"]
         .as_object()
         .unwrap()

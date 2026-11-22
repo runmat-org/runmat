@@ -179,7 +179,7 @@ pub fn auto(
         lines.push("    format a3 = {\n        size = { size = iso, name = A3 },\n        title_block = [\n            { label = \"Part number\", source = { source = property, name = part_number } },\n            { label = \"Material\", source = { source = property, name = material } },\n            { label = \"Scale\", source = { source = scale } },\n            { label = \"Sheet\", source = { source = sheet_number } }\n        ]\n    }\n".into());
     }
     let (vf, vt, vr) = (fresh("front"), fresh("top"), fresh("right"));
-    let p = |v: [f64; 2]| format!("[{}, {}]", v[0].round(), v[1].round());
+    let p = |v: [f64; 2]| format!("[{}, {}] mm", v[0].round(), v[1].round());
     views.push(format!("        view {vf} = standard(orientation = front, {file}, at = {}, display = hidden_lines)", p(front)));
     views.push(format!("        view {vt} = projected(from = {vf}, direction = up, {file}, at = {}, display = hidden_lines)", p(top)));
     views.push(format!("        view {vr} = projected(from = {vf}, direction = right, {file}, at = {}, display = hidden_lines)", p(right)));
@@ -212,7 +212,7 @@ pub fn auto(
     if new_sheet {
         lines.insert(
             1,
-            format!("    sheet {sheet} {{\n        format = a3\n        scale = [{sn}, {sd}]\n        projection = third_angle\n\n{views}\n    }}\n"),
+            format!("    sheet {sheet} {{\n        format = a3\n        scale = {sn}/{sd}\n        projection = third_angle\n\n{views}\n    }}\n"),
         );
     }
     let body = lines.join("\n");

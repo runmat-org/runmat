@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { boardUnitsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -317,4 +317,22 @@ test('a drawing sheet becomes a scope holding its views and tables', () => {
   ].join('\n');
   assert.equal(sheetsRule(text), expected);
   assert.equal(sheetsRule(expected), expected);
+});
+
+test('sheet positions carry their unit and scales are fractions', () => {
+  const text = 'drawing d {\n    sheet s1 {\n        scale = [1, 2]\n        view front = standard(model = rig, at = [100, 82.5], scale = [1, 5])\n    }\n    annotation n = note(text = "A", view = front, at = [-3, 4] in)\n}\n';
+  const expected = 'drawing d {\n    sheet s1 {\n        scale = 1/2\n        view front = standard(model = rig, at = [100, 82.5] mm, scale = 1/5)\n    }\n    annotation n = note(text = "A", view = front, at = [-3, 4] in)\n}\n';
+  assert.equal(sheetUnitsRule(text), expected);
+  assert.equal(sheetUnitsRule(expected), expected);
+  assert.equal(convertDesignSource(text, 'drawing').text, expected);
+});
+
+test('board lengths and angles carry their unit', () => {
+  const text = 'layout io {\n    outline = [[0, 0], [100, 0], [100, 80]]\n    footprint R1 = { package = R0402, at = [10.5, 20], rotation = 90 }\n    track GND = { layer = F.Cu, width = 12 mil, from = [0.1 in, 20], to = [30, 20] }\n    package R0402 = {\n        pads = [{ number = "1", size = [0.5, 0.6], at = [-0.5, 0], drill = { diameter = 1, slot = 2 } }],\n        courtyard = rect([-1, -0.5], [1, 0.5]),\n        fab = circle([0, 0], 0.5, width = 0.1)\n    }\n}\n';
+  const expected = 'layout io {\n    outline = [[0, 0], [100, 0], [100, 80]] mm\n    footprint R1 = { package = R0402, at = [10.5, 20] mm, rotation = 90 deg }\n    track GND = { layer = F.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [30, 20] mm }\n    package R0402 = {\n        pads = [{ number = "1", size = [0.5, 0.6] mm, at = [-0.5, 0] mm, drill = { diameter = 1 mm, slot = 2 mm } }],\n        courtyard = rect([-1, -0.5] mm, [1, 0.5] mm),\n        fab = circle([0, 0] mm, 0.5 mm, width = 0.1 mm)\n    }\n}\n';
+  assert.equal(boardUnitsRule(text, 'circuit.layout'), expected);
+  assert.equal(boardUnitsRule(expected, 'circuit.layout'), expected);
+  // In a circuit, only footprints and symbols: a schematic placement stays as written.
+  const circuit = 'circuit c {\n    component R1 : R = { at = [10, 20] }\n}\nsymbol op = { pins = [{ name = A, at = [-5.08, 0], dir = right, length = 2.54 }] }\n';
+  assert.equal(boardUnitsRule(circuit, 'circuit'), 'circuit c {\n    component R1 : R = { at = [10, 20] }\n}\nsymbol op = { pins = [{ name = A, at = [-5.08, 0] mm, dir = right, length = 2.54 mm }] }\n');
 });

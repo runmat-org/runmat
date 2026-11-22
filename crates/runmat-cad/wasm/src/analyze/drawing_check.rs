@@ -770,7 +770,7 @@ mod tests {
         )
     }
 
-    const FRONT: &str = "    view front = standard(orientation = front, model = { part = bracket }, at = [100, 100], display = visible_lines)\n";
+    const FRONT: &str = "    view front = standard(orientation = front, model = { part = bracket }, at = [100, 100] mm, display = visible_lines)\n";
 
     fn check(text: &str) -> Vec<Finding> {
         findings(PATH, text, &files(), &Map::new()).unwrap().0
@@ -784,7 +784,7 @@ mod tests {
     fn a_clean_drawing_has_only_its_empty_material_field() {
         let text = sheet(
             &format!("{FRONT}    annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)\n"),
-            "[1, 1]",
+            "1/1",
         );
         let found = check(&text);
         // The part sets no material: that field is empty, and nothing else is found.
@@ -809,7 +809,7 @@ mod tests {
         // s1.l9 isn't a line of the sketch: the face it names doesn't exist.
         let text = sheet(
             &format!("{FRONT}    annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l9)], view = front)\n"),
-            "[1, 1]",
+            "1/1",
         );
         let found = check(&text);
         let lost = found
@@ -835,8 +835,8 @@ mod tests {
             "part broken {\n    feature body = extrude(profile = sketch.nope, distance = 10 mm)\n}\n".into(),
         );
         let text = sheet(
-            "    view front = standard(orientation = front, model = { part = broken }, at = [100, 100], display = visible_lines)\n",
-            "[1, 1]",
+            "    view front = standard(orientation = front, model = { part = broken }, at = [100, 100] mm, display = visible_lines)\n",
+            "1/1",
         );
         let found = findings(PATH, &text, &files, &Map::new()).unwrap().0;
         assert!(
@@ -847,8 +847,8 @@ mod tests {
         );
         // A model that isn't in the folder at all: the drawing doesn't read.
         let text = sheet(
-            "    view front = standard(orientation = front, model = { part = gone }, at = [100, 100], display = visible_lines)\n",
-            "[1, 1]",
+            "    view front = standard(orientation = front, model = { part = gone }, at = [100, 100] mm, display = visible_lines)\n",
+            "1/1",
         );
         let found = check(&text);
         assert!(
@@ -864,9 +864,9 @@ mod tests {
         // The top view sits on the front; the sheet is at 1:3; the projected top at 2:1 on a
         // 1:3 front; a detail at 1:3, no larger than its parent.
         let body = format!(
-            "{FRONT}    view top = projected(from = front, direction = up, model = {{ part = bracket }}, at = [105, 102], scale = [2, 1], display = visible_lines)\n    view d = detail(from = front, center = edges_between(feature.body.face.side(s1.l1), feature.body.face.end), radius = 4 mm, label = D, model = {{ part = bracket }}, at = [300, 200], display = visible_lines)\n"
+            "{FRONT}    view top = projected(from = front, direction = up, model = {{ part = bracket }}, at = [105, 102] mm, scale = 2/1, display = visible_lines)\n    view d = detail(from = front, center = edges_between(feature.body.face.side(s1.l1), feature.body.face.end), radius = 4 mm, label = D, model = {{ part = bracket }}, at = [300, 200] mm, display = visible_lines)\n"
         );
-        let found = check(&sheet(&body, "[1, 3]"));
+        let found = check(&sheet(&body, "1/3"));
         let has = |rule: &str, item: &str, words: &str| {
             found
                 .iter()
@@ -912,7 +912,7 @@ mod tests {
 
     #[test]
     fn title_block_rules_need_a_title_and_a_number() {
-        let text = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100], display = visible_lines)\n    }\n}\n";
+        let text = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)\n    }\n}\n";
         let found = check(text);
         assert!(
             found.iter().any(|f| f.message.contains("no Title field")),

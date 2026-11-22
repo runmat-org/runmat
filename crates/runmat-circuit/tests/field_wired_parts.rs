@@ -5,10 +5,10 @@ use runmat_circuit::runtime::{check, CompileOptions, Files};
 use runmat_circuit::syntax::{parse_circuit, print_circuit};
 
 const BRANCH: &str = r#"symbol breaker = {
-    body = [line([-1.27, 0], [1.27, 1.27])]
+    body = [line([-1.27, 0] mm, [1.27, 1.27] mm)]
     pins = [
-        { name = LINE, at = [-5.08, 0], dir = right },
-        { name = LOAD, at = [5.08, 0], dir = left },
+        { name = LINE, at = [-5.08, 0] mm, dir = right },
+        { name = LOAD, at = [5.08, 0] mm, dir = left },
     ]
 }
 

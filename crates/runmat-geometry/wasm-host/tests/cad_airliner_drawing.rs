@@ -68,14 +68,14 @@ drawing airliner {
 
     sheet s1 {
         format = a2
-        scale = [1, 200]
+        scale = 1/200
         projection = third_angle
 
-        view front = standard(orientation = front, model = airliner, at = [150, 105], display = visible_lines)
-        view top = projected(from = front, direction = up, model = airliner, at = [150, 280], display = visible_lines)
-        view right = projected(from = front, direction = right, model = airliner, at = [390, 105], display = visible_lines)
+        view front = standard(orientation = front, model = airliner, at = [150, 105] mm, display = visible_lines)
+        view top = projected(from = front, direction = up, model = airliner, at = [150, 280] mm, display = visible_lines)
+        view right = projected(from = front, direction = right, model = airliner, at = [390, 105] mm, display = visible_lines)
 
-        table parts = bom(view = front, at = [330, 230])
+        table parts = bom(view = front, at = [330, 230] mm)
     }
 }
 "#;

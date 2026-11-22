@@ -133,10 +133,10 @@ drawing plate_flat {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view flat = flat_pattern(feature = flat, model = plate_sm, at = [150, 150], display = visible_lines)
+        view flat = flat_pattern(feature = flat, model = plate_sm, at = [150, 150] mm, display = visible_lines)
     }
 }
 "#;

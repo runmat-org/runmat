@@ -23,11 +23,11 @@ drawing lug_views {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = lug, at = [150, 200], display = hidden_lines)
-        view right = projected(from = front, direction = right, model = lug, at = [300, 200], display = hidden_lines)
+        view front = standard(orientation = front, model = lug, at = [150, 200] mm, display = hidden_lines)
+        view right = projected(from = front, direction = right, model = lug, at = [300, 200] mm, display = hidden_lines)
     }
 }
 "#;

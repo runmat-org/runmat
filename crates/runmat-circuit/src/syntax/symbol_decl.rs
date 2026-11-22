@@ -3,11 +3,11 @@
 //!
 //! ```text
 //! symbol opamp_single = {
-//!     body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])],
+//!     body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]] mm)],
 //!     pins = [
-//!         { name = "IN+", at = [-5.08, -1.27], dir = right, length = 2.54 },
-//!         { name = "IN-", at = [-5.08, 1.27], dir = right, length = 2.54 },
-//!         { name = OUT, at = [5.08, 0], dir = left, length = 2.54 }
+//!         { name = "IN+", at = [-5.08, -1.27] mm, dir = right, length = 2.54 mm },
+//!         { name = "IN-", at = [-5.08, 1.27] mm, dir = right, length = 2.54 mm },
+//!         { name = OUT, at = [5.08, 0] mm, dir = left, length = 2.54 mm }
 //!     ]
 //! }
 //! ```
@@ -17,7 +17,7 @@
 
 use super::footprint_decl::{drawn, graphic, graphics_text, Drawn};
 use super::printer::PrintError;
-use super::values::{len, mm_text, point, pt_text, text, val, Fields, Val};
+use super::values::{len, len_text, point, pt_text, text, val, Fields, Val};
 use super::*;
 use crate::geom::mm;
 use crate::ids::Uuid;
@@ -148,7 +148,7 @@ pub fn print(symbol: &Symbol) -> Result<String, PrintError> {
                 pt_text(p.at)
             );
             if p.length != mm(PIN_LENGTH) {
-                s.push_str(&format!(", length = {}", mm_text(p.length)));
+                s.push_str(&format!(", length = {}", len_text(p.length)));
             }
             s.push_str(" }");
             Ok(s)

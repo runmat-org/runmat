@@ -2,7 +2,7 @@ import { ddr_lane } from "./ddr_lane.circuit"
 
 layout ddr_lane {
     circuit = ddr_lane
-    outline = [[-20, -12], [20, -12], [20, 12], [-20, 12]]
+    outline = [[-20, -12], [20, -12], [20, 12], [-20, 12]] mm
     limits = { capability = advanced }
     net_class supply = { track_width = 0.25 mm, clearance = 0.1 mm }
 }

@@ -28,20 +28,20 @@ drawing sheet {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
         view front = standard(
             orientation = front,
             model = plate,
-            at = [130, 120],
+            at = [130, 120] mm,
             display = hidden_lines,
         )
     }
 
     sheet s2 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
     }
 }

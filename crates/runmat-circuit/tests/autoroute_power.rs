@@ -167,8 +167,8 @@ fn a_power_net_with_room_routes_clean() {
 fn new_vias_meet_the_board_limits() {
     let (mut files, _) = esc_without_centre_vias("VBAT");
     let raised = files[LAYOUT].replace(
-        "via_diameter = 0.45, drill = 0.2, annular = 0.1",
-        "via_diameter = 0.6, drill = 0.3, annular = 0.15",
+        "via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm",
+        "via_diameter = 0.6 mm, drill = 0.3 mm, annular = 0.15 mm",
     );
     assert_ne!(raised, files[LAYOUT], "the ESC's limits line changed");
     files.insert(LAYOUT.to_owned(), raised);

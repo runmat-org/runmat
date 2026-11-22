@@ -61,15 +61,15 @@ drawing motor_plate {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = top, model = motor_plate, at = [120, 180], display = hidden_lines)
-        view side = projected(from = front, direction = right, model = motor_plate, at = [260, 180], display = hidden_lines)
-        view a_a = section(from = front, plane = feature.bore.face.wall(c), label = A, model = motor_plate, at = [120, 70], display = hidden_lines)
-        view iso = standard(orientation = isometric, model = motor_plate, at = [320, 80], scale = [1, 1], display = shaded)
+        view front = standard(orientation = top, model = motor_plate, at = [120, 180] mm, display = hidden_lines)
+        view side = projected(from = front, direction = right, model = motor_plate, at = [260, 180] mm, display = hidden_lines)
+        view a_a = section(from = front, plane = feature.bore.face.wall(c), label = A, model = motor_plate, at = [120, 70] mm, display = hidden_lines)
+        view iso = standard(orientation = isometric, model = motor_plate, at = [320, 80] mm, scale = 1/1, display = shaded)
 
-        table holes = hole(view = front, origin = feature.body.face.side(outline.left), at = [300, 260])
+        table holes = hole(view = front, origin = feature.body.face.side(outline.left), at = [300, 260] mm)
         table notes = notes(
             rows = [
                 "MATERIAL: {material}.",
@@ -117,11 +117,11 @@ drawing motor_plate_shop {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = top, model = motor_plate, at = [120, 180], display = hidden_lines)
-        view iso = standard(orientation = isometric, model = motor_plate_2, at = [320, 80], scale = [1, 1], display = shaded)
+        view front = standard(orientation = top, model = motor_plate, at = [120, 180] mm, display = hidden_lines)
+        view iso = standard(orientation = isometric, model = motor_plate_2, at = [320, 80] mm, scale = 1/1, display = shaded)
     }
 }
 ```

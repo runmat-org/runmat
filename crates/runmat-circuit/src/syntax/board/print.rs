@@ -138,7 +138,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
                     x.pt("from", b.a)
                         .pt("to", b.b)
                         .len("radius", b.radius)
-                        .put("angle", f64_text(b.angle));
+                        .put("angle", deg_text(b.angle));
                     if b.keepout != 0 {
                         x.len("keepout", b.keepout);
                     }
@@ -268,7 +268,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         r.put(words::PACKAGE, name_text(&keys[&f.id]))
             .pt("at", f.at);
         if f.rotation != 0.0 {
-            r.put("rotation", f64_text(f.rotation));
+            r.put("rotation", deg_text(f.rotation));
         }
         if f.side != Side::Top {
             r.put("side", side_name(f.side));
@@ -503,7 +503,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             .len("size", t.size)
             .len("thickness", t.thickness);
         if t.angle != 0.0 {
-            r.put("angle", f64_text(t.angle));
+            r.put("angle", deg_text(t.angle));
         }
         r.flag("mirrored", t.mirrored);
         push(

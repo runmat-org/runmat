@@ -326,10 +326,10 @@ drawing bracket {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [100, 100], display = visible_lines)
+        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)
     }
 }
 "#.to_string();
@@ -361,11 +361,7 @@ drawing bracket {
         )
         .unwrap()
         .unwrap();
-        assert!(
-            change.source.contains("scale = [1, 2]"),
-            "{}",
-            change.source
-        );
+        assert!(change.source.contains("scale = 1/2"), "{}", change.source);
         assert_eq!(summary, "Set the scale of front");
         let values: Map<String, Value> =
             serde_json::from_str(r#"{"style":"hidden_visible"}"#).unwrap();
@@ -422,12 +418,12 @@ drawing bracket {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [100, 100], display = visible_lines)
-        view top = projected(from = front, direction = up, model = bracket, at = [100, 180], display = visible_lines)
-        view a_a = section(from = top, plane = origin.yz, label = A, model = bracket, at = [260, 180], display = visible_lines)
+        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [100, 180] mm, display = visible_lines)
+        view a_a = section(from = top, plane = origin.yz, label = A, model = bracket, at = [260, 180] mm, display = visible_lines)
     }
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)

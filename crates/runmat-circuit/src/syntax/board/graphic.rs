@@ -112,7 +112,7 @@ pub(super) fn graphic_text(g: &Graphic, mut r: Rec) -> (&'static str, String) {
                 .put("text", name_text(text))
                 .len("size", *size);
             if *angle != 0.0 {
-                r.put("angle", f64_text(*angle));
+                r.put("angle", deg_text(*angle));
             }
             "text"
         }

@@ -25,18 +25,18 @@ drawing arm {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = arm, at = [157, 164], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = arm, at = [157, 217], display = hidden_lines)
-        view right = projected(from = front, direction = right, model = arm, at = [299, 164], display = visible_lines)
+        view front = standard(orientation = front, model = arm, at = [157, 164] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = arm, at = [157, 217] mm, display = hidden_lines)
+        view right = projected(from = front, direction = right, model = arm, at = [299, 164] mm, display = visible_lines)
         view a_a = section(
             from = top,
             plane = feature.pad.face.side(pad_s.c),
             label = A,
             model = arm,
-            at = [150, 88],
+            at = [150, 88] mm,
             display = hidden_lines,
         )
         view b = detail(
@@ -45,11 +45,11 @@ drawing arm {
             radius = 9 mm,
             label = B,
             model = arm,
-            at = [364, 214],
-            scale = [3, 1],
+            at = [364, 214] mm,
+            scale = 3/1,
             display = hidden_lines,
         )
-        view iso = standard(orientation = isometric, model = arm, at = [339, 102], scale = [1, 1], display = visible_lines)
+        view iso = standard(orientation = isometric, model = arm, at = [339, 102] mm, scale = 1/1, display = visible_lines)
 
         table notes = notes(
             rows = [
@@ -60,7 +60,7 @@ drawing arm {
                 "PART MARK {part_number} NEAR THE KNUCKLE.",
             ],
             width = 185 mm,
-            at = [25, 51],
+            at = [25, 51] mm,
         )
         table revisions = revision(
             rows = [
@@ -68,7 +68,7 @@ drawing arm {
                 { rev = "B", description = "Motor seat to 4x M2 on 12 BC; bore H8", date = "2026-11-05", by = "RunMat Design" },
                 { rev = "C", description = "Layup to [0/0/90/0]s for rear-arm flap mode", date = "2026-11-06", by = "RunMat Design" },
             ],
-            at = [410, 287],
+            at = [410, 287] mm,
         )
     }
 

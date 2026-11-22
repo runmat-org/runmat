@@ -6,27 +6,27 @@ drawing bracket {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
         view front = standard(
             orientation = front,
             model = bracket,
-            at = [100, 95],
+            at = [100, 95] mm,
             display = hidden_lines,
         )
         view top = projected(
             from = front,
             direction = up,
             model = bracket,
-            at = [100, 155],
+            at = [100, 155] mm,
             display = hidden_lines,
         )
         view right = projected(
             from = front,
             direction = right,
             model = bracket,
-            at = [195, 95],
+            at = [195, 95] mm,
             display = hidden_lines,
         )
         view a_a = section(
@@ -34,7 +34,7 @@ drawing bracket {
             plane = feature.h.face.wall(a),
             label = A,
             model = bracket,
-            at = [210, 155],
+            at = [210, 155] mm,
             display = visible_lines,
         )
         view detail_b = detail(
@@ -43,8 +43,8 @@ drawing bracket {
             radius = 6 mm,
             label = B,
             model = bracket,
-            at = [194, 95],
-            scale = [4, 1],
+            at = [194, 95] mm,
+            scale = 4/1,
             display = hidden_lines,
         )
         view view_c = auxiliary(
@@ -52,7 +52,7 @@ drawing bracket {
             edge = feature.body.face.side(s1.l2),
             label = C,
             model = bracket,
-            at = [210, 135],
+            at = [210, 135] mm,
             display = hidden_lines,
         )
         view front_broken = broken_out(
@@ -60,27 +60,27 @@ drawing bracket {
             boundary = [[-12, -4], [12, -4], [12, 4], [-12, 4]],
             depth = 5 mm,
             model = bracket,
-            at = [210, 95],
+            at = [210, 95] mm,
             display = hidden_lines,
         )
         view isometric = standard(
             orientation = isometric,
             model = bracket,
-            at = [340, 220],
-            scale = [1, 2],
+            at = [340, 220] mm,
+            scale = 1/2,
             display = visible_lines,
         )
         view bottom = standard(
             orientation = bottom,
             model = bracket,
-            at = [433.1, 115],
+            at = [433.1, 115] mm,
             display = shaded,
         )
         view bottom2 = projected(
             from = front,
             direction = down,
             model = bracket,
-            at = [100, 35],
+            at = [100, 35] mm,
             display = hidden_lines,
         )
 
@@ -99,7 +99,7 @@ drawing bracket {
 
     sheet s2 {
         format = a4
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
     }
 
@@ -137,12 +137,12 @@ drawing bracket {
         view = top,
     )
     annotation datum_a = datum_symbol(label = A, view = front)
-    annotation position1 = gdt(tolerance = position1, view = top, at = [150, 200])
+    annotation position1 = gdt(tolerance = position1, view = top, at = [150, 200] mm)
     annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top)
     annotation target_a1 = datum_target(label = A1, view = front)
     annotation finish = surface_finish(on = feature.body.face.end, view = front)
     annotation weld = weld(on = feature.body.face.side(s1.l2), symbol = fillet, size = 3 mm, view = front)
-    annotation note = note(text = "BREAK SHARP EDGES {part_number}", view = bottom2, at = [30, 60])
+    annotation note = note(text = "BREAK SHARP EDGES {part_number}", view = bottom2, at = [30, 60] mm)
     annotation note2 = note(text = DEBURR, leader = feature.body.face.end, view = front)
     annotation center = center_mark(on = feature.h.face.wall(a), view = top)
     annotation centerline = centerline(between = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)

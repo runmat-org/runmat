@@ -111,13 +111,13 @@ fn placement_fields_move_lock_and_flip_the_footprint() {
     let files = files();
     let next = ok(&files, "component:C900", "x", json!(90));
     assert!(
-        line(&next[LAYOUT], "footprint C900").contains("at = [90, 24]"),
+        line(&next[LAYOUT], "footprint C900").contains("at = [90, 24] mm"),
         "{}",
         line(&next[LAYOUT], "footprint C900")
     );
     let next = ok(&files, "component:C900", "y", json!("30 mm"));
     assert!(
-        line(&next[LAYOUT], "footprint C900").contains("at = [97, 30 mm]"),
+        line(&next[LAYOUT], "footprint C900").contains("at = [97, 30] mm"),
         "{}",
         line(&next[LAYOUT], "footprint C900")
     );
@@ -224,14 +224,14 @@ fn a_value_typed_in_another_unit_is_written_as_typed() {
     // A footprint's x in inches keeps its y as written.
     let next = ok(&files, "component:C900", "x", typed(3.5, "in"));
     let statement = line(&next[LAYOUT], "footprint C900");
-    assert!(statement.contains("at = [3.5 in, 24]"), "{statement}");
+    assert!(statement.contains("at = [3.5 in, 24 mm]"), "{statement}");
     // Then moving it in y keeps the x as typed: a rewritten statement keeps its written values.
     let next = ok(&next, "component:C900", "y", json!(25));
     let statement = line(&next[LAYOUT], "footprint C900");
-    assert!(statement.contains("at = [3.5 in, 25]"), "{statement}");
+    assert!(statement.contains("at = [3.5 in, 25 mm]"), "{statement}");
     // A bare number is millimetres, written as the printer writes it.
     let next = ok(&next, &track, "width", json!(0.25));
-    assert!(next[LAYOUT].lines().any(|l| l.contains("width = 0.25,")));
+    assert!(next[LAYOUT].lines().any(|l| l.contains("width = 0.25 mm,")));
     // A component value keeps its unit as written.
     let next = ok(&files, "component:C900", "value", json!("220 nF"));
     assert!(line(&next[CIRCUIT], "component C900").contains("value = 220 nF"));

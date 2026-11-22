@@ -16,13 +16,13 @@ drawing l_bracket_notes {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = l_bracket, at = [90, 150], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = l_bracket, at = [90, 225], display = hidden_lines)
-        view right = projected(from = front, direction = right, model = l_bracket, at = [200, 150], display = hidden_lines)
-        view iso = standard(orientation = isometric, model = l_bracket, at = [310, 170], display = visible_lines)
+        view front = standard(orientation = front, model = l_bracket, at = [90, 150] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = l_bracket, at = [90, 225] mm, display = hidden_lines)
+        view right = projected(from = front, direction = right, model = l_bracket, at = [200, 150] mm, display = hidden_lines)
+        view iso = standard(orientation = isometric, model = l_bracket, at = [310, 170] mm, display = visible_lines)
 
         table notes = notes(
             rows = [

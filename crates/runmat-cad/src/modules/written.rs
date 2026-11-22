@@ -31,12 +31,15 @@ pub fn written_froms(
     scope: &ModuleScope,
 ) -> BTreeMap<String, Option<String>> {
     // An empty scope leaves every symbol as written.
-    let unbound = runmat_language::document::parse_document(
-        grammar,
-        doc,
-        source,
-        &crate::syntax::value::CadValues,
-    );
+    let cad = crate::syntax::value::CadValues;
+    let drawing = crate::syntax::sheet_values::SheetValues(&cad);
+    let values: &dyn runmat_language::json::ValueSyntax =
+        if grammar.dialect == runmat_language::Dialect::Drawing {
+            &drawing
+        } else {
+            &cad
+        };
+    let unbound = runmat_language::document::parse_document(grammar, doc, source, values);
     let mut out = BTreeMap::new();
     for r in references(&unbound.json) {
         if let Ok(file) = scope.locate(doc, &r.kind, &r.name, r.from.as_deref()) {

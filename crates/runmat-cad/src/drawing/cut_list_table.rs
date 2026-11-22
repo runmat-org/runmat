@@ -1,6 +1,6 @@
 //! A weldment's cut list as a drawing table: one row per group of identical members, with its
 //! item number, quantity, profile, material, cut length and end angles, written in the drawing
-//! as `table cuts = cut_list(view = front, at = [10, 200])` inside a `sheet` block. The rows come from
+//! as `table cuts = cut_list(view = front, at = [10, 200] mm)` inside a `sheet` block. The rows come from
 //! the drawn part's structural-member features, in the configuration the view shows.
 
 use crate::drawing::bom_table::{material_name, Align, ColumnHeader};

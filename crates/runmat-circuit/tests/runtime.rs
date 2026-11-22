@@ -592,7 +592,7 @@ fn a_board_house_capability_set_loads_its_limits_and_written_values_override_it(
     let reprinted = print_board(&board, &[]);
     assert_eq!(
         limits_line(&reprinted),
-        "limits = { capability = hdi, track = 0.2 }"
+        "limits = { capability = hdi, track = 0.2 mm }"
     );
     files.insert(LAYOUT.into(), written);
     let index = compile(LAYOUT, &files, &CompileOptions::default());

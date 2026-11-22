@@ -122,27 +122,27 @@ drawing plate {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
         view front = standard(
             orientation = front,
             model = plate,
-            at = [130, 120],
+            at = [130, 120] mm,
             display = hidden_lines,
         )
         view top = projected(
             from = front,
             direction = up,
             model = plate,
-            at = [130, 215],
+            at = [130, 215] mm,
             display = hidden_lines,
         )
         view right = projected(
             from = front,
             direction = right,
             model = plate,
-            at = [290, 120],
+            at = [290, 120] mm,
             display = hidden_lines,
         )
     }

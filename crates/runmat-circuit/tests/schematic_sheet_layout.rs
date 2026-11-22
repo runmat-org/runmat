@@ -8,18 +8,18 @@ use runmat_circuit::schematic::{check, title_height_mm, SchematicSheet, FRAME_MM
 
 const LIBRARY: &str = r#"
 symbol breaker = {
-    body = [line([-2.54, 0], [1.27, 1.27]), circle([-2.54, 0], 0.4), circle([2.54, 0], 0.4)],
+    body = [line([-2.54, 0] mm, [1.27, 1.27] mm), circle([-2.54, 0] mm, 0.4 mm), circle([2.54, 0] mm, 0.4 mm)],
     pins = [
-        { name = LINE, at = [-5.08, 0], dir = right },
-        { name = LOAD, at = [5.08, 0], dir = left }
+        { name = LINE, at = [-5.08, 0] mm, dir = right },
+        { name = LOAD, at = [5.08, 0] mm, dir = left }
     ]
 }
 
 symbol meter = {
-    body = [circle([0, 0], 3.81), text([0, 0], "kWh")],
+    body = [circle([0, 0] mm, 3.81 mm), text([0, 0] mm, "kWh")],
     pins = [
-        { name = IN, at = [-7.62, 0], dir = right },
-        { name = OUT, at = [7.62, 0], dir = left }
+        { name = IN, at = [-7.62, 0] mm, dir = right },
+        { name = OUT, at = [7.62, 0] mm, dir = left }
     ]
 }
 

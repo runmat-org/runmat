@@ -6,13 +6,13 @@
 //! footprint gps_module_lcc18 = {
 //!     description = "18-pad LCC GPS module, 10.1 x 9.7 mm",
 //!     pads = [
-//!         { number = "1", shape = rect, size = [0.8, 1.5], at = [-4.05, -3.81], layers = smd },
-//!         { number = "19", shape = circle, size = [1.6, 1.6], at = [0, 0], drill = 1.0, layers = through }
+//!         { number = "1", shape = rect, size = [0.8, 1.5] mm, at = [-4.05, -3.81] mm, layers = smd },
+//!         { number = "19", shape = circle, size = [1.6, 1.6] mm, at = [0, 0] mm, drill = 1.0 mm, layers = through }
 //!     ],
-//!     courtyard = rect([-5.3, -5.1], [5.3, 5.1]),
-//!     silk = [line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, -4.6], 0.15)],
-//!     fab = [rect([-5.05, -4.85], [5.05, 4.85])],
-//!     body = { height = 2.4, material = "material.mold_compound_epoxy", model = "gps_module.step" }
+//!     courtyard = rect([-5.3, -5.1] mm, [5.3, 5.1] mm),
+//!     silk = [line([-5.05, -4.85] mm, [5.05, -4.85] mm), circle([-5.6, -4.6] mm, 0.15 mm)],
+//!     fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm)],
+//!     body = { height = 2.4 mm, material = "material.mold_compound_epoxy", model = "gps_module.step" }
 //! }
 //! ```
 //!
@@ -26,7 +26,10 @@
 //! circle, or lines and arcs that join end to end.
 
 use super::printer::{list, record, PrintError};
-use super::values::{angle, boolean, len, mm_text, num, point, pt_text, text, val, Fields, Val, V};
+use super::values::{
+    angle, boolean, deg_text, len, len_text, mm_text, num, pair_text, point, pt_text, text, val,
+    Fields, Val, V,
+};
 use super::*;
 use crate::geom::poly::{rect_ring, Ring};
 use crate::geom::{mm, Coord, Point, Rect};
@@ -160,7 +163,7 @@ pub(crate) fn graphic(
             }
         }
         "rect" => {
-            arity(2, "rect([x, y], [x, y])")?;
+            arity(2, "rect([x, y] mm, [x, y] mm)")?;
             Graphic::Rect {
                 a: point(&args[0])?,
                 b: point(&args[1])?,
@@ -169,7 +172,7 @@ pub(crate) fn graphic(
             }
         }
         "circle" => {
-            arity(2, "circle([x, y], radius)")?;
+            arity(2, "circle([x, y] mm, <radius> mm)")?;
             Graphic::Circle {
                 center: point(&args[0])?,
                 radius: len(&args[1])?,
@@ -187,7 +190,7 @@ pub(crate) fn graphic(
             }
         }
         "polygon" => {
-            arity(1, "polygon([[x, y], …])")?;
+            arity(1, "polygon([[x, y], …] mm)")?;
             Graphic::Polygon {
                 points: super::values::ring(&args[0])?,
                 width,
@@ -195,7 +198,7 @@ pub(crate) fn graphic(
             }
         }
         "text" => {
-            arity(2, "text([x, y], \"words\", size = 1)")?;
+            arity(2, "text([x, y] mm, \"words\", size = 1 mm)")?;
             Graphic::Text {
                 at: point(&args[0])?,
                 text: text(&args[1])?,
@@ -217,7 +220,7 @@ pub(crate) fn graphic_text(g: &Graphic, default_width: f64) -> String {
     let mut named = Vec::new();
     let width = |w: Coord, named: &mut Vec<String>| {
         if w != mm(default_width) {
-            named.push(format!("width = {}", mm_text(w)));
+            named.push(format!("width = {}", len_text(w)));
         }
     };
     let fill = |f: bool, named: &mut Vec<String>| {
@@ -251,7 +254,7 @@ pub(crate) fn graphic_text(g: &Graphic, default_width: f64) -> String {
         } => {
             width(*w, &mut named);
             fill(*f, &mut named);
-            ("circle", vec![pt_text(*center), mm_text(*radius)])
+            ("circle", vec![pt_text(*center), len_text(*radius)])
         }
         Graphic::Arc {
             start,
@@ -278,10 +281,10 @@ pub(crate) fn graphic_text(g: &Graphic, default_width: f64) -> String {
             angle,
         } => {
             if *size != mm(1.0) {
-                named.push(format!("size = {}", mm_text(*size)));
+                named.push(format!("size = {}", len_text(*size)));
             }
             if *angle != 0.0 {
-                named.push(format!("angle = {}", format_f64(*angle)));
+                named.push(format!("angle = {}", deg_text(*angle)));
             }
             ("text", vec![pt_text(*at), quote(text)])
         }
@@ -467,7 +470,7 @@ fn default_copper(kind: PadKind) -> CopperSpan {
 fn pad_text(p: &PadDef) -> String {
     let mut r: Vec<(String, String)> = vec![("number".into(), quote(&p.name))];
     let mut put = |k: &str, v: String| r.push((k.into(), v));
-    let size = |w: Coord, h: Coord| format!("[{}, {}]", mm_text(w), mm_text(h));
+    let size = pair_text;
     match &p.shape {
         PadShape::Rect { w, h } => {
             put("shape", "rect".into());
@@ -491,7 +494,7 @@ fn pad_text(p: &PadDef) -> String {
         PadShape::Trapezoid { w, h, delta } => {
             put("shape", "trapezoid".into());
             put("size", size(*w, *h));
-            put("delta", mm_text(*delta));
+            put("delta", len_text(*delta));
         }
         PadShape::Chamfered {
             w,
@@ -501,7 +504,7 @@ fn pad_text(p: &PadDef) -> String {
         } => {
             put("shape", "chamfered".into());
             put("size", size(*w, *h));
-            put("chamfer", mm_text(*chamfer));
+            put("chamfer", len_text(*chamfer));
             let words: Vec<String> = CORNERS
                 .iter()
                 .filter(|(_, b)| corners & b != 0)
@@ -519,7 +522,7 @@ fn pad_text(p: &PadDef) -> String {
     }
     put("at", pt_text(p.at));
     if p.rotation != 0.0 {
-        put("rotation", format_f64(p.rotation));
+        put("rotation", deg_text(p.rotation));
     }
     let layers = LAYERS
         .iter()
@@ -532,13 +535,13 @@ fn pad_text(p: &PadDef) -> String {
     }
     if let Some(d) = &p.drill {
         match d.slot {
-            None => put("drill", mm_text(d.diameter)),
+            None => put("drill", len_text(d.diameter)),
             Some(s) => put(
                 "drill",
                 format!(
                     "{{ diameter = {}, slot = {} }}",
-                    mm_text(d.diameter),
-                    mm_text(s)
+                    len_text(d.diameter),
+                    len_text(s)
                 ),
             ),
         }
@@ -563,10 +566,10 @@ fn pad_text(p: &PadDef) -> String {
         put("paste", p.paste.to_string());
     }
     if let Some(m) = p.mask_margin {
-        put("mask_expand", mm_text(m));
+        put("mask_expand", len_text(m));
     }
     if let Some(m) = p.paste_margin {
-        put("paste_expand", mm_text(m));
+        put("paste_expand", len_text(m));
     }
     if p.thermal_pad {
         put("thermal", "true".into());
@@ -906,12 +909,9 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
     let mut body: Vec<(String, String)> = Vec::new();
     if let Some(b) = &package.body {
         if (b.width, b.length) != derived_size(&package.fab, &package.courtyard, &package.pads) {
-            body.push((
-                "size".into(),
-                format!("[{}, {}]", mm_text(b.width), mm_text(b.length)),
-            ));
+            body.push(("size".into(), pair_text(b.width, b.length)));
         }
-        body.push(("height".into(), mm_text(b.height)));
+        body.push(("height".into(), len_text(b.height)));
         if let Some(m) = &b.material {
             // A library material is a reference (`material.pa66_gf30`), never a string.
             let reference = m.strip_prefix("material.").is_some_and(|rest| {

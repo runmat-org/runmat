@@ -25,15 +25,15 @@ drawing angle_bracket {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = angle_bracket, at = [96, 132], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = angle_bracket, at = [96, 206], display = hidden_lines)
-        view right = projected(from = front, direction = right, model = angle_bracket, at = [205, 132], display = hidden_lines)
-        view a_a = section(from = top, plane = feature.mount.face.wall(a), label = A, model = angle_bracket, at = [216, 236], display = visible_lines)
-        view b = detail(from = a_a, center = feature.mount.face.wall(a), radius = 9 mm, label = B, model = angle_bracket, at = [345, 215], scale = [3, 1], display = visible_lines)
-        view iso = standard(orientation = isometric, model = angle_bracket, at = [329, 113], scale = [1, 2], display = visible_lines)
+        view front = standard(orientation = front, model = angle_bracket, at = [96, 132] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = angle_bracket, at = [96, 206] mm, display = hidden_lines)
+        view right = projected(from = front, direction = right, model = angle_bracket, at = [205, 132] mm, display = hidden_lines)
+        view a_a = section(from = top, plane = feature.mount.face.wall(a), label = A, model = angle_bracket, at = [216, 236] mm, display = visible_lines)
+        view b = detail(from = a_a, center = feature.mount.face.wall(a), radius = 9 mm, label = B, model = angle_bracket, at = [345, 215] mm, scale = 3/1, display = visible_lines)
+        view iso = standard(orientation = isometric, model = angle_bracket, at = [329, 113] mm, scale = 1/2, display = visible_lines)
 
         table notes = notes(
             rows = [
@@ -45,14 +45,14 @@ drawing angle_bracket {
                 "PART MARK {part_number} REV {revision} ON THE BASE UNDERSIDE.",
             ],
             width = 125 mm,
-            at = [16, 66],
+            at = [16, 66] mm,
         )
         table revisions = revision(
             rows = [
                 { rev = "A", description = "Initial release", date = "2026-10-30", by = "RD" },
                 { rev = "B", description = "Counterbores to 11 x 6.5 for M6 socket head", date = "2026-11-06", by = "RD" },
             ],
-            at = [410, 287],
+            at = [410, 287] mm,
         )
     }
 

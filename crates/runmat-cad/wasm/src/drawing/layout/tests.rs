@@ -286,7 +286,7 @@ fn the_layout_is_the_same_every_time_and_draws_every_annotation_kind() {
 fn a_moved_callout_and_a_placed_view_stay_where_they_were_put() {
     let moved = DRAWING.replace(
         "annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top)",
-        "annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top, at = [60, 250])",
+        "annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top, at = [60, 250] mm)",
     );
     assert_ne!(moved, DRAWING);
     let files: Files = [("/p/bracket.part".to_owned(), PART.to_owned())].into();
@@ -607,7 +607,7 @@ const RING: &str = "part ring {\n    sketch s on origin.xy {\n        ol1 = line
 
 /// The ring drawing with its note's arguments after the text.
 pub(super) fn ring_drawing_with(note_args: &str) -> Value {
-    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = [1, 2]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150], display = visible_lines)\n    }}\n\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
+    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/2\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines)\n    }}\n\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
     compile_ring(&drawing)
 }
 
@@ -646,12 +646,12 @@ fn a_leadered_note_placed_by_hand_keeps_its_leader() {
             .count()
     };
     assert_eq!(
-        leaders("view = top, at = [330, 200]"),
+        leaders("view = top, at = [330, 200] mm"),
         0,
         "a plain note is text only"
     );
     assert!(
-        leaders("leader = feature.body.face.end, view = top, at = [330, 200]") > 0,
+        leaders("leader = feature.body.face.end, view = top, at = [330, 200] mm") > 0,
         "a leadered note keeps its leader when placed by hand"
     );
 }
@@ -659,7 +659,7 @@ fn a_leadered_note_placed_by_hand_keeps_its_leader() {
 #[test]
 fn a_full_size_view_reads_full_size_in_inches_and_feet_and_inches() {
     let scale_lines = |units: &str| {
-        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150], display = visible_lines, title = \"RING\")\n    }}\n}}\n");
+        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines, title = \"RING\")\n    }}\n}}\n");
         let layout = sheet(&compile_ring(&drawing), "s1").to_string();
         (
             layout.contains("\"FULL SIZE\""),

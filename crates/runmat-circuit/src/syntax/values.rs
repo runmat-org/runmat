@@ -1,10 +1,12 @@
 //! Values in `.circuit.layout` statements: exact lengths, points, rings and records read
 //! straight from the shared grammar's tree, and their printed forms.
 //!
-//! Lengths are integer nanometres. A bare number is millimetres; any length may carry a unit
-//! (`50 mil`, `0.5 mm`, `25 um`, `0.1 in`). Decimal text converts exactly: `0.000001` is 1 nm,
-//! and a length always prints in millimetres with at most six decimals, so a board reads back
-//! bit for bit. Angles are degrees.
+//! Lengths are integer nanometres, and every length carries its unit (`50 mil`, `0.5 mm`,
+//! `25 um`, `0.1 in`). A list of lengths takes one trailing unit for all its numbers
+//! (`[10, 20.5] mm`, `[[0, 0], [5, 0]] mm`) or a unit on each (`[0.1 in, 20 mm]`). Decimal text
+//! converts exactly: `0.000001 mm` is 1 nm, and a length always prints in millimetres with at
+//! most six decimals, so a board reads back bit for bit. Angles carry an angle unit
+//! (`90 deg`) and print in degrees.
 
 use crate::geom::{Coord, Point};
 use runmat_language::ast::{Expr, RecordEntry};
@@ -104,8 +106,11 @@ pub(crate) fn val(expr: &Expr) -> Read<Val> {
             let value = q
                 .value()
                 .ok_or_else(|| diagnostic(span, "expected a number before the unit"))?;
-            match val(&value)?.v {
+            let inner = val(&value)?;
+            match inner.v {
                 V::Num(t) => V::Qty(t, q.unit()),
+                // `[10, 20] mm`: the unit belongs to every number in the list.
+                V::List(_) => with_unit(inner, &q.unit())?.v,
                 _ => return Err(diagnostic(span, "a unit follows a number")),
             }
         }
@@ -120,6 +125,33 @@ pub(crate) fn val(expr: &Expr) -> Read<Val> {
             return Err(diagnostic(
                 span,
                 "expected a number, length, name, quoted text, list or record",
+            ))
+        }
+    };
+    Ok(Val { v, span })
+}
+
+/// `v` with `unit` on each of its numbers: the reading of a list with one trailing unit.
+fn with_unit(v: Val, unit: &str) -> Read<Val> {
+    let span = v.span;
+    let v = match v.v {
+        V::Num(t) => V::Qty(t, unit.to_owned()),
+        V::List(items) => V::List(
+            items
+                .into_iter()
+                .map(|item| with_unit(item, unit))
+                .collect::<Read<_>>()?,
+        ),
+        V::Qty(..) => {
+            return Err(diagnostic(
+                span,
+                format!("this list's numbers take its trailing `{unit}`; write a unit on each number or on none"),
+            ))
+        }
+        _ => {
+            return Err(diagnostic(
+                span,
+                format!("only numbers take the list's trailing `{unit}`"),
             ))
         }
     };
@@ -231,14 +263,12 @@ pub(crate) fn scaled(text: &str, scale: i128) -> Option<i64> {
 }
 
 pub(crate) fn len(v: &Val) -> Read<Coord> {
-    let bad = || {
-        diagnostic(
-            v.span,
-            "expected a length: a number in mm, or `50 mil`, `0.2 mm`",
-        )
-    };
+    let bad = || diagnostic(v.span, "expected a length: `0.2 mm`, `50 mil`");
     match &v.v {
-        V::Num(t) => scaled(t, 1_000_000).ok_or_else(bad),
+        V::Num(t) => Err(diagnostic(
+            v.span,
+            format!("a length carries its unit: `{t} mm`"),
+        )),
         V::Qty(t, unit) => scaled(t, length_scale(v, unit)?).ok_or_else(bad),
         _ => Err(bad()),
     }
@@ -253,7 +283,7 @@ pub(crate) fn num(v: &Val) -> Read<f64> {
     }
 }
 
-/// Degrees: a number, or a quantity in an angle unit (`45 deg`, `0.5 rad`).
+/// Degrees, from a quantity in an angle unit (`45 deg`, `0.5 rad`).
 pub(crate) fn angle(v: &Val) -> Read<f64> {
     match &v.v {
         V::Qty(t, unit) => {
@@ -264,12 +294,22 @@ pub(crate) fn angle(v: &Val) -> Read<f64> {
                 Ok(definition)
                     if DynamicDimension::from_unit(definition) == DynamicDimension::ANGLE =>
                 {
-                    Ok((value * definition.scale()).to_degrees())
+                    // Degrees read exactly; other angle units convert through radians.
+                    let degree = std::f64::consts::PI / 180.0;
+                    if (definition.scale() - degree).abs() <= f64::EPSILON * degree {
+                        Ok(value)
+                    } else {
+                        Ok((value * definition.scale()).to_degrees())
+                    }
                 }
                 _ => Err(unit_mismatch(v, DynamicDimension::ANGLE, unit)),
             }
         }
-        _ => num(v),
+        V::Num(t) => Err(diagnostic(
+            v.span,
+            format!("an angle carries its unit: `{t} deg`"),
+        )),
+        _ => Err(diagnostic(v.span, "expected an angle: `90 deg`")),
     }
 }
 
@@ -308,7 +348,7 @@ pub(crate) fn list(v: &Val) -> Read<&[Val]> {
 pub(crate) fn point(v: &Val) -> Read<Point> {
     match list(v)? {
         [x, y] => Ok(Point::new(len(x)?, len(y)?)),
-        _ => Err(diagnostic(v.span, "a point is `[x, y]`")),
+        _ => Err(diagnostic(v.span, "a point is `[x, y] mm`")),
     }
 }
 
@@ -422,26 +462,55 @@ pub(crate) fn mm_text(v: Coord) -> String {
     }
 }
 
-pub(crate) fn pt_text(p: Point) -> String {
+/// The unit lengths print in.
+pub(crate) const MM: &str = "mm";
+
+/// A length with its unit: `0.25 mm`.
+pub(crate) fn len_text(v: Coord) -> String {
+    format!("{} {MM}", mm_text(v))
+}
+
+/// An angle with its unit: `90 deg`.
+pub(crate) fn deg_text(degrees: f64) -> String {
+    format!("{} deg", format_f64(degrees))
+}
+
+fn bare_point(p: Point) -> String {
     format!("[{}, {}]", mm_text(p.x), mm_text(p.y))
 }
 
-pub(crate) fn ring_text(r: &[Point]) -> String {
+fn bare_ring(r: &[Point]) -> String {
     let mut out = String::with_capacity(r.len() * 16 + 2);
     out.push('[');
     for (i, p) in r.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
         }
-        out.push_str(&pt_text(*p));
+        out.push_str(&bare_point(*p));
     }
     out.push(']');
     out
 }
 
+/// A point with one trailing unit: `[10, 20.5] mm`.
+pub(crate) fn pt_text(p: Point) -> String {
+    format!("{} {MM}", bare_point(p))
+}
+
+/// Points with one trailing unit: `[[0, 0], [5, 0]] mm`.
+pub(crate) fn ring_text(r: &[Point]) -> String {
+    format!("{} {MM}", bare_ring(r))
+}
+
+/// Rings with one trailing unit: `[[[0, 0], [5, 0], [5, 5]]] mm`.
 pub(crate) fn rings_text(rs: &[Vec<Point>]) -> String {
-    let inner: Vec<String> = rs.iter().map(|r| ring_text(r)).collect();
-    format!("[{}]", inner.join(", "))
+    let inner: Vec<String> = rs.iter().map(|r| bare_ring(r)).collect();
+    format!("[{}] {MM}", inner.join(", "))
+}
+
+/// Two lengths with one trailing unit: `[0.5, 0.6] mm`.
+pub(crate) fn pair_text(a: Coord, b: Coord) -> String {
+    format!("[{}, {}] {MM}", mm_text(a), mm_text(b))
 }
 
 pub(crate) fn f64_text(v: f64) -> String {
@@ -538,7 +607,7 @@ impl Rec {
         self
     }
     pub fn len(&mut self, key: &str, v: Coord) -> &mut Rec {
-        self.put(key, mm_text(v))
+        self.put(key, len_text(v))
     }
     pub fn pt(&mut self, key: &str, p: Point) -> &mut Rec {
         self.put(key, pt_text(p))

@@ -41,6 +41,8 @@ export const RULES = [
   ['module', 'A library `.circuit` (footprints, symbols and parts, no circuit) becomes a `.module` file of the same name, and the imports that name it name the `.module`: `import { "LDO-3V3" } from "lib/parts.circuit"` becomes `import { "LDO-3V3" } from "lib/parts.module"`.'],
   ['layout_circuit', 'A layout names the circuit it lays out: after `import { io } from "./io.circuit"`, the layout block starts with `circuit = io`.'],
   ['sheets', 'A drawing sheet is a scope that holds its views and tables: `sheet "1" = { format = a3, scale = [1, 2] }` and each `view` or `table` that says `sheet = "1"` become `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`, without the `sheet` arguments. A sheet named by a number takes the name `s<number>`; its number in the title block is its position.'],
+  ['sheet_units', 'A drawing\'s sheet positions carry their unit and its scales are fractions: `at = [100, 80]` becomes `at = [100, 80] mm`, and `scale = [1, 2]` becomes `scale = 1/2`.'],
+  ['board_units', 'In a layout, and in the footprints and symbols of circuits and modules, every length and angle carries its unit: `at = [10.5, 20]` becomes `at = [10.5, 20] mm`, `width = 0.25` becomes `width = 0.25 mm`, `rotation = 90` becomes `rotation = 90 deg`, and `rect([-1, -0.5], [1, 0.5])` becomes `rect([-1, -0.5] mm, [1, 0.5] mm)`.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -556,9 +558,30 @@ class Converter {
   }
 }
 
+/**
+ * Rules that can run alone (`--only=<rule>`), for converting files that already hold every
+ * earlier rule's form: a later rule then never rewrites a test input that keeps an old form
+ * on purpose.
+ */
+const SINGLE_RULES = {
+  sheets: { dialects: ['drawing'], apply: (text) => sheetsRule(text) },
+  sheet_units: { dialects: ['drawing'], apply: (text) => sheetUnitsRule(text) },
+  board_units: { dialects: ['circuit', 'circuit.layout', 'module'], apply: (text, dialect) => boardUnitsRule(text, dialect) },
+};
+
+/** The one rule `--only` names, or null for all of them. */
+let onlyRule = null;
+
 /** Converts one design source. Returns `{ text, rules }`. */
 export function convertDesignSource(text, dialect, file = null) {
   if (!DIALECTS.includes(dialect)) throw new Error(`unknown dialect ${dialect}`);
+  if (onlyRule) {
+    const single = SINGLE_RULES[onlyRule];
+    if (!single) throw new Error(`--only takes one of ${Object.keys(SINGLE_RULES).join(', ')}`);
+    if (!single.dialects.includes(dialect)) return { text, rules: [] };
+    const out = single.apply(text, dialect);
+    return { text: out, rules: out === text ? [] : [onlyRule] };
+  }
   // A BOM column entry holds a variant tagged by its own key: `{ column = item() }`, so it
   // doesn't read as a record tagged by its first entry.
   text = text.replace(/\{ column = \{ column = ([a-z_]+) \} \}/g, (_, column) => `{ column = ${column}() }`);
@@ -586,6 +609,11 @@ export function convertDesignSource(text, dialect, file = null) {
     if (modules !== imported) converter.note('module');
     out = modules;
   }
+  if (dialect === 'circuit' || dialect === 'circuit.layout' || dialect === 'module') {
+    const units = boardUnitsRule(out, dialect);
+    if (units !== out) converter.note('board_units');
+    out = units;
+  }
   if (dialect === 'circuit.layout') {
     const named = layoutCircuitRule(out);
     if (named !== out) converter.note('layout_circuit');
@@ -594,7 +622,9 @@ export function convertDesignSource(text, dialect, file = null) {
   if (dialect === 'drawing') {
     const scoped = sheetsRule(out);
     if (scoped !== out) converter.note('sheets');
-    out = scoped;
+    const units = sheetUnitsRule(scoped);
+    if (units !== scoped) converter.note('sheet_units');
+    out = units;
   }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     // Designs in other folders by file first (needs the file's place), then imports.
@@ -1161,6 +1191,155 @@ export function sheetName(raw) {
   return /^[A-Za-z_]/.test(cleaned) ? cleaned : `s${cleaned}`;
 }
 
+/** Keys whose numbers are lengths in boards, packages, footprints and symbols. */
+const BOARD_LENGTH_KEYS = new Set([
+  'at', 'from', 'to', 'mid', 'center', 'points', 'outline', 'cutout', 'holes', 'polygon', 'size',
+  'drill', 'diameter', 'slot', 'width', 'radius', 'thickness', 'opening', 'clearance', 'keepout',
+  'min_width', 'thermal_gap', 'spoke_width', 'max_height', 'offset', 'delta', 'chamfer',
+  'mask_expand', 'paste_expand', 'height', 'length', 'track', 'via_diameter', 'annular',
+  'hole_to_hole', 'copper_to_edge', 'silk_to_pad', 'microvia_drill', 'track_width',
+]);
+/** Keys whose numbers are angles. */
+const BOARD_ANGLE_KEYS = new Set(['rotation', 'angle']);
+/** Drawing calls whose positional arguments are points or lengths. */
+const BOARD_GRAPHIC_CALLS = new Set(['line', 'rect', 'circle', 'arc', 'polygon', 'text']);
+
+/**
+ * Rule `board_units`: in a layout, and in the footprints and symbols of circuits and modules,
+ * every length and angle carries its unit. `at = [10.5, 20]` becomes `at = [10.5, 20] mm`,
+ * `width = 0.25` becomes `width = 0.25 mm`, `rotation = 90` becomes `rotation = 90 deg`, and
+ * `rect([-1, -0.5], [1, 0.5])` becomes `rect([-1, -0.5] mm, [1, 0.5] mm)`. A number that already
+ * carries a unit stays; in a list that mixes the two, each bare number takes `mm`.
+ */
+export function boardUnitsRule(text, dialect) {
+  const t = tokenize(text);
+  const sig = (i) => nextSignificant(t, i);
+  // Token ranges [open, close] of the statements the rule applies to.
+  const ranges = [];
+  if (dialect === 'circuit.layout') {
+    ranges.push([0, t.length - 1]);
+  } else {
+    for (let i = 0; i < t.length; i++) {
+      if (t[i].kind !== 'ident' || !['footprint', 'symbol'].includes(t[i].text)) continue;
+      const prev = prevSignificant(t, i - 1);
+      if (prev >= 0 && !(t[prev].kind === 'punct' && ['{', '}'].includes(t[prev].text)) && t[prev].kind !== 'ident' && t[prev].kind !== 'string' && t[prev].kind !== 'number') continue;
+      // `footprint <name> = { … }` (a declaration, not a `footprint = …` field).
+      const name = sig(i + 1);
+      if (!t[name] || !['ident', 'string'].includes(t[name].kind)) continue;
+      const eq = sig(name + 1);
+      if (!(t[eq]?.kind === 'punct' && t[eq].text === '=')) continue;
+      const open = sig(eq + 1);
+      if (!(t[open]?.kind === 'punct' && t[open].text === '{')) continue;
+      const close = closing(t, open);
+      if (close > 0) ranges.push([open, close]);
+    }
+  }
+  if (!ranges.length) return text;
+  const inRange = (i) => ranges.some(([a, b]) => i >= a && i <= b);
+  const after = new Map(); // token index → text inserted after it
+  const isUnit = (i) => t[i]?.kind === 'ident' && /^[\p{L}°µ]/u.test(t[i].text);
+  /** The token after `i` on its line, past spaces. */
+  const following = (i) => {
+    let j = i + 1;
+    while (t[j]?.kind === 'ws') j++;
+    return j;
+  };
+  /** A number (with its sign) starting at `i`: the index of its last token, or -1. */
+  const numberAt = (i) => {
+    if (t[i]?.kind === 'punct' && t[i].text === '-') i = sig(i + 1);
+    return t[i]?.kind === 'number' ? i : -1;
+  };
+  /** Whether the value at `i` holds only numbers and lists with no unit; its end, or -1. */
+  const bareList = (open) => {
+    const close = closing(t, open);
+    if (close < 0) return { close: -1, bare: false, mixed: false };
+    let bare = true;
+    let mixed = false;
+    for (let j = open + 1; j < close; j++) {
+      if (isTrivia(t[j])) continue;
+      if (t[j].kind === 'ident') { bare = false; mixed = true; continue; }
+      if (t[j].kind === 'number' || (t[j].kind === 'punct' && '[],-'.includes(t[j].text))) continue;
+      return { close, bare: false, mixed: false, other: true };
+    }
+    return { close, bare, mixed };
+  };
+  /** Adds `unit` to the value starting at `i`. */
+  const unitValue = (i, unit) => {
+    const end = numberAt(i);
+    if (end >= 0) {
+      if (!isUnit(following(end))) after.set(end, ` ${unit}`);
+      return;
+    }
+    if (t[i]?.kind === 'punct' && t[i].text === '[') {
+      const list = bareList(i);
+      if (list.close < 0 || list.other) return;
+      if (isUnit(following(list.close))) return;
+      if (list.bare) {
+        after.set(list.close, ` ${unit}`);
+        return;
+      }
+      // Mixed: each bare number takes the unit.
+      for (let j = i + 1; j < list.close; j++) {
+        if (t[j].kind !== 'number') continue;
+        if (!isUnit(following(j))) after.set(j, ` ${unit}`);
+      }
+    }
+  };
+  for (let i = 0; i < t.length; i++) {
+    if (t[i].kind !== 'ident' || !inRange(i)) continue;
+    const next = sig(i + 1);
+    if (t[next]?.kind === 'punct' && t[next].text === '=') {
+      // A key, not a statement word (`track GND = …`): the token before is `{`, `(`, `,` or a line start.
+      const prev = prevSignificant(t, i - 1);
+      const keyed = prev < 0 || (t[prev].kind === 'punct' && ['{', '(', ','].includes(t[prev].text)) || t.slice(prev + 1, i).some((x) => x.kind === 'nl');
+      if (!keyed) continue;
+      const value = sig(next + 1);
+      if (BOARD_LENGTH_KEYS.has(t[i].text)) unitValue(value, 'mm');
+      else if (BOARD_ANGLE_KEYS.has(t[i].text)) unitValue(value, 'deg');
+    } else if (BOARD_GRAPHIC_CALLS.has(t[i].text) && t[next]?.kind === 'punct' && t[next].text === '(') {
+      const close = closing(t, next);
+      if (close < 0) continue;
+      // Positional arguments: the items at depth one that are not `name = value`.
+      let j = sig(next + 1);
+      while (j < close) {
+        const k = sig(j + 1);
+        const named = t[j].kind === 'ident' && t[k]?.kind === 'punct' && t[k].text === '=';
+        if (!named) unitValue(j, 'mm');
+        // Skip to the next comma at depth one.
+        let depth = 0;
+        while (j < close) {
+          const x = t[j];
+          if (x.kind === 'punct' && x.text in OPEN) depth++;
+          else if (x.kind === 'punct' && [']', ')', '}'].includes(x.text)) depth--;
+          else if (depth === 0 && x.kind === 'punct' && x.text === ',') break;
+          j++;
+        }
+        j = sig(j + 1);
+      }
+    }
+  }
+  if (!after.size) return text;
+  let out = '';
+  for (let i = 0; i < t.length; i++) {
+    out += t[i].text;
+    if (after.has(i)) out += after.get(i);
+  }
+  return out;
+}
+
+/**
+ * Rule `sheet_units`: in a drawing, `at = [100, 80]` becomes `at = [100, 80] mm` and
+ * `scale = [1, 2]` becomes `scale = 1/2`. A position that already carries a unit stays.
+ */
+export function sheetUnitsRule(text) {
+  const num = '-?[0-9]+(?:\\.[0-9]*)?';
+  const at = new RegExp(`\\bat = \\[\\s*(${num})\\s*,\\s*(${num})\\s*\\](?![ \\t]*[A-Za-z])`, 'g');
+  const scale = /\bscale = \[\s*([0-9]+)\s*,\s*([0-9]+)\s*\]/g;
+  return text
+    .replace(at, (_, x, y) => `at = [${x}, ${y}] mm`)
+    .replace(scale, (_, a, b) => `scale = ${a}/${b}`);
+}
+
 /**
  * Rule `sheets`: a drawing sheet is a scope holding its views and tables. `sheet "1" = {
  * format = a3, scale = [1, 2] }` and the views and tables that say `sheet = "1"` become `sheet
@@ -1352,7 +1531,7 @@ export function sniffDialect(text) {
 }
 
 export function convertMarkdown(text) {
-  return convertInlineCode(convertFences(text));
+  return onlyRule ? convertFences(text) : convertInlineCode(convertFences(text));
 }
 
 /** Inline code in prose: the renamed statement words. */
@@ -1404,7 +1583,7 @@ function convertRustLiteral(plain) {
   const dialect = sniffDialect(marks);
   let converted;
   if (dialect) converted = convertDesignSource(marks, dialect).text;
-  else if (HEADER_ONLY.test(marks) && marks.replace(HEADER_ONLY, '').trim() !== '') converted = marks.replace(HEADER_ONLY, '');
+  else if (!onlyRule && HEADER_ONLY.test(marks) && marks.replace(HEADER_ONLY, '').trim() !== '') converted = marks.replace(HEADER_ONLY, '');
   else return null;
   if (!isFormat) return converted;
   return converted
@@ -1496,6 +1675,7 @@ function walk(target, files) {
 function main(argv) {
   const check = argv.includes('--check');
   const showReport = argv.includes('--report');
+  onlyRule = argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length) ?? null;
   const targets = argv.filter((arg) => !arg.startsWith('--'));
   const files = [];
   for (const target of targets) walk(target, files);
@@ -1516,7 +1696,7 @@ function main(argv) {
   }
   // Rule `module`: library `.circuit` files become `.module` files (their importers were
   // rewritten above, by the file each import names).
-  for (const file of files) {
+  for (const file of onlyRule ? [] : files) {
     if (dialectOf(file) !== 'circuit' || !isLibrarySource(fs.readFileSync(file, 'utf8'))) continue;
     const renamed = file.replace(/\.circuit$/, '.module');
     changed++;

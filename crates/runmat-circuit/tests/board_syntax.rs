@@ -584,7 +584,7 @@ fn written_forms_and_diagnostics() {
     // Units, comments and hand layout read as the same board.
     let a = parse_board(
         PATH,
-        &file("    net GND\n    // a note\n    track GND = { layer = F.Cu, width = 10 mil, from = [0, 0], to = [1 in, 2.5 mm] }"),
+        &file("    net GND\n    // a note\n    track GND = { layer = F.Cu, width = 10 mil, from = [0, 0] mm, to = [1 in, 2.5 mm] }"),
     );
     assert!(a.diagnostics.is_empty(), "{:#?}", a.diagnostics);
     let t = a.board.unwrap().tracks.into_values().next().unwrap();
@@ -597,17 +597,17 @@ fn written_forms_and_diagnostics() {
         }
     );
     let cases = [
-        ("    track VCC = { layer = F.Cu, width = 1, from = [0, 0], to = [1, 1] }", "not a net"),
-        ("    net A\n    track A = { layer = In9.Cu, width = 1, from = [0, 0], to = [1, 1] }", "not a copper layer"),
-        ("    net A\n    track A = { layer = F.Cu, width = 1, from = [0, 0] }", "needs `to`"),
-        ("    net A\n    track A = { layer = F.Cu, width = 1, from = [0, 0], to = [1, 1], colour = red }", "has no `colour`"),
-        ("    net A\n    track A = { layer = F.Cu, width = 3 V, from = [0, 0], to = [1, 1] }", "needs a unit of length such as m; V measures electric potential"),
-        ("    footprint R1 = { package = nope, at = [0, 0] }", "not defined"),
+        ("    track VCC = { layer = F.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm }", "not a net"),
+        ("    net A\n    track A = { layer = In9.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm }", "not a copper layer"),
+        ("    net A\n    track A = { layer = F.Cu, width = 1 mm, from = [0, 0] mm }", "needs `to`"),
+        ("    net A\n    track A = { layer = F.Cu, width = 1 mm, from = [0, 0] mm, to = [1, 1] mm, colour = red }", "has no `colour`"),
+        ("    net A\n    track A = { layer = F.Cu, width = 3 V, from = [0, 0] mm, to = [1, 1] mm }", "needs a unit of length such as m; V measures electric potential"),
+        ("    footprint R1 = { package = nope, at = [0, 0] mm }", "not defined"),
         ("    net A\n    net A", "given twice"),
         ("    wire A = 1", "does not start a board statement"),
         ("    sync {\n        version = 1\n        footprint R9 = \"/R9\"\n    }", "does not have"),
         ("    sync {\n        version = 4\n    }", "newer RunMat"),
-        ("    pour = { layers = [F.Cu], outline = [[0, 0]], islands = maybe }", "islands are"),
+        ("    pour = { layers = [F.Cu], outline = [[0, 0]] mm, islands = maybe }", "islands are"),
         ("    rule r = { clearance = 1 mm }", "select"),
     ];
     for (body, message) in cases {

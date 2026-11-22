@@ -7,7 +7,7 @@ use runmat_cad::syntax::{parse_drawing_in, DRAWING};
 
 const PART: &str = "part plate {\n    sketch s1 on origin.xy {\n        rectangle r = { corner = [0 mm, 0 mm], width = 40 mm, height = 20 mm }\n    }\n    feature body = extrude(profile = sketch.s1, distance = 5 mm)\n}\n";
 
-const SOURCE: &str = "import { plate } from \"./plate.part\"\n\ndrawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        // The main view.\n        view front = standard(orientation = front, model = plate, at = [100, 100], display = visible_lines)\n\n        table bom = bom(view = front)\n    }\n\n    sheet s2 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = plate, at = [100, 100], display = visible_lines)\n    }\n\n    annotation n1 = note(text = \"X\", view = front)\n}\n";
+const SOURCE: &str = "import { plate } from \"./plate.part\"\n\ndrawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        // The main view.\n        view front = standard(orientation = front, model = plate, at = [100, 100] mm, display = visible_lines)\n\n        table bom = bom(view = front)\n    }\n\n    sheet s2 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = plate, at = [100, 100] mm, display = visible_lines)\n    }\n\n    annotation n1 = note(text = \"X\", view = front)\n}\n";
 
 fn scope(source: &str) -> ModuleScope {
     ModuleScope::from_files([("/p/plate.part", PART), ("/p/plate.drawing", source)])
@@ -36,7 +36,7 @@ fn views_and_tables_take_their_sheet_from_the_block() {
 fn a_view_outside_a_sheet_or_naming_its_sheet_is_an_error() {
     let outside = SOURCE.replace(
         "    annotation n1",
-        "    view side = standard(orientation = right, model = plate, at = [200, 100])\n    annotation n1",
+        "    view side = standard(orientation = right, model = plate, at = [200, 100] mm)\n    annotation n1",
     );
     let parsed = parse(&outside);
     assert!(

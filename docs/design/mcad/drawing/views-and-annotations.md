@@ -63,14 +63,14 @@ drawing bracket {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [150, 200], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = bracket, at = [150, 100], display = hidden_lines)
-        view iso = standard(orientation = isometric, model = bracket, at = [330, 120], display = visible_lines)
+        view front = standard(orientation = front, model = bracket, at = [150, 200] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [150, 100] mm, display = hidden_lines)
+        view iso = standard(orientation = isometric, model = bracket, at = [330, 120] mm, display = visible_lines)
 
-        table holes = hole(view = top, origin = feature.body.face.side(s1.l4), at = [20, 40])
+        table holes = hole(view = top, origin = feature.body.face.side(s1.l4), at = [20, 40] mm)
     }
 
     annotation thickness = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)
@@ -90,11 +90,11 @@ drawing bracket {
 - `title_block` lists fields, each a label and a source: `literal` text, a `property` of the model (`part_number`, `material`, `description`, `drawn_by`), the `revision`, the `sheet_number`, the `sheet_count`, the `scale`, or an `image`: `{ label = "", source = { source = image, file = "logo.svg" } }` draws an SVG logo's outlines in its cell. A property reads the active configuration's value, so each configuration's drawing carries its own part number.
 - The title block is laid out once (ISO 7200: 180 mm wide with 10 mm rows, a second column once it has more than four fields, and the projection symbol beside it) and drawn the same way on the sheet and in every export.
 
-`sheet <name> { … }` adds a sheet. Its block sets `format`, `scale = [1, 2]` and `projection` (`first_angle` or `third_angle`), and holds the sheet's views and tables. The sheet's number in the title block is its position in the file: the first sheet is sheet 1.
+`sheet <name> { … }` adds a sheet. Its block sets `format`, `scale` and `projection` (`first_angle` or `third_angle`), and holds the sheet's views and tables. A scale is a fraction of whole numbers: `scale = 1/2` draws one unit on the sheet for two of the model, and `scale = 2/1` draws the model twice its size. The sheet's number in the title block is its position in the file: the first sheet is sheet 1.
 
 ## Views
 
-`view <name> = <kind>(…, model, at, scale, display)`, written inside its sheet. Every view names its model (`model = bracket`, a design the drawing imports), its position on the sheet in millimeters and its display (`visible_lines`, `hidden_lines` or `shaded`), and optionally its own scale. `exclude` leaves occurrences out of an assembly view, and `exploded` shows a named exploded state.
+`view <name> = <kind>(…, model, at, scale, display)`, written inside its sheet. Every view names its model (`model = bracket`, a design the drawing imports), its position on the sheet with its unit (`at = [100, 80] mm`; inches convert to millimeters) and its display (`visible_lines`, `hidden_lines` or `shaded`), and optionally its own scale. `exclude` leaves occurrences out of an assembly view, and `exploded` shows a named exploded state.
 
 | Kind | Parameters | Shows |
 |---|---|---|
@@ -119,11 +119,11 @@ drawing bracket_shop {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [150, 165], display = hidden_lines)
-        view top = standard(orientation = top, model = bracket_2, at = [150, 80], display = hidden_lines)
+        view front = standard(orientation = front, model = bracket, at = [150, 165] mm, display = hidden_lines)
+        view top = standard(orientation = top, model = bracket_2, at = [150, 80] mm, display = hidden_lines)
     }
 }
 ```
@@ -133,11 +133,11 @@ import { bracket } from "./bracket.part"
 
 sheet s1 {
     format = a3
-    scale = [1, 1]
+    scale = 1/1
     projection = third_angle
 
-    view a_a = section(from = front, plane = feature.body.face.start, label = A, model = bracket, at = [100, 100], display = hidden_lines)
-    view b = detail(from = a_a, center = feature.body.face.end, radius = 20 mm, label = B, model = bracket, at = [300, 100], scale = [2, 1], display = hidden_lines)
+    view a_a = section(from = front, plane = feature.body.face.start, label = A, model = bracket, at = [100, 100] mm, display = hidden_lines)
+    view b = detail(from = a_a, center = feature.body.face.end, radius = 20 mm, label = B, model = bracket, at = [300, 100] mm, scale = 2/1, display = hidden_lines)
 }
 ```
 
@@ -180,7 +180,7 @@ On an assembly view, a reference names a face of one occurrence's part. A dimens
 
 ```drawing fragment
 annotation overall_ns = dimension(style = linear, references = [feature.top1.face.start, feature.top1.face.start], occurrences = [[{ name = framing }, { name = wall_a_l1 }], [{ name = framing }, { name = wall_d_l1 }]], view = first)
-annotation slab = level(label = "T.O. SLAB", on = feature.slab.face.end, occurrence = [{ name = foundation }, { name = slab }], view = south, at = [60, 253])
+annotation slab = level(label = "T.O. SLAB", on = feature.slab.face.end, occurrence = [{ name = foundation }, { name = slab }], view = south, at = [60, 253] mm)
 annotation floor_2 = level(label = "2ND FLOOR", datum = second_floor, occurrence = [{ name = skeleton }], view = south)
 ```
 
@@ -197,7 +197,7 @@ annotation swing_d1 = door_swing(door = [{ name = envelope }, { name = d1_a_l1_2
 
 ## Tables
 
-`table <name> = <kind>(…, at)`, written inside its sheet. `at` is the table's corner on the sheet when you place it by hand, `[0, 0]` included; leave it out and the table takes its standard place.
+`table <name> = <kind>(…, at)`, written inside its sheet. `at` is the table's corner on the sheet when you place it by hand, `[0, 0] mm` included; leave it out and the table takes its standard place.
 
 | Kind | Lists |
 |---|---|
@@ -212,11 +212,11 @@ annotation swing_d1 = door_swing(door = [{ name = envelope }, { name = d1_a_l1_2
 ```drawing fragment
 sheet s1 {
     format = a3
-    scale = [1, 1]
+    scale = 1/1
     projection = third_angle
 
     table bom = bom(view = front, include_fasteners = true)
-    table revs = revision(rows = [{ rev = "A", description = "First release", date = "2026-11-05", by = "NA" }], at = [300, 280])
+    table revs = revision(rows = [{ rev = "A", description = "First release", date = "2026-11-05", by = "NA" }], at = [300, 280] mm)
 }
 ```
 
@@ -227,7 +227,7 @@ Sheet-wide notes go in one `notes` table, with one note per row. Write each note
 ```drawing fragment
 sheet s1 {
     format = a3
-    scale = [1, 1]
+    scale = 1/1
     projection = third_angle
 
     table notes = notes(

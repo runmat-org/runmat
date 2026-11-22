@@ -115,13 +115,13 @@ fn item_changes_re_read_in_place() {
     let l = &old[s..e];
     let w = l.find("width = ").unwrap() + "width = ".len();
     let w_end = w + l[w..].find(',').unwrap();
-    let changed = format!("{}0.333{}", &l[..w], &l[w_end..]);
+    let changed = format!("{}0.333 mm{}", &l[..w], &l[w_end..]);
     let new = format!("{}{}{}", &old[..s], changed, &old[e..]);
     check(&old, &new, false);
     // Insert a track before another one.
     let (s, _) = line(&old, "track", 5);
     let new = format!(
-        "{}    track = {{ layer = \"F.Cu\", width = 0.2, from = [1, 1], to = [2, 2] }}\n{}",
+        "{}    track = {{ layer = \"F.Cu\", width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm }}\n{}",
         &old[..s],
         &old[s..]
     );
@@ -162,7 +162,7 @@ fn package_changes_re_read_their_footprints() {
     let head = "package C_0402_1005Metric_IPCN = {";
     let at = old.find(head).expect("the 0402 package");
     let end = at + old[at..].find("\n    }").unwrap();
-    let block = old[at..end].replace("size = [0.515, 0.57]", "size = [0.6, 0.57]");
+    let block = old[at..end].replace("size = [0.515, 0.57] mm", "size = [0.6, 0.57] mm");
     let new = format!("{}{}{}", &old[..at], block, &old[end..]);
     check(&old, &new, false);
     let parsed = parse_board(PATH, &old);

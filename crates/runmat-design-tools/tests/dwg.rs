@@ -244,13 +244,13 @@ drawing production {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [115, 85], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = bracket, at = [115, 185], display = hidden_lines)
+        view front = standard(orientation = front, model = bracket, at = [115, 85] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [115, 185] mm, display = hidden_lines)
 
-        table revisions = revision(rows = [{ rev = "A", description = "Initial release", date = "2026-11-05", by = "RM" }], at = [410, 287])
+        table revisions = revision(rows = [{ rev = "A", description = "Initial release", date = "2026-11-05", by = "RM" }], at = [410, 287] mm)
     }
 
     annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top)
@@ -259,7 +259,7 @@ drawing production {
     annotation square = gdt(tolerance = hole_square, view = top)
     annotation datum_a = datum_symbol(label = A, view = front)
     annotation top_finish = surface_finish(on = feature.body.face.end, view = front)
-    annotation notes = note(text = "NOTES:\n1. BREAK SHARP EDGES.", view = front, at = [250, 120])
+    annotation notes = note(text = "NOTES:\n1. BREAK SHARP EDGES.", view = front, at = [250, 120] mm)
 }
 "#;
 
@@ -276,11 +276,11 @@ drawing standard {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [115, 85], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = bracket, at = [115, 185], display = hidden_lines)
+        view front = standard(orientation = front, model = bracket, at = [115, 85] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [115, 185] mm, display = hidden_lines)
     }
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
@@ -489,12 +489,12 @@ drawing frame {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view top = standard(orientation = top, model = frame, at = [150, 180], display = visible_lines)
+        view top = standard(orientation = top, model = frame, at = [150, 180] mm, display = visible_lines)
 
-        table cuts = cut_list(view = top, at = [20, 100])
+        table cuts = cut_list(view = top, at = [20, 100] mm)
     }
 }
 "#;
@@ -639,7 +639,7 @@ fn the_hand_built_drawing_exports_every_annotation_kind_from_the_one_layout() {
 fn a_plan_s_grid_lines_export_as_center_lines_beside_their_dimension_row() {
     let skeleton = "part skel {\n    feature g1 = plane.offset(base = origin.yz, distance = 0 mm)\n    feature g2 = plane.offset(base = origin.yz, distance = 40 mm)\n    feature g3 = plane.offset(base = origin.yz, distance = 80 mm)\n    export grid_1 = datum(datum = { datum = feature, feature = g1 })\n    export grid_2 = datum(datum = { datum = feature, feature = g2 })\n    export grid_3 = datum(datum = { datum = feature, feature = g3 })\n}\n";
     let rig = "import { skel, bracket } from \".\"\n\nassembly rig {\n    instance skeleton : skel\n    instance a : bracket\n}\n";
-    let drawing = "import { rig } from \".\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = rig, at = [150, 150], display = visible_lines)\n    }\n\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n}\n";
+    let drawing = "import { rig } from \".\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = rig, at = [150, 150] mm, display = visible_lines)\n    }\n\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n}\n";
     let mut files = files();
     files.insert("/p/skel.part".into(), skeleton.into());
     files.insert("/p/rig.assembly".into(), rig.into());

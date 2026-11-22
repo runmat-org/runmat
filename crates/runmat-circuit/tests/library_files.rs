@@ -10,26 +10,29 @@ use runmat_circuit::syntax::{footprint_decl, parse_circuit, print_circuit};
 const LIBRARY: &str = r#"footprint gps_lcc6 = {
     description = "6-pad LCC GPS module, 10.1 x 9.7 mm"
     pads = [
-        { number = "1", shape = rect, size = [0.8, 1.5], at = [-4.05, -2.54], layers = smd },
-        { number = "2", shape = rect, size = [0.8, 1.5], at = [-4.05, 0], layers = smd },
-        { number = "3", shape = rect, size = [0.8, 1.5], at = [-4.05, 2.54], layers = smd },
-        { number = "4", shape = roundrect, size = [0.8, 1.5], ratio = 0.1, at = [4.05, 2.54], layers = smd, paste = false },
-        { number = "5", shape = oval, size = [0.8, 1.5], at = [4.05, 0], rotation = 90, layers = smd, mask_expand = 0.05 },
-        { number = "6", shape = circle, size = [1.6, 1.6], at = [0, 0], layers = through, drill = 1 },
-        { number = "", shape = circle, size = [1, 1], at = [0, 3], layers = hole, drill = 1 },
+        { number = "1", shape = rect, size = [0.8, 1.5] mm, at = [-4.05, -2.54] mm, layers = smd },
+        { number = "2", shape = rect, size = [0.8, 1.5] mm, at = [-4.05, 0] mm, layers = smd },
+        { number = "3", shape = rect, size = [0.8, 1.5] mm, at = [-4.05, 2.54] mm, layers = smd },
+        { number = "4", shape = roundrect, size = [0.8, 1.5] mm, ratio = 0.1, at = [4.05, 2.54] mm, layers = smd, paste = false },
+        { number = "5", shape = oval, size = [0.8, 1.5] mm, at = [4.05, 0] mm, rotation = 90 deg, layers = smd, mask_expand = 0.05 mm },
+        { number = "6", shape = circle, size = [1.6, 1.6] mm, at = [0, 0] mm, layers = through, drill = 1 mm },
+        { number = "", shape = circle, size = [1, 1] mm, at = [0, 3] mm, layers = hole, drill = 1 mm },
     ]
-    courtyard = rect([-5.3, -5.1], [5.3, 5.1])
-    silk = [line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, -4.6], 0.15, fill = true)]
-    fab = [rect([-5.05, -4.85], [5.05, 4.85]), text([0, 0], "${REFERENCE}")]
-    body = { height = 2.4, model = "models/gps_module.step" }
+    courtyard = rect([-5.3, -5.1] mm, [5.3, 5.1] mm)
+    silk = [
+        line([-5.05, -4.85] mm, [5.05, -4.85] mm),
+        circle([-5.6, -4.6] mm, 0.15 mm, fill = true),
+    ]
+    fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm), text([0, 0] mm, "${REFERENCE}")]
+    body = { height = 2.4 mm, model = "models/gps_module.step" }
 }
 
 symbol buffer = {
-    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])]
+    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]] mm)]
     pins = [
-        { name = IN, at = [-5.08, 0], dir = right },
-        { name = OUT, at = [5.08, 0], dir = left },
-        { name = VCC, at = [0, 5.08], dir = down, length = 3.81 },
+        { name = IN, at = [-5.08, 0] mm, dir = right },
+        { name = OUT, at = [5.08, 0] mm, dir = left },
+        { name = VCC, at = [0, 5.08] mm, dir = down, length = 3.81 mm },
     ]
 }
 
@@ -137,27 +140,27 @@ fn a_generated_package_prints_as_a_footprint_declaration() {
 #[test]
 fn declaration_errors_name_the_footprint_and_pad() {
     let bad = |body: &str| {
-        let text = format!("footprint f = {{\n    pads = [{body}],\n    courtyard = [line([0, 0], [1, 0]), line([1, 0], [1, 1])]\n}}\n");
+        let text = format!("footprint f = {{\n    pads = [{body}],\n    courtyard = [line([0, 0] mm, [1, 0] mm), line([1, 0] mm, [1, 1] mm)]\n}}\n");
         parse_circuit("/p/f.module", &text)
             .diagnostics
             .into_iter()
             .map(|d| d.message)
             .collect::<Vec<_>>()
     };
-    let m = bad("{ number = \"1\", shape = rect, size = [1, 1], at = [0, 0], layers = smd }");
+    let m = bad("{ number = \"1\", shape = rect, size = [1, 1] mm, at = [0, 0] mm, layers = smd }");
     assert!(
         m.iter()
             .any(|m| m
                 .starts_with("footprint `f`: the courtyard is not closed; its outline ends at")),
         "{m:?}"
     );
-    let m = bad("{ number = \"1\", shape = rect, size = [1, 1], layers = through }");
+    let m = bad("{ number = \"1\", shape = rect, size = [1, 1] mm, layers = through }");
     assert!(
         m.iter()
             .any(|m| m == "footprint `f`: pad `1` goes through the board and needs a `drill`"),
         "{m:?}"
     );
-    let m = bad("{ number = \"1\", shape = star, size = [1, 1] }");
+    let m = bad("{ number = \"1\", shape = star, size = [1, 1] mm }");
     assert!(
         m.iter().any(|m| m.contains("pad `1` has shape `star`")),
         "{m:?}"

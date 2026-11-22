@@ -914,7 +914,7 @@ impl Parse<'_> {
                 continue;
             };
             let mut spans = Vec::new();
-            let lowered = lower_expr(&value, self.hook, &key, &mut spans);
+            let lowered = crate::json::lower_field(&key, &value, self.hook, None, &key, &mut spans);
             self.record_spans(&site, &json_path, spans);
             match lowered {
                 Ok(item) => {
@@ -2207,7 +2207,10 @@ fn print_scope(
             )));
         }
         let value = elider.elide(value, &[Step::Key(key.clone())]);
-        own.push(format!("{key} = {}", print_json(&value, hook, 1)));
+        own.push(format!(
+            "{key} = {}",
+            crate::json::print_field(key, &value, hook, None, 1)
+        ));
     }
     if !own.is_empty() {
         groups.push(own);

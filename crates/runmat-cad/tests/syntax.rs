@@ -579,7 +579,7 @@ fn a_table_placed_at_the_origin_round_trips_and_an_unplaced_one_prints_no_at() {
             .lines()
             .find(|l| l.trim_start().starts_with("table "))
             .unwrap();
-        assert_eq!(line.contains("at = [0, 0]"), at.is_some(), "{line}");
+        assert_eq!(line.contains("at = [0, 0] mm"), at.is_some(), "{line}");
     }
 }
 
@@ -897,14 +897,14 @@ drawing plans {
 
     sheet s1 {
         format = d
-        scale = [1, 48]
+        scale = 1/48
         projection = third_angle
 
-        view plan = standard(orientation = top, model = house, at = [300, 300], display = visible_lines)
+        view plan = standard(orientation = top, model = house, at = [300, 300] mm, display = visible_lines)
     }
 
     annotation overall = dimension(style = linear, references = [feature.body.face.side(s.e0), feature.body.face.side(s.e2)], occurrences = [[{ name = framing }, { name = wall_1 }], [{ name = framing }, { name = wall_5 }]], view = plan)
-    annotation slab = level(label = "T.O. SLAB", on = feature.body.face.end, occurrence = [{ name = slab }], view = plan, at = [40, 200])
+    annotation slab = level(label = "T.O. SLAB", on = feature.body.face.end, occurrence = [{ name = slab }], view = plan, at = [40, 200] mm)
     annotation floor2 = level(label = "2ND FLOOR", datum = second_floor, occurrence = [{ name = skeleton }], view = plan)
     annotation grids_ew = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2], labels = ["1", "2"], view = plan)
     annotation swing_1 = door_swing(door = [{ name = interior }, { name = door_1 }], hinge = end, swing = negative, view = plan)

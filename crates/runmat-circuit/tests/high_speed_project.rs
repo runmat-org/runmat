@@ -49,15 +49,15 @@ fn index(files: &Files) -> runmat_circuit::index::BoardIndex {
 
 const STACK: &str = r#"    stackup rigid {
         finish = ENIG
-        layer "F.Mask" = { kind = mask, thickness = 0.02, material = solder_mask }
-        layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-        layer "prepreg 1" = { kind = prepreg, thickness = 0.1, material = fr4 }
-        layer "In1.Cu" = { kind = copper, thickness = 0.0152, weight = 0.5, material = copper }
-        layer "core" = { kind = core, thickness = 1.285, material = fr4 }
-        layer "In2.Cu" = { kind = copper, thickness = 0.0152, weight = 0.5, material = copper }
-        layer "prepreg 2" = { kind = prepreg, thickness = 0.1, material = fr4 }
-        layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-        layer "B.Mask" = { kind = mask, thickness = 0.02, material = solder_mask }
+        layer "F.Mask" = { kind = mask, thickness = 0.02 mm, material = solder_mask }
+        layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+        layer "prepreg 1" = { kind = prepreg, thickness = 0.1 mm, material = fr4 }
+        layer "In1.Cu" = { kind = copper, thickness = 0.0152 mm, weight = 0.5, material = copper }
+        layer "core" = { kind = core, thickness = 1.285 mm, material = fr4 }
+        layer "In2.Cu" = { kind = copper, thickness = 0.0152 mm, weight = 0.5, material = copper }
+        layer "prepreg 2" = { kind = prepreg, thickness = 0.1 mm, material = fr4 }
+        layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+        layer "B.Mask" = { kind = mask, thickness = 0.02 mm, material = solder_mask }
     }
 "#;
 
@@ -231,8 +231,8 @@ fn tune_length_reaches_a_delay_target_with_each_pattern_and_tune_group_matches_a
 #[test]
 fn diff_pair_over_a_plane_split_routes_and_drc_reports_the_crossing() {
     let mut files = hs_board(&[
-        "pour GND = { layers = [In1.Cu], outline = [[-14.6, -9.6], [4, -9.6], [4, 9.6], [-14.6, 9.6]] }",
-        "pour \"+3V3\" = { layers = [In1.Cu], outline = [[4.4, -9.6], [14.6, -9.6], [14.6, 9.6], [4.4, 9.6]] }",
+        "pour GND = { layers = [In1.Cu], outline = [[-14.6, -9.6], [4, -9.6], [4, 9.6], [-14.6, 9.6]] mm }",
+        "pour \"+3V3\" = { layers = [In1.Cu], outline = [[4.4, -9.6], [14.6, -9.6], [14.6, 9.6], [4.4, 9.6]] mm }",
     ]);
     let summary = run(
         &mut files,

@@ -15,18 +15,18 @@ drawing standard {
 
     sheet s1 {
         format = a3
-        scale = [2, 1]
+        scale = 2/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = bracket, at = [115, 85], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = bracket, at = [115, 165], display = hidden_lines)
-        view right = projected(from = front, direction = right, model = bracket, at = [275, 85], display = hidden_lines)
+        view front = standard(orientation = front, model = bracket, at = [115, 85] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [115, 165] mm, display = hidden_lines)
+        view right = projected(from = front, direction = right, model = bracket, at = [275, 85] mm, display = hidden_lines)
         view a_a = section(
             from = top,
             plane = feature.h.face.wall(a),
             label = A,
             model = bracket,
-            at = [300, 160],
+            at = [300, 160] mm,
             display = hidden_lines,
         )
         view b = detail(
@@ -35,8 +35,8 @@ drawing standard {
             radius = 4 mm,
             label = B,
             model = bracket,
-            at = [345, 235],
-            scale = [8, 1],
+            at = [345, 235] mm,
+            scale = 8/1,
             display = hidden_lines,
         )
     }

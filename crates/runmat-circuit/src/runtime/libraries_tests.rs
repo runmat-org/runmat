@@ -168,7 +168,7 @@ fn a_cycle_lists_the_chain_and_a_missing_file_names_its_path() {
 
 #[test]
 fn a_library_part_names_a_footprint_from_another_library() {
-    let lcc = "footprint lcc4 = {\n    pads = [\n        { number = \"1\", shape = rect, size = [1, 1], at = [-1, 0], layers = smd },\n        { number = \"2\", shape = rect, size = [1, 1], at = [1, 0], layers = smd }\n    ],\n    courtyard = rect([-2, -1], [2, 1])\n}";
+    let lcc = "footprint lcc4 = {\n    pads = [\n        { number = \"1\", shape = rect, size = [1, 1] mm, at = [-1, 0] mm, layers = smd },\n        { number = \"2\", shape = rect, size = [1, 1] mm, at = [1, 0] mm, layers = smd }\n    ],\n    courtyard = rect([-2, -1] mm, [2, 1] mm)\n}";
     let f = files(&[
         ("/p/footprints/lcc4.module", lib(&[], lcc)),
         (

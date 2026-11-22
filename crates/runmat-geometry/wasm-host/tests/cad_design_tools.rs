@@ -135,7 +135,7 @@ fn mates_place_the_tubes_and_inspect_finds_a_sunk_tube_overlapping() {
 
 #[test]
 fn an_overview_here_lists_the_drawing_and_assembly_that_use_a_part_without_regenerating_them() {
-    let drawing = "import { tube } from \".\"\n\ndrawing tube {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Title\", source = { source = literal, text = \"Tube\" } }] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view front = standard(orientation = front, model = tube, at = [200, 150], display = hidden_lines)\n    }\n}\n";
+    let drawing = "import { tube } from \".\"\n\ndrawing tube {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Title\", source = { source = literal, text = \"Tube\" } }] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = tube, at = [200, 150] mm, display = hidden_lines)\n    }\n}\n";
     let clear = skid(0.0);
     let files = [
         ("/p/plate.part", PLATE),

@@ -4,7 +4,7 @@ keywords: [PCB layout, board file, stackup, rigid flex, footprints, tracks, vias
 ---
 # Board layout
 
-A `.circuit.layout` file is the board for one circuit. Every item is one statement, and every statement but the stackup and package blocks is one line, so a board with ten thousand tracks diffs line by line in review. Lengths are millimeters, exact to the nanometer; any length may carry a unit (`50 mil`). Angles are degrees.
+A `.circuit.layout` file is the board for one circuit. Every item is one statement, and every statement but the stackup and package blocks is one line, so a board with ten thousand tracks diffs line by line in review. Every length carries its unit and is exact to the nanometer (`0.25 mm`, `50 mil`, `[10.5, 20] mm`), and every angle carries an angle unit (`90 deg`). The printer writes millimeters and degrees, and an edit keeps a value written in another unit as written.
 
 ## A board file
 
@@ -61,8 +61,8 @@ import { sensor } from "./sensor.circuit"
 
 layout sensor {
     circuit = sensor
-    outline = [[0, 0], [40, 0], [40, 25], [0, 25]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    outline = [[0, 0], [40, 0], [40, 25], [0, 25]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
 }
 ```
@@ -72,31 +72,31 @@ layout sensor {
 ```circuit.layout fragment
 stackup main {
     finish = ENIG
-    layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-    layer core = { kind = core, thickness = 1.51, material = fr4 }
-    layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
+    layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+    layer core = { kind = core, thickness = 1.51 mm, material = fr4 }
+    layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
 }
-outline = [[0, 0], [100, 0], [100, 80], [0, 80]]
-cutout = [[40, 30], [40, 50], [60, 50], [60, 30]]
+outline = [[0, 0], [100, 0], [100, 80], [0, 80]] mm
+cutout = [[40, 30], [40, 50], [60, 50], [60, 30]] mm
 net_class power = { track_width = 0.5 mm, clearance = 0.2 mm }
 rule hv = { between = [":net-class(hv)", "*"], clearance = 0.8 mm, priority = 2 }
 rule hv_lv = { between = [":net-class(hv)", ":net-class(lv)"], clearance = 1.5 mm }
 net GND : power
 net SW
-room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]], members = [R1, C1] }
-footprint R1 = { package = R0402, at = [10.5, 20], rotation = 90, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
-fiducial FID1 = { at = [3, 3], diameter = 1, opening = 2 }
-track GND = { layer = F.Cu, width = 0.25, from = [10, 20], to = [30, 20] }
-arc SW = { layer = F.Cu, width = 0.25, from = [0, 0], mid = [1, 1], to = [2, 0] }
-via GND = { at = [5, 5], size = 0.6, drill = 0.3 }
-pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]], priority = 1 }
-text "REV A" = { layer = F.SilkS, at = [90, 5], size = 1, thickness = 0.15 }
+room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]] mm, members = [R1, C1] }
+footprint R1 = { package = R0402, at = [10.5, 20] mm, rotation = 90 deg, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
+fiducial FID1 = { at = [3, 3] mm, diameter = 1 mm, opening = 2 mm }
+track GND = { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm }
+arc SW = { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm }
+via GND = { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm }
+pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]] mm, priority = 1 }
+text "REV A" = { layer = F.SilkS, at = [90, 5] mm, size = 1 mm, thickness = 0.15 mm }
 package R0402 = {
     pads = [
-        { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd },
+        { number = "1", shape = roundrect, size = [0.5, 0.6] mm, at = [-0.5, 0] mm, layers = smd },
+        { number = "2", shape = roundrect, size = [0.5, 0.6] mm, at = [0.5, 0] mm, layers = smd },
     ]
-    courtyard = rect([-1, -0.5], [1, 0.5])
+    courtyard = rect([-1, -0.5] mm, [1, 0.5] mm)
 }
 ```
 
@@ -128,7 +128,7 @@ package R0402 = {
 `limits = { capability = <set> }` loads a named set of fabricator minimums. A value written beside `capability` overrides the set's value for that key, and every other key takes the set's value:
 
 ```circuit.layout fragment
-limits = { capability = advanced, copper_to_edge = 0.4 }
+limits = { capability = advanced, copper_to_edge = 0.4 mm }
 ```
 
 | Set | Track and space | Via diameter | Drill | Annular ring | Hole to hole | Copper to edge | Silk to pad | Microvia drill |

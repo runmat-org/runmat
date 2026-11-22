@@ -101,11 +101,11 @@ drawing plate {
 
     sheet s1 {
         format = a3
-        scale = [1, 1]
+        scale = 1/1
         projection = third_angle
 
-        view front = standard(orientation = front, model = plate, at = [100, 100], display = visible_lines)
-        view a_a = section(from = front, plane = feature.body.face.start, label = A, model = plate, at = [200, 100], display = visible_lines)
+        view front = standard(orientation = front, model = plate, at = [100, 100] mm, display = visible_lines)
+        view a_a = section(from = front, plane = feature.body.face.start, label = A, model = plate, at = [200, 100] mm, display = visible_lines)
     }
 
     annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)

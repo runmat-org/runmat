@@ -11,52 +11,53 @@
 //! layout ctl {
 //!     stackup main {
 //!         finish = ENIG
-//!         layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-//!         layer core = { kind = core, thickness = 1.51, material = fr4 }
-//!         layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
+//!         layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+//!         layer core = { kind = core, thickness = 1.51 mm, material = fr4 }
+//!         layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
 //!     }
-//!     region flex = { stackup = flex2, outline = [[0, 0], [10, 0], [10, 5]], bends = [{ from = [2, 0], to = [2, 5], radius = 1, angle = 90 }] }
-//!     outline = [[0, 0], [100, 0], [100, 80], [0, 80]]
-//!     cutout = [[40, 30], [40, 50], [60, 50], [60, 30]]
-//!     limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, … }
+//!     region flex = { stackup = flex2, outline = [[0, 0], [10, 0], [10, 5]] mm, bends = [{ from = [2, 0] mm, to = [2, 5] mm, radius = 1 mm, angle = 90 deg }] }
+//!     outline = [[0, 0], [100, 0], [100, 80], [0, 80]] mm
+//!     cutout = [[40, 30], [40, 50], [60, 50], [60, 30]] mm
+//!     limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, … }
 //!     net_class power = { track_width = 0.5 mm, clearance = 0.2 mm }
 //!     rule hv = { between = [":net-class(hv)", "*"], clearance = 0.8 mm, priority = 2 }
 //!     rule hv_lv = { between = [":net-class(hv)", ":net-class(lv)"], clearance = 1.5 mm }
 //!     net GND : power
 //!     net "+3V3" : power
 //!     net SW
-//!     room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]], members = [R1, C1] }
-//!     footprint R1 = { package = R0402, at = [10.5, 20], rotation = 90, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
-//!     fiducial FID1 = { at = [3, 3], diameter = 1, opening = 2 }
-//!     track GND = { layer = F.Cu, width = 0.25, from = [10, 20], to = [30, 20] }
-//!     arc SW = { layer = F.Cu, width = 0.25, from = [0, 0], mid = [1, 1], to = [2, 0] }
-//!     track = { layer = B.Cu, width = 0.2, from = [1, 1], to = [2, 2] }
-//!     via GND = { at = [5, 5], size = 0.6, drill = 0.3, layers = [F.Cu, In1.Cu] }
-//!     pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]], priority = 1 }
+//!     room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]] mm, members = [R1, C1] }
+//!     footprint R1 = { package = R0402, at = [10.5, 20] mm, rotation = 90 deg, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
+//!     fiducial FID1 = { at = [3, 3] mm, diameter = 1 mm, opening = 2 mm }
+//!     track GND = { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm }
+//!     arc SW = { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm }
+//!     track = { layer = B.Cu, width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm }
+//!     via GND = { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm, layers = [F.Cu, In1.Cu] }
+//!     pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]] mm, priority = 1 }
 //!     keepout antenna = { outline = [[…]], layers = [F.Cu], tracks = true, vias = true, pours = true }
-//!     text "REV A" = { layer = F.SilkS, at = [90, 5], size = 1, thickness = 0.15 }
-//!     graphic line = { layer = F.SilkS, points = [[0, 0], [5, 0]], width = 0.12 }
-//!     dimension = { layer = "User.1", from = [0, 0], to = [100, 0], offset = 5, precision = 2 }
+//!     text "REV A" = { layer = F.SilkS, at = [90, 5] mm, size = 1 mm, thickness = 0.15 mm }
+//!     graphic line = { layer = F.SilkS, points = [[0, 0], [5, 0]] mm, width = 0.12 mm }
+//!     dimension = { layer = "User.1", from = [0, 0] mm, to = [100, 0] mm, offset = 5 mm, precision = 2 }
 //!     package R0402 = {
 //!         pads = [
-//!             { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-//!             { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd }
+//!             { number = "1", shape = roundrect, size = [0.5, 0.6] mm, at = [-0.5, 0] mm, layers = smd },
+//!             { number = "2", shape = roundrect, size = [0.5, 0.6] mm, at = [0.5, 0] mm, layers = smd }
 //!         ],
-//!         courtyard = rect([-1, -0.5], [1, 0.5]),
-//!         silk = line([-0.2, 0.4], [0.2, 0.4])
+//!         courtyard = rect([-1, -0.5] mm, [1, 0.5] mm),
+//!         silk = line([-0.2, 0.4] mm, [0.2, 0.4] mm)
 //!     }
 //!     sync { … }
 //! }
 //! ```
 //!
-//! - **Lengths** are millimetres, exact to the nanometre; any length may carry a unit
-//!   (`50 mil`). **Angles** are degrees.
+//! - **Lengths** carry their unit and are exact to the nanometre (`0.25 mm`, `50 mil`); a list
+//!   of lengths takes one trailing unit (`[10, 20] mm`). **Angles** carry an angle unit
+//!   (`90 deg`). The printer writes millimetres and degrees.
 //! - **Nets** are named where they are used (`track GND = …`); a statement with no net leaves
 //!   out the name (`track = …`). Every net is declared with `net <name> [: <class>]`.
 //! - **Footprints** name their package; the package is defined once in the file, so a layout
 //!   is self-contained. The link from a footprint to its schematic component lives only in
 //!   `sync { }`.
-//! - A field at its default is left out (`rotation = 0`, `side = top`, `locked = false`).
+//! - A field at its default is left out (`rotation = 0 deg`, `side = top`, `locked = false`).
 //! - **Sites** key each statement (`footprint.R1`, `track[17]`, `net.GND`, `package.R0402`)
 //!   and map to its span, for diagnostics, selection and structured edits ([`ParsedBoard`]).
 //!

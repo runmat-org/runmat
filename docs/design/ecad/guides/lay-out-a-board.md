@@ -45,20 +45,20 @@ import { baro } from "./baro.circuit"
 
 layout baro {
     circuit = baro
-    outline = [[0, 0], [20, 0], [20, 15], [0, 15]]
-    limits = { clearance = 0.15, track = 0.15, via_diameter = 0.45, drill = 0.2, annular = 0.1, hole_to_hole = 0.25, copper_to_edge = 0.3, silk_to_pad = 0.1, microvia_drill = 0.1 }
+    outline = [[0, 0], [20, 0], [20, 15], [0, 15]] mm
+    limits = { clearance = 0.15 mm, track = 0.15 mm, via_diameter = 0.45 mm, drill = 0.2 mm, annular = 0.1 mm, hole_to_hole = 0.25 mm, copper_to_edge = 0.3 mm, silk_to_pad = 0.1 mm, microvia_drill = 0.1 mm }
     net_class power = { track_width = 0.4 mm, clearance = 0.2 mm }
     stackup main {
         finish = ENIG
-        layer "F.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
-        layer core = { kind = core, thickness = 1.51, material = fr4 }
-        layer "B.Cu" = { kind = copper, thickness = 0.035, weight = 1, material = copper }
+        layer "F.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
+        layer core = { kind = core, thickness = 1.51 mm, material = fr4 }
+        layer "B.Cu" = { kind = copper, thickness = 0.035 mm, weight = 1, material = copper }
     }
 }
 ```
 
 - `import { baro } from "./baro.circuit"` names the circuit the board lays out. A board in another folder writes that folder's path.
-- `outline` is the board edge as a ring of points, in millimeters.
+- `outline` is the board edge as a ring of points with one trailing unit.
 - `limits` holds the fabricator's minimums: clearance, track width, via and drill sizes, annular ring, hole spacing, copper-to-edge and silk-to-pad. Every design-rule finding names the limit it broke and where that limit is written.
 - `stackup` lists the layers top to bottom. The Layer stack command writes a stackup for a layer count and a board thickness.
 
@@ -71,13 +71,13 @@ A new board reports the schematic changes it hasn't taken (`board_out_of_sync`).
 ```circuit.layout fragment
 net GND : power
 net "+3V3" : power
-footprint C3 = { package = C0402, at = [14.5, 7.5], rotation = 90, pads = { "1" = "+3V3", "2" = GND } }
+footprint C3 = { package = C0402, at = [14.5, 7.5] mm, rotation = 90 deg, pads = { "1" = "+3V3", "2" = GND } }
 package C0402 = {
     pads = [
-        { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd },
+        { number = "1", shape = roundrect, size = [0.5, 0.6] mm, at = [-0.5, 0] mm, layers = smd },
+        { number = "2", shape = roundrect, size = [0.5, 0.6] mm, at = [0.5, 0] mm, layers = smd },
     ]
-    courtyard = rect([-1, -0.5], [1, 0.5])
+    courtyard = rect([-1, -0.5] mm, [1, 0.5] mm)
 }
 ```
 
@@ -107,10 +107,10 @@ Route draws tracks for a net on a copper layer, and a via joins the net's copper
 net GND : power
 net "+3V3" : power
 net SDA
-track "+3V3" = { layer = F.Cu, width = 0.4, from = [7, 7.5], to = [11, 7.5] }
-track SDA = { layer = F.Cu, width = 0.2, from = [3, 9], to = [11.4, 9] }
-via GND = { at = [13, 5], size = 0.6, drill = 0.3 }
-pour GND = { name = gnd_bottom, layers = [B.Cu], outline = [[0.5, 0.5], [19.5, 0.5], [19.5, 14.5], [0.5, 14.5]], priority = 1 }
+track "+3V3" = { layer = F.Cu, width = 0.4 mm, from = [7, 7.5] mm, to = [11, 7.5] mm }
+track SDA = { layer = F.Cu, width = 0.2 mm, from = [3, 9] mm, to = [11.4, 9] mm }
+via GND = { at = [13, 5] mm, size = 0.6 mm, drill = 0.3 mm }
+pour GND = { name = gnd_bottom, layers = [B.Cu], outline = [[0.5, 0.5], [19.5, 0.5], [19.5, 14.5], [0.5, 14.5]] mm, priority = 1 }
 ```
 
 - Route net routes one net.

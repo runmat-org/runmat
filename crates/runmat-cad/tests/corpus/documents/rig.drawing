@@ -13,17 +13,17 @@ drawing rig {
 
     sheet s1 {
         format = a3
-        scale = [1, 2]
+        scale = 1/2
         projection = third_angle
 
-        view front = standard(orientation = front, model = rig, at = [100, 100], display = hidden_lines)
-        view top = projected(from = front, direction = up, model = rig, at = [100, 100], display = hidden_lines)
+        view front = standard(orientation = front, model = rig, at = [100, 100] mm, display = hidden_lines)
+        view top = projected(from = front, direction = up, model = rig, at = [100, 100] mm, display = hidden_lines)
         view a_a = section(
             from = front,
             plane = feature.body.face.start,
             label = A,
             model = rig,
-            at = [100, 100],
+            at = [100, 100] mm,
             display = hidden_lines,
         )
         view b = detail(
@@ -32,8 +32,8 @@ drawing rig {
             radius = 20 mm,
             label = B,
             model = rig,
-            at = [100, 100],
-            scale = [2, 1],
+            at = [100, 100] mm,
+            scale = 2/1,
             display = hidden_lines,
         )
 

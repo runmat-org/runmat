@@ -43,6 +43,7 @@ pub mod occurrence;
 pub mod projection;
 pub mod refs;
 pub mod rename;
+pub mod sheet_values;
 pub mod sketch;
 pub mod value;
 
@@ -256,7 +257,7 @@ pub const DRAWING: DocumentGrammar = DocumentGrammar {
     path_field: Some("path"),
     collections: &[
         named("format", "formats", "format"),
-        // `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`: views and
+        // `sheet s1 { format = a3  scale = 1/2  view front = …  table bom = … }`: views and
         // tables are written inside their sheet, which fills their `sheet` field.
         Collection {
             scope: Some(Scope {
@@ -265,7 +266,7 @@ pub const DRAWING: DocumentGrammar = DocumentGrammar {
             }),
             ..named("sheet", "sheets", "sheet")
         },
-        // `view front = standard(orientation = front, model = …, at = [100, 100])`
+        // `view front = standard(orientation = front, model = …, at = [100, 100] mm)`
         Collection {
             tagged: Some(Tagged {
                 field: "kind",
@@ -285,7 +286,7 @@ pub const DRAWING: DocumentGrammar = DocumentGrammar {
             }),
             ..named("view", "views", "view")
         },
-        // `annotation d1 = dimension(style = linear, references = […], view = front, at = [0, 0])`
+        // `annotation d1 = dimension(style = linear, references = […], view = front, at = [0, 0] mm)`
         Collection {
             id: Some("id"),
             tagged: Some(Tagged {
@@ -376,7 +377,16 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     source: &str,
     scope: &ModuleScope,
 ) -> Parsed<T> {
-    let mut syntax = parse_document(grammar, path, source, &CadValues);
+    let mut syntax = if grammar.dialect == Dialect::Drawing {
+        parse_document(
+            grammar,
+            path,
+            source,
+            &sheet_values::SheetValues(&CadValues),
+        )
+    } else {
+        parse_document(grammar, path, source, &CadValues)
+    };
     let mut diagnostics = syntax.diagnostics.clone();
     if diagnostics.is_empty() {
         for (at, message) in crate::modules::bind(&mut syntax.json, path, scope) {
@@ -440,14 +450,20 @@ pub fn print_with<T: Serialize + DeserializeOwned>(
         .to_string();
 
     let uses: Vec<UseItem> = uses.iter().map(use_item).collect();
+    // Designs print by symbol, relative to this file's folder.
+    let values = value::DocumentValues { path: &path };
+    let sheet_values = sheet_values::SheetValues(&values);
     print_document(
         grammar,
         &Model::<T>(std::marker::PhantomData),
         &json,
         &uses,
         &grammar.dialect.stem(&path),
-        // Designs print by symbol, relative to this file's folder.
-        &value::DocumentValues { path: &path },
+        if grammar.dialect == Dialect::Drawing {
+            &sheet_values
+        } else {
+            &values
+        },
     )
 }
 

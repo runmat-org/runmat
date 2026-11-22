@@ -112,7 +112,9 @@ Every design file kind and `.fea` read units from the same registry and check th
 | `force`, `pressure`, `mass_density` and the other physical kinds | their SI units and the prefixed forms listed for `.fea`, composed with `*`, `/` and `^` (`N*m`, `kg/m^3`) |
 | `real`, `dimensionless`, `count`, `integer` | a bare number |
 
-Each unit a value displays in also reads back: `30 g`, `12 mm²`, `45°`. A bare number where a length is expected is an error: write `5 mm`, not `5`. Imperial lengths read as written: `40 ft`, `5.5 in`, and a feet-and-inches length is a sum, `8 ft + 1.125 in`. Board coordinates in a `.circuit.layout` are the exception: a bare number there is millimetres.
+Each unit a value displays in also reads back: `30 g`, `12 mm²`, `45°`. A bare number where a length is expected is an error: write `5 mm`, not `5`. Imperial lengths read as written: `40 ft`, `5.5 in`, and a feet-and-inches length is a sum, `8 ft + 1.125 in`. Board coordinates and drawing sheet positions follow the same rule: `at = [10.5, 20] mm`, `rotation = 90 deg`, `at = [100, 80] mm`.
+
+A list of quantities takes a unit on each element (`[0 mm, 5 mm]`) or one trailing unit for every number in it (`[10, 20.5] mm`, `[[0, 0], [100, 0]] mm`). Boards and drawings print the trailing form.
 
 A value keeps the unit it was written in. Hover, Properties and the Outline show `0.25 in` for a value written `0.25 in`; the compiler converts to SI only to check and compute. A computed value, such as `input.width / 2`, shows in its kind's display unit: millimetres for a length, degrees for an angle.
 
