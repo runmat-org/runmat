@@ -34,7 +34,7 @@ const INTERVAL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Optional,
     default: None,
-    description: "2-by-k double array of lower and upper confidence limits for Normal, Lognormal, or Exponential parameters.",
+    description: "2-by-k double array of lower and upper confidence limits for the fitted parameters.",
 };
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
@@ -96,7 +96,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Confidence limits",
             paragraphs: &[
-                "`[phat,pci] = mle(...)` also returns equal-tailed confidence limits for uncensored Normal, Lognormal, and Exponential fits. Each column of `pci` corresponds to a parameter in `phat`; the first row contains lower limits and the second contains upper limits.",
+                "`[phat,pci] = mle(...)` returns a confidence interval for each parameter. Each column of `pci` corresponds to a parameter in `phat`; the first row contains lower limits and the second contains upper limits.",
+                "RunMat uses exact equal-tailed intervals for uncensored Normal, Lognormal, Exponential, and Poisson fits. An all-zero Poisson sample has a lower limit of zero. Gamma and Weibull use asymptotic Wald intervals based on the joint information in log-parameter coordinates.",
                 "`Alpha` sets the significance level. It must be strictly between zero and one and defaults to `0.05` for 95% confidence. It does not affect the point estimates.",
             ],
         },
@@ -104,7 +105,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Current limits",
             paragraphs: &[
                 "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
-                "Gamma, Weibull, and Poisson currently support point estimates only. Single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
+                "Single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
             ],
         },
     ],
@@ -130,12 +131,12 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     media: &[],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[BuiltinDocumentationLink {
-            label: "Maximum likelihood point estimates",
+            label: "Maximum likelihood estimates and confidence intervals",
             target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/stats/summary/fitted_distribution/mle.rs"),
         }],
         verification: &[BuiltinEvidenceReference {
             kind: BuiltinEvidenceKind::IntegrationTest,
-            label: "Compiled point estimates",
+            label: "Compiled point estimates and confidence intervals",
             location: "crates/runmat-vm/tests/stats_ml.rs",
         }],
         notes: &[],

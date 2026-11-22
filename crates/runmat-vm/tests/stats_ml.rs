@@ -197,16 +197,16 @@ fn mle_exact_continuous_intervals_use_the_compiled_output_contract() {
         % subtracting this Alpha/2 from one rounds back to one.
         [~,wide] = mle(2, Distribution="Exponential", Alpha=1e-20);
         assert(abs(wide(1)-0.04278546280617398)<1e-11 && abs(wide(2)/4e20-1)<1e-11);
-        bad = false;
-        try
-            [p,ci] = mle([1;2], Distribution="Poisson");
-        catch err
-            bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
-        end
-        assert(bad);
+        % Expanded sample [0;1;1;1] has total count 3 and exposure 4.
+        % The exact bounds solve the two Poisson tails of the total.
+        [rate,pc] = mle([0;1;2;100], Distribution="Poisson", Frequency=[1;3;0;0], Alpha=0.1);
+        assert(rate == 0.75 && isequal(size(pc),[2 1]) && isa(pc,'double'));
+        assert(all(abs(pc-[0.2044228617909883;1.9384141319831817])<1e-10));
+        [zero,zc] = mle(0, Distribution="Poisson", Frequency=3);
+        assert(zero == 0 && zc(1) == 0 && abs(zc(2)+log(0.025)/3)<1e-11);
         "#,
     )
-    .expect("compiled mle returns exact continuous confidence limits and refuses ambiguous Poisson intervals");
+    .expect("compiled mle returns exact confidence limits and the correct Poisson boundary");
     assert!(execute_source("[a,b,c] = mle([1;2;3]);").is_err());
 }
 
@@ -216,16 +216,27 @@ fn mle_gamma_and_weibull_publish_only_converged_shape_estimates() {
         r#"
         % For this sample log(mean(x))-mean(log(x)) is Euler's constant,
         % so shape = 1 solves the Gamma score and scale = mean(x) = 3.
-        g = mle(3*[0.17249577142300554;1.8275042285769945], Distribution="Gamma");
+        [g,gc] = mle(3*[0.17249577142300554;1.8275042285769945], Distribution="Gamma");
         assert(isequal(size(g),[1 2]) && all(abs(g-[1 3])<1e-8));
+        % trigamma(1)=pi^2/6. Invert the full two-parameter information
+        % and apply the log Jacobian before taking the marginal bounds.
+        gammaCI = [0.17804120386896638 0.3280019893716872;
+                   5.616677366077425 27.438857969246424];
+        assert(isequal(size(gc),[2 2]) && all(all(abs(gc./gammaCI-1)<1e-8)));
         % Independent bisection of the Weibull profile score for [1,2,2,4].
         expected = [2.553919562414496 2.226662217930973];
-        w = mle([1;2;4], 'Distribution', 'Weibull', 'Frequency', [1;2;1]);
+        [w,wc] = mle([1;2;4], 'Distribution', 'Weibull', 'Frequency', [1;2;1]);
         assert(isequal(size(w),[1 2]) && all(abs(w-expected)<1e-10));
+        % Direct Hessian inversion on [1;2;2;4], in log scale and shape,
+        % gives marginal log standard errors 0.23793527 and 0.38449608.
+        weibullCI = [1.602051032025188 1.0480226857594142;
+                     4.071346668051022 4.730837127985083];
+        assert(isequal(size(wc),[2 2]) && all(all(abs(wc./weibullCI-1)<1e-8)));
         % Scaling the observations changes only scale. Raw powers at the
         % fitted shape would overflow for this otherwise representable fit.
-        big = mle([1e200;2e200;4e200], Distribution="wbl", Frequency=[1;2;1]);
+        [big,bc] = mle([1e200;2e200;4e200], Distribution="wbl", Frequency=[1;2;1]);
         assert(abs(big(1)/1e200-expected(1))<1e-10 && abs(big(2)-expected(2))<1e-10);
+        assert(all(abs(bc(:,1)/1e200-wc(:,1))<1e-8) && all(abs(bc(:,2)-wc(:,2))<1e-8));
         families = ["Gamma", "Weibull"];
         for i = 1:2
             bad = false;
@@ -238,14 +249,14 @@ fn mle_gamma_and_weibull_publish_only_converged_shape_estimates() {
         end
         bad = false;
         try
-            [~,ci] = mle([1;2;4], Distribution="Gamma");
+            [~,ci] = mle([1;2;4], Distribution="Gamma", Censoring=[0;1;0]);
         catch err
             bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
         end
         assert(bad);
         "#,
     )
-    .expect("compiled Gamma/Weibull point fits require a finite converged profile root");
+    .expect("compiled Gamma/Weibull intervals use the converged fit's joint information");
 }
 
 #[test]
