@@ -1404,6 +1404,7 @@ impl RunMatSession {
                         } else {
                             WorkspaceBindings::Session
                         },
+                        runmat_hir::ScriptVaultCallPolicy::Denied,
                     )
                 }
                 Err(error) => Err(RunError::Runtime(
@@ -1664,7 +1665,21 @@ impl RunMatSession {
         &mut self,
         input: &str,
     ) -> std::result::Result<PreparedExecution, RunError> {
-        self.compile_input_with_portable_source(input, None, None, WorkspaceBindings::Session)
+        self.compile_interactive_input(input, runmat_hir::ScriptVaultCallPolicy::Denied)
+    }
+
+    pub(super) fn compile_interactive_input(
+        &mut self,
+        input: &str,
+        script_vault_calls: runmat_hir::ScriptVaultCallPolicy,
+    ) -> std::result::Result<PreparedExecution, RunError> {
+        self.compile_input_with_portable_source(
+            input,
+            None,
+            None,
+            WorkspaceBindings::Session,
+            script_vault_calls,
+        )
     }
 
     pub(super) fn canonical_interactive_source(
@@ -1730,6 +1745,7 @@ impl RunMatSession {
         portable_source: Option<&crate::ExecutableSource>,
         test_authority: Option<&CapturedTestSourceAuthority<'_>>,
         bindings: WorkspaceBindings,
+        script_vault_calls: runmat_hir::ScriptVaultCallPolicy,
     ) -> std::result::Result<PreparedExecution, RunError> {
         let workspace_bindings = match bindings {
             WorkspaceBindings::Session => {
@@ -1955,6 +1971,7 @@ impl RunMatSession {
                     .with_project_symbol_aliases(&project_symbol_aliases)
                     .with_top_level_sources(&source_table.statement_sources)
                     .with_primary_source(primary_source)
+                    .with_script_vault_calls(script_vault_calls)
                     .with_repl_submission(repl_submission)
                     .with_private_functions(
                         &private_companion_function_owners,

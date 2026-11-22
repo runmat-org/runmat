@@ -103,6 +103,16 @@ pub struct LoweringContext<'a> {
     /// The caller admitted the primary source as interactive text, with
     /// session-visible root declarations rather than file-local helpers.
     pub repl_submission: bool,
+    pub(crate) script_vault_calls: ScriptVaultCallPolicy,
+}
+
+/// Whether the admitted primary script may resolve its private vault call.
+/// This does not register a builtin for ordinary or portable execution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScriptVaultCallPolicy {
+    #[default]
+    Denied,
+    SelectedPrimaryScript,
 }
 
 impl<'a> LoweringContext<'a> {
@@ -123,6 +133,7 @@ impl<'a> LoweringContext<'a> {
             top_level_sources: &[],
             primary_source: None,
             repl_submission: false,
+            script_vault_calls: ScriptVaultCallPolicy::Denied,
         }
     }
 
@@ -211,6 +222,11 @@ impl<'a> LoweringContext<'a> {
         self
     }
 
+    pub fn with_script_vault_calls(mut self, policy: ScriptVaultCallPolicy) -> Self {
+        self.script_vault_calls = policy;
+        self
+    }
+
     pub fn empty() -> Self {
         static EMPTY_VARS: OnceLock<HashMap<String, usize>> = OnceLock::new();
         Self {
@@ -229,6 +245,7 @@ impl<'a> LoweringContext<'a> {
             top_level_sources: &[],
             primary_source: None,
             repl_submission: false,
+            script_vault_calls: ScriptVaultCallPolicy::Denied,
         }
     }
 }

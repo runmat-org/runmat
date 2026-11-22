@@ -13,15 +13,17 @@ use std::sync::Arc;
 use std::task::Poll;
 use zeroize::Zeroizing;
 
-const MAX_NAME_BYTES: usize = 1024;
 const MAX_VALUE_BYTES: usize = 1024 * 1024;
 
 /// Exact, case-sensitive user-script vault name. Slash is part of a name.
 pub struct ScriptSecretName(Box<str>);
 
 impl ScriptSecretName {
+    /// Maximum UTF-8 byte count for a vault name.
+    pub const MAX_BYTES: usize = 1024;
+
     pub fn parse(name: &str) -> Result<Self, ScriptVaultError> {
-        if name.is_empty() || name.len() > MAX_NAME_BYTES || name.chars().any(char::is_control) {
+        if name.is_empty() || name.len() > Self::MAX_BYTES || name.chars().any(char::is_control) {
             return Err(ScriptVaultError::InvalidName);
         }
         Ok(Self(name.into()))

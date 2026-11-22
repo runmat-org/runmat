@@ -400,6 +400,8 @@ impl RunMatSession {
                 input,
                 #[cfg(not(target_arch = "wasm32"))]
                 vault,
+                #[cfg(not(target_arch = "wasm32"))]
+                false,
             ),
             contextual::execute,
         )

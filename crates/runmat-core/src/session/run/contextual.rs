@@ -14,10 +14,15 @@ pub(super) async fn prepare<'a>(
     session: &'a mut RunMatSession,
     input: &'a str,
     #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
+    #[cfg(not(target_arch = "wasm32"))] vault_preflight: bool,
 ) -> Result<Prepared<'a>, RunError> {
     let _test_services =
         runmat_runtime::testing::install_test_services(session.builtin_test_services());
     session.configure_dynamic_function_services();
+    #[cfg(not(target_arch = "wasm32"))]
+    if vault_preflight || vault.is_some() {
+        super::script_vault::ensure_no_vault_name_shadow(&session.runtime_context).await?;
+    }
     let companion = super::super::compile::companion_source_statements_for_input_async(
         session.current_source_fullpath_name(),
         session.compat_mode,
@@ -69,7 +74,7 @@ pub(super) async fn prepare_vault_product(
         input,
         services: _services,
         ..
-    } = prepare(session, input, None).await?;
+    } = prepare(session, input, None, true).await?;
     session.prepare_interactive_vault_digest(input)
 }
 

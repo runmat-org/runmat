@@ -140,6 +140,11 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_System_Threading",
 ] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.9.4"
+security-framework = "=2.11.1"
+security-framework-sys = "=2.17.0"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 runmat-process-host = { workspace = true, features = ["desktop-portal"] }
 tokio = { workspace = true, features = ["time"] }
