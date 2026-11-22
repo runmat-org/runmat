@@ -71,7 +71,7 @@ pub(super) async fn styled_leaf(
         child,
         &source,
         candidate,
-        Some(parent),
+        |guard, _, _| parent.into_current(guard, name).map(drop),
         name,
         |entry| std::mem::replace(&mut entry.layout, layout),
     )?;

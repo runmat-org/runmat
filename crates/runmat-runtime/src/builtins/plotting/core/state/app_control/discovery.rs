@@ -29,7 +29,7 @@ impl HandleDiscovery {
     }
 }
 
-fn direct_children<'a>(
+pub(super) fn direct_children<'a>(
     state: &'a FigureState,
     parent: Option<&HierarchyControl<'a>>,
     owner: RuntimeContextLocalId,

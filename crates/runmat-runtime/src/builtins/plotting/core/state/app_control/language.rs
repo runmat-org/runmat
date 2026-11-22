@@ -445,6 +445,11 @@ pub(crate) async fn set(
         return grid::reaccept_layout(runtime, &work, selection, &args[1], name);
     }
     if args.len() == 2
+        && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Children"))
+    {
+        return grid::reorder_children(runtime, &work, selection, &args[1], name).await;
+    }
+    if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("SelectedTab"))
     {
         return tabs::assign(runtime, &work, selection, &args[1], name).await;

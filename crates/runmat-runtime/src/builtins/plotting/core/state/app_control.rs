@@ -1239,7 +1239,7 @@ fn update_frame_with_properties<T>(
         selection,
         &source,
         candidate,
-        None,
+        |_, _, _| Ok(()),
         name,
         |entry| properties.replace_present(&mut entry.properties),
     )?;
@@ -1270,14 +1270,11 @@ fn commit_control_update<T>(
     selection: &GraphicsPropertySelection,
     source: &FigureOwner,
     candidate: Figure,
-    target_parent: Option<SelectedAppFigure>,
+    validate: impl FnOnce(&PlotRegistry, &FigureState, u32) -> BuiltinResult<()>,
     name: &'static str,
     replace_entry: impl FnOnce(&mut Entry) -> T,
 ) -> BuiltinResult<(RuntimeGraphicsScene, T)> {
     let mut guard = registry();
-    if let Some(target_parent) = target_parent {
-        target_parent.into_current(&guard, name)?;
-    }
     let state = selection
         .validate(&guard)
         .map_err(|error| map_figure_error(name, error))?;
@@ -1289,6 +1286,7 @@ fn commit_control_update<T>(
     if !FigureOwner::ptr_eq(&state.figure.snapshot(), source) {
         return Err(failure(name, "app figure changed during control update"));
     }
+    validate(&guard, state, slot)?;
     let figure = selection.figure_handle();
     let parent = selection.figure_receiver();
     let predecessor = state.scene_lease.clone();

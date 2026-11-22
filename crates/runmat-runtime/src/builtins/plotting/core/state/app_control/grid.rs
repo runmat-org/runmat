@@ -2,9 +2,205 @@
 
 use super::*;
 use crate::call::FunctionArgumentView;
+use runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE;
 #[cfg(test)]
 use runmat_plot::plots::app_grid::GridCell;
 use runmat_plot::plots::app_grid::{GridSpec, GridTrack, MAX_GRID_TRACKS};
+
+/// Set front-to-back stacking order using only the handles returned by the
+/// existing Children reader. Grid placement belongs to each unchanged frame.
+pub(super) async fn reorder_children(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    value: &Value,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let children = match value {
+        Value::HandleObject(_) => std::slice::from_ref(value),
+        Value::ObjectArray(array)
+            if array.len() <= MAX_APP_CONTROLS_PER_FIGURE
+                && (!array.is_empty()
+                    || array
+                        .class_name()
+                        .is(runmat_types::standard::GRAPHICS_PLACEHOLDER))
+                && matches!(array.shape(), [1, _] | [_, 1] | [0, 0]) =>
+        {
+            array.data()
+        }
+        _ => {
+            return Err(failure(
+                name,
+                "Children requires a vector of exact app handles",
+            ))
+        }
+    };
+    let mut requested = Vec::with_capacity(children.len());
+    for child in children.iter().rev() {
+        work.check()?;
+        if !matches!(child, Value::HandleObject(_)) {
+            return Err(failure(name, "Children requires exact app handles"));
+        }
+        let child = super::super::super::properties::select_graphics_property(child, name)?
+            .ok_or_else(|| failure(name, "Children requires live app handles"))?;
+        if !child
+            .figure_receiver()
+            .shares_lease(selection.figure_receiver())
+            || !matches!(
+                child.receiver().kind(),
+                GraphicsReceiverKind::AppControl { .. }
+            )
+        {
+            return Err(failure(name, "Children contains an unrelated app handle"));
+        }
+        // Scene painting and the topology below use back-to-front order.
+        requested.push(child.receiver().clone());
+    }
+    let (source, roots, order) = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let slot = owned_slot(runtime, selection, state, name)?;
+        let visible = visible_children(&guard, state, runtime, slot, name)?;
+        if visible.len() != requested.len() {
+            return Err(failure(
+                name,
+                "Children must permute exactly the visible children",
+            ));
+        }
+        let mut seen = [false; MAX_APP_CONTROLS_PER_FIGURE];
+        let mut order = Vec::with_capacity(visible.len());
+        for child in &requested {
+            let index = visible
+                .iter()
+                .position(|entry| entry.entry.receiver.shares_lease(child))
+                .ok_or_else(|| {
+                    failure(name, "Children contains an unrelated or hidden app handle")
+                })?;
+            if std::mem::replace(&mut seen[index], true) {
+                return Err(failure(
+                    name,
+                    "Children contains the same app handle more than once",
+                ));
+            }
+            order.push(index);
+        }
+        work.check()?;
+        if order.iter().copied().eq(0..order.len()) {
+            return Ok(());
+        }
+        let roots = visible
+            .iter()
+            .map(|entry| entry.frame.slot)
+            .collect::<Vec<_>>();
+        (state.figure.snapshot(), roots, order)
+    };
+    let frames = reorder_visible_subtrees(source.app_control_frames(), &roots, &order);
+    let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
+    let defer = runtime.graphics_callback_mutation().is_some();
+    if defer {
+        stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
+    }
+    work.check()?;
+    let (scene, ()) = commit_control_update(
+        runtime,
+        selection,
+        &source,
+        candidate,
+        |guard, state, slot| {
+            // HandleVisibility is nonvisual and can change during host
+            // preflight without replacing the Figure snapshot.
+            let visible = visible_children(guard, state, runtime, slot, name)?;
+            if !visible
+                .iter()
+                .map(|entry| entry.frame.slot)
+                .eq(roots.iter().copied())
+                || order
+                    .iter()
+                    .zip(&requested)
+                    .any(|(&index, child)| !visible[index].entry.receiver.shares_lease(child))
+            {
+                return Err(failure(name, "grid Children changed during reorder"));
+            }
+            #[cfg(any(test, feature = "menu-qualification"))]
+            if order.iter().enumerate().any(|(destination, &source)| {
+                source != destination
+                    && !lifecycle::admits_live_control_mutation(state, roots[source])
+            }) {
+                return Err(failure(
+                    name,
+                    "cannot reorder Children reserved for deletion",
+                ));
+            }
+            Ok(())
+        },
+        name,
+        |_| (),
+    )?;
+    complete_update(runtime, work, Some((service, scene)), defer).await
+}
+
+fn visible_children<'a>(
+    guard: &PlotRegistry,
+    state: &'a FigureState,
+    runtime: &RuntimeContext,
+    slot: u32,
+    name: &'static str,
+) -> BuiltinResult<Vec<HierarchyControl<'a>>> {
+    let owner = runtime.local_identity();
+    let parent = HierarchyControl::at(state, owner, slot, name)?;
+    if parent.frame.kind != AppControlKind::GridLayout {
+        return Err(failure(name, "Children reassignment requires a GridLayout"));
+    }
+    let mut visible = discovery::direct_children(
+        state,
+        Some(&parent),
+        owner,
+        discovery::HandleDiscovery::selected(guard, runtime),
+        name,
+    )?;
+    visible.reverse();
+    Ok(visible)
+}
+
+fn reorder_visible_subtrees(
+    frames: &[AppControlFrame],
+    roots: &[u32],
+    order: &[usize],
+) -> Vec<AppControlFrame> {
+    let mut group_of = [None; MAX_APP_CONTROLS_PER_FIGURE];
+    for (group, &slot) in roots.iter().enumerate() {
+        group_of[slot as usize] = Some(group);
+    }
+    let mut subtrees = vec![Vec::new(); roots.len()];
+    // Parent-before-child order lets a descendant inherit its group in one
+    // pass. Combining whole subtrees preserves that order even for a nested
+    // grid whose descendants were added after other siblings.
+    for frame in frames {
+        let slot = frame.slot as usize;
+        let group = group_of[slot].or_else(|| {
+            frame
+                .parent_slot
+                .and_then(|parent| group_of[parent as usize])
+        });
+        group_of[slot] = group;
+        if let Some(group) = group {
+            subtrees[group].push(frame);
+        }
+    }
+    let mut reordered = Vec::with_capacity(frames.len());
+    for frame in frames {
+        match group_of[frame.slot as usize] {
+            None => reordered.push(frame.clone()),
+            Some(group) if roots[group] == frame.slot => {
+                reordered.extend(subtrees[order[group]].iter().map(|frame| (**frame).clone()));
+            }
+            Some(_) => {}
+        }
+    }
+    reordered
+}
 
 pub(super) fn attach(
     frames: &mut [AppControlFrame],
