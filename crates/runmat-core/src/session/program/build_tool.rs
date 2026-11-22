@@ -8,9 +8,9 @@ use std::task::Poll;
 
 use runmat_execution::{CancellationToken, ProgramRevision};
 use runmat_runtime::context::{
-    legacy, RuntimeAuthoredBuildPlan, RuntimeBuildToolIntent, RuntimeBuildToolSource,
-    RuntimeBuildToolTask, RuntimeCompiledBuildFile, RuntimeContext, RuntimeContextLocalId,
-    RuntimeLanguagePolicy, RuntimeProgramService, RuntimeServiceFuture,
+    legacy, RuntimeAuthoredBuildPlan, RuntimeBuildPlanRunOptions, RuntimeBuildToolIntent,
+    RuntimeBuildToolSource, RuntimeBuildToolTask, RuntimeCompiledBuildFile, RuntimeContext,
+    RuntimeContextLocalId, RuntimeLanguagePolicy, RuntimeProgramService, RuntimeServiceFuture,
 };
 use runmat_runtime::{CallFrameSourceOwner, RuntimeError};
 use runmat_types::{ProgramSourceId, SourceId};
@@ -18,7 +18,7 @@ use runmat_types::{ProgramSourceId, SourceId};
 use super::SessionProgramService;
 use crate::build_tool::{
     check_task_admission, require_task_admission_workspace, SelectedBuildFile,
-    SelectedBuildFileSource, SelectedBuildPlan,
+    SelectedBuildFileSource, SelectedBuildPlan, SerialBuildReporting,
 };
 use crate::session::dynamic::{compile_build_tool_source, DynamicFunctionEnvironment};
 use crate::session::executable::build_tool::BuildToolReadSelection;
@@ -188,7 +188,7 @@ impl SessionProgramService {
         runtime: RuntimeContext,
         plan: &runmat_value::Value,
         requested: Vec<String>,
-        skip: Vec<String>,
+        options: RuntimeBuildPlanRunOptions,
     ) -> Result<
         RuntimeServiceFuture<Result<runmat_runtime::execution::RootedValue, RuntimeError>>,
         RuntimeError,
@@ -215,17 +215,19 @@ impl SessionProgramService {
                 let child = PreparedBuildToolChild::restore(&caller, &runtime, file, retained)?;
                 drop(caller);
                 let receipt = child
-                    .drive(&frame, &runtime, file, &graph, &requested, &skip, true)
+                    .drive(
+                        &frame,
+                        &runtime,
+                        file,
+                        &graph,
+                        &requested,
+                        &options.skip,
+                        SerialBuildReporting::Observe {
+                            continue_on_failure: options.continue_on_failure,
+                        },
+                    )
                     .await?
                     .expect("an observed Plan run records a receipt");
-                for task in receipt.tasks() {
-                    if let crate::build_tool::BuildTaskRunOutcome::Failed(error) = &task.outcome {
-                        runmat_runtime::console::record_console_line(
-                            runmat_runtime::console::ConsoleStream::Stderr,
-                            format!("Task '{}' failed: {error}", task.name),
-                        )?;
-                    }
-                }
                 receipt.project_in(&runtime)
             })
             .await
@@ -555,7 +557,7 @@ impl PreparedBuildToolChild {
         plan: &SelectedBuildPlan,
         requested: &[String],
         skip: &[String],
-        observe: bool,
+        reporting: SerialBuildReporting,
     ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RuntimeError> {
         if !plan.matches_captured_file(file) || !plan.is_issued_in(&self.runtime) {
             return Err(build_file_error(
@@ -564,10 +566,11 @@ impl PreparedBuildToolChild {
         }
         let check = || frame.upgrade().ok_or_else(frame_required)?.check(runtime);
         let selected = requested.iter().map(String::as_str).collect::<Vec<_>>();
+        let observe = reporting.observes();
         plan.drive_serial(
             &selected,
             skip,
-            observe,
+            reporting,
             || Ok(check()?),
             async |task| {
                 let filesystem = task_filesystem(file, runtime).await?;
@@ -582,10 +585,17 @@ impl PreparedBuildToolChild {
                 let result = self
                     .task_effect(check, &filesystem, file, plan, task)
                     .await?;
-                Ok((
-                    result.map_err(RunError::from),
-                    start.map(|start| start.elapsed()).unwrap_or_default(),
-                ))
+                let duration = start.map(|start| start.elapsed()).unwrap_or_default();
+                if observe {
+                    check()?;
+                    if let Err(error) = &result {
+                        runmat_runtime::console::record_console_line(
+                            runmat_runtime::console::ConsoleStream::Stderr,
+                            format!("Task '{task}' failed: {error}"),
+                        )?;
+                    }
+                }
+                Ok((result.map_err(RunError::from), duration))
             },
         )
         .await
@@ -744,7 +754,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
                         &self.plan,
                         &requested,
                         &skip,
-                        false,
+                        SerialBuildReporting::ReturnFirstFailure,
                     )
                     .await?;
                 self.check_selected(&runtime)

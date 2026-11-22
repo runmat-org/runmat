@@ -14,6 +14,8 @@ use crate::object::indexing::{
 };
 use crate::object::protocol::{self, ObjectAccessContext, SubscriptReadRequest};
 
+mod run_options;
+
 #[runmat_macros::runtime_builtin(
     name = "buildplan",
     binding_variant = "default",
@@ -138,38 +140,18 @@ async fn plan_run(
 ) -> BuiltinResult<RootedValue> {
     let runtime = plan_method_context(runtime)?;
     validate_plan_method_outputs(requested_outputs)?;
-    let mut values = arguments.iter();
-    let first = values.next();
-    let second = values.next();
-    let Some(plan @ Value::Object(object)) = first else {
+    let Some(plan @ Value::Object(object)) = arguments.first() else {
         return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
     };
     if !object.is_class(runmat_types::standard::BUILD_PLAN) {
         return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
     }
-    if values.next().is_some() {
-        return Err(error(
-            "RunMat:buildplan:RunOptionsUnavailable",
-            "the selected Plan.run supports default or named tasks without task arguments or options",
-        ));
-    }
-    let selected = if let Some(names) = second {
-        let selected = crate::context::decode_task_names(names, "taskName")?;
-        if selected.is_empty() {
-            return Err(error(
-                "RunMat:buildplan:InvalidRunInput",
-                "omit taskName for default tasks or supply at least one task name",
-            ));
-        }
-        selected
-    } else {
-        Vec::new()
-    };
+    let (selected, options) = run_options::parse(arguments.view())?;
     let service = runtime
         .service_ports()
         .require_program("Plan.run")
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    service.run_build_plan(runtime.clone(), plan, selected, Vec::new())?.await
+    service.run_build_plan(runtime.clone(), plan, selected, options)?.await
 }
 
 fn validate_plan_method_outputs(count: Option<usize>) -> BuiltinResult<()> {

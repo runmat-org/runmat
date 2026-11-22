@@ -261,6 +261,13 @@ catch e
     optionsRejected = strcmp(e.identifier,'RunMat:buildplan:RunOptionsUnavailable');
 end
 assert(optionsRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
+ambiguousRejected = false;
+try
+    ignored = run(edited, "Skip", {'prepare'});
+catch e
+    ambiguousRejected = strcmp(e.identifier,'RunMat:buildplan:AmbiguousRunOptions');
+end
+assert(ambiguousRejected && ~isfile('../marker.txt') && ~isfile('../consumed.txt'));
 fid = fopen('../buildfile.m','w');
 assert(fid >= 0);
 fprintf(fid,'error(''loaded plan reopened its BuildFile'');');
@@ -277,12 +284,41 @@ assert(isa(failed,'matlab.buildtool.BuildResult') && failed.Failed);
 assert(numel(failed.TaskResults)==1);
 assert(strcmp(failed.TaskResults(1).Name,'fail'));
 assert(failed.TaskResults(1).Failed && ~failed.TaskResults(1).Skipped);
+skipped = edited.run(Skip="prepare");
+assert(~skipped.Failed && numel(skipped.TaskResults)==2);
+assert(strcmp(skipped.TaskResults(1).Name,'prepare'));
+assert(skipped.TaskResults(1).Skipped && ~skipped.TaskResults(2).Skipped);
+assert(isa(skipped.TaskResults(1).SkipReason,'matlab.buildtool.diagnostics.TaskSkipReason'));
+assert(strcmp(fileread('../marker.txt'),'prepare '));
+edited("guard").Dependencies = "fail";
+edited("consume").Dependencies = "guard";
+continued = run(edited, ["consume","prepare"], ContinueOnFailure=true);
+assert(continued.Failed && numel(continued.TaskResults)==4);
+assert(strcmp(continued.TaskResults(1).Name,'fail') && continued.TaskResults(1).Failed);
+assert(strcmp(continued.TaskResults(2).Name,'guard') && continued.TaskResults(2).Skipped);
+assert(strcmp(continued.TaskResults(3).Name,'consume') && continued.TaskResults(3).Skipped);
+assert(isequal(continued.TaskResults(2).SkipReason,continued.TaskResults(3).SkipReason));
+assert(~isequal(continued.TaskResults(2).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(strcmp(continued.TaskResults(4).Name,'prepare') && ~continued.TaskResults(4).Skipped);
+assert(strcmp(fileread('../marker.txt'),'prepare prepare '));
+overridden = run(edited, "consume", Skip={'fail','guard'}, ContinueOnFailure=uint8(1));
+assert(~overridden.Failed && numel(overridden.TaskResults)==3);
+assert(isequal(overridden.TaskResults(1).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(isequal(overridden.TaskResults(2).SkipReason,skipped.TaskResults(1).SkipReason));
+assert(~overridden.TaskResults(3).Skipped);
+try
+    ignored = run(edited, ["consume","prepare"], ContinueOnFailure=0);
+    error('the unresolved unrelated fail-fast skip was fabricated');
+catch e
+    assert(strcmp(e.identifier,'RunMat:BuildTool:ResultUnavailable'));
+end
+assert(strcmp(fileread('../marker.txt'),'prepare prepare '));
 "#);
     std::fs::write(&buildfile, buildfile_source).unwrap();
     assert!(methods.status.success(), "{methods:#?}");
     assert!(String::from_utf8_lossy(&methods.stdout).contains("Running task 'consume'."));
     assert!(String::from_utf8_lossy(&methods.stderr).contains("fixture task failure"));
-    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare ");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare prepare ");
     assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
     std::fs::remove_file(&marker).unwrap();
     std::fs::remove_file(&consumed).unwrap();

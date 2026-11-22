@@ -258,13 +258,24 @@ console and returns the typed result. The build reuses the loaded Plan's
 captured executable and original callbacks. It never searches for a file
 named by `RootFolder` or by a task. No source path is passed to this method.
 
-Task arguments, `Skip` and `ContinueOnFailure` options, the full
-setup/teardown report, and incremental results are outside this selected
-language route. The separate BuildTool command still supports its serial
-skip option. A Project opened for `Plan.run` must retire when that run
-ends; a Project retained by an approved load must remain open with the
-session. These language methods do not open a Project without a host
-grant and are unavailable on hosts that lack the foreground admission.
+Use `Skip="check"` to skip a task while allowing its dependents to run.
+Use `ContinueOnFailure=true` to continue independent work after an action
+fails. Its direct and indirect dependents receive `DependencyFailed`.
+That option accepts logical or numeric scalar zero or one. When no task
+name was supplied and `Skip` is the first option, pass a string vector or
+character vector. The compiler currently passes names and values as
+ordinary arguments, so a leading cell-valued `Skip` is indistinguishable
+from a task named `Skip` with positional task arguments. An explicit task
+name or an earlier unambiguous option permits a cell vector of character
+vectors.
+
+Task arguments, the full setup/teardown report, and incremental results
+remain unavailable. The separate BuildTool command retains its serial
+skip and fail-fast behavior. A Project opened for `Plan.run` must retire
+when that run ends; a Project retained by an approved load must remain
+open with the session. These language methods do not open a Project
+without a host grant and are unavailable on hosts that lack foreground
+admission.
 
 ## Retain fixed-path startup inputs without opening the project
 

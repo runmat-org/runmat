@@ -393,8 +393,8 @@ pub use services::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use services::{
-    RuntimeAuthoredBuildPlan, RuntimeBuildToolIntent, RuntimeBuildToolSource, RuntimeBuildToolTask,
-    RuntimeCompiledBuildFile,
+    RuntimeAuthoredBuildPlan, RuntimeBuildPlanRunOptions, RuntimeBuildToolIntent,
+    RuntimeBuildToolSource, RuntimeBuildToolTask, RuntimeCompiledBuildFile,
 };
 pub use source_evaluation::{
     execute_assignin_effect, execute_assignin_effect_view, execute_selected_dynamic_workspace,

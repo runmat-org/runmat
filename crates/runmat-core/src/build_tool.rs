@@ -26,6 +26,7 @@ mod observation;
 mod plan;
 mod project;
 pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
+pub(crate) use observation::SerialBuildReporting;
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
     SelectedBuildPlanAuthoring,

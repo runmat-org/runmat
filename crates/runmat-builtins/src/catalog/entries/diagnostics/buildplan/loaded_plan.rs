@@ -23,6 +23,13 @@ const RUN_RESULT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Typed matlab.buildtool.BuildResult from the completed serial run.",
 }];
+const RUN_OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "Name, Value",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Variadic,
+    default: None,
+    description: "Skip named tasks or continue independent tasks after an action failure.",
+};
 const LOAD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
@@ -51,6 +58,16 @@ const RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             inputs: &[INDEX_PLAN, TASK_NAMES],
             outputs: RUN_RESULT,
         },
+        BuiltinSignatureDescriptor {
+            label: "result = run(plan, Name=Value)",
+            inputs: &[INDEX_PLAN, RUN_OPTIONS],
+            outputs: RUN_RESULT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "result = run(plan, taskName, Name=Value)",
+            inputs: &[INDEX_PLAN, TASK_NAMES, RUN_OPTIONS],
+            outputs: RUN_RESULT,
+        },
     ],
     ..LOAD_DESCRIPTOR
 };
@@ -68,10 +85,10 @@ pub(super) const PLAN_LOAD_ENTRY: BuiltinCatalogEntry = plan_method(
         EffectKind::MayThrow,
     ],
 );
-pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = plan_method(
+const PLAN_RUN_BASE: BuiltinCatalogEntry = plan_method(
     "matlab.buildtool.Plan.run",
     "matlab.buildtool.plan.run",
-    "Run default or named serial tasks from a Plan loaded in this session. Task arguments and name-value options are unavailable.",
+    "Run default or named serial tasks from a Plan loaded in this session.",
     &RUN_DESCRIPTOR,
     &[
         EffectKind::EnvironmentRead,
@@ -83,6 +100,20 @@ pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = plan_method(
         EffectKind::MayThrow,
     ],
 );
+pub(super) const PLAN_RUN_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    documentation: BuiltinDocumentation {
+        sections: &[BuiltinDocumentationSection {
+            heading: "Skip or continue tasks",
+            paragraphs: &[
+                "Use `Skip` to omit a named task. Explicitly skipped tasks do not block their dependents. Use `ContinueOnFailure=true` to run independent tasks after a failed action; dependent tasks are skipped.",
+                "Pass `Skip` as a string vector or character vector. Cell vectors of character vectors work after a task selection or another option. Use a string vector when `Skip` is the first option and no task is selected.",
+                "Task arguments, build environment setup and teardown, and incremental results are unavailable in this runner.",
+            ],
+        }],
+        ..PLAN_RUN_BASE.documentation
+    },
+    ..PLAN_RUN_BASE
+};
 const fn plan_method(
     name: &'static str,
     slug: &'static str,

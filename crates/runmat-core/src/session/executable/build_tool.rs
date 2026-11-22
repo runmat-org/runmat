@@ -667,6 +667,7 @@ impl RunMatSession {
         control: &InvocationControl,
         observe: bool,
     ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RunError> {
+        use crate::build_tool::SerialBuildReporting;
         ensure_invocation_allowed(control, &self.runtime_context)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -688,7 +689,11 @@ impl RunMatSession {
             .scope(plan.drive_serial(
                 requested,
                 skip,
-                observe,
+                if observe {
+                    SerialBuildReporting::Observe { continue_on_failure: false }
+                } else {
+                    SerialBuildReporting::ReturnFirstFailure
+                },
                 || {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;

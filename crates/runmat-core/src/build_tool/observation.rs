@@ -9,6 +9,18 @@ use runmat_runtime::{
 };
 use std::{ops::AsyncFnMut, time::Duration};
 
+#[derive(Clone, Copy)]
+pub(crate) enum SerialBuildReporting {
+    ReturnFirstFailure,
+    Observe { continue_on_failure: bool },
+}
+
+impl SerialBuildReporting {
+    pub(crate) fn observes(self) -> bool {
+        matches!(self, Self::Observe { .. })
+    }
+}
+
 impl super::SelectedBuildPlan {
     /// Walk and observe the same graph for both foreground execution owners.
     /// The owner supplies exact task invocation and distinguishes admission
@@ -17,11 +29,11 @@ impl super::SelectedBuildPlan {
         &self,
         requested: &[&str],
         skip: &[String],
-        observe: bool,
+        reporting: SerialBuildReporting,
         check: impl Fn() -> Result<(), RunError>,
         mut invoke: impl AsyncFnMut(&str) -> Result<(Result<(), RunError>, Duration), RunError>,
     ) -> Result<Option<BuildPlanRunReceipt>, RunError> {
-        let start = observe.then(runmat_time::Instant::now);
+        let start = reporting.observes().then(runmat_time::Instant::now);
         check()?;
         let graph_error = |error: super::BuildPlanError| {
             RunError::Runtime(
@@ -33,57 +45,46 @@ impl super::SelectedBuildPlan {
         let ordered = self.ordered_tasks(requested).map_err(graph_error)?;
         let skipped = self.validate_skip_names(skip).map_err(graph_error)?;
         let mut receipt = start.map(|start| (start, Vec::with_capacity(ordered.len())));
-        let mut ordered = ordered.into_iter();
-        while let Some(task) = ordered.next() {
+        let mut failed_dependencies = std::collections::HashSet::new();
+        let mut halted = false;
+        for task in ordered {
             check()?;
-            if skipped.contains(task) {
-                if let Some((_, tasks)) = &mut receipt {
-                    tasks.push(BuildTaskRunReceipt {
-                        name: task.to_owned(),
-                        duration: Duration::ZERO,
-                        outcome: BuildTaskRunOutcome::UserSkipped,
-                    });
+            let (outcome, duration) = if skipped.contains(task) {
+                // Skipping is a user override, not a failure to propagate.
+                (BuildTaskRunOutcome::UserSkipped, Duration::ZERO)
+            } else if self.task(task).is_some_and(|node| {
+                node.dependencies()
+                    .any(|name| failed_dependencies.contains(name))
+            }) {
+                failed_dependencies.insert(task);
+                (BuildTaskRunOutcome::DependencyFailed, Duration::ZERO)
+            } else if halted {
+                (BuildTaskRunOutcome::NotRunAfterFailure, Duration::ZERO)
+            } else {
+                let (result, duration) = invoke(task).await?;
+                let SerialBuildReporting::Observe {
+                    continue_on_failure,
+                } = reporting
+                else {
+                    result?;
+                    continue;
+                };
+                check()?;
+                match result {
+                    Ok(()) => (BuildTaskRunOutcome::Completed, duration),
+                    Err(error) => {
+                        failed_dependencies.insert(task);
+                        halted = !continue_on_failure;
+                        (BuildTaskRunOutcome::Failed(error), duration)
+                    }
                 }
-                continue;
-            }
-            let (result, duration) = invoke(task).await?;
-            let Some((_, tasks)) = &mut receipt else {
-                result?;
-                continue;
             };
-            check()?;
-            let failed = result.is_err();
-            tasks.push(BuildTaskRunReceipt {
-                name: task.to_owned(),
-                duration,
-                outcome: result.map_or_else(BuildTaskRunOutcome::Failed, |()| {
-                    BuildTaskRunOutcome::Completed
-                }),
-            });
-            if failed {
-                // Only an actual dependency on a failed task is a
-                // DependencyFailed skip. Preserve the other pending state.
-                let mut failed_dependencies = std::collections::HashSet::from([task]);
-                for pending in ordered {
-                    check()?;
-                    let outcome = if skipped.contains(pending) {
-                        BuildTaskRunOutcome::UserSkipped
-                    } else if self.task(pending).is_some_and(|node| {
-                        node.dependencies()
-                            .any(|name| failed_dependencies.contains(name))
-                    }) {
-                        failed_dependencies.insert(pending);
-                        BuildTaskRunOutcome::DependencyFailed
-                    } else {
-                        BuildTaskRunOutcome::NotRunAfterFailure
-                    };
-                    tasks.push(BuildTaskRunReceipt {
-                        name: pending.to_owned(),
-                        duration: Duration::ZERO,
-                        outcome,
-                    });
-                }
-                break;
+            if let Some((_, tasks)) = &mut receipt {
+                tasks.push(BuildTaskRunReceipt {
+                    name: task.to_owned(),
+                    duration,
+                    outcome,
+                });
             }
         }
         check()?;

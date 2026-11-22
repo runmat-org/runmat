@@ -1888,6 +1888,14 @@ pub enum RuntimeBuildToolIntent {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
+#[derive(Default)]
+pub struct RuntimeBuildPlanRunOptions {
+    pub skip: Vec<String>,
+    pub continue_on_failure: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
 pub struct RuntimeBuildToolTask {
     pub name: String,
     pub description: String,
@@ -1915,7 +1923,7 @@ pub trait RuntimeProgramService {
         _runtime: RuntimeContext,
         _plan: &Value,
         _requested: Vec<String>,
-        _skip: Vec<String>,
+        _options: RuntimeBuildPlanRunOptions,
     ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
         Err(unavailable_build_plan_method())
     }

@@ -93,14 +93,14 @@ impl RuntimeProgramService for SessionProgramService {
         runtime: RuntimeContext,
         plan: &runmat_value::Value,
         requested: Vec<String>,
-        skip: Vec<String>,
+        options: runmat_runtime::context::RuntimeBuildPlanRunOptions,
     ) -> Result<
         runmat_runtime::context::RuntimeServiceFuture<
             runmat_runtime::BuiltinResult<runmat_runtime::execution::RootedValue>,
         >,
         runmat_runtime::RuntimeError,
     > {
-        self.run_foreground_build_plan(runtime, plan, requested, skip)
+        self.run_foreground_build_plan(runtime, plan, requested, options)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
