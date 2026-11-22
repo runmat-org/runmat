@@ -61,7 +61,7 @@ impl<'a> ResultShape<'a> {
         (0..self.rank()).map(|axis| self.dimension(axis)).collect()
     }
 
-    fn plan<T>(
+    pub(super) fn plan<T>(
         &self,
         size: usize,
         runtime: Option<&RuntimeContext>,
@@ -82,7 +82,7 @@ impl<'a> ResultShape<'a> {
         HostAllocationPlan::new(0, retained).map_err(failed)
     }
 
-    fn admitted(
+    pub(super) fn admitted(
         &self,
         runtime: &RuntimeContext,
         receipt: &HostAllocationReceipt,
@@ -115,32 +115,10 @@ pub(super) async fn extract(
     runtime: Option<&RuntimeContext>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Value> {
-    let mut width = None;
-    for index in 0..text.len {
-        let subject = text
-            .at_selected(index, work)?
-            .ok_or_else(|| invalid("pattern extraction from missing text is not supported"))?;
-        let mut count = 0usize;
-        matcher
-            .visit(subject.as_str(), work, |_| {
-                count = count
-                    .checked_add(1)
-                    .ok_or_else(|| invalid("match count exceeds platform limits"))?;
-                Ok(())
-            })
-            .await?;
-        if width.is_some_and(|width| width != count) {
-            return Err(invalid(
-                "pattern extraction requires the same number of matches in each element",
-            ));
-        }
-        width = Some(count);
-        work.checkpoint(1).await?;
-    }
+    let width = match_width(text, matcher, work).await?;
     let Matcher::Literal(literal) = matcher else {
         unreachable!("literal dispatch")
     };
-    let width = width.unwrap_or(0);
     let size = text
         .len
         .checked_mul(width)

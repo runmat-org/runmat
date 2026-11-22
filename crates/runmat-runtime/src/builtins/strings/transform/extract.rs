@@ -11,6 +11,7 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{CellArray, CharArray, NumericScalar, StringArray, StringElement, Value};
 
 const NAME: &str = "extract";
+mod alternatives;
 mod literal;
 mod position_cells;
 
@@ -42,6 +43,10 @@ pub(super) async fn extract_builtin(
             let mut matcher = Matcher::new(&selector, false, &mut work).await?;
             if matches!(&matcher, Matcher::Literal(_)) {
                 literal::extract(&text, &mut matcher, cell_output, runtime, &mut work).await
+            } else if matches!(&matcher, Matcher::Alternatives(_)) {
+                let runtime =
+                    runtime.ok_or_else(|| invalid("selected match assembly requires a runtime"))?;
+                alternatives::extract(&text, &mut matcher, cell_output, runtime, &mut work).await
             } else {
                 require_unbounded_workspace(
                     runtime,
@@ -147,6 +152,36 @@ fn select_character(source: &str, position: usize) -> BuiltinResult<&str> {
 
 fn allocation(runtime: &RuntimeContext, error: HostAllocationError) -> RuntimeError {
     text_match::allocation(NAME, Some(runtime), error)
+}
+
+async fn match_width(
+    text: &TextArray<'_>,
+    matcher: &mut Matcher<'_>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<usize> {
+    let mut width = None;
+    for index in 0..text.len {
+        let subject = text
+            .at_selected(index, work)?
+            .ok_or_else(|| invalid("pattern extraction from missing text is not supported"))?;
+        let mut count = 0usize;
+        matcher
+            .visit(subject.as_str(), work, |_| {
+                count = count
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("match count exceeds platform limits"))?;
+                Ok(())
+            })
+            .await?;
+        if width.is_some_and(|width| width != count) {
+            return Err(invalid(
+                "pattern extraction requires the same number of matches in each element",
+            ));
+        }
+        width = Some(count);
+        work.checkpoint(1).await?;
+    }
+    Ok(width.unwrap_or(0))
 }
 
 pub(super) fn position(value: &Value, index: usize) -> BuiltinResult<usize> {

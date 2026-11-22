@@ -1350,6 +1350,78 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
     }
     drop(finite);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let alternatives = Value::StringArray(
+        StringArray::new(
+            vec!["x".into(), "😀".into(), "ó".into(), "yy".into()],
+            vec![1, 4],
+        )
+        .unwrap(),
+    );
+    let inputs = [
+        Value::StringArray(StringArray::new(vec!["x😀".into(), "óyy".into()], vec![2, 1]).unwrap()),
+        Value::Cell(CellArray::from_column_major(char_rows(&["x😀", "óyy"]), vec![2, 1]).unwrap()),
+    ];
+    for (input, cell_output) in inputs.into_iter().zip([false, true]) {
+        let finite = block(extract_builtin(
+            Some(runtime.clone()),
+            input.clone(),
+            alternatives.clone(),
+        ))
+        .unwrap();
+        let ordinary = block(extract_builtin(None, input, alternatives.clone())).unwrap();
+        let matches = ["x", "ó", "😀", "yy"];
+        for result in [&finite, &ordinary] {
+            match result {
+                Value::StringArray(output) if !cell_output => {
+                    assert_eq!(output.shape(), [2, 2]);
+                    assert!(output
+                        .data()
+                        .iter()
+                        .zip(matches)
+                        .all(|(value, expected)| value.as_str() == Some(expected)));
+                }
+                Value::Cell(output) if cell_output => {
+                    assert_eq!(output.shape(), [2, 2]);
+                    for (index, expected) in matches.into_iter().enumerate() {
+                        assert_eq!(
+                            output.get_column_major(index),
+                            Some(&Value::CharArray(CharArray::new_row(expected))),
+                        );
+                    }
+                }
+                _ => panic!("alternatives preserve the result class"),
+            }
+        }
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        let alias = finite.clone();
+        drop(finite);
+        assert!(ledger.snapshot().live_reserved_bytes > 0);
+        drop(alias);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+    let digits = block(
+        crate::builtins::strings::core::digits_pattern::digits_pattern_builtin(
+            None,
+            crate::call::BuiltinArguments::from_borrowed(&[], None).unwrap(),
+        ),
+    )
+    .unwrap();
+    let digit_input = Value::StringArray(
+        StringArray::new(vec!["a12b34".into(), "c5d678".into()], vec![2, 1]).unwrap(),
+    );
+    let digit_matches = block(extract_builtin(Some(runtime.clone()), digit_input, digits)).unwrap();
+    let Value::StringArray(output) = &digit_matches else {
+        panic!("digit matches preserve string array output");
+    };
+    assert_eq!(output.shape(), [2, 2]);
+    assert!(output.data().iter().map(StringElement::as_str).eq([
+        Some("12"),
+        Some("5"),
+        Some("34"),
+        Some("678")
+    ]));
+    drop(digit_matches);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     for (legacy_shape, expected_shape) in [(vec![], [0, 0]), (vec![0], [1, 0])] {
         let subject = Value::Cell(CellArray::new_with_shape(vec![], legacy_shape).unwrap());
         for context in [None, Some(runtime.clone())] {
