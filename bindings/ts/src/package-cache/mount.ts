@@ -9,7 +9,7 @@ import type {
   RunMatWorkspaceTransfer
 } from "../fs/provider-types.js";
 
-const PACKAGE_MOUNT_ROOT = "/__runmat/packages";
+export const PACKAGE_MOUNT_ROOT = "/__runmat/packages";
 
 export interface BrowserTreeEntry {
   path: string;
@@ -475,12 +475,28 @@ function requirePackageFreeRoot(root: string): void {
 }
 
 function requirePackageFreeScope(selection: WorkspaceTransferScope): void {
-  const { root } = streamedWorkspaceSchemas.scope.parse(selection);
-  requirePackageFreeRoot(root);
-  const prefix = root === "/" ? root : `${root}/`;
-  if (PACKAGE_MOUNT_ROOT.startsWith(prefix) && !excludes(selection, PACKAGE_MOUNT_ROOT.slice(prefix.length))) {
+  if (missingPackageExclusion(streamedWorkspaceSchemas.scope.parse(selection)) !== undefined) {
     throw new Error("Workspace selection must exclude the package mount");
   }
+}
+
+function missingPackageExclusion(selection: WorkspaceTransferScope): string | undefined {
+  const { root } = selection;
+  requirePackageFreeRoot(root);
+  const prefix = root === "/" ? root : `${root}/`;
+  if (!PACKAGE_MOUNT_ROOT.startsWith(prefix)) return undefined;
+  const relative = PACKAGE_MOUNT_ROOT.slice(prefix.length);
+  return excludes(selection, relative) ? undefined : relative;
+}
+
+/** Derive the wire scope of the selected package-aware workspace. Keep the
+ * logical root and exclusion order; add only the reserved package subtree. */
+export function mapBrowserPackageWorkspaceScope(logical: WorkspaceTransferScope): WorkspaceTransferScope {
+  const scope = streamedWorkspaceSchemas.scope.parse(logical);
+  const relative = missingPackageExclusion(scope);
+  return relative === undefined ? scope : streamedWorkspaceSchemas.scope.parse({
+    ...scope, excluded_subtrees: [...scope.excluded_subtrees, relative],
+  });
 }
 
 export interface PackageSnapshotMountInput {
