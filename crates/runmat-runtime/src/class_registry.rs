@@ -111,6 +111,8 @@ pub(crate) fn lookup_value_receiver_property(
             is_dependent: attrs.is_dependent,
             get_access: attrs.get_access,
             set_access: attrs.set_access,
+            // These declarations refer to values stored on this receiver.
+            constant: None,
         },
         object.class_name().clone(),
     ))
