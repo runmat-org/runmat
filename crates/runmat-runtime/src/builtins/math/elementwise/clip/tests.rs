@@ -1325,19 +1325,29 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
             "unexpected RowTimes diagnostic: {error:?}"
         );
 
+        // Row times need one instant per row; the matrix above remains a
+        // data variable. Use the two distinct instants of the New York fold.
+        let zoned_row_times = make(
+            &ordinary,
+            vec![1_730_611_800.25, 1_730_615_400.5],
+            vec![2, 1],
+            "America/New_York",
+            format,
+        );
         let zoned_axis = make_table(
             "timetable",
             vec![
-                input.value().clone(),
+                zoned_row_times.value().clone(),
                 Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
             ],
         );
         let Value::Object(zoned_axis) = zoned_axis.value() else {
             panic!("expected a timetable with zoned row times");
         };
+        assert_eq!(table_height(zoned_axis).unwrap(), 2);
         assert_eq!(
             timetable_row_times(zoned_axis).unwrap().as_ref(),
-            Some(input.value())
+            Some(zoned_row_times.value())
         );
     }
     drop(open);
