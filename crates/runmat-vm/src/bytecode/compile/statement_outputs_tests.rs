@@ -160,6 +160,28 @@ fn automatic_function_statement_preserves_explicit_and_lexical_output_use() {
     let decoded = crate::decode_interpreter_script_v2(&encoded).expect("decode statement pair");
     assert_eq!(decoded.instructions, statement.instructions);
 
+    for (callable, workspace) in [("sin", "sin"), ("throw", "sin")] {
+        let mut instructions = statement.instructions.clone();
+        let (name, workspace_name) = instructions
+            .iter_mut()
+            .find_map(|instruction| match instruction {
+                Instr::CallAutomaticStatement {
+                    identity: runmat_types::CallableIdentity::DynamicName(name),
+                    workspace_name,
+                    ..
+                } => Some((name, workspace_name)),
+                _ => None,
+            })
+            .expect("dynamic automatic statement");
+        name.0 = callable.into();
+        *workspace_name = Some(workspace.into());
+        assert!(
+            crate::bytecode::validate_sequence_register_flow(&instructions)
+                .expect_err("invalid automatic callable identity")
+                .contains("invalid callable identity")
+        );
+    }
+
     let rethrow = compile_source("e = MException('Fixture:Raised', 'message'); rethrow(e)");
     assert!(rethrow.instructions.iter().any(|instruction| matches!(
         instruction,

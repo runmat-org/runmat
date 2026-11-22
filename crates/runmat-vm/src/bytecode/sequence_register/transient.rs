@@ -13,13 +13,13 @@ pub(super) fn validate(instructions: &[Instr]) -> Result<(), String> {
         } = instruction
         {
             let exact_name = matches!(
-                identity, runmat_types::CallableIdentity::DynamicName(name) if name.0 == "addPlugin"
+                identity,
+                runmat_types::CallableIdentity::DynamicName(name)
+                    if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0)
+                        && workspace_name.as_deref().is_none_or(|workspace| workspace == name.0)
             );
             if !exact_name
                 || *fallback_policy != runmat_types::CallableFallbackPolicy::RuntimeNameResolution
-                || workspace_name
-                    .as_deref()
-                    .is_some_and(|name| name != "addPlugin")
             {
                 return Err(format!(
                     "automatic statement has an invalid callable identity at instruction {pc}"
