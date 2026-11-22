@@ -20,7 +20,6 @@ pub enum StochasticSourceOperand {
     Integer(IntValue),
     Bool(bool),
     String(String),
-    CharRow(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,6 +210,7 @@ pub enum PropertyDefaultLiteral {
     Int(IntValue),
     Bool(bool),
     String(String),
+    CharRow(String),
 }
 
 impl PartialEq for PropertyDefaultLiteral {
