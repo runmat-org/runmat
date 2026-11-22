@@ -298,9 +298,11 @@ close share the same whole-Figure reservation for Menu and Label callbacks.
 They retire that Figure once, even if a callback requests deletion again.
 Raw shutdown does not run authored callbacks.
 
-The joined profile has no Label callback plan for `clf`. Clear refuses an
-affected Label with a live `DeleteFcn` before removing any children. Other
-remaining form and evidence gaps include Label `Interpreter` markup and
+The selected `clf` path reserves the subtrees it will remove, then runs
+their Label `DeleteFcn` callbacks before retiring their receivers.
+Ordinary clear keeps protected subtrees and their callbacks; reset clears
+them too. If the host refuses the initial scene, no deletion callback runs.
+Remaining form and evidence gaps include Label `Interpreter` markup and
 Label `Interruptible`/`BusyAction` properties, legacy ContextMenu
 `Position`/posting via `Visible='on'`, the reference class of nested
 `InteractionInformation`, Browser/non-1× typed opening coordinates, and
