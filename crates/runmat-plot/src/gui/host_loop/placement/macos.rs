@@ -70,6 +70,12 @@ pub(super) fn place_window(
             std::ptr::eq(&*selected, &*screen) && frame(selected.visibleFrame()) == area
         })
     };
+    let fits_onscreen = |observed: AppKitFrame| {
+        request.placement != WindowPlacement::Onscreen
+            || native
+                .screen()
+                .is_some_and(|selected| observed.fits_onscreen(frame(selected.visibleFrame())))
+    };
     let active = || is_placeable(&native) && window.fullscreen().is_none();
     if !still_owned() {
         return Err(NativePlacementError::Closed);
@@ -104,6 +110,7 @@ pub(super) fn place_window(
         || !active()
         || (zoomed && !same_work_area())
         || !observed.observes(expected.origin, expected.size)
+        || !fits_onscreen(observed)
     {
         return Err(NativePlacementError::Unconfirmed);
     }
@@ -113,11 +120,11 @@ pub(super) fn place_window(
     if request.stopped() {
         return Err(NativePlacementError::Closed);
     }
-    if !still_owned()
-        || !active()
-        || (zoomed && !same_work_area())
-        || !frame(native.frame()).observes(observed.origin, observed.size)
-    {
+    if !still_owned() || !active() || (zoomed && !same_work_area()) {
+        return Err(NativePlacementError::Unconfirmed);
+    }
+    let final_frame = frame(native.frame());
+    if !final_frame.observes(observed.origin, observed.size) || !fits_onscreen(final_frame) {
         return Err(NativePlacementError::Unconfirmed);
     }
     Ok(NativePlacementReceipt::AppKit {

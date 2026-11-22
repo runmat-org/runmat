@@ -176,6 +176,7 @@ enum PlacementTarget {
     Origin {
         position: [i32; 2],
         previous_extent: Win32Extent,
+        requires_work_area_fit: bool,
     },
     MaximizedOnscreen {
         outer: [i32; 4],
@@ -191,10 +192,16 @@ impl PlacementTarget {
             Self::Origin {
                 position,
                 previous_extent,
+                requires_work_area_fit,
             } => {
                 !is_zoomed(hwnd)
                     && [sample.outer[0], sample.outer[1]] == position
                     && sample.extent.retains_size(previous_extent)
+                    && (!requires_work_area_fit
+                        || monitor_info(sample.monitor).is_some_and(|info| {
+                            desktop_rect(edges(info.rcWork))
+                                .contains_frame(desktop_rect(sample.outer))
+                        }))
             }
             Self::MaximizedOnscreen {
                 outer,
@@ -312,6 +319,7 @@ pub(super) fn dispatch(window: &Window, request: &PlacementRequest) -> Result<Ob
             PlacementTarget::Origin {
                 position,
                 previous_extent: before.extent,
+                requires_work_area_fit: placement == WindowPlacement::Onscreen,
             },
             position,
             None,
