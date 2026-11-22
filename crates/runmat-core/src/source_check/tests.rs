@@ -312,6 +312,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     .unwrap();
     let error = stale
         .error
+        .as_ref()
         .expect("old report must not edit another provider");
     assert_eq!(
         error.identifier.as_deref(),
@@ -554,6 +555,7 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         vec![first.clone(), second.clone()],
         Vec::new(),
         AnalyzerConfiguration::Factory,
+        None,
     ))
     .unwrap();
     assert_eq!(
@@ -720,6 +722,7 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         vec![first],
         Vec::new(),
         AnalyzerConfiguration::Factory,
+        None,
     ))
     .unwrap_err();
     assert_eq!(
@@ -734,6 +737,7 @@ fn ordinary_check_matrix_uses_project_policy_unreached_roots_and_typed_function_
         vec![second],
         Vec::new(),
         AnalyzerConfiguration::Factory,
+        None,
     ))
     .unwrap_err();
     assert_eq!(cancelled.identifier(), Some("RunMat:Cancelled"));
