@@ -17,13 +17,7 @@ drawing rig {
         projection = third_angle
 
         view front = standard(orientation = front, model = rig, at = [100, 100], display = hidden_lines)
-        view top = projected(
-            from = front,
-            direction = up,
-            model = rig,
-            at = [100, 100],
-            display = hidden_lines,
-        )
+        view top = projected(from = front, direction = up, model = rig, at = [100, 100], display = hidden_lines)
         view a_a = section(
             from = front,
             plane = feature.body.face.start,
