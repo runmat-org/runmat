@@ -418,6 +418,102 @@ mod tests {
                 )
             );
         }
+        let entry = |name: &str, shape: Vec<usize>| {
+            let counts = runmat_value::Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![u64::MAX, u64::MAX - 1]),
+                shape.clone(),
+            )
+            .unwrap();
+            let weights = runmat_value::Tensor::new(vec![0.125, f64::NAN], shape.clone()).unwrap();
+            let flags = runmat_value::LogicalArray::new(vec![0, 1], shape).unwrap();
+            StructValue::from_fields_unbounded([
+                ("idAtt".into(), Value::string(name)),
+                ("Count".into(), Value::Tensor(counts)),
+                ("Weight".into(), Value::Tensor(weights)),
+                ("Flag".into(), Value::LogicalArray(flags)),
+                ("Text".into(), Value::string("before\rafter")),
+            ])
+        };
+        let entries = runmat_value::StructArray::new(
+            vec![
+                entry("first\t\n\r<&\"", vec![1, 2]),
+                entry("second", vec![2, 1]),
+            ],
+            vec![1, 2],
+        )
+        .unwrap();
+        let record = Value::Struct(StructValue::from_fields_unbounded([(
+            "Record".into(),
+            Value::StructArray(entries),
+        )]));
+        let attribute_suffix = || vec![Value::string("AttributeSuffix"), Value::string("Att")];
+        write_value(record, "siblings.xml", attribute_suffix()).unwrap();
+        let siblings = read("siblings.xml");
+        assert!(siblings.contains("<Record id=\"first&#x9;&#xA;&#xD;&lt;&amp;&quot;\">"));
+        assert_eq!(siblings.matches("<Record id=").count(), 2);
+        assert_eq!(
+            siblings
+                .matches("<Count>18446744073709551615</Count>")
+                .count(),
+            2
+        );
+        assert_eq!(siblings.matches("<Text>before&#xD;after</Text>").count(), 2);
+
+        // The existing reader projects repeated leaves to a cell of char vectors.
+        // Compare their exact text rather than coercing wide integers to double.
+        let mut args = vec![Value::string("siblings.xml")];
+        args.extend(attribute_suffix());
+        let read_args = crate::execution::RootedValues::new(args).unwrap().into();
+        let Value::Struct(reader) =
+            futures::executor::block_on(super::super::readstruct_builtin(None, read_args)).unwrap()
+        else {
+            panic!("expected root structure");
+        };
+        let Some(Value::Cell(entries)) = reader.fields.get("Record") else {
+            panic!("expected repeated Record elements");
+        };
+        assert_eq!(entries.data().len(), 2);
+        let attrs = ["first\t\n\r<&\"", "second"];
+        for (entry, expected_id) in entries.data().iter().zip(attrs) {
+            let Value::Struct(entry) = entry else {
+                panic!("expected attributed Record structure");
+            };
+            assert_eq!(entry.fields.get("idAtt"), Some(&char_value(expected_id)));
+            assert_eq!(entry.fields.get("Text"), Some(&char_value("before\rafter")));
+            for (name, expected) in [
+                ("Count", ["18446744073709551615", "18446744073709551614"]),
+                ("Weight", ["0.125", ""]),
+                ("Flag", ["false", "true"]),
+            ] {
+                let Some(Value::Cell(values)) = entry.fields.get(name) else {
+                    panic!("expected repeated {name} elements");
+                };
+                let expected = expected.map(char_value);
+                assert_eq!(values.data(), expected.as_slice());
+            }
+        }
+
+        let nonscalar_attribute = Value::Struct(StructValue::from_fields_unbounded([(
+            "idAtt".into(),
+            Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![1, 2]).unwrap()),
+        )]));
+        let error =
+            write_value(nonscalar_attribute, "siblings.xml", attribute_suffix()).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:writestruct:ProjectionFailed")
+        );
+        assert_eq!(read("siblings.xml"), siblings);
+        let numeric_matrix = Value::Struct(StructValue::from_fields_unbounded([(
+            "Count".into(),
+            Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap()),
+        )]));
+        let error = write_value(numeric_matrix, "siblings.xml", vec![]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:writestruct:ProjectionFailed")
+        );
+        assert_eq!(read("siblings.xml"), siblings);
         let before = read("items.xml");
         let nonscalar = Value::StructArray(
             runmat_value::StructArray::new(vec![item("A", 1.0), item("B", 2.0)], vec![1, 2])
