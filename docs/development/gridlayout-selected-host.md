@@ -8,10 +8,13 @@ Figure and geometry owners as the other controls.
 
 ## Construct and arrange an exact grid
 
-- `uigridlayout()` opens a new UI Figure with two rows and two columns
-  of equal weight. `uigridlayout([r c])` sets the dimensions. Both forms
-  accept trailing property pairs. An invalid argument or failed
-  first-frame admission leaves the current Figure unchanged.
+- `g = uigridlayout` and `g = uigridlayout()` open a new UI Figure with
+  two rows and two columns of equal weight. `uigridlayout([r c])` sets
+  the dimensions. Parenthesized calls accept trailing property pairs or
+  `Name=Value` arguments. An invalid argument or failed first-frame
+  admission leaves the current Figure unchanged. The bare form is
+  available in the selected foreground session; variables and local
+  functions keep their usual precedence.
 - `uigridlayout(parent)` and `uigridlayout(parent,[r c])` use that
   exact selected Figure, Tab, Panel, ButtonGroup or GridLayout. The
   `Parent` constructor property is an alternative to the positional

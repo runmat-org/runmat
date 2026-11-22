@@ -1961,6 +1961,11 @@ impl RunMatSession {
                 .cloned()
                 .unwrap_or_default();
             let primary_source = source_table.primary_source();
+            let selected_grid_call = if portable_source.is_none() {
+                self.runtime_context.selected_grid_layout_bare_call()
+            } else {
+                None
+            };
             let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog_and_frozen_initializers(
                 &ast,
                 &LoweringContext::new(&workspace_bindings)
@@ -1972,6 +1977,7 @@ impl RunMatSession {
                     .with_top_level_sources(&source_table.statement_sources)
                     .with_primary_source(primary_source)
                     .with_script_vault_calls(script_vault_calls)
+                    .with_selected_bare_calls(selected_grid_call.as_slice())
                     .with_repl_submission(repl_submission)
                     .with_private_functions(
                         &private_companion_function_owners,

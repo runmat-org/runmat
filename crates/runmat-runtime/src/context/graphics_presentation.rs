@@ -762,6 +762,14 @@ pub trait RuntimeGraphicsPresentationService {
 
 #[cfg(feature = "plot-core")]
 impl super::RuntimeContext {
+    /// Supply a zero-argument syntax hint only when this host admits GridLayout.
+    /// Execution still resolves the ordinary selected binding.
+    #[doc(hidden)]
+    pub fn selected_grid_layout_bare_call(&self) -> Option<runmat_builtins::BuiltinCatalogIdentity> {
+        self.selected_graphics_language_binding("uigridlayout")
+            .map(|binding| binding.identity.builtin)
+    }
+
     pub(crate) fn selected_graphics_language_binding(
         &self,
         name: &str,
