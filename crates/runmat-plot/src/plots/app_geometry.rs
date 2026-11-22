@@ -63,6 +63,8 @@ pub struct GridAxesGeometry {
 #[derive(Debug, Default)]
 pub struct AppFrameGeometry {
     layout: LayoutReadback,
+    #[cfg(feature = "egui-overlay")]
+    axes_grid_cells: Vec<GridAxesCell>,
     input_regions: Vec<(u32, [f32; 4])>,
     editors: Vec<editor::EditorRegion>,
     painted_menu_bar: Option<MenuBarObservation>,
@@ -86,8 +88,11 @@ struct LayoutReadback {
     #[cfg(feature = "egui-overlay")]
     grid_scroll: Vec<GridScrollObservation>,
     #[cfg(feature = "egui-overlay")]
-    axes_grid_cells: Vec<GridAxesCell>,
+    visible_grid_axes: u128,
 }
+
+#[cfg(feature = "egui-overlay")]
+const _: () = assert!(super::app_control::MAX_APP_GRID_CHILDREN <= u128::BITS as usize);
 
 impl LayoutReadback {
     fn get(&self, slot: u32) -> Option<AppControlGeometry> {
@@ -111,6 +116,12 @@ impl LayoutReadback {
     #[cfg(feature = "egui-overlay")]
     fn grid_scroll(&self, slot: u32) -> Option<&GridScrollObservation> {
         self.grid_scroll.iter().find(|painted| painted.slot == slot)
+    }
+
+    #[cfg(feature = "egui-overlay")]
+    fn grid_axes_in_view(&self, index: usize) -> bool {
+        index < super::app_control::MAX_APP_GRID_CHILDREN
+            && self.visible_grid_axes & (1 << index) != 0
     }
 }
 
@@ -176,12 +187,15 @@ impl AppFrameGeometry {
 
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn record_grid_axes_cell(&mut self, cell: GridAxesCell) {
-        self.layout.axes_grid_cells.push(cell);
+        if cell.index < super::app_control::MAX_APP_GRID_CHILDREN {
+            self.layout.visible_grid_axes |= 1 << cell.index;
+        }
+        self.axes_grid_cells.push(cell);
     }
 
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn grid_axes_cells(&self) -> &[GridAxesCell] {
-        &self.layout.axes_grid_cells
+        &self.axes_grid_cells
     }
 
     #[cfg(any(feature = "egui-overlay", test))]
@@ -1778,7 +1792,7 @@ impl AppGeometrySurface {
         Some(request.components.iter().map(|component| u8::from(match *component {
             GraphicsGridChild::AppControl(slot) => painted.get(slot).is_some(),
             GraphicsGridChild::UiTable(id) => painted.table_position(id).is_some(),
-            GraphicsGridChild::UiAxes(index) => painted.axes_grid_cells.iter().any(|cell| cell.index == index),
+            GraphicsGridChild::UiAxes(index) => painted.grid_axes_in_view(index),
         })).collect())
     }
 
