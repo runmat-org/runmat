@@ -58,6 +58,32 @@ pub(crate) fn table_summary_properties(
     super::object::table_public_properties(object)
 }
 
+/// The table ABI owns one public `Properties` member. Variables, row labels
+/// and the internal compatibility slots are not independent object properties.
+#[cfg(test)]
+pub(crate) fn scalar_display_property(
+    value: &runmat_value::Value,
+) -> crate::BuiltinResult<Option<(&'static str, &runmat_value::Value)>> {
+    let Some(object) = super::object::table_object(value) else {
+        return Ok(None);
+    };
+    if object.deferred_tall().is_some()
+        || object.has_native_payload()
+        || object.selected_class().is_some()
+        || !super::object::table_variables_ref(object)?
+            .is_some_and(|variables| variables.fields.len() == 1)
+        || super::object::table_height(object)? != 1
+    {
+        return Ok(None);
+    }
+    Ok(match super::object::stored_table_properties(object) {
+        Some(properties @ runmat_value::Value::Struct(_)) => {
+            Some((super::prelude::PROPERTIES_MEMBER, properties))
+        }
+        _ => None,
+    })
+}
+
 use runmat_builtins::TABLE_IMPORT_ANY_OUTPUT as ANY_OUTPUT;
 const VALUE_AND_ARGS_INPUTS: [BuiltinParamDescriptor; 2] = [
     BuiltinParamDescriptor {

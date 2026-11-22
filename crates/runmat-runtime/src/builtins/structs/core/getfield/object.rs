@@ -39,8 +39,7 @@ pub(super) async fn get_field_value(
             RootedValue::new(super::special::listener_field(&listener, name)?)
                 .map_err(|error| error.into_runtime_error())
         }
-        Value::MException(ex) => RootedValue::new(super::special::exception_field(&ex, name)?)
-            .map_err(|error| error.into_runtime_error()),
+        Value::MException(ex) => super::special::exception_field(runtime, &ex, name),
         Value::StructArray(array) => {
             if array.is_empty() {
                 return Err(errors::with_message(

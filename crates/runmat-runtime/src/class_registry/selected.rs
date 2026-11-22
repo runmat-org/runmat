@@ -191,6 +191,59 @@ impl SelectedReceiverView {
         })
     }
 
+    /// Check dynamic display names against all selected class declarations,
+    /// including hidden and inaccessible fields.
+    #[cfg(test)]
+    pub(crate) fn declares_display_property(&self, name: &str) -> bool {
+        let classes = self.declarations.class_declarations();
+        self.declarations
+            .ancestry()
+            .iter()
+            .any(|owner| classes[owner].properties.contains_key(name))
+    }
+
+    /// Borrow the exact public stored field for a default display plan. The
+    /// receiver and declaration must match; this route never invokes a getter
+    /// or protocol and never substitutes a missing field's default.
+    #[cfg(test)]
+    pub(crate) fn stored_display_property<'a>(
+        &self,
+        object: &'a runmat_value::ObjectInstance,
+        name: &MemberName,
+        declaration: &runmat_value::SelectedReceiverPropertyDeclaration,
+    ) -> Result<&'a runmat_value::Value, crate::RuntimeError> {
+        let valid = object
+            .selected_class()
+            .is_some_and(|facts| Arc::ptr_eq(facts.declarations(), &self.declarations))
+            && object.class_name() == self.declarations.class()
+            && !object.has_native_payload()
+            && !object.has_dynamic_property(name.display_name())
+            && !declaration.is_dependent
+            && !declaration.is_static
+            && declaration.get_access == MemberAccess::Public
+            && !self.declarations.methods().keys().any(|method| {
+                method.display_name().strip_prefix("get.") == Some(name.display_name())
+            })
+            && self
+                .declarations
+                .ancestry()
+                .iter()
+                .find_map(|owner| {
+                    self.declarations.class_declarations()[owner]
+                        .properties
+                        .get(name)
+                })
+                .is_some_and(|property| std::ptr::eq(property, declaration));
+        if !valid {
+            return Err(display_metadata_unavailable(
+                "finite property values require an exact public stored member",
+            ));
+        }
+        object.property(name.display_name()).ok_or_else(|| {
+            display_metadata_unavailable("selected public stored property is unavailable")
+        })
+    }
+
     /// Report visible ancestors from the issuing class product. The
     /// intrinsic handle base terminates the sealed chain without its own
     /// authored record. A nominal registry lookup cannot fill omitted facts.
@@ -249,7 +302,7 @@ pub(crate) struct SelectedReceiverDisplayLayout<'a> {
 }
 
 #[cfg(test)]
-impl SelectedReceiverDisplayLayout<'_> {
+impl<'a> SelectedReceiverDisplayLayout<'a> {
     pub(crate) fn class(&self) -> &ClassIdentity {
         self.declarations.class()
     }
@@ -263,22 +316,33 @@ impl SelectedReceiverDisplayLayout<'_> {
     ) -> impl Iterator<
         Item = (
             usize,
-            &MemberName,
-            &runmat_value::SelectedReceiverPropertyDeclaration,
+            &'a MemberName,
+            &'a runmat_value::SelectedReceiverPropertyDeclaration,
         ),
-    > {
-        self.declarations
+    > + 'a {
+        let declarations = self.declarations;
+        declarations
             .ancestry()
             .iter()
             .enumerate()
             .flat_map(move |(depth, owner)| {
                 // The sealed constructor verifies the entire ancestry. Only
                 // the handle intrinsic can terminate outside these records.
-                self.declarations.class_declarations()[owner]
+                declarations.class_declarations()[owner]
                     .properties
                     .iter()
                     .map(move |(name, property)| (depth, name, property))
             })
+    }
+
+    pub(crate) fn is_effective_property(&self, depth: usize, name: &MemberName) -> bool {
+        let classes = self.declarations.class_declarations();
+        !self
+            .declarations
+            .ancestry()
+            .iter()
+            .take(depth)
+            .any(|owner| classes[owner].properties.contains_key(name))
     }
 
     /// The exact constructor declaration in the receiver's class, with its
@@ -428,7 +492,8 @@ pub struct SelectedClassProjection {
     pub(super) enumerations: HashMap<ClassIdentity, HashSet<String>>,
     pub(super) generation: ClassRegistryRevision,
     /// One immutable declarative receiver view per constructor class. This
-    /// contains no defaults, managed Values, source owners, or body leases.
+    /// contains only declaration facts and scalar constant literals, never
+    /// arbitrary defaults, managed Values, source owners, or body leases.
     receiver_declarations:
         RefCell<HashMap<ClassIdentity, Arc<runmat_value::SelectedReceiverDeclarations>>>,
     // Defaults may contain managed values. The projection can outlive the
@@ -517,6 +582,20 @@ impl SelectedClassProjection {
                         .properties
                         .iter()
                         .map(|(name, property)| {
+                            let constant = if property.is_static
+                                && property.is_constant
+                                && !property.is_dependent
+                                && property.get_access == MemberAccess::Public
+                                && property.display.is_some_and(|facts| {
+                                    facts.is_hidden == Some(false)
+                                        && facts.is_abstract == Some(false)
+                                }) {
+                                property.default_value.as_ref().and_then(
+                                    runmat_value::SelectedReceiverConstant::from_initializer,
+                                )
+                            } else {
+                                None
+                            };
                             (
                                 name.clone(),
                                 runmat_value::SelectedReceiverPropertyDeclaration {
@@ -526,6 +605,7 @@ impl SelectedClassProjection {
                                     is_dependent: property.is_dependent,
                                     get_access: property.get_access,
                                     set_access: property.set_access,
+                                    constant,
                                 },
                             )
                         })

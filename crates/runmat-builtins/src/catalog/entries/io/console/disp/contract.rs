@@ -40,6 +40,43 @@ pub const DISP_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         DISP_ERROR_TOO_MANY_OUTPUTS,
     ],
 };
+
+/// Staged input validation for the unregistered `details` command.
+#[doc(hidden)]
+pub const DETAILS_ERROR_ARGUMENTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DETAILS.ARGUMENTS",
+    identifier: Some("RunMat:details:ArgumentCount"),
+    when: "The call does not supply exactly one value.",
+    message: "details requires exactly one input argument",
+};
+#[doc(hidden)]
+pub const DETAILS_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.DETAILS.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:details:TooManyOutputs"),
+    when: "The call requests one or more output values.",
+    message: "details does not return output arguments",
+};
+
+/// The staged descriptor is compiled for the private Runtime binding witness.
+/// It is not in the catalog entry table, name resolver, or completion data.
+#[doc(hidden)]
+pub const DETAILS_STAGED_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "details(A)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "A",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "Array whose details are displayed.",
+        }],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::HiddenInternal,
+    errors: &[DETAILS_ERROR_ARGUMENTS, DETAILS_ERROR_TOO_MANY_OUTPUTS],
+};
+
 const INTEGER_INPUTS: [BuiltinIntegerInputCapability; 1] = [BuiltinIntegerInputCapability {
     name: "X", classes: &ALL_INTEGER_CLASSES,
     availability: BuiltinIntegerInputAvailability::Documented,

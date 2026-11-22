@@ -6,9 +6,10 @@ use runmat_types::{
 };
 use runmat_value::{
     BoundFunctionBinding, FunctionDefinitionOwner, LocalExport, ObjectInstance,
-    SelectedObjectClassFacts, SelectedReceiverClassDeclaration, SelectedReceiverConstructorDisplay,
-    SelectedReceiverDeclarationSeal, SelectedReceiverDeclarations,
-    SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
+    SelectedObjectClassFacts, SelectedReceiverClassDeclaration, SelectedReceiverConstant,
+    SelectedReceiverConstructorDisplay, SelectedReceiverDeclarationSeal,
+    SelectedReceiverDeclarations, SelectedReceiverMethodDeclaration,
+    SelectedReceiverPropertyDeclaration,
 };
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -47,7 +48,13 @@ fn selected_receiver(
     known_visibility: bool,
     is_handle: bool,
 ) -> (ObjectInstance, BoundFunctionBinding) {
-    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false, false)
+    selected_receiver_with_ancestry(runtime, known_visibility, is_handle, false, true, None)
+}
+
+enum ConstantFixture {
+    Literal,
+    Text,
+    Unavailable,
 }
 
 fn selected_receiver_with_ancestry(
@@ -55,13 +62,33 @@ fn selected_receiver_with_ancestry(
     known_visibility: bool,
     is_handle: bool,
     inherited: bool,
-    static_constant: bool,
+    dependent_zeta: bool,
+    static_constant: Option<ConstantFixture>,
 ) -> (ObjectInstance, BoundFunctionBinding) {
+    selected_receiver_with_handle_base(
+        runtime,
+        known_visibility,
+        is_handle.then_some(runmat_types::standard::HANDLE),
+        inherited,
+        dependent_zeta,
+        static_constant,
+    )
+}
+
+fn selected_receiver_with_handle_base(
+    runtime: &RuntimeContext,
+    known_visibility: bool,
+    handle_base: Option<runmat_types::StaticClassIdentity>,
+    inherited: bool,
+    dependent_zeta: bool,
+    static_constant: Option<ConstantFixture>,
+) -> (ObjectInstance, BoundFunctionBinding) {
+    let is_handle = handle_base.is_some();
     let class = ClassIdentity::new("example.DetailedObject").unwrap();
     let ancestor = ClassIdentity::new("example.DisplayBase").unwrap();
     let hidden_ancestor = ClassIdentity::new("example.HiddenDisplayBase").unwrap();
     let fields = [
-        ("zeta", MemberAccess::Public, true, Some(false)),
+        ("zeta", MemberAccess::Public, dependent_zeta, Some(false)),
         ("hidden", MemberAccess::Public, false, Some(true)),
         ("secret", MemberAccess::Private, false, Some(false)),
         (
@@ -89,12 +116,13 @@ fn selected_receiver_with_ancestry(
                         is_dependent,
                         get_access,
                         set_access: MemberAccess::Private,
+                        constant: None,
                     },
                 )
             },
         )
         .collect::<HashMap<_, _>>();
-    if static_constant {
+    if let Some(static_constant) = static_constant {
         let declaration_index = properties.len();
         properties.insert(
             MemberName::from("sharedConstant"),
@@ -109,6 +137,15 @@ fn selected_receiver_with_ancestry(
                 is_dependent: false,
                 get_access: MemberAccess::Public,
                 set_access: MemberAccess::Private,
+                constant: match static_constant {
+                    ConstantFixture::Literal => {
+                        Some(SelectedReceiverConstant::DoubleBits(42.5_f64.to_bits()))
+                    }
+                    ConstantFixture::Text => {
+                        Some(SelectedReceiverConstant::Text("kept \"é\"".into()))
+                    }
+                    ConstantFixture::Unavailable => None,
+                },
             },
         );
     }
@@ -145,8 +182,13 @@ fn selected_receiver_with_ancestry(
     };
     let mut methods = HashMap::new();
     let mut bindings = HashMap::new();
+    let getter_name = if dependent_zeta {
+        "get.zeta"
+    } else {
+        "get.hidden"
+    };
     for (index, (name, display)) in [
-        ("get.zeta", Some(ORDINARY)),
+        (getter_name, Some(ORDINARY)),
         (
             "subsref",
             Some(DisplayAttributeFacts {
@@ -212,12 +254,12 @@ fn selected_receiver_with_ancestry(
     }
     let getter = bindings
         .iter()
-        .find(|(owner, _)| owner.method.display_name() == "get.zeta")
+        .find(|(owner, _)| owner.method.display_name() == getter_name)
         .unwrap()
         .1
         .clone()
         .unwrap();
-    let builtin_parent = is_handle.then(|| runmat_types::standard::HANDLE.owned());
+    let builtin_parent = handle_base.map(|base| base.owned());
     let mut classes = HashMap::from([(
         class.clone(),
         SelectedReceiverClassDeclaration {
@@ -298,7 +340,20 @@ fn selected_receiver_with_ancestry(
                     ..ORDINARY
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: builtin_parent,
+                parent: builtin_parent.clone(),
+                properties: HashMap::new(),
+                events: HashMap::new(),
+            },
+        );
+    }
+    if let Some(base) = builtin_parent.filter(|base| !base.is(runmat_types::standard::HANDLE)) {
+        ancestry.push(base.clone());
+        classes.insert(
+            base,
+            SelectedReceiverClassDeclaration {
+                display: Some(ORDINARY),
+                constructor: SelectedReceiverConstructorDisplay::Absent,
+                parent: Some(runmat_types::standard::HANDLE.owned()),
                 properties: HashMap::new(),
                 events: HashMap::new(),
             },
@@ -330,7 +385,7 @@ fn selected_receiver_with_ancestry(
 fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility() {
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
-    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true, false);
+    let (object, getter) = selected_receiver_with_ancestry(&runtime, true, true, true, true, None);
     let class = object.class_name().clone();
     let selected = crate::class_registry::checked_receiver_projection(&object)
         .unwrap()
@@ -503,14 +558,71 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
 }
 
 #[test]
-fn selected_object_report_uses_exact_superclass_visibility_and_names_only_constants() {
+fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
-    let (object, _) = selected_receiver_with_ancestry(&runtime, true, false, true, true);
+    runtime
+        .display_format_owner()
+        .set(runmat_value::FormatMode::Short);
+    let (object, getter) = selected_receiver_with_ancestry(
+        &runtime,
+        true,
+        false,
+        true,
+        true,
+        Some(ConstantFixture::Literal),
+    );
     let class = object.class_name().clone();
     let value = Value::Object(object);
     let (unknown_ancestor, _) =
-        selected_receiver_with_ancestry(&runtime, false, false, true, false);
+        selected_receiver_with_ancestry(&runtime, false, false, true, true, None);
+    let (unknown_constant, _) = selected_receiver_with_ancestry(
+        &runtime,
+        true,
+        false,
+        true,
+        true,
+        Some(ConstantFixture::Unavailable),
+    );
+    // A nominal class lookup now sees a different initializer. The exact
+    // receiver still has the constant from its original constructor seal.
+    let name = MemberName::from("sharedConstant");
+    let replacement = crate::class_registry::RuntimeProperty {
+        display: None,
+        name: name.clone(),
+        is_static: true,
+        is_constant: true,
+        is_dependent: false,
+        get_access: MemberAccess::Public,
+        set_access: MemberAccess::Private,
+        default_value: Some(Value::Num(999.0)),
+    };
+    crate::class_registry::register_class(crate::class_registry::RuntimeClass {
+        name: class.clone(),
+        parent: None,
+        display: None,
+        properties: HashMap::from([(name, replacement)]),
+        events: HashMap::new(),
+        methods: HashMap::new(),
+    });
+    assert_eq!(
+        crate::object::resolve::load_static_member(&class, "sharedConstant", None).unwrap(),
+        Value::Num(999.0),
+    );
+    let calls = Rc::new(Cell::new(0));
+    let observed = Rc::clone(&calls);
+    let _port = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+        move |runtime, binding, arguments, outputs, _| {
+            assert_eq!(binding, getter);
+            assert_eq!(outputs, 1);
+            assert!(matches!(arguments.view().get(0), Some(Value::Object(_))));
+            observed.set(observed.get() + 1);
+            crate::execution::admit_executable_sequence_with(&runtime, || async {
+                rooted_single_value_sequence(Value::string("inherited"))
+            })
+        },
+    ))
+    .unwrap();
     let report = |value| {
         futures::executor::block_on(super::report::prepare_report(&runtime, value).unwrap())
     };
@@ -519,8 +631,14 @@ fn selected_object_report_uses_exact_superclass_visibility_and_names_only_consta
         runmat_value::ObjectArray::row(class, vec![value.clone(), value.clone()]).unwrap(),
     ))
     .unwrap();
-    let error = report(value).unwrap_err();
-    assert!(error.to_string().contains("issuing value owner"), "{error}");
+    assert_eq!(calls.get(), 0, "array details list names only");
+    report(value.clone()).unwrap();
+    runtime
+        .display_format_owner()
+        .set(runmat_value::FormatMode::ShortG);
+    report(value).unwrap();
+    let error = report(Value::Object(unknown_constant)).unwrap_err();
+    assert!(error.to_string().contains("issuing declaration"), "{error}");
     let error = report(Value::Object(unknown_ancestor)).unwrap_err();
     assert_eq!(
         error.identifier(),
@@ -530,13 +648,36 @@ fn selected_object_report_uses_exact_superclass_visibility_and_names_only_consta
         error.to_string().contains("superclass display visibility"),
         "{error}"
     );
+    assert_eq!(
+        calls.get(),
+        2,
+        "only scalar details with complete facts run the getter"
+    );
     let entries = capture.finish_entries();
-    assert_eq!(entries.len(), 1, "unknown or missing facts do not publish");
+    assert_eq!(entries.len(), 3, "unknown or missing facts do not publish");
     assert_eq!(
         entries[0].text.as_str(),
         concat!(
             "1x2 example.DetailedObject array with properties:\n",
             "    alpha\n    sharedConstant\n    zeta\n",
+            "  Verified public method declarations: DetailedObject, assemble, display\n",
+            "  Superclasses: example.DisplayBase\n"
+        )
+    );
+    assert_eq!(
+        entries[1].text.as_str(),
+        concat!(
+            "example.DetailedObject with properties:\n",
+            "    alpha: \"stored\"\n    sharedConstant: 42.5000\n    zeta: \"inherited\"\n",
+            "  Verified public method declarations: DetailedObject, assemble, display\n",
+            "  Superclasses: example.DisplayBase\n"
+        )
+    );
+    assert_eq!(
+        entries[2].text.as_str(),
+        concat!(
+            "example.DetailedObject with properties:\n",
+            "    alpha: \"stored\"\n    sharedConstant: 42.5\n    zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -749,19 +890,507 @@ fn selected_object_property_section_refuses_unknown_or_managed_layout_before_get
 
     let (managed, ledger) = crate::builtins::io::disp::tests::managed_display_context(16_384);
     let (object, _) = selected_receiver(&managed, true, false);
-    let error = selected_object_property_section(&managed, Value::Object(object))
+    let error = selected_object_property_section(&managed, Value::Object(object.clone()))
         .err()
         .expect("finite workspace must refuse at preparation");
     assert_eq!(
         error.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence")
     );
-    let report_error = super::report::prepare_report(&managed, Value::Num(8.0))
-        .err()
-        .expect("the report must refuse before planning a console entry");
-    assert_eq!(report_error.identifier(), error.identifier());
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let _scope = managed.enter();
+    let capture = crate::console::begin_capture().unwrap();
+    let report = super::report::prepare_report(&managed, Value::Object(object)).unwrap();
+    let report_error = futures::executor::block_on(report).unwrap_err();
+    assert_eq!(
+        report_error.identifier(),
+        Some("RunMat:ClassDisplayMetadataUnavailable")
+    );
+    assert!(report_error
+        .to_string()
+        .contains("exact public stored member"));
+    assert!(capture.finish_entries().is_empty());
+}
+
+#[test]
+fn selected_scalar_details_is_a_console_command_with_no_result_values() {
+    use super::invocation::DETAILS_STAGED_BINDING;
+    use crate::builtin::RuntimeBuiltinInvocation;
+    use crate::dispatcher::call_selected_builtin_async_with_outputs;
+
+    // The test has an exact selected binding; shipping name lookups cannot
+    // select any version of this unfinished command.
+    assert!(runmat_builtins::builtin_catalog_entry_by_name("details").is_none());
+    let (managed, _) = crate::builtins::io::disp::tests::managed_display_context(262_144);
+    for (runtime, finite) in [(exact_fixture_runtime(), false), (managed, true)] {
+        let _scope = runtime.enter();
+        let capture = crate::console::begin_capture().unwrap();
+        let arguments = [Value::string("selected scalar details")];
+        let call = |arguments: &[Value], requested_outputs| {
+            futures::executor::block_on(call_selected_builtin_async_with_outputs(
+                DETAILS_STAGED_BINDING,
+                arguments,
+                requested_outputs,
+                Some(runtime.clone()),
+            ))
+        };
+        assert_eq!(
+            call(&arguments, 1).unwrap_err().identifier(),
+            Some("RunMat:details:TooManyOutputs")
+        );
+        assert_eq!(
+            call(&[], 0).unwrap_err().identifier(),
+            Some("RunMat:details:ArgumentCount")
+        );
+        assert_eq!(
+            call(&[Value::Num(1.0), Value::Num(2.0)], 0)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:details:ArgumentCount")
+        );
+        assert!(call(&arguments, 0).unwrap().is_empty());
+        let implicit = (DETAILS_STAGED_BINDING.implementation)(RuntimeBuiltinInvocation::new(
+            &arguments,
+            Some(runtime.clone()),
+            None,
+        ));
+        assert!(futures::executor::block_on(implicit).unwrap().is_empty());
+        let entries = capture.finish_entries();
+        assert_eq!(entries.len(), 2, "rejected calls emit no report or value");
+        for entry in entries.iter() {
+            assert_eq!(entry.stream, crate::console::ConsoleStream::Stdout);
+            assert_eq!(entry.text.as_str(), "selected scalar details\n");
+            assert_eq!(entry.text.has_managed_backing(), finite);
+        }
+    }
+}
+
+#[test]
+fn managed_intrinsic_report_matches_ordinary_output_and_retains_only_admitted_text() {
+    let (managed, ledger) = crate::builtins::io::disp::tests::managed_display_context(16_384);
+    let ordinary = exact_fixture_runtime();
+    let structure =
+        runmat_value::StructValue::from_fields_unbounded([("data".to_owned(), Value::string("é"))]);
+    let caught = crate::runtime_error::exception_from_error(
+        crate::build_runtime_error("échec 🙂")
+            .with_identifier("RunMat:DetailsFixture")
+            .with_call_frames(vec![
+                crate::CallFrame {
+                    function: "worker".into(),
+                    source_id: None,
+                    span: Some((5, 9)),
+                    source_owner: None,
+                    diagnostic_source: Some(crate::CallFrameDiagnosticSource::new(
+                        "é🙂.m".into(),
+                        "% é\nfail".into(),
+                    )),
+                },
+                crate::CallFrame {
+                    function: "main".into(),
+                    source_id: None,
+                    span: None,
+                    source_owner: None,
+                    diagnostic_source: Some(crate::CallFrameDiagnosticSource::detached(
+                        "main.m".into(),
+                        8,
+                        1,
+                    )),
+                },
+            ])
+            .build(),
+    );
+    let unthrown = runmat_value::MException::new("RunMat:DetailsFixture".into(), String::new());
+    let caught = crate::runtime_error::add_exception_cause_in_context(None, &caught, &unthrown)
+        .expect("retain one authored child in the fixture");
+    {
+        let _scope = managed.enter();
+        let baseline = ledger.snapshot();
+        let causes = crate::object::resolve::exception_property_value(
+            Some(&managed),
+            &caught,
+            runmat_types::ExceptionProperty::Cause,
+        )
+        .expect("admit the existing language cause list's cell projection");
+        let Value::Cell(array) = causes.value() else {
+            panic!("expected a typed cause cell");
+        };
+        assert_eq!((array.rows, array.cols), (1, 1));
+        assert!(array.shape.is_admitted());
+        assert_eq!(array.data(), &[Value::MException(unthrown.clone())]);
+        drop(causes);
+        for (exception, rows) in [(&caught, 2), (&unthrown, 0)] {
+            let stack =
+                futures::executor::block_on(crate::object::resolve::load_member_with_context(
+                    Some(&managed),
+                    Value::MException(exception.clone()),
+                    "stack".into(),
+                    false,
+                    None,
+                ))
+                .expect("managed stack member");
+            let Value::StructArray(array) = stack.value() else {
+                panic!("expected the typed structure-array stack");
+            };
+            assert_eq!(array.shape(), &[rows, 1]);
+            assert!(array.shape_owner().is_admitted());
+            assert!(array.field_names().eq(["file", "name", "line"]));
+            assert!(array.column_owners().all(|(_, values)| values.is_exact()));
+            if rows != 0 {
+                let file = &array.field_values("file").unwrap()[0];
+                assert_eq!(
+                    file,
+                    &Value::CharArray(runmat_value::CharArray::new_row("é🙂.m"))
+                );
+                let Value::CharArray(file) = file else {
+                    panic!("expected an admitted UTF-16 character row");
+                };
+                assert!(file.data_owner().is_exact() && file.shape.is_admitted());
+                assert_eq!(
+                    array.field_values("line").unwrap(),
+                    [Value::Num(2.0), Value::Num(8.0)]
+                );
+            }
+            assert!(ledger.snapshot().live_claimed_bytes > baseline.live_claimed_bytes);
+            drop(stack);
+            assert_eq!(
+                ledger.snapshot().live_claimed_bytes,
+                baseline.live_claimed_bytes
+            );
+            assert_eq!(
+                ledger.snapshot().live_reserved_bytes,
+                baseline.live_reserved_bytes
+            );
+        }
+    }
+    let cases = [
+        (Value::Num(8.0), None),
+        (
+            Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap()),
+            None,
+        ),
+        (
+            Value::Tensor(runmat_value::Tensor::zeros(vec![0, 0])),
+            Some("[]\n"),
+        ),
+        (
+            Value::Tensor(runmat_value::Tensor::zeros(vec![2, 0, 3])),
+            Some("2×0×3 empty double array\n"),
+        ),
+        (
+            Value::LogicalArray(runmat_value::LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
+            None,
+        ),
+        (
+            Value::StringArray(runmat_value::StringArray::new(Vec::new(), vec![0, 1, 2]).unwrap()),
+            Some("0x1x2 empty string array\n"),
+        ),
+        (Value::string(""), Some("\n")),
+        (Value::string("é🙂\r\nnext\r\n\r\n"), Some("é🙂\nnext\n")),
+        (
+            Value::String(runmat_value::StringElement::Missing),
+            Some("<missing>\n"),
+        ),
+        (Value::Bool(true), None),
+        (
+            Value::SparseTensor(
+                runmat_value::SparseTensor::new(2, 3, vec![0, 1, 1, 2], vec![1, 0], vec![2.0, 7.0])
+                    .unwrap(),
+            ),
+            None,
+        ),
+        (Value::Struct(structure.clone()), Some("    data: \"é\"\n")),
+        (
+            Value::StructArray(
+                runmat_value::StructArray::new(vec![structure.clone(), structure], vec![1, 2])
+                    .unwrap(),
+            ),
+            Some("1x2 struct array with fields:\n    data\n"),
+        ),
+        (Value::MException(caught), None),
+        (Value::MException(unthrown), None),
+    ];
+    let capture = |runtime: &RuntimeContext, value| {
+        let _scope = runtime.enter();
+        let capture = crate::console::begin_capture().unwrap();
+        let report = super::report::prepare_report(runtime, value).unwrap();
+        futures::executor::block_on(report).unwrap();
+        capture.finish_entries()
+    };
+    let mut last_alias = None;
+    for (value, expected) in cases {
+        let legacy = capture(&ordinary, value.clone());
+        let finite = capture(&managed, value);
+        assert_eq!(legacy.len(), 1);
+        assert_eq!(finite.len(), 1);
+        assert_eq!(finite[0].text.as_str(), legacy[0].text.as_str());
+        if let Some(expected) = expected {
+            assert_eq!(finite[0].text.as_str(), expected);
+        }
+        assert!(finite[0].text.has_managed_backing());
+        last_alias = Some(finite[0].text.clone());
+        assert!(ledger.snapshot().live_claimed_bytes > 0);
+    }
+
+    {
+        let _scope = managed.enter();
+        let capture = crate::console::begin_capture().unwrap();
+        let before = ledger.snapshot();
+        let report = super::report::prepare_report(&managed, Value::string("a".repeat(32_768)))
+            .expect("the report should use the finite writer");
+        assert!(futures::executor::block_on(report).is_err());
+        let exception = crate::runtime_error::exception_from_error(
+            crate::build_runtime_error("the retained stack exceeds the grant")
+                .with_identifier("RunMat:DetailsFixture")
+                .with_call_frames(vec![crate::CallFrame {
+                    function: "worker".into(),
+                    source_id: None,
+                    span: None,
+                    source_owner: None,
+                    diagnostic_source: Some(crate::CallFrameDiagnosticSource::detached(
+                        "🙂".repeat(32_768).into(),
+                        1,
+                        1,
+                    )),
+                }])
+                .build(),
+        );
+        let report = super::report::prepare_report(&managed, Value::MException(exception))
+            .expect("report preparation should retain only the original exception");
+        assert!(futures::executor::block_on(report).is_err());
+        assert_eq!(
+            ledger.snapshot().live_claimed_bytes,
+            before.live_claimed_bytes
+        );
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            before.live_reserved_bytes
+        );
+        let queued = super::report::prepare_report(&managed, Value::string("revoked")).unwrap();
+        ledger.revoke();
+        assert!(futures::executor::block_on(queued).is_err());
+        assert!(capture.finish_entries().is_empty());
+    }
+    drop(managed);
+    assert!(ledger.snapshot().live_claimed_bytes > 0);
+    drop(last_alias);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
+fn managed_object_report_renders_only_exact_stored_members_and_table_properties() {
+    let (runtime, _) = crate::builtins::io::disp::tests::managed_display_context(16_384);
+    let table = crate::builtins::table::table_from_columns(
+        vec!["NotAProperty".into()],
+        vec![Value::Num(91.0)],
+    )
+    .unwrap();
+    let (object, _) = selected_receiver_with_ancestry(
+        &runtime,
+        true,
+        false,
+        true,
+        false,
+        Some(ConstantFixture::Text),
+    );
+    let class = object.class_name().clone();
+    let first = Value::Object(object);
+    let array = runmat_value::ObjectArray::row(class, vec![first.clone(), first.clone()]).unwrap();
+    let _scope = runtime.enter();
+    let capture = crate::console::begin_capture().unwrap();
+    for value in [first, Value::ObjectArray(array), table] {
+        let report = super::report::prepare_report(&runtime, value).unwrap();
+        futures::executor::block_on(report).unwrap();
+    }
+    let entries = capture.finish_entries();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].text.as_str(), concat!(
+        "example.DetailedObject with properties:\n",
+        "    alpha: \"stored\"\n    sharedConstant: \"kept \"\"é\"\"\"\n    zeta: \"not the getter result\"\n",
+        "  Verified public method declarations: DetailedObject, assemble, display\n",
+        "  Superclasses: example.DisplayBase\n",
+    ));
+    assert_eq!(
+        entries[1].text.as_str(),
+        concat!(
+            "1x2 example.DetailedObject array with properties:\n",
+            "    alpha\n    sharedConstant\n    zeta\n",
+            "  Verified public method declarations: DetailedObject, assemble, display\n",
+            "  Superclasses: example.DisplayBase\n",
+        )
+    );
+    assert_eq!(
+        entries[2].text.as_str(),
+        "table with properties:\n    Properties: [1x1 struct]\n"
+    );
+    assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
+}
+
+#[test]
+fn managed_handle_report_rejects_generation_change_and_retirement_before_console_commit() {
+    use crate::builtins::introspection::dynamicprops::{
+        operations::addprop_builtin, DYNAMICPROPS_CLASS,
+    };
+    use crate::context::{HostInteraction, RuntimeHostService, RuntimeServiceFuture};
+    use crate::object::handle_mutation::SelectedHandleMutation;
+    use runmat_value::HandleRef;
+
+    enum TargetChange {
+        Replace(HandleRef),
+        Retire(HandleRef),
+    }
+    #[derive(Default)]
+    struct ConsolePreflight(Cell<Option<TargetChange>>);
+    impl RuntimeHostService for ConsolePreflight {
+        fn console(&self, _: crate::console::ConsoleStream, _: crate::console::ConsoleText) {
+            panic!("this fixture captures selected console output");
+        }
+
+        fn console_limits(&self) -> Option<runmat_execution::console::ConsoleLimits> {
+            // An actual allowed host preflight reenters after report preparation,
+            // before the prepared rows can be published to the selected capture.
+            let Some(change) = self.0.take() else {
+                return None;
+            };
+            let runtime = crate::context::legacy::active().expect("selected report context");
+            match change {
+                TargetChange::Replace(handle) => {
+                    let mutation =
+                        SelectedHandleMutation::capture(Some(&runtime), &handle).unwrap();
+                    let mut successor = mutation.original().clone();
+                    crate::execution::object::replacement::replace_property(
+                        Some(&runtime),
+                        &mut successor,
+                        "dynamicPublic",
+                        Value::Num(91.0),
+                        |_, source| super::report::allocation_error(&runtime, source),
+                        |message| crate::build_runtime_error(message).build(),
+                    )
+                    .unwrap();
+                    mutation.publish_object(successor, |_| Ok(())).unwrap();
+                }
+                TargetChange::Retire(handle) => {
+                    assert!(
+                        crate::object::handle_validity::set(Some(&runtime), &handle, false)
+                            .unwrap()
+                    );
+                }
+            }
+            None
+        }
+
+        fn interact(
+            &self,
+            _: HostInteraction,
+        ) -> RuntimeServiceFuture<Result<crate::interaction::InteractionResponse, RuntimeError>>
+        {
+            panic!("details is not an interaction request");
+        }
+
+        fn warning(&self, _: crate::warning_store::RuntimeWarning) {}
+    }
+
+    let (runtime, _) = crate::builtins::io::disp::tests::managed_display_context(262_144);
+    let preflight = Rc::new(ConsolePreflight::default());
+    let ports = runtime.service_ports().clone().with_host(preflight.clone());
+    let runtime = runtime.with_service_ports(ports);
+    let (object, _) = selected_receiver_with_handle_base(
+        &runtime,
+        true,
+        Some(DYNAMICPROPS_CLASS),
+        false,
+        false,
+        None,
+    );
+    let class_name = object.class_name().clone().into();
+    let handle = HandleRef {
+        class_name,
+        target: runmat_gc::gc_allocate(Value::Object(object)).unwrap(),
+        valid: true,
+    };
+    let _scope = runtime.enter();
+    let receiver = RootedValue::in_context(Value::HandleObject(handle.clone()), &runtime).unwrap();
+    let add_property = |name: &str| {
+        futures::executor::block_on(addprop_builtin(
+            Some(runtime.clone()),
+            receiver.value().clone(),
+            name.into(),
+        ))
+        .unwrap()
+    };
+    let dynamic = add_property("dynamicPublic");
+    let hidden = add_property("dynamicHidden");
+    let set_metadata = |metadata: &RootedValue, field: &str, value| {
+        futures::executor::block_on(crate::object::resolve::store_member_traced_in_context(
+            &runtime,
+            metadata.value().clone(),
+            field.to_owned(),
+            value,
+            None,
+        ))
+        .unwrap()
+    };
+    set_metadata(&hidden, "Hidden", Value::Bool(true));
+    set_metadata(&dynamic, "SetAccess", Value::string("private"));
+    let capture = crate::console::begin_capture().unwrap();
+    let report = || {
+        let prepared = super::report::prepare_report(&runtime, receiver.value().clone()).unwrap();
+        futures::executor::block_on(prepared)
+    };
+    report().unwrap();
+    let old = capture.finish_entries();
+    assert_eq!(old.len(), 1);
+    assert_eq!(
+        old[0].text.as_str(),
+        concat!(
+            "example.DetailedObject (handle) with properties:\n",
+            "    zeta: \"not the getter result\"\n    alpha: \"stored\"\n    dynamicPublic: []\n",
+            "  Verified public method declarations: display\n",
+            "  Superclasses: dynamicprops, handle\n",
+        )
+    );
+
+    let capture = crate::console::begin_capture().unwrap();
+    preflight.0.set(Some(TargetChange::Replace(handle.clone())));
+    assert!(report().is_err());
+    assert!(
+        crate::is_handle_valid(&handle),
+        "the old generation is stale, not retired"
+    );
+    assert!(
+        capture.finish_entries().is_empty(),
+        "do not publish old properties"
+    );
+
+    let capture = crate::console::begin_capture().unwrap();
+    report().unwrap();
+    let updated = capture.finish_entries();
+    assert_eq!(updated.len(), 1);
+    assert!(updated[0].text.as_str().contains("    dynamicPublic: 91"));
+    assert!(updated[0].text.has_managed_backing());
+
+    set_metadata(&dynamic, "GetObservable", Value::Bool(true));
+    let capture = crate::console::begin_capture().unwrap();
+    let refusal = report().unwrap_err();
+    assert!(
+        refusal.to_string().contains("getters or read listeners"),
+        "{refusal}"
+    );
+    assert!(capture.finish_entries().is_empty());
+    set_metadata(&dynamic, "GetObservable", Value::Bool(false));
+
+    let capture = crate::console::begin_capture().unwrap();
+    preflight.0.set(Some(TargetChange::Retire(handle.clone())));
+    assert!(report().is_err());
+    assert!(!crate::is_handle_valid(&handle));
+    assert!(runmat_gc::gc_read_value(&handle.target)
+        .unwrap()
+        .is_retired());
+    assert!(
+        capture.finish_entries().is_empty(),
+        "retirement publishes no stale report"
+    );
 }
 
 #[test]
@@ -829,8 +1458,108 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     let expression_report = super::report::prepare_report(&runtime, expression).unwrap();
     let function = Value::FunctionHandle("sin".into());
     let function_report = super::report::prepare_report(&runtime, function).unwrap();
+    let exception = Value::MException(crate::runtime_error::exception_from_error(
+        crate::build_runtime_error("défaut")
+            .with_identifier("RunMat:DetailsFixture")
+            .with_call_frames(vec![crate::CallFrame {
+                function: "worker".into(),
+                source_id: None,
+                span: None,
+                source_owner: None,
+                diagnostic_source: Some(crate::CallFrameDiagnosticSource::detached(
+                    "worker.m".into(),
+                    5,
+                    1,
+                )),
+            }])
+            .build(),
+    ));
+    let mut exception_lines = vec!["MException with properties:".to_string()];
+    for property in ["identifier", "message", "cause", "stack"] {
+        let member = futures::executor::block_on(crate::object::resolve::load_member_with_context(
+            Some(&runtime),
+            exception.clone(),
+            property.into(),
+            false,
+            None,
+        ))
+        .unwrap();
+        super::append_member_lines(&mut exception_lines, property, member.value());
+    }
+    let exception_report = super::report::prepare_report(&runtime, exception).unwrap();
+    let request = runmat_execution::PoolRequest::automatic();
+    let pool = runtime.execution().ensure_pool(request.clone()).unwrap();
+    let pool_value = Value::Pool(pool.handle.clone());
+    let mut pool_lines = vec!["parallel.Pool with supported properties:".to_string()];
+    for (property, expected) in [
+        ("Connected", Value::Bool(true)),
+        ("NumWorkers", Value::Num(1.0)),
+    ] {
+        let member = futures::executor::block_on(crate::object::resolve::load_member_with_context(
+            Some(&runtime),
+            pool_value.clone(),
+            property.into(),
+            false,
+            None,
+        ))
+        .unwrap();
+        assert_eq!(member.value(), &expected);
+        super::append_member_lines(&mut pool_lines, property, member.value());
+    }
+    let pool_report = super::report::prepare_report(&runtime, pool_value.clone()).unwrap();
+    let stale_pool_report = super::report::prepare_report(&runtime, pool_value.clone()).unwrap();
+    let future = runtime
+        .execution()
+        .create_future(crate::execution::DeferredCall {
+            spawn_safety: runmat_types::SpawnSafetyFact::RequiresIsolation,
+            invocation: crate::execution::DeferredInvocation::callable(
+                crate::call::descriptor::CallableDescriptor::resolved(
+                    runmat_types::CallableIdentity::Builtin(runmat_types::BuiltinId(
+                        "zeros".into(),
+                    )),
+                    Vec::new(),
+                    1,
+                    runmat_types::CallableFallbackPolicy::None,
+                    crate::call::descriptor::CallableCallKind::Direct,
+                ),
+            ),
+            retry: runmat_execution::RetryPolicy::Never,
+            program_revision: None,
+            environment: Default::default(),
+            console: None,
+            capabilities: Default::default(),
+            program: crate::execution::DeferredProgram::Local,
+        })
+        .unwrap();
+    let task = runtime.execution().spawn(&future).unwrap();
+    let before_report = runtime.execution().inspect_task(&task).unwrap();
+    let future_value = crate::parallel::future::wrap_task(task.clone());
+    let mut future_lines = vec!["parallel.FevalFuture with supported properties:".to_string()];
+    for (property, expected) in [
+        ("NumOutputArguments", Value::Num(1.0)),
+        ("State", Value::string("queued")),
+        ("Read", Value::Bool(false)),
+    ] {
+        let member = futures::executor::block_on(crate::object::resolve::load_member_with_context(
+            Some(&runtime),
+            future_value.clone(),
+            property.into(),
+            false,
+            None,
+        ))
+        .unwrap();
+        assert_eq!(member.value(), &expected);
+        super::append_member_lines(&mut future_lines, property, member.value());
+    }
+    let future_report = super::report::prepare_report(&runtime, future_value.clone()).unwrap();
+    let mut obsolete_task = task.clone();
+    obsolete_task.generation += 1;
+    let obsolete_report =
+        super::report::prepare_report(&runtime, crate::parallel::future::wrap_task(obsolete_task))
+            .unwrap();
     {
         let unrelated = exact_fixture_runtime();
+        unrelated.execution().ensure_pool(request.clone()).unwrap();
         let _other = unrelated.enter();
         let other_capture = crate::console::begin_capture().unwrap();
         futures::executor::block_on(report).unwrap();
@@ -838,14 +1567,40 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
         futures::executor::block_on(ordinary_report).unwrap();
         futures::executor::block_on(expression_report).unwrap();
         futures::executor::block_on(function_report).unwrap();
+        futures::executor::block_on(exception_report).unwrap();
+        futures::executor::block_on(pool_report).unwrap();
+        futures::executor::block_on(future_report).unwrap();
+        for handle in [pool_value, future_value] {
+            let foreign = super::report::prepare_report(&unrelated, handle).unwrap();
+            assert_eq!(
+                futures::executor::block_on(foreign)
+                    .unwrap_err()
+                    .identifier(),
+                Some("RunMat:parallel:ExecutionService")
+            );
+        }
         assert!(other_capture.finish_entries().is_empty());
     }
-    let captured = selected_capture.finish_entries();
     assert_eq!(
-        captured.len(),
-        4,
-        "the rejected report has no partial output"
+        runtime.execution().inspect_task(&task).unwrap(),
+        before_report
     );
+    assert_eq!(
+        futures::executor::block_on(obsolete_report)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:parallel:ExecutionService")
+    );
+    runtime.execution().close_pool(&pool.handle).unwrap();
+    let replacement = runtime.execution().ensure_pool(request).unwrap();
+    assert_ne!(pool.handle, replacement.handle);
+    let rejected = futures::executor::block_on(stale_pool_report).unwrap_err();
+    assert_eq!(
+        rejected.identifier(),
+        Some("RunMat:parallel:ExecutionService")
+    );
+    let captured = selected_capture.finish_entries();
+    assert_eq!(captured.len(), 7, "rejected reports have no partial output");
     assert_eq!(captured[0].stream, crate::console::ConsoleStream::Stdout);
     assert_eq!(
         captured[0].text,
@@ -857,6 +1612,14 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     assert_eq!(captured[1].text.as_str(), ordinary_text);
     assert_eq!(captured[2].text.as_str(), "x\n");
     assert_eq!(captured[3].text.as_str(), "@sin\n");
+    assert_eq!(captured[4].text.as_str(), exception_lines.join("\n") + "\n");
+    assert!(!captured[4]
+        .text
+        .as_str()
+        .contains("internal exception payload"));
+    assert_eq!(captured[5].text.as_str(), pool_lines.join("\n") + "\n");
+    assert_eq!(captured[6].text.as_str(), future_lines.join("\n") + "\n");
+    assert!(!captured[6].text.as_str().contains(&task.id.to_string()));
 
     crate::builtins::common::test_support::with_test_provider(|provider| {
         use runmat_accelerate_api::{
@@ -873,14 +1636,20 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
         let explicit = handle
             .with_provenance(GpuHandleProvenance::Explicit)
             .unwrap();
-        let capture = crate::console::begin_capture().unwrap();
-        for handle in [handle, explicit] {
-            let report = super::report::prepare_report(&runtime, Value::GpuTensor(handle)).unwrap();
-            futures::executor::block_on(report).unwrap();
+        let (managed, _) = crate::builtins::io::disp::tests::managed_display_context(16_384);
+        for runtime in [&runtime, &managed] {
+            let _scope = runtime.enter();
+            let capture = crate::console::begin_capture().unwrap();
+            for handle in [&handle, &explicit] {
+                let report =
+                    super::report::prepare_report(runtime, Value::GpuTensor(handle.clone()))
+                        .unwrap();
+                futures::executor::block_on(report).unwrap();
+            }
+            let entries = capture.finish_entries();
+            assert_eq!(entries.len(), 2);
+            assert_eq!(entries[0].text.as_str(), "1x2 single\n");
+            assert_eq!(entries[1].text.as_str(), "1x2 gpuArray\n");
         }
-        let entries = capture.finish_entries();
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].text.as_str(), "1x2 single\n");
-        assert_eq!(entries[1].text.as_str(), "1x2 gpuArray\n");
     });
 }

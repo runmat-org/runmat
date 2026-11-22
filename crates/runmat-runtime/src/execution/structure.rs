@@ -30,6 +30,7 @@ pub(crate) use borrowed::construct_struct_from_fields_in_optional_context;
 pub(crate) use generated::construct_generated_structure;
 pub(crate) use generated::construct_generated_structure_captured;
 pub(crate) use generated::construct_generated_structure_owned;
+pub(crate) use generated::construct_generated_structure_owned_captured;
 
 pub fn construct_struct_in_context<'a, I>(
     runtime: &RuntimeContext,

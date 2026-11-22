@@ -1,5 +1,7 @@
 use super::errors;
-use crate::{make_cell_with_shape, BuiltinResult};
+use crate::execution::RootedValue;
+use crate::object::resolve::exception_property_value;
+use crate::BuiltinResult;
 use runmat_builtins::{GETFIELD_ERROR_INVALID_HANDLE, GETFIELD_ERROR_MISSING_FIELD};
 use runmat_types::ExceptionProperty;
 use runmat_value::{Listener, MException, Value};
@@ -39,24 +41,16 @@ fn read_listener_value(listener: &Listener, callback: bool) -> BuiltinResult<Val
     })
 }
 
-pub(super) fn exception_field(exception: &MException, name: &str) -> BuiltinResult<Value> {
-    match ExceptionProperty::from_name(name) {
-        Some(ExceptionProperty::Message) => Ok(crate::object::resolve::exception_text_value(
-            &exception.message,
-        )),
-        Some(ExceptionProperty::Identifier) => Ok(crate::object::resolve::exception_text_value(
-            &exception.identifier,
-        )),
-        Some(ExceptionProperty::Stack) => exception_stack_to_value(&exception.stack),
-        None => Err(errors::with_message(
+pub(super) fn exception_field(
+    runtime: Option<&crate::context::RuntimeContext>,
+    exception: &MException,
+    name: &str,
+) -> BuiltinResult<RootedValue> {
+    let property = ExceptionProperty::from_name(name).ok_or_else(|| {
+        errors::with_message(
             format!("Reference to non-existent field '{}'.", name),
             &GETFIELD_ERROR_MISSING_FIELD,
-        )),
-    }
-}
-
-fn exception_stack_to_value(stack: &[runmat_value::Utf8Text]) -> BuiltinResult<Value> {
-    let values = stack.iter().cloned().map(Value::string).collect();
-    make_cell_with_shape(values, vec![stack.len(), 1])
-        .map_err(|error| errors::internal(format!("getfield: {error}")))
+        )
+    })?;
+    exception_property_value(runtime, exception, property)
 }

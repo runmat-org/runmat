@@ -63,7 +63,7 @@ pub(super) const RETHROW: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection { heading: "Behavior and placement",
         paragraphs: &["`rethrow(err)` preserves the identifier and message of an `MException` value.",
         "The `identifier` and `message` properties are character vectors through both dot access and `getfield`; empty text is a 0-by-0 character array.",
-        "A caught `MException` retains the original runtime span, call frames, phase, failure policy, and owning typed source across rethrow; a manually constructed `MException` has only its public identifier, message, and stack.",
+        "A caught `MException` retains the original runtime span, call frames, phase, failure policy, and typed source across rethrow. An unthrown exception has an empty stack structure with file, name, and line fields.",
         "`rethrow(message)` is a RunMat-only extension that raises a fresh error using the supplied string as the message.",
         "Other value types produce a generic `RunMat:error`-style failure describing the value.",
         "`rethrow` never returns normally; it immediately transfers control outward to the next enclosing error handler.",

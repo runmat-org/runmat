@@ -107,10 +107,7 @@ impl<'a> ManagedTablePreview<'a> {
 
     fn canonical_layout(value: &'a Value) -> Option<TableLayout<'a>> {
         let object = table_object(value)?;
-        let Value::Struct(props) = object
-            .property(TABLE_PROPERTIES_FIELD)
-            .or_else(|| object.property(PROPERTIES_MEMBER))?
-        else {
+        let Value::Struct(props) = super::object::stored_table_properties(object)? else {
             return None;
         };
         let Value::StringArray(names) = props.fields.get(VARIABLE_NAMES)? else {

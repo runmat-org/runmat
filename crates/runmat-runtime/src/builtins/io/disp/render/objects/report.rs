@@ -1,44 +1,178 @@
 //! Internal report preparation and one selected console publication.
 
-use super::{select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value};
-use crate::console::{record_console_line_guarded, ConsoleStream};
+use super::super::NestedMember;
+use super::{
+    check_dynamic_display_definition, dynamic_is_visible, select_subject, unavailable,
+    RuntimeContext, RuntimeError, Subject, Value,
+};
+use crate::builtins::introspection::dynamicprops::dynamic_property_slot;
+use crate::console::{
+    record_console_line_guarded, record_measured_output, record_measured_output_guarded,
+    ConsoleStream,
+};
 use crate::context::host_allocation::{
     host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
-    HostAllocationError,
+    HostAllocationError, HostControlVec,
 };
 use crate::execution::RootedValue;
+use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
+use crate::object::resolve::exception_property_value_captured;
 use runmat_execution::console::MAX_CONSOLE_TEXT_BYTES;
+use runmat_types::ExceptionProperty;
+use runmat_value::{DisplayPresentation, SelectedReceiverConstant};
+use std::fmt;
 
 pub(super) fn prepare_report(
     runtime: &RuntimeContext,
     value: Value,
 ) -> Result<impl std::future::Future<Output = Result<(), RuntimeError>>, RuntimeError> {
-    let allocation = capture_workspace(runtime)?;
+    let allocation = admit_report(runtime, &value)?;
     let scope = runtime.prepare_poll_scope()?;
     let receiver = RootedValue::in_captured_context(value, runtime, &allocation)?;
     Ok(scope.construct_result_unboxed(move |runtime| async move {
-        check_allocation(&runtime, &allocation)?;
-        let value = receiver.value();
-        match value {
-            Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_) => {
-                let subject = select_subject(&runtime, value, &allocation).await?;
-                let lines = object_lines(&runtime, &allocation, value, &subject).await?;
-                publish(&runtime, &allocation, Some(&subject), lines)
+        publish_value(&runtime, &allocation, receiver.value()).await
+    }))
+}
+
+/// Borrow the exact retained input from the selected Runtime call. Its
+/// segmented roots remain live even while a default property getter waits.
+pub(super) fn prepare_retained_report<'a>(
+    runtime: &'a RuntimeContext,
+    arguments: &'a crate::call::BuiltinArguments,
+) -> Result<impl std::future::Future<Output = Result<(), RuntimeError>> + 'a, RuntimeError> {
+    let value = arguments
+        .first()
+        .ok_or_else(|| unavailable("selected input is missing"))?;
+    let allocation = admit_report(runtime, value)?;
+    let scope = runtime.prepare_poll_scope()?;
+    Ok(scope.construct_result_unboxed(move |runtime| async move {
+        publish_value(&runtime, &allocation, value).await
+    }))
+}
+
+fn admit_report(
+    runtime: &RuntimeContext,
+    value: &Value,
+) -> Result<CapturedHostAllocation, RuntimeError> {
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|source| allocation_error(runtime, source))?;
+    if allocation.is_managed()
+        && !supports_managed_intrinsic(value)
+        && !crate::builtins::table::is_table_value(value)
+        && !matches!(value, Value::Object(object) if object.selected_class().is_some())
+        && !matches!(
+            value,
+            Value::HandleObject(_) | Value::ObjectArray(_) | Value::MException(_)
+        )
+    {
+        require_unbounded_workspace(
+            Some(runtime),
+            "details",
+            "this report has no finite workspace writer",
+        )?;
+    }
+    Ok(allocation)
+}
+
+async fn publish_value(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+) -> Result<(), RuntimeError> {
+    check_allocation(runtime, allocation)?;
+    if allocation.is_managed() && supports_managed_intrinsic(value) {
+        return publish_managed_intrinsic(runtime, allocation, value);
+    }
+    match value {
+        Value::Object(_) if crate::builtins::table::is_table_value(value) => {
+            publish_scalar_table(runtime, allocation, value)
+        }
+        Value::Object(object)
+            if object
+                .class_name()
+                .is(crate::parallel::future::FEVAL_FUTURE_CLASS) =>
+        {
+            let Some(Value::Task(task)) = crate::parallel::future::execution_value(value) else {
+                return Err(unavailable("FevalFuture has no selected task"));
+            };
+            let members = crate::parallel::introspection::selected_feval_future_display_properties(
+                runtime, task,
+            )?;
+            publish_supported_properties(runtime, allocation, value, members)
+        }
+        Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_) => {
+            let subject = select_subject(runtime, value, allocation).await?;
+            if allocation.is_managed() {
+                return publish_managed_object(runtime, allocation, value, &subject);
             }
-            Value::GpuTensor(handle) => {
-                // The resident view owns its shape and physical class. A report
-                // must not download the buffer or render a provider/device ID.
-                let class = crate::builtins::introspection::class_identity::class_name_view(value);
-                let shape = super::super::canonical_dims(handle.shape());
-                let dimensions = super::super::dims_to_string(&shape);
-                publish(
-                    &runtime,
-                    &allocation,
-                    None,
-                    vec![format!("{dimensions} {class}")],
-                )
-            }
-            Value::Num(_)
+            let lines = object_lines(runtime, allocation, value, &subject).await?;
+            publish(runtime, allocation, Some(&subject), lines)
+        }
+        Value::GpuTensor(_) => {
+            // The resident view owns its shape and physical class. A report
+            // must not download the buffer or render a provider/device ID.
+            let mut line = String::new();
+            write_intrinsic_metadata(&mut line, value)
+                .expect("writing resident metadata to a String");
+            publish(runtime, allocation, None, vec![line])
+        }
+        Value::MException(exception) => publish_exception(runtime, allocation, value, exception),
+        Value::Pool(handle) => {
+            let members =
+                crate::parallel::introspection::selected_pool_display_properties(runtime, handle)?;
+            publish_supported_properties(runtime, allocation, value, members)
+        }
+        Value::Num(_)
+        | Value::Int(_)
+        | Value::Tensor(_)
+        | Value::SparseTensor(_)
+        | Value::Complex(..)
+        | Value::ComplexTensor(_)
+        | Value::Bool(_)
+        | Value::LogicalArray(_)
+        | Value::CharArray(_)
+        | Value::String(_)
+        | Value::StringArray(_)
+        | Value::Symbolic(_)
+        | Value::SymbolicArray(_)
+        | Value::Cell(_)
+        | Value::Struct(_)
+        | Value::StructArray(_)
+        | Value::FunctionHandle(_)
+        | Value::ExternalFunctionHandle(_)
+        | Value::MethodFunctionHandle(_)
+        | Value::BoundFunctionHandle(_)
+        | Value::ScopedFunctionHandle(_)
+        | Value::Closure(_) => {
+            // Use the ordinary renderer, not either overridable display call.
+            publish(
+                runtime,
+                allocation,
+                None,
+                super::super::format_for_display(value),
+            )
+        }
+        // These representations are not renderer-owned intrinsic values.
+        // In particular, rendering a Listener through Value::Display
+        // would expose its raw target address rather than its properties.
+        Value::Listener(_)
+        | Value::ClassRef(_)
+        | Value::Future(_)
+        | Value::Task(_)
+        | Value::Job(_)
+        | Value::Distributed(_)
+        | Value::Composite(_)
+        | Value::Foreign(_)
+        | Value::OutputList(_) => Err(unavailable(
+            "other value representations require their display owner",
+        )),
+    }
+}
+
+fn supports_managed_intrinsic(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Num(_)
             | Value::Int(_)
             | Value::Tensor(_)
             | Value::SparseTensor(_)
@@ -49,43 +183,384 @@ pub(super) fn prepare_report(
             | Value::CharArray(_)
             | Value::String(_)
             | Value::StringArray(_)
-            | Value::Symbolic(_)
-            | Value::SymbolicArray(_)
-            | Value::Cell(_)
             | Value::Struct(_)
             | Value::StructArray(_)
-            | Value::FunctionHandle(_)
-            | Value::ExternalFunctionHandle(_)
-            | Value::MethodFunctionHandle(_)
-            | Value::BoundFunctionHandle(_)
-            | Value::ScopedFunctionHandle(_)
-            | Value::Closure(_) => {
-                // Use the ordinary renderer, not either overridable display call.
-                publish(
-                    &runtime,
-                    &allocation,
-                    None,
-                    super::super::format_for_display(value),
-                )
-            }
-            // These representations are not renderer-owned intrinsic values.
-            // In particular, rendering a Listener through Value::Display
-            // would expose its raw target address rather than its properties.
-            Value::Listener(_)
-            | Value::ClassRef(_)
-            | Value::MException(_)
-            | Value::Future(_)
-            | Value::Task(_)
-            | Value::Pool(_)
-            | Value::Job(_)
-            | Value::Distributed(_)
-            | Value::Composite(_)
-            | Value::Foreign(_)
-            | Value::OutputList(_) => Err(unavailable(
-                "other value representations require their display owner",
-            )),
+            | Value::GpuTensor(_)
+    )
+}
+
+fn publish_managed_intrinsic(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+) -> Result<(), RuntimeError> {
+    if let Value::String(runmat_value::StringElement::Text(text)) = value {
+        // At most two CRLF bytes contract into one newline, and the writer
+        // may omit one last separator. Reject clearly oversized inputs
+        // before even searching for their first line break.
+        if u64::try_from(text.len() / 2).map_or(true, |half| half > console_text_limit(runtime) + 1)
+        {
+            return Err(unavailable(
+                "details report exceeds the selected console text limit",
+            ));
         }
-    }))
+    }
+    let is_metadata = match value {
+        Value::Tensor(value) => crate::builtins::common::tensor::tensor_element_len(value) == 0,
+        Value::ComplexTensor(value) => {
+            crate::builtins::common::tensor::complex_tensor_element_len(value) == 0
+        }
+        Value::LogicalArray(value) => value.data.is_empty(),
+        Value::CharArray(value) => value.rows == 0 || value.cols == 0,
+        Value::StringArray(value) => value.shape.iter().take(2).any(|axis| *axis == 0),
+        Value::GpuTensor(_) => true,
+        _ => false,
+    };
+    if is_metadata {
+        return record_measured_output(runtime, allocation, ConsoleStream::Stdout, |out| {
+            write_intrinsic_metadata(out, value)?;
+            out.write_char('\n')
+        });
+    }
+    if super::super::super::record_managed_preview(runtime, allocation, value)? {
+        return Ok(());
+    }
+    Err(unavailable(
+        "intrinsic layout has no finite workspace writer",
+    ))
+}
+
+fn publish_scalar_table(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+) -> Result<(), RuntimeError> {
+    let (name, property) = crate::builtins::table::scalar_display_property(value)?
+        .ok_or_else(|| unavailable("table report requires canonical scalar Properties storage"))?;
+    let member = NestedMember::new(property)
+        .ok_or_else(|| unavailable("the table Properties value has no nested writer"))?;
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    let presentation = runmat_value::get_display_presentation();
+    if allocation.is_managed() {
+        return record_measured_output(runtime, allocation, ConsoleStream::Stdout, |out| {
+            writeln!(out, "{class} with properties:")?;
+            write_member(out, name, &member, presentation)
+        });
+    }
+    let mut lines = vec![format!("{class} with properties:")];
+    super::append_member_lines(&mut lines, name, property);
+    publish(runtime, allocation, None, lines)
+}
+
+fn publish_exception(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+    exception: &runmat_value::MException,
+) -> Result<(), RuntimeError> {
+    let project =
+        |property| exception_property_value_captured(runtime, allocation, exception, property);
+    let [identifier, message, cause, stack] = ExceptionProperty::ALL;
+    let members = [
+        (identifier, project(identifier)?),
+        (message, project(message)?),
+        (cause, project(cause)?),
+        (stack, project(stack)?),
+    ];
+    let class = crate::builtins::introspection::class_identity::class_name_view(value);
+    if allocation.is_managed() {
+        let presentation = runmat_value::get_display_presentation();
+        return record_measured_output(runtime, allocation, ConsoleStream::Stdout, |out| {
+            writeln!(out, "{class} with properties:")?;
+            for (property, value) in &members {
+                let member = NestedMember::new(value.value()).ok_or(fmt::Error)?;
+                write_member(out, property.name(), &member, presentation)?;
+            }
+            Ok(())
+        });
+    }
+    let mut lines = vec![format!("{class} with properties:")];
+    for (property, member) in &members {
+        super::append_member_lines(&mut lines, property.name(), member.value());
+    }
+    publish(runtime, allocation, None, lines)
+}
+
+enum PreparedValue<'a> {
+    NameOnly,
+    Stored(NestedMember<'a>),
+    Constant(&'a SelectedReceiverConstant),
+}
+
+fn publish_managed_object(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    value: &Value,
+    subject: &Subject<'_>,
+) -> Result<(), RuntimeError> {
+    let handle_snapshot = if let Some(Value::HandleObject(handle)) = subject.scalar {
+        let snapshot =
+            SelectedHandleMutation::capture(Some(runtime), handle).map_err(
+                |error| match error {
+                    HandleMutationError::Runtime(error) => error,
+                    _ => unavailable("the selected ordinary handle has no live target generation"),
+                },
+            )?;
+        let object = snapshot.original();
+        if object.has_native_payload()
+            || !object.selected_class().is_some_and(|facts| {
+                std::sync::Arc::ptr_eq(facts.declarations(), subject.selected.declarations())
+            })
+        {
+            return Err(unavailable(
+                "finite handle properties require exact ordinary stored members",
+            ));
+        }
+        Some(snapshot)
+    } else {
+        None
+    };
+    let object = match subject.scalar {
+        Some(Value::Object(object)) => Some(object),
+        Some(Value::HandleObject(_)) => handle_snapshot
+            .as_ref()
+            .map(SelectedHandleMutation::original),
+        None => None,
+        _ => {
+            return Err(unavailable(
+                "finite scalar reports require a selected value object",
+            ))
+        }
+    };
+    let layout = subject.selected.display_layout()?;
+    let properties = subject.property_rows(runtime, allocation)?;
+    let dynamic_count = handle_snapshot
+        .as_ref()
+        .map_or(0, |snapshot| snapshot.original().dynamic_property_count());
+    let capacity = properties
+        .len()
+        .checked_add(dynamic_count)
+        .ok_or_else(|| allocation_error(runtime, HostAllocationError::Overflow))?;
+    let mut members = report_rows(runtime, allocation, capacity)?;
+    for row in properties {
+        let member = match (object, row.property.constant.as_ref()) {
+            (None, _) => PreparedValue::NameOnly,
+            (Some(_), Some(constant)) => PreparedValue::Constant(constant),
+            (Some(object), None) => {
+                let property =
+                    subject
+                        .selected
+                        .stored_display_property(object, row.name, row.property)?;
+                let member = NestedMember::new(property)
+                    .ok_or_else(|| unavailable("a stored property has no finite nested writer"))?;
+                PreparedValue::Stored(member)
+            }
+        };
+        push_row(runtime, &mut members, (row.name.display_name(), member))?;
+    }
+    if let Some(snapshot) = &handle_snapshot {
+        let object = snapshot.original();
+        // Store only rows from the same pinned payload. The value slot and
+        // its instance visibility are published together by addprop/edit.
+        for (name, definition) in object.dynamic_property_definitions() {
+            check_dynamic_display_definition(&subject.selected, name, definition)?;
+            if !dynamic_is_visible(definition) {
+                continue;
+            }
+            if definition.dependent || definition.get_observable {
+                return Err(unavailable(
+                    "finite dynamic property reports do not invoke getters or read listeners",
+                ));
+            }
+            let (stored_definition, value) = dynamic_property_slot(object, name)
+                .ok_or_else(|| unavailable("the dynamic property definition is unavailable"))?;
+            if !std::ptr::eq(stored_definition, definition) {
+                return Err(unavailable("the dynamic property definition changed"));
+            }
+            let value =
+                value.ok_or_else(|| unavailable("the dynamic property value is unavailable"))?;
+            let member = NestedMember::new(value)
+                .ok_or_else(|| unavailable("a dynamic property has no finite nested writer"))?;
+            push_row(runtime, &mut members, (name, PreparedValue::Stored(member)))?;
+        }
+    }
+
+    let inventory = layout.public_method_inventory();
+    let methods = sorted_names(runtime, allocation, || {
+        inventory
+            .declared_public_methods()
+            .map(|method| method.owner.method.display_name())
+    })?;
+    let events = sorted_names(runtime, allocation, || {
+        layout
+            .declared_public_events()
+            .map(|(event, _)| event.name.display_name())
+    })?;
+    let ancestors = subject.selected.visible_superclasses();
+    let mut parents = report_rows(
+        runtime,
+        allocation,
+        ancestors
+            .size_hint()
+            .1
+            .ok_or_else(|| allocation_error(runtime, HostAllocationError::Overflow))?,
+    )?;
+    for ancestor in ancestors {
+        push_row(runtime, &mut parents, ancestor?.display_name())?;
+    }
+    check_allocation(runtime, allocation)?;
+    if handle_snapshot.is_none() {
+        subject.check()?;
+    }
+    let class = layout.class().display_name();
+    let presentation = runmat_value::get_display_presentation();
+    let check_receiver = || {
+        if handle_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.check_current().is_err())
+        {
+            // Preserve a concurrent invocation cancellation before mapping a
+            // changed receiver to the console's stale-admission diagnostic.
+            allocation.check(runtime)?;
+            return Err(HostAllocationError::StaleAuthority);
+        }
+        Ok(())
+    };
+    record_measured_output_guarded(
+        runtime,
+        allocation,
+        ConsoleStream::Stdout,
+        check_receiver,
+        |out| {
+            if let Value::ObjectArray(array) = value {
+                if object.is_none() {
+                    super::super::write_dimensions(out, array.shape())?;
+                    out.write_char(' ')?;
+                }
+            }
+            out.write_str(class)?;
+            if object.is_none() {
+                out.write_str(" array")?;
+            } else if handle_snapshot.is_some() {
+                out.write_str(" (handle)")?;
+            }
+            if !members.is_empty() {
+                out.write_str(" with properties:")?;
+            }
+            out.write_char('\n')?;
+            for (name, member) in members.iter() {
+                match member {
+                    PreparedValue::NameOnly => writeln!(out, "    {name}")?,
+                    PreparedValue::Stored(member) => write_member(out, name, member, presentation)?,
+                    PreparedValue::Constant(SelectedReceiverConstant::Text(text)) => {
+                        write!(out, "    {name}: ")?;
+                        super::super::write_double_quoted(out, text)?;
+                        out.write_char('\n')?;
+                    }
+                    PreparedValue::Constant(constant) => {
+                        // The non-text constants are inline Values. Text uses
+                        // its retained declaration backing in the arm above.
+                        let value = constant.to_value();
+                        let member = NestedMember::new(&value).ok_or(fmt::Error)?;
+                        write_member(out, name, &member, presentation)?;
+                    }
+                }
+            }
+            write_names(out, "Verified public method declarations", &methods)?;
+            write_names(out, "Verified public event declarations", &events)?;
+            write_names(out, "Superclasses", &parents)
+        },
+    )
+}
+
+fn write_member(
+    out: &mut dyn fmt::Write,
+    name: &str,
+    member: &NestedMember<'_>,
+    presentation: DisplayPresentation,
+) -> fmt::Result {
+    for row in 0..member.rows() {
+        member.write_member_line(out, name, row, presentation)?;
+        out.write_char('\n')?;
+    }
+    Ok(())
+}
+
+fn report_rows<T>(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    len: usize,
+) -> Result<HostControlVec<T>, RuntimeError> {
+    let owner = allocation
+        .control_owner()
+        .ok_or_else(|| allocation_error(runtime, HostAllocationError::MissingManagedOwner))?;
+    HostControlVec::with_capacity(len, Some(&owner))
+        .map_err(|source| allocation_error(runtime, source))
+}
+
+fn push_row<T>(
+    runtime: &RuntimeContext,
+    rows: &mut HostControlVec<T>,
+    value: T,
+) -> Result<(), RuntimeError> {
+    rows.try_push(value)
+        .map_err(|_| allocation_error(runtime, HostAllocationError::Overflow))
+}
+
+fn sorted_names<'a, I: Iterator<Item = &'a str>>(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    names: impl Fn() -> I,
+) -> Result<HostControlVec<&'a str>, RuntimeError> {
+    let mut result = report_rows(runtime, allocation, names().count())?;
+    for name in names() {
+        push_row(runtime, &mut result, name)?;
+    }
+    result.sort_unstable();
+    Ok(result)
+}
+
+fn write_names(out: &mut dyn fmt::Write, heading: &str, names: &[&str]) -> fmt::Result {
+    let Some(first) = names.first() else {
+        return Ok(());
+    };
+    write!(out, "  {heading}: {first}")?;
+    let mut last = first;
+    for name in &names[1..] {
+        if name != last {
+            write!(out, ", {name}")?;
+            last = name;
+        }
+    }
+    out.write_char('\n')
+}
+
+fn write_intrinsic_metadata(out: &mut dyn std::fmt::Write, value: &Value) -> std::fmt::Result {
+    if let Value::GpuTensor(handle) = value {
+        let class = crate::builtins::introspection::class_identity::class_name_view(value);
+        super::super::write_dimensions(out, handle.shape())?;
+        return write!(out, " {class}");
+    }
+    if super::super::write_empty_display(out, value)? {
+        Ok(())
+    } else {
+        Err(std::fmt::Error)
+    }
+}
+
+fn publish_supported_properties<const N: usize>(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    receiver: &Value,
+    members: [(&'static str, Value); N],
+) -> Result<(), RuntimeError> {
+    check_allocation(runtime, allocation)?;
+    let class = crate::builtins::introspection::class_identity::class_name_view(receiver);
+    let mut lines = vec![format!("{class} with supported properties:")];
+    for (name, value) in members {
+        super::append_member_lines(&mut lines, name, &value);
+    }
+    publish(runtime, allocation, None, lines)
 }
 
 pub(super) fn capture_workspace(
@@ -223,13 +698,7 @@ fn publish(
     if lines.is_empty() {
         return Ok(());
     }
-    let maximum = runtime
-        .service_ports()
-        .host()
-        .and_then(|host| host.console_limits())
-        .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
-            limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
-        });
+    let maximum = console_text_limit(runtime);
     let size = lines.iter().try_fold(0_u64, |total, line| {
         total
             .checked_add(u64::try_from(line.len()).ok()?)?
@@ -244,7 +713,20 @@ fn publish(
     record_console_line_guarded(ConsoleStream::Stdout, lines.join("\n"), &check)
 }
 
-fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {
+fn console_text_limit(runtime: &RuntimeContext) -> u64 {
+    runtime
+        .service_ports()
+        .host()
+        .and_then(|host| host.console_limits())
+        .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
+            limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
+        })
+}
+
+pub(super) fn allocation_error(
+    runtime: &RuntimeContext,
+    cause: HostAllocationError,
+) -> RuntimeError {
     host_allocation_runtime_error(
         Some(runtime),
         "RunMat:details:DisplayAllocation",

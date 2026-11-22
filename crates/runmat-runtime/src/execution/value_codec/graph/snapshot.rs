@@ -355,6 +355,21 @@ pub enum GraphFrameSourceRequirement {
     MayDetach,
 }
 
+fn visit_exception_frames(
+    exception: &runmat_value::MException,
+    visit: &mut impl FnMut(&crate::CallFrame),
+) {
+    if let Some(error) = exception.original() {
+        for frame in &error.context.call_frames {
+            visit(frame);
+        }
+    }
+    // The immutable cause builder enforces the exception-tree depth limit.
+    for cause in exception.causes.as_slice() {
+        visit_exception_frames(cause, visit);
+    }
+}
+
 impl PreparedPayloadGraph<'_> {
     pub(super) fn freeze_data_leaves(&mut self) -> Result<(), ValueCodecError> {
         // Container/activation reads already completed in prepare_inputs.
@@ -457,15 +472,11 @@ impl PreparedPayloadGraph<'_> {
         let mut sources = HashSet::new();
         for (_, input) in &self.encoder.pending_leaves {
             if let Value::MException(exception) = input.value() {
-                if let Some(error) = exception.original() {
-                    sources.extend(
-                        error
-                            .context
-                            .call_frames
-                            .iter()
-                            .filter_map(|frame| frame.source_id.map(SourceId)),
-                    );
-                }
+                visit_exception_frames(exception, &mut |frame| {
+                    if let Some(source) = frame.source_id.map(SourceId) {
+                        sources.insert(source);
+                    }
+                });
             }
         }
         sources
@@ -486,10 +497,7 @@ impl PreparedPayloadGraph<'_> {
             let Value::MException(exception) = input.value() else {
                 continue;
             };
-            let Some(error) = exception.original() else {
-                continue;
-            };
-            for frame in &error.context.call_frames {
+            visit_exception_frames(exception, &mut |frame| {
                 if frame
                     .diagnostic_source
                     .as_ref()
@@ -497,10 +505,10 @@ impl PreparedPayloadGraph<'_> {
                 {
                     // Presentation-only retained diagnostics do not select
                     // executable units or grant callable/source authority.
-                    continue;
+                    return;
                 }
                 let Some(source) = frame.source_id.map(SourceId) else {
-                    continue;
+                    return;
                 };
                 let requirement = if frame.diagnostic_source.is_some() {
                     GraphFrameSourceRequirement::MayDetach
@@ -511,7 +519,7 @@ impl PreparedPayloadGraph<'_> {
                 if !frames.contains(&selected) {
                     frames.push(selected);
                 }
-            }
+            });
         }
         frames
     }

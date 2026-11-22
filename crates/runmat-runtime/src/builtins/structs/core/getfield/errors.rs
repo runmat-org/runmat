@@ -6,10 +6,6 @@ use runmat_builtins::{
 
 pub(super) const BUILTIN_NAME: &str = "getfield";
 
-pub(super) fn internal(message: impl Into<String>) -> RuntimeError {
-    with_message(message, &GETFIELD_ERROR_INTERNAL)
-}
-
 pub(super) fn from_descriptor(error: &'static BuiltinErrorDescriptor) -> RuntimeError {
     with_message(error.message, error)
 }

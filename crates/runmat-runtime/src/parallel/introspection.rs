@@ -52,18 +52,14 @@ pub fn load_member(
                 .execution()
                 .inspect_future(handle)
                 .map_err(|error| service_error("future", error))
-                .and_then(|snapshot| {
-                    execution_property("future", handle.id.to_string(), snapshot, property)
-                }),
+                .and_then(|snapshot| execution_property(handle.id, &snapshot, property)),
         ),
         Value::Task(handle) => Some(
             context
                 .execution()
                 .inspect_task(handle)
                 .map_err(|error| service_error("future", error))
-                .and_then(|snapshot| {
-                    execution_property("future", handle.id.to_string(), snapshot, property)
-                }),
+                .and_then(|snapshot| execution_property(handle.id, &snapshot, property)),
         ),
         Value::Pool(handle) => Some(
             context
@@ -100,36 +96,124 @@ pub fn load_member(
 }
 
 fn execution_property(
-    kind: &str,
-    id: String,
-    snapshot: ExecutionHandleSnapshot,
+    id: impl std::fmt::Display,
+    snapshot: &ExecutionHandleSnapshot,
     property: &str,
 ) -> Result<Value, RuntimeError> {
-    match property.to_ascii_lowercase().as_str() {
-        "id" => Ok(Value::string(id)),
-        "state" => Ok(Value::String(state_name(snapshot.state).into())),
-        "numoutputarguments" => Ok(Value::Num(f64::from(snapshot.outputs.requested_outputs))),
-        "read" => Ok(Value::Bool(snapshot.read)),
-        _ => Err(unknown_property(kind, property)),
+    if property.eq_ignore_ascii_case("id") {
+        return Ok(Value::string(id.to_string()));
+    }
+    TaskSnapshotProperty::ALL
+        .into_iter()
+        .find(|field| field.name().eq_ignore_ascii_case(property))
+        .map(|field| field.read(snapshot))
+        .ok_or_else(|| unknown_property("future", property))
+}
+
+#[derive(Clone, Copy)]
+enum TaskSnapshotProperty {
+    NumOutputArguments,
+    State,
+    Read,
+}
+
+impl TaskSnapshotProperty {
+    const ALL: [Self; 3] = [Self::NumOutputArguments, Self::State, Self::Read];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::NumOutputArguments => "NumOutputArguments",
+            Self::State => "State",
+            Self::Read => "Read",
+        }
+    }
+
+    fn read(self, snapshot: &ExecutionHandleSnapshot) -> Value {
+        match self {
+            Self::NumOutputArguments => Value::Num(f64::from(snapshot.outputs.requested_outputs)),
+            Self::State => Value::String(state_name(snapshot.state).into()),
+            Self::Read => Value::Bool(snapshot.read),
+        }
     }
 }
 
+/// The implemented public FevalFuture properties from the selected task.
+/// Reading the snapshot does not run the future or claim its outputs.
+#[cfg(test)]
+pub(crate) fn selected_feval_future_display_properties(
+    context: &RuntimeContext,
+    task: &runmat_execution::TaskHandle,
+) -> Result<[(&'static str, Value); 3], RuntimeError> {
+    let snapshot = context
+        .execution()
+        .inspect_task(task)
+        .map_err(|error| service_error("future", error))?;
+    Ok(TaskSnapshotProperty::ALL.map(|field| (field.name(), field.read(&snapshot))))
+}
+
 fn pool_property(snapshot: PoolSnapshot, property: &str) -> Result<Value, RuntimeError> {
-    match property.to_ascii_lowercase().as_str() {
-        "id" => Ok(Value::string(snapshot.handle.id.to_string())),
-        "numworkers" => Ok(Value::Num(f64::from(snapshot.workers))),
-        "connected" => Ok(Value::Bool(matches!(
-            snapshot.state,
-            runmat_execution::PoolState::Ready | runmat_execution::PoolState::Resizing
-        ))),
-        "state" => Ok(Value::string(
-            format!("{:?}", snapshot.state).to_ascii_lowercase(),
-        )),
-        "backend" => Ok(Value::string(
-            format!("{:?}", snapshot.backend).to_ascii_lowercase(),
-        )),
-        _ => Err(unknown_property("pool", property)),
+    PoolProperty::ALL
+        .into_iter()
+        .find(|field| field.name().eq_ignore_ascii_case(property))
+        .map(|field| field.read(&snapshot))
+        .ok_or_else(|| unknown_property("pool", property))
+}
+
+#[derive(Clone, Copy)]
+enum PoolProperty {
+    Id,
+    NumWorkers,
+    Connected,
+    State,
+    Backend,
+}
+
+impl PoolProperty {
+    const ALL: [Self; 5] = [
+        Self::Id,
+        Self::NumWorkers,
+        Self::Connected,
+        Self::State,
+        Self::Backend,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Id => "Id",
+            Self::NumWorkers => "NumWorkers",
+            Self::Connected => "Connected",
+            Self::State => "State",
+            Self::Backend => "Backend",
+        }
     }
+
+    fn read(self, snapshot: &PoolSnapshot) -> Value {
+        match self {
+            Self::Id => Value::string(snapshot.handle.id.to_string()),
+            Self::NumWorkers => Value::Num(f64::from(snapshot.workers)),
+            Self::Connected => Value::Bool(matches!(
+                snapshot.state,
+                runmat_execution::PoolState::Ready | runmat_execution::PoolState::Resizing
+            )),
+            Self::State => Value::string(format!("{:?}", snapshot.state).to_ascii_lowercase()),
+            Self::Backend => Value::string(format!("{:?}", snapshot.backend).to_ascii_lowercase()),
+        }
+    }
+}
+
+/// The implemented MATLAB pool fields in one authenticated service snapshot.
+/// RunMat-specific diagnostics and execution identifiers stay out of this view.
+#[cfg(test)]
+pub(crate) fn selected_pool_display_properties(
+    context: &RuntimeContext,
+    handle: &runmat_execution::PoolHandle,
+) -> Result<[(&'static str, Value); 2], RuntimeError> {
+    let snapshot = context
+        .execution()
+        .inspect_pool(handle)
+        .map_err(|error| service_error("pool", error))?;
+    Ok([PoolProperty::Connected, PoolProperty::NumWorkers]
+        .map(|field| (field.name(), field.read(&snapshot))))
 }
 
 fn state_name(state: ExecutionHandleState) -> &'static str {

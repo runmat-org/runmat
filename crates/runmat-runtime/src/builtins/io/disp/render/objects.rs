@@ -2,13 +2,16 @@
 
 use super::{append_member_lines, Value};
 use crate::class_registry::{display_metadata_unavailable, SelectedReceiverView};
-use crate::context::host_allocation::CapturedHostAllocation;
+use crate::context::host_allocation::{
+    CapturedHostAllocation, HostAllocationError, HostControlVec,
+};
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::RuntimeError;
-use runmat_types::MemberAccess;
-use runmat_value::{DynamicPropertyDef, ObjectInstance, Utf8Text};
-use std::collections::HashSet;
+use runmat_types::{MemberAccess, MemberName};
+use runmat_value::{
+    DynamicPropertyDef, ObjectInstance, SelectedReceiverPropertyDeclaration, Utf8Text,
+};
 use std::future::Future;
 
 /// Capture the original context before any getter can suspend. The input stays
@@ -52,6 +55,13 @@ struct Subject<'a> {
     dynamic: Vec<DynamicPropertyDef>,
 }
 
+struct PropertyRow<'a> {
+    depth: usize,
+    declaration_index: usize,
+    name: &'a MemberName,
+    property: &'a SelectedReceiverPropertyDeclaration,
+}
+
 async fn select_subject<'a>(
     runtime: &RuntimeContext,
     value: &'a Value,
@@ -77,6 +87,22 @@ async fn select_subject<'a>(
             (selected, Some(value), deleted)
         }
     };
+    if allocation.is_managed() && selected.declarations().is_handle_class() {
+        if deleted || !matches!(scalar, Some(Value::HandleObject(_))) {
+            return Err(unavailable(
+                "finite handle reports require a live scalar receiver",
+            ));
+        }
+        // Finite rendering captures the complete immutable target generation
+        // before reading a field. Do not allocate or trust a separate dynamic
+        // definition snapshot from the live target.
+        return Ok(Subject {
+            selected,
+            scalar,
+            deleted,
+            dynamic: Vec::new(),
+        });
+    }
     let dynamic = match scalar {
         Some(scalar) if !deleted => with_scalar_instance(scalar, |object| {
             if matches!(scalar, Value::Object(_)) && object.dynamic_property_count() != 0 {
@@ -85,15 +111,7 @@ async fn select_subject<'a>(
             object
                 .dynamic_property_definitions()
                 .map(|(key, property)| {
-                    if key != property.name.as_str()
-                        || selected
-                            .receiver_property(selected.declarations().class(), &key.into())
-                            .is_some()
-                    {
-                        return Err(unavailable(
-                            "dynamic property conflicts with the selected declaration",
-                        ));
-                    }
+                    check_dynamic_display_definition(&selected, key, property)?;
                     if dynamic_is_visible(property) && property.dependent {
                         return Err(unavailable(
                             "dynamic dependent properties require their getter owner",
@@ -147,27 +165,29 @@ impl Subject<'_> {
         Ok(())
     }
 
-    async fn property_lines(
-        &self,
+    fn property_rows<'a>(
+        &'a self,
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
-    ) -> Result<Vec<String>, RuntimeError> {
-        if self.deleted {
-            return Ok(Vec::new());
-        }
+    ) -> Result<HostControlVec<PropertyRow<'a>>, RuntimeError> {
         let layout = self.selected.display_layout()?;
-        let mut properties = Vec::new();
-        let mut seen = HashSet::new();
+        let error = |source| report::allocation_error(runtime, source);
         if layout.attributes().is_abstract != Some(false) {
             return Err(unavailable(
                 "abstract receiver presentation remains unavailable",
             ));
         }
+        let owner = allocation.control_owner();
+        let mut properties =
+            HostControlVec::with_capacity(layout.properties().count(), owner.as_ref())
+                .map_err(error)?;
         for (depth, name, property) in layout.properties() {
             // Mark a nearest declaration seen even if it is not public or
             // visible. Default member lookup never falls back to a hidden or
             // inaccessible member's public ancestor.
-            if !seen.insert(name) || property.get_access != MemberAccess::Public {
+            if !layout.is_effective_property(depth, name)
+                || property.get_access != MemberAccess::Public
+            {
                 continue;
             }
             let unknown =
@@ -185,22 +205,48 @@ impl Subject<'_> {
                     "local abstract or nonconstant static property presentation remains unavailable",
                 ));
             }
-            if property.is_static && self.scalar.is_some() {
+            if property.is_static && self.scalar.is_some() && property.constant.is_none() {
                 return Err(unavailable(
-                    "scalar static constant presentation requires its issuing value owner",
+                    "scalar static constant has no supported initializer in its issuing declaration",
                 ));
             }
-            properties.push((depth, facts.declaration_index, name));
+            properties
+                .try_push(PropertyRow {
+                    depth,
+                    declaration_index: facts.declaration_index,
+                    name,
+                    property,
+                })
+                .map_err(|_| error(HostAllocationError::Overflow))?;
         }
-        properties.sort_unstable_by_key(|(depth, index, _)| (*depth, *index));
+        properties.sort_unstable_by_key(|row| (row.depth, row.declaration_index));
+        report::check_allocation(runtime, allocation)?;
+        Ok(properties)
+    }
+
+    async fn property_lines(
+        &self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+    ) -> Result<Vec<String>, RuntimeError> {
+        if self.deleted {
+            return Ok(Vec::new());
+        }
+        let properties = self.property_rows(runtime, allocation)?;
         let Some(scalar) = self.scalar else {
             return Ok(properties
                 .into_iter()
-                .map(|(_, _, name)| format!("    {}", name.display_name()))
+                .map(|row| format!("    {}", row.name.display_name()))
                 .collect());
         };
         let mut lines = Vec::new();
-        for (_, _, name) in properties {
+        for PropertyRow { name, property, .. } in properties {
+            if let Some(constant) = property.constant.as_ref() {
+                report::check_allocation(runtime, allocation)?;
+                self.check()?;
+                append_member_lines(&mut lines, name.display_name(), &constant.to_value());
+                continue;
+            }
             let field = crate::call::argument_text::copy_parts_captured(
                 &[name.display_name()],
                 runtime,
@@ -343,6 +389,22 @@ fn dynamic_is_visible(definition: &DynamicPropertyDef) -> bool {
     definition.get_access == MemberAccess::Public && !definition.hidden
 }
 
+fn check_dynamic_display_definition(
+    selected: &SelectedReceiverView,
+    name: &str,
+    definition: &DynamicPropertyDef,
+) -> Result<(), RuntimeError> {
+    if name != definition.name.as_str()
+        || definition.defining_class.as_identity() != selected.declarations().class()
+        || selected.declares_display_property(name)
+    {
+        return Err(unavailable(
+            "dynamic property conflicts with the selected declaration",
+        ));
+    }
+    Ok(())
+}
+
 fn with_scalar_instance<T>(
     receiver: &Value,
     inspect: impl FnOnce(&ObjectInstance) -> Result<T, RuntimeError>,
@@ -368,6 +430,7 @@ fn with_scalar_instance<T>(
 }
 
 mod report;
+mod invocation;
 mod tests;
 
 fn unavailable(detail: &'static str) -> RuntimeError {

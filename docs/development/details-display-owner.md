@@ -132,12 +132,10 @@ Dynamic properties need their actual Hidden/GetAccess metadata on the selected
 scalar receiver. Deleted handles need the canonical validity owner. Inheritance needs
 the exact selected ancestry, not a later registry publication.
 
-Emit completed text through the existing session console owner, with its capture,
-diary and selected-context behavior. The current renderer has unbounded String
-and Vec workspace, so finite display remains a separate admission requirement.
-Do not publish inert documentation or methods/events/superclasses links as
-working host capabilities. Plain text may omit hyperlinks when the selected
-console does not support them.
+The report publishes one completed entry through the session console, including
+capture and diary. Finite workspaces admit the report plan and exact text
+backing against the original invocation. Plain text consoles can list verified
+members and classes; interactive actions require a selected host capability.
 
 ## Exercise the scalar property section
 
@@ -153,13 +151,13 @@ reading any property. Its default getter receives the original handle. The
 renderer rechecks liveness and the exact declaration receipt after any getter.
 If a getter deletes the handle, the renderer discards the partial listing.
 
-The staged operation propagates getter errors and refuses finite workspaces
-before rooting or reading the receiver. Scalar static constants, local
-abstract properties, dynamic dependent properties, and complete methods
-and events sections remain open. The receiver's
-ordinary method facts retain their original access, role and display attributes,
-including unknown attributes. The property fixture emits no console output and
-does not register `details`.
+The ordinary member reader propagates getter errors. Finite reports use the
+stored-member path below and do not invoke a dependent getter. Local abstract
+properties, dynamic dependent properties, and complete methods and events
+sections remain open.
+The receiver's ordinary method facts retain their original access, role and
+display attributes, including unknown attributes. The property fixture emits
+no console output and does not register `details`.
 
 An issued object array with several elements lists declared properties without
 reading values or dynamic properties from its elements. An empty selection
@@ -199,12 +197,15 @@ class-only views. It does not specify combined detailed-display ordering;
 that order needs an R2026a observation before public registration.
 
 A names-only report includes public, nonhidden static constant declarations.
-It never evaluates a constant or invokes an instance getter to obtain a
-class-level value. A scalar report still needs authority over the constant's
-issuing value. The receiver's declaration seal retains facts rather than
-rooted defaults. The existing static-value map uses nominal class names, so
-reading it could return a replacement class's value. Do not use that map as a
-fallback or print an empty value for a constant whose initializer is unavailable.
+A scalar report formats double, fixed-width integer, logical and text
+initializers retained by the receiver's issuing class. It only uses initializers
+that class registration has already materialized, including numeric expressions
+the compiler has folded. The declaration seal carries their type and value,
+and owns its own immutable constant text without retaining runtime allocation
+claims. No getter runs to read a constant. The nominal static-value map may
+contain a newer class with the same name; the report never reads it. An
+unsupported or missing initializer prevents scalar publication before any
+property getter runs. Names-only reports still list the constant.
 
 For a scalar ordinary handle that has already been deleted, the report
 prints its fully qualified class in the deleted-handle state and skips property
@@ -227,15 +228,104 @@ still need an R2026a observation. The existing `superclasses` builtin
 resolves the nominal class against current registration, so the report
 does not use it to identify a receiver's issuing class.
 
-`ConsoleEntry` and the WASM console payload each carry stream, text, and
-timestamp. They have no typed action or class-documentation target. Links need
-an explicit host capability, an action that identifies the issuing class, and
-a consumer that opens the selected documentation or inventory. Do not publish
-command URLs or inert hyperlink labels. The complete method and event
-inventories and clickable documentation, method, event, and superclass links
-remain open.
-The report also needs coverage for arrays with deleted elements, other array
-representations, and finite workspaces before public registration.
+`ConsoleEntry` and the Wasm console payload carry stream, text, and timestamp.
+Portable console records carry sequence, stream and text. The Runtime host
+console port consumes only stream and admitted text. Desktop escapes transcript
+text before writing it to the terminal. The selected HTML Viewer and external
+browser ports can open an explicit document, but neither port binds a click
+to a console entry.
+
+Object links need a typed capability issued for the selected class and
+transcript record, with an owning host consumer that can open the exact
+documentation or inventory and reject a stale selection. Keep the current
+plain-text report until that exists. Complete method/event inventories,
+arrays with deleted elements and unsupported array representations also need
+their owning renderer.
+
+## Report values in a finite workspace
+
+The finite report shares the existing console writer for dense or sparse
+numeric, logical, char and string inputs, and for structures that the nested
+writer can represent. Structure-array reports list fields without reading
+elements. Empty arrays retain their ordinary display descriptions. Resident
+arrays report class and shape from their retained view without gathering data.
+
+An issued value object supplies its own declaration and stored properties.
+The report resolves nearest declarations before checking public GetAccess and
+visibility. For a scalar object or a one-element object array, it reads only
+the matching stored field or the issuing class's literal constant. It formats
+those values through the nested member writer. Nonscalar and empty arrays with
+one exact declaration list names only. A finite scalar report returns an
+error before publishing if the property is dependent, declares an accessor,
+lacks a stored field, or has no finite nested representation.
+
+A live ordinary handle uses the same stored-member writer for declared fields
+and for its public, nonhidden dynamic fields. The handle mutation owner pins
+the object payload and roots the original fields. The dynamic-property owner
+reads the definition and stored value from that same payload, including the
+empty value published by `addprop`. A conflicting name, missing slot, dependent
+property or observable read rejects a finite listing before output. Reports
+leave hidden and nonpublic slots unread.
+
+The console checks the original allocation, object generation and retirement
+marker at its existing commit boundaries. It releases the GC read guard before
+consulting the host or publishing the entry. Replacement or retirement during
+host admission rejects a pending listing. A later report may use a fresh live
+generation. Deleted handles, nonscalar handle arrays, and native graphics or
+viewer objects remain outside the finite path. The
+[R2026a properties reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/properties.html)
+distinguishes scalar dynamic members from class-only arrays; the exact
+`details` display order still needs observation.
+
+A canonical 1-by-1 table or timetable reports the public Properties member
+through the table metadata owner. Its data columns, row labels and internal
+storage are not object properties. This path neither creates legacy defaults
+nor reads a column's values. The
+[R2026a table reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/table.html)
+documents the Properties/variable distinction. Verify the exact MATLAB
+`details` output for non-scalar tables and for the TableProperties object
+before broadening table coverage.
+
+## Dispatch a report without returning a value
+
+[R2026a documents](https://www.mathworks.com/help/releases/R2026a/matlab/ref/details.html)
+one form, `details(A)`, with one input and no output arguments. The links
+described for object reports are navigation from the presentation. They
+are not returned values, and an ordinary numeric or text report needs no
+actions. The staged scalar binding uses the selected Runtime continuation,
+borrows the retained argument, and publishes through the ordinary session
+console. It rejects missing or excess inputs and all explicit output requests
+before rendering. Success returns an empty rooted result sequence with no
+placeholder MATLAB value. Finite mode admits the same owned continuation
+and text against the original workspace.
+
+The descriptor is staged in the console catalog source and excluded from the
+catalog entry table. The Runtime fixture supplies its exact binding directly
+to the existing selected dispatcher. `HiddenInternal` controls completion
+visibility and is not a registration gate. Public registration will also need
+the normal console-command suppression of automatic `ans` output. The
+shipping catalog, name resolution and Wasm registration remain unchanged.
+
+Run the focused Runtime tests with
+`cargo test --locked -p runmat-runtime --lib builtins::io::disp::render::objects::tests::`.
+After registration, use the same saved script in the shipped CLI and the
+Browser/Desktop session:
+
+```matlab
+visible = evalc('ans = 424242; details("details canary"); assert(isequal(ans, 424242));');
+assert(strcmp(visible, sprintf('details canary\n')));
+```
+
+Run a second script containing `x = details("must not print");`. Require a
+too-many-outputs diagnostic with no report or output variable. The current
+Runtime fixture verifies the binding and console, not the public compiler
+path or an installed host.
+
+Add the object product witness using a class with a stored property, a
+dependent getter, hidden metadata, and overloaded display. Check scalar,
+one-element and nonscalar objects, captured console output, and genuine
+class/method/event/superclass actions on capable hosts. The finite check must
+prove a refused property read leaves no partial report.
 
 ## Keep constructor declarations separate from dispatch
 
@@ -300,8 +390,8 @@ labels describe the evidence available; they are not clickable and do not
 claim complete lists. The scalar reader remains the only route that calls
 property getters, and the renderer never invokes a method or event to
 list it. The focused handle and value fixtures also verify that missing
-visibility, hidden and shadowed members, and getters do not appear. No
-language registration or finite-workspace admission changed.
+visibility, hidden and shadowed members, and getters do not appear. This
+internal report does not register the language command.
 
 Full presentation still needs actual intrinsic method/event entries, the
 selected console link actions, and pinned display observations for arrays
@@ -313,8 +403,35 @@ For symbolic values and function handles, the report uses the existing
 display renderer without invoking user code. For resident arrays, it reads
 the admitted shape and class from the retained view without downloading the
 buffer. An explicit resident array prints as `gpuArray`; an automatically
-resident array keeps its numeric class. Built-in object types with their own
-property service still need that service's report adapter.
+resident array keeps its numeric class. The `MException` report reads
+`identifier`, `message`, `cause`, and `stack` through the same owner as dot
+access and `getfield`. It renders the typed stack only when the exception
+retains source coordinates; otherwise report preparation fails before any
+output is published. Under a finite host policy, the original report
+allocation authority admits the aggregate and UTF-16 property results and
+the measured console writer publishes the report once. The private diagnostic
+error and its operational cause chain stay private. The staged report does
+not yet cover `Correction` or the complete built-in method inventory.
+
+The staged `parallel.Pool` report reads `Connected` and `NumWorkers` from one
+snapshot of the pool in the selected execution service. These fields share
+the ordinary member reader's values and names. The
+[R2026a process pool reference](https://www.mathworks.com/help/releases/R2026a/parallel-computing/parallel.processpool.html)
+lists additional MATLAB properties that this RunMat pool representation does
+not yet expose. The report labels its supported fields and omits RunMat's
+execution identifiers. A foreign or replaced pool cannot produce a report.
+Other built-in objects still need adapters to their property services.
+
+The staged scalar `parallel.FevalFuture` report reads `NumOutputArguments`,
+`State`, and `Read` from one snapshot of the task selected by the `parfeval`
+result. It shares the ordinary member reader's property conversions. Reading
+the report neither runs the task nor claims its results. A foreign or stale
+task cannot publish a report. The label marks the supported fields. The
+[R2026a future reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/parallel.future.html)
+also specifies timings, callable and argument values, errors, logs, and a
+numeric `ID`; this report does not substitute RunMat's execution identifier.
+It preserves RunMat's current execution-state spellings, including `failed`
+and `cancelled`. It does not cover future arrays or aggregate future subclasses.
 
 The report fixture checks an inherited static declaration, a private
 same-name override, a visible explicit constructor, and known display methods.

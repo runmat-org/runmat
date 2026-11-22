@@ -11,9 +11,10 @@ use runmat_builtins::ERROR_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, ERROR_ERROR_CORRECTION_UNSUPPORTED, ERROR_ERROR_EXTRA_ARGS_MEXCEPTION,
     ERROR_ERROR_EXTRA_ARGS_STRUCT, ERROR_ERROR_INVALID_IDENTIFIER, ERROR_ERROR_INVALID_INPUT,
-    ERROR_ERROR_MISSING_MESSAGE, ERROR_ERROR_STRUCT_NO_FIELDS,
-    ERROR_ERROR_STRUCT_STACK_UNSUPPORTED, ERROR_MEXCEPTION_EXTENSION, ERROR_STRUCT_ALIAS_EXTENSION,
-    ERROR_UNQUALIFIED_IDENTIFIER_EXTENSION,
+    ERROR_ERROR_MISSING_MESSAGE, ERROR_ERROR_STRUCT_NO_FIELDS, ERROR_ERROR_STRUCT_STACK_UNSUPPORTED,
+    ERROR_MEXCEPTION_EXTENSION, ERROR_STRUCT_ALIAS_EXTENSION, ERROR_UNQUALIFIED_IDENTIFIER_EXTENSION,
+    MEXCEPTION_CONSTRUCTOR_DESCRIPTOR, MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
+    MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{StructValue, Value};
@@ -21,9 +22,11 @@ use runmat_value::{StructValue, Value};
 use crate::builtins::common::format::{
     decode_escape_sequences, flatten_argument_elements, format_variadic,
 };
+use crate::builtins::strings::common::{scalar_text_input, text_input_admission, TextInput};
 use crate::{build_runtime_error, RuntimeError};
 
 const BUILTIN_NAME: &str = "error";
+const CONSTRUCTOR_NAME: &str = "MException";
 
 fn error_flow(identifier: &str, message: impl Into<String>) -> RuntimeError {
     build_runtime_error(message)
@@ -143,22 +146,128 @@ async fn handle_message_arguments(
         format_args = extra_args;
     }
 
-    let decoded = decode_escape_sequences(BUILTIN_NAME, &format_string)
-        .map_err(|flow| remap_error_flow(flow, &ERROR_ERROR_INVALID_INPUT))?;
-    let message = if format_args.is_empty() {
-        decoded
-    } else {
-        let flatten = flatten_argument_elements(format_args, BUILTIN_NAME);
-        let flattened = match runtime {
-            Some(runtime) => runtime.scope(flatten).await,
-            None => flatten.await,
-        }
-        .map_err(|flow| remap_error_flow(flow, &ERROR_ERROR_INVALID_INPUT))?;
-        format_variadic(&decoded, &flattened)
-            .map_err(|flow| remap_error_flow(flow, &ERROR_ERROR_INVALID_INPUT))?
-    };
-
+    let message = format_diagnostic_message(
+        runtime, BUILTIN_NAME, &format_string, format_args, false,
+    )
+    .await
+    .map_err(|flow| remap_error_flow(flow, &ERROR_ERROR_INVALID_INPUT))?;
     Err(error_flow(&identifier, message))
+}
+
+async fn format_diagnostic_message(
+    runtime: Option<&crate::context::RuntimeContext>,
+    name: &'static str,
+    template: &str,
+    args: crate::call::FunctionArgumentView<'_>,
+    interpret_percent_without_values: bool,
+) -> crate::BuiltinResult<String> {
+    let decoded = decode_escape_sequences(name, template)?;
+    if args.is_empty() {
+        return if interpret_percent_without_values {
+            format_variadic(&decoded, &[])
+        } else {
+            Ok(decoded)
+        };
+    }
+    let flatten = flatten_argument_elements(args, name);
+    let flattened = match runtime {
+        Some(runtime) => runtime.scope(flatten).await,
+        None => flatten.await,
+    }?;
+    format_variadic(&decoded, &flattened)
+}
+
+#[runtime_builtin(
+    name = "MException",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::diagnostics::error"
+)]
+async fn mexception_constructor(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> crate::BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    crate::output_count::validate_bounded_outputs_in(
+        &MEXCEPTION_CONSTRUCTOR_DESCRIPTOR,
+        &MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
+        CONSTRUCTOR_NAME,
+        runtime,
+    )?;
+    let Some((identifier, rest)) = args.view().split_first() else {
+        return Err(constructor_input(MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.message));
+    };
+    let Some((template, replacements)) = rest.split_first() else {
+        return Err(constructor_input(MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.message));
+    };
+    // The formatter and owned exception generation both allocate. Refuse
+    // before decoding inputs or gathering any replacement under finite policy.
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        CONSTRUCTOR_NAME,
+        "the message formatter and exception constructor have no finite allocation owner",
+    )?;
+    let identifier = constructor_text(identifier, runtime)?;
+    let identifier = identifier.as_str();
+    if identifier.trim() != identifier || !is_message_identifier(identifier) {
+        return Err(constructor_input("invalid exception identifier"));
+    }
+    let template = constructor_text(template, runtime)?;
+    if replacements.into_iter().any(|value| !scalar_replacement(value)) {
+        return Err(constructor_input("message replacements must be scalar text or numeric values"));
+    }
+    let message = format_diagnostic_message(
+        runtime, CONSTRUCTOR_NAME, template.as_str(), replacements, true,
+    )
+    .await?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime, CONSTRUCTOR_NAME, "the exception constructor requires the original allocation owner",
+    )?;
+    Ok(Value::MException(runmat_value::MException::new(
+        identifier.to_owned(), message,
+    )))
+}
+
+fn scalar_replacement(value: &Value) -> bool {
+    match value {
+        Value::Num(_) | Value::Int(_) | Value::Complex(..) => true,
+        Value::String(text) => !text.is_missing(),
+        Value::StringArray(array) => {
+            matches!(array.data(), [text] if !text.is_missing())
+        }
+        Value::CharArray(array) => character_row(array),
+        Value::Tensor(tensor) => tensor.len() == 1,
+        Value::ComplexTensor(tensor) => tensor.len() == 1,
+        Value::GpuTensor(tensor) => tensor.shape().iter().all(|&dim| dim == 1),
+        _ => false,
+    }
+}
+
+fn character_row(array: &runmat_value::CharArray) -> bool {
+    array.shape().iter().skip(2).all(|&extent| extent == 1)
+        && (array.rows == 1 || (array.rows == 0 && array.cols == 0))
+}
+
+fn constructor_text<'a>(
+    value: &'a Value,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> crate::BuiltinResult<TextInput<'a>> {
+    let invalid = || constructor_input("identifier and message must be scalar text");
+    if matches!(value, Value::CharArray(array) if !character_row(array)) {
+        return Err(invalid());
+    }
+    scalar_text_input(value, runtime, |runtime, error| {
+        text_input_admission(CONSTRUCTOR_NAME, runtime, error)
+    })?
+    .ok_or_else(invalid)
+}
+
+fn constructor_input(message: &'static str) -> RuntimeError {
+    build_runtime_error(message)
+        .with_builtin(CONSTRUCTOR_NAME)
+        .with_identifier(MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.identifier.expect("identifier"))
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
 }
 
 fn extract_struct_error_fields(

@@ -181,12 +181,29 @@ fn retired_local_diagnostic_does_not_admit_a_reused_numeric_source() {
             crate::execution::render_source_call_stack_in_context(&unknown_localized, &current),
             ["old_callback"]
         );
-        let value = Value::MException(crate::runtime_error::exception_from_error(error));
+        // The parent has no frame of its own. Its authored children use
+        // separate issuances, deliberately sharing the same numeric slot.
+        let retired = crate::runtime_error::exception_from_error(error);
+        let selected = crate::runtime_error::exception_from_error(admitted_local);
+        let parent = runmat_value::MException::new("RunMat:Parent".into(), "parent".into());
+        let parent =
+            crate::runtime_error::add_exception_cause_in_context(Some(&current), &parent, &retired)
+                .expect("parent retains the exact old diagnostic");
+        let value = Value::MException(
+            crate::runtime_error::add_exception_cause_in_context(
+                Some(&current),
+                &parent,
+                &selected,
+            )
+            .expect("parent also retains its selected diagnostic"),
+        );
         let values = [value];
-        let prepared = prepare_payload_graph(&values, &issuer, ValueLimits::default(), None)
-            .expect("rooted snapshot");
+        let workspace = crate::execution::value_codec::ValidationWorkspaceOwner::capture(&current);
+        let prepared =
+            prepare_payload_graph(&values, &issuer, ValueLimits::default(), Some(&workspace))
+                .expect("rooted snapshot");
         let frame_sources = prepared.exception_frame_sources();
-        assert_eq!(frame_sources.len(), 1);
+        assert_eq!(frame_sources.len(), 2);
         assert_eq!(frame_sources[0].0, runmat_types::SourceId(current_source.0));
         assert!(frame_sources[0]
             .1
@@ -211,7 +228,13 @@ fn retired_local_diagnostic_does_not_admit_a_reused_numeric_source() {
         let runmat_execution::value::InlineValue::Exception(exception) = inline.as_ref() else {
             panic!("exception payload")
         };
-        let frame = &exception
+        assert!(exception.runtime.is_none());
+        assert_eq!(exception.causes.len(), 2);
+        assert_eq!(
+            exception.causes[1].runtime.as_ref().unwrap().call_frames[0].program_source_id(),
+            Some(ProgramSourceId(0))
+        );
+        let frame = &exception.causes[0]
             .runtime
             .as_ref()
             .expect("runtime metadata")
@@ -235,6 +258,20 @@ fn retired_local_diagnostic_does_not_admit_a_reused_numeric_source() {
         let Value::MException(rebuilt) = &rebuilt.values()[0] else {
             panic!("rebuilt exception")
         };
+        assert!(rebuilt.original().is_none());
+        let [rebuilt, selected] = rebuilt.causes.as_slice() else {
+            panic!("two reconstructed authored children");
+        };
+        let selected_frame = &selected.original().unwrap().context.call_frames[0];
+        assert_eq!(selected_frame.source_id, Some(current_source.0));
+        assert!(selected_frame.source_owner.is_some());
+        assert_eq!(
+            selected_frame
+                .diagnostic_source
+                .as_ref()
+                .and_then(|source| source.line_column(selected_frame.span)),
+            Some((1, 1))
+        );
         let frame = &rebuilt
             .original()
             .expect("original error")

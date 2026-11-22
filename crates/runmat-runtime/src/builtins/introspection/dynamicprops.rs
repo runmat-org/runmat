@@ -18,6 +18,8 @@ pub(crate) mod selected_graph;
 mod tests;
 
 pub(crate) use metadata::dynamic_property_assignment_access;
+#[cfg(test)]
+pub(crate) use metadata::dynamic_property_slot;
 pub use metadata::{
     dynamic_property_assign, dynamic_property_exists, dynamic_property_get,
     dynamic_property_metadata_struct, dynamic_property_read, empty_metadata_result,

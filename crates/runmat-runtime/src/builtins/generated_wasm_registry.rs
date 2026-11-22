@@ -1416,6 +1416,15 @@ __runmat_wasm_register_builtin_assert_builtin();
     // @runmat-wasm-registration-v2	builtin	error	some	default	crate::builtins::diagnostics::error
     crate :: builtins :: diagnostics :: error ::
 __runmat_wasm_register_builtin_error_builtin();
+    // @runmat-wasm-registration-v2	builtin	MException	some	default	crate::builtins::diagnostics::error
+    crate :: builtins :: diagnostics :: error ::
+__runmat_wasm_register_builtin_mexception_constructor();
+    // @runmat-wasm-registration-v2	builtin	MException.throw	some	default	crate::builtins::diagnostics::rethrow
+    crate :: builtins :: diagnostics :: rethrow ::
+__runmat_wasm_register_builtin_throw_builtin();
+    // @runmat-wasm-registration-v2	builtin	MException.addCause	some	default	crate::builtins::diagnostics::rethrow
+    crate :: builtins :: diagnostics :: rethrow ::
+__runmat_wasm_register_builtin_add_cause_builtin();
     // @runmat-wasm-registration-v2	builtin	rethrow	some	default	crate::builtins::diagnostics::rethrow
     crate :: builtins :: diagnostics :: rethrow ::
 __runmat_wasm_register_builtin_rethrow_builtin_registered();

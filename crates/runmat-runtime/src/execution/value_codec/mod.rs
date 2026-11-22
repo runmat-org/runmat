@@ -852,6 +852,50 @@ mod tests {
         let Value::MException(decoded) = decoded else {
             panic!("expected exception");
         };
+        let child = MException::new("RunMat:portable:Child".into(), "detail".into());
+        let append = |base: &MException, cause: &MException| {
+            crate::runtime_error::add_exception_cause_in_context(None, base, cause).unwrap()
+        };
+        let authored = append(&append(&decoded, &append(&child, &decoded)), &child);
+        let original_value = Value::MException(authored.clone());
+        let wire = encode_inline_value(&original_value).expect("ordered typed causes encode");
+        let rebuilt = decode_inline_value(&wire).expect("ordered typed causes decode");
+        assert_eq!(rebuilt, original_value);
+        let Value::MException(rebuilt) = rebuilt else {
+            panic!("authored exception payload");
+        };
+        assert_eq!(rebuilt.causes.as_slice()[0].causes.as_slice(), &[decoded.clone()]);
+        assert_eq!(rebuilt.causes.as_slice()[1], child);
+        assert_eq!(
+            crate::runtime_error::exception_from_error(crate::runtime_error::error_from_exception(
+                rebuilt
+            ))
+            .causes,
+            authored.causes
+        );
+        // The older preference and direct failure protocols are separate.
+        assert!(matches!(
+            super::encode_durable_value(&original_value),
+            Err(ValueCodecError::Unsupported { rule, .. }) if rule.contains("managed reconstruction")
+        ));
+        assert!(matches!(
+            super::decode_durable_value(&wire),
+            Err(ValueCodecError::Unsupported { rule, .. }) if rule.contains("managed reconstruction")
+        ));
+        let operational = crate::runtime_error::exception_from_error(
+            crate::build_runtime_error("provider detail")
+                .with_source(std::io::Error::other("nonportable provider error"))
+                .build(),
+        );
+        assert!(matches!(
+            encode_inline_value(&Value::MException(append(&child, &operational))),
+            Err(ValueCodecError::Unsupported { ref path, rule })
+                if path == "$.causes[0]" && rule.contains("live opaque cause")
+        ));
+        let failure = crate::runtime_error::error_from_exception(authored);
+        assert!(crate::execution::encode_runtime_failure(&failure)
+            .unwrap_err()
+            .contains("authored exception causes"));
         let original = decoded.original().expect("typed runtime provenance");
         assert_eq!(original.context.call_frames[0].source_id, None);
         assert_eq!(original.context.phase.as_deref(), Some("execution"));

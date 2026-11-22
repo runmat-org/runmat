@@ -282,6 +282,16 @@ impl GcValueRetirement {
 }
 
 impl GcValueRef<'_> {
+    /// Read retirement under the exact, already guarded value allocation
+    /// without installing a waiter or allocating a retirement signal.
+    pub fn is_retired(&self) -> bool {
+        self._borrow
+            .gc
+            .allocator
+            .lock()
+            .is_value_retired(&self.owner)
+    }
+
     /// Subscribe after validating the live receiver under this same read
     /// guard. No write can slip between the caller's check and subscription.
     /// None is the exact allocation owner's record of a completed retirement.

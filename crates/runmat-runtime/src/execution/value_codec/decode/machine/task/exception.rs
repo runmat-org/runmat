@@ -1,13 +1,17 @@
 use super::super::*;
 use super::aggregate_output::{Admission, Array, Quote};
 use super::text::TextCopy;
+use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
 use crate::context::RuntimeContext;
 use crate::execution::value_codec::object_output::ObjectText;
 use runmat_async::RuntimeErrorOwner;
 use runmat_execution::value::{
     ExceptionFailureOrigin, ExceptionGpuGatherRetry, ExceptionRuntimeMetadata, ExceptionValue,
 };
-use runmat_value::{ExceptionStack, MExceptionParts, Utf8Text};
+use runmat_value::{ExceptionStack, MExceptionParts, UnboundedExceptionCausesBuilder, Utf8Text};
+
+const MANAGED_CAUSES_UNAVAILABLE: &str =
+    "managed exception cause reconstruction requires an admitted cause-list owner";
 
 enum Stage {
     Identifier,
@@ -35,10 +39,14 @@ impl<'a> ExceptionTask<'a> {
         >,
         runtime: Option<&'a RuntimeContext>,
     ) -> Result<Self, ValueCodecError> {
-        if !source.causes.is_empty() {
+        if !source.causes.is_empty()
+            && HostAllocationReceipt::policy(runtime)
+                .map_err(|error| ValueCodecError::allocation(&path, error))?
+                != HostAllocationPolicy::Unbounded
+        {
             return Err(ValueCodecError::unsupported(
                 &path,
-                "nested exception causes are not represented by the current runtime MException",
+                MANAGED_CAUSES_UNAVAILABLE,
             ));
         }
         let mut quote = Quote::default();
@@ -55,7 +63,13 @@ impl<'a> ExceptionTask<'a> {
                 source,
                 path,
                 frame_sources,
-            )));
+            )?));
+        }
+        if !source.causes.is_empty() {
+            return Err(ValueCodecError::unsupported(
+                &path,
+                MANAGED_CAUSES_UNAVAILABLE,
+            ));
         }
         // INTERIM physical-owner frontier: RuntimeErrorOwner is an opaque
         // Arc/Rc and its mutable String/Vec diagnostics have no preallocation
@@ -94,6 +108,48 @@ impl<'a> ExceptionTask<'a> {
             Self::Diagnostic(task) => task.path(),
         }
     }
+
+    pub(super) fn awaiting_cause(&self) -> bool {
+        matches!(self, Self::Diagnostic(task) if task.awaiting_cause)
+    }
+
+    pub(super) fn accept_cause(&mut self, child: Value) -> Result<(), ValueCodecError> {
+        let Self::Diagnostic(task) = self else {
+            return Err(ValueCodecError::invalid(
+                self.path(),
+                "unexpected exception cause result",
+            ));
+        };
+        let Value::MException(child) = child else {
+            return Err(ValueCodecError::invalid(
+                task.path(),
+                "decoded cause is not an exception",
+            ));
+        };
+        task.causes
+            .as_mut()
+            .ok_or_else(|| ValueCodecError::invalid(&task.path, "unexpected exception cause"))?
+            .try_push(child)
+            .map_err(|error| cause_error(&task.path, error))?;
+        task.awaiting_cause = false;
+        Ok(())
+    }
+
+    pub(super) fn schedule_cause(
+        &mut self,
+    ) -> Result<Option<(&'a ExceptionValue, ControlPath<'a>)>, ValueCodecError> {
+        let Self::Diagnostic(task) = self else {
+            return Ok(None);
+        };
+        let index = task.next_cause;
+        let Some(child) = task.source.causes.get(index) else {
+            return Ok(None);
+        };
+        let path = task.path.extended(format_args!(".causes[{index}]"))?;
+        task.next_cause += 1;
+        task.awaiting_cause = true;
+        Ok(Some((child, path)))
+    }
 }
 
 pub(in crate::execution::value_codec::decode::machine) struct PublicExceptionTask<'a> {
@@ -112,7 +168,7 @@ impl PublicExceptionTask<'_> {
         if !self.source.causes.is_empty() {
             return Err(ValueCodecError::unsupported(
                 &self.path,
-                "nested exception causes are not represented by the current runtime MException",
+                MANAGED_CAUSES_UNAVAILABLE,
             ));
         }
         let source = match self.stage {
@@ -152,6 +208,7 @@ impl PublicExceptionTask<'_> {
             identifier: self.identifier.take().expect("decoded identifier"),
             message: self.message.take().expect("decoded message"),
             stack,
+            causes: Default::default(),
             original: None,
         };
         let value = self.admission.construct(&self.path, |permit| {
@@ -178,6 +235,9 @@ pub(in crate::execution::value_codec::decode::machine) struct OrdinaryExceptionT
     frames: Vec<crate::CallFrame>,
     call_stack: Vec<String>,
     phase: Option<String>,
+    causes: Option<UnboundedExceptionCausesBuilder>,
+    next_cause: usize,
+    awaiting_cause: bool,
     path: ControlPath<'a>,
     frame_sources:
         Option<&'a dyn crate::execution::value_codec::decode::InlineFrameSourceAuthority>,
@@ -190,8 +250,16 @@ impl<'a> OrdinaryExceptionTask<'a> {
         frame_sources: Option<
             &'a dyn crate::execution::value_codec::decode::InlineFrameSourceAuthority,
         >,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, ValueCodecError> {
+        let causes = if source.causes.is_empty() {
+            None
+        } else {
+            Some(
+                UnboundedExceptionCausesBuilder::with_capacity(source.causes.len())
+                    .map_err(|error| cause_error(&path, error))?,
+            )
+        };
+        Ok(Self {
             source,
             stage: Stage::Identifier,
             copy: None,
@@ -205,21 +273,18 @@ impl<'a> OrdinaryExceptionTask<'a> {
                 source.runtime.as_ref().map_or(0, |m| m.call_stack.len()),
             ),
             phase: None,
+            causes,
+            next_cause: 0,
+            awaiting_cause: false,
             path,
             frame_sources,
-        }
+        })
     }
 
     pub(super) fn advance(
         &mut self,
         maximum_work: usize,
     ) -> Result<(usize, Option<Value>), ValueCodecError> {
-        if !self.source.causes.is_empty() {
-            return Err(ValueCodecError::unsupported(
-                &self.path,
-                "nested exception causes are not represented by the current runtime MException",
-            ));
-        }
         loop {
             let source = match self.current_source() {
                 Some(source) => source,
@@ -300,20 +365,22 @@ impl<'a> OrdinaryExceptionTask<'a> {
             Stage::Frame(index) => {
                 let metadata = self.metadata().expect("frame metadata");
                 let frame = &metadata.call_frames[index];
-                let (source_id, source_owner) =
-                    match (frame.program_source_id(), self.frame_sources) {
-                        (Some(ordinal), Some(sources)) => {
-                            let (source, owner) =
-                                sources.frame_source(ordinal).ok_or_else(|| {
-                                    ValueCodecError::invalid(
-                                &self.path,
-                                "exception frame source is absent from selected graph units",
-                            )
-                                })?;
-                            (Some(source.0), Some(owner))
-                        }
-                        _ => (None, None),
-                    };
+                let (source_id, source_owner, selected_diagnostic) = match (
+                    frame.program_source_id(),
+                    self.frame_sources,
+                ) {
+                    (Some(ordinal), Some(sources)) => {
+                        let (source, owner, diagnostic) =
+                            sources.frame_source(ordinal).ok_or_else(|| {
+                                ValueCodecError::invalid(
+                                    &self.path,
+                                    "exception frame source is absent from selected graph units",
+                                )
+                            })?;
+                        (Some(source.0), Some(owner), diagnostic)
+                    }
+                    _ => (None, None, None),
+                };
                 self.frames.push(crate::CallFrame {
                     function: text,
                     source_id,
@@ -342,8 +409,10 @@ impl<'a> OrdinaryExceptionTask<'a> {
                                 }
                             }
                         }
-                        runmat_execution::value::ExceptionFrameSource::Admitted(_)
-                        | runmat_execution::value::ExceptionFrameSource::Unknown => None,
+                        runmat_execution::value::ExceptionFrameSource::Admitted(_) => {
+                            selected_diagnostic
+                        }
+                        runmat_execution::value::ExceptionFrameSource::Unknown => None,
                     },
                 });
                 Stage::Frame(index + 1)
@@ -365,6 +434,10 @@ impl<'a> OrdinaryExceptionTask<'a> {
         let identifier = self.identifier.take().expect("decoded identifier");
         let message = self.message.take().expect("decoded message");
         let stack = std::mem::take(&mut self.stack);
+        let causes = self
+            .causes
+            .take()
+            .map_or_else(Default::default, UnboundedExceptionCausesBuilder::finish);
         let exception = if let Some(metadata) = self.metadata() {
             let mut error = crate::RuntimeError::new(message.clone());
             error.identifier = Some(identifier.clone());
@@ -393,25 +466,38 @@ impl<'a> OrdinaryExceptionTask<'a> {
                     runmat_async::RuntimeFailureOrigin::ExecutionControlCancellation
                 }
             };
-            MException::from_runtime_error(
-                identifier,
-                message,
-                stack,
-                RuntimeErrorOwner::new(error),
-            )
+            // The value and its error carry the same cause owner so a
+            // decoded exception can rethrow without rebuilding the tree.
+            let original = RuntimeErrorOwner::new(causes.retain_in_error(error));
+            MException::from_runtime_error(identifier, message, stack, original)
         } else {
-            MException::from_owned_fields(
-                identifier.into(),
-                message.into(),
-                MException::stack_from_unbounded(stack),
-                None,
-            )
+            MException::from_parts_unbounded(MExceptionParts {
+                identifier: identifier.into(),
+                message: message.into(),
+                stack: MException::stack_from_unbounded(stack),
+                causes,
+                original: None,
+            })
         };
         Ok(Value::MException(exception))
     }
 
     pub(super) fn path(&self) -> &ControlPath<'a> {
         &self.path
+    }
+}
+
+fn cause_error(path: &str, source: runmat_value::ExceptionCauseError) -> ValueCodecError {
+    match source {
+        runmat_value::ExceptionCauseError::Limit => {
+            ValueCodecError::invalid(path, source.to_string())
+        }
+        runmat_value::ExceptionCauseError::Allocation => ValueCodecError::allocation(
+            path,
+            crate::context::host_allocation::HostAllocationError::Numeric(
+                runmat_value::ExactHostNumericAllocationError::AllocationFailed,
+            ),
+        ),
     }
 }
 

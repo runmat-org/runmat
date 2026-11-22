@@ -357,6 +357,9 @@ fn encode_runtime_failure_with_sources(
         String,
     >,
 ) -> Result<ProgramRuntimeFailure, String> {
+    if error.authored_exception_causes().is_some() {
+        return Err("authored exception causes cannot yet be transferred as a runtime failure".into());
+    }
     let span = error
         .span
         .map(|span| encode_span(span.offset(), span.len()))

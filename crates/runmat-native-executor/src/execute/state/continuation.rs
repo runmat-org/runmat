@@ -610,8 +610,8 @@ impl HostState {
         skip_before_target(&self.function.expected_sites, target, request)
     }
 
-    pub fn annotate_error(&self, mut error: RuntimeError) -> RuntimeError {
-        if error.span.is_none() {
+    pub fn annotate_error_span(&self, mut error: RuntimeError) -> RuntimeError {
+        if error.span.is_none() && !error.exception_stack_is_preserved() {
             let start = self.current_source.start as usize;
             let length = self
                 .current_source
@@ -620,32 +620,46 @@ impl HostState {
                 .max(1) as usize;
             error.span = Some((start, length).into());
         }
-        if error.context.call_frames.is_empty() && error.context.call_stack.is_empty() {
-            let span = error.span.as_ref().map(|span| {
-                let start = span.offset();
-                (start, start + span.len())
-            });
-            let source = self.runtime.program_source_id(self.function.source);
-            error.context.call_frames.push(runmat_runtime::CallFrame {
-                function: self.function.name.clone(),
-                source_id: source.map(|source| source.0),
-                span,
-                source_owner: source.and_then(|_| {
-                    self.runtime
-                        .call_frame_source_owner_for_program_source(self.function.source)
-                }),
-                diagnostic_source: source
-                    .and_then(|source| {
-                        runmat_runtime::source_context::source_info_in_context(
-                            &self.runtime,
-                            source,
-                        )
-                    })
-                    .map(|info| {
-                        runmat_runtime::CallFrameDiagnosticSource::new(info.name, info.text)
-                    }),
-            });
-        }
+        error
+    }
+
+    pub fn record_site_error(
+        &self,
+        error: RuntimeError,
+        site: Option<runmat_runtime::native::NativeSiteRequest>,
+    ) -> RuntimeError {
+        let mut error = self.annotate_error_span(error);
+        runmat_runtime::runtime_error::record_selected_exception_frame(
+            &self.runtime,
+            &mut error,
+            || {
+                if site.is_none()
+                    || site != self.current_request
+                    || self.current_source.source != self.function.source.0
+                {
+                    return None;
+                }
+                let source = self.runtime.program_source_id(self.function.source)?;
+                let source_owner = self
+                    .runtime
+                    .call_frame_source_owner_for_program_source(self.function.source)?;
+                let info = runmat_runtime::source_context::source_info_in_context(
+                    &self.runtime,
+                    source,
+                )?;
+                let start = usize::try_from(self.current_source.start).ok()?;
+                let end = usize::try_from(self.current_source.end).ok()?;
+                Some(runmat_runtime::CallFrame {
+                    function: self.function.name.clone(),
+                    source_id: Some(source.0),
+                    span: Some((start, end)),
+                    source_owner: Some(source_owner),
+                    diagnostic_source: Some(runmat_runtime::CallFrameDiagnosticSource::new(
+                        info.name, info.text,
+                    )),
+                })
+            },
+        );
         error
     }
 }

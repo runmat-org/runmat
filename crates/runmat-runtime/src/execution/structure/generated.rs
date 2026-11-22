@@ -76,7 +76,7 @@ where
     construct_generated_structure_owned_captured(runtime, captured.as_ref(), names, shape, value)
 }
 
-fn construct_generated_structure_owned_captured<'n, I, F>(
+pub(crate) fn construct_generated_structure_owned_captured<'n, I, F>(
     runtime: Option<&RuntimeContext>,
     captured: Option<&CapturedHostAllocation>,
     names: I,

@@ -1,4 +1,6 @@
 use super::*;
+use runmat_types::ExceptionProperty;
+use runmat_value::StructValue;
 #[path = "read/entry.rs"]
 mod entry;
 pub(crate) use entry::read_member_sequence_text_with_optional_access;
@@ -451,27 +453,9 @@ async fn load_scalar_member_with_context(
         )),
         Value::Cell(_) => Err(mex("LoadMember", "LoadMember on non-object")),
         Value::MException(mexn) => {
-            let value = match runmat_types::ExceptionProperty::from_name(field.as_str()) {
-                Some(runmat_types::ExceptionProperty::Identifier) => {
-                    exception_text_value(&mexn.identifier)
-                }
-                Some(runmat_types::ExceptionProperty::Message) => {
-                    exception_text_value(&mexn.message)
-                }
-                Some(runmat_types::ExceptionProperty::Stack) => {
-                    let values: Vec<Value> = mexn
-                        .stack
-                        .iter()
-                        .map(|s| Value::string(s.clone()))
-                        .collect();
-                    let rows = values.len();
-                    let cell = runmat_value::CellArray::new(values, rows, 1)
-                        .map_err(|e| format!("MException.stack: {e}"))?;
-                    Value::Cell(cell)
-                }
-                None => return Err(format!("Reference to non-existent field '{}'.", field).into()),
-            };
-            RootedValue::in_optional_context(value, context)
+            let property = ExceptionProperty::from_name(field.as_str())
+                .ok_or_else(|| format!("Reference to non-existent field '{}'.", field))?;
+            exception_property_value(context, &mexn, property)
         }
         _ => Err(mex("LoadMember", "LoadMember on non-object")),
     }

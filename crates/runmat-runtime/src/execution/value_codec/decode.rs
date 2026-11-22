@@ -25,15 +25,24 @@ pub(super) trait InlineFrameSourceAuthority {
     fn frame_source(
         &self,
         ordinal: runmat_types::ProgramSourceId,
-    ) -> Option<(runmat_types::SourceId, crate::CallFrameSourceOwner)>;
+    ) -> Option<(
+        runmat_types::SourceId,
+        crate::CallFrameSourceOwner,
+        Option<crate::CallFrameDiagnosticSource>,
+    )>;
 }
 
 impl InlineFrameSourceAuthority for super::graph::GraphSourceIssuer {
     fn frame_source(
         &self,
         ordinal: runmat_types::ProgramSourceId,
-    ) -> Option<(runmat_types::SourceId, crate::CallFrameSourceOwner)> {
-        super::graph::GraphSourceIssuer::frame_source(self, ordinal)
+    ) -> Option<(
+        runmat_types::SourceId,
+        crate::CallFrameSourceOwner,
+        Option<crate::CallFrameDiagnosticSource>,
+    )> {
+        let (source, owner) = super::graph::GraphSourceIssuer::frame_source(self, ordinal)?;
+        Some((source, owner, self.frame_diagnostic_source(ordinal)))
     }
 }
 

@@ -29,6 +29,8 @@ pub fn with_provider_execution_source(
             fallback.span = runtime.span;
             fallback.context = runtime.context.clone();
             fallback.failure_origin = runtime.failure_origin;
+            fallback = fallback
+                .with_authored_exception_causes(runtime.authored_exception_causes().cloned());
             break;
         }
         let Some(next) = cursor.source() else { break };
@@ -116,18 +118,96 @@ pub fn exception_from_error(error: impl Into<RuntimeErrorOwner>) -> runmat_value
     runmat_value::MException::from_runtime_error(identifier, message, stack, original)
 }
 
+/// Record the exact frame of one failing selected instruction before its
+/// executor catches or returns the error. This runs once per unwinding frame;
+/// recursive calls legitimately produce equal function names and spans.
+pub fn record_selected_exception_frame(
+    runtime: &crate::context::RuntimeContext,
+    error: &mut RuntimeError,
+    selected_frame: impl FnOnce() -> Option<CallFrame>,
+) {
+    use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+
+    if error.exception_stack_is_preserved()
+        || error_has_control_cancellation_origin(error)
+        // A legacy inner trace cannot be completed by attaching an outer
+        // caller and falsely presenting it as the throw site.
+        || (error.context.call_frames.is_empty() && !error.context.call_stack.is_empty())
+        || !matches!(
+            HostAllocationReceipt::policy(Some(runtime)),
+            Ok(HostAllocationPolicy::Unbounded)
+        )
+    {
+        return;
+    }
+    let context = &mut error.context;
+    if context.call_frames.len() < runtime.callstack_limit() {
+        if let Some(frame) = selected_frame() {
+            context.call_frames.push(frame);
+            return;
+        }
+        if context.call_frames.is_empty() {
+            // Legacy diagnostics may still record a name in this case, but
+            // the public stack cannot form an exact first row from this site.
+            return;
+        }
+    }
+    context.call_frames_elided = context.call_frames_elided.saturating_add(1);
+}
+
 /// Rethrow an exception using its original typed runtime failure when it was
 /// caught from execution. User-constructed exceptions retain their public
 /// identifier, message, and stack without inventing an opaque source.
 pub fn error_from_exception(exception: runmat_value::MException) -> RuntimeError {
     let parts = exception.into_parts();
-    if let Some(original) = parts.original {
-        return RuntimeError::from_shared_original(original);
-    }
-    build_runtime_error(parts.message.into_string_unbounded())
+    let error = if let Some(original) = parts.original {
+        RuntimeError::from_shared_original(original).preserve_exception_stack()
+    } else {
+        build_runtime_error(parts.message.into_string_unbounded())
+            .with_identifier(parts.identifier.into_string_unbounded())
+            .with_call_stack(parts.stack.into_strings_unbounded())
+            .build()
+    };
+    parts.causes.retain_in_error(error)
+}
+
+/// Raise a value at the current instruction. Its previous diagnostic stays
+/// available as an operational source, but executors capture a fresh stack.
+pub(crate) fn throw_exception(exception: runmat_value::MException) -> RuntimeError {
+    let parts = exception.into_parts();
+    let mut failure = build_runtime_error(parts.message.into_string_unbounded())
         .with_identifier(parts.identifier.into_string_unbounded())
-        .with_call_stack(parts.stack.into_strings_unbounded())
-        .build()
+        .with_builtin("throw")
+        .with_failure_origin(RuntimeFailureOrigin::LanguageEvaluation)
+        .with_gpu_gather_retry(GpuGatherRetry::Never);
+    if let Some(original) = parts.original {
+        failure = failure.with_original_diagnostic(original);
+    }
+    parts.causes.retain_in_error(failure.build())
+}
+
+/// Append an authored cause through the local exception owner. This
+/// keeps both input snapshots intact; only the returned value owns the new
+/// list. Finite authoring needs an admitted cause-list backing.
+#[doc(hidden)]
+pub fn add_exception_cause_in_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    base: &runmat_value::MException,
+    cause: &runmat_value::MException,
+) -> Result<runmat_value::MException, RuntimeError> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "addCause",
+        "the authored cause list has no finite allocation owner",
+    )?;
+    base.try_append_cause_unbounded(cause.clone()).map_err(|source| {
+        build_runtime_error(source.to_string())
+            .with_identifier("RunMat:MException:AddCause")
+            .with_builtin("addCause")
+            .with_gpu_gather_retry(GpuGatherRetry::Never)
+            .with_source(source)
+            .build()
+    })
 }
 
 fn exception_identifier(identifier: &str) -> String {
@@ -313,8 +393,34 @@ mod tests {
             .iter()
             .map(runmat_value::Utf8Text::as_str)
             .eq(["origin"]));
-        let other_owner = caught.clone();
-        let reraised = error_from_exception(caught);
+        let detail = runmat_value::MException::new(
+            "RunMat:diagnostics:Detail".into(),
+            "authored detail".into(),
+        );
+        let appended = add_exception_cause_in_context(None, &caught, &detail).unwrap();
+        assert!(caught.causes.as_slice().is_empty());
+        assert_ne!(appended, caught);
+        assert!(RuntimeErrorOwner::ptr_eq(
+            caught.original().unwrap(),
+            appended.original().unwrap()
+        ));
+        let fresh = throw_exception(appended.clone());
+        assert_eq!(fresh.identifier(), Some("RunMat:diagnostics:Inner"));
+        assert_eq!(fresh.message(), "inner failure");
+        assert!(fresh.span.is_none() && fresh.context.call_frames.is_empty());
+        assert!(!fresh.exception_stack_is_preserved());
+        let current_source = fresh
+            .source()
+            .unwrap()
+            .downcast_ref::<SharedRuntimeErrorSource>()
+            .expect("throw retains the exact prior diagnostic as a distinct source");
+        assert_eq!(current_source.original().context.call_frames[0].source_id, Some(7));
+        assert!(current_source.original().source().unwrap().is::<std::io::Error>());
+        assert_eq!(
+            exception_from_error(fresh).causes.as_slice().as_ptr(),
+            appended.causes.as_slice().as_ptr(),
+        );
+        let reraised = error_from_exception(appended.clone());
         assert_eq!(reraised.identifier(), Some("RunMat:diagnostics:Inner"));
         assert_eq!(reraised.context.call_frames[0].source_id, Some(7));
         assert_eq!(reraised.context.phase.as_deref(), Some("execution"));
@@ -329,7 +435,14 @@ mod tests {
             .downcast_ref::<runmat_async::SharedRuntimeErrorSource>()
             .expect("exact original runtime error owner");
         assert!(shared.original().source().unwrap().is::<std::io::Error>());
-        assert!(other_owner.original().is_some());
+        assert!(shared.original().authored_exception_causes().is_none());
+        let recaught = exception_from_error(reraised);
+        assert_eq!(recaught.causes.as_slice(), &[detail]);
+        assert_eq!(
+            recaught.causes.as_slice().as_ptr(),
+            appended.causes.as_slice().as_ptr(),
+            "catch and rethrow retain the exact appended child owner"
+        );
     }
 
     #[test]

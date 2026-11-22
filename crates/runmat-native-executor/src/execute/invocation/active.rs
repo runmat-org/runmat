@@ -107,8 +107,9 @@ impl ActiveInvocation {
         &mut self,
         error: runmat_runtime::RuntimeError,
     ) -> NativeExecutorResult<()> {
-        let original =
-            runmat_runtime::runtime_error::RuntimeErrorOwner::new(self.state.annotate_error(error));
+        let original = runmat_runtime::runtime_error::RuntimeErrorOwner::new(
+            self.state.record_site_error(error, self.state.current_request),
+        );
         let exception = self
             .state
             .arena
@@ -137,9 +138,9 @@ impl ActiveInvocation {
             self.resume_pending = false;
             return Ok(());
         }
-        Err(NativeExecutorError::from(self.state.annotate_error(
+        Err(NativeExecutorError::from(
             runmat_runtime::RuntimeError::from_shared_original(original),
-        )))
+        ))
     }
 
     /// Resume a guard failure in the generic native version at the exact site.
@@ -225,7 +226,7 @@ impl ActiveInvocation {
                         self.install_resume_target(target)?;
                         continue;
                     }
-                    return Err(NativeExecutorError::from(self.state.annotate_error(
+                    return Err(NativeExecutorError::from(self.state.annotate_error_span(
                         runmat_runtime::RuntimeError::from_shared_original(error),
                     )));
                 }

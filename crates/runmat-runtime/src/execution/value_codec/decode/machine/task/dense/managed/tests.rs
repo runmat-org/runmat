@@ -317,6 +317,31 @@ fn cooperative_context_ingress_publishes_the_same_retained_dense_backing() {
         drop(alias);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
+
+    let parent = runmat_value::MException::new("RunMat:Parent".into(), "parent".into());
+    let child = runmat_value::MException::new("RunMat:Child".into(), "child".into());
+    let value = Value::MException(parent.try_append_cause_unbounded(child).unwrap());
+    let payload = crate::execution::value_codec::encode_inline_value(&value).unwrap();
+    let failure = futures::executor::block_on(
+        crate::execution::value_codec::decode_inline_values_cooperatively_in_context(
+            &[payload],
+            runmat_execution::value::ValueLimits::default(),
+            None,
+            None,
+            &runtime,
+        ),
+    )
+    .unwrap_err();
+    assert!(failure.to_string().contains("admitted cause-list owner"));
+    assert!(crate::execution::value_codec::encode_inline_value_in_context(&value, &runtime)
+        .unwrap_err()
+        .to_string()
+        .contains("admitted cause-list owner"));
+    {
+        let _scope = runtime.enter();
+        assert!(crate::execution::value_codec::encode_inline_value(&value).is_err());
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

@@ -75,6 +75,7 @@ pub(crate) fn receiver_property_declaration(
         is_dependent: property.is_dependent,
         get_access: property.get_access,
         set_access: property.set_access,
+        constant: None,
     }
 }
 

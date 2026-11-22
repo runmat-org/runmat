@@ -1054,6 +1054,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 #[cfg(feature = "native-accel")]
                 fusion_observations.abort();
                 sequence_register.clear(stack);
+                retain_unwinding_instruction_frame(
+                    &mut err,
+                    bytecode,
+                    &context.runtime,
+                    current_function_name,
+                    executed_pc,
+                );
                 match interp_dispatch::redirect_exception_to_catch(
                     err,
                     &mut *try_stack,
@@ -1419,6 +1426,31 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         route.complete().await;
     }
     Ok::<(), RuntimeError>(())
+}
+
+fn retain_unwinding_instruction_frame(
+    error: &mut RuntimeError,
+    bytecode: &Bytecode,
+    runtime: &runmat_runtime::context::RuntimeContext,
+    function: &str,
+    executed_pc: usize,
+) {
+    runmat_runtime::runtime_error::record_selected_exception_frame(runtime, error, || {
+        let span = bytecode.instr_spans.get(executed_pc)?;
+        let (owner, source) = selected_frame_source_basis(bytecode, runtime)?;
+        Some(runmat_runtime::CallFrame {
+            function: function.to_owned(),
+            source_id: bytecode
+                .source_id
+                .and_then(|source| source.resolve_in(runtime))
+                .map(|id| id.0),
+            // The current instruction span belongs to this exact product.
+            // An inner frame's error span belongs to its own source.
+            span: Some((span.start, span.end)),
+            source_owner: Some(owner),
+            diagnostic_source: Some(source),
+        })
+    });
 }
 
 #[cfg(feature = "native-accel")]

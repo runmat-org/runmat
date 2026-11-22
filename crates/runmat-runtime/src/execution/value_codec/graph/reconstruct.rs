@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use runmat_execution::value::{
     CallableForm, GraphBoundOwner, GraphCallableOwner, GraphLexicalLayout, GraphNode, GraphNodeRef,
-    GraphRegisteredKind, GraphSelectedObjectKind, PayloadGraph, ValueLimits,
+    GraphRegisteredKind, GraphSelectedObjectKind, InlineValue, PayloadGraph, ValueLimits,
+    ValuePayload,
 };
 use runmat_execution::ExecutableSourceMapV2;
 use runmat_gc::ExplicitRoot;
@@ -35,6 +36,27 @@ pub(super) fn decode(
             source_issuer.map_or(1, super::GraphSourceIssuer::selected_unit_count),
         )
         .map_err(|error| invalid(error.to_string()))?;
+    // The existing graph leaf decoder is ordinary and uses its own scope.
+    // Do not let a supplied finite receiver silently take that path for
+    // authored causes just because no Runtime was passed to the leaf.
+    if graph.nodes.iter().any(|node| {
+        matches!(
+            node,
+            GraphNode::Leaf { value: ValuePayload::Inline(value) }
+                if matches!(value.as_ref(), InlineValue::Exception(exception) if !exception.causes.is_empty())
+        )
+    }) {
+        use crate::context::host_allocation::{HostAllocationPolicy, HostAllocationReceipt};
+        if HostAllocationReceipt::policy(Some(runtime))
+            .map_err(|source| ValueCodecError::allocation("$", source))?
+            != HostAllocationPolicy::Unbounded
+        {
+            return Err(ValueCodecError::unsupported(
+                "$",
+                "managed graph exception cause reconstruction requires an admitted cause-list owner",
+            ));
+        }
+    }
     validate_bound_callable_proofs(graph, proofs)?;
     for node in &graph.nodes {
         if let GraphNode::SelectedObject(object) = node {

@@ -159,6 +159,22 @@ pub(super) fn advance<'a>(
             Ok(completed)
         }
         Task::Exception(mut task) => {
+            if task.awaiting_cause() {
+                // Exception records cannot contain GC-managed values. Move
+                // the typed child into the immutable parent cause generation.
+                task.accept_cause(machine.pop_partial().into_unrooted_value())?;
+            }
+            if let Some((cause, path)) = task.schedule_cause()? {
+                let child = machine.boxed(ExceptionTask::new(
+                    cause,
+                    path,
+                    machine.frame_sources(),
+                    machine.runtime(),
+                )?)?;
+                machine.tasks.push(Task::Exception(task))?;
+                machine.tasks.push(Task::Exception(child))?;
+                return Ok(1);
+            }
             let (completed, value) = task.advance(maximum_work)?;
             if let Some(value) = value {
                 let path = task.path().try_clone()?;

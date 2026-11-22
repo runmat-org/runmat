@@ -4904,6 +4904,7 @@ mod tests {
     };
     use runmat_hir::{FunctionAbi, FunctionId};
     use runmat_mir::{BasicBlock, BasicBlockId, MirLocal, MirLocalId, MirLocalKind, MirTerminator};
+    use runmat_value::Value;
 
     fn empty_function_abi() -> FunctionAbi {
         FunctionAbi {
@@ -5204,6 +5205,12 @@ mod tests {
                 },
             )
         };
+        let (_, constant_instruction) = project(concat!(
+            "classdef ConstantDisplaySource\n properties (Constant)\n",
+            " Numeric = 37.5\n Logical = true\n Text = \"frozen\"\n",
+            " Unsupported = 1e308 * 1e308\n end\n",
+            " properties (Constant, Hidden)\n Hidden = 17.5\n end\n end",
+        ));
         let public_registration = register(public_instruction.clone());
         for (attribute, hidden) in [
             ("Hidden", true),
@@ -5387,6 +5394,26 @@ mod tests {
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ));
         let _entry = runtime.enter();
+        let constants = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
+            register(constant_instruction),
+        ])
+        .unwrap();
+        let constants = constants
+            .receiver_declarations(&"ConstantDisplaySource".into())
+            .unwrap();
+        let constants = &constants.class_declarations()["ConstantDisplaySource"].properties;
+        for (name, expected) in [
+            ("Numeric", Value::Num(37.5)),
+            ("Logical", Value::Bool(true)),
+            ("Text", Value::string("frozen")),
+        ] {
+            assert_eq!(
+                constants[name].constant.as_ref().unwrap().to_value(),
+                expected
+            );
+        }
+        assert!(constants["Unsupported"].constant.is_none());
+        assert!(constants["Hidden"].constant.is_none());
         let selected = runmat_runtime::class_registry::prepare_selected_class_projection(vec![
             public_registration,
         ])
