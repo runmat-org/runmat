@@ -77,7 +77,7 @@ assembly stage {
 }
 ```
 
-- `configuration = { select = inputs, values = { radius = 40 mm } }` sets this occurrence's radius. The same `turntable.part` can serve another stage at its default 35 mm.
+- `inputs = { radius = 40 mm }` sets this occurrence's radius. The same `turntable.part` can serve another stage at its default 35 mm.
 - `placement = offset` puts the occurrence at a translation and an optional rotation in the assembly's axes.
 
 ## 3. Join the moving parts
