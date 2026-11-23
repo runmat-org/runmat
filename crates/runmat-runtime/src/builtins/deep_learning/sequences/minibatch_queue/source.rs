@@ -296,7 +296,7 @@ async fn postprocess(
     let mut output = if options.cast.is_empty() {
         RootedValue::in_optional_context(data.clone(), runtime)?
     } else {
-        builtin(runtime, &options.cast, &[data.clone()]).await?
+        builtin(runtime, &options.cast, std::slice::from_ref(data)).await?
     };
     let format = if options.format.is_empty() {
         existing.as_deref().unwrap_or_default()

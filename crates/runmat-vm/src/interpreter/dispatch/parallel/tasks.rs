@@ -267,9 +267,13 @@ pub(super) async fn submit_batch(
     let profile = options.profile.cloned();
     let attached_paths = options
         .attachments
-        .map(|value| runmat_runtime::execution::pinned_attachment_paths(
-            value, &context.runtime, runmat_runtime::execution::AttachmentCaller::Batch,
-        ))
+        .map(|value| {
+            runmat_runtime::execution::pinned_attachment_paths(
+                value,
+                &context.runtime,
+                runmat_runtime::execution::AttachmentCaller::Batch,
+            )
+        })
         .transpose()?
         .unwrap_or_default();
     let callable = values.remove(0);
@@ -393,7 +397,7 @@ fn function_options(
             "batch function jobs accept one Profile and one AttachedFiles name-value option",
         )
     }
-    if values.len() % 2 != 0 {
+    if !values.len().is_multiple_of(2) {
         return Err(unsupported());
     }
     let mut options = FunctionOptions::default();
@@ -479,78 +483,6 @@ fn batch_profile_text(value: &Value) -> bool {
                 .all(|character| character.is_ok_and(|character| character != '\0'))
         }
         _ => false,
-    }
-}
-
-#[cfg(test)]
-mod batch_profile_tests {
-    use super::*;
-
-    #[test]
-    fn batch_profile_options_validate_before_selected_profile_resolution() {
-        assert!(batch_profile_option(&[], false).unwrap().is_none());
-        for profile in [
-            Value::from("Processes"),
-            Value::CharArray(runmat_value::CharArray::new_row("local")),
-        ] {
-            let options = [Value::from("Profile"), profile];
-            assert_eq!(
-                batch_profile_option(&options, false).unwrap(),
-                Some(&options[1])
-            );
-            assert_eq!(
-                batch_profile_option(&options, true)
-                    .unwrap_err()
-                    .identifier(),
-                Some("RunMat:batch:UnsupportedSignature")
-            );
-        }
-        for profile in [
-            Value::Num(1.),
-            Value::from(""),
-            Value::from("foreign\0profile"),
-            Value::CharArray(
-                runmat_value::CharArray::from_code_units(vec![0xd800.into()], 1, 1).unwrap(),
-            ),
-        ] {
-            assert_eq!(
-                batch_profile_option(&[Value::from("Profile"), profile], false)
-                    .unwrap_err()
-                    .identifier(),
-                Some("RunMat:batch:InvalidProfile")
-            );
-        }
-        for options in [
-            vec![Value::from("Profile")],
-            vec![Value::from("Pool"), Value::Num(0.)],
-            vec![
-                Value::from("Profile"),
-                Value::from("local"),
-                Value::from("Profile"),
-                Value::from("Processes"),
-            ],
-        ] {
-            assert_eq!(
-                function_options(&options, false).unwrap_err().identifier(),
-                Some("RunMat:batch:UnsupportedSignature")
-            );
-        }
-        let mixed = [
-            Value::from("AttachedFiles"),
-            Value::from("taskStartup.m"),
-            Value::from("Profile"),
-            Value::from("local"),
-        ];
-        let parsed = function_options(&mixed, false).unwrap();
-        assert_eq!(parsed.attachments, Some(&mixed[1]));
-        assert_eq!(parsed.profile, Some(&mixed[3]));
-        let repeated = [
-            Value::from("AttachedFiles"),
-            Value::from("taskStartup.m"),
-            Value::from("AttachedFiles"),
-            Value::from("taskFinish.m"),
-        ];
-        assert!(function_options(&repeated, true).is_err());
     }
 }
 
@@ -1050,5 +982,77 @@ pub(super) fn pool_handle(value: Value) -> Result<runmat_execution::PoolHandle, 
             "PoolOperandInvalid",
             "parallel scheduling expects a valid pool",
         )),
+    }
+}
+
+#[cfg(test)]
+mod batch_profile_tests {
+    use super::*;
+
+    #[test]
+    fn batch_profile_options_validate_before_selected_profile_resolution() {
+        assert!(batch_profile_option(&[], false).unwrap().is_none());
+        for profile in [
+            Value::from("Processes"),
+            Value::CharArray(runmat_value::CharArray::new_row("local")),
+        ] {
+            let options = [Value::from("Profile"), profile];
+            assert_eq!(
+                batch_profile_option(&options, false).unwrap(),
+                Some(&options[1])
+            );
+            assert_eq!(
+                batch_profile_option(&options, true)
+                    .unwrap_err()
+                    .identifier(),
+                Some("RunMat:batch:UnsupportedSignature")
+            );
+        }
+        for profile in [
+            Value::Num(1.),
+            Value::from(""),
+            Value::from("foreign\0profile"),
+            Value::CharArray(
+                runmat_value::CharArray::from_code_units(vec![0xd800.into()], 1, 1).unwrap(),
+            ),
+        ] {
+            assert_eq!(
+                batch_profile_option(&[Value::from("Profile"), profile], false)
+                    .unwrap_err()
+                    .identifier(),
+                Some("RunMat:batch:InvalidProfile")
+            );
+        }
+        for options in [
+            vec![Value::from("Profile")],
+            vec![Value::from("Pool"), Value::Num(0.)],
+            vec![
+                Value::from("Profile"),
+                Value::from("local"),
+                Value::from("Profile"),
+                Value::from("Processes"),
+            ],
+        ] {
+            assert_eq!(
+                function_options(&options, false).unwrap_err().identifier(),
+                Some("RunMat:batch:UnsupportedSignature")
+            );
+        }
+        let mixed = [
+            Value::from("AttachedFiles"),
+            Value::from("taskStartup.m"),
+            Value::from("Profile"),
+            Value::from("local"),
+        ];
+        let parsed = function_options(&mixed, false).unwrap();
+        assert_eq!(parsed.attachments, Some(&mixed[1]));
+        assert_eq!(parsed.profile, Some(&mixed[3]));
+        let repeated = [
+            Value::from("AttachedFiles"),
+            Value::from("taskStartup.m"),
+            Value::from("AttachedFiles"),
+            Value::from("taskFinish.m"),
+        ];
+        assert!(function_options(&repeated, true).is_err());
     }
 }

@@ -11,6 +11,7 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_value::Value;
 use std::collections::VecDeque;
 
+#[allow(clippy::large_enum_variant)]
 enum Schema {
     Array(ArrayRowAppend),
     Tabular(TabularRowAppend),

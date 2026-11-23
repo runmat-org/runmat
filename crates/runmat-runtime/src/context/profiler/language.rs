@@ -87,6 +87,7 @@ impl ProfilerSnapshot {
         }
     }
 }
+#[allow(clippy::large_enum_variant)]
 pub enum ProfilerLanguageProjection {
     Changed,
     Status(RootedValue),

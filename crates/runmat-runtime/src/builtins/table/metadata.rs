@@ -70,8 +70,8 @@ pub(crate) fn scalar_display_property(
     if object.deferred_tall().is_some()
         || object.has_native_payload()
         || object.selected_class().is_some()
-        || !super::object::table_variables_ref(object)?
-            .is_some_and(|variables| variables.fields.len() == 1)
+        || super::object::table_variables_ref(object)?
+            .is_none_or(|variables| variables.fields.len() != 1)
         || super::object::table_height(object)? != 1
     {
         return Ok(None);

@@ -21,6 +21,7 @@ pub struct RuntimeTeardownInvocation {
 }
 
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum RuntimeTeardownAction {
     Callable {
         callback: crate::execution::RootedValue,
@@ -773,7 +774,11 @@ pub(crate) async fn evaluate_active_failure_callbacks(
             &context.active.scope,
             assumption,
         )?;
-        let artifacts = runtime.state().test_worker_artifacts.borrow().clone()
+        let artifacts = runtime
+            .state()
+            .test_worker_artifacts
+            .borrow()
+            .clone()
             .or_else(|| context.local_artifacts.clone());
         Some((
             runtime,

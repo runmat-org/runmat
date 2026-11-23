@@ -47,8 +47,7 @@ pub(super) fn report_case(
             continue;
         }
         if diagnostic.identifier == "RunMat:Test:Log" {
-            if !TestVerbosity::logged_level(diagnostic)
-                .is_some_and(|level| level <= settings.logging)
+            if TestVerbosity::logged_level(diagnostic).is_none_or(|level| level > settings.logging)
             {
                 continue;
             }

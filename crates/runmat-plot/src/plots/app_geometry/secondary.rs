@@ -1,8 +1,8 @@
 //! Actual clipped secondary hit samples from the selected app painter.
 
-use super::{InputIdentity, SurfaceState};
 #[cfg(feature = "egui-overlay")]
 use super::AppEditorReceipt;
+use super::{InputIdentity, SurfaceState};
 use crate::plots::menu_bar::{MenuBarFrame, MenuBarItem};
 #[cfg(any(feature = "egui-overlay", test))]
 use runmat_value::ContextTableInteraction;
@@ -52,7 +52,10 @@ pub struct PresentedContextTrigger {
     pub(super) painted_lines: Option<Vec<crate::core::FigureSeriesPrimitive>>,
 }
 
-#[cfg(all(feature = "egui-overlay", any(test, all(feature = "web", target_arch = "wasm32"))))]
+#[cfg(all(
+    feature = "egui-overlay",
+    any(test, all(feature = "web", target_arch = "wasm32"))
+))]
 impl super::AppGeometrySurface {
     /// The actual Browser DOM focus has no egui keyboard focus ID. Admit its
     /// own live editor and last painted, topmost region directly.
@@ -60,7 +63,7 @@ impl super::AppGeometrySurface {
         &self,
         receipt: &AppEditorReceipt,
     ) -> Option<PresentedContextTrigger> {
-        let current = self.0.0.lock().expect("app geometry surface poisoned");
+        let current = self.0 .0.lock().expect("app geometry surface poisoned");
         let frame = current.as_ref()?;
         let point = receipt.open_focus_center(frame)?;
         let target = frame.presented.as_ref()?.secondary.target(point)?;
@@ -75,7 +78,13 @@ impl super::AppGeometrySurface {
             input: frame.input.clone(),
             surface: Arc::downgrade(&self.0),
             frame: frame.attempt.clone(),
-            hit: Hit { target, point, interaction: None, table: None, line: None },
+            hit: Hit {
+                target,
+                point,
+                interaction: None,
+                table: None,
+                line: None,
+            },
             // Only native/egui focus has a focused widget record. The DOM
             // route revalidates the exact editor receipt instead.
             focused: false,
@@ -210,7 +219,10 @@ impl PresentedContextTrigger {
                 editor: editor.cloned(),
             }
         };
-        Some((anchor, self.into_opening_gesture(attachment, live, veto, editor.cloned())?))
+        Some((
+            anchor,
+            self.into_opening_gesture(attachment, live, veto, editor.cloned())?,
+        ))
     }
 
     #[cfg(not(feature = "egui-overlay"))]
@@ -233,12 +245,23 @@ impl PresentedContextTrigger {
             }
             SecondaryTarget::LineAxes(index) => {
                 self.painted_lines.is_some()
-                    && (attachment.target.kind() == (GraphicsReceiverKind::Axes { figure, index: *index })
-                        || matches!(attachment.target.kind(), GraphicsReceiverKind::PlotChild { .. })
+                    && (attachment.target.kind()
+                        == (GraphicsReceiverKind::Axes {
+                            figure,
+                            index: *index,
+                        })
+                        || matches!(
+                            attachment.target.kind(),
+                            GraphicsReceiverKind::PlotChild { .. }
+                        )
                         || attachment.target.shares_lease(&self.figure))
             }
             SecondaryTarget::AppControl(slot) => {
-                attachment.target.kind() == (GraphicsReceiverKind::AppControl { figure, slot: *slot })
+                attachment.target.kind()
+                    == (GraphicsReceiverKind::AppControl {
+                        figure,
+                        slot: *slot,
+                    })
             }
             SecondaryTarget::AppEditor(control) => attachment.target.shares_lease(control),
             SecondaryTarget::UiTable(id) => {
@@ -262,6 +285,7 @@ pub type ContextPopupResolver =
 pub type ScopedContextPopupResolver<'a> =
     dyn Fn(PresentedContextTrigger) -> Option<ContextPopupRequest> + 'a;
 
+#[allow(clippy::large_enum_variant)]
 pub enum ContextPopupRequest {
     Ready(ContextPopup),
     Opening(ContextPopupOpening),
@@ -270,10 +294,25 @@ pub enum ContextPopupRequest {
 /// Same-surface continuation from a submitted release frame. A newer frame
 /// or input, viewport retirement, or dropping the Browser handle abandons it
 /// before any callback request can be admitted.
-#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+#[cfg(all(
+    feature = "egui-overlay",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )
+))]
 pub(crate) struct PendingLineContext {
     trigger: Option<PresentedContextTrigger>,
-    future: Pin<Box<dyn Future<Output = Result<Vec<crate::core::FigureSeriesPrimitive>, crate::core::plot_renderer::LineFragmentSampleError>>>>,
+    future: Pin<
+        Box<
+            dyn Future<
+                Output = Result<
+                    Vec<crate::core::FigureSeriesPrimitive>,
+                    crate::core::plot_renderer::LineFragmentSampleError,
+                >,
+            >,
+        >,
+    >,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     access: runmat_accelerate_api::WgpuDeviceAccess,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -318,7 +357,13 @@ impl ContextLinePickingHandle {
     }
 }
 
-#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+#[cfg(all(
+    feature = "egui-overlay",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )
+))]
 impl PendingLineContext {
     pub(crate) fn new(
         trigger: PresentedContextTrigger,
@@ -340,14 +385,21 @@ impl PendingLineContext {
     #[cfg(all(target_arch = "wasm32", feature = "web"))]
     pub(crate) fn into_browser_handle(self) -> (Weak<()>, ContextLinePickingHandle) {
         let identity = Arc::new(());
-        (Arc::downgrade(&identity), ContextLinePickingHandle {
-            identity,
-            pending: std::cell::RefCell::new(Some(self)),
-        })
+        (
+            Arc::downgrade(&identity),
+            ContextLinePickingHandle {
+                identity,
+                pending: std::cell::RefCell::new(Some(self)),
+            },
+        )
     }
 
     pub(crate) fn poll(&mut self, cx: &mut Context<'_>) -> Poll<Option<PresentedContextTrigger>> {
-        if !self.trigger.as_ref().is_some_and(PresentedContextTrigger::is_live) {
+        if !self
+            .trigger
+            .as_ref()
+            .is_some_and(PresentedContextTrigger::is_live)
+        {
             return Poll::Ready(None);
         }
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -360,7 +412,10 @@ impl PendingLineContext {
         let Poll::Ready(drawn) = self.future.as_mut().poll(cx) else {
             return Poll::Pending;
         };
-        let mut trigger = self.trigger.take().expect("live unfinished sampling trigger");
+        let mut trigger = self
+            .trigger
+            .take()
+            .expect("live unfinished sampling trigger");
         let Ok(drawn) = drawn else {
             return Poll::Ready(None);
         };
@@ -520,12 +575,18 @@ impl ContextPopupOpening {
                         && frame.figure.shares_lease(&anchor.figure)
                         && frame.scene.shares_lease(&projection.scene)
                         && frame.input.live.load(Ordering::Acquire)
-                        && anchor.editor.as_ref().is_none_or(|editor| editor.editor_remained_in(frame))
+                        && anchor
+                            .editor
+                            .as_ref()
+                            .is_none_or(|editor| editor.editor_remained_in(frame))
                 })?;
                 let presented = &frame.presented.as_ref()?.secondary;
                 if presented.viewport != Some(anchor.viewport)
                     || presented.target(anchor.hit.point).as_ref() != Some(&anchor.hit.target)
-                    || anchor.hit.line.is_some_and(|line| presented.line_camera != Some(line.camera))
+                    || anchor
+                        .hit
+                        .line
+                        .is_some_and(|line| presented.line_camera != Some(line.camera))
                     || (anchor.focused
                         && !presented.focused_at(anchor.hit.point, &anchor.hit.target))
                 {
@@ -655,13 +716,13 @@ impl ProgrammaticContextPopup {
         let number = scene.figure();
         (figure.kind() == (GraphicsReceiverKind::Figure { figure: number })
             && menu.kind() == GraphicsReceiverKind::Menu)
-        .then_some(Self {
-            figure,
-            scene,
-            menu,
-            action: ProgrammaticPopupAction::Open(position, rows, tree),
-            still_owned: Box::new(still_owned),
-        })
+            .then_some(Self {
+                figure,
+                scene,
+                menu,
+                action: ProgrammaticPopupAction::Open(position, rows, tree),
+                still_owned: Box::new(still_owned),
+            })
     }
 
     pub fn withdraw(
@@ -671,7 +732,10 @@ impl ProgrammaticContextPopup {
         posted: ContextPopupPresentation,
         still_owned: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Option<Self> {
-        (figure.kind() == (GraphicsReceiverKind::Figure { figure: scene.figure() })
+        (figure.kind()
+            == (GraphicsReceiverKind::Figure {
+                figure: scene.figure(),
+            })
             && posted.0.source.menu().shares_lease(&menu))
         .then_some(Self {
             figure,
@@ -801,7 +865,10 @@ impl PopupVisibility {
 
     pub(super) fn acknowledge_visible(&self) -> bool {
         match self.state.compare_exchange(
-            Self::UNPAINTED, Self::VISIBLE, Ordering::AcqRel, Ordering::Acquire,
+            Self::UNPAINTED,
+            Self::VISIBLE,
+            Ordering::AcqRel,
+            Ordering::Acquire,
         ) {
             Ok(_) | Err(Self::VISIBLE) => true,
             Err(_) => false,
@@ -821,9 +888,10 @@ impl PopupVisibility {
             ContextPopupClosure::Hidden => Self::HIDDEN,
             ContextPopupClosure::Retired => Self::RETIRED,
         };
-        self.state.compare_exchange(
-            Self::VISIBLE, next, Ordering::AcqRel, Ordering::Acquire,
-        ).ok().and_then(|_| self.closed.take())
+        self.state
+            .compare_exchange(Self::VISIBLE, next, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .and_then(|_| self.closed.take())
     }
 }
 
@@ -1001,9 +1069,27 @@ pub(crate) struct LineContactCamera {
 
 #[cfg(any(feature = "egui-overlay", test))]
 impl LineContactCamera {
-    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
-    pub(crate) fn new(scissor: (u32, u32, u32, u32), ppp: f32, camera: &crate::core::Camera, depth: crate::core::DepthMode) -> Option<Self> {
-        let crate::core::ProjectionType::Orthographic { left, right, bottom, top, .. } = camera.projection else {
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
+    pub(crate) fn new(
+        scissor: (u32, u32, u32, u32),
+        ppp: f32,
+        camera: &crate::core::Camera,
+        depth: crate::core::DepthMode,
+    ) -> Option<Self> {
+        let crate::core::ProjectionType::Orthographic {
+            left,
+            right,
+            bottom,
+            top,
+            ..
+        } = camera.projection
+        else {
             return None;
         };
         let bounds = [left, right, bottom, top];
@@ -1011,14 +1097,26 @@ impl LineContactCamera {
         camera.update_aspect_ratio(scissor.2.max(1) as f32 / scissor.3.max(1) as f32);
         camera.depth_mode = depth;
         let view_projection = camera.view_proj_matrix().to_cols_array();
-        (ppp.is_finite() && ppp > 0.0 && bounds.into_iter().chain(view_projection).all(f32::is_finite))
-            .then_some(Self { scissor, ppp, bounds, view_projection })
+        (ppp.is_finite()
+            && ppp > 0.0
+            && bounds
+                .into_iter()
+                .chain(view_projection)
+                .all(f32::is_finite))
+        .then_some(Self {
+            scissor,
+            ppp,
+            bounds,
+            view_projection,
+        })
     }
 
     fn physical(self, [x, y]: Point) -> Option<[u32; 2]> {
         let (left, top, width, height) = self.scissor;
         let [x, y] = [(x * self.ppp).floor(), (y * self.ppp).floor()];
-        if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 { return None; }
+        if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+            return None;
+        }
         let x = x as u32;
         let y = y as u32;
         (x >= left && x - left < width && y >= top && y - top < height).then_some([x, y])
@@ -1217,7 +1315,10 @@ impl SecondaryMap {
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn reserve_grid_axes(&mut self, rect: Rect, index: usize) -> Option<usize> {
         self.push_painted_region(PaintedRegion {
-            rect, context: None, grid_axes: Some((index, None)), grid_scroll_owner: self.grid_scroll_owner,
+            rect,
+            context: None,
+            grid_axes: Some((index, None)),
+            grid_scroll_owner: self.grid_scroll_owner,
         })
     }
 
@@ -1229,17 +1330,30 @@ impl SecondaryMap {
         plot: Rect,
         context: Option<SecondaryTarget>,
     ) {
-        let Some(region) = self.regions.get_mut(slot).filter(|region| {
-            region.grid_axes == Some((index, None))
-        }) else { return; };
+        let Some(region) = self
+            .regions
+            .get_mut(slot)
+            .filter(|region| region.grid_axes == Some((index, None)))
+        else {
+            return;
+        };
         let [left, top, right, bottom] = region.rect;
-        let visible = [plot[0].max(left), plot[1].max(top), plot[2].min(right), plot[3].min(bottom)];
+        let visible = [
+            plot[0].max(left),
+            plot[1].max(top),
+            plot[2].min(right),
+            plot[3].min(bottom),
+        ];
         if valid_rect(visible) {
             region.grid_axes = Some((index, Some(visible)));
             // Ruler/title space initially remains a blocker. A context
             // target needs the existing exact empty-axes evidence.
             if let Some(target) = context {
-                region.context = Some(SecondaryRegion { target, parent: Some(region.rect), table: None });
+                region.context = Some(SecondaryRegion {
+                    target,
+                    parent: Some(region.rect),
+                    table: None,
+                });
             }
         }
     }
@@ -1249,7 +1363,11 @@ impl SecondaryMap {
         if self.overflowed || !contains(viewport, point) {
             return None;
         }
-        let region = self.regions.iter().rev().find(|region| contains(region.rect, point))?;
+        let region = self
+            .regions
+            .iter()
+            .rev()
+            .find(|region| contains(region.rect, point))?;
         let (index, plot) = region.grid_axes?;
         contains(plot?, point).then_some(index)
     }
@@ -1265,7 +1383,11 @@ impl SecondaryMap {
         if self.overflowed || !contains(viewport, point) {
             return None;
         }
-        self.regions.iter().rev().find(|region| contains(region.rect, point))?.grid_scroll_owner
+        self.regions
+            .iter()
+            .rev()
+            .find(|region| contains(region.rect, point))?
+            .grid_scroll_owner
     }
 
     pub(crate) fn paint_above(&mut self, above: Self) {
@@ -1304,7 +1426,10 @@ impl SecondaryMap {
 
     fn focused_at(&self, point: Point, target: &SecondaryTarget) -> bool {
         !self.ambiguous_focus
-            && self.focused.as_ref().is_some_and(|(at, owner)| *at == point && owner == target)
+            && self
+                .focused
+                .as_ref()
+                .is_some_and(|(at, owner)| *at == point && owner == target)
             && self.target(point).as_ref() == Some(target)
     }
 
@@ -1325,7 +1450,9 @@ impl SecondaryMap {
                 }),
                 |region| {
                     if let Some((_, plot)) = region.grid_axes {
-                        if !plot.is_some_and(|plot| contains(plot, point)) { return None; }
+                        if !plot.is_some_and(|plot| contains(plot, point)) {
+                            return None;
+                        }
                     }
                     region.context.clone()
                 },
@@ -1444,8 +1571,13 @@ pub(super) fn settle(
             })
         });
         let line = if matches!(selected.target, SecondaryTarget::LineAxes(_)) {
-            let camera = current.line_camera.filter(|camera| Some(*camera) == previous.line_camera)?;
-            Some(LineContactPoint { camera, physical: camera.physical(point)? })
+            let camera = current
+                .line_camera
+                .filter(|camera| Some(*camera) == previous.line_camera)?;
+            Some(LineContactPoint {
+                camera,
+                physical: camera.physical(point)?,
+            })
         } else {
             None
         };
@@ -1459,8 +1591,10 @@ pub(super) fn settle(
     };
     // A new foreground blocker or clipped-away owner retires an older press
     // even in a frame without a pointer event.
-    press = press.filter(|down| hit(down.point, None)
-        .is_some_and(|current| current.target == down.target && current.line == down.line));
+    press = press.filter(|down| {
+        hit(down.point, None)
+            .is_some_and(|current| current.target == down.target && current.line == down.line)
+    });
     let mut click = None;
     for event in sequence.into_iter().flatten() {
         match event {

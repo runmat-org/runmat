@@ -80,6 +80,7 @@ impl Drop for Quarantine {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_attempt(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
@@ -164,7 +165,13 @@ pub(crate) fn prepare(
             .ok_or_else(|| {
                 invalid("retained Script staging lacks its physical lease grant".into())
             })?
-            .validate_staging(provider.config, request, &graph, job_id, attached_task_hooks.as_ref())
+            .validate_staging(
+                provider.config,
+                request,
+                &graph,
+                job_id,
+                attached_task_hooks.as_ref(),
+            )
             .map_err(|error| invalid(error.to_string()))?;
         crate::graph_submission::validate_script_original(&graph, original)
             .map_err(|error| invalid(error.to_string()))?;

@@ -110,6 +110,7 @@ impl<'a> TextArray<'a> {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Matcher<'a> {
     Literal(Option<TextInput<'a>>),
     FoldedLiteral(folded::Pattern),

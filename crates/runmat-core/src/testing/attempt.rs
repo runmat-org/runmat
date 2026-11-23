@@ -281,6 +281,7 @@ impl RunMatSession {
     /// No receipt is published if the selected callback fails after delegation.
     #[doc(hidden)]
     #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::too_many_arguments)]
     pub async fn execute_observed_test_assignment_with_hook(
         &mut self,
         snapshot: &FrozenTestRunSnapshot,
@@ -406,9 +407,13 @@ impl RunMatSession {
         } = selection;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(Some(&cancellation));
-        let worker_artifacts = evidence.is_some().then(|| {
-            runmat_runtime::testing::WorkerTestArtifactBoundary::install(self.runtime_context())
-        }).transpose().map_err(|error| invalid_observation(error.message()))?;
+        let worker_artifacts = evidence
+            .is_some()
+            .then(|| {
+                runmat_runtime::testing::WorkerTestArtifactBoundary::install(self.runtime_context())
+            })
+            .transpose()
+            .map_err(|error| invalid_observation(error.message()))?;
         let parameters = tests
             .iter()
             .map(|test| (test.id.clone(), test.parameters.clone()))
@@ -510,7 +515,9 @@ impl RunMatSession {
         }
         let coverage = executor.coverage_fragments(&coverage.counts());
         if let Some(artifacts) = &worker_artifacts {
-            artifacts.ensure_no_artifacts_requested().map_err(invalid_observation)?;
+            artifacts
+                .ensure_no_artifacts_requested()
+                .map_err(invalid_observation)?;
         }
         let exceptions = executor
             .take_exceptions()

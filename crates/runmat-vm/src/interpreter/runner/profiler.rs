@@ -120,6 +120,7 @@ impl LineDefinition<'_> {
         }
     }
 }
+#[allow(clippy::large_enum_variant)]
 pub(super) enum LineSites<'a> {
     Disabled,
     Active {

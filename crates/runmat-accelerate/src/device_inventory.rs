@@ -19,7 +19,7 @@ impl GpuDeviceInventorySource for NativeInventory {
     ) -> Option<&'static dyn runmat_accelerate_api::AccelProvider> {
         #[cfg(feature = "wgpu")]
         {
-            return crate::backend::wgpu::provider::inventory_registered_provider(index);
+            crate::backend::wgpu::provider::inventory_registered_provider(index)
         }
         #[cfg(not(feature = "wgpu"))]
         {
@@ -30,7 +30,7 @@ impl GpuDeviceInventorySource for NativeInventory {
     fn registered_index(&self, provider: &dyn runmat_accelerate_api::AccelProvider) -> Option<u32> {
         #[cfg(feature = "wgpu")]
         {
-            return crate::backend::wgpu::provider::inventory_registered_index(provider);
+            crate::backend::wgpu::provider::inventory_registered_index(provider)
         }
         #[cfg(not(feature = "wgpu"))]
         {
@@ -56,7 +56,7 @@ impl GpuDeviceInventorySource for NativeInventory {
             }
             #[cfg(feature = "cuda")]
             {
-                return crate::backend::cuda::device_inventory(query);
+                crate::backend::cuda::device_inventory(query)
             }
             #[cfg(not(any(feature = "wgpu", feature = "cuda")))]
             {

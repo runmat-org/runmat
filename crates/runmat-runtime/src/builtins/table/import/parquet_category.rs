@@ -41,7 +41,7 @@ pub(in crate::builtins::table) fn encode(
     let bytes = levels
         .iter()
         .try_fold(0usize, |total, label| total.checked_add(label.len()));
-    if !bytes.is_some_and(|size| i32::try_from(size).is_ok()) {
+    if bytes.is_none_or(|size| i32::try_from(size).is_err()) {
         return Err(invalid_variable(
             "category text exceeds Arrow UTF-8 capacity",
         ));

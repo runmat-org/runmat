@@ -137,7 +137,13 @@ pub(crate) fn axes_property_snapshot_alias(
     query: AxesDerivedQuery,
 ) -> Result<AxesPropertySnapshot, FigureError> {
     axes_snapshot_from_registry(
-        &mut registry(), handle, index, None, decorations, with_alias, query,
+        &mut registry(),
+        handle,
+        index,
+        None,
+        decorations,
+        with_alias,
+        query,
     )
 }
 
@@ -151,7 +157,8 @@ pub(crate) fn figure_property_snapshot_alias(
         .get(&handle)
         .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
     let selection = if state.has_menu_discovery()
-        || (state.figure.kind() == FigureKind::Plot && !state.figure.app_control_frames().is_empty())
+        || (state.figure.kind() == FigureKind::Plot
+            && !state.figure.app_control_frames().is_empty())
     {
         let receiver = state
             .figure_receiver
@@ -188,13 +195,21 @@ impl GraphicsPropertySelection {
             query,
         )
     }
-    pub(crate) fn figure_snapshot(&self, with_sg_title: bool) -> Result<FigurePropertySnapshot, FigureError> {
+    pub(crate) fn figure_snapshot(
+        &self,
+        with_sg_title: bool,
+    ) -> Result<FigurePropertySnapshot, FigureError> {
         if !matches!(self.receiver().kind(), GraphicsReceiverKind::Figure { .. }) {
             return Err(FigureError::InvalidPlotObjectHandle);
         }
         let mut registry = registry();
         self.validate(&registry)?;
-        figure_snapshot_from_registry(&mut registry, self.figure_handle(), Some(self.clone()), with_sg_title)
+        figure_snapshot_from_registry(
+            &mut registry,
+            self.figure_handle(),
+            Some(self.clone()),
+            with_sg_title,
+        )
     }
 }
 
@@ -209,7 +224,8 @@ fn axes_snapshot_from_registry(
 ) -> Result<AxesPropertySnapshot, FigureError> {
     let mut selected = [None; 10];
     for &kind in decorations {
-        selected[kind as usize] = decoration::decoration_handle_in_registry(registry, handle, index, kind)?;
+        selected[kind as usize] =
+            decoration::decoration_handle_in_registry(registry, handle, index, kind)?;
     }
     let alias = with_alias
         .then(|| graphics_receiver::publish_axes_alias_in_registry(registry, handle, index))
@@ -277,13 +293,10 @@ fn axes_snapshot_from_registry(
             |geometry| geometry.data_bounds,
         )
     });
-    let color = use_color.then(|| {
-        let range = match (meta.color_limits, geometry) {
-            (Some((lo, hi)), _) => runmat_plot::plots::surface::ScalarColorRange::Known(lo, hi),
-            (None, Some(geometry)) => geometry.scalar_color_range,
-            (None, None) => super::axes_modes::color_limits_for_state_axes(state, index),
-        };
-        range
+    let color = use_color.then(|| match (meta.color_limits, geometry) {
+        (Some((lo, hi)), _) => runmat_plot::plots::surface::ScalarColorRange::Known(lo, hi),
+        (None, Some(geometry)) => geometry.scalar_color_range,
+        (None, None) => super::axes_modes::color_limits_for_state_axes(state, index),
     });
     let derived = project_readback(
         &meta,
@@ -323,7 +336,10 @@ fn figure_snapshot_from_registry(
     let mut axes = axes_handles_from_registry(registry, handle)?;
     axes.extend(super::colorbar::handles_in_registry(registry, handle));
     let active = registry.figures.get(&handle).and_then(|state| {
-        state.figure.axes_is_live(state.active_axes).then_some(state.active_axes)
+        state
+            .figure
+            .axes_is_live(state.active_axes)
+            .then_some(state.active_axes)
     });
     let current_axes = active
         .map(|index| graphics_receiver::publish_axes_alias_in_registry(registry, handle, index))

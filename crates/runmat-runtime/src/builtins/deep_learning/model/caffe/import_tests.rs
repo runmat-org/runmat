@@ -140,7 +140,7 @@ fn caffe_layer_import_admits_only_real_sequential_layer_mappings() {
     );
     for property in ["Weights", "Bias"] {
         assert!(
-            matches!(convolution.property(property), Some(Value::Tensor(value)) if value.len() == 0)
+            matches!(convolution.property(property), Some(Value::Tensor(value)) if value.is_empty())
         );
     }
     for (source, expected) in [

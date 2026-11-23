@@ -664,7 +664,7 @@ fn category_array(labels: &[&str], shape: &[usize], dictionary: &[&str], ordinal
     .value()
     .clone()
 }
-fn category_payload<'a>(value: &'a RootedValue) -> &'a runmat_value::CellArray {
+fn category_payload(value: &RootedValue) -> &runmat_value::CellArray {
     let Value::Cell(rows) = value.value() else {
         panic!("private category presentation rows")
     };

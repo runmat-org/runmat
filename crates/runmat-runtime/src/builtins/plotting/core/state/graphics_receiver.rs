@@ -82,7 +82,10 @@ pub(super) fn issue_graphics_receiver(
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(super) fn issue_menu_receiver(
     figure: FigureHandle,
-) -> Result<(GraphicsReceiverRef, runmat_value::GraphicsMenuReceiverOwner), GraphicsReceiverIssueError> {
+) -> Result<
+    (GraphicsReceiverRef, runmat_value::GraphicsMenuReceiverOwner),
+    GraphicsReceiverIssueError,
+> {
     Ok(FIGURE_RECEIVER_ISSUER.issue_menu(
         next_generation_from(&NEXT_RECEIVER_GENERATION)?,
         figure.as_u32(),
@@ -147,7 +150,9 @@ pub(super) fn publish_axes_alias_in_registry(
 ) -> Result<f64, FigureError> {
     let issued = axes_graphics_receiver_in_registry(reg, handle, index)?
         .ok_or(FigureError::InvalidAxesHandle)?;
-    let entry = reg.figures.get_mut(&handle)
+    let entry = reg
+        .figures
+        .get_mut(&handle)
         .and_then(|state| state.axes_receivers.get_mut(&index))
         .ok_or(FigureError::InvalidAxesHandle)?;
     debug_assert!(entry.receiver.shares_lease(&issued));
@@ -356,11 +361,13 @@ pub(super) fn graphics_receiver_object_in_context(
         let value = match receiver.kind() {
             #[cfg(any(test, feature = "menu-qualification"))]
             GraphicsReceiverKind::Figure { figure } => registry
-                .figures.get(&FigureHandle::from(figure))
+                .figures
+                .get(&FigureHandle::from(figure))
                 .and_then(|state| state.figure_value.clone()),
             #[cfg(any(test, feature = "menu-qualification"))]
             GraphicsReceiverKind::AppControl { figure, slot } => registry
-                .figures.get(&FigureHandle::from(figure))
+                .figures
+                .get(&FigureHandle::from(figure))
                 .and_then(|state| state.app_controls.get(&slot))
                 .filter(|entry| entry.receiver.shares_lease(&receiver))
                 .map(|entry| entry.receiver_value.clone()),
@@ -374,7 +381,8 @@ pub(super) fn graphics_receiver_object_in_context(
                 .get(&FigureHandle::from(figure))
                 .and_then(|state| state.ui_table_receivers.get(&id))
                 .map(|entry| entry.receiver_value.clone()),
-            GraphicsReceiverKind::Menu => receiver.menu_figure()
+            GraphicsReceiverKind::Menu => receiver
+                .menu_figure()
                 .and_then(|figure| registry.figures.get(&FigureHandle::from(figure)))
                 .and_then(|state| state.app_menus.entry(&receiver))
                 .map(|entry| entry.value.clone()),
@@ -482,7 +490,8 @@ pub(super) fn graphics_receiver_class_in_registry(
             .get(&FigureHandle::from(figure))
             .and_then(|state| super::app_control::layout_cell_in_state(state, child, receiver))
             .map(|_| runmat_types::standard::UI_GRID_LAYOUT_OPTIONS),
-        GraphicsReceiverKind::Menu => receiver.menu_figure()
+        GraphicsReceiverKind::Menu => receiver
+            .menu_figure()
             .and_then(|figure| registry.figures.get(&FigureHandle::from(figure)))
             .and_then(|state| state.app_menus.entry(receiver))
             .map(|entry| entry.role.class()),
@@ -496,7 +505,9 @@ pub(super) fn graphics_receiver_class_in_registry(
                     .as_ref()
                     .is_some_and(|owned| owned.shares_lease(receiver))
                     && match entry.state.as_ref() {
-                        PlotChildHandleState::Decoration(decoration) => decoration.is_live(registry),
+                        PlotChildHandleState::Decoration(decoration) => {
+                            decoration.is_live(registry)
+                        }
                         _ => true,
                     }
             })
@@ -867,8 +878,12 @@ mod tests {
         );
     }
 
-    #[cfg_attr(all(feature = "plot-web", target_arch = "wasm32"), wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(
+        all(feature = "plot-web", target_arch = "wasm32"),
+        wasm_bindgen_test::wasm_bindgen_test
+    )]
     #[test]
+    #[allow(clippy::arc_with_non_send_sync)]
     fn receiver_object_has_canonical_class_and_retires_with_figure() {
         let _guard = setup();
         let figure = FigureHandle::from(19);
@@ -910,25 +925,41 @@ mod tests {
                 RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
             let create = |selected: &RuntimeContext, role, args: &[Value]| {
                 futures::executor::block_on(app_menu::construct(
-                    selected, role, FunctionArgumentView::from_slice(args),
+                    selected,
+                    role,
+                    FunctionArgumentView::from_slice(args),
                 ))
             };
             let attach = |target: &Value, context: Option<&Value>| {
                 futures::executor::block_on(app_menu::attach_context(&runtime, target, context))
             };
             let delete = |selection: &GraphicsPropertySelection| {
-                let value = graphics_receiver_object(selection.receiver().clone()).unwrap().unwrap();
-                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                    &runtime, "delete", &[value], 0,
-                )).map(|outputs| assert!(outputs.value().is_empty()))
+                let value = graphics_receiver_object(selection.receiver().clone())
+                    .unwrap()
+                    .unwrap();
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        &runtime,
+                        "delete",
+                        &[value],
+                        0,
+                    ),
+                )
+                .map(|outputs| assert!(outputs.value().is_empty()))
             };
             for role in [Role::Item, Role::Context] {
                 let implicit = create(&runtime, role, &[]).expect("implicit ordinary Figure");
                 let implicit_figure = current_figure_handle_if_exists().unwrap();
-                assert_eq!(clone_figure(implicit_figure).unwrap().kind(), FigureKind::Plot);
+                assert_eq!(
+                    clone_figure(implicit_figure).unwrap().kind(),
+                    FigureKind::Plot
+                );
                 let object = super::super::super::properties::select_graphics_property(
-                    implicit.value(), "test",
-                ).unwrap().unwrap();
+                    implicit.value(),
+                    "test",
+                )
+                .unwrap()
+                .unwrap();
                 assert_eq!(object.figure_handle(), implicit_figure);
                 close_figure(Some(implicit_figure)).unwrap();
                 assert!(!graphics_receiver_valid(object.receiver()));
@@ -1103,7 +1134,10 @@ mod tests {
             );
             host.refuse_scene_updates(false);
             set_children(&runtime, menu.value(), reordered_bar.clone()).unwrap();
-            assert_eq!(get(&select(menu.value()), "Children").unwrap(), reordered_bar);
+            assert_eq!(
+                get(&select(menu.value()), "Children").unwrap(),
+                reordered_bar
+            );
             let new_bar = snapshot();
             let new_menu_bar = new_bar.figure.app_menu_bar().unwrap();
             assert!(!new_menu_bar
@@ -1127,7 +1161,11 @@ mod tests {
             let other = create(
                 &runtime,
                 Role::Item,
-                &[context.value().clone(), Value::from("Text"), Value::from("Other")],
+                &[
+                    context.value().clone(),
+                    Value::from("Text"),
+                    Value::from("Other"),
+                ],
             )
             .unwrap();
             let old_popup = app_menu::project_context(&runtime, &current_figure())
@@ -1161,58 +1199,90 @@ mod tests {
             assert_eq!(rows[1].text, "Hidden handle");
             assert_eq!(rows[3].parent_slot, Some(rows[2].slot));
             set_children(&runtime, context.value(), reordered_context).unwrap();
-            assert!(sorted_popup.is_current(&runtime), "exact no-op keeps the popup");
+            assert!(
+                sorted_popup.is_current(&runtime),
+                "exact no-op keeps the popup"
+            );
             assert!(snapshot()
                 .figure
                 .app_menu_bar()
                 .unwrap()
                 .revision()
                 .shares_lease(new_menu_bar.revision()));
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             let before_app_mount = {
                 host.set_mount_explicit_figures(true);
                 host.presented_scene_count()
             };
-            let app = futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
-                Some(runtime.clone()),
-                BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-            ))
-            .unwrap();
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            let app =
+                futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                    Some(runtime.clone()),
+                    BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+                ))
+                .unwrap();
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             {
                 host.set_mount_explicit_figures(false);
                 assert_eq!(host.presented_scene_count(), before_app_mount + 1);
-                use crate::context::{GraphicsCallbackRolePayload, GraphicsSelectedBoundCallbackResponder};
-                let figure = super::super::super::properties::select_graphics_property(app.value(), "test")
-                    .unwrap().unwrap();
+                use crate::context::{
+                    GraphicsCallbackRolePayload, GraphicsSelectedBoundCallbackResponder,
+                };
+                let figure =
+                    super::super::super::properties::select_graphics_property(app.value(), "test")
+                        .unwrap()
+                        .unwrap();
                 let never: Rc<GraphicsSelectedBoundCallbackResponder> = Rc::new(|_, _, _| {
                     panic!("a logical Figure payload cannot manufacture a native close");
                 });
-                let (_registration, ingress) = queue.register_native_figure_close(
-                    runtime.clone(), figure.receiver().clone(), never,
-                ).unwrap();
+                let (_registration, ingress) = queue
+                    .register_native_figure_close(runtime.clone(), figure.receiver().clone(), never)
+                    .unwrap();
                 let refused = ingress.request_bound(
-                    GraphicsCallbackHostEvent { figure: figure.scene_lease().figure(),
-                        kind: GraphicsCallbackKind::NativeFigureClose, position: None },
+                    GraphicsCallbackHostEvent {
+                        figure: figure.scene_lease().figure(),
+                        kind: GraphicsCallbackKind::NativeFigureClose,
+                        position: None,
+                    },
                     GraphicsCallbackRolePayload::NativeFigureClose {
-                        figure: figure.receiver().clone(), scene: figure.scene_lease().clone(),
+                        figure: figure.receiver().clone(),
+                        scene: figure.scene_lease().clone(),
                     },
                 );
                 assert!(matches!(refused, Err(error)
                     if error.failure == runmat_value::GraphicsCallbackIngressFailure::MismatchedScope));
             }
-            let app_context = create(&runtime, Role::Context, &[
-                app.value().clone(), Value::from("ContextMenuOpeningFcn"),
-                Value::from("programmatic_open_must_not_run_this"),
-            ]).unwrap();
+            let app_context = create(
+                &runtime,
+                Role::Context,
+                &[
+                    app.value().clone(),
+                    Value::from("ContextMenuOpeningFcn"),
+                    Value::from("programmatic_open_must_not_run_this"),
+                ],
+            )
+            .unwrap();
             assert!(attach(&numeric, Some(app_context.value())).is_err());
-            let prepare_open = |runtime: &RuntimeContext, context: &Value, coordinates: &[Value]| {
-                app_menu::prepare_explicit_context_open(runtime, &select(context),
-                    FunctionArgumentView::from_slice(coordinates))
-            };
+            let prepare_open =
+                |runtime: &RuntimeContext, context: &Value, coordinates: &[Value]| {
+                    app_menu::prepare_explicit_context_open(
+                        runtime,
+                        &select(context),
+                        FunctionArgumentView::from_slice(coordinates),
+                    )
+                };
             let coordinates = [Value::Num(12.), Value::Num(23.)];
-            assert!(prepare_open(&runtime, app_context.value(), &coordinates).is_ok(),
-                "an unassigned context can prepare a programmatic open");
+            assert!(
+                prepare_open(&runtime, app_context.value(), &coordinates).is_ok(),
+                "an unassigned context can prepare a programmatic open"
+            );
             let vector = Value::Tensor(Tensor::new(vec![12., 23.], vec![1, 2]).unwrap());
             assert!(prepare_open(&runtime, app_context.value(), &[vector]).is_ok());
             let column = Value::Tensor(Tensor::new(vec![12., 23.], vec![2, 1]).unwrap());
@@ -1220,55 +1290,115 @@ mod tests {
             assert!(prepare_open(&runtime, context.value(), &coordinates).is_err());
             assert!(prepare_open(&foreign, app_context.value(), &coordinates).is_err());
             let invoke_open = |selected: &RuntimeContext, args: &[Value], outputs| {
-                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                    selected, "open", args, outputs,
-                ))
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        selected, "open", args, outputs,
+                    ),
+                )
             };
-            let scalar_open = [app_context.value().clone(), Value::Num(12.), Value::Num(23.)];
+            let scalar_open = [
+                app_context.value().clone(),
+                Value::Num(12.),
+                Value::Num(23.),
+            ];
             let outside = Value::Tensor(Tensor::new(vec![112., 23.], vec![1, 2]).unwrap());
             let vector_open = [app_context.value().clone(), outside];
-            assert!(invoke_open(&runtime, &scalar_open, 0).unwrap().value().is_empty(),
-                "a menu without visible items returns no outputs");
-            assert!(invoke_open(&runtime, &vector_open, 0).unwrap().value().is_empty(),
-                "an out-of-viewport request returns no outputs");
+            assert!(
+                invoke_open(&runtime, &scalar_open, 0)
+                    .unwrap()
+                    .value()
+                    .is_empty(),
+                "a menu without visible items returns no outputs"
+            );
+            assert!(
+                invoke_open(&runtime, &vector_open, 0)
+                    .unwrap()
+                    .value()
+                    .is_empty(),
+                "an out-of-viewport request returns no outputs"
+            );
             assert!(invoke_open(&runtime, &scalar_open, 1).is_err());
             assert!(invoke_open(&foreign, &scalar_open, 0).is_err());
             assert_eq!(host.explicit_popup_attempts(), 2);
             let explicit_item = create(
                 &runtime,
                 Role::Item,
-                &[app_context.value().clone(), Value::from("Text"), Value::from("Visible item")],
-            ).unwrap();
+                &[
+                    app_context.value().clone(),
+                    Value::from("Text"),
+                    Value::from("Visible item"),
+                ],
+            )
+            .unwrap();
             let later_item = create(
                 &runtime,
                 Role::Item,
-                &[app_context.value().clone(), Value::from("Text"), Value::from("Later item")],
-            ).unwrap();
-            assert!(invoke_open(&runtime, &scalar_open, 0).is_err(),
-                "a fixture without a native or browser renderer cannot claim a popup paint");
+                &[
+                    app_context.value().clone(),
+                    Value::from("Text"),
+                    Value::from("Later item"),
+                ],
+            )
+            .unwrap();
+            assert!(
+                invoke_open(&runtime, &scalar_open, 0).is_err(),
+                "a fixture without a native or browser renderer cannot claim a popup paint"
+            );
             assert_eq!(host.explicit_popup_attempts(), 3);
             futures::executor::block_on(queue.process()).unwrap();
-            assert!(commands.borrow().is_empty(), "programmatic opening does not enqueue callbacks");
+            assert!(
+                commands.borrow().is_empty(),
+                "programmatic opening does not enqueue callbacks"
+            );
             let set_menu = |target: &Value, edits: &[Value]| {
                 futures::executor::block_on(
                     super::super::super::properties::set_receiver_properties_with_runtime(
-                        Some(&runtime), target, FunctionArgumentView::from_slice(edits), "set",
+                        Some(&runtime),
+                        target,
+                        FunctionArgumentView::from_slice(edits),
+                        "set",
                     ),
                 )
             };
             let scene = select(app.value()).scene_lease().clone();
             let old_popup = prepare_open(&runtime, app_context.value(), &coordinates).unwrap();
             assert!(old_popup.is_current());
-            assert!(set_menu(explicit_item.value(), &[Value::from("Position"), Value::Num(3.)]).is_err());
-            assert!(old_popup.is_current(), "a rejected edit must retain the old order");
-            set_menu(explicit_item.value(), &[Value::from("Position"), Value::Num(1.)]).unwrap();
-            assert!(old_popup.is_current(), "setting the current rank does not retire the popup");
-            set_menu(explicit_item.value(), &[Value::from("Position"), Value::Num(2.)]).unwrap();
-            assert!(select(app.value()).scene_lease().shares_lease(&scene),
-                "reordering the unassigned popup does not manufacture a Figure update");
+            assert!(set_menu(
+                explicit_item.value(),
+                &[Value::from("Position"), Value::Num(3.)]
+            )
+            .is_err());
+            assert!(
+                old_popup.is_current(),
+                "a rejected edit must retain the old order"
+            );
+            set_menu(
+                explicit_item.value(),
+                &[Value::from("Position"), Value::Num(1.)],
+            )
+            .unwrap();
+            assert!(
+                old_popup.is_current(),
+                "setting the current rank does not retire the popup"
+            );
+            set_menu(
+                explicit_item.value(),
+                &[Value::from("Position"), Value::Num(2.)],
+            )
+            .unwrap();
+            assert!(
+                select(app.value()).scene_lease().shares_lease(&scene),
+                "reordering the unassigned popup does not manufacture a Figure update"
+            );
             assert!(!old_popup.is_current());
-            assert_eq!(get(&select(explicit_item.value()), "Position").unwrap(), Value::Num(2.));
-            assert_eq!(get(&select(later_item.value()), "Position").unwrap(), Value::Num(1.));
+            assert_eq!(
+                get(&select(explicit_item.value()), "Position").unwrap(),
+                Value::Num(2.)
+            );
+            assert_eq!(
+                get(&select(later_item.value()), "Position").unwrap(),
+                Value::Num(1.)
+            );
             assert_eq!(
                 get(&select(app_context.value()), "Children").unwrap(),
                 order(&[explicit_item.value(), later_item.value()]),
@@ -1279,14 +1409,31 @@ mod tests {
                 &runtime,
                 app_context.value(),
                 order(&[later_item.value(), explicit_item.value()]),
-            ).unwrap();
-            assert!(!ranked_popup.is_current(), "Children reordering retires the same order authority");
-            assert_eq!(get(&select(explicit_item.value()), "Position").unwrap(), Value::Num(1.));
-            assert_eq!(get(&select(later_item.value()), "Position").unwrap(), Value::Num(2.));
+            )
+            .unwrap();
+            assert!(
+                !ranked_popup.is_current(),
+                "Children reordering retires the same order authority"
+            );
+            assert_eq!(
+                get(&select(explicit_item.value()), "Position").unwrap(),
+                Value::Num(1.)
+            );
+            assert_eq!(
+                get(&select(later_item.value()), "Position").unwrap(),
+                Value::Num(2.)
+            );
             let start = snapshot();
-            assert!(set_menu(bar_sibling.value(), &[
-                Value::from("Label"), Value::from("Unpublished"), Value::from("Type"), Value::from("wrong"),
-            ]).is_err());
+            assert!(set_menu(
+                bar_sibling.value(),
+                &[
+                    Value::from("Label"),
+                    Value::from("Unpublished"),
+                    Value::from("Type"),
+                    Value::from("wrong"),
+                ]
+            )
+            .is_err());
             assert!(snapshot().scene_lease.shares_lease(&start.scene_lease));
             assert_eq!(
                 get(&bar_selection(), "Label").unwrap(),
@@ -1294,9 +1441,11 @@ mod tests {
             );
             let before = host.presented_scene_count();
             host.refuse_scene_updates(true);
-            assert!(set_menu(bar_sibling.value(), &[
-                Value::from("Label"), Value::from("Rejected projection"),
-            ]).is_err());
+            assert!(set_menu(
+                bar_sibling.value(),
+                &[Value::from("Label"), Value::from("Rejected projection"),]
+            )
+            .is_err());
             assert_eq!(host.presented_scene_count(), before);
             assert!(snapshot().scene_lease.shares_lease(&start.scene_lease));
             assert_eq!(
@@ -1304,34 +1453,54 @@ mod tests {
                 Value::CharArray(runmat_value::CharArray::new_row("Inspect")),
             );
             // Owner metadata can change without scheduling a paint.
-            set_menu(bar_sibling.value(), &[
-                Value::from("Tag"), Value::from("my-menu"),
-            ]).unwrap();
+            set_menu(
+                bar_sibling.value(),
+                &[Value::from("Tag"), Value::from("my-menu")],
+            )
+            .unwrap();
             assert_eq!(host.presented_scene_count(), before);
             assert!(snapshot().scene_lease.shares_lease(&start.scene_lease));
             host.refuse_scene_updates(false);
-            let tooltip = Value::Cell(runmat_value::CellArray::new(
-                vec![
-                    Value::CharArray(runmat_value::CharArray::new_row("Inspect this Figure")),
-                    Value::CharArray(runmat_value::CharArray::new_row("Second line")),
-                ],
-                1, 2,
-            ).unwrap());
+            let tooltip = Value::Cell(
+                runmat_value::CellArray::new(
+                    vec![
+                        Value::CharArray(runmat_value::CharArray::new_row("Inspect this Figure")),
+                        Value::CharArray(runmat_value::CharArray::new_row("Second line")),
+                    ],
+                    1,
+                    2,
+                )
+                .unwrap(),
+            );
             let user_data = Value::Int(runmat_value::IntValue::U8(42));
-            set_menu(bar_sibling.value(), &[
-                Value::from("Label"), Value::from("Paired label"), Value::from("Enable"), Value::Int(runmat_value::IntValue::U8(0)),
-                Value::from("Tooltip"), tooltip.clone(), Value::from("UserData"), user_data.clone(),
-                Value::from("Accelerator"), Value::from("Å"),
-                Value::from("ForegroundColor"), Value::from("#F00"),
-            ]).unwrap();
+            set_menu(
+                bar_sibling.value(),
+                &[
+                    Value::from("Label"),
+                    Value::from("Paired label"),
+                    Value::from("Enable"),
+                    Value::Int(runmat_value::IntValue::U8(0)),
+                    Value::from("Tooltip"),
+                    tooltip.clone(),
+                    Value::from("UserData"),
+                    user_data.clone(),
+                    Value::from("Accelerator"),
+                    Value::from("Å"),
+                    Value::from("ForegroundColor"),
+                    Value::from("#F00"),
+                ],
+            )
+            .unwrap();
             assert_eq!(host.presented_scene_count(), before + 1);
             let patched = snapshot();
             let row = &patched.figure.app_menu_bar().unwrap().items()[1];
             assert_eq!(row.text, "Paired label");
             assert_eq!(row.tooltip, "Inspect this Figure\nSecond line");
             assert_eq!(row.foreground, Some([255, 0, 0]));
-            assert_eq!(get(&bar_selection(), "ForegroundColor").unwrap(),
-                Value::Tensor(Tensor::new(vec![1., 0., 0.], vec![1, 3]).unwrap()));
+            assert_eq!(
+                get(&bar_selection(), "ForegroundColor").unwrap(),
+                Value::Tensor(Tensor::new(vec![1., 0., 0.], vec![1, 3]).unwrap())
+            );
             assert_eq!(get(&bar_selection(), "Tooltip").unwrap(), tooltip);
             assert_eq!(get(&bar_selection(), "UserData").unwrap(), user_data);
             assert_eq!(
@@ -1340,95 +1509,193 @@ mod tests {
             );
             assert!(!row.enabled);
             assert!(!patched.scene_lease.shares_lease(&start.scene_lease));
-            set_menu(bar_sibling.value(), &[
-                Value::from("Text"), Value::from("Inspect"), Value::from("Enable"), Value::Bool(true),
-            ]).unwrap();
-            assert!(set_menu(menu.value(), &[
-                Value::from("Parent"), bar_child.value().clone(),
-            ]).is_err(), "moving to a descendant must not create a cycle");
+            set_menu(
+                bar_sibling.value(),
+                &[
+                    Value::from("Text"),
+                    Value::from("Inspect"),
+                    Value::from("Enable"),
+                    Value::Bool(true),
+                ],
+            )
+            .unwrap();
+            assert!(
+                set_menu(
+                    menu.value(),
+                    &[Value::from("Parent"), bar_child.value().clone(),]
+                )
+                .is_err(),
+                "moving to a descendant must not create a cycle"
+            );
             let original = select(bar_child.value()).receiver().clone();
             let before_move = snapshot();
             host.refuse_scene_updates(true);
-            assert!(set_menu(bar_child.value(), &[
-                Value::from("Parent"), app.value().clone(),
-            ]).is_err());
-            assert!(snapshot().scene_lease.shares_lease(&before_move.scene_lease));
-            assert_eq!(get(&select(bar_child.value()), "Parent").unwrap(), menu.value().clone());
+            assert!(set_menu(
+                bar_child.value(),
+                &[Value::from("Parent"), app.value().clone(),]
+            )
+            .is_err());
+            assert!(snapshot()
+                .scene_lease
+                .shares_lease(&before_move.scene_lease));
+            assert_eq!(
+                get(&select(bar_child.value()), "Parent").unwrap(),
+                menu.value().clone()
+            );
             host.refuse_scene_updates(false);
             let presentations = host.presented_scene_count();
-            set_menu(bar_child.value(), &[
-                Value::from("Parent"), app.value().clone(),
-            ]).unwrap();
+            set_menu(
+                bar_child.value(),
+                &[Value::from("Parent"), app.value().clone()],
+            )
+            .unwrap();
             assert_eq!(host.presented_scene_count(), presentations + 2);
             assert!(select(bar_child.value()).receiver().shares_lease(&original));
-            assert!(snapshot().figure.app_menu_bar().unwrap().items().iter().all(|row| row.text != "Open"));
+            assert!(snapshot()
+                .figure
+                .app_menu_bar()
+                .unwrap()
+                .items()
+                .iter()
+                .all(|row| row.text != "Open"));
             let destination_bar = select(app.value()).scene_snapshot_entry().unwrap();
-            assert_eq!(destination_bar.figure.app_menu_bar().unwrap().items()[0].text, "Open");
-            set_menu(bar_child.value(), &[
-                Value::from("Parent"), app_context.value().clone(),
-            ]).unwrap();
-            assert!(select(app.value()).scene_snapshot_entry().unwrap().figure.app_menu_bar().is_none());
-            assert_eq!(get(&select(bar_child.value()), "Parent").unwrap(), app_context.value().clone());
+            assert_eq!(
+                destination_bar.figure.app_menu_bar().unwrap().items()[0].text,
+                "Open"
+            );
+            set_menu(
+                bar_child.value(),
+                &[Value::from("Parent"), app_context.value().clone()],
+            )
+            .unwrap();
+            assert!(select(app.value())
+                .scene_snapshot_entry()
+                .unwrap()
+                .figure
+                .app_menu_bar()
+                .is_none());
+            assert_eq!(
+                get(&select(bar_child.value()), "Parent").unwrap(),
+                app_context.value().clone()
+            );
             assert!(select(bar_child.value()).receiver().shares_lease(&original));
-            set_menu(bar_child.value(), &[
-                Value::from("Parent"), context.value().clone(),
-            ]).unwrap();
-            assert_eq!(get(&select(bar_child.value()), "Parent").unwrap(), context.value().clone());
+            set_menu(
+                bar_child.value(),
+                &[Value::from("Parent"), context.value().clone()],
+            )
+            .unwrap();
+            assert_eq!(
+                get(&select(bar_child.value()), "Parent").unwrap(),
+                context.value().clone()
+            );
             assert!(select(bar_child.value()).receiver().shares_lease(&original));
             assert_eq!(
                 get(&select(context.value()), "Children").unwrap(),
                 order(&[bar_child.value(), child.value(), other.value()]),
                 "a moved child follows the destination's original paint order",
             );
-            set_menu(bar_child.value(), &[
-                Value::from("Parent"), menu.value().clone(),
-            ]).unwrap();
+            set_menu(
+                bar_child.value(),
+                &[Value::from("Parent"), menu.value().clone()],
+            )
+            .unwrap();
             let before_constructor = snapshot();
-            assert!(create(&runtime, Role::Item, &[
-                menu.value().clone(), Value::from("MenuSelectedFcn"), Value::Bool(true),
-            ]).is_err());
-            assert!(snapshot().scene_lease.shares_lease(&before_constructor.scene_lease));
+            assert!(create(
+                &runtime,
+                Role::Item,
+                &[
+                    menu.value().clone(),
+                    Value::from("MenuSelectedFcn"),
+                    Value::Bool(true),
+                ]
+            )
+            .is_err());
+            assert!(snapshot()
+                .scene_lease
+                .shares_lease(&before_constructor.scene_lease));
             let constructor_action = Value::from("menu_from_constructor");
-            let with_action = create(&runtime, Role::Item, &[
-                menu.value().clone(), Value::from("Text"), Value::from("New Action"),
-                Value::from("MenuSelectedFcn"), constructor_action.clone(),
-            ]).unwrap();
+            let with_action = create(
+                &runtime,
+                Role::Item,
+                &[
+                    menu.value().clone(),
+                    Value::from("Text"),
+                    Value::from("New Action"),
+                    Value::from("MenuSelectedFcn"),
+                    constructor_action.clone(),
+                ],
+            )
+            .unwrap();
             let with_action_selection = select(with_action.value());
-            assert_eq!(get(&with_action_selection, "MenuSelectedFcn").unwrap(), constructor_action);
-            assert!(commands.borrow().is_empty(), "authoring a callback does not run it");
-            let (ingress, payload) = app_menu::capture_bar_selection(&runtime, &with_action_selection)
-                .unwrap().unwrap();
-            let ticket = ingress.request_menu_fixture(GraphicsCallbackHostEvent {
-                figure: figure.as_u32(), kind: GraphicsCallbackKind::MenuSelected, position: None,
-            }, payload).unwrap();
+            assert_eq!(
+                get(&with_action_selection, "MenuSelectedFcn").unwrap(),
+                constructor_action
+            );
+            assert!(
+                commands.borrow().is_empty(),
+                "authoring a callback does not run it"
+            );
+            let (ingress, payload) =
+                app_menu::capture_bar_selection(&runtime, &with_action_selection)
+                    .unwrap()
+                    .unwrap();
+            let ticket = ingress
+                .request_menu_fixture(
+                    GraphicsCallbackHostEvent {
+                        figure: figure.as_u32(),
+                        kind: GraphicsCallbackKind::MenuSelected,
+                        position: None,
+                    },
+                    payload,
+                )
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::Completed));
+            assert_eq!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::Completed)
+            );
             assert_eq!(commands.borrow().as_slice(), ["menu_from_constructor"]);
             commands.borrow_mut().clear();
             let presentations = host.presented_scene_count();
             let mixed_action = Value::from("menu_mixed_edit");
-            set_menu(with_action.value(), &[
-                Value::from("Text"), Value::from("Edited Action"),
-                Value::from("MenuSelectedFcn"), mixed_action.clone(),
-            ]).unwrap();
+            set_menu(
+                with_action.value(),
+                &[
+                    Value::from("Text"),
+                    Value::from("Edited Action"),
+                    Value::from("MenuSelectedFcn"),
+                    mixed_action.clone(),
+                ],
+            )
+            .unwrap();
             let edited = select(with_action.value());
             assert_eq!(host.presented_scene_count(), presentations + 1);
             assert_eq!(get(&edited, "MenuSelectedFcn").unwrap(), mixed_action);
-            assert_eq!(get(&edited, "Text").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("Edited Action")));
+            assert_eq!(
+                get(&edited, "Text").unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("Edited Action"))
+            );
             let before_rejected_delete = snapshot();
             let invalid_output = futures::executor::block_on(
                 crate::call_builtin_sequence_async_with_outputs_in_context(
-                    &runtime, "delete", &[with_action.value().clone()], 1,
+                    &runtime,
+                    "delete",
+                    &[with_action.value().clone()],
+                    1,
                 ),
             );
             assert!(matches!(invalid_output, Err(error)
                 if error.identifier() == Some("RunMat:delete:TooManyOutputs")));
             assert!(graphics_receiver_valid(edited.receiver()));
-            assert!(snapshot().scene_lease.shares_lease(&before_rejected_delete.scene_lease));
+            assert!(snapshot()
+                .scene_lease
+                .shares_lease(&before_rejected_delete.scene_lease));
             delete(&select(with_action.value())).unwrap();
             let command = Value::from("menu_first");
             let replacement_command = Value::from("menu_replacement");
-            let set_on_select = |runtime: &RuntimeContext, selected: &GraphicsPropertySelection, callback: &Value| {
+            let set_on_select = |runtime: &RuntimeContext,
+                                 selected: &GraphicsPropertySelection,
+                                 callback: &Value| {
                 futures::executor::block_on(app_menu::set_on_select(runtime, selected, callback))
             };
             let set_on_opening = |selected: &GraphicsPropertySelection, callback: &Value| {
@@ -1440,13 +1707,19 @@ mod tests {
             assert!(app_menu::capture_bar_selection(&runtime, &select(child.value())).is_err());
             set_on_select(&runtime, &bar_selection(), &command).unwrap();
             let selected_bar = snapshot();
-            let slot = selected_bar.figure.app_menu_bar().unwrap().active_accelerator('å').unwrap();
+            let slot = selected_bar
+                .figure
+                .app_menu_bar()
+                .unwrap()
+                .active_accelerator('å')
+                .unwrap();
             assert!(app_menu::matches_paint_slot(
-                &figure_receiver, &selected_bar.scene_lease, bar_selection().receiver(), slot,
+                &figure_receiver,
+                &selected_bar.scene_lease,
+                bar_selection().receiver(),
+                slot,
             ));
-            assert!(
-                set_on_select(&runtime, &bar_selection(), &Value::Bool(false)).is_err()
-            );
+            assert!(set_on_select(&runtime, &bar_selection(), &Value::Bool(false)).is_err());
             assert_eq!(get(&bar_selection(), "MenuSelectedFcn").unwrap(), command);
             let project = || {
                 app_menu::capture_bar_selection(&runtime, &bar_selection())
@@ -1474,13 +1747,24 @@ mod tests {
                 .unwrap();
             let old_action_scene = snapshot();
             host.refuse_scene_updates(true);
-            assert!(set_menu(bar_sibling.value(), &[
-                Value::from("Text"), Value::from("Rejected replacement"),
-                Value::from("MenuSelectedFcn"), replacement_command.clone(),
-            ]).is_err());
-            assert!(snapshot().scene_lease.shares_lease(&old_action_scene.scene_lease));
+            assert!(set_menu(
+                bar_sibling.value(),
+                &[
+                    Value::from("Text"),
+                    Value::from("Rejected replacement"),
+                    Value::from("MenuSelectedFcn"),
+                    replacement_command.clone(),
+                ]
+            )
+            .is_err());
+            assert!(snapshot()
+                .scene_lease
+                .shares_lease(&old_action_scene.scene_lease));
             assert_eq!(get(&bar_selection(), "MenuSelectedFcn").unwrap(), command);
-            assert_eq!(get(&bar_selection(), "Text").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("Inspect")));
+            assert_eq!(
+                get(&bar_selection(), "Text").unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("Inspect"))
+            );
             host.refuse_scene_updates(false);
             set_on_select(&runtime, &bar_selection(), &replacement_command).unwrap();
             let new_action_scene = snapshot();
@@ -1558,31 +1842,50 @@ mod tests {
                 panic!("expected the selected app Menu item source");
             };
             let expected_app_item_target = app_item_source.target;
-            let label_args = |parent: &Value, menu: &Value| [
-                parent.clone(),
-                Value::from("Text"),
-                Value::from("Selected Label"),
-                Value::from("ContextMenu"),
-                menu.clone(),
-            ];
-            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
-            let create_label = |args: &[Value]| futures::executor::block_on(
-                crate::call_builtin_async_with_outputs_in_context(&runtime, "uilabel", args, 1),
-            );
-            #[cfg(not(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
-            let create_label = |args: &[Value]| futures::executor::block_on(
-                super::super::app_control::create_label(
-                    &runtime, FunctionArgumentView::from_slice(args),
-                ),
-            );
-            #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+            let label_args = |parent: &Value, menu: &Value| {
+                [
+                    parent.clone(),
+                    Value::from("Text"),
+                    Value::from("Selected Label"),
+                    Value::from("ContextMenu"),
+                    menu.clone(),
+                ]
+            };
+            #[cfg(all(
+                feature = "menu-qualification",
+                feature = "gui",
+                not(target_arch = "wasm32")
+            ))]
+            let create_label = |args: &[Value]| {
+                futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                    &runtime, "uilabel", args, 1,
+                ))
+            };
+            #[cfg(not(all(
+                feature = "menu-qualification",
+                feature = "gui",
+                not(target_arch = "wasm32")
+            )))]
+            let create_label = |args: &[Value]| {
+                futures::executor::block_on(super::super::app_control::create_label(
+                    &runtime,
+                    FunctionArgumentView::from_slice(args),
+                ))
+            };
+            #[cfg(all(
+                feature = "menu-qualification",
+                feature = "gui",
+                not(target_arch = "wasm32")
+            ))]
             {
                 for name in ["uimenu", "uicontextmenu", "uilabel"] {
                     assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
                     assert!(runtime.selected_graphics_language_binding(name).is_none());
                 }
                 host.select_menu_owner(&runtime);
-                let foreign = foreign.clone().with_service_ports(runtime.service_ports().clone());
+                let foreign = foreign
+                    .clone()
+                    .with_service_ports(runtime.service_ports().clone());
                 for name in ["uimenu", "uicontextmenu", "uilabel"] {
                     assert!(foreign.selected_graphics_language_binding(name).is_none());
                     assert!(runtime.selected_graphics_language_binding(name).is_some());
@@ -1590,19 +1893,31 @@ mod tests {
                 let before = select(app.value()).scene_snapshot_entry().unwrap();
                 assert!(futures::executor::block_on(
                     crate::call_builtin_async_with_outputs_in_context(
-                        &runtime, "uilabel", &label_args(app.value(), app_open.value()), 2,
+                        &runtime,
+                        "uilabel",
+                        &label_args(app.value(), app_open.value()),
+                        2,
                     ),
-                ).is_err());
-                assert!(select(app.value()).scene_lease().shares_lease(&before.scene_lease));
+                )
+                .is_err());
+                assert!(select(app.value())
+                    .scene_lease()
+                    .shares_lease(&before.scene_lease));
             }
             let before = select(app.value()).scene_snapshot_entry().unwrap();
             assert!(create_label(&label_args(app.value(), context.value())).is_err());
-            assert!(select(app.value()).scene_lease().shares_lease(&before.scene_lease));
+            assert!(select(app.value())
+                .scene_lease()
+                .shares_lease(&before.scene_lease));
             let selected_label = create_label(&label_args(app.value(), app_open.value())).unwrap();
             assert_eq!(
                 super::super::app_control::read(
-                    Some(&runtime), &select(selected_label.value()), Some("Parent"), "get",
-                ).unwrap(),
+                    Some(&runtime),
+                    &select(selected_label.value()),
+                    Some("Parent"),
+                    "get",
+                )
+                .unwrap(),
                 app.value().clone(),
             );
             let Value::HandleObject(label_handle) = selected_label.value() else {
@@ -1610,14 +1925,22 @@ mod tests {
             };
             let label_target = label_handle.target;
             let create_grid = |menu: &Value| {
-                let args = [app.value().clone(), Value::from("ContextMenu"), menu.clone()];
+                let args = [
+                    app.value().clone(),
+                    Value::from("ContextMenu"),
+                    menu.clone(),
+                ];
                 futures::executor::block_on(super::super::app_control::create_grid_layout(
-                    &runtime, FunctionArgumentView::from_slice(&args),
+                    &runtime,
+                    FunctionArgumentView::from_slice(&args),
                 ))
             };
             let before = select(app.value());
             assert!(create_grid(context.value()).is_err());
-            assert!(before.ensure_current().is_ok(), "a foreign menu must not publish a Grid");
+            assert!(
+                before.ensure_current().is_ok(),
+                "a foreign menu must not publish a Grid"
+            );
             let selected_grid = create_grid(app_open.value()).unwrap();
             let Value::HandleObject(grid_handle) = selected_grid.value() else {
                 panic!("expected exact typed GridLayout");
@@ -1652,18 +1975,31 @@ mod tests {
                         let Value::Object(event) = &args[1] else {
                             panic!("expected a typed component context opening event");
                         };
-                        assert_eq!(event.class_name().display_name(), "matlab.ui.eventdata.ContextMenuOpeningData");
+                        assert_eq!(
+                            event.class_name().display_name(),
+                            "matlab.ui.eventdata.ContextMenuOpeningData"
+                        );
                         assert_eq!(event.property("Source"), Some(&args[0]));
                         assert_eq!(
                             event.property("EventName"),
-                            Some(&Value::CharArray(runmat_value::CharArray::new_row("ContextMenuOpening")))
+                            Some(&Value::CharArray(runmat_value::CharArray::new_row(
+                                "ContextMenuOpening"
+                            )))
                         );
                         let Some(Value::HandleObject(target)) = event.property("ContextObject")
                         else {
                             panic!("context event should carry the real component");
                         };
-                        assert_eq!(target.target, if function == 29_506 { label_target } else { grid_target });
-                        let Some(Value::Struct(location)) = event.property("InteractionInformation")
+                        assert_eq!(
+                            target.target,
+                            if function == 29_506 {
+                                label_target
+                            } else {
+                                grid_target
+                            }
+                        );
+                        let Some(Value::Struct(location)) =
+                            event.property("InteractionInformation")
                         else {
                             panic!("context event should carry measured interaction");
                         };
@@ -1673,7 +2009,9 @@ mod tests {
                         ] {
                             assert_eq!(
                                 location.fields.get(field),
-                                Some(&Value::Tensor(Tensor::new(value.to_vec(), vec![1, 2]).unwrap()))
+                                Some(&Value::Tensor(
+                                    Tensor::new(value.to_vec(), vec![1, 2]).unwrap()
+                                ))
                             );
                         }
                         assert_eq!(location.fields.len(), 2);
@@ -1685,7 +2023,9 @@ mod tests {
                             assert_eq!(args.len(), 2);
                             grid_observed.fetch_add(1, Ordering::SeqCst);
                         }
-                        return Box::pin(async { Ok(crate::execution::RootedValueSequence::empty()) });
+                        return Box::pin(async {
+                            Ok(crate::execution::RootedValueSequence::empty())
+                        });
                     }
                     let Value::Tensor(event) = &args[1] else {
                         panic!(
@@ -1752,19 +2092,30 @@ mod tests {
                 futures::executor::block_on(replaced_by_handle),
                 Err(GraphicsCallbackHostFailure::Retired)
             );
-            set_menu(bar_sibling.value(), &[
-                Value::from("Parent"), context.value().clone(),
-            ]).unwrap();
+            set_menu(
+                bar_sibling.value(),
+                &[Value::from("Parent"), context.value().clone()],
+            )
+            .unwrap();
             let (ingress, payload) = app_menu::capture_context_selection(
-                &runtime, &current_figure(), context_selection.receiver(), bar_selection().receiver(),
-            ).unwrap();
+                &runtime,
+                &current_figure(),
+                context_selection.receiver(),
+                bar_selection().receiver(),
+            )
+            .unwrap();
             let ticket = ingress.request_menu_fixture(event, payload).unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::Completed));
+            assert_eq!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::Completed)
+            );
             assert_eq!(calls.load(Ordering::SeqCst), 3);
-            set_menu(bar_sibling.value(), &[
-                Value::from("Parent"), menu.value().clone(),
-            ]).unwrap();
+            set_menu(
+                bar_sibling.value(),
+                &[Value::from("Parent"), menu.value().clone()],
+            )
+            .unwrap();
             let context_callback = || {
                 app_menu::capture_context_selection(
                     &runtime,
@@ -1790,17 +2141,43 @@ mod tests {
                 .is_err(),
                 "a branch cannot masquerade as a leaf selection"
             );
-            set_on_select(&runtime, &select(child.value()), &Value::from("context_branch")).unwrap();
-            assert!(app_menu::capture_context_item(
-                &runtime, &current_figure(), context_selection.receiver(), &nested_receiver, true,
-            ).is_err(), "a leaf cannot masquerade as a presented branch");
+            set_on_select(
+                &runtime,
+                &select(child.value()),
+                &Value::from("context_branch"),
+            )
+            .unwrap();
+            assert!(
+                app_menu::capture_context_item(
+                    &runtime,
+                    &current_figure(),
+                    context_selection.receiver(),
+                    &nested_receiver,
+                    true,
+                )
+                .is_err(),
+                "a leaf cannot masquerade as a presented branch"
+            );
             let (branch_ingress, branch_payload) = app_menu::capture_context_item(
-                &runtime, &current_figure(), context_selection.receiver(), child_selection.receiver(), true,
-            ).unwrap();
-            let branch = branch_ingress.request_menu_fixture(event, branch_payload).unwrap();
+                &runtime,
+                &current_figure(),
+                context_selection.receiver(),
+                child_selection.receiver(),
+                true,
+            )
+            .unwrap();
+            let branch = branch_ingress
+                .request_menu_fixture(event, branch_payload)
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(branch), Ok(GraphicsCallbackResult::Completed));
-            assert_eq!(commands.borrow_mut().pop().as_deref(), Some("context_branch"));
+            assert_eq!(
+                futures::executor::block_on(branch),
+                Ok(GraphicsCallbackResult::Completed)
+            );
+            assert_eq!(
+                commands.borrow_mut().pop().as_deref(),
+                Some("context_branch")
+            );
             let (ingress, payload) = context_callback();
             assert!(ingress.request_bound(event, payload.clone()).is_err());
             let leaf = ingress
@@ -1850,72 +2227,124 @@ mod tests {
             let focus = GraphicsPropertySelection::capture(figure_receiver.clone()).unwrap();
             let authority = PropertyMutationTarget::selected(focus).with_runtime(Some(&runtime));
             select_current_figure_if_exists_for_property(&authority, figure).unwrap();
-            let axes_alias = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
-                &runtime, "gca", &[], 1,
-            )).unwrap();
+            let axes_alias = futures::executor::block_on(
+                crate::call_builtin_async_with_outputs_in_context(&runtime, "gca", &[], 1),
+            )
+            .unwrap();
             let Value::Num(axis_number) = axes_alias.value() else {
                 panic!("ordinary gca must retain its published numeric alias");
             };
-            assert!(axes_receiver_for_alias(*axis_number as u64).unwrap().shares_lease(&axes));
+            assert!(axes_receiver_for_alias(*axis_number as u64)
+                .unwrap()
+                .shares_lease(&axes));
             let axes_value = graphics_receiver_object(axes.clone()).unwrap().unwrap();
             let set_axis_as = |owner: &RuntimeContext, property: &'static str, value: Value| {
-                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                    owner, "set", &[axes_alias.value().clone(), Value::from(property), value], 0,
-                ))
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        owner,
+                        "set",
+                        &[axes_alias.value().clone(), Value::from(property), value],
+                        0,
+                    ),
+                )
             };
             let set_axis = |property, value| set_axis_as(&runtime, property, value);
             let read_graphics = |owner: &RuntimeContext, value: &Value, property| {
                 futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
-                    owner, "get", &[value.clone(), Value::from(property)], 1,
-                )).map(|result| result.value().clone())
+                    owner,
+                    "get",
+                    &[value.clone(), Value::from(property)],
+                    1,
+                ))
+                .map(|result| result.value().clone())
             };
-            let read_axes = |property| read_graphics(&runtime, axes_alias.value(), property).unwrap();
-            assert!(matches!(read_axes("ContextMenu"), Value::ObjectArray(array) if array.is_empty()));
+            let read_axes =
+                |property| read_graphics(&runtime, axes_alias.value(), property).unwrap();
+            assert!(
+                matches!(read_axes("ContextMenu"), Value::ObjectArray(array) if array.is_empty())
+            );
             let scene_before_refusal = select(&axes_value).scene_lease().clone();
             assert!(set_axis_as(&foreign, "ContextMenu", context.value().clone()).is_err());
             assert!(read_graphics(&foreign, axes_alias.value(), "ContextMenu").is_err());
             assert!(set_axis("ContextMenu", app_open.value().clone()).is_err());
             assert!(scene_before_refusal.shares_lease(select(&axes_value).scene_lease()));
             set_axis("ContextMenu", context.value().clone()).unwrap();
-            assert_eq!(read_graphics(&runtime, &axes_value, "ContextMenu").unwrap(), *context.value());
+            assert_eq!(
+                read_graphics(&runtime, &axes_value, "ContextMenu").unwrap(),
+                *context.value()
+            );
             let empty = Tensor::new(Vec::new(), vec![0, 0]).unwrap();
             set_axis("ContextMenu", Value::Tensor(empty)).unwrap();
-            assert!(matches!(read_axes("UIContextMenu"), Value::ObjectArray(array) if array.is_empty()));
+            assert!(
+                matches!(read_axes("UIContextMenu"), Value::ObjectArray(array) if array.is_empty())
+            );
             set_axis("UIContextMenu", context.value().clone()).unwrap();
             let classic_children = futures::executor::block_on(
                 crate::call_builtin_sequence_async_with_outputs_in_context(
-                    &runtime, "get", &[numeric.clone(), Value::from("Children")], 1,
+                    &runtime,
+                    "get",
+                    &[numeric.clone(), Value::from("Children")],
+                    1,
                 ),
-            ).unwrap();
-            let [Value::ObjectArray(ordinary_children)] = classic_children.value().as_slice() else {
+            )
+            .unwrap();
+            let [Value::ObjectArray(ordinary_children)] = classic_children.value().as_slice()
+            else {
                 panic!("an ordinary Figure can mix menu and axes handles");
             };
             assert!(ordinary_children.data().contains(context.value()));
             assert!(ordinary_children.data().contains(menu.value()));
-            assert!(ordinary_children.data().iter()
+            assert!(ordinary_children
+                .data()
+                .iter()
                 .any(|child| select(child).receiver().shares_lease(&axes)));
-            let recipient = || app_menu::axes_context_recipient(registry().figures.get(&figure).unwrap(), 0).unwrap();
-            assert!(recipient().shares_lease(&axes), "the R2026a default captures the Axes itself");
-            assert_eq!(read_axes("PickableParts"), Value::CharArray(runmat_value::CharArray::new_row("all")));
+            let recipient = || {
+                app_menu::axes_context_recipient(registry().figures.get(&figure).unwrap(), 0)
+                    .unwrap()
+            };
+            assert!(
+                recipient().shares_lease(&axes),
+                "the R2026a default captures the Axes itself"
+            );
+            assert_eq!(
+                read_axes("PickableParts"),
+                Value::CharArray(runmat_value::CharArray::new_row("all"))
+            );
             assert_eq!(read_axes("ContextMenu"), context.value().clone());
             assert_eq!(read_axes("UIContextMenu"), context.value().clone());
             let (stale_ingress, stale_payload) = app_menu::capture_context_opening(
-                &runtime, &select(&axes_value), context_selection.receiver(),
-            ).unwrap();
-            let stale_axis = stale_ingress.request_menu_fixture(opening, stale_payload).unwrap();
+                &runtime,
+                &select(&axes_value),
+                context_selection.receiver(),
+            )
+            .unwrap();
+            let stale_axis = stale_ingress
+                .request_menu_fixture(opening, stale_payload)
+                .unwrap();
             set_axis("HitTest", Value::from("off")).unwrap();
             assert_eq!(read_axes("HitTest"), Value::Bool(false));
             assert!(recipient().shares_lease(&figure_receiver));
             assert!(app_menu::capture_context_opening(
-                &runtime, &select(&axes_value), context_selection.receiver(),
-            ).is_err());
+                &runtime,
+                &select(&axes_value),
+                context_selection.receiver(),
+            )
+            .is_err());
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(stale_axis), Err(GraphicsCallbackHostFailure::Retired));
+            assert_eq!(
+                futures::executor::block_on(stale_axis),
+                Err(GraphicsCallbackHostFailure::Retired)
+            );
             set_axis("HitTest", Value::Bool(true)).unwrap();
             set_axis("PickableParts", Value::from("none")).unwrap();
             assert!(recipient().shares_lease(&figure_receiver));
             set_axis("PickableParts", Value::from("visible")).unwrap();
-            let mut style = clone_figure(figure).unwrap().axes_metadata(0).unwrap().axes_style.clone();
+            let mut style = clone_figure(figure)
+                .unwrap()
+                .axes_metadata(0)
+                .unwrap()
+                .axes_style
+                .clone();
             style.visible = false;
             set_axes_style_for_axes(figure, 0, style.clone()).unwrap();
             assert!(recipient().shares_lease(&figure_receiver));
@@ -1924,55 +2353,108 @@ mod tests {
             style.visible = true;
             set_axes_style_for_axes(figure, 0, style).unwrap();
             let (ingress, payload) = app_menu::capture_context_opening(
-                &runtime, &select(&axes_value), context_selection.receiver(),
-            ).unwrap();
+                &runtime,
+                &select(&axes_value),
+                context_selection.receiver(),
+            )
+            .unwrap();
             let ticket = ingress.request_menu_fixture(opening, payload).unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert!(matches!(futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::ContextMenuOpened(_))));
+            assert!(matches!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::ContextMenuOpened(_))
+            ));
             assert_eq!(calls.load(Ordering::SeqCst), 4);
             {
-                use runmat_plot::core::{FigureSeriesPrimitive, FigureSeriesPrimitiveKind::LineStroke};
+                use runmat_plot::core::{
+                    FigureSeriesPrimitive, FigureSeriesPrimitiveKind::LineStroke,
+                };
                 let indices = {
                     let mut guard = registry();
                     let state = get_state_mut(&mut guard, figure);
-                    [0., 1.].map(|offset| state.figure.add_line_plot_on_axes(
-                        runmat_plot::plots::LinePlot::new(vec![0., 1.], vec![offset, offset + 1.]).unwrap(), 0,
-                    ))
+                    [0., 1.].map(|offset| {
+                        state.figure.add_line_plot_on_axes(
+                            runmat_plot::plots::LinePlot::new(
+                                vec![0., 1.],
+                                vec![offset, offset + 1.],
+                            )
+                            .unwrap(),
+                            0,
+                        )
+                    })
                 };
                 let line = indices.map(|index| {
                     let id = register_line_handle(figure, 0, index) as u64;
                     let receiver = plot_child_graphics_receiver(id).unwrap().unwrap();
-                    (graphics_receiver_object(receiver.clone()).unwrap().unwrap(), receiver)
+                    (
+                        graphics_receiver_object(receiver.clone()).unwrap().unwrap(),
+                        receiver,
+                    )
                 });
                 let properties = |slot: usize, property, value| {
-                    futures::executor::block_on(super::super::super::properties::set_receiver_properties_with_runtime(
-                        Some(&runtime), &line[slot].0,
-                        FunctionArgumentView::from_slice(&[Value::from(property), value]), "set",
-                    ))
+                    futures::executor::block_on(
+                        super::super::super::properties::set_receiver_properties_with_runtime(
+                            Some(&runtime),
+                            &line[slot].0,
+                            FunctionArgumentView::from_slice(&[Value::from(property), value]),
+                            "set",
+                        ),
+                    )
                 };
                 properties(0, "ContextMenu", context.value().clone()).unwrap();
-                assert_eq!(read_graphics(&runtime, &line[0].0, "ContextMenu").unwrap(), context.value().clone());
-                let ordered = [indices[1], indices[0]].map(|plot_index| FigureSeriesPrimitive { plot_index, kind: LineStroke });
+                assert_eq!(
+                    read_graphics(&runtime, &line[0].0, "ContextMenu").unwrap(),
+                    context.value().clone()
+                );
+                let ordered = [indices[1], indices[0]].map(|plot_index| FigureSeriesPrimitive {
+                    plot_index,
+                    kind: LineStroke,
+                });
                 let hit = |drawn: &[FigureSeriesPrimitive]| {
                     let guard = registry();
-                    app_menu::line_context_recipient(&guard.plot_children, guard.figures.get(&figure).unwrap(), 0, drawn)
+                    app_menu::line_context_recipient(
+                        &guard.plot_children,
+                        guard.figures.get(&figure).unwrap(),
+                        0,
+                        drawn,
+                    )
                 };
                 assert!(hit(&ordered).unwrap().shares_lease(&line[1].1));
                 properties(1, "PickableParts", Value::from("none")).unwrap();
                 assert!(hit(&ordered).unwrap().shares_lease(&line[0].1));
                 properties(0, "HitTest", Value::Bool(false)).unwrap();
-                assert!(hit(&ordered).unwrap().shares_lease(&axes), "HitTest goes to the ancestor");
+                assert!(
+                    hit(&ordered).unwrap().shares_lease(&axes),
+                    "HitTest goes to the ancestor"
+                );
                 properties(0, "HitTest", Value::Bool(true)).unwrap();
                 properties(1, "PickableParts", Value::from("all")).unwrap();
-                assert!(hit(&ordered).is_none(), "unpainted geometry cannot produce a color receipt");
+                assert!(
+                    hit(&ordered).is_none(),
+                    "unpainted geometry cannot produce a color receipt"
+                );
                 properties(1, "PickableParts", Value::from("visible")).unwrap();
-                assert!(hit(&[]).unwrap().shares_lease(&axes), "submitted miss may use the Axes");
-                assert!(hit(&[FigureSeriesPrimitive { plot_index: usize::MAX, kind: LineStroke }]).is_none());
+                assert!(
+                    hit(&[]).unwrap().shares_lease(&axes),
+                    "submitted miss may use the Axes"
+                );
+                assert!(hit(&[FigureSeriesPrimitive {
+                    plot_index: usize::MAX,
+                    kind: LineStroke
+                }])
+                .is_none());
             }
             *opening_context.borrow_mut() = Some(context_selection.receiver().clone());
             let opening_command = Value::from("context_opening");
-            set_menu(context.value(), &[Value::from("Callback"), opening_command.clone()]).unwrap();
-            assert_eq!(get(&select(context.value()), "ContextMenuOpeningFcn").unwrap(), opening_command);
+            set_menu(
+                context.value(),
+                &[Value::from("Callback"), opening_command.clone()],
+            )
+            .unwrap();
+            assert_eq!(
+                get(&select(context.value()), "ContextMenuOpeningFcn").unwrap(),
+                opening_command
+            );
             let target = current_figure();
             let (ingress, payload) =
                 app_menu::capture_context_opening(&runtime, &target, context_selection.receiver())
@@ -2001,7 +2483,12 @@ mod tests {
             let cleared = ingress.request_menu_fixture(event, payload).unwrap();
             let empty_callback = Value::CharArray(runmat_value::CharArray::new_row(""));
             set_on_select(&runtime, &bar_selection(), &empty_callback).unwrap();
-            assert!(snapshot().figure.app_menu_bar().unwrap().active_accelerator('å').is_none());
+            assert!(snapshot()
+                .figure
+                .app_menu_bar()
+                .unwrap()
+                .active_accelerator('å')
+                .is_none());
             assert_eq!(
                 get(&bar_selection(), "MenuSelectedFcn").unwrap(),
                 empty_callback
@@ -2020,9 +2507,14 @@ mod tests {
                 .unwrap()
                 .unwrap();
             let delete_context = |selected: &RuntimeContext| {
-                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                    selected, "delete", std::slice::from_ref(context.value()), 0,
-                ))
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        selected,
+                        "delete",
+                        std::slice::from_ref(context.value()),
+                        0,
+                    ),
+                )
             };
             assert!(delete_context(&foreign).is_err());
             assert!(attached.is_current(&runtime));
@@ -2033,7 +2525,9 @@ mod tests {
             host.refuse_scene_updates(false);
             delete(&select(context.value())).unwrap();
             assert!(delete_context(&runtime).is_err());
-            assert!(matches!(read_axes("ContextMenu"), Value::ObjectArray(array) if array.is_empty()));
+            assert!(
+                matches!(read_axes("ContextMenu"), Value::ObjectArray(array) if array.is_empty())
+            );
             let after_context = snapshot();
             assert!(!after_context
                 .scene_lease
@@ -2165,44 +2659,81 @@ mod tests {
                 "UIAxes opening and selection use ordinary empty events"
             );
 
-            let label_cell = Value::Cell(runmat_value::CellArray::new(
-                vec![Value::FunctionHandle("menu_fixture_label_open".into()), Value::Num(11.)],
-                1, 2,
-            ).unwrap());
+            let label_cell = Value::Cell(
+                runmat_value::CellArray::new(
+                    vec![
+                        Value::FunctionHandle("menu_fixture_label_open".into()),
+                        Value::Num(11.),
+                    ],
+                    1,
+                    2,
+                )
+                .unwrap(),
+            );
             set_on_opening(&select(app_open.value()), &label_cell).unwrap();
             let label = select(selected_label.value());
             let label_context = select(app_open.value());
-            assert_eq!(app_menu::selected_context(&runtime, &label).unwrap(), Some(label_context.receiver().clone()));
+            assert_eq!(
+                app_menu::selected_context(&runtime, &label).unwrap(),
+                Some(label_context.receiver().clone())
+            );
             assert!(
-                app_menu::capture_context_opening(&runtime, &label, label_context.receiver()).is_err(),
+                app_menu::capture_context_opening(&runtime, &label, label_context.receiver())
+                    .is_err(),
                 "unmeasured screen data must not select a typed Label callback",
             );
             let (ingress, payload) = app_menu::capture_context_opening_at(
-                &runtime, &label, label_context.receiver(), Some(point),
-            ).unwrap();
-            let ticket = ingress.request_menu_fixture(
-                GraphicsCallbackHostEvent { figure: label.scene_lease().figure(), ..opening }, payload,
-            ).unwrap();
+                &runtime,
+                &label,
+                label_context.receiver(),
+                Some(point),
+            )
+            .unwrap();
+            let ticket = ingress
+                .request_menu_fixture(
+                    GraphicsCallbackHostEvent {
+                        figure: label.scene_lease().figure(),
+                        ..opening
+                    },
+                    payload,
+                )
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
             assert!(matches!(
-                futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::ContextMenuOpened(_)),
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::ContextMenuOpened(_)),
             ));
             assert_eq!(label_calls.load(Ordering::SeqCst), 1);
             let label = select(selected_label.value());
             let (ingress, payload) = app_menu::capture_context_opening_at(
-                &runtime, &label, select(app_open.value()).receiver(), Some(point),
-            ).unwrap();
-            let stale = ingress.request_menu_fixture(
-                GraphicsCallbackHostEvent { figure: label.scene_lease().figure(), ..opening }, payload,
-            ).unwrap();
+                &runtime,
+                &label,
+                select(app_open.value()).receiver(),
+                Some(point),
+            )
+            .unwrap();
+            let stale = ingress
+                .request_menu_fixture(
+                    GraphicsCallbackHostEvent {
+                        figure: label.scene_lease().figure(),
+                        ..opening
+                    },
+                    payload,
+                )
+                .unwrap();
             attach(selected_label.value(), None).unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(stale), Err(GraphicsCallbackHostFailure::Retired));
+            assert_eq!(
+                futures::executor::block_on(stale),
+                Err(GraphicsCallbackHostFailure::Retired)
+            );
             assert_eq!(label_calls.load(Ordering::SeqCst), 1);
 
             set_on_opening(
-                &select(app_open.value()), &Value::FunctionHandle("menu_fixture_grid_open".into()),
-            ).unwrap();
+                &select(app_open.value()),
+                &Value::FunctionHandle("menu_fixture_grid_open".into()),
+            )
+            .unwrap();
             attach(app.value(), None).unwrap();
             attach(ui_axes.value(), None).unwrap();
             let grid = select(selected_grid.value());
@@ -2211,35 +2742,88 @@ mod tests {
                 app_menu::selected_context(&runtime, &grid).unwrap(),
                 Some(grid_context.receiver().clone()),
             );
-            assert!(app_menu::needs_selected_context_input(grid.figure_receiver(), grid.scene_lease()));
-            assert!(app_menu::capture_context_opening(&runtime, &grid, grid_context.receiver()).is_err());
+            assert!(app_menu::needs_selected_context_input(
+                grid.figure_receiver(),
+                grid.scene_lease()
+            ));
+            assert!(
+                app_menu::capture_context_opening(&runtime, &grid, grid_context.receiver())
+                    .is_err()
+            );
             let (ingress, payload) = app_menu::capture_context_opening_at(
-                &runtime, &grid, grid_context.receiver(), Some(point),
-            ).unwrap();
-            let ticket = ingress.request_menu_fixture(
-                GraphicsCallbackHostEvent { figure: grid.scene_lease().figure(), ..opening }, payload,
-            ).unwrap();
+                &runtime,
+                &grid,
+                grid_context.receiver(),
+                Some(point),
+            )
+            .unwrap();
+            let ticket = ingress
+                .request_menu_fixture(
+                    GraphicsCallbackHostEvent {
+                        figure: grid.scene_lease().figure(),
+                        ..opening
+                    },
+                    payload,
+                )
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
             assert!(matches!(
-                futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::ContextMenuOpened(_)),
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::ContextMenuOpened(_)),
             ));
             assert_eq!(grid_calls.load(Ordering::SeqCst), 1);
             attach(selected_grid.value(), None).unwrap();
             let grid = select(selected_grid.value());
-            assert!(!app_menu::needs_selected_context_input(grid.figure_receiver(), grid.scene_lease()));
+            assert!(!app_menu::needs_selected_context_input(
+                grid.figure_receiver(),
+                grid.scene_lease()
+            ));
 
             let original = new_figure_handle();
             let destination = new_figure_handle();
             let figure_alias = |handle: FigureHandle| Value::Num(f64::from(handle.as_u32()));
             let original_value = figure_alias(original);
             let destination_value = figure_alias(destination);
-            let selected_figure = |handle| GraphicsPropertySelection::capture(figure_graphics_receiver(handle).unwrap().unwrap()).unwrap();
-            let moving = create(&runtime, Role::Context, &[original_value.clone()]).unwrap();
-            let moving_leaf = create(&runtime, Role::Item, &[
-                moving.value().clone(), Value::from("MenuSelectedFcn"), Value::from("moved_leaf"),
-            ]).unwrap();
-            let occupied = create(&runtime, Role::Item, &[destination_value.clone(), Value::from("Text"), Value::from("Destination")]).unwrap();
-            let occupied_slot = selected_figure(destination).scene_snapshot_entry().unwrap().figure.app_menu_bar().unwrap().items()[0].slot;
+            let selected_figure = |handle| {
+                GraphicsPropertySelection::capture(
+                    figure_graphics_receiver(handle).unwrap().unwrap(),
+                )
+                .unwrap()
+            };
+            let moving = create(
+                &runtime,
+                Role::Context,
+                std::slice::from_ref(&original_value),
+            )
+            .unwrap();
+            let moving_leaf = create(
+                &runtime,
+                Role::Item,
+                &[
+                    moving.value().clone(),
+                    Value::from("MenuSelectedFcn"),
+                    Value::from("moved_leaf"),
+                ],
+            )
+            .unwrap();
+            let occupied = create(
+                &runtime,
+                Role::Item,
+                &[
+                    destination_value.clone(),
+                    Value::from("Text"),
+                    Value::from("Destination"),
+                ],
+            )
+            .unwrap();
+            let occupied_slot = selected_figure(destination)
+                .scene_snapshot_entry()
+                .unwrap()
+                .figure
+                .app_menu_bar()
+                .unwrap()
+                .items()[0]
+                .slot;
             let needs_context_input = |figure| {
                 let selected = selected_figure(figure);
                 app_menu::needs_selected_context_input(selected.receiver(), selected.scene_lease())
@@ -2248,17 +2832,44 @@ mod tests {
             attach(&original_value, Some(moving.value())).unwrap();
             assert!(needs_context_input(original), "ordinary Figures with only an attached context menu require selected pointer input");
             let old_frame = selected_figure(original);
-            assert!(old_frame.scene_snapshot_entry().unwrap().figure.app_menu_bar().is_none());
+            assert!(old_frame
+                .scene_snapshot_entry()
+                .unwrap()
+                .figure
+                .app_menu_bar()
+                .is_none());
             let original_selection = select(moving.value());
             let menu_lease = original_selection.receiver().clone();
             let leaf_lease = select(moving_leaf.value()).receiver().clone();
-            let event = |figure: FigureHandle| GraphicsCallbackHostEvent { figure: figure.as_u32(), kind: GraphicsCallbackKind::MenuSelected, position: None };
-            let capture = |figure| app_menu::capture_context_selection(&runtime, &selected_figure(figure), &menu_lease, &leaf_lease).unwrap();
+            let event = |figure: FigureHandle| GraphicsCallbackHostEvent {
+                figure: figure.as_u32(),
+                kind: GraphicsCallbackKind::MenuSelected,
+                position: None,
+            };
+            let capture = |figure| {
+                app_menu::capture_context_selection(
+                    &runtime,
+                    &selected_figure(figure),
+                    &menu_lease,
+                    &leaf_lease,
+                )
+                .unwrap()
+            };
             let (original_ingress, original_payload) = capture(original);
-            let original_ticket = original_ingress.request_menu_fixture(event(original), original_payload.clone()).unwrap();
-            let move_menu = |parent: &Value| set_menu(moving.value(), &[
-                Value::from("Parent"), parent.clone(), Value::from("Tag"), Value::from("moved"),
-            ]);
+            let original_ticket = original_ingress
+                .request_menu_fixture(event(original), original_payload.clone())
+                .unwrap();
+            let move_menu = |parent: &Value| {
+                set_menu(
+                    moving.value(),
+                    &[
+                        Value::from("Parent"),
+                        parent.clone(),
+                        Value::from("Tag"),
+                        Value::from("moved"),
+                    ],
+                )
+            };
             let foreign_figure = {
                 let _foreign = foreign.enter();
                 new_figure_handle()
@@ -2268,64 +2879,144 @@ mod tests {
             host.refuse_scene_updates(true);
             assert!(move_menu(&destination_value).is_err());
             assert_eq!(select(moving.value()).figure_handle(), original);
-            assert_eq!(app_menu::selected_context(&runtime, &selected_figure(original)).unwrap().as_ref(), Some(&menu_lease));
-            assert_eq!(get(&select(moving.value()), "Tag").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("")));
+            assert_eq!(
+                app_menu::selected_context(&runtime, &selected_figure(original))
+                    .unwrap()
+                    .as_ref(),
+                Some(&menu_lease)
+            );
+            assert_eq!(
+                get(&select(moving.value()), "Tag").unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row(""))
+            );
             host.refuse_scene_updates(false);
             move_menu(&destination_value).unwrap();
             assert!(!needs_context_input(original));
-            assert!(!app_menu::needs_selected_context_input(old_frame.receiver(), old_frame.scene_lease()));
+            assert!(!app_menu::needs_selected_context_input(
+                old_frame.receiver(),
+                old_frame.scene_lease()
+            ));
             assert!(original_selection.ensure_current().is_err());
             let moved_menu = select(moving.value());
             assert!(moved_menu.receiver().shares_lease(&menu_lease));
             assert_eq!(moved_menu.figure_handle(), destination);
-            assert!(select(moving_leaf.value()).receiver().shares_lease(&leaf_lease));
-            assert_eq!(get(&select(moving_leaf.value()), "Parent").unwrap(), moving.value().clone());
-            assert_eq!(get(&moved_menu, "Tag").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("moved")));
+            assert!(select(moving_leaf.value())
+                .receiver()
+                .shares_lease(&leaf_lease));
+            assert_eq!(
+                get(&select(moving_leaf.value()), "Parent").unwrap(),
+                moving.value().clone()
+            );
+            assert_eq!(
+                get(&moved_menu, "Tag").unwrap(),
+                Value::CharArray(runmat_value::CharArray::new_row("moved"))
+            );
             let parent = get(&moved_menu, "Parent").unwrap();
-            assert!(select(&parent).receiver().shares_lease(selected_figure(destination).receiver()));
-            assert!(app_menu::selected_context(&runtime, &selected_figure(original)).unwrap().is_none());
-            assert!(app_menu::selected_context(&runtime, &selected_figure(destination)).unwrap().is_none());
-            assert!(original_ingress.request_menu_fixture(event(original), original_payload.clone()).is_err());
+            assert!(select(&parent)
+                .receiver()
+                .shares_lease(selected_figure(destination).receiver()));
+            assert!(
+                app_menu::selected_context(&runtime, &selected_figure(original))
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                app_menu::selected_context(&runtime, &selected_figure(destination))
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(original_ingress
+                .request_menu_fixture(event(original), original_payload.clone())
+                .is_err());
 
             attach(&destination_value, Some(moving.value())).unwrap();
             let target = selected_figure(destination);
-            let popup = app_menu::project_context(&runtime, &target).unwrap().unwrap();
-            assert_ne!(popup.rows()[0].slot, occupied_slot, "paint slots are local to the destination tree");
-            assert!(app_menu::matches_paint_slot(target.receiver(), target.scene_lease(), &leaf_lease, popup.rows()[0].slot));
+            let popup = app_menu::project_context(&runtime, &target)
+                .unwrap()
+                .unwrap();
+            assert_ne!(
+                popup.rows()[0].slot,
+                occupied_slot,
+                "paint slots are local to the destination tree"
+            );
+            assert!(app_menu::matches_paint_slot(
+                target.receiver(),
+                target.scene_lease(),
+                &leaf_lease,
+                popup.rows()[0].slot
+            ));
             assert!(graphics_receiver_valid(select(occupied.value()).receiver()));
             let (dest_ingress, dest_payload) = capture(destination);
-            let fresh = dest_ingress.request_menu_fixture(event(destination), dest_payload).unwrap();
+            let fresh = dest_ingress
+                .request_menu_fixture(event(destination), dest_payload)
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(original_ticket), Err(GraphicsCallbackHostFailure::Retired));
-            assert_eq!(futures::executor::block_on(fresh), Ok(GraphicsCallbackResult::Completed));
-            assert_eq!(commands.borrow().last().map(String::as_str), Some("moved_leaf"));
+            assert_eq!(
+                futures::executor::block_on(original_ticket),
+                Err(GraphicsCallbackHostFailure::Retired)
+            );
+            assert_eq!(
+                futures::executor::block_on(fresh),
+                Ok(GraphicsCallbackResult::Completed)
+            );
+            assert_eq!(
+                commands.borrow().last().map(String::as_str),
+                Some("moved_leaf")
+            );
 
             move_menu(&original_value).unwrap();
             attach(&original_value, Some(moving.value())).unwrap();
-            let old_again = original_ingress.request_menu_fixture(event(original), original_payload).unwrap();
+            let old_again = original_ingress
+                .request_menu_fixture(event(original), original_payload)
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(old_again), Err(GraphicsCallbackHostFailure::Retired),
-                "a round-trip move must not revive the original input scene");
-            let ranked_move = create(&runtime, Role::Item, &[
-                original_value.clone(), Value::from("Text"), Value::from("Moves to first"),
-            ]).unwrap();
+            assert_eq!(
+                futures::executor::block_on(old_again),
+                Err(GraphicsCallbackHostFailure::Retired),
+                "a round-trip move must not revive the original input scene"
+            );
+            let ranked_move = create(
+                &runtime,
+                Role::Item,
+                &[
+                    original_value.clone(),
+                    Value::from("Text"),
+                    Value::from("Moves to first"),
+                ],
+            )
+            .unwrap();
             let before_move = select(ranked_move.value()).receiver().clone();
             host.refuse_scene_updates(true);
-            assert!(set_menu(ranked_move.value(), &[
-                Value::from("Parent"), destination_value.clone(),
-                Value::from("Position"), Value::Num(1.),
-            ]).is_err());
+            assert!(set_menu(
+                ranked_move.value(),
+                &[
+                    Value::from("Parent"),
+                    destination_value.clone(),
+                    Value::from("Position"),
+                    Value::Num(1.),
+                ]
+            )
+            .is_err());
             assert_eq!(select(ranked_move.value()).figure_handle(), original);
             host.refuse_scene_updates(false);
-            set_menu(ranked_move.value(), &[
-                Value::from("Parent"), destination_value.clone(),
-                Value::from("Position"), Value::Num(1.),
-            ]).unwrap();
+            set_menu(
+                ranked_move.value(),
+                &[
+                    Value::from("Parent"),
+                    destination_value.clone(),
+                    Value::from("Position"),
+                    Value::Num(1.),
+                ],
+            )
+            .unwrap();
             let selected = select(ranked_move.value());
             assert!(selected.receiver().shares_lease(&before_move));
             assert_eq!(selected.figure_handle(), destination);
             assert_eq!(get(&selected, "Position").unwrap(), Value::Num(1.));
-            assert_eq!(get(&select(occupied.value()), "Position").unwrap(), Value::Num(2.));
+            assert_eq!(
+                get(&select(occupied.value()), "Position").unwrap(),
+                Value::Num(2.)
+            );
             let scene = selected.scene_snapshot_entry().unwrap();
             let rows = scene.figure.app_menu_bar().unwrap().items();
             assert_eq!(rows[0].text, "Moves to first");
@@ -2337,79 +3028,168 @@ mod tests {
             assert!(menu_lease.menu_figure().is_none());
             assert!(leaf_lease.menu_figure().is_none());
 
-            let lifecycle = create(&runtime, Role::Item, &[
-                app.value().clone(), Value::from("Text"), Value::from("Lifecycle"),
-                Value::from("Tag"), Value::from("initialized"),
-                Value::from("CreateFcn"), Value::from("lifecycle_create"),
-                Value::from("DeleteFcn"), Value::from("lifecycle_delete"),
-            ]).unwrap();
+            let lifecycle = create(
+                &runtime,
+                Role::Item,
+                &[
+                    app.value().clone(),
+                    Value::from("Text"),
+                    Value::from("Lifecycle"),
+                    Value::from("Tag"),
+                    Value::from("initialized"),
+                    Value::from("CreateFcn"),
+                    Value::from("lifecycle_create"),
+                    Value::from("DeleteFcn"),
+                    Value::from("lifecycle_delete"),
+                ],
+            )
+            .unwrap();
             let lifecycle_selection = select(lifecycle.value());
-            assert_eq!(commands.borrow().last().map(String::as_str), Some("lifecycle_create"));
-            assert_eq!(get(&lifecycle_selection, "BeingDeleted").unwrap(), Value::Bool(false));
-            set_menu(lifecycle.value(), &[Value::from("CreateFcn"), Value::from("never_repeat_create")]).unwrap();
-            assert_eq!(commands.borrow().last().map(String::as_str), Some("lifecycle_create"));
-            assert_eq!(get(&select(lifecycle.value()), "CreateFcn").unwrap(), Value::from("never_repeat_create"));
+            assert_eq!(
+                commands.borrow().last().map(String::as_str),
+                Some("lifecycle_create")
+            );
+            assert_eq!(
+                get(&lifecycle_selection, "BeingDeleted").unwrap(),
+                Value::Bool(false)
+            );
+            set_menu(
+                lifecycle.value(),
+                &[Value::from("CreateFcn"), Value::from("never_repeat_create")],
+            )
+            .unwrap();
+            assert_eq!(
+                commands.borrow().last().map(String::as_str),
+                Some("lifecycle_create")
+            );
+            assert_eq!(
+                get(&select(lifecycle.value()), "CreateFcn").unwrap(),
+                Value::from("never_repeat_create")
+            );
             *opening_context.borrow_mut() = Some(lifecycle_selection.receiver().clone());
             host.refuse_scene_updates(true);
             assert!(delete(&select(lifecycle.value())).is_err());
-            assert_eq!(commands.borrow().last().map(String::as_str), Some("lifecycle_create"));
+            assert_eq!(
+                commands.borrow().last().map(String::as_str),
+                Some("lifecycle_create")
+            );
             host.refuse_scene_updates(false);
             delete(&select(lifecycle.value())).unwrap();
-            assert_eq!(commands.borrow().last().map(String::as_str), Some("lifecycle_delete"));
+            assert_eq!(
+                commands.borrow().last().map(String::as_str),
+                Some("lifecycle_delete")
+            );
             assert!(!graphics_receiver_valid(lifecycle_selection.receiver()));
 
             // Legacy rank, modern enumeration, and deletion protection share
             // the same selected tree. Hidden siblings are still paint siblings.
-            let legacy_parent = create(&runtime, Role::Context, &[
-                app.value().clone(),
-                Value::from("Callback"), Value::from("legacy_open"),
-                Value::from("DeleteFcn"), Value::from("lifecycle_legacy_order"),
-            ]).unwrap();
-            let legacy_hidden = create(&runtime, Role::Item, &[
-                legacy_parent.value().clone(), Value::from("Label"), Value::from("Legacy hidden"),
-                Value::from("HandleVisibility"), Value::from("off"),
-            ]).unwrap();
-            let legacy_head = create(&runtime, Role::Item, &[
-                legacy_parent.value().clone(), Value::from("Position"), Value::Num(1.),
-                Value::from("Label"), Value::from("Legacy head"),
-                Value::from("Callback"), Value::from("legacy_select"),
-                Value::from("ContextMenu"), legacy_parent.value().clone(),
-            ]).unwrap();
-            let legacy_tail = create(&runtime, Role::Item, &[legacy_parent.value().clone()]).unwrap();
+            let legacy_parent = create(
+                &runtime,
+                Role::Context,
+                &[
+                    app.value().clone(),
+                    Value::from("Callback"),
+                    Value::from("legacy_open"),
+                    Value::from("DeleteFcn"),
+                    Value::from("lifecycle_legacy_order"),
+                ],
+            )
+            .unwrap();
+            let legacy_hidden = create(
+                &runtime,
+                Role::Item,
+                &[
+                    legacy_parent.value().clone(),
+                    Value::from("Label"),
+                    Value::from("Legacy hidden"),
+                    Value::from("HandleVisibility"),
+                    Value::from("off"),
+                ],
+            )
+            .unwrap();
+            let legacy_head = create(
+                &runtime,
+                Role::Item,
+                &[
+                    legacy_parent.value().clone(),
+                    Value::from("Position"),
+                    Value::Num(1.),
+                    Value::from("Label"),
+                    Value::from("Legacy head"),
+                    Value::from("Callback"),
+                    Value::from("legacy_select"),
+                    Value::from("ContextMenu"),
+                    legacy_parent.value().clone(),
+                ],
+            )
+            .unwrap();
+            let legacy_tail =
+                create(&runtime, Role::Item, &[legacy_parent.value().clone()]).unwrap();
             let rank = |value: &Value| get(&select(value), "Position").unwrap();
             assert_eq!(rank(legacy_head.value()), Value::Num(1.));
             assert_eq!(rank(legacy_hidden.value()), Value::Num(2.));
             assert_eq!(rank(legacy_tail.value()), Value::Num(3.));
-            assert_eq!(get(&select(legacy_parent.value()), "Children").unwrap(),
-                order(&[legacy_tail.value(), legacy_head.value()]));
-            assert!(set_menu(legacy_head.value(), &[
-                Value::from("Position"), Value::Num(4.),
-                Value::from("Callback"), Value::from("not_installed"),
-            ]).is_err());
+            assert_eq!(
+                get(&select(legacy_parent.value()), "Children").unwrap(),
+                order(&[legacy_tail.value(), legacy_head.value()])
+            );
+            assert!(set_menu(
+                legacy_head.value(),
+                &[
+                    Value::from("Position"),
+                    Value::Num(4.),
+                    Value::from("Callback"),
+                    Value::from("not_installed"),
+                ]
+            )
+            .is_err());
             assert_eq!(rank(legacy_head.value()), Value::Num(1.));
-            assert_eq!(get(&select(legacy_head.value()), "MenuSelectedFcn").unwrap(), Value::from("legacy_select"));
-            set_menu(legacy_tail.value(), &[
-                Value::from("Position"), Value::Int(runmat_value::IntValue::U8(1)),
-                Value::from("Label"), Value::from("Now first"),
-            ]).unwrap();
+            assert_eq!(
+                get(&select(legacy_head.value()), "MenuSelectedFcn").unwrap(),
+                Value::from("legacy_select")
+            );
+            set_menu(
+                legacy_tail.value(),
+                &[
+                    Value::from("Position"),
+                    Value::Int(runmat_value::IntValue::U8(1)),
+                    Value::from("Label"),
+                    Value::from("Now first"),
+                ],
+            )
+            .unwrap();
             assert_eq!(rank(legacy_tail.value()), Value::Num(1.));
             assert_eq!(rank(legacy_head.value()), Value::Num(2.));
             assert_eq!(rank(legacy_hidden.value()), Value::Num(3.));
-            assert_eq!(get(&select(legacy_parent.value()), "Children").unwrap(),
-                order(&[legacy_head.value(), legacy_tail.value()]));
-            let get_all = |value: &Value| futures::executor::block_on(
-                crate::call_builtin_sequence_async_with_outputs_in_context(
-                    &runtime, "get", std::slice::from_ref(value), 1,
-                ),
-            ).unwrap();
+            assert_eq!(
+                get(&select(legacy_parent.value()), "Children").unwrap(),
+                order(&[legacy_head.value(), legacy_tail.value()])
+            );
+            let get_all = |value: &Value| {
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        &runtime,
+                        "get",
+                        std::slice::from_ref(value),
+                        1,
+                    ),
+                )
+                .unwrap()
+            };
             let listed = get_all(legacy_head.value());
             let [Value::Struct(menu_fields)] = listed.value().as_slice() else {
                 panic!("ordinary get(Menu) should return one property struct");
             };
-            assert_eq!(menu_fields.fields.get("Text"), Some(&Value::CharArray(
-                runmat_value::CharArray::new_row("Legacy head"),
-            )));
-            assert_eq!(menu_fields.fields.get("MenuSelectedFcn"), Some(&Value::from("legacy_select")));
+            assert_eq!(
+                menu_fields.fields.get("Text"),
+                Some(&Value::CharArray(runmat_value::CharArray::new_row(
+                    "Legacy head"
+                ),))
+            );
+            assert_eq!(
+                menu_fields.fields.get("MenuSelectedFcn"),
+                Some(&Value::from("legacy_select"))
+            );
             assert!(matches!(menu_fields.fields.get("ContextMenu"),
                 Some(Value::ObjectArray(array)) if array.is_empty()));
             for alias in ["Label", "Callback", "Position", "UIContextMenu"] {
@@ -2419,7 +3199,10 @@ mod tests {
             let [Value::Struct(context_fields)] = listed.value().as_slice() else {
                 panic!("ordinary get(ContextMenu) should return one property struct");
             };
-            assert_eq!(context_fields.fields.get("ContextMenuOpeningFcn"), Some(&Value::from("legacy_open")));
+            assert_eq!(
+                context_fields.fields.get("ContextMenuOpeningFcn"),
+                Some(&Value::from("legacy_open"))
+            );
             for alias in ["Callback", "Position", "Visible"] {
                 assert!(!context_fields.field_names().any(|name| name == alias));
             }
@@ -2428,111 +3211,223 @@ mod tests {
             assert_eq!(rank(legacy_hidden.value()), Value::Num(2.));
             // A second discoverable child makes a real reorder attempt during
             // the reserved parent's DeleteFcn, rather than an invalid vector.
-            let legacy_last = create(&runtime, Role::Item, &[legacy_parent.value().clone()]).unwrap();
+            let legacy_last =
+                create(&runtime, Role::Item, &[legacy_parent.value().clone()]).unwrap();
             *opening_context.borrow_mut() = Some(select(legacy_parent.value()).receiver().clone());
             delete(&select(legacy_parent.value())).unwrap();
-            for removed in [legacy_head.value(), legacy_hidden.value(), legacy_last.value()] {
+            for removed in [
+                legacy_head.value(),
+                legacy_hidden.value(),
+                legacy_last.value(),
+            ] {
                 let _scope = runtime.enter();
-                assert!(super::super::super::properties::select_graphics_property(removed, "test").is_err());
+                assert!(
+                    super::super::super::properties::select_graphics_property(removed, "test")
+                        .is_err()
+                );
             }
 
-            let clear_figure = futures::executor::block_on(
-                crate::builtins::plotting::uifigure::uifigure_builtin(
+            let clear_figure =
+                futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
                     Some(runtime.clone()),
                     BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-                ),
-            ).unwrap();
-            let retained_context = create(&runtime, Role::Context, &[
-                clear_figure.value().clone(),
-                Value::from("HandleVisibility"), Value::from("callback"),
-                Value::from("Tag"), Value::from("callback_discoverable"),
-                Value::from("DeleteFcn"), Value::from("lifecycle_delete"),
-            ]).unwrap();
-            let other_callback_context = create(&runtime, Role::Context, &[
-                app.value().clone(),
-                Value::from("HandleVisibility"), Value::from("callback"),
-                Value::from("Tag"), Value::from("callback_discoverable"),
-            ]).unwrap();
-            let retained_child = create(&runtime, Role::Item, &[
-                retained_context.value().clone(),
-                Value::from("HandleVisibility"), Value::from("callback"),
-                Value::from("Tag"), Value::from("callback_child"),
-            ]).unwrap();
-            let retained_menu = create(&runtime, Role::Item, &[
-                clear_figure.value().clone(),
-                Value::from("HandleVisibility"), Value::from("off"),
-                Value::from("Text"), Value::from("Protected bar"),
-                Value::from("Tag"), Value::from("clear_survivor"),
-            ]).unwrap();
-            let visible_menu = create(&runtime, Role::Item, &[
-                clear_figure.value().clone(), Value::from("Text"), Value::from("Visible bar"),
-            ]).unwrap();
-            let hidden_child = create(&runtime, Role::Item, &[
-                visible_menu.value().clone(),
-                Value::from("HandleVisibility"), Value::from("off"),
-                Value::from("DeleteFcn"), Value::from("lifecycle_clear_delete"),
-            ]).unwrap();
-            let visible_context = create(&runtime, Role::Context, &[
-                clear_figure.value().clone(), Value::from("Tag"), Value::from("mixed_find_context"),
-            ]).unwrap();
-            let context_leaf = create(&runtime, Role::Item, &[
-                visible_context.value().clone(), Value::from("Tag"), Value::from("mixed_find_leaf"),
-            ]).unwrap();
+                ))
+                .unwrap();
+            let retained_context = create(
+                &runtime,
+                Role::Context,
+                &[
+                    clear_figure.value().clone(),
+                    Value::from("HandleVisibility"),
+                    Value::from("callback"),
+                    Value::from("Tag"),
+                    Value::from("callback_discoverable"),
+                    Value::from("DeleteFcn"),
+                    Value::from("lifecycle_delete"),
+                ],
+            )
+            .unwrap();
+            let other_callback_context = create(
+                &runtime,
+                Role::Context,
+                &[
+                    app.value().clone(),
+                    Value::from("HandleVisibility"),
+                    Value::from("callback"),
+                    Value::from("Tag"),
+                    Value::from("callback_discoverable"),
+                ],
+            )
+            .unwrap();
+            let retained_child = create(
+                &runtime,
+                Role::Item,
+                &[
+                    retained_context.value().clone(),
+                    Value::from("HandleVisibility"),
+                    Value::from("callback"),
+                    Value::from("Tag"),
+                    Value::from("callback_child"),
+                ],
+            )
+            .unwrap();
+            let retained_menu = create(
+                &runtime,
+                Role::Item,
+                &[
+                    clear_figure.value().clone(),
+                    Value::from("HandleVisibility"),
+                    Value::from("off"),
+                    Value::from("Text"),
+                    Value::from("Protected bar"),
+                    Value::from("Tag"),
+                    Value::from("clear_survivor"),
+                ],
+            )
+            .unwrap();
+            let visible_menu = create(
+                &runtime,
+                Role::Item,
+                &[
+                    clear_figure.value().clone(),
+                    Value::from("Text"),
+                    Value::from("Visible bar"),
+                ],
+            )
+            .unwrap();
+            let hidden_child = create(
+                &runtime,
+                Role::Item,
+                &[
+                    visible_menu.value().clone(),
+                    Value::from("HandleVisibility"),
+                    Value::from("off"),
+                    Value::from("DeleteFcn"),
+                    Value::from("lifecycle_clear_delete"),
+                ],
+            )
+            .unwrap();
+            let visible_context = create(
+                &runtime,
+                Role::Context,
+                &[
+                    clear_figure.value().clone(),
+                    Value::from("Tag"),
+                    Value::from("mixed_find_context"),
+                ],
+            )
+            .unwrap();
+            let context_leaf = create(
+                &runtime,
+                Role::Item,
+                &[
+                    visible_context.value().clone(),
+                    Value::from("Tag"),
+                    Value::from("mixed_find_leaf"),
+                ],
+            )
+            .unwrap();
             let mixed_axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
                 Some(runtime.clone()),
                 BuiltinArguments::from_borrowed(
-                    std::slice::from_ref(clear_figure.value()), Some(&runtime),
-                ).unwrap(),
-            ).unwrap();
+                    std::slice::from_ref(clear_figure.value()),
+                    Some(&runtime),
+                )
+                .unwrap(),
+            )
+            .unwrap();
             attach(mixed_axes.value(), Some(visible_context.value())).unwrap();
             attach(clear_figure.value(), Some(retained_context.value())).unwrap();
             let mixed_children = read_graphics(&runtime, clear_figure.value(), "Children").unwrap();
             let Value::ObjectArray(mixed_children) = mixed_children else {
                 panic!("three direct children of distinct exact graphics classes");
             };
-            assert!(mixed_children.class_name().is(runmat_types::standard::GRAPHICS_HANDLE));
-            assert_eq!(mixed_children.data(), &[
-                visible_context.value().clone(), visible_menu.value().clone(), mixed_axes.value().clone(),
-            ]);
+            assert!(mixed_children
+                .class_name()
+                .is(runmat_types::standard::GRAPHICS_HANDLE));
+            assert_eq!(
+                mixed_children.data(),
+                &[
+                    visible_context.value().clone(),
+                    visible_menu.value().clone(),
+                    mixed_axes.value().clone(),
+                ]
+            );
             let find = |args: &[Value]| {
-                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                    &runtime, "findobj", args, 1,
-                )).unwrap().value().as_slice()[0].clone()
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        &runtime, "findobj", args, 1,
+                    ),
+                )
+                .unwrap()
+                .value()
+                .as_slice()[0]
+                    .clone()
             };
-            let depth_one = find(&[clear_figure.value().clone(), Value::from("-depth"), Value::Num(1.)]);
+            let depth_one = find(&[
+                clear_figure.value().clone(),
+                Value::from("-depth"),
+                Value::Num(1.),
+            ]);
             let Value::ObjectArray(found) = depth_one else {
                 panic!("mixed Figure and its direct children");
             };
-            assert_eq!(found.data(), &[
-                clear_figure.value().clone(), visible_context.value().clone(),
-                visible_menu.value().clone(), mixed_axes.value().clone(),
-            ]);
-            assert_eq!(find(&[
-                visible_context.value().clone(), Value::from("Type"), Value::from("uimenu"),
-            ]), context_leaf.value().clone());
-            assert_eq!(find(&[
-                Value::from("Type"), Value::from("uicontextmenu"), Value::from("Tag"),
-                Value::from("mixed_find_context"),
-            ]), visible_context.value().clone(), "the real attachment is not a second parent");
+            assert_eq!(
+                found.data(),
+                &[
+                    clear_figure.value().clone(),
+                    visible_context.value().clone(),
+                    visible_menu.value().clone(),
+                    mixed_axes.value().clone(),
+                ]
+            );
+            assert_eq!(
+                find(&[
+                    visible_context.value().clone(),
+                    Value::from("Type"),
+                    Value::from("uimenu"),
+                ]),
+                context_leaf.value().clone()
+            );
+            assert_eq!(
+                find(&[
+                    Value::from("Type"),
+                    Value::from("uicontextmenu"),
+                    Value::from("Tag"),
+                    Value::from("mixed_find_context"),
+                ]),
+                visible_context.value().clone(),
+                "the real attachment is not a second parent"
+            );
             let hidden_find = find(&[retained_context.value().clone()]);
             assert!(matches!(hidden_find, Value::ObjectArray(array) if array.is_empty()));
-            assert!(matches!(get(&select(retained_context.value()), "Children").unwrap(),
-                Value::ObjectArray(array) if array.is_empty()));
+            assert!(
+                matches!(get(&select(retained_context.value()), "Children").unwrap(),
+                Value::ObjectArray(array) if array.is_empty())
+            );
             assert!(matches!(find(&[
                 Value::from("Type"), Value::from("uicontextmenu"), Value::from("Tag"),
                 Value::from("callback_discoverable"),
             ]), Value::ObjectArray(array) if array.is_empty()));
             let exact = select(clear_figure.value());
-            let kept = [retained_context.value(), retained_child.value(), retained_menu.value()]
-                .map(|value| select(value).receiver().clone());
+            let kept = [
+                retained_context.value(),
+                retained_child.value(),
+                retained_menu.value(),
+            ]
+            .map(|value| select(value).receiver().clone());
             let removed = [visible_menu.value(), hidden_child.value()]
                 .map(|value| select(value).receiver().clone());
             let clear = |reset: bool| {
                 let mut args = vec![clear_figure.value().clone()];
-                if reset { args.push(Value::from("reset")); }
-                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                    &runtime, "clf", &args, 1,
-                ))
+                if reset {
+                    args.push(Value::from("reset"));
+                }
+                futures::executor::block_on(
+                    crate::call_builtin_sequence_async_with_outputs_in_context(
+                        &runtime, "clf", &args, 1,
+                    ),
+                )
             };
             *opening_context.borrow_mut() = Some(removed[1].clone());
             let before_clear = commands.borrow().len();
@@ -2542,11 +3437,21 @@ mod tests {
             assert!(exact.ensure_current().is_ok());
             assert!(removed.iter().all(graphics_receiver_valid));
             host.refuse_scene_updates(false);
-            assert_eq!(clear(false).unwrap().value().as_slice(), &[clear_figure.value().clone()]);
-            assert_eq!(&commands.borrow()[before_clear..], ["lifecycle_clear_delete"]);
+            assert_eq!(
+                clear(false).unwrap().value().as_slice(),
+                &[clear_figure.value().clone()]
+            );
+            assert_eq!(
+                &commands.borrow()[before_clear..],
+                ["lifecycle_clear_delete"]
+            );
             assert!(kept.iter().all(graphics_receiver_valid));
-            assert!(removed.iter().all(|receiver| !graphics_receiver_valid(receiver)));
-            assert!(graphics_receiver_valid(select(other_callback_context.value()).receiver()));
+            assert!(removed
+                .iter()
+                .all(|receiver| !graphics_receiver_valid(receiver)));
+            assert!(graphics_receiver_valid(
+                select(other_callback_context.value()).receiver()
+            ));
             assert!(matches!(find(&[
                 Value::Num(f64::from(exact.figure_handle().as_u32())),
                 Value::from("Type"), Value::from("uicontextmenu"),
@@ -2559,66 +3464,119 @@ mod tests {
             let successor = select(clear_figure.value());
             assert!(successor.receiver().shares_lease(exact.receiver()));
             assert!(exact.ensure_current().is_err());
-            assert_eq!(app_menu::selected_context(&runtime, &successor).unwrap().as_ref(), Some(&kept[0]));
+            assert_eq!(
+                app_menu::selected_context(&runtime, &successor)
+                    .unwrap()
+                    .as_ref(),
+                Some(&kept[0])
+            );
             let scene = successor.scene_snapshot_entry().unwrap();
             let rows = scene.figure.app_menu_bar().unwrap().items();
-            assert_eq!(rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(), ["Edited during clear"]);
+            assert_eq!(
+                rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(),
+                ["Edited during clear"]
+            );
 
             *opening_context.borrow_mut() = Some(kept[0].clone());
             let before_reset = commands.borrow().len();
-            assert_eq!(clear(true).unwrap().value().as_slice(), &[clear_figure.value().clone()]);
+            assert_eq!(
+                clear(true).unwrap().value().as_slice(),
+                &[clear_figure.value().clone()]
+            );
             assert_eq!(&commands.borrow()[before_reset..], ["lifecycle_delete"]);
-            assert!(kept.iter().all(|receiver| !graphics_receiver_valid(receiver)));
+            assert!(kept
+                .iter()
+                .all(|receiver| !graphics_receiver_valid(receiver)));
             let successor = select(clear_figure.value());
             assert!(successor.receiver().shares_lease(exact.receiver()));
-            assert!(app_menu::selected_context(&runtime, &successor).unwrap().is_none());
-            assert!(successor.scene_snapshot_entry().unwrap().figure.app_menu_bar().is_none());
+            assert!(app_menu::selected_context(&runtime, &successor)
+                .unwrap()
+                .is_none());
+            assert!(successor
+                .scene_snapshot_entry()
+                .unwrap()
+                .figure
+                .app_menu_bar()
+                .is_none());
             close_figure(Some(exact.figure_handle())).unwrap();
 
-            let closes_with_menu = create(&runtime, Role::Context, &[
-                app.value().clone(), Value::from("DeleteFcn"), Value::from("lifecycle_delete"),
-            ]).unwrap();
+            let closes_with_menu = create(
+                &runtime,
+                Role::Context,
+                &[
+                    app.value().clone(),
+                    Value::from("DeleteFcn"),
+                    Value::from("lifecycle_delete"),
+                ],
+            )
+            .unwrap();
             let closing_menu = select(closes_with_menu.value()).receiver().clone();
             let closing_figure = select(app.value()).receiver().clone();
             *opening_context.borrow_mut() = Some(closing_menu.clone());
             let standalone = create_label(&[
                 app.value().clone(),
-                Value::from("Text"), Value::from("Direct lifecycle Label"),
-                Value::from("DeleteFcn"), Value::from("label_direct_delete"),
-            ]).unwrap();
+                Value::from("Text"),
+                Value::from("Direct lifecycle Label"),
+                Value::from("DeleteFcn"),
+                Value::from("label_direct_delete"),
+            ])
+            .unwrap();
             let standalone_receiver = select(standalone.value()).receiver().clone();
             let before_direct = commands.borrow().len();
-            assert!(futures::executor::block_on(super::super::app_control::try_delete(
-                Some(&runtime), standalone.value(),
-            )).unwrap());
+            assert!(
+                futures::executor::block_on(super::super::app_control::try_delete(
+                    Some(&runtime),
+                    standalone.value(),
+                ))
+                .unwrap()
+            );
             assert_eq!(&commands.borrow()[before_direct..], ["label_direct_delete"]);
             assert!(!graphics_receiver_valid(&standalone_receiver));
             assert!(graphics_receiver_valid(&closing_figure));
             let before_label = commands.borrow().len();
             let closing_label = create_label(&[
                 app.value().clone(),
-                Value::from("Text"), Value::from("Retained lifecycle Label"),
-                Value::from("CreateFcn"), Value::from("label_create"),
-                Value::from("DeleteFcn"), Value::from("label_delete"),
-            ]).unwrap();
+                Value::from("Text"),
+                Value::from("Retained lifecycle Label"),
+                Value::from("CreateFcn"),
+                Value::from("label_create"),
+                Value::from("DeleteFcn"),
+                Value::from("label_delete"),
+            ])
+            .unwrap();
             let closing_label = select(closing_label.value()).receiver().clone();
             assert_eq!(&commands.borrow()[before_label..], ["label_create"]);
             let before_close = commands.borrow().len();
             // This is the raw builtin result. The caller's statement
             // projection removes the fixed status when it requests no outputs.
-            let status = futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
-                &runtime, "close", std::slice::from_ref(app.value()), 0,
-            )).unwrap();
+            let status = futures::executor::block_on(
+                crate::call_builtin_sequence_async_with_outputs_in_context(
+                    &runtime,
+                    "close",
+                    std::slice::from_ref(app.value()),
+                    0,
+                ),
+            )
+            .unwrap();
             assert_eq!(status.value().as_slice(), &[Value::Num(1.0)]);
-            assert_eq!(&commands.borrow()[before_close..], ["lifecycle_delete", "label_delete"]);
+            assert_eq!(
+                &commands.borrow()[before_close..],
+                ["lifecycle_delete", "label_delete"]
+            );
             assert!(!graphics_receiver_valid(&closing_label));
             assert!(!graphics_receiver_valid(&closing_menu));
             assert!(!graphics_receiver_valid(&closing_figure));
             let teardown_figure = new_figure_handle();
-            let teardown_menu = create(&runtime, Role::Context, &[
-                Value::Num(f64::from(teardown_figure.as_u32())),
-                Value::from("DeleteFcn"), Value::from("must_not_run_in_raw_teardown"),
-            ]).unwrap();
+            let teardown_menu = create(
+                &runtime,
+                Role::Context,
+                &[
+                    Value::Num(f64::from(teardown_figure.as_u32())),
+                    Value::from("DeleteFcn"),
+                    Value::from("must_not_run_in_raw_teardown"),
+                ],
+            )
+            .unwrap();
             let tear_down_lease = select(teardown_menu.value()).receiver().clone();
             let before_teardown = commands.borrow().len();
             close_figure(Some(teardown_figure)).unwrap();
@@ -2642,76 +3600,164 @@ mod tests {
             {
                 host.enable_callback_flush();
                 let figure = new_figure_handle();
-                let parent = create(&runtime, Role::Item, &[
-                    Value::Num(f64::from(figure.as_u32())),
-                    Value::from("Text"), Value::from("Callback policy"),
-                ]).unwrap();
-                let item = |command, busy| create(&runtime, Role::Item, &[
-                    parent.value().clone(), Value::from("Text"), Value::from(command),
-                    Value::from("MenuSelectedFcn"), Value::from(command),
-                    Value::from("BusyAction"), Value::from(busy),
-                ]).unwrap();
+                let parent = create(
+                    &runtime,
+                    Role::Item,
+                    &[
+                        Value::Num(f64::from(figure.as_u32())),
+                        Value::from("Text"),
+                        Value::from("Callback policy"),
+                    ],
+                )
+                .unwrap();
+                let item = |command, busy| {
+                    create(
+                        &runtime,
+                        Role::Item,
+                        &[
+                            parent.value().clone(),
+                            Value::from("Text"),
+                            Value::from(command),
+                            Value::from("MenuSelectedFcn"),
+                            Value::from(command),
+                            Value::from("BusyAction"),
+                            Value::from(busy),
+                        ],
+                    )
+                    .unwrap()
+                };
                 let running = item("selected_drawnow", "queue");
                 let queued = item("queued_after_drawnow", "queue");
                 let cancelled = item("busy_action_incoming", "cancel");
                 let before = commands.borrow().len();
-                set_menu(running.value(), &[Value::from("Interruptible"), Value::Bool(false)]).unwrap();
-                assert_eq!(get(&select(running.value()), "Interruptible").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("off")));
-                assert_eq!(get(&select(cancelled.value()), "BusyAction").unwrap(), Value::CharArray(runmat_value::CharArray::new_row("cancel")));
+                set_menu(
+                    running.value(),
+                    &[Value::from("Interruptible"), Value::Bool(false)],
+                )
+                .unwrap();
+                assert_eq!(
+                    get(&select(running.value()), "Interruptible").unwrap(),
+                    Value::CharArray(runmat_value::CharArray::new_row("off"))
+                );
+                assert_eq!(
+                    get(&select(cancelled.value()), "BusyAction").unwrap(),
+                    Value::CharArray(runmat_value::CharArray::new_row("cancel"))
+                );
                 let submit = |value: &Value| {
-                    let (ingress, payload) = app_menu::capture_bar_selection(&runtime, &select(value))
-                        .unwrap().unwrap();
-                    ingress.request_menu_fixture(GraphicsCallbackHostEvent {
-                        figure: figure.as_u32(), kind: GraphicsCallbackKind::MenuSelected, position: None,
-                    }, payload).unwrap()
+                    let (ingress, payload) =
+                        app_menu::capture_bar_selection(&runtime, &select(value))
+                            .unwrap()
+                            .unwrap();
+                    ingress
+                        .request_menu_fixture(
+                            GraphicsCallbackHostEvent {
+                                figure: figure.as_u32(),
+                                kind: GraphicsCallbackKind::MenuSelected,
+                                position: None,
+                            },
+                            payload,
+                        )
+                        .unwrap()
                 };
 
-                let tickets = [submit(running.value()), submit(queued.value()), submit(cancelled.value())];
+                let tickets = [
+                    submit(running.value()),
+                    submit(queued.value()),
+                    submit(cancelled.value()),
+                ];
                 futures::executor::block_on(queue.process()).unwrap();
                 let results = tickets.map(futures::executor::block_on);
-                assert_eq!(results, [
-                    Ok(GraphicsCallbackResult::Completed),
-                    Ok(GraphicsCallbackResult::Completed),
-                    Err(GraphicsCallbackHostFailure::BusyActionCancelled),
-                ]);
-                assert_eq!(&commands.borrow()[before..],
-                    ["drawnow_start", "drawnow_end", "queued_after_drawnow"]);
+                assert_eq!(
+                    results,
+                    [
+                        Ok(GraphicsCallbackResult::Completed),
+                        Ok(GraphicsCallbackResult::Completed),
+                        Err(GraphicsCallbackHostFailure::BusyActionCancelled),
+                    ]
+                );
+                assert_eq!(
+                    &commands.borrow()[before..],
+                    ["drawnow_start", "drawnow_end", "queued_after_drawnow"]
+                );
 
-                set_menu(running.value(), &[Value::from("Interruptible"), Value::from("on")]).unwrap();
+                set_menu(
+                    running.value(),
+                    &[Value::from("Interruptible"), Value::from("on")],
+                )
+                .unwrap();
                 let before = commands.borrow().len();
-                let tickets = [submit(running.value()), submit(queued.value()), submit(cancelled.value())];
+                let tickets = [
+                    submit(running.value()),
+                    submit(queued.value()),
+                    submit(cancelled.value()),
+                ];
                 futures::executor::block_on(queue.process()).unwrap();
-                assert_eq!(tickets.map(futures::executor::block_on), [
-                    Ok(GraphicsCallbackResult::Completed),
-                    Ok(GraphicsCallbackResult::Completed),
-                    Ok(GraphicsCallbackResult::Completed),
-                ]);
-                assert_eq!(&commands.borrow()[before..],
-                    ["drawnow_start", "queued_after_drawnow", "busy_action_incoming", "drawnow_end"]);
+                assert_eq!(
+                    tickets.map(futures::executor::block_on),
+                    [
+                        Ok(GraphicsCallbackResult::Completed),
+                        Ok(GraphicsCallbackResult::Completed),
+                        Ok(GraphicsCallbackResult::Completed),
+                    ]
+                );
+                assert_eq!(
+                    &commands.borrow()[before..],
+                    [
+                        "drawnow_start",
+                        "queued_after_drawnow",
+                        "busy_action_incoming",
+                        "drawnow_end"
+                    ]
+                );
 
-                set_menu(running.value(), &[
-                    Value::from("Interruptible"), Value::from("off"),
-                    Value::from("MenuSelectedFcn"), Value::from("selected_drawnow_nocallbacks"),
-                ]).unwrap();
+                set_menu(
+                    running.value(),
+                    &[
+                        Value::from("Interruptible"),
+                        Value::from("off"),
+                        Value::from("MenuSelectedFcn"),
+                        Value::from("selected_drawnow_nocallbacks"),
+                    ],
+                )
+                .unwrap();
                 let before = commands.borrow().len();
                 let tickets = [submit(running.value()), submit(cancelled.value())];
                 futures::executor::block_on(queue.process()).unwrap();
-                assert_eq!(tickets.map(futures::executor::block_on), [
-                    Ok(GraphicsCallbackResult::Completed), Ok(GraphicsCallbackResult::Completed),
-                ]);
-                assert_eq!(&commands.borrow()[before..], ["drawnow_start", "drawnow_end", "busy_action_incoming"]);
+                assert_eq!(
+                    tickets.map(futures::executor::block_on),
+                    [
+                        Ok(GraphicsCallbackResult::Completed),
+                        Ok(GraphicsCallbackResult::Completed),
+                    ]
+                );
+                assert_eq!(
+                    &commands.borrow()[before..],
+                    ["drawnow_start", "drawnow_end", "busy_action_incoming"]
+                );
 
                 #[cfg(feature = "menu-qualification")]
                 let check_lifecycle_yield = |before, interruptible, [first, second]: [_; 2]| {
                     assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
                     if interruptible {
                         assert_eq!(second, Ok(GraphicsCallbackResult::Completed));
-                        assert_eq!(&commands.borrow()[before..],
-                            ["drawnow_start", "queued_after_drawnow", "busy_action_incoming", "drawnow_end"]);
+                        assert_eq!(
+                            &commands.borrow()[before..],
+                            [
+                                "drawnow_start",
+                                "queued_after_drawnow",
+                                "busy_action_incoming",
+                                "drawnow_end"
+                            ]
+                        );
                     } else {
-                        assert_eq!(second, Err(GraphicsCallbackHostFailure::BusyActionCancelled));
-                        assert_eq!(&commands.borrow()[before..],
-                            ["drawnow_start", "drawnow_end", "queued_after_drawnow"]);
+                        assert_eq!(
+                            second,
+                            Err(GraphicsCallbackHostFailure::BusyActionCancelled)
+                        );
+                        assert_eq!(
+                            &commands.borrow()[before..],
+                            ["drawnow_start", "drawnow_end", "queued_after_drawnow"]
+                        );
                     }
                 };
 
@@ -2728,23 +3774,41 @@ mod tests {
                     let pending = [submit(queued.value()), submit(cancelled.value())];
                     let mut args = vec![
                         Value::Num(f64::from(control_figure.as_u32())),
-                        Value::from("CreateFcn"), Value::from(callback),
+                        Value::from("CreateFcn"),
+                        Value::from(callback),
                     ];
                     if let Some(setting) = interruptible {
                         args.extend([Value::from("Interruptible"), Value::Bool(setting)]);
                     }
-                    let control = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
-                        crate::call_builtin_async_with_outputs_in_context(
-                            &runtime, constructor, &args, 1,
-                        ),
-                    )).unwrap().unwrap();
+                    let control =
+                        futures::executor::block_on(queue.drive_execution_with_host_callbacks(
+                            crate::call_builtin_async_with_outputs_in_context(
+                                &runtime,
+                                constructor,
+                                &args,
+                                1,
+                            ),
+                        ))
+                        .unwrap()
+                        .unwrap();
                     if let Some(setting) = interruptible {
-                        assert_eq!(super::super::app_control::read(
-                            Some(&runtime), &select(control.value()), Some("Interruptible"), "get",
-                        ).unwrap(), Value::Bool(setting));
+                        assert_eq!(
+                            super::super::app_control::read(
+                                Some(&runtime),
+                                &select(control.value()),
+                                Some("Interruptible"),
+                                "get",
+                            )
+                            .unwrap(),
+                            Value::Bool(setting)
+                        );
                     }
                     futures::executor::block_on(queue.process()).unwrap();
-                    check_lifecycle_yield(before, interruptible.unwrap_or(true), pending.map(futures::executor::block_on));
+                    check_lifecycle_yield(
+                        before,
+                        interruptible.unwrap_or(true),
+                        pending.map(futures::executor::block_on),
+                    );
                     close_figure(Some(control_figure)).unwrap();
                 }
                 #[cfg(feature = "menu-qualification")]
@@ -2756,26 +3820,45 @@ mod tests {
                     ("uilabel", "label_delete_drawnow", None, false),
                     ("uilabel", "label_delete_drawnow", None, true),
                 ] {
-                    let app = futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
-                        Some(runtime.clone()),
-                        BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-                    )).unwrap();
+                    let app = futures::executor::block_on(
+                        crate::builtins::plotting::uifigure::uifigure_builtin(
+                            Some(runtime.clone()),
+                            BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+                        ),
+                    )
+                    .unwrap();
                     let app_selection = select(app.value());
                     let mut args = vec![
                         app.value().clone(),
-                        Value::from("DeleteFcn"), Value::from(callback),
+                        Value::from("DeleteFcn"),
+                        Value::from(callback),
                     ];
                     if let Some(setting) = interruptible {
                         args.extend([Value::from("Interruptible"), Value::Bool(setting)]);
                     }
-                    let control = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
-                        &runtime, constructor, &args, 1,
-                    )).unwrap();
+                    let control = futures::executor::block_on(
+                        crate::call_builtin_async_with_outputs_in_context(
+                            &runtime,
+                            constructor,
+                            &args,
+                            1,
+                        ),
+                    )
+                    .unwrap();
                     let control_selection = select(control.value());
-                    assert!(control_selection.figure_receiver().shares_lease(app_selection.receiver()));
-                    assert_eq!(super::super::app_control::read(
-                        Some(&runtime), &control_selection, Some("BeingDeleted"), "get",
-                    ).unwrap(), Value::Bool(false));
+                    assert!(control_selection
+                        .figure_receiver()
+                        .shares_lease(app_selection.receiver()));
+                    assert_eq!(
+                        super::super::app_control::read(
+                            Some(&runtime),
+                            &control_selection,
+                            Some("BeingDeleted"),
+                            "get",
+                        )
+                        .unwrap(),
+                        Value::Bool(false)
+                    );
                     *opening_context.borrow_mut() = Some(control_selection.receiver().clone());
 
                     // These are real Menu activations on a separate live Figure.
@@ -2787,21 +3870,36 @@ mod tests {
                     } else {
                         ("delete", control.value())
                     };
-                    let output = futures::executor::block_on(queue.drive_execution_with_host_callbacks(
-                        crate::call_builtin_sequence_async_with_outputs_in_context(
-                            &runtime, command, std::slice::from_ref(target), 0,
-                        ),
-                    )).unwrap().unwrap();
+                    let output =
+                        futures::executor::block_on(queue.drive_execution_with_host_callbacks(
+                            crate::call_builtin_sequence_async_with_outputs_in_context(
+                                &runtime,
+                                command,
+                                std::slice::from_ref(target),
+                                0,
+                            ),
+                        ))
+                        .unwrap()
+                        .unwrap();
                     if close_parent {
                         assert_eq!(output.value().as_slice(), &[Value::Num(1.0)]);
                     } else {
                         assert!(output.value().is_empty());
                     }
                     futures::executor::block_on(queue.process()).unwrap();
-                    check_lifecycle_yield(before, interruptible.unwrap_or(true), pending.map(futures::executor::block_on));
+                    check_lifecycle_yield(
+                        before,
+                        interruptible.unwrap_or(true),
+                        pending.map(futures::executor::block_on),
+                    );
                     assert!(!graphics_receiver_valid(control_selection.receiver()));
-                    assert_eq!(graphics_receiver_valid(app_selection.receiver()), !close_parent);
-                    assert!(graphics_receiver_valid(select(parent.value()).figure_receiver()));
+                    assert_eq!(
+                        graphics_receiver_valid(app_selection.receiver()),
+                        !close_parent
+                    );
+                    assert!(graphics_receiver_valid(
+                        select(parent.value()).figure_receiver()
+                    ));
                     if !close_parent {
                         close_figure(Some(app_selection.figure_handle())).unwrap();
                     }
@@ -2812,6 +3910,7 @@ mod tests {
         });
     }
 
+    #[allow(clippy::type_complexity)]
     fn menu_callback_runtime() -> (
         crate::context::RuntimeContext,
         crate::context::RuntimeGraphicsCallbackQueue,
@@ -2865,43 +3964,74 @@ mod tests {
                 request: SessionSourceEvaluation,
             ) -> RuntimeServiceFuture<BuiltinResult<crate::execution::RootedValueSequence>>
             {
-                if matches!(request.source(), "label_create" | "label_delete" | "label_direct_delete") {
+                if matches!(
+                    request.source(),
+                    "label_create" | "label_delete" | "label_direct_delete"
+                ) {
                     let direct = request.source() == "label_direct_delete";
                     let deleting = request.source() != "label_create";
-                    let expected_text = if direct { "Direct lifecycle Label" } else { "Retained lifecycle Label" };
+                    let expected_text = if direct {
+                        "Direct lifecycle Label"
+                    } else {
+                        "Retained lifecycle Label"
+                    };
                     assert_eq!(
                         request.source_label(),
-                        if deleting { "<label DeleteFcn>" } else { "<label CreateFcn>" },
+                        if deleting {
+                            "<label DeleteFcn>"
+                        } else {
+                            "<label CreateFcn>"
+                        },
                     );
                     self.commands.borrow_mut().push(request.source().to_owned());
                     return Box::pin(async move {
                         let receivers = {
                             let guard = registry();
-                            guard.figures.values()
-                                .filter(|state| state.control_owner == Some(runtime.local_identity()))
+                            guard
+                                .figures
+                                .values()
+                                .filter(|state| {
+                                    state.control_owner == Some(runtime.local_identity())
+                                })
                                 .flat_map(|state| state.app_controls.values())
                                 .filter(|entry| entry.class == runmat_types::standard::UI_LABEL)
                                 .map(|entry| entry.receiver.clone())
                                 .collect::<Vec<_>>()
                         };
-                        let current = receivers.into_iter().find_map(|receiver| {
-                            let selected = GraphicsPropertySelection::capture(receiver).ok()?;
-                            let text = super::super::app_control::read(
-                                Some(&runtime), &selected, Some("Text"), "get",
-                            ).ok()?;
-                            (text == Value::from(expected_text)).then_some(selected)
-                        }).expect("the original Label is live throughout its callback");
+                        let current = receivers
+                            .into_iter()
+                            .find_map(|receiver| {
+                                let selected = GraphicsPropertySelection::capture(receiver).ok()?;
+                                let text = super::super::app_control::read(
+                                    Some(&runtime),
+                                    &selected,
+                                    Some("Text"),
+                                    "get",
+                                )
+                                .ok()?;
+                                (text == Value::from(expected_text)).then_some(selected)
+                            })
+                            .expect("the original Label is live throughout its callback");
                         assert_eq!(
                             super::super::app_control::read(
-                                Some(&runtime), &current, Some("BeingDeleted"), "get",
+                                Some(&runtime),
+                                &current,
+                                Some("BeingDeleted"),
+                                "get",
                             )?,
                             Value::Bool(deleting),
                         );
                         if deleting {
-                            let target = if direct { current.receiver() } else { current.figure_receiver() };
-                            let target = graphics_receiver_object(target.clone())
-                                .unwrap().unwrap();
-                            assert!(super::super::app_control::try_delete(Some(&runtime), &target).await?);
+                            let target = if direct {
+                                current.receiver()
+                            } else {
+                                current.figure_receiver()
+                            };
+                            let target = graphics_receiver_object(target.clone()).unwrap().unwrap();
+                            assert!(
+                                super::super::app_control::try_delete(Some(&runtime), &target)
+                                    .await?
+                            );
                             assert!(graphics_receiver_valid(current.receiver()));
                         }
                         Ok(crate::execution::RootedValueSequence::empty())
@@ -2914,108 +4044,238 @@ mod tests {
                     // through its exact selected Figure and scene.
                     let receivers = {
                         let guard = registry();
-                        guard.figures.values().filter(|state| state.control_owner == Some(runtime.local_identity()))
-                            .filter_map(|state| state.figure_receiver.clone()).collect::<Vec<_>>()
+                        guard
+                            .figures
+                            .values()
+                            .filter(|state| state.control_owner == Some(runtime.local_identity()))
+                            .filter_map(|state| state.figure_receiver.clone())
+                            .collect::<Vec<_>>()
                     };
                     return Box::pin(async move {
                         let _scope = runtime.enter();
                         let found = receivers.iter().any(|receiver| {
-                            let figure = GraphicsPropertySelection::capture(receiver.clone()).unwrap();
-                            app_menu::child_receivers_in_paint_order(&runtime, &figure).unwrap().iter().any(|receiver| {
-                                let selection = GraphicsPropertySelection::capture(receiver.clone()).unwrap();
-                                app_menu::read(Some(&runtime), &selection, Some("Tag"), "test")
-                                    .is_ok_and(|tag| tag == Value::CharArray(runmat_value::CharArray::new_row("initialized")))
-                            })
+                            let figure =
+                                GraphicsPropertySelection::capture(receiver.clone()).unwrap();
+                            app_menu::child_receivers_in_paint_order(&runtime, &figure)
+                                .unwrap()
+                                .iter()
+                                .any(|receiver| {
+                                    let selection =
+                                        GraphicsPropertySelection::capture(receiver.clone())
+                                            .unwrap();
+                                    app_menu::read(Some(&runtime), &selection, Some("Tag"), "test")
+                                        .is_ok_and(|tag| {
+                                            tag == Value::CharArray(
+                                                runmat_value::CharArray::new_row("initialized"),
+                                            )
+                                        })
+                                })
                         });
                         assert!(found, "CreateFcn runs after initialized properties publish");
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
                 }
-                if matches!(request.source(), "lifecycle_delete" | "lifecycle_clear_delete" | "lifecycle_legacy_order") {
+                if matches!(
+                    request.source(),
+                    "lifecycle_delete" | "lifecycle_clear_delete" | "lifecycle_legacy_order"
+                ) {
                     let edit_survivor = request.source() == "lifecycle_clear_delete";
                     let reorder_reserved = request.source() == "lifecycle_legacy_order";
                     assert_eq!(request.source_label(), "<menu DeleteFcn>");
                     self.commands.borrow_mut().push(request.source().to_owned());
                     let receiver = self.opening_context.borrow().clone().unwrap();
                     return Box::pin(async move {
-                        let selection = GraphicsPropertySelection::capture(receiver.clone()).unwrap();
-                        assert_eq!(app_menu::read(Some(&runtime), &selection, Some("BeingDeleted"), "test").unwrap(), Value::Bool(true));
+                        let selection =
+                            GraphicsPropertySelection::capture(receiver.clone()).unwrap();
+                        assert_eq!(
+                            app_menu::read(
+                                Some(&runtime),
+                                &selection,
+                                Some("BeingDeleted"),
+                                "test"
+                            )
+                            .unwrap(),
+                            Value::Bool(true)
+                        );
                         assert!(graphics_receiver_valid(&receiver));
                         let value = graphics_receiver_object(receiver.clone()).unwrap().unwrap();
                         assert!(app_menu::try_delete(Some(&runtime), &value).await?);
-                        assert!(graphics_receiver_valid(&receiver), "outer delete still owns retirement");
+                        assert!(
+                            graphics_receiver_valid(&receiver),
+                            "outer delete still owns retirement"
+                        );
                         if reorder_reserved {
-                            let original = app_menu::read(Some(&runtime), &selection, Some("Children"), "test")?;
+                            let original = app_menu::read(
+                                Some(&runtime),
+                                &selection,
+                                Some("Children"),
+                                "test",
+                            )?;
                             let Value::ObjectArray(children) = &original else {
                                 panic!("expected discoverable reserved Menu children");
                             };
                             assert_eq!(children.len(), 2);
-                            let reversed = Value::ObjectArray(runmat_value::ObjectArray::new(
-                                runmat_types::standard::UI_MENU, children.data().iter().rev().cloned().collect(),
-                                vec![2, 1],
-                            ).unwrap());
+                            let reversed = Value::ObjectArray(
+                                runmat_value::ObjectArray::new(
+                                    runmat_types::standard::UI_MENU,
+                                    children.data().iter().rev().cloned().collect(),
+                                    vec![2, 1],
+                                )
+                                .unwrap(),
+                            );
                             for (selected, key, value) in [
                                 (selection.clone(), "Children", reversed),
-                                (super::super::super::properties::select_graphics_property(
-                                    &children.data()[0], "test",
-                                )?.unwrap(), "Position", Value::Num(1.)),
+                                (
+                                    super::super::super::properties::select_graphics_property(
+                                        &children.data()[0],
+                                        "test",
+                                    )?
+                                    .unwrap(),
+                                    "Position",
+                                    Value::Num(1.),
+                                ),
                             ] {
                                 let args = [Value::from(key), value];
-                                assert!(app_menu::set(Some(&runtime), &selected,
-                                    crate::call::FunctionArgumentView::from_slice(&args), "test").await.is_err());
+                                assert!(app_menu::set(
+                                    Some(&runtime),
+                                    &selected,
+                                    crate::call::FunctionArgumentView::from_slice(&args),
+                                    "test"
+                                )
+                                .await
+                                .is_err());
                             }
-                            assert_eq!(app_menu::read(Some(&runtime), &selection, Some("Children"), "test")?, original);
+                            assert_eq!(
+                                app_menu::read(
+                                    Some(&runtime),
+                                    &selection,
+                                    Some("Children"),
+                                    "test"
+                                )?,
+                                original
+                            );
                         }
                         if edit_survivor {
-                            assert!(runtime.graphics_callback_mutation().is_none(),
-                                "lifecycle discovery must not install mutation authority");
-                            let figure = GraphicsPropertySelection::capture(selection.figure_receiver().clone()).unwrap();
+                            assert!(
+                                runtime.graphics_callback_mutation().is_none(),
+                                "lifecycle discovery must not install mutation authority"
+                            );
+                            let figure = GraphicsPropertySelection::capture(
+                                selection.figure_receiver().clone(),
+                            )
+                            .unwrap();
                             let discover = [
                                 Value::Num(f64::from(figure.figure_handle().as_u32())),
-                                Value::from("Type"), Value::from("uicontextmenu"),
-                                Value::from("Tag"), Value::from("callback_discoverable"),
+                                Value::from("Type"),
+                                Value::from("uicontextmenu"),
+                                Value::from("Tag"),
+                                Value::from("callback_discoverable"),
                             ];
-                            let discovered = crate::call_builtin_sequence_async_with_outputs_in_context(
-                                &runtime, "findobj", &discover, 1,
-                            ).await?;
-                            let [found @ Value::HandleObject(_)] = discovered.value().as_slice() else {
+                            let discovered =
+                                crate::call_builtin_sequence_async_with_outputs_in_context(
+                                    &runtime, "findobj", &discover, 1,
+                                )
+                                .await?;
+                            let [found @ Value::HandleObject(_)] = discovered.value().as_slice()
+                            else {
                                 panic!("the exact callback can discover its hidden ContextMenu sibling");
                             };
                             let tag = super::super::super::properties::get_receiver_properties(
-                                found, Some("Tag"), "test",
-                            ).await?.unwrap();
-                            assert_eq!(tag, Value::CharArray(runmat_value::CharArray::new_row("callback_discoverable")));
-                            let all_figures = crate::call_builtin_sequence_async_with_outputs_in_context(
-                                &runtime, "findobj", &discover[1..], 1,
-                            ).await?;
-                            assert_eq!(all_figures.value().as_slice(), std::slice::from_ref(found),
-                                "another Figure's callback-only ContextMenu stays hidden");
+                                found,
+                                Some("Tag"),
+                                "test",
+                            )
+                            .await?
+                            .unwrap();
+                            assert_eq!(
+                                tag,
+                                Value::CharArray(runmat_value::CharArray::new_row(
+                                    "callback_discoverable"
+                                ))
+                            );
+                            let all_figures =
+                                crate::call_builtin_sequence_async_with_outputs_in_context(
+                                    &runtime,
+                                    "findobj",
+                                    &discover[1..],
+                                    1,
+                                )
+                                .await?;
+                            assert_eq!(
+                                all_figures.value().as_slice(),
+                                std::slice::from_ref(found),
+                                "another Figure's callback-only ContextMenu stays hidden"
+                            );
                             let menu = super::super::super::properties::select_graphics_property(
                                 found, "test",
-                            )?.unwrap();
-                            let child = app_menu::read(Some(&runtime), &menu, Some("Children"), "test")?;
+                            )?
+                            .unwrap();
+                            let child =
+                                app_menu::read(Some(&runtime), &menu, Some("Children"), "test")?;
                             let tag = super::super::super::properties::get_receiver_properties(
-                                &child, Some("Tag"), "test",
-                            ).await?.unwrap();
-                            assert_eq!(tag, Value::CharArray(runmat_value::CharArray::new_row("callback_child")));
-                            let background = runtime.background_callback_runtime(false, "findobj")?;
-                            let detached = crate::call_builtin_sequence_async_with_outputs_in_context(
-                                &background, "findobj", &discover, 1,
-                            ).await?;
+                                &child,
+                                Some("Tag"),
+                                "test",
+                            )
+                            .await?
+                            .unwrap();
+                            assert_eq!(
+                                tag,
+                                Value::CharArray(runmat_value::CharArray::new_row(
+                                    "callback_child"
+                                ))
+                            );
+                            let background =
+                                runtime.background_callback_runtime(false, "findobj")?;
+                            let detached =
+                                crate::call_builtin_sequence_async_with_outputs_in_context(
+                                    &background,
+                                    "findobj",
+                                    &discover,
+                                    1,
+                                )
+                                .await?;
                             assert!(matches!(detached.value().as_slice(),
                                 [Value::ObjectArray(array)] if array.is_empty()),
                                 "a retained background projection cannot borrow lifecycle discovery");
-                            let sibling = app_menu::child_receivers_in_paint_order(&runtime, &figure)?
-                                .into_iter().find_map(|receiver| {
-                                    let selected = GraphicsPropertySelection::capture(receiver).ok()?;
-                                    match app_menu::read(Some(&runtime), &selected, Some("Tag"), "test").ok()? {
-                                        Value::CharArray(tag) if tag.try_row_string().ok().flatten().as_deref() == Some("clear_survivor") => Some(selected),
-                                        _ => None,
-                                    }
-                                }).expect("the protected menu is still live during clear");
-                            app_menu::set(Some(&runtime), &sibling, crate::call::FunctionArgumentView::from_slice(&[
-                                Value::from("Text"), Value::from("Edited during clear"),
-                            ]), "test").await?;
+                            let sibling =
+                                app_menu::child_receivers_in_paint_order(&runtime, &figure)?
+                                    .into_iter()
+                                    .find_map(|receiver| {
+                                        let selected =
+                                            GraphicsPropertySelection::capture(receiver).ok()?;
+                                        match app_menu::read(
+                                            Some(&runtime),
+                                            &selected,
+                                            Some("Tag"),
+                                            "test",
+                                        )
+                                        .ok()?
+                                        {
+                                            Value::CharArray(tag)
+                                                if tag
+                                                    .try_row_string()
+                                                    .ok()
+                                                    .flatten()
+                                                    .as_deref()
+                                                    == Some("clear_survivor") =>
+                                            {
+                                                Some(selected)
+                                            }
+                                            _ => None,
+                                        }
+                                    })
+                                    .expect("the protected menu is still live during clear");
+                            app_menu::set(
+                                Some(&runtime),
+                                &sibling,
+                                crate::call::FunctionArgumentView::from_slice(&[
+                                    Value::from("Text"),
+                                    Value::from("Edited during clear"),
+                                ]),
+                                "test",
+                            )
+                            .await?;
                         }
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
@@ -3038,57 +4298,100 @@ mod tests {
                                 Value::from("Text"),
                                 Value::from("Added during opening"),
                             ]),
-                        ).await?;
+                        )
+                        .await?;
                         Ok(crate::execution::RootedValueSequence::empty())
                     });
                 }
-                assert_eq!(request.source_label(), match request.source() {
-                    "grid_selected_drawnow" => "<grid CreateFcn>",
-                    "grid_delete_drawnow" => "<grid DeleteFcn>",
-                    "label_selected_drawnow" => "<label CreateFcn>",
-                    "label_delete_drawnow" => "<label DeleteFcn>",
-                    _ => "<menu callback>",
-                });
+                assert_eq!(
+                    request.source_label(),
+                    match request.source() {
+                        "grid_selected_drawnow" => "<grid CreateFcn>",
+                        "grid_delete_drawnow" => "<grid DeleteFcn>",
+                        "label_selected_drawnow" => "<label CreateFcn>",
+                        "label_delete_drawnow" => "<label DeleteFcn>",
+                        _ => "<menu callback>",
+                    }
+                );
                 #[cfg(any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
                 ))]
-                if matches!(request.source(),
-                    "selected_drawnow" | "selected_drawnow_nocallbacks"
-                        | "grid_selected_drawnow" | "grid_delete_drawnow"
-                        | "label_selected_drawnow" | "label_delete_drawnow"
+                if matches!(
+                    request.source(),
+                    "selected_drawnow"
+                        | "selected_drawnow_nocallbacks"
+                        | "grid_selected_drawnow"
+                        | "grid_delete_drawnow"
+                        | "label_selected_drawnow"
+                        | "label_delete_drawnow"
                 ) {
                     let control = (request.source() == "selected_drawnow_nocallbacks")
                         .then(|| Value::from("nocallbacks"));
-                    let deleting = matches!(request.source(), "grid_delete_drawnow" | "label_delete_drawnow")
-                        .then(|| self.opening_context.borrow().clone().expect("exact deleting control"));
+                    let deleting = matches!(
+                        request.source(),
+                        "grid_delete_drawnow" | "label_delete_drawnow"
+                    )
+                    .then(|| {
+                        self.opening_context
+                            .borrow()
+                            .clone()
+                            .expect("exact deleting control")
+                    });
                     let commands = self.commands.clone();
                     return Box::pin(async move {
                         let check_deletion = |receiver: &GraphicsReceiverRef| {
-                            let selection = GraphicsPropertySelection::capture(receiver.clone()).unwrap();
+                            let selection =
+                                GraphicsPropertySelection::capture(receiver.clone()).unwrap();
                             assert!(graphics_receiver_valid(selection.figure_receiver()));
-                            assert_eq!(super::super::app_control::read(
-                                Some(&runtime), &selection, Some("BeingDeleted"), "get",
-                            ).unwrap(), Value::Bool(true));
+                            assert_eq!(
+                                super::super::app_control::read(
+                                    Some(&runtime),
+                                    &selection,
+                                    Some("BeingDeleted"),
+                                    "get",
+                                )
+                                .unwrap(),
+                                Value::Bool(true)
+                            );
                         };
                         if let Some(receiver) = &deleting {
                             check_deletion(receiver);
-                            let selected_queue = runtime.service_ports().graphics_callback_queue()
+                            let selected_queue = runtime
+                                .service_ports()
+                                .graphics_callback_queue()
                                 .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
                                 .expect("selected graphics callback queue");
-                            let other_invocation = runmat_execution::cancellation::CancellationSource::new();
-                            let foreign = runtime.clone().with_cancellation_token(other_invocation.token());
-                            let denied = selected_queue.process_selected_drawnow(&foreign).await
-                                .unwrap_err().into_runtime_error();
-                            assert_eq!(denied.identifier(), Some("RunMat:graphics:CallbackFrameMismatch"));
-                            let target = graphics_receiver_object(receiver.clone()).unwrap().unwrap();
-                            assert!(super::super::app_control::try_delete(Some(&runtime), &target).await?);
+                            let other_invocation =
+                                runmat_execution::cancellation::CancellationSource::new();
+                            let foreign = runtime
+                                .clone()
+                                .with_cancellation_token(other_invocation.token());
+                            let denied = selected_queue
+                                .process_selected_drawnow(&foreign)
+                                .await
+                                .unwrap_err()
+                                .into_runtime_error();
+                            assert_eq!(
+                                denied.identifier(),
+                                Some("RunMat:graphics:CallbackFrameMismatch")
+                            );
+                            let target =
+                                graphics_receiver_object(receiver.clone()).unwrap().unwrap();
+                            assert!(
+                                super::super::app_control::try_delete(Some(&runtime), &target)
+                                    .await?
+                            );
                             check_deletion(receiver);
                         }
                         commands.borrow_mut().push("drawnow_start".into());
                         let value = crate::call_builtin_sequence_async_with_outputs_in_context(
-                            &runtime, "drawnow", control.as_slice(), 0,
-                        ).await?;
+                            &runtime,
+                            "drawnow",
+                            control.as_slice(),
+                            0,
+                        )
+                        .await?;
                         assert!(value.value().is_empty());
                         if let Some(receiver) = &deleting {
                             check_deletion(receiver);

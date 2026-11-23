@@ -286,9 +286,9 @@ pub(super) async fn literal_prefix(
     let mut chars = subject.chars();
     for expected in pattern.chars() {
         steps.step(work).await?;
-        if !chars
+        if chars
             .next()
-            .is_some_and(|actual| fold_key(actual) == fold_key(expected))
+            .is_none_or(|actual| fold_key(actual) != fold_key(expected))
         {
             return Ok(None);
         }

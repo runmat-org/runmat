@@ -9,7 +9,9 @@ use super::{PlotWindow, WindowConfig};
 #[cfg(feature = "gui")]
 use crate::core::PipelineType;
 #[cfg(feature = "gui")]
-use crate::plots::app_geometry::{AppFrameGeometry, ContextPopupRequest, LineContactCamera, PendingLineContext};
+use crate::plots::app_geometry::{
+    AppFrameGeometry, ContextPopupRequest, LineContactCamera, PendingLineContext,
+};
 #[cfg(feature = "gui")]
 use egui_winit::State as EguiState;
 #[cfg(feature = "gui")]
@@ -226,14 +228,15 @@ impl<'window> PlotWindow<'window> {
         if self.plot_renderer.figure_has_app_grid_axes() {
             return self.plot_overlay.axes_plot_rects().to_vec();
         }
-        self.plot_overlay.compute_subplot_plot_rects(plot_rect, &self.plot_renderer, 1.0)
+        self.plot_overlay
+            .compute_subplot_plot_rects(plot_rect, &self.plot_renderer, 1.0)
     }
 
     fn grid_axes_at_mouse(&self) -> Option<usize> {
         let ppp = self.pixels_per_point.max(0.5);
-        self.app_geometry.as_ref()?.grid_axes_at([
-            self.mouse_position.x / ppp, self.mouse_position.y / ppp,
-        ])
+        self.app_geometry
+            .as_ref()?
+            .grid_axes_at([self.mouse_position.x / ppp, self.mouse_position.y / ppp])
     }
 
     fn update_subplot_camera_aspects_for_rect(&mut self, plot_rect: egui::Rect) {
@@ -541,18 +544,28 @@ impl<'window> PlotWindow<'window> {
         context_popup: Option<crate::plots::app_geometry::ContextPopupResolver>,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
         self.context_line = None;
-        let continues_figure = self.app_geometry_scene.as_ref().zip(scene.as_ref())
+        let continues_figure = self
+            .app_geometry_scene
+            .as_ref()
+            .zip(scene.as_ref())
             .is_some_and(|(old, new)| old.figure.shares_lease(&new.figure));
-        let keeps_surface = self.context_opening.is_some()
-            && context_popup.is_some()
-            && continues_figure;
-        let keep_editor = self.app_geometry.as_ref().zip(scene.as_ref()).is_some_and(|(surface, scene)| {
-            surface.preserves_editor_on(&scene.figure, &scene.scene)
-        });
+        let keeps_surface =
+            self.context_opening.is_some() && context_popup.is_some() && continues_figure;
+        let keep_editor =
+            self.app_geometry
+                .as_ref()
+                .zip(scene.as_ref())
+                .is_some_and(|(surface, scene)| {
+                    surface.preserves_editor_on(&scene.figure, &scene.scene)
+                });
         if keep_editor {
             // The editor's prepared successor preserves its exact scene lease.
         } else if keeps_surface {
-            if let Some((surface, old)) = self.app_geometry.as_ref().zip(self.app_geometry_scene.as_ref()) {
+            if let Some((surface, old)) = self
+                .app_geometry
+                .as_ref()
+                .zip(self.app_geometry_scene.as_ref())
+            {
                 surface.invalidate_grid_reflow(&old.figure, &old.scene, false);
             }
         } else {
@@ -598,7 +611,11 @@ impl<'window> PlotWindow<'window> {
             self.is_mouse_over_plot = false;
         }
         if let Some(surface) = &self.app_geometry {
-            match self.app_geometry_scene.as_ref().filter(|_| carry_grid_offsets) {
+            match self
+                .app_geometry_scene
+                .as_ref()
+                .filter(|_| carry_grid_offsets)
+            {
                 Some(scene) => surface.invalidate_grid_reflow(&scene.figure, &scene.scene, true),
                 None => surface.invalidate(),
             }
@@ -726,20 +743,25 @@ impl<'window> PlotWindow<'window> {
         let popup = match request.resolve(&surface) {
             Resolved::Prepared(popup) => popup,
             Resolved::Withdraw(posted) => {
-                if !self.plot_overlay.withdraw_context_popup(&self.egui_ctx, &posted) {
+                if !self
+                    .plot_overlay
+                    .withdraw_context_popup(&self.egui_ctx, &posted)
+                {
                     return Ok(Receipt::Unavailable);
                 }
                 // Withdraw only the matched painted opening. Another
                 // pending opening (even for this menu) is not ours to cancel.
                 self.render(std::time::Duration::ZERO)
                     .map_err(|error| FrameError::Render(error.to_string()))?;
-                return Ok(if self.active_app_viewport() == Some(viewport)
-                    && surface.did_withdraw_popup(&posted)
-                {
-                    Receipt::Withdrawn
-                } else {
-                    Receipt::Unavailable
-                });
+                return Ok(
+                    if self.active_app_viewport() == Some(viewport)
+                        && surface.did_withdraw_popup(&posted)
+                    {
+                        Receipt::Withdrawn
+                    } else {
+                        Receipt::Unavailable
+                    },
+                );
             }
             Resolved::OutsideFigure => return Ok(Receipt::OutsideFigure),
             Resolved::NoVisibleItems => return Ok(Receipt::NoVisibleItems),
@@ -781,8 +803,12 @@ impl<'window> PlotWindow<'window> {
         request: crate::plots::app_geometry::GridScrollRequest,
     ) -> Result<bool, super::frame_command::FrameError> {
         use super::frame_command::FrameError;
-        let Some(viewport) = self.active_app_viewport() else { return Ok(false) };
-        let Some(surface) = self.app_geometry.clone() else { return Ok(false) };
+        let Some(viewport) = self.active_app_viewport() else {
+            return Ok(false);
+        };
+        let Some(surface) = self.app_geometry.clone() else {
+            return Ok(false);
+        };
         if !self.app_geometry_scene.as_ref().is_some_and(|scene| {
             scene.figure.shares_lease(request.figure()) && scene.scene.shares_lease(request.scene())
         }) || !surface.queue_programmatic_grid_scroll(&request)
@@ -790,7 +816,8 @@ impl<'window> PlotWindow<'window> {
             return Ok(false);
         }
         let access = self.plot_renderer.wgpu_renderer.access.clone();
-        match access.with_shared(|emission| self.render_with_emission(emission))
+        match access
+            .with_shared(|emission| self.render_with_emission(emission))
             .map_err(|error| FrameError::Render(error.to_string()))?
         {
             Err(WindowRenderError::GridScrollRetired) => return Ok(false),
@@ -802,7 +829,9 @@ impl<'window> PlotWindow<'window> {
         {
             Ok(true)
         } else {
-            Err(FrameError::Render("the exact Grid scroll frame was not acknowledged".into()))
+            Err(FrameError::Render(
+                "the exact Grid scroll frame was not acknowledged".into(),
+            ))
         }
     }
 
@@ -898,9 +927,7 @@ impl<'window> PlotWindow<'window> {
                     self.context_opening = None;
                     self.context_line = None;
                 }
-                if window_id == window.id()
-                    && matches!(event, WindowEvent::MouseWheel { .. })
-                {
+                if window_id == window.id() && matches!(event, WindowEvent::MouseWheel { .. }) {
                     self.context_line = None;
                 }
                 if window_id == window.id()
@@ -959,22 +986,23 @@ impl<'window> PlotWindow<'window> {
                 let first_event = self.egui_state.egui_input().events.len();
                 let response = self.egui_state.on_window_event(&window, event);
                 if capture_release {
-                    let translate = || {
-                        let [egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Secondary,
-                            pressed: false,
-                            ..
-                        }] = self.egui_state.egui_input().events.get(first_event..)?
-                        else {
-                            return None;
-                        };
-                        Some(NativeContextRelease {
-                            point: [pos.x, pos.y],
-                            space: NativeContextSpace::capture(&window, &self.egui_ctx)?,
-                        })
+                    let release = match self.egui_state.egui_input().events.get(first_event..) {
+                        Some(
+                            [egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Secondary,
+                                pressed: false,
+                                ..
+                            }],
+                        ) => NativeContextSpace::capture(&window, &self.egui_ctx).map(|space| {
+                            NativeContextRelease {
+                                point: [pos.x, pos.y],
+                                space,
+                            }
+                        }),
+                        _ => None,
                     };
-                    self.native_context_release = translate();
+                    self.native_context_release = release;
                 }
                 repaint |= response.repaint;
                 egui_consumed = response.consumed;
@@ -1275,7 +1303,9 @@ impl<'window> PlotWindow<'window> {
                 }
                 std::task::Poll::Ready(Some(trigger)) => {
                     if let Some((surface, request)) = self.app_geometry.clone().zip(
-                        self.context_popup.as_ref().and_then(|resolve| resolve(trigger)),
+                        self.context_popup
+                            .as_ref()
+                            .and_then(|resolve| resolve(trigger)),
                     ) {
                         self.activate_context_request(&surface, request);
                     }
@@ -1295,7 +1325,8 @@ impl<'window> PlotWindow<'window> {
         self.dismiss_context_popup_and_redraw();
         match request {
             ContextPopupRequest::Ready(popup) => {
-                self.plot_overlay.mount_context_popup(&self.egui_ctx, surface, popup);
+                self.plot_overlay
+                    .mount_context_popup(&self.egui_ctx, surface, popup);
             }
             ContextPopupRequest::Opening(opening) => self.context_opening = Some(opening),
         }
@@ -1354,7 +1385,9 @@ impl<'window> PlotWindow<'window> {
                     return None;
                 };
                 let attempt = surface.begin_with_grid_viewports(
-                    &scene.figure, &scene.scene, scene.grid_viewports.as_ref(),
+                    &scene.figure,
+                    &scene.scene,
+                    scene.grid_viewports.as_ref(),
                 )?;
                 Some((
                     surface.clone(),
@@ -1577,16 +1610,29 @@ impl<'window> PlotWindow<'window> {
         let composed_axes = self.plot_renderer.figure_has_app_grid_axes();
         let grid_config = crate::core::plot_renderer::PlotRenderConfig {
             theme: self.plot_renderer.theme.clone(),
-            background_color: self.plot_renderer.theme.build_theme().get_background_color(),
+            background_color: self
+                .plot_renderer
+                .theme
+                .build_theme()
+                .get_background_color(),
             msaa_samples: 4,
             ..Default::default()
         };
         let shapes = crate::overlay::ordered_axes::prepare(
-            emission, &mut encoder, &mut self.plot_renderer, &mut self.egui_renderer,
-            &grid_config, full_output.pixels_per_point, [self.config.width, self.config.height],
-            full_output.shapes, ordered_axes,
-        ).map_err(|error| WindowRenderError::AxisComposition(error.to_string()))?;
-        let tris = self.egui_ctx.tessellate(shapes, full_output.pixels_per_point);
+            emission,
+            &mut encoder,
+            &mut self.plot_renderer,
+            &mut self.egui_renderer,
+            &grid_config,
+            full_output.pixels_per_point,
+            [self.config.width, self.config.height],
+            full_output.shapes,
+            ordered_axes,
+        )
+        .map_err(|error| WindowRenderError::AxisComposition(error.to_string()))?;
+        let tris = self
+            .egui_ctx
+            .tessellate(shapes, full_output.pixels_per_point);
         for (id, image_delta) in &full_output.textures_delta.set {
             self.egui_renderer.update_texture(
                 emission.device(),
@@ -1637,7 +1683,10 @@ impl<'window> PlotWindow<'window> {
                 .collect();
             if !composed_axes {
                 self.plot_renderer
-                    .ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+                    .ensure_scene_viewport_dependent_geometry_for_axes(
+                        emission,
+                        &axes_plot_sizes_px,
+                    );
             }
             let primary_rect = axes_plot_rects.first().copied().unwrap_or(plot_rect);
             let vx = (primary_rect.min.x * ppp).round();
@@ -1802,18 +1851,40 @@ impl<'window> PlotWindow<'window> {
                 };
                 let cam = self.plot_renderer.camera().clone();
                 if ppp == full_output.pixels_per_point {
-                    app_geometry.secondary.line_camera = LineContactCamera::new(scissor, ppp, &cam, cfg.depth_mode);
+                    app_geometry.secondary.line_camera =
+                        LineContactCamera::new(scissor, ppp, &cam, cfg.depth_mode);
                 }
-                let pixel = self.context_popup.as_ref().and_then(|_| {
-                    app_frame.as_ref()?.1.line_pixel(&app_geometry)
-                });
+                let pixel = self
+                    .context_popup
+                    .as_ref()
+                    .and_then(|_| app_frame.as_ref()?.1.line_pixel(&app_geometry));
                 if let Some(pixel) = pixel {
-                    sampled_line = self.plot_renderer.render_camera_to_viewport_with_line_sample(
-                        emission, self.adapter_flags, &mut encoder, &view, scissor, &cfg, &cam, 0, true, pixel,
-                    ).ok().and_then(|(_, capture)| capture);
+                    sampled_line = self
+                        .plot_renderer
+                        .render_camera_to_viewport_with_line_sample(
+                            emission,
+                            self.adapter_flags,
+                            &mut encoder,
+                            &view,
+                            scissor,
+                            &cfg,
+                            &cam,
+                            0,
+                            true,
+                            pixel,
+                        )
+                        .ok()
+                        .and_then(|(_, capture)| capture);
                 } else {
                     let _ = self.plot_renderer.render_camera_to_viewport(
-                        emission, &mut encoder, &view, scissor, &cfg, &cam, 0, true,
+                        emission,
+                        &mut encoder,
+                        &view,
+                        scissor,
+                        &cfg,
+                        &cam,
+                        0,
+                        true,
                     );
                 }
             }
@@ -1867,10 +1938,14 @@ impl<'window> PlotWindow<'window> {
             if self.active_app_viewport() == Some(viewport) {
                 let prime = attempt.input_epoch().is_none() && input.is_some();
                 if let Some(gesture) = surface.acknowledge_frame(
-                    attempt, app_geometry, app_activation, menu_activation,
+                    attempt,
+                    app_geometry,
+                    app_activation,
+                    menu_activation,
                 ) {
                     if let Some((input, gesture)) = input.zip(gesture) {
-                        self.plot_overlay.settle_menu_selection(&self.egui_ctx, &gesture);
+                        self.plot_overlay
+                            .settle_menu_selection(&self.egui_ctx, &gesture);
                         input(gesture);
                     }
                     if let Some(scene) = &self.app_geometry_scene {
@@ -1886,7 +1961,11 @@ impl<'window> PlotWindow<'window> {
                 }
                 if let Some(sample) = sampled_line {
                     if let Some(selected) = self.app_geometry_scene.as_ref() {
-                        if let Some(trigger) = surface.take_line_context_trigger(&selected.figure, &selected.scene, sample.pixel()) {
+                        if let Some(trigger) = surface.take_line_context_trigger(
+                            &selected.figure,
+                            &selected.scene,
+                            sample.pixel(),
+                        ) {
                             self.context_line = PendingLineContext::new(trigger, sample);
                             self.window.request_redraw();
                         }
@@ -1955,8 +2034,10 @@ impl<'window> PlotWindow<'window> {
                         let ordered = self.plot_renderer.figure_has_app_grid_axes();
                         let exact_hit = self.grid_axes_at_mouse();
                         for (i, r) in rects.into_iter().enumerate() {
-                            if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive()
-                                || (ordered && exact_hit != Some(i)) {
+                            if !self.plot_renderer.figure_axes_is_live(i)
+                                || !r.is_positive()
+                                || (ordered && exact_hit != Some(i))
+                            {
                                 continue;
                             }
                             let rx = r.min.x * self.pixels_per_point;
@@ -2085,8 +2166,10 @@ impl<'window> PlotWindow<'window> {
                 let ordered = self.plot_renderer.figure_has_app_grid_axes();
                 let exact_hit = self.grid_axes_at_mouse();
                 for (i, r) in rects.iter().enumerate() {
-                    if !self.plot_renderer.figure_axes_is_live(i) || !r.is_positive()
-                        || (ordered && exact_hit != Some(i)) {
+                    if !self.plot_renderer.figure_axes_is_live(i)
+                        || !r.is_positive()
+                        || (ordered && exact_hit != Some(i))
+                    {
                         continue;
                     }
                     let rx = r.min.x * self.pixels_per_point;

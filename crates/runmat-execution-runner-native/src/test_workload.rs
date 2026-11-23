@@ -282,7 +282,9 @@ async fn execute_host_program_request_inner(
     }
     if request.artifact.form == ExecutableForm::AnalysisWorkload {
         if attachments.is_some() {
-            return ProgramExecutionResponse::Failure { message: "analysis workloads do not own native pool attachments".into() };
+            return ProgramExecutionResponse::Failure {
+                message: "analysis workloads do not own native pool attachments".into(),
+            };
         }
         // This branch is synchronous: the thread-affine context remains installed
         // throughout the physical solve. Local process cancellation remains owned
@@ -332,7 +334,9 @@ async fn execute_host_program_request_inner(
     }
     if request.artifact.form == ExecutableForm::GeometryWorkload {
         if attachments.is_some() {
-            return ProgramExecutionResponse::Failure { message: "geometry workloads do not own native pool attachments".into() };
+            return ProgramExecutionResponse::Failure {
+                message: "geometry workloads do not own native pool attachments".into(),
+            };
         }
         let Some(root) = std::env::var_os(crate::NATIVE_OBJECT_STORE_ROOT_ENV) else {
             return ProgramExecutionResponse::Failure {
@@ -361,14 +365,20 @@ async fn execute_host_program_request_inner(
         && console_host.is_none()
     {
         return crate::program_workload::execute_unit_with_pool_attachments(
-            &request, project, environment, cancellation, attachments,
+            &request,
+            project,
+            environment,
+            cancellation,
+            attachments,
         )
-            .await;
+        .await;
     }
     if !matches!(
         request.artifact.form,
-        ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1
-            | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1
+        ExecutableForm::TestAttemptV1
+            | ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1
     ) {
         return execute_portable_request(
             request,
@@ -386,8 +396,12 @@ async fn execute_host_program_request_inner(
             message: "test workloads do not own native pool attachments".into(),
         };
     }
-    if matches!(request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1)
-        && (resources.is_none() || collective.is_some() || console_host.is_some())
+    if matches!(
+        request.artifact.form,
+        ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1
+    ) && (resources.is_none() || collective.is_some() || console_host.is_some())
     {
         return ProgramExecutionResponse::Failure {
             message: "selected test class groups require a reserved local process worker".into(),
@@ -475,7 +489,9 @@ async fn execute_host_selected_graph_request(
     if let Some(grant) = &script_grant {
         if let Err(error) = grant.validate_request(
             &request,
-            attached_task_hooks.as_ref().map(|(attachments, _)| attachments),
+            attached_task_hooks
+                .as_ref()
+                .map(|(attachments, _)| attachments),
         ) {
             return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
                 message: error.to_string(),
@@ -546,7 +562,13 @@ async fn execute_host_selected_graph_request(
                 .and_then(|controls| controls.console);
             crate::attempt_scratch::remaining_bytes(scratch_bytes, total, console)
                 .map_err(|error| error.to_string())?;
-            captured.stage(scratch, selected.len(), assignment, job, script_grant.is_some())
+            captured.stage(
+                scratch,
+                selected.len(),
+                assignment,
+                job,
+                script_grant.is_some(),
+            )
         })();
         match result {
             Ok(receipt) => Some(receipt),
@@ -559,29 +581,54 @@ async fn execute_host_selected_graph_request(
     } else if let Some((snapshot, scratch_bytes)) = pool_attachments {
         let result = (|| {
             let scratch = scratch.ok_or("pool data requires parent-owned attempt scratch")?;
-            let assignment = admitted.request().assignment.clone()
+            let assignment = admitted
+                .request()
+                .assignment
+                .clone()
                 .filter(|_| admitted.request().job_id.is_none() && script_grant.is_none())
                 .ok_or("pool data requires an exact nondurable placement")?;
             let foreign = crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
                 .map_err(|error| error.to_string())?;
-            let materialized = foreign.checked_add(snapshot.materialized_bytes())
+            let materialized = foreign
+                .checked_add(snapshot.materialized_bytes())
                 .ok_or("pool attachment and foreign scratch size overflows")?;
-            let console = admitted.request().invocation_controls.as_ref().and_then(|controls| controls.console);
+            let console = admitted
+                .request()
+                .invocation_controls
+                .as_ref()
+                .and_then(|controls| controls.console);
             crate::attempt_scratch::remaining_bytes(scratch_bytes, materialized, console)
                 .map_err(|error| error.to_string())?;
-            let objects = crate::attachment_objects::worker_object_store(snapshot.materialized_bytes())
-                .map_err(|error| error.to_string())?;
-            snapshot.open_from_private_parent().map_err(|error| error.to_string())?
-                .stage_for_pool_attempt(scratch, selected.len(), assignment, snapshot.pool(), &objects, || {
-                    if cancellation.as_ref().is_some_and(|token| token.is_cancelled()) {
-                        return Err(runmat_execution_artifact::ArtifactError::Io(std::io::Error::from(std::io::ErrorKind::Interrupted)));
-                    }
-                    Ok(())
-                })
+            let objects =
+                crate::attachment_objects::worker_object_store(snapshot.materialized_bytes())
+                    .map_err(|error| error.to_string())?;
+            snapshot
+                .open_from_private_parent()
+                .map_err(|error| error.to_string())?
+                .stage_for_pool_attempt(
+                    scratch,
+                    selected.len(),
+                    assignment,
+                    snapshot.pool(),
+                    &objects,
+                    || {
+                        if cancellation
+                            .as_ref()
+                            .is_some_and(|token| token.is_cancelled())
+                        {
+                            return Err(runmat_execution_artifact::ArtifactError::Io(
+                                std::io::Error::from(std::io::ErrorKind::Interrupted),
+                            ));
+                        }
+                        Ok(())
+                    },
+                )
         })();
         match result {
             Ok(receipt) => Some(receipt),
-            Err(message) => return GraphHostExecution::Completed(ProgramExecutionResponse::Failure { message }),
+            Err(message) => {
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure { message })
+            }
         }
     } else {
         None
@@ -1027,7 +1074,12 @@ fn execute_test_workload<'a>(
     materialized: Option<&'a crate::materialized_project::MaterializedProject>,
     bundle: Option<Arc<runmat_execution_artifact::ExecutionBundle>>,
     cancellation: Option<Arc<AtomicBool>>,
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<runmat_execution::value::ValuePayload, String>> + 'a>> {
+) -> std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = Result<runmat_execution::value::ValuePayload, String>>
+            + 'a,
+    >,
+> {
     // Own the test lifecycle independently of the Direct request frame, just
     // as the selected program host owns its interpreter continuation.
     Box::pin(execute_test_workload_inner(
@@ -1038,6 +1090,7 @@ fn execute_test_workload<'a>(
     ))
 }
 
+#[allow(clippy::large_enum_variant)]
 enum SelectedTestWorkload {
     Attempt(TestAttemptWorkload),
     ClassGroup(TestClassGroupWorkload),
@@ -1070,7 +1123,10 @@ async fn execute_test_workload_inner(
     cancellation: Option<Arc<AtomicBool>>,
 ) -> Result<runmat_execution::value::ValuePayload, String> {
     let selected_process_only = matches!(
-        request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1,
+        request.artifact.form,
+        ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1,
     );
     if selected_process_only && (materialized.is_some() || bundle.is_some()) {
         return Err("selected observed tests require an admitted local process pool".into());
@@ -1159,37 +1215,59 @@ async fn execute_test_workload_inner(
             .await
             .map_err(|error| format!("failed to install exact test project: {error}"))?;
     }
-    let cancellation = cancellation.map(runmat_execution::CancellationToken::from_shared)
+    let cancellation = cancellation
+        .map(runmat_execution::CancellationToken::from_shared)
         .unwrap_or_default();
     let execution = match workload {
-        SelectedTestWorkload::WithPlugin(workload) => plugin_group::execute(
-            &mut session, request, workload, cancellation,
-        ).await.map(SelectedTestExecution::WithPlugin),
-        SelectedTestWorkload::Observed(workload) => session.execute_observed_test_assignment(
-            &workload.submission.snapshot, &workload.submission.plan, &workload.assignment,
-            cancellation, workload.options,
-        ).await.map(SelectedTestExecution::Observed).map_err(|error| error.to_string()),
+        SelectedTestWorkload::WithPlugin(workload) => {
+            plugin_group::execute(&mut session, request, workload, cancellation)
+                .await
+                .map(SelectedTestExecution::WithPlugin)
+        }
+        SelectedTestWorkload::Observed(workload) => session
+            .execute_observed_test_assignment(
+                &workload.submission.snapshot,
+                &workload.submission.plan,
+                &workload.assignment,
+                cancellation,
+                workload.options,
+            )
+            .await
+            .map(SelectedTestExecution::Observed)
+            .map_err(|error| error.to_string()),
         SelectedTestWorkload::Attempt(workload) => session
             .execute_planned_test(
-                &workload.submission.snapshot, &workload.submission.plan,
-                &workload.test_id, workload.attempt, cancellation,
+                &workload.submission.snapshot,
+                &workload.submission.plan,
+                &workload.test_id,
+                workload.attempt,
+                cancellation,
             )
             .await
             .map_err(|error| error.to_string())
-            .map(|execution| SelectedTestExecution::Attempt(WorkerExecution {
-                result: execution.result,
-                events: execution.events,
-                coverage: execution.coverage,
-            })),
+            .map(|execution| {
+                SelectedTestExecution::Attempt(WorkerExecution {
+                    result: execution.result,
+                    events: execution.events,
+                    coverage: execution.coverage,
+                })
+            }),
         SelectedTestWorkload::ClassGroup(workload) => session
             .execute_planned_test_class(
-                &workload.submission.snapshot, &workload.submission.plan,
-                &workload.group_id, workload.attempt, cancellation,
+                &workload.submission.snapshot,
+                &workload.submission.plan,
+                &workload.group_id,
+                workload.attempt,
+                cancellation,
             )
             .await
             .map_err(|error| error.to_string())
             .and_then(|execution| {
-                execution.check_selection(&workload.submission.plan, &workload.group_id, workload.attempt)?;
+                execution.check_selection(
+                    &workload.submission.plan,
+                    &workload.group_id,
+                    workload.attempt,
+                )?;
                 Ok(SelectedTestExecution::ClassGroup(execution))
             }),
     };

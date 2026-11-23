@@ -164,6 +164,7 @@ pub struct ProfilerControlStatus {
     pub options: ProfilerOptions,
     pub collector: Option<ProfilerCollectorStatus>,
 }
+#[allow(clippy::large_enum_variant)]
 pub enum ProfilerControlResult {
     Changed,
     Status(ProfilerControlStatus),

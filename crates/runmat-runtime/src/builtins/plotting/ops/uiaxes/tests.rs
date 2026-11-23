@@ -184,7 +184,7 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         assert!(after.is_empty());
         assert_eq!(after.axes_metadata(1).unwrap().position, position);
         assert_eq!(property(named.value(), "NextPlot"), Value::from("replace"));
-        let explicit = create(&[parent.clone()]).unwrap();
+        let explicit = create(std::slice::from_ref(&parent)).unwrap();
         assert!(matches!(explicit.value(), Value::HandleObject(_)));
         assert_eq!(current_figure_handle(), implicit);
         let parent_readback = property(explicit.value(), "Parent");

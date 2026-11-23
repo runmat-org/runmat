@@ -86,7 +86,7 @@ async fn add(
     setting: bool,
 ) -> BuiltinResult<RootedValue> {
     let runtime = invocation(runtime, &args, 2, usize::MAX, 1)?;
-    if args.len() % 2 != 0 {
+    if !args.len().is_multiple_of(2) {
         return Err(error("settings: options require name-value pairs"));
     }
     let receiver = language::required(&runtime, &args[0], SettingsReceiverKind::Group)?;

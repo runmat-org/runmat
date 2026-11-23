@@ -161,7 +161,7 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
         } else if matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
             let raw: Vec<Value> = match value {
                 Value::Tensor(tensor) => {
-                    if tensor.len() == 0 || tensor.shape().iter().filter(|&&d| d != 1).count() > 1 {
+                    if tensor.is_empty() || tensor.shape().iter().filter(|&&d| d != 1).count() > 1 {
                         return Err(invalid(
                             "dim must be a nonempty vector of distinct positive integers",
                         ));
@@ -352,7 +352,7 @@ async fn reduce_component(
             if categorical::is_categorical(value) {
                 return categorical::missing(runtime, value, axis).await;
             }
-            let missing = call(runtime, "ismissing", &[value.clone()]).await?;
+            let missing = call(runtime, "ismissing", std::slice::from_ref(value)).await?;
             call(runtime, "sum", &[missing.value().clone(), axis.clone()]).await
         }
         Statistic::Min | Statistic::Max => {

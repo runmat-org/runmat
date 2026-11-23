@@ -581,7 +581,7 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
     assert_eq!(started, completed);
     assert_eq!(failed, 0);
     assert_eq!(source_line.source_facts().unwrap().text(), text);
-    assert_eq!(source_line.completed_elapsed().is_some(), true);
+    assert!(source_line.completed_elapsed().is_some());
     assert_eq!(source_line.statement_evidence().unwrap().entries, 1);
     assert!(snapshot
         .invocations()

@@ -59,7 +59,7 @@ pub(super) async fn evaluate(
     }
     let custom = match fill.as_ref().map(RootedValue::value) {
         None => None,
-        Some(Value::Tensor(value)) if value.len() == 0 => None,
+        Some(Value::Tensor(value)) if value.is_empty() => None,
         Some(Value::Cell(value)) if value.data().len() != variables.fields.len() => {
             return Err(invalid(
                 "table FillValue cells must match the number of variables",

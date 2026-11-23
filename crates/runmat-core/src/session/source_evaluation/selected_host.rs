@@ -181,7 +181,7 @@ impl SessionSourceEvaluator {
         .map_err(|error| super::dynamic_admission::script_snapshot_error(runtime, error))?;
         let selected =
             runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context(
-                &runtime, script,
+                runtime, script,
             )
             .await?;
         runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
@@ -195,7 +195,7 @@ impl SessionSourceEvaluator {
             .build());
         }
         admission.freeze_prepared_script_workspace(
-            &runtime,
+            runtime,
             &selected,
             selected.revision(),
             inputs,

@@ -145,10 +145,14 @@ impl SessionProgramService {
     ) -> Option<ForegroundBuildToolGuard> {
         if unit.has_local_script_vault_code()
             || unit.script_entrypoint() != Some(entrypoint)
-            || !unit.mir().functions.get(&entrypoint).is_some_and(|metadata| {
-                metadata.kind == runmat_hir::FunctionKind::SyntheticEntrypoint
-                    && metadata.source == PRIMARY
-            })
+            || !unit
+                .mir()
+                .functions
+                .get(&entrypoint)
+                .is_some_and(|metadata| {
+                    metadata.kind == runmat_hir::FunctionKind::SyntheticEntrypoint
+                        && metadata.source == PRIMARY
+                })
         {
             return None;
         }
@@ -156,6 +160,7 @@ impl SessionProgramService {
         self.enter_foreground_build_tool(unit, runtime)
     }
 
+    #[allow(clippy::type_complexity)]
     pub(super) fn capture_from_foreground_build_tool(
         &self,
         runtime: RuntimeContext,
@@ -572,6 +577,7 @@ impl PreparedBuildToolChild {
             .map_err(|error| build_file_error(error.to_string()))?
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn drive(
         &self,
         frame: &Weak<ForegroundBuildToolFrame>,
@@ -666,11 +672,8 @@ impl PreparedBuildToolChild {
                         } => closure.as_closure().lexical_environment.clone(),
                         _ => None,
                     };
-                    let arguments = prepare_build_task_invocation_arguments(
-                        &self.runtime,
-                        &context,
-                        group,
-                    )?;
+                    let arguments =
+                        prepare_build_task_invocation_arguments(&self.runtime, &context, group)?;
                     let arguments = selected.prepare_arguments(Some(&self.runtime), arguments)?;
                     Ok::<_, RuntimeError>(
                         self.invoke(function, arguments, 0, lexical)

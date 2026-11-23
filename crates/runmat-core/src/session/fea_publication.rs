@@ -496,8 +496,7 @@ mod tests {
                 },
             ))
             .unwrap()
-            .ok()
-            .expect("prepare from streamed capture");
+            .unwrap_or_else(|_| panic!("prepare from streamed capture"));
             assert!(prepared.check().publication_valid);
             assert_eq!(prepared.request.root, Path::new("/project"));
             assert_eq!(prepared.original_sources[&path], "model original {}\n");

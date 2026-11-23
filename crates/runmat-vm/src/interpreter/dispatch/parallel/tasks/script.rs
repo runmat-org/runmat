@@ -52,9 +52,13 @@ pub(super) async fn submit(
     }
     let paths = options
         .attachments
-        .map(|value| runmat_runtime::execution::pinned_attachment_paths(
-            value, &context.runtime, runmat_runtime::execution::AttachmentCaller::Batch,
-        ))
+        .map(|value| {
+            runmat_runtime::execution::pinned_attachment_paths(
+                value,
+                &context.runtime,
+                runmat_runtime::execution::AttachmentCaller::Batch,
+            )
+        })
         .transpose()?
         .unwrap_or_default();
     let source = context
@@ -100,7 +104,7 @@ fn script_options(
     values: &[Value],
     explicit_cluster: bool,
 ) -> Result<ScriptOptions<'_>, RuntimeError> {
-    if values.len() % 2 != 0 {
+    if !values.len().is_multiple_of(2) {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
             "batch Script options require name-value pairs",

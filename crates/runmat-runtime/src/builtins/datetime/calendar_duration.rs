@@ -351,6 +351,7 @@ impl DatetimeDisplayFormat<'_> {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum DatetimeDisplayValues<'a> {
     Civil(&'a Value),
     Zoned {

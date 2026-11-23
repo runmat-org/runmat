@@ -202,8 +202,12 @@ fn construct_staged(
                 }
             }
         }
-        let changes_context = super::context::assigned_ancestor(&guard.plot_children, state, parent.receiver());
-        (PreparedStructure::capture(state, update, changes_context), insertion)
+        let changes_context =
+            super::context::assigned_ancestor(&guard.plot_children, state, parent.receiver());
+        (
+            PreparedStructure::capture(state, update, changes_context),
+            insertion,
+        )
     };
     let ((), presentation) =
         commit_presented_structure(runtime, work, &parent, prepared, name, |state| {
@@ -230,7 +234,10 @@ impl MenuTree {
         self.edit_generation.clone()
     }
 
-    pub(super) fn unchanged_since(&self, captured: Option<&Arc<std::sync::atomic::AtomicBool>>) -> bool {
+    pub(super) fn unchanged_since(
+        &self,
+        captured: Option<&Arc<std::sync::atomic::AtomicBool>>,
+    ) -> bool {
         match (self.edit_generation.as_ref(), captured) {
             (None, None) => true,
             (Some(current), Some(old)) => Arc::ptr_eq(current, old),
@@ -278,7 +285,7 @@ fn check_inert_context_menu(
     // The documented Menu property has no effect. Validate the supplied type
     // and authority without inserting it into the live attachment registry.
     match value {
-        Value::Tensor(tensor) if tensor.is_empty() && tensor.shape() == &[0, 0] => return Ok(()),
+        Value::Tensor(tensor) if tensor.is_empty() && tensor.shape() == [0, 0] => return Ok(()),
         Value::ObjectArray(array)
             if array.is_empty()
                 && array
@@ -544,9 +551,9 @@ pub(super) fn commit_admitted_structure<T>(
     name: &'static str,
     apply: impl FnOnce(&mut FigureState) -> T,
 ) -> BuiltinResult<(T, StructurePresentation)> {
-    commit_admitted_structure_and_children(
-        runtime, work, selection, admitted, name, |state, _| apply(state),
-    )
+    commit_admitted_structure_and_children(runtime, work, selection, admitted, name, |state, _| {
+        apply(state)
+    })
 }
 
 pub(super) fn commit_admitted_structure_and_children<T>(
@@ -579,8 +586,14 @@ pub(super) fn commit_admitted_structure_and_children<T>(
     if presentation.is_some() {
         get_state_mut(&mut guard, selection.figure_handle());
     }
-    let PlotRegistry { figures, plot_children, .. } = &mut *guard;
-    let state = figures.get_mut(&selection.figure_handle()).expect("validated Figure");
+    let PlotRegistry {
+        figures,
+        plot_children,
+        ..
+    } = &mut *guard;
+    let state = figures
+        .get_mut(&selection.figure_handle())
+        .expect("validated Figure");
     state.app_menus.bump_edit_generation();
     let value = apply(state, plot_children);
     let update = presentation.map(|(service, candidate)| {
@@ -777,7 +790,9 @@ fn assign_field<'a>(
             };
         }
         "text" | "label" if role == Role::Item => fields.text = text(value, name)?,
-        "position" if role == Role::Item => properties.position = Some(parse_position(value, name)?),
+        "position" if role == Role::Item => {
+            properties.position = Some(parse_position(value, name)?)
+        }
         "foregroundcolor" if role == Role::Item => {
             fields.foreground = Some(app_control::parse_ui_color(value, name)?);
         }
@@ -830,6 +845,7 @@ fn callback_key(role: Role, key: &str) -> bool {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ActionEdit {
     Unchanged,
     Clear,
@@ -844,7 +860,6 @@ impl ActionEdit {
             Self::Replace(_) => Some(true),
         }
     }
-
 }
 
 struct EditIntent<'a> {
@@ -883,10 +898,14 @@ pub(crate) async fn set(
     if args.len() == 2 && text(&args[0], name)?.eq_ignore_ascii_case("Children") {
         return set_children(runtime, &work, selection, args, name).await;
     }
-    if captured.role == Role::Context && args.len() == 2
+    if captured.role == Role::Context
+        && args.len() == 2
         && text(&args[0], name)?.eq_ignore_ascii_case("Visible")
     {
-        return super::context::set_legacy_popup_visibility(runtime, &work, selection, &args[1], name).await;
+        return super::context::set_legacy_popup_visibility(
+            runtime, &work, selection, &args[1], name,
+        )
+        .await;
     }
     let mut fields = captured.fields.clone();
     let mut parent = None;
@@ -1312,9 +1331,9 @@ async fn set_children(
             return Ok(());
         }
         if parent.deletion_reserved
-            || siblings.iter().any(|(index, entry)| {
-                entry.deletion_reserved && order[*index] != *index
-            })
+            || siblings
+                .iter()
+                .any(|(index, entry)| entry.deletion_reserved && order[*index] != *index)
         {
             return Err(error(name, "cannot reorder Children reserved for deletion"));
         }
@@ -1324,7 +1343,8 @@ async fn set_children(
             order.iter().map(|&index| &state.app_menus.entries[index]),
             name,
         )?;
-        let changes_context = super::context::assigned_ancestor(&guard.plot_children, state, selection.receiver());
+        let changes_context =
+            super::context::assigned_ancestor(&guard.plot_children, state, selection.receiver());
         (
             PreparedStructure::capture(state, update, changes_context),
             order,
@@ -1468,7 +1488,11 @@ async fn delete(
     };
     let admitted = admit_structure(runtime, &work, selection, prepared, NAME)?;
     let (retired, presentation) = commit_admitted_structure_and_children(
-        runtime, &work, selection, admitted, NAME,
+        runtime,
+        &work,
+        selection,
+        admitted,
+        NAME,
         |state, children| subtree.retire(children, state),
     )?;
     retirement.arm();
@@ -1577,9 +1601,8 @@ pub(in super::super) async fn close_owned_figure_with_callbacks(
                 "a menu deletion is already active in this Figure",
             ));
         }
-        let controls = app_control::lifecycle::FigureDeletion::capture(
-            runtime, &selection, state, name,
-        )?;
+        let controls =
+            app_control::lifecycle::FigureDeletion::capture(runtime, &selection, state, name)?;
         let mut callbacks = Vec::new();
         for root in state
             .app_menus
@@ -1746,7 +1769,8 @@ impl Drop for UnreturnedMenu<'_> {
                 return;
             };
             let subtree = MenuSubtree::capture(state, &receiver);
-            let changes_context = super::context::assigned_ancestor(&guard.plot_children, state, &receiver);
+            let changes_context =
+                super::context::assigned_ancestor(&guard.plot_children, state, &receiver);
             // The existing bounded projection stays valid when an exact
             // subtree is removed. A violated invariant must retire its stale
             // presentation rather than keeping an unauthorised menu alive.
@@ -1762,7 +1786,11 @@ impl Drop for UnreturnedMenu<'_> {
             if changed {
                 get_state_mut(&mut guard, figure);
             }
-            let PlotRegistry { figures, plot_children, .. } = &mut *guard;
+            let PlotRegistry {
+                figures,
+                plot_children,
+                ..
+            } = &mut *guard;
             let state = figures.get_mut(&figure).expect("validated Figure");
             state.app_menus.bump_edit_generation();
             let retired = subtree.retire(plot_children, state);

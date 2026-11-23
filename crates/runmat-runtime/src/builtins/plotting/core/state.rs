@@ -58,33 +58,15 @@ mod axes_wait_property;
 ))]
 #[path = "state/axis_label_preparation.rs"]
 mod axis_label_preparation;
+pub(crate) use axes_modes::{
+    set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
+    set_y_direction_for_axes_for_property,
+};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub use axis_label_preparation::PreparedAxesTickLabelProjection;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use receiver_wait::wait_for_captured_figure;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
-pub(crate) use receiver_wait::prepare_browser_figure_wait;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
-))]
-pub use receiver_wait::{FigureWaitCondition, FigureWaitOutcome};
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub use receiver_wait::AxesWaitRequest as NativeAxesWaitRequest;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
-pub use receiver_wait::AxesWaitRequest;
-#[cfg(any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
-))]
-pub(crate) use receiver_wait::invalid_axes;
-pub(crate) use axes_modes::{
-    set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
-    set_y_direction_for_axes_for_property,
-};
 pub(crate) use colorbar::{
     set_colorbar_enabled_for_axes_for_property, set_colorbar_visible_for_property,
 };
@@ -100,21 +82,20 @@ pub(crate) use property_mutation::{
     select_axes_for_figure_for_property, select_axes_receiver_for_property,
     select_current_figure_if_exists_for_property,
     set_animated_line_maximum_num_points_for_property, set_axes_next_plot_for_property,
-    set_axes_position_for_axes_for_property,
-    set_axes_style_for_axes_for_property, set_axes_units_for_axes_for_property,
-    set_axis_color_limits_preserving_selection_for_property, set_axis_equal_for_axes_for_property,
-    set_axis_manual_limits_for_axes_for_property, set_axis_tick_angles_for_axes_for_property,
-    set_axis_tick_formats_for_axes_for_property, set_axis_tick_labels_for_axes_for_property,
-    set_axis_ticks_for_axes_for_property, set_axis_z_limits_preserving_selection_for_property,
-    set_box_enabled_for_axes_for_property, set_color_limits_for_axes_for_property,
-    set_data_aspect_ratio_for_axes_for_property, set_figure_background_color_for_property,
-    set_figure_name_for_property, set_figure_number_title_for_property,
-    set_figure_position_for_property, set_figure_tag_for_property, set_figure_theme_for_property,
-    set_figure_visible_for_property, set_grid_enabled_for_axes_for_property,
-    set_heatmap_color_limits_for_property, set_heatmap_display_labels_for_property,
-    set_histogram_handle_display_name_for_property, set_legend_for_axes_for_property,
-    set_log_modes_for_axes_for_property, set_minor_grid_enabled_for_axes_for_property,
-    set_sg_title_properties_for_figure_for_property,
+    set_axes_position_for_axes_for_property, set_axes_style_for_axes_for_property,
+    set_axes_units_for_axes_for_property, set_axis_color_limits_preserving_selection_for_property,
+    set_axis_equal_for_axes_for_property, set_axis_manual_limits_for_axes_for_property,
+    set_axis_tick_angles_for_axes_for_property, set_axis_tick_formats_for_axes_for_property,
+    set_axis_tick_labels_for_axes_for_property, set_axis_ticks_for_axes_for_property,
+    set_axis_z_limits_preserving_selection_for_property, set_box_enabled_for_axes_for_property,
+    set_color_limits_for_axes_for_property, set_data_aspect_ratio_for_axes_for_property,
+    set_figure_background_color_for_property, set_figure_name_for_property,
+    set_figure_number_title_for_property, set_figure_position_for_property,
+    set_figure_tag_for_property, set_figure_theme_for_property, set_figure_visible_for_property,
+    set_grid_enabled_for_axes_for_property, set_heatmap_color_limits_for_property,
+    set_heatmap_display_labels_for_property, set_histogram_handle_display_name_for_property,
+    set_legend_for_axes_for_property, set_log_modes_for_axes_for_property,
+    set_minor_grid_enabled_for_axes_for_property, set_sg_title_properties_for_figure_for_property,
     set_text_annotation_properties_for_axes_for_property,
     set_text_properties_for_axes_for_property, set_view_for_axes_for_property,
     set_y_axis_location_for_axes_for_property, try_update_plot_element_for_property,
@@ -158,6 +139,24 @@ use property_mutation::{
     with_figure_mut_for_property,
 };
 pub(crate) use property_mutation::{PropertyMutationError, PropertyMutationTarget};
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub(crate) use receiver_wait::invalid_axes;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub(crate) use receiver_wait::prepare_browser_figure_wait;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use receiver_wait::wait_for_captured_figure;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub use receiver_wait::AxesWaitRequest as NativeAxesWaitRequest;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use receiver_wait::AxesWaitRequest;
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+pub use receiver_wait::{FigureWaitCondition, FigureWaitOutcome};
 #[path = "state/callback_payload.rs"]
 mod callback_payload;
 pub(crate) use callback_payload::{callback_payload_valid, callback_payload_valid_at_scene};
@@ -226,14 +225,6 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
-#[cfg(any(
-    test,
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(target_arch = "wasm32", feature = "plot-web")
-))]
-pub(crate) use graphics_receiver::figure_scene_is_current;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
@@ -245,14 +236,24 @@ pub(crate) use graphics_receiver::axes_receiver_retired;
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use graphics_receiver::figure_receiver_retired;
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(target_arch = "wasm32", feature = "plot-web")
+))]
+pub(crate) use graphics_receiver::figure_scene_is_current;
 pub(crate) use graphics_receiver::graphics_receiver_class;
-pub(crate) use graphics_receiver::{axes_receiver_for_alias, existing_plot_child_graphics_receiver};
-use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 pub use graphics_receiver::{
     axes_graphics_receiver, axes_graphics_receiver_for_scene, figure_graphics_receiver,
     graphics_receiver_object, graphics_receiver_valid, plot_child_graphics_receiver,
     GraphicsReceiverIssueError,
 };
+pub(crate) use graphics_receiver::{
+    axes_receiver_for_alias, existing_plot_child_graphics_receiver,
+};
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
+use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 #[path = "state/axes_modes.rs"]
 mod axes_modes;
 pub use axes_modes::{
@@ -733,22 +734,32 @@ impl FigureState {
         original: Option<&runmat_value::Value>,
         name: &'static str,
     ) -> BuiltinResult<()> {
-        if self.figure.kind() != FigureKind::Ui || self.control_owner != Some(runtime.local_identity()) {
+        if self.figure.kind() != FigureKind::Ui
+            || self.control_owner != Some(runtime.local_identity())
+        {
             return Ok(());
         }
         let created;
         let value = if let Some(original) = original {
             original
         } else {
-            let receiver = self.figure_receiver.as_ref()
+            let receiver = self
+                .figure_receiver
+                .as_ref()
                 .ok_or_else(|| super::plotting_error(name, "Figure has no issued receiver"))?;
             let value = graphics_receiver::materialize_receiver_object(
-                runmat_types::standard::FIGURE, receiver.clone(),
-            ).map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?;
+                runmat_types::standard::FIGURE,
+                receiver.clone(),
+            )
+            .map_err(|cause| plotting_error_with_source(name, cause.to_string(), cause))?;
             created = crate::execution::RootedValue::in_context(value, runtime)?;
             created.value()
         };
-        self.figure_value = Some(callbacks::retain_value_in_context(Some(runtime), value.clone(), name)?);
+        self.figure_value = Some(callbacks::retain_value_in_context(
+            Some(runtime),
+            value.clone(),
+            name,
+        )?);
         Ok(())
     }
 
@@ -761,14 +772,17 @@ impl FigureState {
     }
 
     fn axes_next_plot(&self, index: usize) -> Option<AxesNextPlot> {
-        self.figure.axes_metadata(index).and_then(|meta| meta.next_plot)
+        self.figure
+            .axes_metadata(index)
+            .and_then(|meta| meta.next_plot)
     }
 
     fn set_hold_for_axes(&mut self, index: usize, hold: bool) {
         let next = if hold {
             Some(AxesNextPlot::Add)
         } else {
-            self.figure.axes_metadata(index)
+            self.figure
+                .axes_metadata(index)
                 .filter(|meta| meta.presentation == AxesPresentation::Ui)
                 .map(|_| AxesNextPlot::Replace)
         };
@@ -1230,9 +1244,9 @@ mod chart_identity;
 mod decoration;
 #[cfg(test)]
 pub use decoration::decode_plot_object_handle;
+pub(crate) use decoration::discover_axes_decorations;
 pub use decoration::PlotDecoration;
 pub(crate) use decoration::{decoration_handle, is_decoration_alias, live_decoration_receiver};
-pub(crate) use decoration::discover_axes_decorations;
 
 #[path = "state/property_selection.rs"]
 mod property_selection;
@@ -1251,15 +1265,15 @@ pub mod app_control;
 pub(crate) mod app_menu;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
-pub(crate) use property_snapshot::{
-    axes_property_snapshot_alias, figure_property_snapshot_alias, AxesDerivedQuery,
-    AxesLimitProperty, AxesPropertySnapshot, FigurePropertySnapshot,
-};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use property_snapshot::committed_axes_limit;
+pub(crate) use property_snapshot::{
+    axes_property_snapshot_alias, figure_property_snapshot_alias, AxesDerivedQuery,
+    AxesLimitProperty, AxesPropertySnapshot, FigurePropertySnapshot,
+};
 
 impl PlotChildHandleState {
     pub fn figure_axes(&self) -> (FigureHandle, usize) {
@@ -1511,7 +1525,9 @@ impl PlotChildHandleState {
                 axes_index,
                 plot_index,
             }),
-            Self::ColorBar(_) | Self::Decoration(_) | Self::Text(_) | Self::TextScatter(_) => return None,
+            Self::ColorBar(_) | Self::Decoration(_) | Self::Text(_) | Self::TextScatter(_) => {
+                return None
+            }
             Self::WordCloud(_) => return None,
             Self::StackedPlot(_) => return None,
         })
@@ -1733,7 +1749,11 @@ impl Drop for PlotRegistryGuard<'_> {
             .iter()
             .chain(&self._extra_scene_transaction_leases)
         {
-            if let Some(state) = self.inner.figures.get_mut(&FigureHandle::from(predecessor.figure())) {
+            if let Some(state) = self
+                .inner
+                .figures
+                .get_mut(&FigureHandle::from(predecessor.figure()))
+            {
                 self.axes_property_wakeups.latch_scene(state);
             }
         }
@@ -1817,11 +1837,16 @@ pub(crate) fn clear_figure_with_builtin(
     #[cfg(any(test, feature = "menu-qualification"))]
     {
         let guard = registry();
-        if guard.figures.get(&target.unwrap_or(guard.current)).is_some_and(|state| {
-            state.app_menus.is_closing() || app_control::lifecycle::figure_needs_deletion(state)
-        }) {
+        if guard
+            .figures
+            .get(&target.unwrap_or(guard.current))
+            .is_some_and(|state| {
+                state.app_menus.is_closing() || app_control::lifecycle::figure_needs_deletion(state)
+            })
+        {
             return Err(super::plotting_error(
-                builtin, "selected Figure clear requires Label deletion callbacks",
+                builtin,
+                "selected Figure clear requires Label deletion callbacks",
             ));
         }
     }
@@ -1960,7 +1985,13 @@ pub fn set_figure_subtitle_for_axes(
     subtitle: &str,
     style: TextStyle,
 ) -> Result<f64, FigureError> {
-    set_axes_decoration_text(handle, axes_index, PlotObjectKind::Subtitle, subtitle, style)
+    set_axes_decoration_text(
+        handle,
+        axes_index,
+        PlotObjectKind::Subtitle,
+        subtitle,
+        style,
+    )
 }
 
 pub fn set_sg_title_for_figure(
@@ -1969,7 +2000,10 @@ pub fn set_sg_title_for_figure(
     style: TextStyle,
 ) -> Result<f64, FigureError> {
     set_sg_title_properties_for_figure_for_property(
-        &PropertyMutationTarget::alias(), handle, Some(title.to_owned()), Some(style),
+        &PropertyMutationTarget::alias(),
+        handle,
+        Some(title.to_owned()),
+        Some(style),
     )
 }
 
@@ -2023,7 +2057,12 @@ fn set_axes_decoration_text(
     style: TextStyle,
 ) -> Result<f64, FigureError> {
     set_text_properties_for_axes_for_property(
-        &PropertyMutationTarget::alias(), handle, axes_index, kind, Some(text.to_owned()), Some(style),
+        &PropertyMutationTarget::alias(),
+        handle,
+        axes_index,
+        kind,
+        Some(text.to_owned()),
+        Some(style),
     )
 }
 
@@ -3366,7 +3405,10 @@ pub fn encode_axes_handle(handle: FigureHandle, axes_index: usize) -> f64 {
     publish_axes_handle(handle, axes_index).unwrap_or(f64::NAN)
 }
 
-pub(crate) fn publish_axes_handle(handle: FigureHandle, axes_index: usize) -> Result<f64, FigureError> {
+pub(crate) fn publish_axes_handle(
+    handle: FigureHandle,
+    axes_index: usize,
+) -> Result<f64, FigureError> {
     graphics_receiver::publish_axes_alias_in_registry(&mut registry(), handle, axes_index)
 }
 
@@ -4557,7 +4599,10 @@ fn publish_app_figure(
 
 fn reserve_figure(
     builtin: &'static str,
-) -> BuiltinResult<(FigureHandle, (GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner))> {
+) -> BuiltinResult<(
+    FigureHandle,
+    (GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner),
+)> {
     let handle = {
         let mut reg = registry();
         let mut candidate = reg.next_handle;
@@ -4716,7 +4761,10 @@ pub(super) fn axes_metadata_for_read(
 fn axes_read_metadata(
     figure: &Figure,
     index: usize,
-) -> Option<(&runmat_plot::plots::AxesMetadata, &runmat_plot::plots::AxesMetadata)> {
+) -> Option<(
+    &runmat_plot::plots::AxesMetadata,
+    &runmat_plot::plots::AxesMetadata,
+)> {
     let meta = figure.axes_metadata(index)?;
     let layout = figure.axes_metadata(figure.axes_layout_owner(index)?)?;
     Some((meta, layout))
@@ -4733,13 +4781,25 @@ pub fn axes_handles_for_figure(handle: FigureHandle) -> Result<Vec<f64>, FigureE
     axes_handles_from_registry(&mut reg, handle)
 }
 
-fn axes_handles_from_registry(reg: &mut PlotRegistry, handle: FigureHandle) -> Result<Vec<f64>, FigureError> {
-    let count = reg.figures.get(&handle)
-        .map(axes_count).ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
+fn axes_handles_from_registry(
+    reg: &mut PlotRegistry,
+    handle: FigureHandle,
+) -> Result<Vec<f64>, FigureError> {
+    let count = reg
+        .figures
+        .get(&handle)
+        .map(axes_count)
+        .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
     let mut handles = Vec::new();
     for index in 0..count {
-        if reg.figures.get(&handle).is_some_and(|state| state.figure.axes_is_live(index)) {
-            handles.push(graphics_receiver::publish_axes_alias_in_registry(reg, handle, index)?);
+        if reg
+            .figures
+            .get(&handle)
+            .is_some_and(|state| state.figure.axes_is_live(index))
+        {
+            handles.push(graphics_receiver::publish_axes_alias_in_registry(
+                reg, handle, index,
+            )?);
         }
     }
     Ok(handles)
@@ -4750,7 +4810,10 @@ pub fn plot_child_handles_for_axes(handle: FigureHandle, axes_index: usize) -> V
         .plot_children
         .iter()
         .filter_map(|(id, state)| {
-            if matches!(state, PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_)) {
+            if matches!(
+                state,
+                PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_)
+            ) {
                 return None;
             }
             let (figure, axes) = state.figure_axes();
@@ -4844,11 +4907,15 @@ pub fn current_hold_enabled() -> bool {
 /// runs to keep appending to the same axes (surprising for typical "Run" workflows).
 pub fn reset_hold_state_for_run() {
     let mut reg = registry();
-    let held: Vec<_> = reg.figures.iter().flat_map(|(&handle, state)| {
-        (0..state.figure.axes_count()).filter_map(move |index| {
-            (state.axes_next_plot(index) == Some(AxesNextPlot::Add)).then_some((handle, index))
+    let held: Vec<_> = reg
+        .figures
+        .iter()
+        .flat_map(|(&handle, state)| {
+            (0..state.figure.axes_count()).filter_map(move |index| {
+                (state.axes_next_plot(index) == Some(AxesNextPlot::Add)).then_some((handle, index))
+            })
         })
-    }).collect();
+        .collect();
     for (handle, index) in held {
         get_state_mut(&mut reg, handle).set_hold_for_axes(index, false);
     }
@@ -5118,25 +5185,13 @@ fn close_figure_selected_with_notice(
 
 /// Axes state a plotting builtin sets as it draws. Plotting builtins leave the title and labels
 /// empty, as in MATLAB: a replacing plot clears them and a held plot keeps the user's.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PlotRenderOptions<'a> {
     pub title: &'a str,
     pub x_label: &'a str,
     pub y_label: &'a str,
     pub grid: Option<bool>,
     pub axis_equal: Option<bool>,
-}
-
-impl<'a> Default for PlotRenderOptions<'a> {
-    fn default() -> Self {
-        Self {
-            title: "",
-            x_label: "",
-            y_label: "",
-            grid: None,
-            axis_equal: None,
-        }
-    }
 }
 
 pub enum HoldMode {

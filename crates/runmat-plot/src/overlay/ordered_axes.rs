@@ -283,6 +283,7 @@ impl AxisTilePipeline {
 /// Populate the existing host encoder before egui draws any widget. The
 /// opaque same-format tile is then drawn *among* egui commands, not beneath
 /// the whole overlay. Frame work is independent of native/window ownership.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare(
     emission: &WgpuEmission<'_>,
     encoder: &mut wgpu::CommandEncoder,

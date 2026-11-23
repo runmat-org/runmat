@@ -42,7 +42,7 @@ impl JobStore {
             PersistedWorkload::Program { .. } => true,
             PersistedWorkload::Graph { submission } => submission.task.is_some(),
         };
-        Ok(retained.then(|| super::retained::RetainedSubmission(request)))
+        Ok(retained.then_some(super::retained::RetainedSubmission(request)))
     }
 
     pub(super) fn assign_program(

@@ -244,8 +244,10 @@ impl RunMatSession {
             }
             BuildToolAction::RunWithSkip { task_names, skip } => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
-                self.run_selected_build_plan_command(file, &plan, &requested, &skip, false, control)
-                    .await?;
+                self.run_selected_build_plan_command(
+                    file, &plan, &requested, &skip, false, control,
+                )
+                .await?;
                 Ok(BuildToolOutcome::Ran)
             }
             BuildToolAction::RunContinuing { task_names, skip } => {
@@ -359,13 +361,16 @@ impl RunMatSession {
         control: &InvocationControl,
     ) -> Result<RootedValue, RunError> {
         self.require_build_tool_foreground(control)?;
-        let selected = self.select_build_file_source(
-            Some(file_or_folder.unwrap_or_else(|| Path::new("."))),
-            control,
-        )
-        .await?;
+        let selected = self
+            .select_build_file_source(
+                Some(file_or_folder.unwrap_or_else(|| Path::new("."))),
+                control,
+            )
+            .await?;
         require_loaded_plan_project(&selected.project, &self.runtime_context)?;
-        let file = self.compile_selected_build_file_source(selected, control).await?;
+        let file = self
+            .compile_selected_build_file_source(selected, control)
+            .await?;
         self.finish_selected_build_file(
             &file,
             control,
@@ -676,7 +681,9 @@ impl RunMatSession {
             skip,
             None,
             control,
-            SerialBuildReporting::Observe { continue_on_failure: false },
+            SerialBuildReporting::Observe {
+                continue_on_failure: false,
+            },
         )
         .await
         .map(|receipt| receipt.expect("the admitted observer recorded this build"))
@@ -699,12 +706,15 @@ impl RunMatSession {
             &[],
             Some(arguments),
             control,
-            SerialBuildReporting::Observe { continue_on_failure: false },
+            SerialBuildReporting::Observe {
+                continue_on_failure: false,
+            },
         )
         .await
         .map(|receipt| receipt.expect("the admitted observer recorded this build"))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn drive_selected_build_plan(
         &mut self,
         file: &SelectedBuildFile,
@@ -762,7 +772,10 @@ impl RunMatSession {
                         ))
                         .await
                         .map_err(|error| build_file_error(error.to_string()))??;
-                    Ok((result, start.map(|start| start.elapsed()).unwrap_or_default()))
+                    Ok((
+                        result,
+                        start.map(|start| start.elapsed()).unwrap_or_default(),
+                    ))
                 },
             ))
             .await
@@ -805,9 +818,7 @@ impl RunMatSession {
             ensure_invocation_allowed(control, runtime)?;
             check_task_admission(runtime)?;
             let arguments = runmat_runtime::context::prepare_build_task_invocation_arguments(
-                runtime,
-                &context,
-                group,
+                runtime, &context, group,
             )?;
             let result = self
                 .invoke_executable(

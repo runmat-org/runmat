@@ -69,7 +69,7 @@ fn layers_count(value: &ValueFact) -> Result<Option<usize>, ()> {
             if object
                 .runtime_class
                 .as_ref()
-                .is_some_and(|identity| standard::is_layer_array_class(identity)) =>
+                .is_some_and(standard::is_layer_array_class) =>
         {
             if value.shape.known_dims().is_some_and(|dims| {
                 !matches!(

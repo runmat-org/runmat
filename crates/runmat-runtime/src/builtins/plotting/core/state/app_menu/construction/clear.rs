@@ -91,10 +91,10 @@ impl ClearMenuPlan {
         let state = owned_figure(guard, runtime, figure, name)?;
         if state.app_menus.closing
             || self.removal.0.iter().any(|receiver| {
-                !state
+                state
                     .app_menus
                     .entry(receiver)
-                    .is_some_and(|entry| entry.deletion_reserved == reserved)
+                    .is_none_or(|entry| entry.deletion_reserved != reserved)
             })
         {
             return Err(error(

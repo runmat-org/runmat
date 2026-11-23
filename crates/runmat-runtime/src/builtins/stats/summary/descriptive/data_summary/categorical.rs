@@ -35,8 +35,8 @@ pub(super) fn qualify(value: &Value, options: &Options) -> BuiltinResult<()> {
     }
     let ordinal = table::categorical_label_view(object)?.is_ordinal();
     if options.statistics.iter().any(|statistic| {
-        !matches!(statistic, Statistic::Counts | Statistic::Missing)
-            && !(ordinal
+        !(matches!(statistic, Statistic::Counts | Statistic::Missing)
+            || ordinal
                 && matches!(
                     statistic,
                     Statistic::Min | Statistic::Median | Statistic::Max

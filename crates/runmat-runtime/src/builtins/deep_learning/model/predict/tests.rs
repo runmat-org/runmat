@@ -811,8 +811,7 @@ fn image_input_rescaling_uses_affine_ranges_and_their_saved_adjoint() {
             assert_eq!(statistic.as_f32_slice(), Some([expected].as_slice()));
         }
         assert!(make(vec![Value::string("Min"), Value::Num(0.0)])
-            .err()
-            .expect("one missing statistic is not an initialized pair")
+            .expect_err("one missing statistic is not an initialized pair")
             .message()
             .contains("supply both Min and Max"));
         let result = {
@@ -946,9 +945,7 @@ fn image_input_training_fits_on_all_observations_or_keeps_fixed_statistics() {
     ))
     .unwrap();
     let zscore = Value::Cell(CellArray::new(vec![zscore], 1, 1).unwrap());
-    let error = train(None, zscore.clone())
-        .err()
-        .expect("zscore fitting remains unsupported");
+    let error = train(None, zscore.clone()).expect_err("zscore fitting remains unsupported");
     assert!(error
         .message()
         .contains("fitting image zscore statistics is not supported"));

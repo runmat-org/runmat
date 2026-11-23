@@ -113,6 +113,7 @@ pub(super) fn execute_host_unit_request_with_console<'a>(
 }
 
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 fn prepare_host_unit_route<'a>(
     request: HostUnitRequest,
     materialized: Option<&'a MaterializedProject>,

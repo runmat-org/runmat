@@ -220,19 +220,22 @@ fn messages<'a>(file: &'a AnalyzedSource, request: &Request) -> Vec<Message<'a>>
             });
         }
     }
-    output.extend(file.diagnostics.iter().filter_map(|item| {
-        (request.bypass_directives || item.suppression.is_none()).then(|| Message {
-            id: &item.code,
-            text: match &item.source {
-                Some(source) if *source != file.path => {
-                    format!("{}: {}", path_to_string(source), item.message).into()
-                }
-                _ => item.message.as_str().into(),
-            },
-            location: item.location,
-            fixable: item.replacement.is_some(),
-        })
-    }));
+    output.extend(
+        file.diagnostics
+            .iter()
+            .filter(|&item| request.bypass_directives || item.suppression.is_none())
+            .map(|item| Message {
+                id: &item.code,
+                text: match &item.source {
+                    Some(source) if *source != file.path => {
+                        format!("{}: {}", path_to_string(source), item.message).into()
+                    }
+                    _ => item.message.as_str().into(),
+                },
+                location: item.location,
+                fixable: item.replacement.is_some(),
+            }),
+    );
     output
 }
 

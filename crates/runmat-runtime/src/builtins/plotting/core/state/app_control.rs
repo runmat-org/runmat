@@ -61,21 +61,31 @@ mod edit_field;
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
-pub(crate) use language::selected_language_binding;
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32"),
-)))]
-pub(crate) use lifecycle::foreground_lifecycle_policy;
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
+pub(crate) use language::selected_language_binding;
 pub(crate) use language::set;
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )
+))]
+pub(crate) use lifecycle::foreground_lifecycle_policy;
 // Direct fixture helpers for builds without the selected product bindings.
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
+pub(super) use language::create_grid_parent_container;
 #[cfg(test)]
 use language::{
     create_button, create_button_group, create_check_box, create_classic_control,
-    create_edit_field, create_panel, create_tab,
-    create_tab_group,
+    create_edit_field, create_panel, create_tab, create_tab_group,
 };
 #[cfg(any(
     test,
@@ -88,14 +98,6 @@ use language::{
     )
 ))]
 pub(super) use language::{create_grid_layout, create_label};
-#[cfg(all(
-    feature = "menu-qualification",
-    any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
-    )
-))]
-pub(super) use language::create_grid_parent_container;
 #[path = "app_control/activation.rs"]
 mod activation;
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -121,52 +123,64 @@ pub(crate) fn project_grid_viewports(
     scene: &RuntimeGraphicsScene,
 ) -> Option<runmat_plot::plots::app_geometry::GridViewportScene> {
     use runmat_plot::plots::app_geometry::{GridViewportBinding, GridViewportScene};
-    let grids = scene.figure().app_control_frames().iter().filter_map(|frame| {
-        Some((frame, frame.grid.as_ref()?.scrollable))
-    });
-    if grids.clone().next().is_none() {
-        return None;
-    }
+    let grids = scene
+        .figure()
+        .app_control_frames()
+        .iter()
+        .filter_map(|frame| Some((frame, frame.grid.as_ref()?.scrollable)));
+    grids.clone().next()?;
     let guard = registry();
-    let state = guard.figures.get(&FigureHandle::from(scene.scene().figure()))?;
+    let state = guard
+        .figures
+        .get(&FigureHandle::from(scene.scene().figure()))?;
     let owner = state.control_owner?;
     if !state.scene_lease.shares_lease(scene.scene())
-        || !state.figure_receiver.as_ref()?.shares_lease(scene.receiver())
+        || !state
+            .figure_receiver
+            .as_ref()?
+            .shares_lease(scene.receiver())
     {
         return None;
     }
     let exact_control = |slot| {
-        state.app_controls.get(&slot).filter(|entry| {
-            entry.owner == owner && entry.is_live_receiver(&entry.receiver)
-        }).map(|entry| entry.receiver.clone())
+        state
+            .app_controls
+            .get(&slot)
+            .filter(|entry| entry.owner == owner && entry.is_live_receiver(&entry.receiver))
+            .map(|entry| entry.receiver.clone())
     };
-    let bindings = grids.filter_map(|(frame, scrollable)| {
-        let grid = exact_control(frame.slot)?;
-        let parent = match frame.parent_slot {
-            Some(parent) => exact_control(parent)?,
-            None => scene.receiver().clone(),
-        };
-        Some(GridViewportBinding::new(grid, parent, scrollable))
-    }).collect();
+    let bindings = grids
+        .filter_map(|(frame, scrollable)| {
+            let grid = exact_control(frame.slot)?;
+            let parent = match frame.parent_slot {
+                Some(parent) => exact_control(parent)?,
+                None => scene.receiver().clone(),
+            };
+            Some(GridViewportBinding::new(grid, parent, scrollable))
+        })
+        .collect();
     GridViewportScene::new(scene.receiver().clone(), scene.scene().clone(), bindings)
 }
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
-)))]
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
 #[path = "app_control/grid_scroll.rs"]
 pub(super) mod grid_scroll;
 #[path = "app_control/reparent.rs"]
 mod reparent;
 #[path = "app_control/discovery.rs"]
 mod discovery;
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(super) use discovery::publish_retained_graphics_handles;
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(crate) use discovery::{find_menu_roots, select_menu_figure_alias};
 pub(crate) use discovery::{
     find_subtree, read_axes_children, read_figure_children, SubtreeTraversal,
 };
-#[cfg(any(test, feature = "menu-qualification"))]
-pub(crate) use discovery::{find_menu_roots, select_menu_figure_alias};
-#[cfg(any(test, feature = "menu-qualification"))]
-pub(super) use discovery::publish_retained_graphics_handles;
 #[path = "app_control/clear.rs"]
 mod clear;
 pub(crate) use clear::{clear_selected_figure, AppClearMode};
@@ -539,7 +553,10 @@ fn select_control_parent_for_class(
     };
     if let Some(parent) = super::super::properties::select_graphics_property(parent, name)? {
         #[cfg(any(test, feature = "menu-qualification"))]
-        if matches!(parent.receiver().kind(), GraphicsReceiverKind::AppControl { .. }) {
+        if matches!(
+            parent.receiver().kind(),
+            GraphicsReceiverKind::AppControl { .. }
+        ) {
             lifecycle::require_live(runtime, &parent, name)?;
         }
         return capture(parent);
@@ -606,7 +623,14 @@ fn prepare_control_entry(
     )
     .map_err(|source| map_figure_error(name, source.into()))?;
     let layout = has_grid_layout
-        .then(|| new_layout_entry(runtime, figure, runmat_value::GraphicsGridChild::AppControl(slot), name))
+        .then(|| {
+            new_layout_entry(
+                runtime,
+                figure,
+                runmat_value::GraphicsGridChild::AppControl(slot),
+                name,
+            )
+        })
         .transpose()?;
     let _enter = runtime.enter();
     let value = graphics_receiver::materialize_receiver_object(class, receiver.clone())
@@ -693,7 +717,7 @@ async fn create_with_action(
         .ok_or_else(|| failure(name, "control limit reached"))?;
     frame.slot = slot;
     frame.parent_slot = parent.parent_slot();
-    grid::attach(&source, &mut frames, &mut frame, position_supplied, name)?;
+    grid::attach(source, &mut frames, &mut frame, position_supplied, name)?;
     if !frame.is_valid() {
         return Err(failure(
             name,
@@ -1065,15 +1089,12 @@ pub(crate) fn read(
             Some(parent) => parent
                 .resolve_in_context(Some(runtime))
                 .ok_or_else(|| failure(builtin, "app parent retired"))?,
-            None => {
-                graphics_receiver::graphics_receiver_object_in_context(
-                    selection.figure_receiver().clone(), Some(runtime),
-                )
-                    .map_err(|source| {
-                        plotting_error_with_source(builtin, source.to_string(), source)
-                    })?
-                    .ok_or_else(|| failure(builtin, "app parent retired"))?
-            }
+            None => graphics_receiver::graphics_receiver_object_in_context(
+                selection.figure_receiver().clone(),
+                Some(runtime),
+            )
+            .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
+            .ok_or_else(|| failure(builtin, "app parent retired"))?,
         },
         "position" | "outerposition" if frame.kind != AppControlKind::Tab => Value::Tensor(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
@@ -1097,7 +1118,9 @@ pub(crate) fn read(
         }
         "fontcolor" if frame.kind == AppControlKind::Label => {
             let rgb = frame.label_font_color(|| {
-                current_plot_theme_config().for_figure(figure_theme).text_srgb()
+                current_plot_theme_config()
+                    .for_figure(figure_theme)
+                    .text_srgb()
             });
             work.check()?;
             selection
@@ -1109,10 +1132,14 @@ pub(crate) fn read(
         "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
         "backgroundcolor" if frame.grid_background_from_theme => {
             let rgb = frame.grid_background(|| {
-                current_plot_theme_config().for_figure(figure_theme).container_background_srgb()
+                current_plot_theme_config()
+                    .for_figure(figure_theme)
+                    .container_background_srgb()
             });
             work.check()?;
-            selection.ensure_current().map_err(|error| map_figure_error(builtin, error))?;
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(builtin, error))?;
             return color(rgb, builtin);
         }
         "backgroundcolor"
@@ -1492,7 +1519,15 @@ pub(crate) async fn try_delete(
             let (source, slot) = selected_control_source(runtime, &selection, NAME)?;
             let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
             let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
-            (selection, source, slots, service, candidate, cleanup, callback_error)
+            (
+                selection,
+                source,
+                slots,
+                service,
+                candidate,
+                cleanup,
+                callback_error,
+            )
         }
     };
     let defer_paint = runtime.graphics_callback_mutation().is_some();
@@ -1575,10 +1610,18 @@ fn retire_subtree(
     slots: &[u32],
 ) -> (Vec<Entry>, Vec<super::app_table::AppTableEntry>) {
     let figure = &state.figure;
-    let tables = state.ui_table_receivers.extract_if(|id, _| {
-        figure.ui_tables().iter().any(|table| table.id() == *id
-            && table.grid_placement().is_some_and(|parent| slots.contains(&parent.parent_slot)))
-    }).map(|(_, entry)| entry).collect();
+    let tables = state
+        .ui_table_receivers
+        .extract_if(|id, _| {
+            figure.ui_tables().iter().any(|table| {
+                table.id() == *id
+                    && table
+                        .grid_placement()
+                        .is_some_and(|parent| slots.contains(&parent.parent_slot))
+            })
+        })
+        .map(|(_, entry)| entry)
+        .collect();
     let controls = slots
         .iter()
         .filter_map(|slot| {
@@ -1621,7 +1664,8 @@ fn owned_slot(
     let slot = match selection.receiver().kind() {
         GraphicsReceiverKind::AppControl { slot, .. }
         | GraphicsReceiverKind::GridLayoutOptions {
-            child: runmat_value::GraphicsGridChild::AppControl(slot), ..
+            child: runmat_value::GraphicsGridChild::AppControl(slot),
+            ..
         } => slot,
         _ => return Err(failure(name, "requires an app control")),
     };
@@ -1660,9 +1704,15 @@ fn admit(
     work.check()?;
     let mut candidate = source.as_ref().clone();
     candidate.prune_ui_table_grid_children(&frames);
-    let retired_axes = source.app_grid_axes().filter_map(|(index, placement)| {
-        (!frames.iter().any(|frame| frame.slot == placement.parent_slot)).then_some(index)
-    }).collect::<Vec<_>>();
+    let retired_axes = source
+        .app_grid_axes()
+        .filter_map(|(index, placement)| {
+            (!frames
+                .iter()
+                .any(|frame| frame.slot == placement.parent_slot))
+            .then_some(index)
+        })
+        .collect::<Vec<_>>();
     for index in retired_axes {
         candidate.retire_axes(index);
     }

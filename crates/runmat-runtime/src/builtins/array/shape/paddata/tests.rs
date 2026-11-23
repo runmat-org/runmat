@@ -1173,7 +1173,10 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
         (vec![0., 1., f64::NAN], vec![3, 1]),
         (vec![0., f64::MAX, f64::INFINITY], vec![3, 1]),
         (vec![0., 1., 2., 3.], vec![2, 2]),
-        (vec![stride_limit - 1., stride_limit, stride_limit], vec![3, 1]),
+        (
+            vec![stride_limit - 1., stride_limit, stride_limit],
+            vec![3, 1],
+        ),
     ] {
         assert!(run_container(
             &timetable_padding_fixture(&times, &shape),
@@ -1188,10 +1191,11 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
     ] {
         let source = timetable_padding_fixture(&times, &[2, 1]);
         let ledger = ManagedHostEffectLedger::new(1024 * 1024);
-        let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-            .with_service_ports(
-                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
-            );
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+                );
         let options = [Value::from("Side"), Value::from(side)];
         let error = block_on(evaluate(
             Some(&runtime),
@@ -1904,19 +1908,19 @@ fn temporal_padding_preserves_components_metadata_and_class_specific_defaults() 
                 assert_eq!(values.shape(), &[1, 5]);
                 let values = values.materialize_f64();
                 assert_eq!(&values[..2], original);
-                if pattern.is_none() {
-                    assert!(values[2..].iter().all(|value| if missing {
-                        value.is_nan()
-                    } else {
-                        *value == 0.
-                    }));
-                } else {
-                    let indices = match pattern.unwrap() {
+                if let Some(pattern) = pattern {
+                    let indices = match pattern {
                         "circular" | "reflect" => [0, 1, 0],
                         "flip" => [1, 0, 0],
                         _ => [1, 1, 1],
                     };
                     assert_eq!(&values[2..], &indices.map(|index| original[index]));
+                } else {
+                    assert!(values[2..].iter().all(|value| if missing {
+                        value.is_nan()
+                    } else {
+                        *value == 0.
+                    }));
                 }
             }
         }

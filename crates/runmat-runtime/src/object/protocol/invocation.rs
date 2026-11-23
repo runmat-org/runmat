@@ -264,20 +264,30 @@ pub async fn try_invoke_workspace_builtin_receiver(
     };
     let selected = {
         let _scope = runtime.enter();
-        super::resolve_declared_object_method(receiver, method, &super::ObjectAccessContext::default())?
+        super::resolve_declared_object_method(
+            receiver,
+            method,
+            &super::ObjectAccessContext::default(),
+        )?
     };
     let Some(selected) = selected else {
         return Ok(None);
     };
     let arguments = match inputs {
-        WorkspaceBuiltinArguments::Legacy(arguments) => initialize_arguments(
-            Some(runtime), arguments.len(), |index| Ok(arguments[index].clone()),
-        )?,
+        WorkspaceBuiltinArguments::Legacy(arguments) => {
+            initialize_arguments(Some(runtime), arguments.len(), |index| {
+                Ok(arguments[index].clone())
+            })?
+        }
         WorkspaceBuiltinArguments::Retained(arguments) => arguments.fork(),
     };
     let result = invoke_resolved_object_method_retained(
-        Some(runtime), &selected, arguments, requested_outputs,
-    ).await?;
+        Some(runtime),
+        &selected,
+        arguments,
+        requested_outputs,
+    )
+    .await?;
     Ok(Some(result.into_legacy_value_with_roots()))
 }
 
@@ -522,7 +532,7 @@ async fn invoke_resolved_object_method_in_scope(
                 .as_ref()
                 .is_none_or(|selected| !Rc::ptr_eq(facts, selected))
                 || facts.method(&method.method).is_none_or(|member| {
-                    &member.owner.declaring_class != &method.declaring_class
+                    member.owner.declaring_class != method.declaring_class
                         || member.host_builtin.as_ref() != Some(builtin)
                 })
             {

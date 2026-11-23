@@ -62,7 +62,7 @@ pub(super) async fn evaluate(
     };
     let custom = match fill.as_ref().map(RootedValue::value) {
         None => None,
-        Some(Value::Tensor(value)) if value.len() == 0 => None,
+        Some(Value::Tensor(value)) if value.is_empty() => None,
         Some(Value::Object(fill))
             if (datetime && fill.is_class(standard::DATETIME))
                 || (calendar && fill.is_class(standard::CALENDAR_DURATION))

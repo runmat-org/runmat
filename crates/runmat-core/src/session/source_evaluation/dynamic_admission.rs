@@ -54,6 +54,7 @@ struct DynamicSelectedPublication {
     _selected_sources: Vec<runmat_value::BoundFunctionBinding>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum ScriptWorkspaceData<'a> {
     Caller(&'a runmat_runtime::workspace::CapturedWorkspaceReadView),
     Prepared(runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'a>),

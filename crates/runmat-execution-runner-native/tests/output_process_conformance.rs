@@ -660,7 +660,7 @@ async fn verify_explicit_hook_attachment(
     let mut unsafe_name = file.clone();
     unsafe_name.name = "../taskStartup.m".into();
     assert!(ExplicitGraphTaskHooks::new(vec![unsafe_name]).is_err());
-    let legacy_hooks = serde_json::to_vec(&[file.clone()]).unwrap();
+    let legacy_hooks = serde_json::to_vec(std::slice::from_ref(&file)).unwrap();
     let hooks: ExplicitGraphTaskHooks = serde_json::from_slice(&legacy_hooks).unwrap();
     assert_eq!(serde_json::to_vec(&hooks).unwrap(), legacy_hooks);
     let submission = GraphBatchSubmission {

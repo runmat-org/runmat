@@ -106,10 +106,12 @@ async fn plan_load(
     use crate::builtins::common::validation::value_text_scalar_string;
     let runtime = plan_method_context(runtime)?;
     validate_plan_method_outputs(requested_outputs)?;
-    let invalid = || error(
-        "RunMat:buildplan:InvalidLoadInput",
-        "Plan.load accepts no input or one nonempty string scalar or character vector",
-    );
+    let invalid = || {
+        error(
+            "RunMat:buildplan:InvalidLoadInput",
+            "Plan.load accepts no input or one nonempty string scalar or character vector",
+        )
+    };
     let path = match arguments.len() {
         0 => None,
         1 => Some(std::path::PathBuf::from(
@@ -141,31 +143,44 @@ async fn plan_run(
     let runtime = plan_method_context(runtime)?;
     validate_plan_method_outputs(requested_outputs)?;
     let Some(plan @ Value::Object(object)) = arguments.first() else {
-        return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
+        return Err(error(
+            "RunMat:buildplan:InvalidRunInput",
+            "Plan.run requires a scalar Plan",
+        ));
     };
     if !object.is_class(runmat_types::standard::BUILD_PLAN) {
-        return Err(error("RunMat:buildplan:InvalidRunInput", "Plan.run requires a scalar Plan"));
+        return Err(error(
+            "RunMat:buildplan:InvalidRunInput",
+            "Plan.run requires a scalar Plan",
+        ));
     }
     let (selected, options) = run_options::parse(&arguments, &runtime)?;
     let service = runtime
         .service_ports()
         .require_program("Plan.run")
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    service.run_build_plan(runtime.clone(), plan, selected, options)?.await
+    service
+        .run_build_plan(runtime.clone(), plan, selected, options)?
+        .await
 }
 
 fn validate_plan_method_outputs(count: Option<usize>) -> BuiltinResult<()> {
     if count.is_some_and(|count| count > 1) {
-        return Err(error("RunMat:buildplan:TooManyOutputs", "Plan methods return one value"));
+        return Err(error(
+            "RunMat:buildplan:TooManyOutputs",
+            "Plan methods return one value",
+        ));
     }
     Ok(())
 }
 
 fn plan_method_context(runtime: Option<RuntimeContext>) -> BuiltinResult<RuntimeContext> {
-    let runtime = runtime.ok_or_else(|| error(
-        "RunMat:BuildTool:ActiveInterpreter",
-        "Plan methods require a selected foreground interpreter",
-    ))?;
+    let runtime = runtime.ok_or_else(|| {
+        error(
+            "RunMat:BuildTool:ActiveInterpreter",
+            "Plan methods require a selected foreground interpreter",
+        )
+    })?;
     crate::context::host_allocation::require_unbounded_workspace(
         Some(&runtime),
         "selected Plan methods",
@@ -219,7 +234,7 @@ fn buildtool_task(
         "Task construction",
         "Task options require unrestricted workspace",
     )?;
-    if arguments.len() % 2 != 0 {
+    if !arguments.len().is_multiple_of(2) {
         return Err(invalid_task_options());
     }
     let mut description = None;
@@ -255,7 +270,10 @@ fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult
     admit_task_actions(runtime, &actions)
 }
 
-fn admit_task_actions(runtime: &RuntimeContext, actions: &[&Value]) -> BuiltinResult<Vec<RootedValue>> {
+fn admit_task_actions(
+    runtime: &RuntimeContext,
+    actions: &[&Value],
+) -> BuiltinResult<Vec<RootedValue>> {
     if actions.is_empty() {
         return Ok(Vec::new());
     }
@@ -348,7 +366,8 @@ async fn plan_subsasgn(
             .await
         }
         ObjectIndexKind::Member => {
-            let original = if matches!(&plan, Value::Object(plan) if plan.loaded_build_plan_lease().is_some()) {
+            let original = if matches!(&plan, Value::Object(plan) if plan.loaded_build_plan_lease().is_some())
+            {
                 Some(RootedValue::in_context(plan.clone(), runtime)?)
             } else {
                 None
@@ -456,10 +475,12 @@ async fn edit_indexed_task_action(
 ) -> BuiltinResult<RootedValue> {
     use crate::indexing::selectors::{index_scalar_from_value_in_context, IndexScalar};
 
-    let invalid = || error(
+    let invalid = || {
+        error(
         "RunMat:buildplan:InvalidActionSubscript",
         "replace one Task action or append at the next position using a positive integer scalar",
-    );
+    )
+    };
     let [_, step] = path else {
         return Err(invalid());
     };
@@ -474,8 +495,9 @@ async fn edit_indexed_task_action(
             *index
         }
         ObjectIndexSelector::IndexValues { components } => {
-            let [ObjectIndexComponent::Value(value @ (Value::Num(_) | Value::Int(_) | Value::Tensor(_)))] =
-                components.as_slice()
+            let [ObjectIndexComponent::Value(
+                value @ (Value::Num(_) | Value::Int(_) | Value::Tensor(_)),
+            )] = components.as_slice()
             else {
                 return Err(invalid());
             };
@@ -494,11 +516,17 @@ async fn edit_indexed_task_action(
     }
     let inputs = crate::context::task_action_inputs(runtime, rhs)?;
     if inputs.len() != 1 {
-        return Err(error("RunMat:buildplan:InvalidTaskActions", "indexed assignment requires one Task action"));
+        return Err(error(
+            "RunMat:buildplan:InvalidTaskActions",
+            "indexed assignment requires one Task action",
+        ));
     }
     let actions = admit_task_actions(runtime, &inputs)?;
     let [action] = actions.as_slice() else {
-        return Err(error("RunMat:buildplan:InvalidTaskActions", "expected one admitted local Task action"));
+        return Err(error(
+            "RunMat:buildplan:InvalidTaskActions",
+            "expected one admitted local Task action",
+        ));
     };
     crate::context::replace_task_action_at(runtime, task, index, action)
 }

@@ -97,7 +97,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         }
     }
     let mut diagnostics = Vec::new();
-    if request.arguments.len() < 2 || request.arguments.len() % 2 != 0 {
+    if request.arguments.len() < 2 || !request.arguments.len().is_multiple_of(2) {
         diagnostics.push(crate::catalog::inference::argument_error(
             "RM.PADDATA.ARITY",
             "expected A, m and complete name-value pairs",

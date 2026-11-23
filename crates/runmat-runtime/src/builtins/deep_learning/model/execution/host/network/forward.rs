@@ -220,10 +220,10 @@ fn addition(
         data: fn(&Tensor) -> Option<&[T]>,
         accumulator: AdditionAccumulator,
     ) -> Result<Vec<T>, HostError> {
-        fn read<'a, T>(
-            value: &'a HostValue,
+        fn read<T>(
+            value: &HostValue,
             data: fn(&Tensor) -> Option<&[T]>,
-        ) -> Result<&'a [T], HostError> {
+        ) -> Result<&[T], HostError> {
             match value {
                 HostValue::Real(tensor) => data(tensor).ok_or(HostError::Invalid(
                     "DAG addition operands must use matching precision",

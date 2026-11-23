@@ -253,7 +253,6 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         .validate(&config.execution, &assigned, &submission.request)
         .is_err());
     assert!(lease.script_worker_grant(&attempt, &submission).is_err());
-    drop(grant);
     let cancelled =
         super::super::execute_and_complete_graph_batch(attempt.clone(), submission.clone(), lease)
             .await

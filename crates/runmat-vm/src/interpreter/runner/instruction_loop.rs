@@ -310,10 +310,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         catch_runtime,
         context.bytecode_owner.as_ref(),
     )
-    .map_err(|error| {
+    .inspect_err(|_| {
         #[cfg(feature = "native-accel")]
         fusion_observations.abort();
-        error
     })?;
     while *pc < bytecode.instructions.len() {
         #[cfg(feature = "wgpu")]
@@ -427,9 +426,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                     if let Some(definition) = profiler_lines.definition() {
                         fusion_observations
                             .profiler_unavailable_span(catch_runtime, definition, *pc, next_pc)
-                            .map_err(|error| {
+                            .inspect_err(|_| {
                                 fusion_observations.abort();
-                                error
                             })?;
                     }
                     *pc = next_pc;
@@ -680,9 +678,8 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                                 );
                             }
                             fusion_observations.instruction_exit(executed_pc, *pc);
-                            line_coverage.map_err(|error| {
+                            line_coverage.inspect_err(|_| {
                                 fusion_observations.abort();
-                                error
                             })?;
                             continue;
                         }
@@ -908,10 +905,9 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         // original slot/stack owners, so surviving aliases remain visible.
         let profiler_line_started = profiler_lines
             .before_instruction(catch_runtime, *pc)
-            .map_err(|error| {
+            .inspect_err(|_| {
                 #[cfg(feature = "native-accel")]
                 fusion_observations.abort();
-                error
             })?;
         let cleanup = context.runtime.function_cleanup_scope()?;
         let source_id = bytecode

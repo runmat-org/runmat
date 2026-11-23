@@ -125,7 +125,8 @@ pub(super) async fn parse_data_variable_selector_checked(
             .data
             .iter()
             .zip(names)
-            .filter_map(|(selected, name)| (*selected != 0).then(|| name.clone()))
+            .filter(|&(selected, _)| *selected != 0)
+            .map(|(_, name)| name.clone())
             .collect());
     }
     if let Value::Bool(selected) = selector {

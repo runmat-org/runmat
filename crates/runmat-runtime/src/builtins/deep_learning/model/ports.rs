@@ -288,6 +288,7 @@ fn selector_names(value: &Value, function: &'static str) -> BuiltinResult<Vec<St
 
 /// Consume positional arguments in the same order used to publish InputNames.
 /// Keep the remaining name-value arguments borrowed for the caller.
+#[allow(clippy::type_complexity)]
 pub(super) fn for_call<'a>(
     network: &ObjectInstance,
     mut rest: FunctionArgumentView<'a>,

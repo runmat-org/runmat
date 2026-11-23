@@ -158,7 +158,7 @@ impl Provider {
         assert_eq!(host.shape, &[1, 1, 2]);
         assert_eq!(host.storage, GpuTensorStorage::Real);
         // A sequential median of column medians would give [3.5, 7.0].
-        assert!(matches!(host.data, HostNumericDataView::F64(values) if values == &[2.5, 5.0]));
+        assert!(matches!(host.data, HostNumericDataView::F64(values) if values == [2.5, 5.0]));
         let output = match mode {
             JointRestore::Success => self.inner.upload_numeric_raw(host)?,
             JointRestore::Unsupported => {

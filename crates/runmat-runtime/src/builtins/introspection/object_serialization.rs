@@ -343,164 +343,161 @@ pub(crate) fn prepare_mat_object_element(
 
 /// The workspace writer has already inspected the complete input tree.
 /// Callbacks and snapshots of mutable handle targets can introduce a new tree.
-pub(crate) fn prepare_mat_preflighted_element<'a>(
+pub(crate) async fn prepare_mat_preflighted_element<'a>(
     value: Value,
     runtime: Option<&'a crate::context::RuntimeContext>,
     preflight: &'a MatDeferredPreflight,
     roots: &'a RootedValueLease,
-) -> impl std::future::Future<Output = crate::BuiltinResult<(RootedValue, bool)>> + 'a {
-    async move {
-        preflight.check_current()?;
-        let selected_facts = crate::object::protocol::selected_graph_receiver_facts(&value)?;
-        if let Value::HandleObject(handle) = &value {
-            if selected_facts.is_none() && handle.class_name.is(runmat_types::standard::DATETIME) {
-                datetime::validate_envelope(false)?;
-            }
+) -> crate::BuiltinResult<(RootedValue, bool)> {
+    preflight.check_current()?;
+    let selected_facts = crate::object::protocol::selected_graph_receiver_facts(&value)?;
+    if let Value::HandleObject(handle) = &value {
+        if selected_facts.is_none() && handle.class_name.is(runmat_types::standard::DATETIME) {
+            datetime::validate_envelope(false)?;
         }
-        if let Value::Object(object) = &value {
-            if object.deferred_tall().is_some() {
-                return Err(mat_deferred::refuse());
-            }
-            if object.is_authored_portfolio() {
-                return Err(serialization_error(
-                    SAVEOBJ_METHOD.display_name(),
-                    &SERIALIZATION_ERROR_ARGUMENT,
-                    "authored Portfolio values require a typed MAT serializer",
-                ));
-            }
-            if object.half_array().is_some() {
-                return Err(serialization_error(
-                    SAVEOBJ_METHOD.display_name(),
-                    &SERIALIZATION_ERROR_ARGUMENT,
-                    "half arrays require a typed MAT serializer",
-                ));
-            }
-            if selected_facts.is_none() && object.is_class(runmat_types::standard::DATETIME) {
-                return datetime::prepare(
-                    object,
-                    preflight.runtime(),
-                    preflight.captured_host_allocation(),
-                )
-                .await
-                .map(|saved| (saved, false));
-            }
-            if object.is_class(runmat_types::standard::DECOMPOSITION) {
-                let selected = runtime.ok_or_else(|| {
-                    serialization_error(
-                        SAVEOBJ_METHOD.display_name(),
-                        &SERIALIZATION_ERROR_DISPATCH,
-                        "saving a decomposition factor requires its selected invocation",
-                    )
-                })?;
-                crate::builtins::math::linalg::factor::decomposition::validate_factor_object_binding(
-                    object, selected,
-                )
-                .await?;
-            }
+    }
+    if let Value::Object(object) = &value {
+        if object.deferred_tall().is_some() {
+            return Err(mat_deferred::refuse());
         }
-        if let Some(facts) = selected_facts {
-            let method = facts.method(&SAVEOBJ_METHOD.owned());
-            if let Some(method) = method {
-                if method.is_abstract {
-                    return Err(serialization_error(
-                        SAVEOBJ_METHOD.display_name(),
-                        &SERIALIZATION_ERROR_DISPATCH,
-                        "selected saveobj is abstract",
-                    ));
-                }
-                let binding = method.binding.clone().ok_or_else(|| {
-                    serialization_error(
-                        SAVEOBJ_METHOD.display_name(),
-                        &SERIALIZATION_ERROR_DISPATCH,
-                        "selected saveobj has no admitted body",
-                    )
-                })?;
-                let selected = runtime
-                    .cloned()
-                    .ok_or_else(|| {
-                        serialization_error(
-                            SAVEOBJ_METHOD.display_name(),
-                            &SERIALIZATION_ERROR_DISPATCH,
-                            "selected saveobj requires its issuing runtime",
-                        )
-                    })?
-                    .with_selected_object_class(std::rc::Rc::clone(&facts))
-                    .with_selected_method_body(
-                        std::rc::Rc::clone(&facts),
-                        std::sync::Arc::clone(&method.declaration),
-                    );
-                let arguments = crate::execution::RootedValues::copy_leased_arguments(
-                    std::slice::from_ref(&value),
-                    roots,
-                    Some(&selected),
-                )?;
-                let descriptor = crate::call::descriptor::CallableDescriptor::bound(
-                    binding,
-                    Vec::new(),
-                    1,
-                    crate::call::descriptor::CallableCallKind::Direct,
-                )
-                .with_retained_arguments(arguments.into())?;
-                let saved = crate::call::descriptor::execute_retained_callable_descriptor(
-                    Some(&selected),
-                    descriptor,
-                )
-                .await
-                .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)?;
-                return preflight
-                    .admit_callback_value(saved)
-                    .map(|saved| (saved, true));
-            }
-            return prepare_mat_property_payload(value, preflight, roots);
-        }
-        let class = object_class_name(&value).ok_or_else(|| {
-            serialization_error(
+        if object.is_authored_portfolio() {
+            return Err(serialization_error(
                 SAVEOBJ_METHOD.display_name(),
                 &SERIALIZATION_ERROR_ARGUMENT,
-                "MAT object element has no class identity",
+                "authored Portfolio values require a typed MAT serializer",
+            ));
+        }
+        if object.half_array().is_some() {
+            return Err(serialization_error(
+                SAVEOBJ_METHOD.display_name(),
+                &SERIALIZATION_ERROR_ARGUMENT,
+                "half arrays require a typed MAT serializer",
+            ));
+        }
+        if selected_facts.is_none() && object.is_class(runmat_types::standard::DATETIME) {
+            return datetime::prepare(
+                object,
+                preflight.runtime(),
+                preflight.captured_host_allocation(),
             )
-        })?;
-        let has_saveobj = match runtime {
-            Some(runtime) => {
-                runtime
-                    .scope(async {
-                        crate::class_registry::lookup_method(&class, &SAVEOBJ_METHOD.owned())
-                            .is_some()
-                    })
-                    .await
-            }
-            None => crate::class_registry::lookup_method(&class, &SAVEOBJ_METHOD.owned()).is_some(),
-        };
-        if has_saveobj {
-            return match call_saveobj_if_available(value, runtime, roots).await? {
-                ControlFlow::Break(saved) => preflight
-                    .admit_callback_value(saved)
-                    .map(|saved| (saved, true)),
-                ControlFlow::Continue(_) => Err(serialization_error(
+            .await
+            .map(|saved| (saved, false));
+        }
+        if object.is_class(runmat_types::standard::DECOMPOSITION) {
+            let selected = runtime.ok_or_else(|| {
+                serialization_error(
                     SAVEOBJ_METHOD.display_name(),
                     &SERIALIZATION_ERROR_DISPATCH,
-                    format!("registered {class}.saveobj did not resolve"),
-                )),
-            };
+                    "saving a decomposition factor requires its selected invocation",
+                )
+            })?;
+            crate::builtins::math::linalg::factor::decomposition::validate_factor_object_binding(
+                object, selected,
+            )
+            .await?;
         }
-        // An external member can still supply saveobj without a registry entry.
-        // Its Decline path requires a property fallback at this output boundary.
-        match call_saveobj_if_available(value, runtime, roots).await? {
+    }
+    if let Some(facts) = selected_facts {
+        let method = facts.method(&SAVEOBJ_METHOD.owned());
+        if let Some(method) = method {
+            if method.is_abstract {
+                return Err(serialization_error(
+                    SAVEOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_DISPATCH,
+                    "selected saveobj is abstract",
+                ));
+            }
+            let binding = method.binding.clone().ok_or_else(|| {
+                serialization_error(
+                    SAVEOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_DISPATCH,
+                    "selected saveobj has no admitted body",
+                )
+            })?;
+            let selected = runtime
+                .cloned()
+                .ok_or_else(|| {
+                    serialization_error(
+                        SAVEOBJ_METHOD.display_name(),
+                        &SERIALIZATION_ERROR_DISPATCH,
+                        "selected saveobj requires its issuing runtime",
+                    )
+                })?
+                .with_selected_object_class(std::rc::Rc::clone(&facts))
+                .with_selected_method_body(
+                    std::rc::Rc::clone(&facts),
+                    std::sync::Arc::clone(&method.declaration),
+                );
+            let arguments = crate::execution::RootedValues::copy_leased_arguments(
+                std::slice::from_ref(&value),
+                roots,
+                Some(&selected),
+            )?;
+            let descriptor = crate::call::descriptor::CallableDescriptor::bound(
+                binding,
+                Vec::new(),
+                1,
+                crate::call::descriptor::CallableCallKind::Direct,
+            )
+            .with_retained_arguments(arguments.into())?;
+            let saved = crate::call::descriptor::execute_retained_callable_descriptor(
+                Some(&selected),
+                descriptor,
+            )
+            .await
+            .and_then(crate::call::arguments::project_rooted_legacy_builtin_value_abi)?;
+            return preflight
+                .admit_callback_value(saved)
+                .map(|saved| (saved, true));
+        }
+        return prepare_mat_property_payload(value, preflight, roots);
+    }
+    let class = object_class_name(&value).ok_or_else(|| {
+        serialization_error(
+            SAVEOBJ_METHOD.display_name(),
+            &SERIALIZATION_ERROR_ARGUMENT,
+            "MAT object element has no class identity",
+        )
+    })?;
+    let has_saveobj = match runtime {
+        Some(runtime) => {
+            runtime
+                .scope(async {
+                    crate::class_registry::lookup_method(&class, &SAVEOBJ_METHOD.owned()).is_some()
+                })
+                .await
+        }
+        None => crate::class_registry::lookup_method(&class, &SAVEOBJ_METHOD.owned()).is_some(),
+    };
+    if has_saveobj {
+        return match call_saveobj_if_available(value, runtime, roots).await? {
             ControlFlow::Break(saved) => preflight
                 .admit_callback_value(saved)
                 .map(|saved| (saved, true)),
-            ControlFlow::Continue(original) => {
-                if let Value::Object(object) = original.value() {
-                    if let Some(payload) =
-                        crate::builtins::deep_learning::model::mat_layer_collection_properties(
-                            object, runtime,
-                        )?
-                    {
-                        return Ok((payload, false));
-                    }
+            ControlFlow::Continue(_) => Err(serialization_error(
+                SAVEOBJ_METHOD.display_name(),
+                &SERIALIZATION_ERROR_DISPATCH,
+                format!("registered {class}.saveobj did not resolve"),
+            )),
+        };
+    }
+    // An external member can still supply saveobj without a registry entry.
+    // Its Decline path requires a property fallback at this output boundary.
+    match call_saveobj_if_available(value, runtime, roots).await? {
+        ControlFlow::Break(saved) => preflight
+            .admit_callback_value(saved)
+            .map(|saved| (saved, true)),
+        ControlFlow::Continue(original) => {
+            if let Value::Object(object) = original.value() {
+                if let Some(payload) =
+                    crate::builtins::deep_learning::model::mat_layer_collection_properties(
+                        object, runtime,
+                    )?
+                {
+                    return Ok((payload, false));
                 }
-                original.with_owned(|value| prepare_mat_property_payload(value, preflight, roots))
             }
+            original.with_owned(|value| prepare_mat_property_payload(value, preflight, roots))
         }
     }
 }

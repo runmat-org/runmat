@@ -4,6 +4,7 @@ use super::PreferenceDocument;
 use crate::context::{UserPathSetting, UserPathSnapshot};
 use runmat_execution::value::ValuePayload;
 
+#[allow(clippy::large_enum_variant)]
 pub(in crate::context::preferences) enum DocumentMutation {
     CustomSettings {
         mutation: crate::context::preferences::CustomSettingsMutation<ValuePayload>,

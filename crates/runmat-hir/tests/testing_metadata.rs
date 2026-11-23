@@ -80,7 +80,7 @@ fn external_superclass_uses_shared_immutable_hierarchy_metadata() {
     assert_eq!(display.declared_kind(), ClassKind::Handle);
     let properties = display.declared_properties();
     assert_eq!(properties.len(), 3);
-    assert_eq!(properties.clone().rev().next().unwrap().name().0, "Alpha");
+    assert_eq!(properties.clone().next_back().unwrap().name().0, "Alpha");
     assert_eq!(
         properties
             .filter(|property| property.has_public_nonhidden_get())

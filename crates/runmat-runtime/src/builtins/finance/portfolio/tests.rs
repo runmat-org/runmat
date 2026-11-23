@@ -760,9 +760,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
             "nonnegative",
         ),
     ] {
-        let error = set_bounds(&runtime, &args)
-            .err()
-            .expect("unadmitted bounds");
+        let error = set_bounds(&runtime, &args).expect_err("unadmitted bounds");
         assert!(error.message().contains(detail), "{}", error.message());
     }
     let requested = set_defaults(&runtime, &[empty.value().clone(), Value::Num(3.)]).unwrap();
@@ -918,9 +916,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
             "duplicate",
         ),
     ] {
-        let error = run(&runtime, &args)
-            .err()
-            .expect("invalid property must refuse");
+        let error = run(&runtime, &args).expect_err("invalid property must refuse");
         assert!(error.message().contains(expected), "{}", error.message());
     }
     let names = Value::StringArray(
@@ -941,8 +937,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
             Some(&runtime),
         ),
     )
-    .err()
-    .expect("staged receiver authority must not be silently dropped by MAT save");
+    .expect_err("staged receiver authority must not be silently dropped by MAT save");
     assert!(error.message().contains("typed MAT serializer"));
     fn read_assets(runtime: &RuntimeContext, model: &RootedValue, expected: &[&str]) {
         let declaration = Property::AssetList.declaration();
@@ -1347,8 +1342,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             tensor([2, 2], &[1., 0.25, 0.25, 4.]),
         ],
     )
-    .err()
-    .expect("an uncertified solver workspace must not be allocated");
+    .expect_err("an uncertified solver workspace must not be allocated");
     assert_eq!(
         denied.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence")
@@ -1483,8 +1477,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             evaluation::Measure::Risk,
             1,
         )
-        .err()
-        .expect("an equal but separately allocated matrix cannot borrow the proof");
+        .expect_err("an equal but separately allocated matrix cannot borrow the proof");
         assert_eq!(
             error.identifier(),
             Some("RunMat:Placement:InsufficientResourceEvidence")
@@ -1545,8 +1538,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     drop(renamed);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
     let denied = block_on(frontier::estimate(&runtime, result.value(), None, 1))
-        .err()
-        .expect("solver workspace cannot be assumed finite");
+        .expect_err("solver workspace cannot be assumed finite");
     assert_eq!(
         denied.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence"),
@@ -1557,8 +1549,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         &Value::Num(0.125),
         1,
     ))
-    .err()
-    .expect("target-return solver workspace cannot be assumed finite");
+    .expect_err("target-return solver workspace cannot be assumed finite");
     assert_eq!(
         denied.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence"),
@@ -1569,8 +1560,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         None,
         1,
     ))
-    .err()
-    .expect("even the default frontier grid needs the admitted solver workspace");
+    .expect_err("even the default frontier grid needs the admitted solver workspace");
     assert_eq!(
         denied.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence"),
@@ -1587,15 +1577,13 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             Value::Num(1.),
         ],
     )
-    .err()
-    .expect("large covariance cannot be expanded under this selected budget");
+    .expect_err("large covariance cannot be expanded under this selected budget");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
     assert_eq!(ledger.snapshot().free_bytes(), before);
     let empty = run(&runtime, &[]).unwrap();
     let retained = ledger.snapshot().free_bytes();
     let error = set_defaults(&runtime, &[empty.value().clone(), Value::Num(1_000_000.)])
-        .err()
-        .expect("lower weight vector must be admitted before allocation");
+        .expect_err("lower weight vector must be admitted before allocation");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
     assert_eq!(ledger.snapshot().free_bytes(), retained);
     let error = set_bounds(
@@ -1608,8 +1596,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             Value::Num(1_000_000.),
         ],
     )
-    .err()
-    .expect("scalar bounds must be admitted before expansion");
+    .expect_err("scalar bounds must be admitted before expansion");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
     assert_eq!(ledger.snapshot().free_bytes(), retained);
     drop(empty);
@@ -1623,8 +1610,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             Value::string("Only1"),
         ],
     )
-    .err()
-    .expect("cell slots must be admitted before producing default labels");
+    .expect_err("cell slots must be admitted before producing default labels");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
     assert_eq!(ledger.snapshot().free_bytes(), before);
     {
@@ -1636,9 +1622,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     let runtime = runtime.with_cancellation_token(cancellation.token());
     runtime.set_error_namespace("PortfolioFixture");
     cancellation.cancel(runmat_execution::CancellationReason::User);
-    let error = run(&runtime, &[])
-        .err()
-        .expect("cancelled work cannot publish");
+    let error = run(&runtime, &[]).expect_err("cancelled work cannot publish");
     assert_eq!(error.identifier(), Some("PortfolioFixture:Cancelled"));
     assert_eq!(ledger.snapshot().free_bytes(), before);
 }
@@ -1882,8 +1866,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             tensor([2, 2], &[1., 2., 2., 1.]),
         ],
     )
-    .err()
-    .expect("symmetric but indefinite covariance must fail the same certificate as frontiers");
+    .expect_err("symmetric but indefinite covariance must fail the same certificate as frontiers");
     assert_eq!(nonconvex.identifier(), Some("RunMat:Portfolio:Nonconvex"));
     for malformed in [tensor([2, 2], &[1., 0., 1., 4.]), tensor([3, 1], &[1.0; 3])] {
         assert!(set_moments(
@@ -2465,8 +2448,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         FunctionArgumentView::from_slice(&nondyadic_args),
         1,
     ))
-    .err()
-    .expect("a rounded holding cannot impersonate an exact constrained point");
+    .expect_err("a rounded holding cannot impersonate an exact constrained point");
     assert_eq!(rejected.identifier(), Some("RunMat:Portfolio:Unverified"));
     // Zero covariance leaves the entire feasible segment at minimum risk.
     // Exact net targets lie on opposite sides of the initial-holdings knot.
@@ -2536,8 +2518,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         Some(&max_only),
         1,
     ))
-    .err()
-    .expect("nonconvex rates must not use the split-trade LP");
+    .expect_err("nonconvex rates must not use the split-trade LP");
     assert_eq!(
         unsupported.identifier(),
         Some("RunMat:Portfolio:UnsupportedTransactionCosts")
@@ -3081,8 +3062,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         )
         .unwrap();
         let error = block_on(frontier::estimate(&runtime, model.value(), Some(&min), 1))
-            .err()
-            .expect("no endpoint without a compactness certificate");
+            .expect_err("no endpoint without a compactness certificate");
         assert_eq!(error.identifier(), Some(expected));
     }
     for (args, expected) in [
@@ -3111,9 +3091,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             "column count differs",
         ),
     ] {
-        let error = run(&runtime, &args)
-            .err()
-            .expect("inconsistent authored update");
+        let error = run(&runtime, &args).expect_err("inconsistent authored update");
         assert!(error.message().contains(expected), "{}", error.message());
     }
 
@@ -3138,8 +3116,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         )
         .unwrap();
         let error = block_on(frontier::estimate(&runtime, model.value(), Some(choice), 1))
-            .err()
-            .expect("invalid original model cannot publish weights");
+            .expect_err("invalid original model cannot publish weights");
         assert_eq!(error.identifier(), Some(expected));
     }
     assert!(block_on(frontier::estimate(

@@ -205,7 +205,7 @@ struct Options<'a> {
 }
 
 fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
-    if options.len() % 2 != 0 {
+    if !options.len().is_multiple_of(2) {
         return Err(MLE.invalid("name-value options must be paired"));
     }
     let mut family = None;

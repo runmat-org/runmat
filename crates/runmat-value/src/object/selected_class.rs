@@ -243,7 +243,7 @@ impl SelectedReceiverDeclarations {
         mut find: impl FnMut(&'a ClassIdentity) -> Option<T>,
     ) -> Option<T> {
         use runmat_types::standard::HANDLE;
-        if !self.ancestry.contains(class) && !(self.is_handle_class && class.is(HANDLE)) {
+        if !(self.ancestry.contains(class) || self.is_handle_class && class.is(HANDLE)) {
             return None;
         }
         if self.is_branching {

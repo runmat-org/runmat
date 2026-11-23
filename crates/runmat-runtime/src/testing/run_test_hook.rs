@@ -492,9 +492,7 @@ pub(crate) async fn resume_selected_run_test_hook(
     if !superclass.is(PLUGIN) {
         return None;
     }
-    let Some(hook) = runtime.protected_run_test_hook() else {
-        return None;
-    };
+    let hook = runtime.protected_run_test_hook()?;
     if name.0 != hook.selection.method() {
         return None;
     }

@@ -150,8 +150,7 @@ fn prepared_dynamic_publication_keeps_existing_provisional_rollback() {
             .is_none());
         let error = provisional
             .registry()
-            .err()
-            .expect("the provisional generation must be invalid");
+            .expect_err("the provisional generation must be invalid");
         assert_eq!(
             error.identifier(),
             Some("RunMat:SourceEvaluation:GenerationInvalidated")

@@ -1834,6 +1834,7 @@ pub trait RuntimeAnalysisService {
 pub trait RuntimeBuildToolSource {
     fn path(&self) -> &std::path::Path;
     fn text(&self) -> &str;
+    #[allow(clippy::type_complexity)]
     fn compile(
         self: Box<Self>,
         runtime: RuntimeContext,
@@ -1854,7 +1855,11 @@ pub trait RuntimeCompiledBuildFile {
     fn load_plan(
         self: Box<Self>,
         runtime: RuntimeContext,
-    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError>;
+    ) -> Result<
+        RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>,
+        RuntimeError,
+    >;
+    #[allow(clippy::type_complexity)]
     fn author(
         self: Box<Self>,
         runtime: RuntimeContext,
@@ -1913,7 +1918,10 @@ pub trait RuntimeProgramService {
         &self,
         _runtime: RuntimeContext,
         _file_or_folder: Option<std::path::PathBuf>,
-    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
+    ) -> Result<
+        RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>,
+        RuntimeError,
+    > {
         Err(unavailable_build_plan_method())
     }
 
@@ -1926,7 +1934,10 @@ pub trait RuntimeProgramService {
         _plan: &Value,
         _requested: Vec<String>,
         _options: RuntimeBuildPlanRunOptions,
-    ) -> Result<RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>, RuntimeError> {
+    ) -> Result<
+        RuntimeServiceFuture<crate::BuiltinResult<crate::execution::RootedValue>>,
+        RuntimeError,
+    > {
         Err(unavailable_build_plan_method())
     }
 
@@ -1962,6 +1973,7 @@ pub trait RuntimeProgramService {
     /// the selected interpreter frame must retire a pending capture.
     #[cfg(not(target_arch = "wasm32"))]
     #[doc(hidden)]
+    #[allow(clippy::type_complexity)]
     fn capture_build_tool_source(
         &self,
         _runtime: RuntimeContext,
@@ -1970,22 +1982,36 @@ pub trait RuntimeProgramService {
         RuntimeServiceFuture<Result<Box<dyn RuntimeBuildToolSource>, RuntimeError>>,
         RuntimeError,
     > {
-        Err(crate::build_runtime_error("BuildTool requires a selected foreground interpreter")
-            .with_identifier("RunMat:BuildTool:ActiveInterpreter")
-            .build())
+        Err(
+            crate::build_runtime_error("BuildTool requires a selected foreground interpreter")
+                .with_identifier("RunMat:BuildTool:ActiveInterpreter")
+                .build(),
+        )
     }
 
     /// Retain an ordered Task action list under the exact active BuildFile.
     /// A failed list must not leave a partially admitted action set.
-    fn admit_build_task_actions(&self, _runtime: &RuntimeContext, _actions: &[&Value]) -> Result<Vec<crate::execution::RootedValue>, RuntimeError> {
-        Err(crate::build_runtime_error("Task actions require an active selected BuildFile")
-            .with_identifier("RunMat:buildplan:BuildFileRequired").build())
+    fn admit_build_task_actions(
+        &self,
+        _runtime: &RuntimeContext,
+        _actions: &[&Value],
+    ) -> Result<Vec<crate::execution::RootedValue>, RuntimeError> {
+        Err(
+            crate::build_runtime_error("Task actions require an active selected BuildFile")
+                .with_identifier("RunMat:buildplan:BuildFileRequired")
+                .build(),
+        )
     }
 
     /// Validate a proposed Plan against the selected BuildFile's retained
     /// callbacks. Return false only for an ordinary detached edit; Runtime
     /// then checks that neither Plan contains executable actions.
-    fn validate_build_plan_edit(&self, _runtime: &RuntimeContext, _original: &Value, _proposal: &Value) -> Result<bool, RuntimeError> {
+    fn validate_build_plan_edit(
+        &self,
+        _runtime: &RuntimeContext,
+        _original: &Value,
+        _proposal: &Value,
+    ) -> Result<bool, RuntimeError> {
         Ok(false)
     }
 
@@ -2000,9 +2026,11 @@ pub trait RuntimeProgramService {
         if functions.is_none() {
             return Ok(None);
         }
-        Err(crate::build_runtime_error("buildplan requires an active selected BuildFile")
-            .with_identifier("RunMat:buildplan:BuildFileRequired")
-            .build())
+        Err(
+            crate::build_runtime_error("buildplan requires an active selected BuildFile")
+                .with_identifier("RunMat:buildplan:BuildFileRequired")
+                .build(),
+        )
     }
 
     /// Inspect the original selected current folder for a standalone Plan.
@@ -2012,7 +2040,8 @@ pub trait RuntimeProgramService {
     fn inspect_standalone_build_plan(
         &self,
         _runtime: RuntimeContext,
-    ) -> Option<RuntimeServiceFuture<crate::BuiltinResult<super::StandaloneBuildPlanLocation>>> {
+    ) -> Option<RuntimeServiceFuture<crate::BuiltinResult<super::StandaloneBuildPlanLocation>>>
+    {
         None
     }
 
@@ -2631,7 +2660,10 @@ impl RuntimeServicePorts {
             && self.shared.selected_ui.is_none()
     }
 
-    pub fn with_web_viewer(mut self, service: Rc<dyn crate::context::RuntimeWebViewerService>) -> Self {
+    pub fn with_web_viewer(
+        mut self,
+        service: Rc<dyn crate::context::RuntimeWebViewerService>,
+    ) -> Self {
         Rc::make_mut(&mut self.shared).web_viewer = Some(service);
         self
     }
@@ -2726,8 +2758,11 @@ impl RuntimeServicePorts {
         execution: &super::GraphicsCallbackExecutionIngress,
     ) -> Result<Rc<dyn RuntimeGraphicsPresentationService>, RuntimeError> {
         let presentation = self.installed_graphics_presentation().ok_or_else(|| {
-            RuntimeCapabilityError::new(RuntimeCapability::GraphicsPresentation, "selected app input")
-                .into_runtime_error()
+            RuntimeCapabilityError::new(
+                RuntimeCapability::GraphicsPresentation,
+                "selected app input",
+            )
+            .into_runtime_error()
         })?;
         presentation.select_web_app_execution_input(runtime, execution)?;
         Ok(presentation.clone())

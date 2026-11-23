@@ -11,7 +11,7 @@ struct Controls<'a> {
     high: bool,
 }
 fn controls(args: &BuiltinArguments) -> BuiltinResult<Controls<'_>> {
-    if (args.len() - 1) % 2 != 0 {
+    if !(args.len() - 1).is_multiple_of(2) {
         return Err(invalid("tables accept Statistics, Detail and DataVariables name-value pairs, without an operating dimension"));
     }
     let mut result = Controls {
@@ -99,7 +99,7 @@ fn empty_continuity(properties: &StructValue) -> BuiltinResult<Value> {
         None => Ok(Value::Tensor(
             Tensor::new(vec![], vec![0, 0]).map_err(invalid)?,
         )),
-        Some(Value::Tensor(value)) if value.len() == 0 => Ok(Value::Tensor(value.clone())),
+        Some(Value::Tensor(value)) if value.is_empty() => Ok(Value::Tensor(value.clone())),
         _ => Err(frontier(
             "nonempty VariableContinuity requires canonical typed continuity-element projection",
         )),
@@ -109,7 +109,7 @@ fn custom_metadata(properties: &StructValue) -> BuiltinResult<()> {
     match properties.fields.get("CustomProperties") {
         None => Ok(()),
         Some(Value::Struct(value)) if value.fields.is_empty() => Ok(()),
-        Some(Value::Tensor(value)) if value.len() == 0 => Ok(()),
+        Some(Value::Tensor(value)) if value.is_empty() => Ok(()),
         _ => Err(frontier("custom table/variable summary metadata requires its declared per-variable property owner")),
     }
 }

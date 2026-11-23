@@ -51,6 +51,7 @@ pub(super) fn is_fixture(method: &MethodDeclaration) -> bool {
     scope_and_direction(method).is_some()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn materialization(
     input: &SemanticDiscoveryInput<'_>,
     source: &SemanticTestSource<'_>,

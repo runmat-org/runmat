@@ -189,21 +189,29 @@ async fn run_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
-    let parallel_caller = if let Some(runner) = options.runner.as_ref().filter(|runner| {
-        runner.execution == TestRunnerExecution::SelectedLocalProcessPool
-    }) {
+    let parallel_caller = if let Some(runner) = options
+        .runner
+        .as_ref()
+        .filter(|runner| runner.execution == TestRunnerExecution::SelectedLocalProcessPool)
+    {
         use super::run_parallel::parallel_failure;
-        let caller = caller.as_ref().filter(|caller| caller.execution().supports_test_parallel_waves())
-            .ok_or_else(|| parallel_failure("this host does not admit selected parallel test suites"))?;
-        if options.exact_suite.is_none()
-            || project.is_some()
-            || runner.prebuilt_fixtures.is_some()
+        let caller = caller
+            .as_ref()
+            .filter(|caller| caller.execution().supports_test_parallel_waves())
+            .ok_or_else(|| {
+                parallel_failure("this host does not admit selected parallel test suites")
+            })?;
+        if options.exact_suite.is_none() || project.is_some() || runner.prebuilt_fixtures.is_some()
         {
             return Err(parallel_failure(
                 "parallel workers cannot retain selected project state or live prebuilt fixtures",
             ));
         }
-        Some(caller.clone().with_cancellation_token(caller.cancellation()))
+        Some(
+            caller
+                .clone()
+                .with_cancellation_token(caller.cancellation()),
+        )
     } else {
         None
     };
@@ -240,7 +248,8 @@ async fn run_arguments(
     // create nested invocations. Retire only after report publication.
     let _admission = session.admit_execution(parent.as_ref());
     let _worker_artifacts = runmat_runtime::testing::WorkerTestArtifactBoundary::inherit(
-        caller.as_ref(), session.runtime_context(),
+        caller.as_ref(),
+        session.runtime_context(),
     )?;
     if let Some(project) = project {
         #[cfg(not(target_arch = "wasm32"))]
@@ -293,7 +302,13 @@ async fn run_arguments(
                 passing_diagnostics: record_passing,
             };
             test_session
-                .run_selected_parallel_suite(test_snapshot, test_selector, caller, evidence, case_reporter)
+                .run_selected_parallel_suite(
+                    test_snapshot,
+                    test_selector,
+                    caller,
+                    evidence,
+                    case_reporter,
+                )
                 .await?
         } else {
             test_session
@@ -1228,8 +1243,7 @@ mod tests {
             None,
             Some(&mut stale),
         ))
-        .err()
-        .expect("a canonical path alone cannot authorize a replacement source");
+        .expect_err("a canonical path alone cannot authorize a replacement source");
         assert_eq!(error.identifier(), Some("RunMat:Testing:StaleSuiteSource"));
         assert_eq!(
             snapshot.sources[0].content, source,

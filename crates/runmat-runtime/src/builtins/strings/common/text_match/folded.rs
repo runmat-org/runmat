@@ -24,6 +24,7 @@ pub(crate) struct Pattern {
     ignore_case: bool,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Keys {
     Single(u32),
     Many {

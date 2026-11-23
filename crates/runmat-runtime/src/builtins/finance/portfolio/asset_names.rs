@@ -399,7 +399,7 @@ async fn utf16_row(
         len = len
             .checked_add(1)
             .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-        if len % Work::CHUNK == 0 {
+        if len.is_multiple_of(Work::CHUNK) {
             work.completed(Work::CHUNK).await?;
         }
     }

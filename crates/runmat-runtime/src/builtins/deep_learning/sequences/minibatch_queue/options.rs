@@ -180,7 +180,7 @@ impl Options {
                     for (out, value) in
                         out.outputs
                             .iter_mut()
-                            .zip(texts(&value, count, &name_for(&name))?)
+                            .zip(texts(&value, count, name_for(&name))?)
                     {
                         match name.as_str() {
                             "outputcast" if CASTS.contains(&value.as_str()) => out.cast = value,

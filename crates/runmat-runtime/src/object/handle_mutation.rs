@@ -8,6 +8,7 @@ use runmat_value::{HandleRef, ObjectInstance};
 use std::rc::Rc;
 
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum HandleMutationError {
     Invalid,
     Changed,

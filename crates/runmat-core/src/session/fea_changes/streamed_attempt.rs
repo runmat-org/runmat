@@ -119,12 +119,8 @@ impl SelectedFeaDraftAuthority {
         check: WorkspaceTransferCheckpoint<'_>,
     ) -> Result<(), String> {
         if matches!(
-            read_attempt::<StartRecord>(
-                provider,
-                &attempt_path(root, stage.id, "started"),
-                check
-            )
-            .await?,
+            read_attempt::<StartRecord>(provider, &attempt_path(root, stage.id, "started"), check)
+                .await?,
             Some(StartRecord::Discarded(_))
         ) {
             return Err(DISCARDED_DRAFT.into());
@@ -278,6 +274,7 @@ struct SealedAttempt {
     key: StreamedWorkspaceReceiptKey,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum AttemptState {
     Unstarted,
     Discarded,

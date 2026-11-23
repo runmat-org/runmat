@@ -22,7 +22,7 @@ fn require_builtin_storage(object: &ObjectInstance) -> BuiltinResult<()> {
     Ok(())
 }
 
-fn component<'a>(value: &'a Value, datetime: bool) -> BuiltinResult<&'a Value> {
+fn component(value: &Value, datetime: bool) -> BuiltinResult<&Value> {
     let Value::Object(object) = value else {
         return Err(invalid(
             "temporal bounds must have the input class or be infinite scalar bounds",

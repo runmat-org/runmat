@@ -63,6 +63,7 @@ pub fn materialize_deferred_graph_call(
 
 /// One canonical builder for already-issued selected captures. Script mode is
 /// reached only by the consuming opaque producer, not generic deferred calls.
+#[allow(clippy::type_complexity)]
 pub(crate) fn materialize_graph_capture(
     captured: DeferredGraphCapture,
     outputs: OutputContract,

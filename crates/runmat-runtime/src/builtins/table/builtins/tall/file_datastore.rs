@@ -391,6 +391,7 @@ pub(super) async fn evaluate(
     Ok(rooted)
 }
 
+#[allow(clippy::large_enum_variant)]
 enum CollectedRows {
     Cells(VecDeque<RootedValue>),
     Uniform(Suffix),

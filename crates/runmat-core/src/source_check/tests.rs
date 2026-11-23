@@ -251,7 +251,7 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     let document = &checked.documents[0];
     assert_eq!(
         document.analyzer.as_ref().unwrap().source_revision,
-        runmat_execution::Digest::sha256(&bytes)
+        runmat_execution::Digest::sha256(bytes)
     );
     let candidates = document
         .diagnostics

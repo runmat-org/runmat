@@ -8,6 +8,7 @@ const FILE_B: &str = "/parquet/b.parquet";
 const FILE_WAVE: [&str; 2] = [FILE_A, FILE_B];
 const FIRST_FILE_WAVE: [&str; 2] = [FILE_B, FILE_B];
 
+#[allow(clippy::await_holding_lock)]
 pub(super) async fn witness() {
     if !cfg!(any(target_os = "linux", windows)) {
         let root = tempfile::tempdir().unwrap();

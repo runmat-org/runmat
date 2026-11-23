@@ -10,7 +10,7 @@ use runmat_value::{
 };
 
 fn default_fill(value: Option<&Value>) -> bool {
-    value.is_none() || matches!(value, Some(Value::Tensor(value)) if value.len()==0)
+    value.is_none() || matches!(value, Some(Value::Tensor(value)) if value.is_empty())
 }
 fn quote<T>(count: usize, rank: usize) -> Result<u64, HostAllocationError> {
     let raw = ExactArrayStorage::<T>::requested_bytes(count)?
@@ -143,6 +143,7 @@ fn cell_fill(
     )
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) async fn evaluate(
     runtime: Option<&RuntimeContext>,
     value: &Value,

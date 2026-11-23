@@ -164,7 +164,7 @@ impl Directory {
             }
             Err(error) => return Err(failure(error)),
         };
-        if !metadata.is_dir() && !(protect_alias && metadata.is_symlink()) {
+        if !(metadata.is_dir() || protect_alias && metadata.is_symlink()) {
             return Ok(None);
         }
         self.io(runtime, self.provider.canonicalize(&path))

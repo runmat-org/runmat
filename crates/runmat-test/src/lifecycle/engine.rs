@@ -133,6 +133,7 @@ impl LifecycleEngine {
     /// The caller keeps the exact selected receiver alive through this call.
     /// Class events are emitted once under the first case's original context;
     /// method events retain their own contexts and exact suite order.
+    #[allow(clippy::too_many_arguments)]
     pub async fn execute_admitted_class_group<E, S, C>(
         &self,
         cases: &[LifecycleCase],
@@ -880,6 +881,7 @@ impl LifecycleEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_fault<S: EventSink>(
         &self,
         case: &LifecycleCase,

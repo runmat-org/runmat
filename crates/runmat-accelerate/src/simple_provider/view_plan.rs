@@ -50,10 +50,7 @@ impl InProcessProvider {
         // native, materialized permutation and Reshape keeps contiguous data.
         if anchor.view().layout() != GpuTensorLayout::Contiguous
             || source.layout() != GpuTensorLayout::Contiguous
-            || chain
-                .steps
-                .iter()
-                .any(|step| *step == ProviderViewStep::Transpose2D)
+            || chain.steps.contains(&ProviderViewStep::Transpose2D)
             || (source == anchor.view()
                 && anchor.shape().contains(&0)
                 && anchor.physical().element_capacity() != 0

@@ -113,6 +113,7 @@ mod macos {
         }
     }
 
+    #[allow(clippy::result_large_err)]
     fn check_cancellation(cancellation: &CancellationToken) -> Result<(), RuntimeError> {
         if cancellation.is_cancelled() {
             Err(ExecutionServiceError::Cancelled.into_runtime_error())

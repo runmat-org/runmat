@@ -1237,6 +1237,7 @@ impl PlotOverlay {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_app_frame_with_editors(
         &mut self,
         ctx: &Context,
@@ -1322,12 +1323,18 @@ impl PlotOverlay {
                 } else {
                     self.toolbar_rect = None;
                 }
-                let grid_axes = plot_renderer.last_figure.as_ref()
+                let grid_axes = plot_renderer
+                    .last_figure
+                    .as_ref()
                     .map(|figure| figure.app_grid_axes().collect::<Vec<_>>())
                     .unwrap_or_default();
                 if grid_axes.is_empty() {
                     plot_area = Some(self.render_plot_area(
-                        ui, plot_renderer, config, &mut app_geometry, &mut ordered_axes,
+                        ui,
+                        plot_renderer,
+                        config,
+                        &mut app_geometry,
+                        &mut ordered_axes,
                     ));
                 }
                 if let Some(figure) = &plot_renderer.last_figure {
@@ -1351,7 +1358,12 @@ impl PlotOverlay {
                         figure,
                         &self.table_icon_textures,
                         |id, rect, parent, layout| {
-                            secondary_base.push_ui_table(hit_rect(rect), id, hit_rect(parent), layout);
+                            secondary_base.push_ui_table(
+                                hit_rect(rect),
+                                id,
+                                hit_rect(parent),
+                                layout,
+                            );
                         },
                     );
                     // A press started on another scene/surface cannot finish
@@ -1374,11 +1386,18 @@ impl PlotOverlay {
                         &mut editor,
                         |ui, table, bounds, clip, parent, enabled, geometry| {
                             ui_table_overlay::paint_one(
-                                ui, table, bounds, clip, &self.table_icon_textures,
+                                ui,
+                                table,
+                                bounds,
+                                clip,
+                                &self.table_icon_textures,
                                 |id, rect, _, layout| {
                                     if enabled {
                                         geometry.secondary.push_ui_table(
-                                            hit_rect(rect), id, hit_rect(parent), layout,
+                                            hit_rect(rect),
+                                            id,
+                                            hit_rect(parent),
+                                            layout,
                                         );
                                     } else {
                                         geometry.secondary.push(hit_rect(rect), None);
@@ -1390,12 +1409,20 @@ impl PlotOverlay {
                 }
                 if !grid_axes.is_empty() {
                     plot_area = Some(self.render_plot_area(
-                        ui, plot_renderer, config, &mut app_geometry, &mut ordered_axes,
+                        ui,
+                        plot_renderer,
+                        config,
+                        &mut app_geometry,
+                        &mut ordered_axes,
                     ));
                     if app_input.is_some() {
                         if let Some(figure) = &plot_renderer.last_figure {
-                            record_context_axes(figure, &self.axes_plot_rects,
-                                viewport.intersect(ui.clip_rect()), &mut secondary_base);
+                            record_context_axes(
+                                figure,
+                                &self.axes_plot_rects,
+                                viewport.intersect(ui.clip_rect()),
+                                &mut secondary_base,
+                            );
                         }
                     }
                 }
@@ -1458,8 +1485,8 @@ impl PlotOverlay {
         if app_input.is_some() {
             app_geometry.record_figure_viewport(hit_rect(ctx.screen_rect()));
         }
-        app_geometry.request_focused_context = canvas_epoch.is_some()
-            && matches!(menu_key, Some(MenuKey::OpenContext));
+        app_geometry.request_focused_context =
+            canvas_epoch.is_some() && matches!(menu_key, Some(MenuKey::OpenContext));
         if input_epoch.is_some() && !self.cad_overlay.pointer_captured() {
             app_geometry.secondary_contacts = selected_secondary_contacts(ctx);
         }
@@ -1507,7 +1534,11 @@ impl PlotOverlay {
         ctx: &Context,
         receipt: &crate::plots::app_geometry::ContextPopupPresentation,
     ) -> bool {
-        if !self.context_popup.as_ref().is_some_and(|popup| popup.matches_presentation(receipt)) {
+        if !self
+            .context_popup
+            .as_ref()
+            .is_some_and(|popup| popup.matches_presentation(receipt))
+        {
             return false;
         }
         self.dismiss_context_popup(ctx);
@@ -1548,12 +1579,16 @@ impl PlotOverlay {
 
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
     pub(crate) fn app_grid_wheel_is_priority_blocked(&self) -> bool {
-        self.has_context_popup() || self.menu_bar_state.is_open() || self.cad_overlay.pointer_captured()
+        self.has_context_popup()
+            || self.menu_bar_state.is_open()
+            || self.cad_overlay.pointer_captured()
     }
 
     #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
     pub(crate) fn context_popup_is_current(&self) -> bool {
-        self.context_popup.as_ref().is_some_and(OpenContextPopup::is_current)
+        self.context_popup
+            .as_ref()
+            .is_some_and(OpenContextPopup::is_current)
     }
 
     pub fn presence_projections(
@@ -1657,10 +1692,16 @@ impl PlotOverlay {
                 let ordinary_layout = panel_layouts
                     .next()
                     .expect("one panel layout per subplot cell");
-                let grid_owned = plot_renderer.last_figure.as_ref()
+                let grid_owned = plot_renderer
+                    .last_figure
+                    .as_ref()
                     .is_some_and(|figure| figure.axes_app_grid_placement(i).is_some());
                 let (cell_rect, panel_layout, grid) = if grid_owned {
-                    let Some(cell) = app_geometry.grid_axes_cells().iter().find(|cell| cell.index == i) else {
+                    let Some(cell) = app_geometry
+                        .grid_axes_cells()
+                        .iter()
+                        .find(|cell| cell.index == i)
+                    else {
                         rendered_axes_rects.push(Rect::ZERO);
                         visible_axes_rects.push(Rect::ZERO);
                         continue;
@@ -1671,11 +1712,17 @@ impl PlotOverlay {
                         visible_axes_rects.push(Rect::ZERO);
                         continue;
                     }
-                    (cell.outer, self.panel_layout_for_axes(cell.outer, plot_renderer, i, config.font_scale), Some((cell.parent, clip, cell.input)))
+                    (
+                        cell.outer,
+                        self.panel_layout_for_axes(cell.outer, plot_renderer, i, config.font_scale),
+                        Some((cell.parent, clip, cell.input)),
+                    )
                 } else {
                     (ordinary_rect, ordinary_layout, None)
                 };
-                let plot = grid.map_or(panel_layout.plot_rect, |_| panel_layout.plot_rect.intersect(cell_rect));
+                let plot = grid.map_or(panel_layout.plot_rect, |_| {
+                    panel_layout.plot_rect.intersect(cell_rect)
+                });
                 let r = Self::snap_rect_to_pixels(plot, ui.ctx().pixels_per_point());
                 if grid_owned && !r.is_positive() {
                     rendered_axes_rects.push(Rect::ZERO);
@@ -1684,20 +1731,30 @@ impl PlotOverlay {
                 }
                 if let Some((parent, _, input)) = grid {
                     let relative = crate::overlay::app_control::parent_relative;
-                    app_geometry.record_axes_geometry(i, crate::plots::app_geometry::GridAxesGeometry {
-                        position: relative(parent, cell_rect),
-                        inner_position: relative(parent, r),
-                        parent_size: [f64::from(parent.width()), f64::from(parent.height())],
-                    });
+                    app_geometry.record_axes_geometry(
+                        i,
+                        crate::plots::app_geometry::GridAxesGeometry {
+                            position: relative(parent, cell_rect),
+                            inner_position: relative(parent, r),
+                            parent_size: [f64::from(parent.width()), f64::from(parent.height())],
+                        },
+                    );
                     if let Some(input) = input {
-                        let context = plot_renderer.last_figure.as_ref().filter(|figure| {
-                            figure.axes_kind(i) == crate::plots::AxesKind::Cartesian
-                                && figure.axes_text_annotations(i).is_empty()
-                                && !figure.plots().zip(figure.plot_axes_indices()).any(|(plot, &index)| {
-                                    index == i && plot.is_visible()
-                                })
-                        }).map(|_| crate::plots::app_geometry::SecondaryTarget::Axes(i));
-                        app_geometry.secondary.measure_grid_axes(input, i, hit_rect(r), context);
+                        let context = plot_renderer
+                            .last_figure
+                            .as_ref()
+                            .filter(|figure| {
+                                figure.axes_kind(i) == crate::plots::AxesKind::Cartesian
+                                    && figure.axes_text_annotations(i).is_empty()
+                                    && !figure
+                                        .plots()
+                                        .zip(figure.plot_axes_indices())
+                                        .any(|(plot, &index)| index == i && plot.is_visible())
+                            })
+                            .map(|_| crate::plots::app_geometry::SecondaryTarget::Axes(i));
+                        app_geometry
+                            .secondary
+                            .measure_grid_axes(input, i, hit_rect(r), context);
                     }
                 }
                 plot_renderer.fit_pending_figure_camera_for_viewport(
@@ -1801,7 +1858,10 @@ impl PlotOverlay {
                     );
                     if let Some((capture, (_, clip, _))) = capture.zip(grid) {
                         ordered_axes.push(crate::overlay::ordered_axes::OrderedAxesPaint {
-                            index: i, plot: r, clip, decorations: capture.finish(ui),
+                            index: i,
+                            plot: r,
+                            clip,
+                            decorations: capture.finish(ui),
                         });
                         ui.set_clip_rect(prior_clip);
                     }
@@ -1901,7 +1961,10 @@ impl PlotOverlay {
                 }
                 if let Some((capture, (_, clip, _))) = capture.zip(grid) {
                     ordered_axes.push(crate::overlay::ordered_axes::OrderedAxesPaint {
-                        index: i, plot: r, clip, decorations: capture.finish(ui),
+                        index: i,
+                        plot: r,
+                        clip,
+                        decorations: capture.finish(ui),
                     });
                     ui.set_clip_rect(prior_clip);
                 }
@@ -4399,12 +4462,15 @@ fn record_context_axes(
     for (plot, &index) in figure.plots().zip(figure.plot_axes_indices()) {
         if let Some(covers) = series.get_mut(index) {
             *covers |= plot.is_visible();
-            nonline[index] |= plot.is_visible()
-                && !matches!(plot, crate::plots::figure::PlotElement::Line(_));
+            nonline[index] |=
+                plot.is_visible() && !matches!(plot, crate::plots::figure::PlotElement::Line(_));
         }
     }
     for (index, rect) in axes_rects.iter().enumerate() {
-        if !figure.axes_is_live(index) || !rect.is_positive() || figure.axes_app_grid_placement(index).is_some() {
+        if !figure.axes_is_live(index)
+            || !rect.is_positive()
+            || figure.axes_app_grid_placement(index).is_some()
+        {
             continue;
         }
         let clipped = rect.intersect(clip);
@@ -4425,9 +4491,15 @@ fn record_context_axes(
     // Do not substitute an Axes or the Figure for an ambiguous overlap while
     // the series/overlaid-Axes picker is unavailable. App controls and menu
     // chrome still paint in front of these conservative plot blockers.
-    let ordinary = |index| figure.axes_is_live(index) && figure.axes_app_grid_placement(index).is_none();
+    let ordinary =
+        |index| figure.axes_is_live(index) && figure.axes_app_grid_placement(index).is_none();
     for (index, a) in axes_rects.iter().enumerate().filter(|(i, _)| ordinary(*i)) {
-        for (other, b) in axes_rects.iter().enumerate().skip(index + 1).filter(|(i, _)| ordinary(*i)) {
+        for (other, b) in axes_rects
+            .iter()
+            .enumerate()
+            .skip(index + 1)
+            .filter(|(i, _)| ordinary(*i))
+        {
             debug_assert_ne!(index, other);
             let overlap = a.intersect(*b).intersect(clip);
             secondary.push(hit_rect(overlap), None);
@@ -4580,11 +4652,20 @@ mod positioned_axes_tests {
             hits
         };
         let ordinary = crate::plots::Figure::new();
-        assert_eq!(selected(&ordinary).target([15., 20.]), Some(SecondaryTarget::Axes(0)));
-        assert_eq!(selected(&ordinary).target([2., 2.]), Some(SecondaryTarget::Figure));
+        assert_eq!(
+            selected(&ordinary).target([15., 20.]),
+            Some(SecondaryTarget::Axes(0))
+        );
+        assert_eq!(
+            selected(&ordinary).target([2., 2.]),
+            Some(SecondaryTarget::Figure)
+        );
         let mut positioned = ordinary.clone();
         positioned.set_axes_position(0, [0.1, 0.2, 0.8, 0.7]);
-        assert_eq!(selected(&positioned).target([15., 20.]), Some(SecondaryTarget::Axes(0)));
+        assert_eq!(
+            selected(&positioned).target([15., 20.]),
+            Some(SecondaryTarget::Axes(0))
+        );
         let overlay = positioned.ensure_overlay_axes(0);
         positioned.set_axes_position(overlay, [0.1, 0.2, 0.8, 0.7]);
         let mut overlapping = super::SecondaryMap::default();
@@ -4592,52 +4673,90 @@ mod positioned_axes_tests {
         super::record_context_axes(&positioned, &[axes, axes], clip, &mut overlapping);
         assert_eq!(overlapping.target([15., 20.]), None);
         let mut with_line = ordinary.clone();
-        with_line.add_line_plot(crate::plots::line::LinePlot::new(vec![0., 1.], vec![0., 1.]).unwrap());
-        assert_eq!(selected(&with_line).target([15., 20.]), Some(SecondaryTarget::LineAxes(0)), "an exact direct Line needs a renderer receipt, not an Axes or Figure guess");
+        with_line
+            .add_line_plot(crate::plots::line::LinePlot::new(vec![0., 1.], vec![0., 1.]).unwrap());
+        assert_eq!(
+            selected(&with_line).target([15., 20.]),
+            Some(SecondaryTarget::LineAxes(0)),
+            "an exact direct Line needs a renderer receipt, not an Axes or Figure guess"
+        );
 
         let context = egui::Context::default();
         let surface = AppGeometrySurface::default();
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 3 }, 1);
         let scene = GraphicsSceneLease::candidate(3);
         let point = pos2(15.0, 20.0);
-        #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32")))]
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        ))]
         {
-        let line_frame = |contact, xmax| {
-            let attempt = surface.begin(&figure, &scene).unwrap();
-            let mut geometry = AppFrameGeometry::default();
-            geometry.secondary = selected(&with_line);
-            let mut camera = crate::core::Camera::new();
-            camera.projection = crate::core::ProjectionType::Orthographic {
-                left: -1., right: xmax, bottom: -1., top: 1., near: -10., far: 10.,
+            let line_frame = |contact, xmax| {
+                let attempt = surface.begin(&figure, &scene).unwrap();
+                let mut geometry = AppFrameGeometry::default();
+                geometry.secondary = selected(&with_line);
+                let mut camera = crate::core::Camera::new();
+                camera.projection = crate::core::ProjectionType::Orthographic {
+                    left: -1.,
+                    right: xmax,
+                    bottom: -1.,
+                    top: 1.,
+                    near: -10.,
+                    far: 10.,
+                };
+                geometry.secondary.line_camera = crate::plots::app_geometry::LineContactCamera::new(
+                    (8, 10, 64, 44),
+                    1.,
+                    &camera,
+                    camera.depth_mode,
+                );
+                geometry.secondary_contacts = super::SecondaryContacts::selected();
+                if let Some(contact) = contact {
+                    geometry.secondary_contacts.push(contact);
+                }
+                let pixel = attempt.line_pixel(&geometry);
+                assert!(surface.presented(attempt, geometry));
+                pixel
             };
-            geometry.secondary.line_camera =
-                crate::plots::app_geometry::LineContactCamera::new((8, 10, 64, 44), 1., &camera, camera.depth_mode);
-            geometry.secondary_contacts = super::SecondaryContacts::selected();
-            if let Some(contact) = contact {
-                geometry.secondary_contacts.push(contact);
-            }
-            let pixel = attempt.line_pixel(&geometry);
-            assert!(surface.presented(attempt, geometry));
-            pixel
-        };
-        let down = super::SecondaryContact::Press([15., 20.]);
-        let up = |x| super::SecondaryContact::Release { point: [x, 20.], clicked: true };
-        assert_eq!(line_frame(None, 1.), None);
-        assert_eq!(line_frame(Some(down), 1.), None);
-        assert_eq!(line_frame(Some(up(15.)), 2.), None, "changed camera cannot reuse the press");
-        line_frame(None, 1.);
-        line_frame(Some(down), 1.);
-        assert_eq!(line_frame(Some(up(16.)), 1.), None, "another physical pixel needs its own proof");
-        line_frame(Some(down), 1.);
-        let pixel = line_frame(Some(up(15.)), 1.).expect("matching selected plot contacts");
-        assert!(surface.take_line_context_trigger(&figure, &scene, [19, 20]).is_none());
-        let observed = surface.take_line_context_trigger(&figure, &scene, pixel).unwrap();
-        assert_eq!(observed.target(), SecondaryTarget::LineAxes(0));
-        assert!(observed.painted_lines().is_none(), "a paint contact is not itself GPU evidence");
-        assert!(observed.is_live());
-        line_frame(None, 1.);
-        assert!(!observed.is_live(), "a newer frame retires the exact observation");
-        surface.invalidate();
+            let down = super::SecondaryContact::Press([15., 20.]);
+            let up = |x| super::SecondaryContact::Release {
+                point: [x, 20.],
+                clicked: true,
+            };
+            assert_eq!(line_frame(None, 1.), None);
+            assert_eq!(line_frame(Some(down), 1.), None);
+            assert_eq!(
+                line_frame(Some(up(15.)), 2.),
+                None,
+                "changed camera cannot reuse the press"
+            );
+            line_frame(None, 1.);
+            line_frame(Some(down), 1.);
+            assert_eq!(
+                line_frame(Some(up(16.)), 1.),
+                None,
+                "another physical pixel needs its own proof"
+            );
+            line_frame(Some(down), 1.);
+            let pixel = line_frame(Some(up(15.)), 1.).expect("matching selected plot contacts");
+            assert!(surface
+                .take_line_context_trigger(&figure, &scene, [19, 20])
+                .is_none());
+            let observed = surface
+                .take_line_context_trigger(&figure, &scene, pixel)
+                .unwrap();
+            assert_eq!(observed.target(), SecondaryTarget::LineAxes(0));
+            assert!(
+                observed.painted_lines().is_none(),
+                "a paint contact is not itself GPU evidence"
+            );
+            assert!(observed.is_live());
+            line_frame(None, 1.);
+            assert!(
+                !observed.is_live(),
+                "a newer frame retires the exact observation"
+            );
+            surface.invalidate();
         }
         let use_axes = std::cell::Cell::new(true);
         let frame = |events| {
@@ -4727,7 +4846,11 @@ mod positioned_axes_tests {
                 ..Default::default()
             },
             |ctx| {
-                paint = overlay.context_popup.as_mut().unwrap().paint(ctx, &overlay.theme, true);
+                paint = overlay
+                    .context_popup
+                    .as_mut()
+                    .unwrap()
+                    .paint(ctx, &overlay.theme, true);
             },
         );
         assert!(!paint.unwrap().regions.is_empty());
@@ -4894,51 +5017,91 @@ mod positioned_axes_tests {
         assert!(frame(vec![button(PointerButton::Secondary, true)]).is_none());
         let veto_menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
         let (anchor, gesture) = frame(vec![button(PointerButton::Secondary, false)])
-            .unwrap().prepare_opening(crate::plots::app_geometry::ContextPopupAttachment {
-                figure: figure.clone(), target: figure.clone(), menu: veto_menu.clone(), menu_slot: 1,
-            }).unwrap();
+            .unwrap()
+            .prepare_opening(crate::plots::app_geometry::ContextPopupAttachment {
+                figure: figure.clone(),
+                target: figure.clone(),
+                menu: veto_menu.clone(),
+                menu_slot: 1,
+            })
+            .unwrap();
         let veto = gesture.opening_veto().unwrap();
         let not_this_menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
         assert!(!veto.suppress(&not_this_menu));
         let (finished, result) = futures::channel::oneshot::channel();
         let mut suppressible = crate::plots::app_geometry::ContextPopupOpening::new(
-            anchor, async move { result.await.ok() }, || {},
+            anchor,
+            async move { result.await.ok() },
+            || {},
         );
         assert!(suppressible.poll(&surface, &mut cx).is_pending());
         assert!(veto.suppress(&veto_menu));
-        assert!(gesture.is_live(), "veto does not invalidate the running callback");
-        assert!(suppressible.poll(&surface, &mut cx).is_pending(), "wait for the callback's real completion");
-        finished.send(crate::plots::app_geometry::ContextPopupProjection {
-            scene: scene.clone(),
-            rows: vec![MenuBarItem {
-                slot: 2, parent_slot: None, text: "Vetoed menu item".into(), tooltip: String::new(),
-                foreground: None, accelerator: None, has_callback: false, visible: true,
-                enabled: true, checked: false, separator: false,
-            }],
-            attachment_matches: Box::new(|| true),
-        }).ok().unwrap();
-        assert!(matches!(suppressible.poll(&surface, &mut cx), std::task::Poll::Ready(None)));
+        assert!(
+            gesture.is_live(),
+            "veto does not invalidate the running callback"
+        );
+        assert!(
+            suppressible.poll(&surface, &mut cx).is_pending(),
+            "wait for the callback's real completion"
+        );
+        finished
+            .send(crate::plots::app_geometry::ContextPopupProjection {
+                scene: scene.clone(),
+                rows: vec![MenuBarItem {
+                    slot: 2,
+                    parent_slot: None,
+                    text: "Vetoed menu item".into(),
+                    tooltip: String::new(),
+                    foreground: None,
+                    accelerator: None,
+                    has_callback: false,
+                    visible: true,
+                    enabled: true,
+                    checked: false,
+                    separator: false,
+                }],
+                attachment_matches: Box::new(|| true),
+            })
+            .ok()
+            .unwrap();
+        assert!(matches!(
+            suppressible.poll(&surface, &mut cx),
+            std::task::Poll::Ready(None)
+        ));
 
         use crate::plots::app_geometry::{
-            ContextMenuPosition, ContextPopupReadback, ProgrammaticContextPopup, ProgrammaticPopupResolution,
+            ContextMenuPosition, ContextPopupReadback, ProgrammaticContextPopup,
+            ProgrammaticPopupResolution,
         };
         let mut geometry = AppFrameGeometry::default();
         geometry.record_figure_viewport([0., 0., 300., 200.]);
         assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
         let menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
         let foreign = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
-        let request = || ProgrammaticContextPopup::new(
-            figure.clone(), scene.clone(),
-            menu.clone(),
-            ContextMenuPosition::new([25., 150.]).unwrap(),
-            vec![MenuBarItem {
-                slot: 4, parent_slot: None, text: "Explicit action".into(), tooltip: String::new(),
-                foreground: None, accelerator: None, has_callback: false, visible: true,
-                enabled: true, checked: false, separator: false,
-            }],
-            Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            || true,
-        ).unwrap();
+        let request = || {
+            ProgrammaticContextPopup::new(
+                figure.clone(),
+                scene.clone(),
+                menu.clone(),
+                ContextMenuPosition::new([25., 150.]).unwrap(),
+                vec![MenuBarItem {
+                    slot: 4,
+                    parent_slot: None,
+                    text: "Explicit action".into(),
+                    tooltip: String::new(),
+                    foreground: None,
+                    accelerator: None,
+                    has_callback: false,
+                    visible: true,
+                    enabled: true,
+                    checked: false,
+                    separator: false,
+                }],
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                || true,
+            )
+            .unwrap()
+        };
         let ProgrammaticPopupResolution::Prepared(popup) = request().resolve(&surface) else {
             panic!("selected viewport should admit the explicit popup");
         };
@@ -4946,40 +5109,71 @@ mod positioned_axes_tests {
         let receipt = popup.presentation();
         assert!(overlay.mount_context_popup(&context, &surface, popup));
         assert!(!surface.did_present_popup(&receipt));
-        assert!(matches!(surface.context_popup_readback(&figure, &scene, &menu), Some(ContextPopupReadback::Hidden)));
+        assert!(matches!(
+            surface.context_popup_readback(&figure, &scene, &menu),
+            Some(ContextPopupReadback::Hidden)
+        ));
         let paint = |overlay: &mut PlotOverlay| {
             let attempt = surface.begin(&figure, &scene).unwrap();
             let mut geometry = AppFrameGeometry::default();
             geometry.record_figure_viewport([0., 0., 300., 200.]);
-            let _ = context.run(egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(300., 200.))),
-                ..Default::default()
-            }, |ctx| {
-                if let Some(popup) = overlay.context_popup.as_mut() {
-                    if let Some(paint) = popup.paint(ctx, &overlay.theme, true) {
-                        popup.record_presentation(&mut geometry, &paint);
+            let _ = context.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(300., 200.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    if let Some(popup) = overlay.context_popup.as_mut() {
+                        if let Some(paint) = popup.paint(ctx, &overlay.theme, true) {
+                            popup.record_presentation(&mut geometry, &paint);
+                        }
                     }
-                }
-            });
+                },
+            );
             assert!(surface.presented(attempt, geometry));
         };
         for _ in 0..2 {
             paint(&mut overlay);
-            if surface.did_present_popup(&receipt) { break; }
+            if surface.did_present_popup(&receipt) {
+                break;
+            }
         }
-        assert!(surface.did_present_popup(&receipt), "the real popup painter must acknowledge the explicit mount");
-        assert!(matches!(surface.context_popup_readback(&figure, &scene, &foreign), Some(ContextPopupReadback::Hidden)));
-        let Some(ContextPopupReadback::Posted(observed)) = surface.context_popup_readback(&figure, &scene, &menu)
-        else { panic!("expected exact posted paint receipt"); };
+        assert!(
+            surface.did_present_popup(&receipt),
+            "the real popup painter must acknowledge the explicit mount"
+        );
+        assert!(matches!(
+            surface.context_popup_readback(&figure, &scene, &foreign),
+            Some(ContextPopupReadback::Hidden)
+        ));
+        let Some(ContextPopupReadback::Posted(observed)) =
+            surface.context_popup_readback(&figure, &scene, &menu)
+        else {
+            panic!("expected exact posted paint receipt");
+        };
         assert!(observed.shares_opening(&receipt));
         let ProgrammaticPopupResolution::Withdraw(selected) = ProgrammaticContextPopup::withdraw(
-            figure.clone(), scene.clone(), menu.clone(), observed, || true,
-        ).unwrap().resolve(&surface) else { panic!("expected matching withdrawal"); };
+            figure.clone(),
+            scene.clone(),
+            menu.clone(),
+            observed,
+            || true,
+        )
+        .unwrap()
+        .resolve(&surface) else {
+            panic!("expected matching withdrawal");
+        };
         assert!(overlay.withdraw_context_popup(&context, &selected));
-        assert!(!surface.did_withdraw_popup(&selected), "withdrawing from the overlay is not a paint receipt");
+        assert!(
+            !surface.did_withdraw_popup(&selected),
+            "withdrawing from the overlay is not a paint receipt"
+        );
         paint(&mut overlay);
         assert!(surface.did_withdraw_popup(&selected));
-        assert!(matches!(surface.context_popup_readback(&figure, &scene, &menu), Some(ContextPopupReadback::Hidden)));
+        assert!(matches!(
+            surface.context_popup_readback(&figure, &scene, &menu),
+            Some(ContextPopupReadback::Hidden)
+        ));
         let ProgrammaticPopupResolution::Prepared(reopened) = request().resolve(&surface) else {
             panic!("expected a second opening of the same live menu");
         };
@@ -4988,13 +5182,20 @@ mod positioned_axes_tests {
         assert!(!overlay.withdraw_context_popup(&context, &selected));
         for _ in 0..2 {
             paint(&mut overlay);
-            if surface.did_present_popup(&successor) { break; }
+            if surface.did_present_popup(&successor) {
+                break;
+            }
         }
         assert!(surface.did_present_popup(&successor));
-        assert!(matches!(ProgrammaticContextPopup::withdraw(
-            figure, scene, menu, selected, || true,
-        ).unwrap().resolve(&surface), ProgrammaticPopupResolution::Retired),
-            "a previous choice cannot withdraw its successor");
+        assert!(
+            matches!(
+                ProgrammaticContextPopup::withdraw(figure, scene, menu, selected, || true,)
+                    .unwrap()
+                    .resolve(&surface),
+                ProgrammaticPopupResolution::Retired
+            ),
+            "a previous choice cannot withdraw its successor"
+        );
     }
 
     #[test]

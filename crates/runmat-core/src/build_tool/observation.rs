@@ -62,7 +62,9 @@ impl super::SelectedBuildPlan {
         let skipped = self.validate_skip_names(skip).map_err(graph_error)?;
         let requested_indices = if let Some(arguments) = task_arguments {
             if arguments.task_count() != requested.len() {
-                return Err(invalid_task_arguments("taskArgs does not match the requested tasks"));
+                return Err(invalid_task_arguments(
+                    "taskArgs does not match the requested tasks",
+                ));
             }
             let mut indices = std::collections::HashMap::with_capacity(requested.len());
             for (index, &name) in requested.iter().enumerate() {
@@ -74,7 +76,9 @@ impl super::SelectedBuildPlan {
                 }
                 if !skipped.contains(name)
                     && !arguments.for_task(index)?.is_empty()
-                    && self.task(name).is_some_and(|task| task.actions().len() != 1)
+                    && self
+                        .task(name)
+                        .is_some_and(|task| task.actions().len() != 1)
                 {
                     return Err(invalid_task_arguments(
                         "task arguments currently require a task with one selected action",
@@ -122,7 +126,10 @@ impl super::SelectedBuildPlan {
                     Ok(()) => (BuildTaskRunOutcome::Completed, duration),
                     Err(error) => {
                         failed_dependencies.insert(task);
-                        if matches!(reporting, SerialBuildReporting::ContinueThenReturnFirstFailure) {
+                        if matches!(
+                            reporting,
+                            SerialBuildReporting::ContinueThenReturnFirstFailure
+                        ) {
                             // Retain the original language error, without
                             // building a result row or re-running the task.
                             first_command_failure.get_or_insert(error);
@@ -130,7 +137,9 @@ impl super::SelectedBuildPlan {
                         }
                         halted = matches!(
                             reporting,
-                            SerialBuildReporting::Observe { continue_on_failure: false }
+                            SerialBuildReporting::Observe {
+                                continue_on_failure: false
+                            }
                         );
                         (BuildTaskRunOutcome::Failed(error), duration)
                     }
@@ -227,6 +236,7 @@ pub struct BuildTaskRunReceipt {
 
 #[doc(hidden)]
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum BuildTaskRunOutcome {
     Completed,
     Failed(RunError),

@@ -280,7 +280,7 @@ fn paint_styled_cell(
                 let fits = |galley: &egui::Galley| {
                     text_bounds(galley, italic).width() + expansion.x <= body.width()
                 };
-                clipped_galley(visible_source, tail.is_some(), side, &layout, fits)
+                clipped_galley(visible_source, tail.is_some(), side, layout, fits)
             }
             None => Some(layout(text.to_owned())),
         }

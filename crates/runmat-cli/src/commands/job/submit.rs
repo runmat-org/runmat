@@ -548,7 +548,7 @@ where
     {
         bail!("run-scoped execution content changed its admitted revision or bundle size class");
     }
-    let admission = wait_for_admission(&client, project_id.as_str(), &run.id).await?;
+    let admission = wait_for_admission(client, project_id.as_str(), &run.id).await?;
     let identity = admission
         .endpoint_identity
         .context("allocation did not publish endpoint identity")?;
@@ -601,7 +601,7 @@ where
         &prepared.descriptor,
     )?;
     let bundle_id = upload(
-        &client,
+        client,
         project_id.as_str(),
         &endpoint_fingerprint,
         types::ArtifactKindRequest::Bundle,
@@ -609,7 +609,7 @@ where
     )
     .await?;
     let program_id = upload(
-        &client,
+        client,
         project_id.as_str(),
         &endpoint_fingerprint,
         types::ArtifactKindRequest::Program,
@@ -626,7 +626,7 @@ where
         }
         let ciphertext = seal(&run_key, &run.id, EncryptionPurpose::Input, &object.bytes)?;
         let artifact_id = upload(
-            &client,
+            client,
             project_id.as_str(),
             &endpoint_fingerprint,
             types::ArtifactKindRequest::Input,
@@ -648,7 +648,7 @@ where
     let encoded_inputs = serde_json::to_vec(&inputs)?;
     let input = seal(&run_key, &run.id, EncryptionPurpose::Input, &encoded_inputs)?;
     let input_id = upload(
-        &client,
+        client,
         project_id.as_str(),
         &endpoint_fingerprint,
         types::ArtifactKindRequest::Input,

@@ -14,6 +14,7 @@ pub(crate) struct FileCellExtraction<'a> {
     cells: Vec<Value>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum FileCellSelector<'a> {
     Position(usize),
     Positions(&'a Value, usize),
@@ -21,7 +22,10 @@ enum FileCellSelector<'a> {
 }
 
 impl<'a> FileCellExtraction<'a> {
-    pub(crate) async fn new(runtime: &'a RuntimeContext, selector: &'a Value) -> BuiltinResult<Self> {
+    pub(crate) async fn new(
+        runtime: &'a RuntimeContext,
+        selector: &'a Value,
+    ) -> BuiltinResult<Self> {
         let mut work = Work::new(NAME, Some(runtime))?;
         let selector = match selector {
             Value::Num(_) | Value::Int(_) => FileCellSelector::Position(position(selector, 0)?),
@@ -47,7 +51,9 @@ impl<'a> FileCellExtraction<'a> {
     pub(crate) async fn append(&mut self, value: &Value) -> BuiltinResult<()> {
         self.work.check()?;
         if !matches!(value, Value::CharArray(_)) {
-            return Err(invalid("each nonuniform file reader result must be a character vector"));
+            return Err(invalid(
+                "each nonuniform file reader result must be a character vector",
+            ));
         }
         let text = TextArray::new(NAME, value)?;
         let runtime = Some(self.runtime);
@@ -229,17 +235,15 @@ pub(crate) async fn extract_retained_rows(
         // Ordinary extraction lays out each match lane contiguously in
         // subject order. Reassemble each lane over the original rows; a
         // singleton chunk's special result orientation cannot change that.
-        let (_, shape) = layout.as_ref().expect("the first row chunk sets the layout");
+        let (_, shape) = layout
+            .as_ref()
+            .expect("the first row chunk sets the layout");
         let logical = |index| (index / chunk_rows) * rows + start + index % chunk_rows;
         match output {
             ChunkOutput::String(values) => {
-                write_chunk(
-                    &mut work,
-                    &mut strings,
-                    values.iter(),
-                    count,
-                    |index| Some(logical(index)),
-                )
+                write_chunk(&mut work, &mut strings, values.iter(), count, |index| {
+                    Some(logical(index))
+                })
                 .await?;
             }
             ChunkOutput::Cell(values) => {

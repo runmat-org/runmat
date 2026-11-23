@@ -493,7 +493,7 @@ fn require_acyclic(
 }
 
 pub(in crate::builtins::deep_learning) fn implicit_connections(value: Option<&Value>) -> bool {
-    matches!(value, None)
+    value.is_none()
         || matches!(value, Some(Value::Struct(connections)) if connections.fields.is_empty())
 }
 

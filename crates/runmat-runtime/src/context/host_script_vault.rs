@@ -157,6 +157,117 @@ impl Drop for ScriptVaultLease {
     }
 }
 
+impl RuntimeContext {
+    /// Install a selected vault after binding the foreground command's
+    /// source revision and execution generation. New commands and retained
+    /// callbacks do not inherit this port. The host owns the alias grant.
+    pub fn with_invocation_script_vault(
+        mut self,
+        owner: Rc<dyn RuntimeScriptSecretVault>,
+    ) -> Result<(Self, ScriptVaultLease), ScriptVaultError> {
+        let generation = self.cancellation();
+        if !self.allows_foreground_script_vault()
+            || !generation.has_execution_generation()
+            || self.script_secret_vault.is_some()
+        {
+            return Err(ScriptVaultError::Denied);
+        }
+        let revision = self
+            .program_revision_owner()
+            .cloned()
+            .ok_or(ScriptVaultError::Denied)?;
+        let revoked = CancellationSource::new();
+        self.script_secret_vault = Some(InvocationScriptVault {
+            owner,
+            generation,
+            revision,
+            revoked: revoked.token(),
+        });
+        Ok((self.without_value_tracing(), ScriptVaultLease(revoked)))
+    }
+
+    /// Whether this Runtime owner represents a native foreground host. This
+    /// reports eligibility only; it never admits a vault or reads a value.
+    pub fn allows_foreground_script_vault(&self) -> bool {
+        self.startup_mode() == super::RuntimeStartupMode::Standard
+            && self.service_ports().allows_foreground_script_vault()
+            && self.execution_assignment().is_none()
+            && self.execution_job().is_none()
+    }
+
+    fn owns_script_vault(&self, vault: &InvocationScriptVault) -> bool {
+        self.allows_foreground_script_vault()
+            && !vault.revoked.is_cancelled()
+            && vault.generation.same_generation(&self.cancellation())
+            && self.program_revision() == Some(vault.revision.as_ref())
+    }
+
+    pub async fn query_script_secret(
+        &self,
+        name: &str,
+        query: ScriptVaultQuery,
+    ) -> Result<ScriptVaultReply, RuntimeError> {
+        self.query_script_secret_with_name(query, || Some(Cow::Borrowed(name)))
+            .await
+    }
+
+    /// Resolve the interpreter's text argument only after the command's
+    /// vault and workspace authority have been checked. A failed text
+    /// projection has the same redacted diagnostic as an invalid name.
+    pub async fn query_script_secret_with_name<'a>(
+        &self,
+        query: ScriptVaultQuery,
+        project_name: impl FnOnce() -> Option<Cow<'a, str>>,
+    ) -> Result<ScriptVaultReply, RuntimeError> {
+        let vault = self
+            .script_secret_vault
+            .as_ref()
+            .filter(|_| self.allows_foreground_script_vault())
+            .ok_or_else(|| ScriptVaultError::Unavailable.into_runtime_error())?;
+        if !self.owns_script_vault(vault) {
+            return Err(ScriptVaultError::Denied.into_runtime_error());
+        }
+        require_unbounded_workspace(
+            Some(self),
+            "getSecret",
+            "the selected script vault requires unrestricted workspace",
+        )?;
+        let name = project_name()
+            .ok_or(ScriptVaultError::InvalidName)
+            .and_then(|name| ScriptSecretName::parse(&name))
+            .map_err(ScriptVaultError::into_runtime_error)?;
+        let cancellation = self.cancellation().or(&vault.revoked);
+        let mut request =
+            pin!(async { vault.owner.query(name, query, cancellation.clone()).await });
+        let reply = crate::execution::await_cancellable_with_token(
+            &cancellation,
+            poll_fn(|task| {
+                if self.owns_script_vault(vault) {
+                    request.as_mut().poll(task)
+                } else {
+                    Poll::Ready(Err(ScriptVaultError::Denied))
+                }
+            }),
+        )
+        .await;
+        if !self.owns_script_vault(vault) {
+            return Err(ScriptVaultError::Denied.into_runtime_error());
+        }
+        let reply = reply
+            .map_err(|error| error.into_runtime_error_in_context(Some(self)))?
+            .map_err(ScriptVaultError::into_runtime_error)?;
+        if matches!(
+            (query, &reply),
+            (ScriptVaultQuery::Probe, ScriptVaultReply::Found)
+                | (ScriptVaultQuery::Read, ScriptVaultReply::Value(_))
+        ) {
+            Ok(reply)
+        } else {
+            Err(ScriptVaultError::InvalidResponse.into_runtime_error())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,116 +578,5 @@ mod tests {
             panic!("closing the lease must end the pending lookup");
         };
         assert_eq!(error.identifier(), Some("RunMat:getSecret:Denied"));
-    }
-}
-
-impl RuntimeContext {
-    /// Install a selected vault after binding the foreground command's
-    /// source revision and execution generation. New commands and retained
-    /// callbacks do not inherit this port. The host owns the alias grant.
-    pub fn with_invocation_script_vault(
-        mut self,
-        owner: Rc<dyn RuntimeScriptSecretVault>,
-    ) -> Result<(Self, ScriptVaultLease), ScriptVaultError> {
-        let generation = self.cancellation();
-        if !self.allows_foreground_script_vault()
-            || !generation.has_execution_generation()
-            || self.script_secret_vault.is_some()
-        {
-            return Err(ScriptVaultError::Denied);
-        }
-        let revision = self
-            .program_revision_owner()
-            .cloned()
-            .ok_or(ScriptVaultError::Denied)?;
-        let revoked = CancellationSource::new();
-        self.script_secret_vault = Some(InvocationScriptVault {
-            owner,
-            generation,
-            revision,
-            revoked: revoked.token(),
-        });
-        Ok((self.without_value_tracing(), ScriptVaultLease(revoked)))
-    }
-
-    /// Whether this Runtime owner represents a native foreground host. This
-    /// reports eligibility only; it never admits a vault or reads a value.
-    pub fn allows_foreground_script_vault(&self) -> bool {
-        self.startup_mode() == super::RuntimeStartupMode::Standard
-            && self.service_ports().allows_foreground_script_vault()
-            && self.execution_assignment().is_none()
-            && self.execution_job().is_none()
-    }
-
-    fn owns_script_vault(&self, vault: &InvocationScriptVault) -> bool {
-        self.allows_foreground_script_vault()
-            && !vault.revoked.is_cancelled()
-            && vault.generation.same_generation(&self.cancellation())
-            && self.program_revision() == Some(vault.revision.as_ref())
-    }
-
-    pub async fn query_script_secret(
-        &self,
-        name: &str,
-        query: ScriptVaultQuery,
-    ) -> Result<ScriptVaultReply, RuntimeError> {
-        self.query_script_secret_with_name(query, || Some(Cow::Borrowed(name)))
-            .await
-    }
-
-    /// Resolve the interpreter's text argument only after the command's
-    /// vault and workspace authority have been checked. A failed text
-    /// projection has the same redacted diagnostic as an invalid name.
-    pub async fn query_script_secret_with_name<'a>(
-        &self,
-        query: ScriptVaultQuery,
-        project_name: impl FnOnce() -> Option<Cow<'a, str>>,
-    ) -> Result<ScriptVaultReply, RuntimeError> {
-        let vault = self
-            .script_secret_vault
-            .as_ref()
-            .filter(|_| self.allows_foreground_script_vault())
-            .ok_or_else(|| ScriptVaultError::Unavailable.into_runtime_error())?;
-        if !self.owns_script_vault(vault) {
-            return Err(ScriptVaultError::Denied.into_runtime_error());
-        }
-        require_unbounded_workspace(
-            Some(self),
-            "getSecret",
-            "the selected script vault requires unrestricted workspace",
-        )?;
-        let name = project_name()
-            .ok_or(ScriptVaultError::InvalidName)
-            .and_then(|name| ScriptSecretName::parse(&name))
-            .map_err(ScriptVaultError::into_runtime_error)?;
-        let cancellation = self.cancellation().or(&vault.revoked);
-        let mut request =
-            pin!(async { vault.owner.query(name, query, cancellation.clone()).await });
-        let reply = crate::execution::await_cancellable_with_token(
-            &cancellation,
-            poll_fn(|task| {
-                if self.owns_script_vault(vault) {
-                    request.as_mut().poll(task)
-                } else {
-                    Poll::Ready(Err(ScriptVaultError::Denied))
-                }
-            }),
-        )
-        .await;
-        if !self.owns_script_vault(vault) {
-            return Err(ScriptVaultError::Denied.into_runtime_error());
-        }
-        let reply = reply
-            .map_err(|error| error.into_runtime_error_in_context(Some(self)))?
-            .map_err(ScriptVaultError::into_runtime_error)?;
-        if matches!(
-            (query, &reply),
-            (ScriptVaultQuery::Probe, ScriptVaultReply::Found)
-                | (ScriptVaultQuery::Read, ScriptVaultReply::Value(_))
-        ) {
-            Ok(reply)
-        } else {
-            Err(ScriptVaultError::InvalidResponse.into_runtime_error())
-        }
     }
 }

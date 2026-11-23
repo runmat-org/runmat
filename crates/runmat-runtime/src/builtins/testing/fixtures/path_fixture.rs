@@ -192,7 +192,7 @@ impl PathConfiguration {
         runtime: Option<&RuntimeContext>,
         args: &crate::call::BuiltinArguments,
     ) -> BuiltinResult<(Self, String)> {
-        if args.is_empty() || args.len() % 2 == 0 || args.len() > 5 {
+        if args.is_empty() || args.len().is_multiple_of(2) || args.len() > 5 {
             return Err(path_error(
                 "expected folders and optional IncludingSubfolders and Position",
             ));

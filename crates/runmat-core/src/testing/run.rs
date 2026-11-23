@@ -15,8 +15,8 @@ use runmat_test::TestDomainError;
 
 use crate::{InvocationControl, RunMatSession};
 
-use super::executor::CoreTestExecutor;
 use super::case_observations::CaseTiming;
+use super::executor::CoreTestExecutor;
 use super::shared_fixtures::{ActiveSharedFixtures, SharedFixtures};
 use super::source_catalog::TestSourceCatalog;
 
@@ -225,6 +225,7 @@ impl RunMatSession {
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn run_test_snapshot_with_case_reporter(
         &mut self,
         snapshot: &FrozenTestRunSnapshot,
@@ -370,7 +371,8 @@ impl RunMatSession {
                     )
                 })
                 .collect::<Vec<_>>();
-            let mut observe = |context: &TestExecutionContext, entering| timing.observe(context, entering);
+            let mut observe =
+                |context: &TestExecutionContext, entering| timing.observe(context, entering);
             let outcomes = if class_source.is_some() {
                 lifecycle
                     .execute_admitted_class_group(

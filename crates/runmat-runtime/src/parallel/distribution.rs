@@ -140,10 +140,10 @@ pub fn check_row_preview_geometry(rows: u64, trailing: &[u64]) -> Result<(), Run
     let work = trailing.iter().try_fold(rows.max(1), |count, &extent| {
         count.checked_mul(extent.max(1))
     });
-    if !work
+    if work
         .zip(position_bytes)
         .and_then(|(count, width)| count.checked_mul(width))
-        .is_some_and(|bytes| bytes <= MAX_CONSOLE_TEXT_BYTES)
+        .is_none_or(|bytes| bytes > MAX_CONSOLE_TEXT_BYTES)
     {
         return Err(semantic_error(
             "RunMat:tail:DistributedDisplayUnavailable",

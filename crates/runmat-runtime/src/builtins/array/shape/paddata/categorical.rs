@@ -74,7 +74,7 @@ pub(super) async fn evaluate(
     let custom = fill.as_ref().map(RootedValue::value);
     let custom_label = match custom {
         None => None,
-        Some(Value::Tensor(value)) if value.len() == 0 => None,
+        Some(Value::Tensor(value)) if value.is_empty() => None,
         Some(Value::Object(value)) if value.is_class(runmat_types::standard::CATEGORICAL) => {
             let fill_view = crate::builtins::table::categorical_label_view(value)?;
             if fill_view.len() != 1 {

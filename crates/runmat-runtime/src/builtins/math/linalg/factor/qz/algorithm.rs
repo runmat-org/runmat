@@ -65,6 +65,7 @@ pub(super) struct PencilReduction<T: faer::traits::ComplexField> {
     pub right: Mat<T>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum FactorStage<S, T: faer::traits::ComplexField> {
     Schur(S),
     Hessenberg(PencilReduction<T>),

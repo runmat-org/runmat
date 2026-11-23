@@ -430,6 +430,8 @@ impl PinnedInputInventory for Versions {
     }
 }
 
+// The guard serializes the process-wide provider override for the whole test.
+#[allow(clippy::await_holding_lock)]
 #[tokio::test]
 async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
     let base = Arc::new(Versions::new());
@@ -490,7 +492,9 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
             assert!(!file.supports_range_into().unwrap());
             let mut destination = [0_u8; 3];
             assert_eq!(
-                file.read_range_into(2, &mut destination).unwrap_err().kind(),
+                file.read_range_into(2, &mut destination)
+                    .unwrap_err()
+                    .kind(),
                 io::ErrorKind::Unsupported
             );
             assert_eq!(destination, [0; 3]);

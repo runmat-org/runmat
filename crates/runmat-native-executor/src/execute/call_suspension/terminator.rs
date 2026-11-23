@@ -61,6 +61,7 @@ pub(in crate::execute) fn completion(
     Ok(CallCompletion::Terminator(result))
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(in crate::execute) enum TerminatorCompletion {
     BranchTruth(bool),
     SwitchEquality {

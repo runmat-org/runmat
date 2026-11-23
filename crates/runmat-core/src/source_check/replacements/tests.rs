@@ -40,6 +40,8 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
     };
     futures::executor::block_on(async {
         let overlap = request(vec![comma..comma + 1, comma..comma]);
+        // One empty edit range inside a UTF-8 character.
+        #[allow(clippy::single_range_in_vec_init)]
         let mid_character = request(vec![start_of_utf8 + 1..start_of_utf8 + 1]);
         for invalid in [overlap, mid_character] {
             let error = apply_on(&provider, path.clone(), invalid, || Ok(()), || Ok(()))

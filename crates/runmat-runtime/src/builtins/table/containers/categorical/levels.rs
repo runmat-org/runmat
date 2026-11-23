@@ -225,9 +225,8 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
         dictionary
             .iter()
             .zip(mapping.iter())
-            .filter_map(|(label, &target)| {
-                (target != 0).then(|| label.text_ref().expect("checked categorical dictionary"))
-            }),
+            .filter(|&(_, &target)| target != 0)
+            .map(|(label, _)| label.text_ref().expect("checked categorical dictionary")),
     )
     .await?;
     let codes = work

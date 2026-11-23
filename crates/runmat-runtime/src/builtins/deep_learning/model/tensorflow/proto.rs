@@ -707,7 +707,7 @@ impl<'a> Argument<'a> {
             match tag {
                 1 => set(&mut name, text(value)?)?,
                 3 => set(&mut dtype, DType::decode(value)?)?,
-                4 | 5 | 6 => return Err(Unsupported("polymorphic or list TensorFlow argument")),
+                4..=6 => return Err(Unsupported("polymorphic or list TensorFlow argument")),
                 16 if boolean(value)? => return Err(Unsupported("TensorFlow reference argument")),
                 _ => {}
             }

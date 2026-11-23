@@ -8,6 +8,7 @@ use crate::builtins::deep_learning::model::{
     gpu::mixed::ResidentTrace, plan::axes::AxisPlan, state::StateUpdate,
 };
 
+#[allow(clippy::large_enum_variant)]
 pub(in crate::builtins::deep_learning) enum NetworkTrace {
     Host(HostTrace),
     Resident {

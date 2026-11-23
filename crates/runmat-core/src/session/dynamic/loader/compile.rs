@@ -165,6 +165,7 @@ struct DynamicSourceRequest<'a> {
     )>,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum DynamicSourceInput<'a> {
     Lookup {
         origin: &'a FileCandidateOrigin,
@@ -486,6 +487,7 @@ fn source_identity_error(error: String) -> RuntimeError {
         .build()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn seal_dynamic_product(
     unit: crate::ExecutableUnit,
     primary_source: runmat_types::ProgramSourceId,

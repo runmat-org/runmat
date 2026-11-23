@@ -134,10 +134,9 @@ fn resolve<'a>(
         if candidates
             .iter()
             .all(|other| ancestors.contains(&owner(other)))
+            && winner.replace(*candidate).is_some()
         {
-            if winner.replace(*candidate).is_some() {
-                return Err(());
-            }
+            return Err(());
         }
     }
     let mut sealed = candidates.iter().copied().filter(|method| method.is_sealed);

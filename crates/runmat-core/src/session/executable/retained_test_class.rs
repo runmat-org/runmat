@@ -73,6 +73,7 @@ impl RunMatSession {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn invoke_retained_test_binding(
         &mut self,
         unit: &ExecutableUnit,

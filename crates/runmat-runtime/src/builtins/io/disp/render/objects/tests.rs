@@ -1267,9 +1267,7 @@ fn managed_handle_report_rejects_generation_change_and_retirement_before_console
         fn console_limits(&self) -> Option<runmat_execution::console::ConsoleLimits> {
             // An actual allowed host preflight reenters after report preparation,
             // before the prepared rows can be published to the selected capture.
-            let Some(change) = self.0.take() else {
-                return None;
-            };
+            let change = self.0.take()?;
             let runtime = crate::context::legacy::active().expect("selected report context");
             match change {
                 TargetChange::Replace(handle) => {

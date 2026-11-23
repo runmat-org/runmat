@@ -324,9 +324,9 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         .resize(UiTablePresentation::MAX_COMPONENTS + 1, table);
     assert!(serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&replay).unwrap()).is_err());
     replayed.replace_ui_table_styles(7, vec![]).unwrap();
-    assert_eq!(replayed.ui_tables(), &[preview.clone()]);
+    assert_eq!(replayed.ui_tables(), std::slice::from_ref(&preview));
     reopened.replace_ui_table_styles(7, vec![]).unwrap();
-    assert_eq!(reopened.ui_tables(), &[preview.clone()]);
+    assert_eq!(reopened.ui_tables(), std::slice::from_ref(&preview));
 
     use crate::plots::app_grid::GridCell;
     use crate::plots::figure::UiTableGridPlacement;
@@ -461,43 +461,97 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         saved.schema_version,
         FigureScene::APP_CONTROL_SCHEMA_VERSION
     );
-    assert!(!serde_json::to_string(&saved).unwrap().contains("\"scrollable\""));
+    assert!(!serde_json::to_string(&saved)
+        .unwrap()
+        .contains("\"scrollable\""));
     let mut scrollable = saved.clone();
-    scrollable.app_controls.iter_mut().find(|control| control.slot == grid.slot)
-        .unwrap().grid.as_mut().unwrap().scrollable = true;
-    assert!(scrollable.clone().into_figure().unwrap_err().contains("schema version 25"));
+    scrollable
+        .app_controls
+        .iter_mut()
+        .find(|control| control.slot == grid.slot)
+        .unwrap()
+        .grid
+        .as_mut()
+        .unwrap()
+        .scrollable = true;
+    assert!(scrollable
+        .clone()
+        .into_figure()
+        .unwrap_err()
+        .contains("schema version 25"));
     scrollable.schema_version = FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION;
-    let scrollable = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scrollable).unwrap())
+    let scrollable =
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scrollable).unwrap())
+            .unwrap()
+            .into_figure()
+            .unwrap();
+    let recaptured = FigureScene::capture(&scrollable);
+    assert_eq!(
+        recaptured.schema_version,
+        FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION
+    );
+    assert!(
+        recaptured
+            .app_controls
+            .iter()
+            .find(|control| control.slot == grid.slot)
+            .unwrap()
+            .grid
+            .as_ref()
+            .unwrap()
+            .scrollable
+    );
+    let legacy_wire = serde_json::to_vec(&saved).unwrap();
+    assert!(!std::str::from_utf8(&legacy_wire)
+        .unwrap()
+        .contains("gridBackgroundFromTheme"));
+    let legacy = serde_json::from_slice::<FigureScene>(&legacy_wire)
         .unwrap()
         .into_figure()
         .unwrap();
-    let recaptured = FigureScene::capture(&scrollable);
-    assert_eq!(recaptured.schema_version, FigureScene::SCROLLABLE_GRID_SCHEMA_VERSION);
-    assert!(recaptured.app_controls.iter().find(|control| control.slot == grid.slot)
-        .unwrap().grid.as_ref().unwrap().scrollable);
-    let legacy_wire = serde_json::to_vec(&saved).unwrap();
-    assert!(!std::str::from_utf8(&legacy_wire).unwrap().contains("gridBackgroundFromTheme"));
-    let legacy = serde_json::from_slice::<FigureScene>(&legacy_wire)
-        .unwrap().into_figure().unwrap();
-    let legacy_grid = legacy.app_control_frames().iter().find(|control| control.slot == grid.slot).unwrap();
+    let legacy_grid = legacy
+        .app_control_frames()
+        .iter()
+        .find(|control| control.slot == grid.slot)
+        .unwrap();
     assert_eq!(legacy_grid.grid_background(|| [255, 0, 0]), None);
 
     let mut themed = recaptured;
-    let grid_index = themed.app_controls.iter().position(|control| control.slot == grid.slot).unwrap();
+    let grid_index = themed
+        .app_controls
+        .iter()
+        .position(|control| control.slot == grid.slot)
+        .unwrap();
     themed.app_controls[grid_index].grid_background_from_theme = true;
-    assert!(themed.clone().into_figure().unwrap_err().contains("schema version 26"));
+    assert!(themed
+        .clone()
+        .into_figure()
+        .unwrap_err()
+        .contains("schema version 26"));
     themed.schema_version = FigureScene::THEMED_GRID_SCHEMA_VERSION;
     let mut ambiguous = themed.clone();
     ambiguous.app_controls[grid_index].background_color = Some([0.0; 3]);
     assert!(ambiguous.into_figure().is_err());
-    let restored_theme = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&themed).unwrap())
-        .unwrap().into_figure().unwrap();
+    let restored_theme =
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&themed).unwrap())
+            .unwrap()
+            .into_figure()
+            .unwrap();
     let saved_theme = FigureScene::capture(&restored_theme);
-    assert_eq!(saved_theme.schema_version, FigureScene::THEMED_GRID_SCHEMA_VERSION);
+    assert_eq!(
+        saved_theme.schema_version,
+        FigureScene::THEMED_GRID_SCHEMA_VERSION
+    );
     let restored_grid = &saved_theme.app_controls[grid_index];
     assert_eq!(restored_grid.slot, grid.slot);
-    assert_eq!(restored_grid.grid_background(|| [255, 0, 0]), Some([1.0, 0.0, 0.0]));
-    assert_eq!(restored_grid.grid_background(|| [0, 0, 255]), Some([0.0, 0.0, 1.0]));
+    assert_eq!(
+        restored_grid.grid_background(|| [255, 0, 0]),
+        Some([1.0, 0.0, 0.0])
+    );
+    assert_eq!(
+        restored_grid.grid_background(|| [0, 0, 255]),
+        Some([0.0, 0.0, 1.0])
+    );
     let mut styled = saved.clone();
     styled.app_controls[0].label_text_style.vertical_alignment = AppVerticalAlignment::Top;
     styled.app_controls[0].label_text_style.italic = true;

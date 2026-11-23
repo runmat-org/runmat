@@ -181,10 +181,10 @@ impl PlotRenderer {
     ) -> Result<(), Box<dyn std::error::Error>> {
         if width == 0
             || height == 0
-            || !self
+            || self
                 .last_figure
                 .as_ref()
-                .is_some_and(|figure| figure.axes_app_grid_placement(axes_index).is_some())
+                .is_none_or(|figure| figure.axes_app_grid_placement(axes_index).is_none())
         {
             return Err("only a live measured grid axes can render a tile".into());
         }

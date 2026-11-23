@@ -328,14 +328,15 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
             ShapeFact::Unknown
         } else {
-            if !matches!(&positional[0].kind, ValueKindFact::Unknown)
-                && !(matches!(&positional[0].kind, ValueKindFact::Logical) && !posix_conversion)
-                && !matches!(
-                    &positional[0].kind,
-                    ValueKindFact::Numeric(number)
-                        if number.domain == runmat_types::NumericDomain::Real
-                )
-            {
+            let admitted = match &positional[0].kind {
+                ValueKindFact::Unknown => true,
+                ValueKindFact::Logical => !posix_conversion,
+                ValueKindFact::Numeric(number) => {
+                    number.domain == runmat_types::NumericDomain::Real
+                }
+                _ => false,
+            };
+            if !admitted {
                 diagnostics.push(argument_error(
                     "RM-DATETIME-CONVERSION-INPUT",
                     "ConvertFrom requires real numeric input",

@@ -13,7 +13,7 @@ pub(super) async fn logical(
         ));
     }
     let selected = call(runtime, "sum", &[value.clone(), axis.clone()]).await?;
-    let inverted = call(runtime, "not", &[value.clone()]).await?;
+    let inverted = call(runtime, "not", std::slice::from_ref(value)).await?;
     let unselected = call(runtime, "sum", &[inverted.value().clone(), axis.clone()]).await?;
     Ok([("true", selected), ("false", unselected)])
 }
@@ -24,7 +24,7 @@ pub(super) async fn nonzero(
     axis: &Value,
 ) -> BuiltinResult<RootedValue> {
     let nonzero = call(runtime, "ne", &[value.clone(), Value::Num(0.0)]).await?;
-    let missing = call(runtime, "ismissing", &[value.clone()]).await?;
+    let missing = call(runtime, "ismissing", std::slice::from_ref(value)).await?;
     let present = call(runtime, "not", &[missing.value().clone()]).await?;
     let selected = call(
         runtime,

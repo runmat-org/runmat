@@ -32,6 +32,7 @@ struct RegisteredRuntimeTeardown {
     invocation: RuntimeTeardownInvocation,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum RetainedTestCallbackRoute {
     OwnedProcedure,
     Runtime {

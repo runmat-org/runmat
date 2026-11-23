@@ -1,8 +1,8 @@
 use super::*;
 
+use crate::builtins::deep_learning::model::caffe::{deployment, layers};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::builtins::deep_learning::model::persistence::fresh_mat_roundtrip;
-use crate::builtins::deep_learning::model::caffe::{deployment, layers};
 use runmat_value::{Tensor, Value};
 
 const NETWORK: &str = "importCaffeNetwork";
@@ -939,7 +939,7 @@ fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum()
     let graph_copy = block_on(call_builtin_async_with_outputs_in_context(
         &graph_reader,
         "layerGraph",
-        &[stored_graph.clone()],
+        std::slice::from_ref(stored_graph),
         1,
     ))
     .expect("ordinary graph copy after restore");
@@ -947,7 +947,7 @@ fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum()
     let analysis = block_on(call_builtin_async_with_outputs_in_context(
         &graph_reader,
         "analyzeNetwork",
-        &[stored_graph.clone()],
+        std::slice::from_ref(stored_graph),
         1,
     ))
     .expect("ordinary graph inspection after restore");
@@ -974,7 +974,7 @@ fn caffe_public_dag_import_binds_both_branches_and_classifies_with_ordered_sum()
         for property in ["Weights", "Bias"] {
             assert!(
                 matches!(branch.property(property), Some(Value::Tensor(value))
-                if value.len() == 0)
+                if value.is_empty())
             );
         }
     }

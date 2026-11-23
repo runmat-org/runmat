@@ -78,7 +78,7 @@ fn perl_binds_literal_script_arguments_and_returns_output_then_status() {
     let one = invoke(1).unwrap();
     let two = invoke(2).unwrap();
     let expected = super::super::char_value("output\ndiagnostic\n");
-    assert_eq!(one.as_slice(), &[expected.clone()]);
+    assert_eq!(one.as_slice(), std::slice::from_ref(&expected));
     assert_eq!(two.as_slice(), &[expected, Value::Num(7.0)]);
     assert_eq!(calls.get(), 2);
     let error = invoke(3).unwrap_err();

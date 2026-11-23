@@ -446,7 +446,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
                     .unwrap()
                     .unwrap();
                 for (index, name) in all_names.iter().enumerate() {
-                    let Some(Value::Tensor(column)) = columns.fields.get(*name) else {
+                    let Some(Value::Tensor(column)) = columns.fields.get(name) else {
                         panic!("expected column {name}");
                     };
                     assert_eq!(
@@ -784,8 +784,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
             &Value::Num(4.0),
             crate::call::FunctionArgumentView::from_slice(&nonlogical),
         ))
-        .err()
-        .expect("a numeric predicate result is not a logical scalar");
+        .expect_err("a numeric predicate result is not a logical scalar");
         assert!(error
             .message()
             .contains("predicate must return one logical scalar"));
@@ -1178,8 +1177,7 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
         &Value::Num(5.),
         crate::call::FunctionArgumentView::from_slice(&options),
     ))
-    .err()
-    .expect("a general regex still needs unrestricted compilation");
+    .expect_err("a general regex still needs unrestricted compilation");
     assert_eq!(
         error.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence")

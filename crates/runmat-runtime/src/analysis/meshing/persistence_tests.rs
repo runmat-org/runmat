@@ -110,8 +110,7 @@ fn immutable_mesh_collision_uses_the_installed_virtual_provider() {
         selected.remove_project_path(&mesh_path, false).unwrap();
         let error = super::super::solver_mesh_artifact::load_solver_mesh_artifact_async(&mesh_path)
             .await
-            .err()
-            .expect("the selected artifact no longer exists");
+            .expect_err("the selected artifact no longer exists");
         assert!(matches!(
             error,
             super::super::solver_mesh_artifact::SolverMeshArtifactLoadError::Read(ref io)

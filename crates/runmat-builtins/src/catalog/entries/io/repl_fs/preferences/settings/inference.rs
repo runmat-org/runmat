@@ -9,7 +9,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let count = request.arguments.len();
     let valid = match name {
         "settings" => count == 0,
-        "addGroup" | "addSetting" => count >= 2 && count % 2 == 0,
+        "addGroup" | "addSetting" => count >= 2 && count.is_multiple_of(2),
         "removeGroup" | "removeSetting" | "hasGroup" | "hasSetting" => count == 2,
         _ => count == 1,
     };

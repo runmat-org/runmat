@@ -71,9 +71,9 @@ impl CapturedWorkerAttachments {
                 .entries()
                 .iter()
                 .filter(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
-            if !candidates
+            if candidates
                 .next()
-                .is_some_and(|entry| entry.logical_name == source.logical_name)
+                .is_none_or(|entry| entry.logical_name != source.logical_name)
                 || candidates.next().is_some()
             {
                 return Err("task hook source must match one explicit captured attachment".into());

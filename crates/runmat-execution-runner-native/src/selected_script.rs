@@ -30,6 +30,7 @@ impl SelectedNativeScriptController {
     /// Select a real process-isolated V15 profile. Project policy, when supplied,
     /// must be the selected project's frozen policy, never merged user settings.
     /// The existing authenticated supervisor bootstrap owns launch and teardown.
+    #[allow(clippy::result_large_err)]
     pub fn new(
         mut session: RunMatSession,
         profile: LocalSupervisorConfig,
@@ -56,6 +57,7 @@ impl SelectedNativeScriptController {
         &mut self.session
     }
 
+    #[allow(clippy::result_large_err)]
     fn context(&self) -> Result<RuntimeContext, SelectedScriptHostError> {
         let runtime = self.session.selected_script_host_context()?;
         let expected: Rc<dyn RuntimeExecutionServices> = self.execution.clone();

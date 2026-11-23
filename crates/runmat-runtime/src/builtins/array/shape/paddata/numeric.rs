@@ -123,7 +123,7 @@ fn fill(
     let zero = cast(NumericScalar::F64(0.0), dtype);
     let (real, imaginary, complex) = match value {
         None => (zero, zero, false),
-        Some(Value::Tensor(value)) if value.len() == 0 => (zero, zero, false),
+        Some(Value::Tensor(value)) if value.is_empty() => (zero, zero, false),
         Some(value) => {
             let source = Source::new(value)?;
             if source.len() != 1 || source.shape().iter().any(|&extent| extent != 1) {

@@ -408,7 +408,7 @@ async fn replace_default(
 fn parse_options<'a>(
     options: crate::call::FunctionArgumentView<'a>,
 ) -> BuiltinResult<(Option<&'a Value>, bool)> {
-    if options.len() % 2 != 0 {
+    if !options.len().is_multiple_of(2) {
         return Err(invalid_argument("clip: expected name-value pairs"));
     }
     let mut selector = None;

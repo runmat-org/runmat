@@ -54,6 +54,7 @@ enum StatementStopBody {
     Function,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum SelectedStatementStop<'a> {
     Script(runmat_vm::PreparedScriptStatementStop<'a>),
     Function(selection::FunctionStopSelection<'a>),

@@ -61,6 +61,7 @@ impl VerifiedStagedScriptGrant {
         })
     }
 
+    #[allow(clippy::result_large_err)]
     pub(crate) fn admit(
         self,
         runtime: &RuntimeContext,

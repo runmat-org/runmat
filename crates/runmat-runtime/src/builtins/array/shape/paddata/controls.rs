@@ -34,7 +34,7 @@ pub(super) struct Options<'a> {
 }
 impl<'a> Options<'a> {
     pub(super) fn parse(options: crate::call::FunctionArgumentView<'a>) -> BuiltinResult<Self> {
-        if options.len() % 2 != 0 {
+        if !options.len().is_multiple_of(2) {
             return Err(invalid("expected name-value pairs"));
         }
         let mut result = Self {
@@ -117,7 +117,7 @@ impl<'a> Sizes<'a> {
     pub(super) fn new(value: &'a Value) -> BuiltinResult<Self> {
         match value {
             Value::Num(_) | Value::Int(_) => Ok(Self(value)),
-            Value::Tensor(tensor) if tensor.len() != 0 => Ok(Self(value)),
+            Value::Tensor(tensor) if !tensor.is_empty() => Ok(Self(value)),
             _ => Err(invalid(
                 "sizes and dimensions require a nonempty real numeric scalar or vector",
             )),

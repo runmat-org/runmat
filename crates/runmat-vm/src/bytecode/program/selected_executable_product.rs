@@ -684,7 +684,7 @@ impl FunctionRegistry {
             if body.function != id {
                 return Err(SelectedExecutableAttachmentError::AuthorityMismatch(id));
             }
-            let origin = body.binding_origin.ok_or_else(|| {
+            let origin = body.binding_origin.ok_or({
                 SelectedExecutableAttachmentError::Fingerprints(
                     crate::RetainedCallableStageError::MissingOrigin { function: id },
                 )
@@ -694,9 +694,7 @@ impl FunctionRegistry {
                     crate::RetainedCallableStageError::IncompleteDefinitionGraph,
                 ));
             }
-            if !selected_origins.insert(origin)
-                || selected_bodies.insert(id, body).is_some()
-            {
+            if !selected_origins.insert(origin) || selected_bodies.insert(id, body).is_some() {
                 return Err(SelectedExecutableAttachmentError::Fingerprints(
                     crate::RetainedCallableStageError::DuplicateOrigin,
                 ));

@@ -26,8 +26,8 @@ pub use durable::{
     decode_durable_value, encode_durable_value, validate_durable_payload,
     validate_durable_preparation,
 };
-pub use encode::{encode_inline_value, encode_inline_value_in_context};
 pub(crate) use encode::encode_test_diagnostic_exception;
+pub use encode::{encode_inline_value, encode_inline_value_in_context};
 pub use error::ValueCodecError;
 pub use graph::{
     decode_payload_graph_in_context, decode_payload_graph_with_selected_classes_in_context,
@@ -865,7 +865,10 @@ mod tests {
         let Value::MException(rebuilt) = rebuilt else {
             panic!("authored exception payload");
         };
-        assert_eq!(rebuilt.causes.as_slice()[0].causes.as_slice(), &[decoded.clone()]);
+        assert_eq!(
+            rebuilt.causes.as_slice()[0].causes.as_slice(),
+            std::slice::from_ref(&decoded)
+        );
         assert_eq!(rebuilt.causes.as_slice()[1], child);
         assert_eq!(
             crate::runtime_error::exception_from_error(crate::runtime_error::error_from_exception(

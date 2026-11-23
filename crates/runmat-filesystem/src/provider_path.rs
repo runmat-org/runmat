@@ -87,8 +87,7 @@ impl CapturedProviderPaths {
 /// The erased identity has no filesystem operations and never keeps an old
 /// provider selected or alive. It may only be compared with another capture.
 pub(crate) fn provider_identity(provider: &Arc<dyn FsProvider>) -> Weak<dyn Send + Sync> {
-    let identity = Arc::downgrade(provider);
-    identity
+    Arc::downgrade(provider) as Weak<dyn Send + Sync>
 }
 
 /// Resolve virtual path components from `/`, rejecting traversal above it.

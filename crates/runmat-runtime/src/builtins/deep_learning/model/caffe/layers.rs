@@ -275,15 +275,15 @@ pub(super) fn admit<'a>(
     // would need a separate singleton-axis alignment step.
     let mut produced = vec![(geometry, input.geometry.channels == 3, false)];
     let mut connections = is_dag.then(Vec::new);
-    let names = is_dag
-        .then(|| {
-            graph
-                .nodes
-                .iter()
-                .map(|node| node.name.as_ref())
-                .collect::<std::collections::BTreeSet<_>>()
-        })
-        .unwrap_or_default();
+    let names = if is_dag {
+        graph
+            .nodes
+            .iter()
+            .map(|node| node.name.as_ref())
+            .collect::<std::collections::BTreeSet<_>>()
+    } else {
+        Default::default()
+    };
     for node in rest {
         let route = |producer: &super::deployment::Producer| {
             produced
@@ -311,7 +311,9 @@ pub(super) fn admit<'a>(
         };
         let operation = &node.operation;
         let step = match *operation {
-            Op::Relu { negative_slope } if negative_slope == 0.0 => Step::Relu,
+            Op::Relu {
+                negative_slope: 0.0,
+            } => Step::Relu,
             Op::Dropout { probability } if !is_dag => Step::Dropout(f64::from(probability)),
             // SoftmaxLayer uses the channel label after H/W/C mapping.
             Op::Softmax { axis }

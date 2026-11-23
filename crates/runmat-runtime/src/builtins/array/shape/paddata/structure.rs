@@ -96,7 +96,7 @@ pub(super) async fn evaluate(
     let input = Source::new(source.value())?;
     let custom = match fill.as_ref().map(RootedValue::value) {
         None => None,
-        Some(Value::Tensor(value)) if value.len() == 0 => None,
+        Some(Value::Tensor(value)) if value.is_empty() => None,
         Some(Value::Struct(value)) => Some(value),
         _ => {
             return Err(invalid(

@@ -15,6 +15,7 @@ enum Intent {
     VaultPreflight,
 }
 
+#[allow(clippy::large_enum_variant)]
 enum SelectedPreparation {
     Execute(PreparedProduct),
     #[cfg(not(target_arch = "wasm32"))]

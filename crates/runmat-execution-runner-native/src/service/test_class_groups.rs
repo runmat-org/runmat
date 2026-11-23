@@ -23,8 +23,8 @@ use runmat_test_runner_execution::{
 
 use super::NativeExecutionService;
 use crate::driver::{
-    LocalDriver, LocalPoolSubmission, LocalProgramSubmission, LocalWorkerSubmission, TaskCompletion,
-    TransferFailure,
+    LocalDriver, LocalPoolSubmission, LocalProgramSubmission, LocalWorkerSubmission,
+    TaskCompletion, TransferFailure,
 };
 
 struct OwnedWave<'a> {
@@ -63,6 +63,7 @@ impl Drop for OwnedWave<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn execute(
     service: &NativeExecutionService,
     pool: PoolHandle,

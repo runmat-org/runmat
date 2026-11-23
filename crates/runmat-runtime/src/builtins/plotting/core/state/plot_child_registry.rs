@@ -13,7 +13,11 @@ pub(super) struct PlotChildEntry {
     pub(super) receiver: Option<GraphicsReceiverRef>,
     pub(super) value: Option<super::callbacks::GraphicsValueToken>,
     pub(super) app_data: AppData,
-    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     pub(super) context: super::app_menu::LineContextState,
 }
 
@@ -24,12 +28,17 @@ impl PlotChildEntry {
             receiver: None,
             value: None,
             app_data: AppData::default(),
-            #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             context: Default::default(),
         }
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 pub(super) enum PlotChildEdit {
     Keep,
     Remove,
@@ -69,7 +78,11 @@ impl PreparedPlotChildEdits<'_> {
                         receiver: None,
                         value: None,
                         app_data: AppData::default(),
-                        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+                        #[cfg(any(
+                            test,
+                            all(feature = "gui", not(target_arch = "wasm32")),
+                            all(feature = "plot-web", target_arch = "wasm32")
+                        ))]
                         context: Default::default(),
                     });
                 }
@@ -89,7 +102,11 @@ impl Drop for PreparedPlotChildEdits<'_> {
                     receiver: None,
                     value: None,
                     app_data: AppData::default(),
-                    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+                    #[cfg(any(
+                        test,
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32")
+                    ))]
                     context: Default::default(),
                 });
             }
@@ -149,8 +166,14 @@ impl PlotChildRegistry {
         state: PlotChildHandleState,
         receiver: GraphicsReceiverRef,
     ) {
-        assert!(super::receiver_alias::is_chart_alias(id), "invalid native chart alias");
-        assert_eq!(receiver.kind(), runmat_value::GraphicsReceiverKind::PlotChild { id });
+        assert!(
+            super::receiver_alias::is_chart_alias(id),
+            "invalid native chart alias"
+        );
+        assert_eq!(
+            receiver.kind(),
+            runmat_value::GraphicsReceiverKind::PlotChild { id }
+        );
         let mut entry = PlotChildEntry::new(state);
         entry.receiver = Some(receiver);
         if let Some(previous) = self.entries.insert(id, entry) {
@@ -215,7 +238,11 @@ impl PlotChildRegistry {
             receiver: None,
             value: None,
             app_data: AppData::default(),
-            #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+            #[cfg(any(
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             context: Default::default(),
         });
         true
@@ -255,7 +282,10 @@ impl PlotChildRegistry {
     }
 
     pub(super) fn retain(&mut self, mut keep: impl FnMut(&u64, &PlotChildHandleState) -> bool) {
-        for (_, entry) in self.entries.extract_if(|id, entry| !keep(id, entry.state.as_ref())) {
+        for (_, entry) in self
+            .entries
+            .extract_if(|id, entry| !keep(id, entry.state.as_ref()))
+        {
             forget_decoration(&mut self.decoration_ids, &entry);
             self.retired.push(entry);
         }

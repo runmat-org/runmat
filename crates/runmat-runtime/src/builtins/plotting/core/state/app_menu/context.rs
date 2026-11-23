@@ -74,7 +74,9 @@ pub(in super::super) fn prepare_explicit_context_open(
         menu.clone(),
         position,
         rows,
-        generation.clone().ok_or_else(|| error("open", "menu order was never issued"))?,
+        generation
+            .clone()
+            .ok_or_else(|| error("open", "menu order was never issued"))?,
         move || {
             !cancellation.is_cancelled()
                 && registry().figures.get(&number).is_some_and(|state| {
@@ -136,16 +138,35 @@ pub(super) fn legacy_popup_readback(
     name: &'static str,
 ) -> BuiltinResult<runmat_plot::plots::app_geometry::ContextPopupReadback> {
     work.check()?;
-    let presentation = runtime.service_ports().require_graphics_presentation(name)
+    let presentation = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    let result = presentation.context_popup_readback(
-        runtime, selection.figure_receiver(), selection.scene_lease(), selection.receiver(),
-    )?.ok_or_else(|| error(name, "ContextMenu visibility requires an acknowledged selected viewport"))?;
+    let result = presentation
+        .context_popup_readback(
+            runtime,
+            selection.figure_receiver(),
+            selection.scene_lease(),
+            selection.receiver(),
+        )?
+        .ok_or_else(|| {
+            error(
+                name,
+                "ContextMenu visibility requires an acknowledged selected viewport",
+            )
+        })?;
     work.check()?;
     let guard = registry();
     let state = owned_figure(&guard, runtime, selection, name)?;
-    if !state.app_menus.entry(selection.receiver()).is_some_and(|entry| entry.role == Role::Context) {
-        return Err(error(name, "ContextMenu retired during visibility readback"));
+    if !state
+        .app_menus
+        .entry(selection.receiver())
+        .is_some_and(|entry| entry.role == Role::Context)
+    {
+        return Err(error(
+            name,
+            "ContextMenu retired during visibility readback",
+        ));
     }
     Ok(result)
 }
@@ -165,16 +186,20 @@ pub(super) async fn set_legacy_popup_visibility(
     let (generation, owner) = {
         let guard = registry();
         let state = owned_figure(&guard, runtime, selection, name)?;
-        if !state.app_menus.entry(selection.receiver()).is_some_and(|entry|
-            entry.role == Role::Context && entry.accepts_input())
+        if !state
+            .app_menus
+            .entry(selection.receiver())
+            .is_some_and(|entry| entry.role == Role::Context && entry.accepts_input())
         {
             return Err(error(name, "expected an exact live ContextMenu"));
         }
         (state.app_menus.edit_generation(), runtime.local_identity())
     };
     work.check()?;
-    if !visible && runtime.graphics_callback_mutation().is_some_and(|scope|
-        scope.suppress_opening_popup(selection.receiver()))
+    if !visible
+        && runtime
+            .graphics_callback_mutation()
+            .is_some_and(|scope| scope.suppress_opening_popup(selection.receiver()))
     {
         // Suppress only this callback's pending popup, even without a
         // completed successor frame. The callback can still settle normally.
@@ -194,23 +219,45 @@ pub(super) async fn set_legacy_popup_visibility(
     let scene = selection.scene_lease().clone();
     let cancellation = runtime.cancellation();
     let request = ProgrammaticContextPopup::withdraw(
-        figure.clone(), scene.clone(), menu.clone(), posted,
+        figure.clone(),
+        scene.clone(),
+        menu.clone(),
+        posted,
         move || {
-            !cancellation.is_cancelled() && registry().figures.get(&number).is_some_and(|state| {
-                state.control_owner == Some(owner)
-                    && state.scene_lease.shares_lease(&scene)
-                    && state.figure_receiver.as_ref().is_some_and(|selected| selected.shares_lease(&figure))
-                    && state.app_menus.unchanged_since(generation.as_ref())
-                    && state.app_menus.entry(&menu).is_some_and(|entry|
-                        entry.role == Role::Context && entry.accepts_input())
-            })
+            !cancellation.is_cancelled()
+                && registry().figures.get(&number).is_some_and(|state| {
+                    state.control_owner == Some(owner)
+                        && state.scene_lease.shares_lease(&scene)
+                        && state
+                            .figure_receiver
+                            .as_ref()
+                            .is_some_and(|selected| selected.shares_lease(&figure))
+                        && state.app_menus.unchanged_since(generation.as_ref())
+                        && state.app_menus.entry(&menu).is_some_and(|entry| {
+                            entry.role == Role::Context && entry.accepts_input()
+                        })
+                })
         },
-    ).ok_or_else(|| error(name, "context popup withdrawal requires its exact painted opening"))?;
-    let service = runtime.service_ports().require_graphics_presentation(name)
+    )
+    .ok_or_else(|| {
+        error(
+            name,
+            "context popup withdrawal requires its exact painted opening",
+        )
+    })?;
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    match service.prepare_explicit_context_popup(runtime, request)?.await? {
+    match service
+        .prepare_explicit_context_popup(runtime, request)?
+        .await?
+    {
         ProgrammaticPopupReceipt::Withdrawn => Ok(()),
-        _ => Err(error(name, "the selected host did not acknowledge withdrawal of this ContextMenu")),
+        _ => Err(error(
+            name,
+            "the selected host did not acknowledge withdrawal of this ContextMenu",
+        )),
     }
 }
 
@@ -244,7 +291,12 @@ async fn attach_selected_context(
     let (prepared, owner, next) = {
         let guard = registry();
         let state = owned_figure(&guard, runtime, target, NAME)?;
-        let owner = context_owner(&guard.plot_children, state, runtime.local_identity(), target.receiver())?;
+        let owner = context_owner(
+            &guard.plot_children,
+            state,
+            runtime.local_identity(),
+            target.receiver(),
+        )?;
         if state.app_menus.is_closing()
             || matches!(owner, ContextOwner::Control(slot) if !app_control::lifecycle::admits_live_control_mutation(state, slot))
         {
@@ -285,7 +337,12 @@ async fn attach_selected_context(
         |state, children| match owner {
             ContextOwner::Figure => state.app_menus.figure_context = next,
             ContextOwner::Axes(index) => {
-                state.axes_receivers.get_mut(&index).expect("selected Axes").context.menu = next;
+                state
+                    .axes_receivers
+                    .get_mut(&index)
+                    .expect("selected Axes")
+                    .context
+                    .menu = next;
             }
             ContextOwner::Control(slot) => {
                 state
@@ -302,7 +359,12 @@ async fn attach_selected_context(
                     .context_menu = next;
             }
             ContextOwner::Line(id) => {
-                children.entries.get_mut(&id).expect("selected Line").context.menu = next;
+                children
+                    .entries
+                    .get_mut(&id)
+                    .expect("selected Line")
+                    .context
+                    .menu = next;
             }
         },
     )?;
@@ -311,14 +373,13 @@ async fn attach_selected_context(
 
 #[cfg(any(test, feature = "menu-qualification"))]
 fn select_context_menu(value: &Value) -> BuiltinResult<GraphicsPropertySelection> {
-    select_graphics_property(value, NAME)?
-        .ok_or_else(|| error(NAME, "expected a live ContextMenu"))
+    select_graphics_property(value, NAME)?.ok_or_else(|| error(NAME, "expected a live ContextMenu"))
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
 fn is_empty_attachment(value: &Value) -> bool {
     match value {
-        Value::Tensor(tensor) => tensor.is_empty() && tensor.shape() == &[0, 0],
+        Value::Tensor(tensor) => tensor.is_empty() && tensor.shape() == [0, 0],
         Value::ObjectArray(array) => {
             array.is_empty()
                 && array
@@ -359,7 +420,9 @@ fn resolve_attachment(
 ) -> BuiltinResult<GraphicsReceiverRef> {
     menu.validate(guard)
         .map_err(|cause| map_figure_error(NAME, cause))?;
-    if !menu.figure_receiver().shares_lease(target.figure_receiver())
+    if !menu
+        .figure_receiver()
+        .shares_lease(target.figure_receiver())
         || !state.app_menus.entry(menu.receiver()).is_some_and(|entry| {
             entry.role == Role::Context && entry.value.is_visible_to(Some(runtime))
         })
@@ -400,7 +463,12 @@ pub(crate) async fn set_attachment_property(
 ) -> BuiltinResult<()> {
     let runtime =
         runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
-    attach_selected_context(runtime, target, (!is_empty_attachment(value)).then_some(value)).await
+    attach_selected_context(
+        runtime,
+        target,
+        (!is_empty_attachment(value)).then_some(value),
+    )
+    .await
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -519,13 +587,17 @@ pub(in super::super) fn line_context_recipient(
     drawn: &[runmat_plot::core::FigureSeriesPrimitive],
 ) -> Option<GraphicsReceiverRef> {
     let number = state.scene_lease.figure();
-    let in_axes = |entry: &PlotChildEntry| matches!(
-        entry.state.as_ref(), PlotChildHandleState::Line(line)
-            if line.figure.as_u32() == number && line.axes_index == axes
-    );
-    if children.entries.values().any(|entry| {
-        in_axes(entry) && entry.context.pickability == LinePickability::All
-    }) {
+    let in_axes = |entry: &PlotChildEntry| {
+        matches!(
+            entry.state.as_ref(), PlotChildHandleState::Line(line)
+                if line.figure.as_u32() == number && line.axes_index == axes
+        )
+    };
+    if children
+        .entries
+        .values()
+        .any(|entry| in_axes(entry) && entry.context.pickability == LinePickability::All)
+    {
         // MATLAB's 'all' captures unpainted geometry too. A positive GPU
         // color sample cannot rule that out elsewhere in this viewport.
         return None;
@@ -534,14 +606,17 @@ pub(in super::super) fn line_context_recipient(
         use runmat_plot::core::FigureSeriesPrimitiveKind::{LineMarker, LineStroke};
         if !matches!(primitive.kind, LineStroke | LineMarker)
             || state.figure.plot_axes_indices().get(primitive.plot_index) != Some(&axes)
-            || !state.figure.plots().nth(primitive.plot_index).is_some_and(|plot| {
-                matches!(plot, PlotElement::Line(_)) && plot.is_visible()
-            })
+            || !state
+                .figure
+                .plots()
+                .nth(primitive.plot_index)
+                .is_some_and(|plot| matches!(plot, PlotElement::Line(_)) && plot.is_visible())
         {
             return None;
         }
         let mut matches = children.entries.values().filter(|entry| {
-            in_axes(entry) && matches!(entry.state.as_ref(), PlotChildHandleState::Line(line)
+            in_axes(entry)
+                && matches!(entry.state.as_ref(), PlotChildHandleState::Line(line)
                 if line.plot_index == primitive.plot_index)
         });
         let entry = matches.next()?;
@@ -559,7 +634,11 @@ pub(in super::super) fn line_context_recipient(
     axes_context_recipient(state, axes)
 }
 
-fn attached_menu<'a>(children: &'a PlotChildRegistry, state: &'a FigureState, owner: ContextOwner) -> Option<&'a GraphicsReceiverRef> {
+fn attached_menu<'a>(
+    children: &'a PlotChildRegistry,
+    state: &'a FigureState,
+    owner: ContextOwner,
+) -> Option<&'a GraphicsReceiverRef> {
     let receiver = match owner {
         ContextOwner::Figure => state.app_menus.figure_context.as_ref(),
         ContextOwner::Axes(index) => state.axes_receivers.get(&index)?.context.menu.as_ref(),
@@ -577,11 +656,19 @@ fn attached_menu<'a>(children: &'a PlotChildRegistry, state: &'a FigureState, ow
 /// An ordinary Figure can own a context menu without an app-control frame
 /// or menu bar. Borrow the exact published scene to request input; portable
 /// or replayed Figure data cannot acquire this authorization.
-pub(crate) fn needs_selected_context_input(figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease) -> bool {
+pub(crate) fn needs_selected_context_input(
+    figure: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+) -> bool {
     let guard = registry();
-    let Some(state) = guard.figures.get(&FigureHandle::from(scene.figure())) else { return false };
+    let Some(state) = guard.figures.get(&FigureHandle::from(scene.figure())) else {
+        return false;
+    };
     if !state.scene_lease.shares_lease(scene)
-        || !state.figure_receiver.as_ref().is_some_and(|owner| owner.shares_lease(figure))
+        || !state
+            .figure_receiver
+            .as_ref()
+            .is_some_and(|owner| owner.shares_lease(figure))
         || !state.figure.visible
         || state.figure.geometry_source().is_some()
     {
@@ -591,7 +678,12 @@ pub(crate) fn needs_selected_context_input(figure: &GraphicsReceiverRef, scene: 
 }
 
 fn has_context_input(children: &PlotChildRegistry, state: &FigureState) -> bool {
-    if !state.app_menus.entries.iter().any(|entry| entry.role == Role::Context) {
+    if !state
+        .app_menus
+        .entries
+        .iter()
+        .any(|entry| entry.role == Role::Context)
+    {
         return false;
     }
     attached_menu(children, state, ContextOwner::Figure).is_some()
@@ -619,7 +711,13 @@ pub(crate) fn read_line_context_property(
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let guard = registry();
     let state = owned_figure(&guard, runtime, target, NAME)?;
-    let ContextOwner::Line(id) = context_owner(&guard.plot_children, state, runtime.local_identity(), target.receiver())? else {
+    let ContextOwner::Line(id) = context_owner(
+        &guard.plot_children,
+        state,
+        runtime.local_identity(),
+        target.receiver(),
+    )?
+    else {
         return Err(error(NAME, "expected the exact owned Line"));
     };
     let context = &guard.plot_children.entries[&id].context;
@@ -658,13 +756,24 @@ pub(crate) async fn set_line_context_property(
             "visible" => LinePickability::Visible,
             "none" => LinePickability::None,
             "all" => LinePickability::All,
-            _ => return Err(error(NAME, "PickableParts requires 'visible', 'none', or 'all'")),
+            _ => {
+                return Err(error(
+                    NAME,
+                    "PickableParts requires 'visible', 'none', or 'all'",
+                ))
+            }
         })
     };
     let (prepared, id) = {
         let guard = registry();
         let state = owned_figure(&guard, runtime, target, NAME)?;
-        let ContextOwner::Line(id) = context_owner(&guard.plot_children, state, runtime.local_identity(), target.receiver())? else {
+        let ContextOwner::Line(id) = context_owner(
+            &guard.plot_children,
+            state,
+            runtime.local_identity(),
+            target.receiver(),
+        )?
+        else {
             return Err(error(NAME, "expected the exact owned Line"));
         };
         let context = &guard.plot_children.entries[&id].context;
@@ -675,16 +784,29 @@ pub(crate) async fn set_line_context_property(
             return Ok(());
         }
         work.check()?;
-        (super::construction::PreparedStructure::capture(
-            state, super::construction::MenuBarUpdate::Unchanged,
-            runtime.service_ports().graphics_presentation().is_some() && has_context_input(&guard.plot_children, state),
-        ), id)
+        (
+            super::construction::PreparedStructure::capture(
+                state,
+                super::construction::MenuBarUpdate::Unchanged,
+                runtime.service_ports().graphics_presentation().is_some()
+                    && has_context_input(&guard.plot_children, state),
+            ),
+            id,
+        )
     };
     let admitted = super::construction::admit_structure(runtime, &work, target, prepared, NAME)?;
     let ((), presentation) = super::construction::commit_admitted_structure_and_children(
-        runtime, &work, target, admitted, NAME,
+        runtime,
+        &work,
+        target,
+        admitted,
+        NAME,
         |_, children| {
-            let context = &mut children.entries.get_mut(&id).expect("selected Line").context;
+            let context = &mut children
+                .entries
+                .get_mut(&id)
+                .expect("selected Line")
+                .context;
             match cutoff {
                 Ok(disabled) => context.disable_hit_test = disabled,
                 Err(pickability) => context.pickability = pickability,
@@ -697,13 +819,19 @@ pub(crate) async fn set_line_context_property(
 /// Resolve the receiver selected by an already-proved, unambiguous direct
 /// viewport hit. The renderer does not mint the language object or choose the
 /// hit policy. An ineligible direct Axes passes through to its exact Figure.
-pub(in super::super) fn axes_context_recipient(state: &FigureState, index: usize) -> Option<GraphicsReceiverRef> {
+pub(in super::super) fn axes_context_recipient(
+    state: &FigureState,
+    index: usize,
+) -> Option<GraphicsReceiverRef> {
     let axes = state.figure.axes_metadata(index)?;
     if !state.figure.axes_has_independent_layout(index) {
         return None;
     }
     let entry = state.axes_receivers.get(&index)?;
-    let pickable = entry.context.pickable.is_none_or(|visible| visible && axes.axes_style.visible);
+    let pickable = entry
+        .context
+        .pickable
+        .is_none_or(|visible| visible && axes.axes_style.visible);
     if pickable && !entry.context.disable_hit_test {
         Some(entry.receiver.clone())
     } else {
@@ -717,7 +845,8 @@ pub(crate) fn read_axes_context_property(
     target: &GraphicsPropertySelection,
     property: &str,
 ) -> BuiltinResult<Value> {
-    let runtime = runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
+    let runtime =
+        runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let guard = registry();
     let (_, entry) = owned_axes_context(&guard, runtime, target)?;
@@ -743,10 +872,19 @@ fn owned_axes_context<'a>(
     target: &GraphicsPropertySelection,
 ) -> BuiltinResult<(usize, &'a super::super::AxesReceiverEntry)> {
     let state = owned_figure(guard, runtime, target, NAME)?;
-    let ContextOwner::Axes(index) = context_owner(&guard.plot_children, state, runtime.local_identity(), target.receiver())? else {
+    let ContextOwner::Axes(index) = context_owner(
+        &guard.plot_children,
+        state,
+        runtime.local_identity(),
+        target.receiver(),
+    )?
+    else {
         return Err(error(NAME, "expected an exact owned Axes"));
     };
-    Ok((index, state.axes_receivers.get(&index).expect("selected Axes")))
+    Ok((
+        index,
+        state.axes_receivers.get(&index).expect("selected Axes"),
+    ))
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -756,7 +894,8 @@ pub(crate) async fn set_axes_context_property(
     property: &str,
     value: &Value,
 ) -> BuiltinResult<()> {
-    let runtime = runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
+    let runtime =
+        runtime.ok_or_else(|| error(NAME, "ContextMenu requires its original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let hit_test = property.eq_ignore_ascii_case("HitTest");
     let value = if hit_test {
@@ -764,7 +903,8 @@ pub(crate) async fn set_axes_context_property(
     } else {
         let invalid = || error(NAME, "PickableParts requires 'all', 'visible', or 'none'");
         let value = crate::builtins::plotting::style::value_as_string(value)
-            .map_err(|_| invalid())?.ok_or_else(invalid)?;
+            .map_err(|_| invalid())?
+            .ok_or_else(invalid)?;
         if value.eq_ignore_ascii_case("all") {
             None
         } else if value.eq_ignore_ascii_case("visible") {
@@ -778,7 +918,11 @@ pub(crate) async fn set_axes_context_property(
     let (index, prepared) = {
         let guard = registry();
         let (index, entry) = owned_axes_context(&guard, runtime, target)?;
-        let prior = if hit_test { Some(entry.context.disable_hit_test) } else { entry.context.pickable };
+        let prior = if hit_test {
+            Some(entry.context.disable_hit_test)
+        } else {
+            entry.context.pickable
+        };
         work.check()?;
         if prior == value {
             return Ok(());
@@ -786,11 +930,27 @@ pub(crate) async fn set_axes_context_property(
         let state = owned_figure(&guard, runtime, target, NAME)?;
         let repaint = runtime.service_ports().graphics_presentation().is_some()
             && (entry.context.menu.is_some() || state.app_menus.figure_context.is_some());
-        (index, super::construction::PreparedStructure::capture(state, super::construction::MenuBarUpdate::Unchanged, repaint))
+        (
+            index,
+            super::construction::PreparedStructure::capture(
+                state,
+                super::construction::MenuBarUpdate::Unchanged,
+                repaint,
+            ),
+        )
     };
     let ((), presentation) = super::construction::commit_presented_structure(
-        runtime, &work, target, prepared, NAME, |state| {
-            let context = &mut state.axes_receivers.get_mut(&index).expect("selected Axes").context;
+        runtime,
+        &work,
+        target,
+        prepared,
+        NAME,
+        |state| {
+            let context = &mut state
+                .axes_receivers
+                .get_mut(&index)
+                .expect("selected Axes")
+                .context;
             if hit_test {
                 context.disable_hit_test = value.expect("checked HitTest switch");
             } else {
@@ -821,7 +981,8 @@ pub(in super::super) fn programmatic_context_selection_matches(
     branch_opened: bool,
     activating: bool,
 ) -> bool {
-    explicit_context_matches(state, context) && popup_item_matches(state, context, menu, branch_opened, activating)
+    explicit_context_matches(state, context)
+        && popup_item_matches(state, context, menu, branch_opened, activating)
 }
 
 fn explicit_context_matches(state: &FigureState, context: &GraphicsReceiverRef) -> bool {
@@ -865,7 +1026,8 @@ fn popup_item_matches(
             return false;
         };
         if entry.role != Role::Item
-            || (activating && !(entry.accepts_input() && entry.fields.visible && entry.fields.enabled))
+            || (activating
+                && !(entry.accepts_input() && entry.fields.visible && entry.fields.enabled))
         {
             return false;
         }
@@ -895,14 +1057,21 @@ pub(in super::super) fn opening_attachment_matches(
     }
     if activating {
         #[cfg(any(test, feature = "menu-qualification"))]
-        if matches!(owner, ContextOwner::Control(slot) if !app_control::lifecycle::admits_live_control_mutation(state, slot)) {
+        if matches!(owner, ContextOwner::Control(slot) if !app_control::lifecycle::admits_live_control_mutation(state, slot))
+        {
             return false;
         }
-        if !state.app_menus.entry(context).is_some_and(Entry::accepts_input) {
+        if !state
+            .app_menus
+            .entry(context)
+            .is_some_and(Entry::accepts_input)
+        {
             return false;
         }
         if let ContextOwner::Axes(index) = owner {
-            if !axes_context_recipient(state, index).is_some_and(|current| current.shares_lease(target)) {
+            if !axes_context_recipient(state, index)
+                .is_some_and(|current| current.shares_lease(target))
+            {
                 return false;
             }
         }
@@ -937,7 +1106,12 @@ pub(in super::super) fn selected_context(
     let menu = attached_menu(
         &guard.plot_children,
         state,
-        context_owner(&guard.plot_children, state, runtime.local_identity(), target.receiver())?,
+        context_owner(
+            &guard.plot_children,
+            state,
+            runtime.local_identity(),
+            target.receiver(),
+        )?,
     );
     work.check()?;
     Ok(menu.cloned())
@@ -972,7 +1146,12 @@ pub(in super::super) fn project_context(
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let guard = registry();
     let state = owned_figure(&guard, runtime, target, NAME)?;
-    let projection = project_attachment(&guard.plot_children, state, runtime.local_identity(), target.clone())?;
+    let projection = project_attachment(
+        &guard.plot_children,
+        state,
+        runtime.local_identity(),
+        target.clone(),
+    )?;
     work.check()?;
     Ok(projection)
 }
@@ -983,7 +1162,11 @@ fn project_attachment(
     owner: RuntimeContextLocalId,
     target: GraphicsPropertySelection,
 ) -> BuiltinResult<Option<ContextProjection>> {
-    let Some(menu) = attached_menu(children, state, context_owner(children, state, owner, target.receiver())?) else {
+    let Some(menu) = attached_menu(
+        children,
+        state,
+        context_owner(children, state, owner, target.receiver())?,
+    ) else {
         return Ok(None);
     };
     let rows = project_rows(menu, &state.app_menus.entries, NAME)?;
@@ -996,7 +1179,11 @@ fn project_attachment(
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-pub(super) fn assigned_ancestor(children: &PlotChildRegistry, state: &FigureState, receiver: &GraphicsReceiverRef) -> bool {
+pub(super) fn assigned_ancestor(
+    children: &PlotChildRegistry,
+    state: &FigureState,
+    receiver: &GraphicsReceiverRef,
+) -> bool {
     let mut current = receiver;
     for _ in 0..state.app_menus.entries.len() {
         let Some(entry) = state.app_menus.entry(current) else {
@@ -1009,7 +1196,10 @@ pub(super) fn assigned_ancestor(children: &PlotChildRegistry, state: &FigureStat
                 .as_ref()
                 .is_some_and(|menu| menu.shares_lease(current))
                 || state.axes_receivers.values().any(|axis| {
-                    axis.context.menu.as_ref().is_some_and(|menu| menu.shares_lease(current))
+                    axis.context
+                        .menu
+                        .as_ref()
+                        .is_some_and(|menu| menu.shares_lease(current))
                 })
                 || state.app_controls.values().any(|control| {
                     control
@@ -1025,7 +1215,11 @@ pub(super) fn assigned_ancestor(children: &PlotChildRegistry, state: &FigureStat
                 })
                 || children.entries.values().any(|child| {
                     child.state.figure_axes().0.as_u32() == state.scene_lease.figure()
-                        && child.context.menu.as_ref().is_some_and(|menu| menu.shares_lease(current))
+                        && child
+                            .context
+                            .menu
+                            .as_ref()
+                            .is_some_and(|menu| menu.shares_lease(current))
                 });
         }
         current = &entry.parent;

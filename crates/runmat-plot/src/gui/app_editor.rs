@@ -143,6 +143,7 @@ impl AppEditors {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint(
         &mut self,
         ui: &mut egui::Ui,
@@ -294,7 +295,9 @@ impl AppEditors {
             field.exit = Some(Exit::Enter);
             response.surrender_focus();
         }
-        if interactive && field.exit.is_none() && field.before_composition.is_none()
+        if interactive
+            && field.exit.is_none()
+            && field.before_composition.is_none()
             && response.has_focus()
         {
             geometry.record_secondary_editor_focus(&binding.receiver, region);
@@ -330,49 +333,47 @@ impl AppEditors {
                     ctx.memory_mut(|memory| memory.surrender_focus(field.widget));
                     return true;
                 }
-            } else {
-                if let Some(field) = self.fields.get_mut(&slot).filter(|field| field.observed) {
-                    let leaving =
-                        !window_focused || widget != Some(field.widget) || field.exit.is_some();
-                    redraw |= leaving;
-                    let composing = field.before_composition.is_some();
-                    if !(matches!(field.exit, Some(Exit::Cancel)) || leaving && composing) {
-                        if !leaving && !composing && active.last_draft != field.text.as_str() {
-                            let event = active.focus.draft(field.text.as_str());
+            } else if let Some(field) = self.fields.get_mut(&slot).filter(|field| field.observed) {
+                let leaving =
+                    !window_focused || widget != Some(field.widget) || field.exit.is_some();
+                redraw |= leaving;
+                let composing = field.before_composition.is_some();
+                if !(matches!(field.exit, Some(Exit::Cancel)) || leaving && composing) {
+                    if !leaving && !composing && active.last_draft != field.text.as_str() {
+                        let event = active.focus.draft(field.text.as_str());
+                        redraw |= submit(
+                            &mut self.pending,
+                            epoch,
+                            slot,
+                            false,
+                            field,
+                            bindings,
+                            event,
+                        );
+                        active.last_draft.clone_from(&field.text.buffer);
+                    }
+                    if leaving {
+                        let reason = if matches!(field.exit, Some(Exit::Enter)) {
+                            GraphicsAppEditorCommit::Enter
+                        } else {
+                            GraphicsAppEditorCommit::Blur
+                        };
+                        if binding(bindings, slot)
+                            .is_some_and(|binding| binding.committed != field.text.as_str())
+                        {
+                            let event = active.focus.commit(field.text.as_str(), reason);
                             redraw |= submit(
                                 &mut self.pending,
                                 epoch,
                                 slot,
-                                false,
+                                true,
                                 field,
                                 bindings,
                                 event,
                             );
-                            active.last_draft.clone_from(&field.text.buffer);
                         }
-                        if leaving {
-                            let reason = if matches!(field.exit, Some(Exit::Enter)) {
-                                GraphicsAppEditorCommit::Enter
-                            } else {
-                                GraphicsAppEditorCommit::Blur
-                            };
-                            if binding(bindings, slot)
-                                .is_some_and(|binding| binding.committed != field.text.as_str())
-                            {
-                                let event = active.focus.commit(field.text.as_str(), reason);
-                                redraw |= submit(
-                                    &mut self.pending,
-                                    epoch,
-                                    slot,
-                                    true,
-                                    field,
-                                    bindings,
-                                    event,
-                                );
-                            }
-                        } else {
-                            self.focused = Some(active);
-                        }
+                    } else {
+                        self.focused = Some(active);
                     }
                 }
             }
@@ -469,7 +470,10 @@ mod tests {
         let figure = GraphicsReceiverRef::issued(GraphicsReceiverKind::Figure { figure: 7 }, 1);
         let receiver =
             GraphicsReceiverRef::issued(GraphicsReceiverKind::AppControl { figure: 7, slot: 3 }, 2);
-        let scene = std::cell::RefCell::new(SelectedFrameScene::new(figure, GraphicsSceneLease::candidate(7)));
+        let scene = std::cell::RefCell::new(SelectedFrameScene::new(
+            figure,
+            GraphicsSceneLease::candidate(7),
+        ));
         let surface = AppGeometrySurface::default();
         let ctx = Context::default();
         let sent = Arc::new(Mutex::new(Vec::new()));

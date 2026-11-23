@@ -4,11 +4,11 @@
 use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
 #[cfg(feature = "egui-overlay")]
 use super::app_grid::{GridScrollCommand, GridScrollProjection};
+#[cfg(feature = "egui-overlay")]
+use runmat_value::GraphicsGridChild;
 use runmat_value::{
     ContextInteractionCoordinates, GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease,
 };
-#[cfg(feature = "egui-overlay")]
-use runmat_value::GraphicsGridChild;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, Weak,
@@ -16,26 +16,32 @@ use std::sync::{
 
 #[path = "app_geometry/secondary.rs"]
 mod secondary;
+use secondary::ContextPopupIdentity;
 #[cfg(feature = "egui-overlay")]
 pub(crate) use secondary::ContextTableLayout;
-#[cfg(target_arch = "wasm32")]
-pub use secondary::{ContextLinePickingHandle, ContextLinePickingResult};
-#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
-pub(crate) use secondary::{LineContactCamera, PendingLineContext};
-use secondary::ContextPopupIdentity;
 #[cfg(any(feature = "egui-overlay", test))]
 use secondary::Hit as SecondaryHit;
 use secondary::PopupVisibility;
 #[cfg(any(feature = "egui-overlay", test))]
 pub(crate) use secondary::SecondaryContact;
+#[cfg(target_arch = "wasm32")]
+pub use secondary::{ContextLinePickingHandle, ContextLinePickingResult};
 pub use secondary::{
-    ContextMenuPosition, ContextPopup, ContextPopupAnchor, ContextPopupAttachment, ContextPopupClosure,
-    ContextPopupOpening, ContextPopupOpeningHandle, ContextPopupOpeningVeto, ContextPopupPresentation,
-    ContextPopupProjection, ContextPopupReadback, ContextPopupRequest, ContextPopupResolver, ContextPopupSource,
-    ScopedContextPopupResolver,
-    PresentedContextTrigger, ProgrammaticContextPopup, ProgrammaticPopupReceipt,
-    ProgrammaticPopupResolution, SecondaryTarget,
+    ContextMenuPosition, ContextPopup, ContextPopupAnchor, ContextPopupAttachment,
+    ContextPopupClosure, ContextPopupOpening, ContextPopupOpeningHandle, ContextPopupOpeningVeto,
+    ContextPopupPresentation, ContextPopupProjection, ContextPopupReadback, ContextPopupRequest,
+    ContextPopupResolver, ContextPopupSource, PresentedContextTrigger, ProgrammaticContextPopup,
+    ProgrammaticPopupReceipt, ProgrammaticPopupResolution, ScopedContextPopupResolver,
+    SecondaryTarget,
 };
+#[cfg(all(
+    feature = "egui-overlay",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )
+))]
+pub(crate) use secondary::{LineContactCamera, PendingLineContext};
 #[cfg(any(feature = "egui-overlay", test))]
 pub(crate) use secondary::{SecondaryContacts, SecondaryMap};
 #[path = "app_geometry/editor.rs"]
@@ -96,21 +102,21 @@ const _: () = assert!(super::app_control::MAX_APP_GRID_CHILDREN <= u128::BITS as
 
 impl LayoutReadback {
     fn get(&self, slot: u32) -> Option<AppControlGeometry> {
-        self.measured.iter().find_map(|&(owner, geometry)| {
-            (owner == slot).then_some(geometry)
-        })
+        self.measured
+            .iter()
+            .find_map(|&(owner, geometry)| (owner == slot).then_some(geometry))
     }
 
     fn axes_geometry(&self, index: usize) -> Option<GridAxesGeometry> {
-        self.axes_positions.iter().find_map(|&(owner, geometry)| {
-            (owner == index).then_some(geometry)
-        })
+        self.axes_positions
+            .iter()
+            .find_map(|&(owner, geometry)| (owner == index).then_some(geometry))
     }
 
     fn table_position(&self, id: u32) -> Option<[f64; 4]> {
-        self.table_positions.iter().find_map(|&(owner, position)| {
-            (owner == id).then_some(position)
-        })
+        self.table_positions
+            .iter()
+            .find_map(|&(owner, position)| (owner == id).then_some(position))
     }
 
     #[cfg(feature = "egui-overlay")]
@@ -176,7 +182,11 @@ impl AppFrameGeometry {
         parent: Option<u32>,
     ) {
         if self.layout.grid_scroll.len() < MAX_APP_CONTROLS_PER_FIGURE {
-            self.layout.grid_scroll.push(GridScrollObservation { slot, projection, parent });
+            self.layout.grid_scroll.push(GridScrollObservation {
+                slot,
+                projection,
+                parent,
+            });
         }
     }
 
@@ -210,7 +220,8 @@ impl AppFrameGeometry {
     pub(crate) fn record_table_position(&mut self, id: u32, position: [f64; 4]) {
         if self.layout.table_positions.len() < super::figure::UiTablePresentation::MAX_COMPONENTS
             && position.into_iter().all(f64::is_finite)
-            && position[2] > 0.0 && position[3] > 0.0
+            && position[2] > 0.0
+            && position[3] > 0.0
         {
             self.layout.table_positions.push((id, position));
         }
@@ -226,8 +237,8 @@ impl AppFrameGeometry {
     #[doc(hidden)]
     pub fn record_figure_viewport(&mut self, rect: [f32; 4]) {
         let [left, top, right, bottom] = rect;
-        self.figure_viewport = (rect.into_iter().all(f32::is_finite)
-            && left < right && top < bottom).then_some(rect);
+        self.figure_viewport =
+            (rect.into_iter().all(f32::is_finite) && left < right && top < bottom).then_some(rect);
     }
 
     #[cfg(any(feature = "egui-overlay", test))]
@@ -392,7 +403,9 @@ struct EditorSuccessor {
 
 impl Frame {
     fn acknowledged_layout(&self) -> Option<&LayoutReadback> {
-        self.presented.as_ref().map(|frame| &frame.layout)
+        self.presented
+            .as_ref()
+            .map(|frame| &frame.layout)
             .or(self.repaint_readback.as_ref())
     }
 
@@ -489,7 +502,11 @@ pub struct GridViewportBinding {
 
 impl GridViewportBinding {
     pub fn new(grid: GraphicsReceiverRef, parent: GraphicsReceiverRef, scrollable: bool) -> Self {
-        Self { grid, parent, scrollable }
+        Self {
+            grid,
+            parent,
+            scrollable,
+        }
     }
 
     pub fn allows_scrolling(&self) -> bool {
@@ -532,7 +549,11 @@ impl GridViewportScene {
         }
         let mut slots = [false; super::app_control::MAX_APP_CONTROLS_PER_FIGURE];
         for binding in &bindings {
-            let GraphicsReceiverKind::AppControl { figure: grid_figure, slot } = binding.grid.kind() else {
+            let GraphicsReceiverKind::AppControl {
+                figure: grid_figure,
+                slot,
+            } = binding.grid.kind()
+            else {
                 return None;
             };
             let fresh = slots.get_mut(slot as usize)?;
@@ -541,16 +562,24 @@ impl GridViewportScene {
             }
             match binding.parent.kind() {
                 GraphicsReceiverKind::Figure { .. } if binding.parent.shares_lease(&figure) => {}
-                GraphicsReceiverKind::AppControl { figure, slot: parent }
-                    if figure == owner && parent != slot => {}
+                GraphicsReceiverKind::AppControl {
+                    figure,
+                    slot: parent,
+                } if figure == owner && parent != slot => {}
                 _ => return None,
             }
         }
-        Some(Self { figure, scene, bindings: bindings.into() })
+        Some(Self {
+            figure,
+            scene,
+            bindings: bindings.into(),
+        })
     }
 
     pub fn admits(&self, figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease) -> bool {
-        !self.bindings.is_empty() && self.figure.shares_lease(figure) && self.scene.shares_lease(scene)
+        !self.bindings.is_empty()
+            && self.figure.shares_lease(figure)
+            && self.scene.shares_lease(scene)
     }
 
     #[cfg(feature = "egui-overlay")]
@@ -562,10 +591,14 @@ impl GridViewportScene {
 
     #[cfg(feature = "egui-overlay")]
     fn shares_binding(&self, old: &Self, slot: u32) -> bool {
-        self.binding(slot).zip(old.binding(slot)).is_some_and(|(new, old)| {
-            new.allows_scrolling() && old.allows_scrolling()
-                && new.grid.shares_lease(&old.grid) && new.parent.shares_lease(&old.parent)
-        })
+        self.binding(slot)
+            .zip(old.binding(slot))
+            .is_some_and(|(new, old)| {
+                new.allows_scrolling()
+                    && old.allows_scrolling()
+                    && new.grid.shares_lease(&old.grid)
+                    && new.parent.shares_lease(&old.parent)
+            })
     }
 }
 
@@ -588,7 +621,8 @@ struct GridScrollRequestIdentity {
 #[cfg(feature = "egui-overlay")]
 impl std::fmt::Debug for GridScrollRequest {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("GridScrollRequest")
+        formatter
+            .debug_struct("GridScrollRequest")
             .field("grid", &self.0.grid)
             .field("scene", &self.0.scene)
             .finish_non_exhaustive()
@@ -604,7 +638,11 @@ impl GridScrollRequest {
         command: GridScrollCommand,
         still_owned: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Option<Self> {
-        let GraphicsReceiverKind::AppControl { figure: owner, slot } = grid.kind() else {
+        let GraphicsReceiverKind::AppControl {
+            figure: owner,
+            slot,
+        } = grid.kind()
+        else {
             return None;
         };
         if figure.kind() != (GraphicsReceiverKind::Figure { figure: owner })
@@ -614,15 +652,24 @@ impl GridScrollRequest {
             return None;
         }
         Some(Self(Arc::new(GridScrollRequestIdentity {
-            figure, scene, grid, selected: RequestedGridScroll { slot, command },
+            figure,
+            scene,
+            grid,
+            selected: RequestedGridScroll { slot, command },
             queued: AtomicBool::new(false),
             still_owned: Box::new(still_owned),
         })))
     }
 
-    pub fn figure(&self) -> &GraphicsReceiverRef { &self.0.figure }
-    pub fn scene(&self) -> &GraphicsSceneLease { &self.0.scene }
-    pub fn is_current(&self) -> bool { (self.0.still_owned)() }
+    pub fn figure(&self) -> &GraphicsReceiverRef {
+        &self.0.figure
+    }
+    pub fn scene(&self) -> &GraphicsSceneLease {
+        &self.0.scene
+    }
+    pub fn is_current(&self) -> bool {
+        (self.0.still_owned)()
+    }
 }
 
 #[cfg(feature = "egui-overlay")]
@@ -643,9 +690,16 @@ struct GridScrollObservation {
 type RequestedGridScroll = std::convert::Infallible;
 
 impl AppGeometryAttempt {
-    #[cfg(all(feature = "egui-overlay", any(test, feature = "gui", all(target_arch = "wasm32", feature = "web"))))]
-    pub(crate) fn grid_request_admits_paint(&self, viewport_current: impl FnOnce() -> bool) -> bool {
-        self.programmatic_grid_scroll.as_ref()
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(test, feature = "gui", all(target_arch = "wasm32", feature = "web"))
+    ))]
+    pub(crate) fn grid_request_admits_paint(
+        &self,
+        viewport_current: impl FnOnce() -> bool,
+    ) -> bool {
+        self.programmatic_grid_scroll
+            .as_ref()
             .is_none_or(|request| viewport_current() && request.is_current())
     }
 
@@ -667,16 +721,28 @@ impl AppGeometryAttempt {
         if !matches_parent {
             return None;
         }
-        let offset = self.queued_grid_wheel.get(slot as usize).copied().flatten()
+        let offset = self
+            .queued_grid_wheel
+            .get(slot as usize)
+            .copied()
+            .flatten()
             .or_else(|| self.prior_grid_scroll.get(slot as usize).copied())
             .unwrap_or([0.0; 2]);
-        let request = self.requested_grid_scroll.filter(|request| request.slot == slot);
+        let request = self
+            .requested_grid_scroll
+            .filter(|request| request.slot == slot);
         Some((offset, request.map(|request| request.command)))
     }
 
     /// Preview the same contact settlement used by the eventual paint
     /// acknowledgement. This only selects a candidate pixel to observe.
-    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
     pub(crate) fn line_pixel(&self, geometry: &AppFrameGeometry) -> Option<[u32; 2]> {
         let (_, click) = secondary::settle(
             self.previous_secondary.as_ref(),
@@ -762,17 +828,23 @@ impl PresentedAppControlInput {
         scene: &GraphicsSceneLease,
         slot: u32,
     ) -> bool {
-        let Some(surface) = self.surface.upgrade() else { return false };
+        let Some(surface) = self.surface.upgrade() else {
+            return false;
+        };
         let frame = surface.0.lock().expect("app geometry surface poisoned");
-        self.slot == slot && frame.as_ref().is_some_and(|frame| {
-            Arc::ptr_eq(&frame.input, &self.input)
-                && frame.input.live.load(Ordering::Acquire)
-                && frame.figure.shares_lease(figure)
-                && frame.scene.shares_lease(scene)
-                && frame.presented.as_ref().is_some_and(|geometry| {
-                    geometry.input_regions.iter().any(|&(owner, _)| owner == slot)
-                })
-        })
+        self.slot == slot
+            && frame.as_ref().is_some_and(|frame| {
+                Arc::ptr_eq(&frame.input, &self.input)
+                    && frame.input.live.load(Ordering::Acquire)
+                    && frame.figure.shares_lease(figure)
+                    && frame.scene.shares_lease(scene)
+                    && frame.presented.as_ref().is_some_and(|geometry| {
+                        geometry
+                            .input_regions
+                            .iter()
+                            .any(|&(owner, _)| owner == slot)
+                    })
+            })
     }
 }
 
@@ -818,13 +890,25 @@ pub struct MenuBarPresentation {
     input: Arc<InputIdentity>,
 }
 
-#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+#[cfg(all(
+    feature = "egui-overlay",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )
+))]
 pub(crate) struct FocusedContextPresentation {
     surface: Weak<SurfaceState>,
     attempt: Arc<()>,
 }
 
-#[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+#[cfg(all(
+    feature = "egui-overlay",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "web", target_arch = "wasm32")
+    )
+))]
 impl FocusedContextPresentation {
     pub(crate) fn admits(&self, figure: &GraphicsReceiverRef, scene: &GraphicsSceneLease) -> bool {
         self.surface.upgrade().is_some_and(|surface| {
@@ -904,7 +988,13 @@ impl AppSurfaceGesture {
     }
 
     pub fn context_branch_opened(&self) -> bool {
-        matches!(&self.origin, GestureOrigin::ContextPopup { branch_opened: true, .. })
+        matches!(
+            &self.origin,
+            GestureOrigin::ContextPopup {
+                branch_opened: true,
+                ..
+            }
+        )
     }
 
     pub fn menu_mnemonic(&self) -> Option<char> {
@@ -981,14 +1071,22 @@ impl AppSurfaceGesture {
     }
 
     pub fn is_live(&self) -> bool {
-        if let GestureOrigin::ContextPopup { programmatic_tree: Some(tree), .. } = &self.origin {
+        if let GestureOrigin::ContextPopup {
+            programmatic_tree: Some(tree),
+            ..
+        } = &self.origin
+        {
             if !tree.load(Ordering::Acquire) {
                 return false;
             }
         }
         #[cfg(feature = "egui-overlay")]
         if let GestureOrigin::ContextOpening { live, editor, .. } = &self.origin {
-            if !live.load(Ordering::Acquire) || editor.as_ref().is_some_and(|editor| !editor.is_admissible()) {
+            if !live.load(Ordering::Acquire)
+                || editor
+                    .as_ref()
+                    .is_some_and(|editor| !editor.is_admissible())
+            {
                 return false;
             }
         }
@@ -1005,18 +1103,23 @@ impl AppGeometrySurface {
     ) -> Option<ContextPopupReadback> {
         let guard = self.0 .0.lock().expect("app geometry surface poisoned");
         let frame = guard.as_ref().filter(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+            frame.figure.shares_lease(figure)
+                && frame.scene.shares_lease(scene)
                 && frame.input.live.load(Ordering::Acquire)
         })?;
         let painted = frame.presented.as_ref()?.painted_context_popup.as_ref();
-        Some(match painted.filter(|paint| {
-            paint.identity.source.menu().shares_lease(menu)
-                && Arc::ptr_eq(&paint.identity.input, &frame.input)
-                && paint.identity.visibility.is_visible()
-        }) {
-            Some(paint) => ContextPopupReadback::Posted(ContextPopupPresentation(paint.identity.clone())),
-            None => ContextPopupReadback::Hidden,
-        })
+        Some(
+            match painted.filter(|paint| {
+                paint.identity.source.menu().shares_lease(menu)
+                    && Arc::ptr_eq(&paint.identity.input, &frame.input)
+                    && paint.identity.visibility.is_visible()
+            }) {
+                Some(paint) => {
+                    ContextPopupReadback::Posted(ContextPopupPresentation(paint.identity.clone()))
+                }
+                None => ContextPopupReadback::Hidden,
+            },
+        )
     }
 
     pub fn did_withdraw_popup(&self, receipt: &ContextPopupPresentation) -> bool {
@@ -1051,7 +1154,10 @@ impl AppGeometrySurface {
     /// Cancel contact authority on pointer leave. The same Figure/scene can
     /// repaint its last accepted scroll position, but not reuse the frame's
     /// hits, a pending wheel request, or an in-flight paint acknowledgement.
-    #[cfg(all(feature = "egui-overlay", any(test, all(target_arch = "wasm32", feature = "web"))))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(test, all(target_arch = "wasm32", feature = "web"))
+    ))]
     pub(crate) fn invalidate_grid_pointer_frame(
         &self,
         figure: &GraphicsReceiverRef,
@@ -1062,11 +1168,14 @@ impl AppGeometrySurface {
 
     /// Retire physical hits, keeping only that selected scene's last
     /// acknowledged offsets as candidates for exact binding continuation.
-    #[cfg(all(feature = "egui-overlay", any(
-        test,
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
-    )))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
     pub(crate) fn invalidate_grid_reflow(
         &self,
         figure: &GraphicsReceiverRef,
@@ -1092,7 +1201,10 @@ impl AppGeometrySurface {
             carry_from.is_some_and(|(figure, scene)| {
                 frame.figure.shares_lease(figure)
                     && frame.scene.shares_lease(scene)
-                    && frame.grid_scroll_offsets.iter().any(|offset| *offset != [0.0; 2])
+                    && frame
+                        .grid_scroll_offsets
+                        .iter()
+                        .any(|offset| *offset != [0.0; 2])
             })
         }) {
             let frame = Frame {
@@ -1173,11 +1285,14 @@ impl AppGeometrySurface {
         self.begin_frame(figure, scene, None, None)
     }
 
-    #[cfg(all(feature = "egui-overlay", any(
-        test,
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "web", target_arch = "wasm32")
-    )))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            test,
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
     pub(crate) fn begin_with_grid_viewports(
         &self,
         figure: &GraphicsReceiverRef,
@@ -1198,18 +1313,33 @@ impl AppGeometrySurface {
         grid: &GraphicsReceiverRef,
         command: GridScrollCommand,
     ) -> Option<AppGeometryAttempt> {
-        let GraphicsReceiverKind::AppControl { figure: owner, slot } = grid.kind() else {
+        let GraphicsReceiverKind::AppControl {
+            figure: owner,
+            slot,
+        } = grid.kind()
+        else {
             return None;
         };
         if owner != scene.figure() || !command.is_valid() {
             return None;
         }
-        let viewports = self.0 .0.lock().expect("app geometry surface poisoned").as_ref()?
-            .grid_viewports.clone()?;
+        let viewports = self
+            .0
+             .0
+            .lock()
+            .expect("app geometry surface poisoned")
+            .as_ref()?
+            .grid_viewports
+            .clone()?;
         if !viewports.admits(figure, scene) || !viewports.binding(slot)?.grid.shares_lease(grid) {
             return None;
         }
-        self.begin_frame(figure, scene, Some(RequestedGridScroll { slot, command }), Some(&viewports))
+        self.begin_frame(
+            figure,
+            scene,
+            Some(RequestedGridScroll { slot, command }),
+            Some(&viewports),
+        )
     }
 
     /// Reserve one synchronous draw without changing the last painted offset.
@@ -1224,13 +1354,23 @@ impl AppGeometrySurface {
         let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
         let Some(frame) = current.as_mut().filter(|frame| {
             frame.figure.shares_lease(request.figure()) && frame.scene.shares_lease(request.scene())
-        }) else { return false };
-        let Some(painted) = &frame.presented else { return false };
-        if !frame.grid_viewports.as_ref()
+        }) else {
+            return false;
+        };
+        let Some(painted) = &frame.presented else {
+            return false;
+        };
+        if !frame
+            .grid_viewports
+            .as_ref()
             .and_then(|viewports| viewports.binding(request.0.selected.slot))
             .is_some_and(|binding| binding.grid.shares_lease(&request.0.grid))
             || painted.grid_scroll(request.0.selected.slot).is_none()
-            || frame.programmatic_grid_scroll.as_ref().and_then(std::sync::Weak::upgrade).is_some()
+            || frame
+                .programmatic_grid_scroll
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .is_some()
             || request.0.queued.swap(true, Ordering::AcqRel)
         {
             return false;
@@ -1249,9 +1389,14 @@ impl AppGeometrySurface {
         guard.as_ref().is_some_and(|frame| {
             frame.figure.shares_lease(request.figure())
                 && frame.scene.shares_lease(request.scene())
-                && frame.presented_grid_scroll.as_ref()
-                    .and_then(std::sync::Weak::upgrade).is_some_and(|painted| Arc::ptr_eq(&painted, &request.0))
-                && frame.presented.as_ref()
+                && frame
+                    .presented_grid_scroll
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .is_some_and(|painted| Arc::ptr_eq(&painted, &request.0))
+                && frame
+                    .presented
+                    .as_ref()
                     .and_then(|geometry| geometry.grid_scroll(request.0.selected.slot))
                     .is_some_and(|painted| painted.projection.request_applied)
         })
@@ -1271,12 +1416,15 @@ impl AppGeometrySurface {
             return false;
         }
         let mut current = self.0 .0.lock().expect("app geometry surface poisoned");
-        let Some(frame) = current.as_mut().filter(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
-        }) else {
+        let Some(frame) = current
+            .as_mut()
+            .filter(|frame| frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene))
+        else {
             return false;
         };
-        let Some(painted) = &frame.presented else { return false };
+        let Some(painted) = &frame.presented else {
+            return false;
+        };
         let mut owner = painted.secondary.grid_scroll_at(point);
         for _ in 0..MAX_APP_CONTROLS_PER_FIGURE {
             let Some(observed) = owner.and_then(|slot| painted.grid_scroll(slot)) else {
@@ -1325,48 +1473,64 @@ impl AppGeometrySurface {
             frame.presented.as_ref()?.grid_scroll(request.slot)?;
         }
         #[cfg(feature = "egui-overlay")]
-        let programmatic_grid_scroll = current.as_mut().filter(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
-        }).and_then(|frame| {
-            let request = frame.programmatic_grid_scroll.take()?.upgrade()?;
-            let incoming = grid_viewports?;
-            let old = frame.grid_viewports.as_ref()?;
-            incoming.shares_binding(old, request.selected.slot).then_some(GridScrollRequest(request))
-        });
+        let programmatic_grid_scroll = current
+            .as_mut()
+            .filter(|frame| frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene))
+            .and_then(|frame| {
+                let request = frame.programmatic_grid_scroll.take()?.upgrade()?;
+                let incoming = grid_viewports?;
+                let old = frame.grid_viewports.as_ref()?;
+                incoming
+                    .shares_binding(old, request.selected.slot)
+                    .then_some(GridScrollRequest(request))
+            });
         #[cfg(feature = "egui-overlay")]
-        let requested_grid_scroll = programmatic_grid_scroll.as_ref()
+        let requested_grid_scroll = programmatic_grid_scroll
+            .as_ref()
             .map(|request| request.0.selected)
             .or(requested_grid_scroll);
         #[cfg(feature = "egui-overlay")]
-        let queued_grid_wheel = current.as_ref().filter(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
-        }).and_then(|frame| Some((frame, frame.grid_viewports.as_ref()?, grid_viewports?)))
-            .map_or([None; MAX_APP_CONTROLS_PER_FIGURE], |(frame, old, incoming)| {
-                if Arc::ptr_eq(&old.bindings, &incoming.bindings) {
-                    frame.queued_grid_wheel
-                } else {
-                    std::array::from_fn(|slot| frame.queued_grid_wheel[slot].filter(|_| {
-                        incoming.shares_binding(old, slot as u32)
-                    }))
-                }
-            });
+        let queued_grid_wheel = current
+            .as_ref()
+            .filter(|frame| frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene))
+            .and_then(|frame| Some((frame, frame.grid_viewports.as_ref()?, grid_viewports?)))
+            .map_or(
+                [None; MAX_APP_CONTROLS_PER_FIGURE],
+                |(frame, old, incoming)| {
+                    if Arc::ptr_eq(&old.bindings, &incoming.bindings) {
+                        frame.queued_grid_wheel
+                    } else {
+                        std::array::from_fn(|slot| {
+                            frame.queued_grid_wheel[slot]
+                                .filter(|_| incoming.shares_binding(old, slot as u32))
+                        })
+                    }
+                },
+            );
         let scrolls = requested_grid_scroll.is_some();
         #[cfg(feature = "egui-overlay")]
         let scrolls = scrolls || queued_grid_wheel.iter().any(Option::is_some);
         let mut previous = current.take();
-        let same_scene = !scrolls && previous.as_ref().is_some_and(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
-        });
-        let same_frame = same_scene && previous.as_ref().is_some_and(|frame| frame.presented.is_some());
+        let same_scene = !scrolls
+            && previous.as_ref().is_some_and(|frame| {
+                frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
+            });
+        let same_frame = same_scene
+            && previous
+                .as_ref()
+                .is_some_and(|frame| frame.presented.is_some());
         let previous_menu = previous.as_ref().filter(|_| same_frame).and_then(|frame| {
             let geometry = frame.presented.as_ref()?;
             geometry.painted_menu_bar.clone()
         });
         let previous_context_popup = previous
-            .as_ref().filter(|_| same_frame)
+            .as_ref()
+            .filter(|_| same_frame)
             .and_then(|frame| frame.presented.as_ref()?.painted_context_popup.clone());
         #[cfg(feature = "egui-overlay")]
-        let prior_grid_scroll = match previous.as_ref().filter(|frame| frame.figure.shares_lease(figure))
+        let prior_grid_scroll = match previous
+            .as_ref()
+            .filter(|frame| frame.figure.shares_lease(figure))
             .and_then(|frame| Some((frame, frame.grid_viewports.as_ref()?, grid_viewports?)))
         {
             Some((frame, old, incoming)) if Arc::ptr_eq(&old.bindings, &incoming.bindings) => {
@@ -1374,7 +1538,11 @@ impl AppGeometrySurface {
             }
             Some((frame, old, incoming)) => std::array::from_fn(|slot| {
                 let same = incoming.shares_binding(old, slot as u32);
-                if same { frame.grid_scroll_offsets[slot] } else { [0.0; 2] }
+                if same {
+                    frame.grid_scroll_offsets[slot]
+                } else {
+                    [0.0; 2]
+                }
             }),
             None => [[0.0; 2]; MAX_APP_CONTROLS_PER_FIGURE],
         };
@@ -1387,13 +1555,16 @@ impl AppGeometrySurface {
         });
         #[cfg(any(feature = "egui-overlay", test))]
         let secondary_press = previous
-            .as_mut().filter(|_| same_frame)
+            .as_mut()
+            .filter(|_| same_frame)
             .and_then(|frame| frame.secondary_press.take());
         // A routine redraw does not unpaint the last acknowledged layout.
         // Carry only its measurements; hit maps, editor/menu receipts and
         // pending scroll commands still require their own presented frame.
         let repaint_readback = previous.as_mut().filter(|_| same_scene).and_then(|frame| {
-            frame.presented.as_mut()
+            frame
+                .presented
+                .as_mut()
                 .map(|presented| std::mem::take(&mut presented.layout))
                 .or_else(|| frame.repaint_readback.take())
         });
@@ -1402,15 +1573,16 @@ impl AppGeometrySurface {
         let mut visible_context_popup = None;
         let mut wake_popup = None;
         let (input, editor, editor_successor) = match previous {
-            Some(previous) if same_frame =>
-            {
+            Some(previous) if same_frame => {
                 input_epoch = Some(previous.input.epoch);
                 preserved_editor_epoch = Some(previous.editor_epoch);
                 visible_context_popup = previous.visible_context_popup;
                 (previous.input, previous.editor, previous.editor_successor)
             }
             Some(previous)
-                if !scrolls && previous.presented.is_some() && previous.continues_editor_to(figure, scene) =>
+                if !scrolls
+                    && previous.presented.is_some()
+                    && previous.continues_editor_to(figure, scene) =>
             {
                 // Retire every old event before a new exact scene can render.
                 // The editor handle itself cannot issue events until ack.
@@ -1505,7 +1677,8 @@ impl AppGeometrySurface {
         slot: Option<u32>,
         menu_leaf: Option<u32>,
     ) -> Option<AppSurfaceGesture> {
-        self.acknowledge_frame(attempt, geometry, slot, menu_leaf).flatten()
+        self.acknowledge_frame(attempt, geometry, slot, menu_leaf)
+            .flatten()
     }
 
     /// A specific attempt must have presented even when there was no button
@@ -1621,38 +1794,48 @@ impl AppGeometrySurface {
         });
         let context_leaf = geometry.context_leaf;
         let mut context_branch_intent = false;
-        let context = attempt.previous_context_popup.as_ref().and_then(|previous| {
-            let popup = geometry.painted_context_popup.as_ref()?;
-            if !Arc::ptr_eq(&popup.identity.opening_frame, &previous.identity.opening_frame)
-                || !Arc::ptr_eq(&previous.identity.input, &current.input)
-                || !Arc::ptr_eq(&popup.identity.input, &current.input)
-                || !popup.identity.tree_is_current()
-            {
-                return None;
-            }
-            let (slot, branch_opened) = if let Some(slot) = context_leaf {
-                let bit = 1_u64.checked_shl(slot)?;
-                if previous.leaves & popup.leaves & bit == 0 {
+        let context = attempt
+            .previous_context_popup
+            .as_ref()
+            .and_then(|previous| {
+                let popup = geometry.painted_context_popup.as_ref()?;
+                if !Arc::ptr_eq(
+                    &popup.identity.opening_frame,
+                    &previous.identity.opening_frame,
+                ) || !Arc::ptr_eq(&previous.identity.input, &current.input)
+                    || !Arc::ptr_eq(&popup.identity.input, &current.input)
+                    || !popup.identity.tree_is_current()
+                {
                     return None;
                 }
-                (slot, false)
-            } else {
-                let opened = previous.branches.painted & popup.branches.painted
-                    & popup.branches.opened & popup.branches.pointer_engaged
-                    & !previous.branches.opened;
-                context_branch_intent = opened != 0;
-                if opened.count_ones() != 1 {
-                    return None;
-                }
-                (opened.trailing_zeros(), true)
-            };
-            Some((slot, GestureOrigin::ContextPopup {
-                source: popup.identity.source.clone(),
-                interaction: popup.identity.interaction,
-                programmatic_tree: popup.identity.programmatic_tree.clone(),
-                branch_opened,
-            }))
-        });
+                let (slot, branch_opened) = if let Some(slot) = context_leaf {
+                    let bit = 1_u64.checked_shl(slot)?;
+                    if previous.leaves & popup.leaves & bit == 0 {
+                        return None;
+                    }
+                    (slot, false)
+                } else {
+                    let opened = previous.branches.painted
+                        & popup.branches.painted
+                        & popup.branches.opened
+                        & popup.branches.pointer_engaged
+                        & !previous.branches.opened;
+                    context_branch_intent = opened != 0;
+                    if opened.count_ones() != 1 {
+                        return None;
+                    }
+                    (opened.trailing_zeros(), true)
+                };
+                Some((
+                    slot,
+                    GestureOrigin::ContextPopup {
+                        source: popup.identity.source.clone(),
+                        interaction: popup.identity.interaction,
+                        programmatic_tree: popup.identity.programmatic_tree.clone(),
+                        branch_opened,
+                    },
+                ))
+            });
         // A menu hit never becomes a canvas control hit, even if its exact
         // prior leaf acknowledgement is missing.
         let selected = if context_leaf.is_some() || context_branch_intent {
@@ -1684,19 +1867,30 @@ impl AppGeometrySurface {
         {
             current.editor.take().expect("checked focus").retire();
         }
-        let popup = geometry.painted_context_popup.as_ref().filter(|popup| {
-            Arc::ptr_eq(&popup.identity.input, &current.input)
-                && popup.identity.visibility.acknowledge_visible()
-        }).map(|popup| popup.identity.visibility.clone());
+        let popup = geometry
+            .painted_context_popup
+            .as_ref()
+            .filter(|popup| {
+                Arc::ptr_eq(&popup.identity.input, &current.input)
+                    && popup.identity.visibility.acknowledge_visible()
+            })
+            .map(|popup| popup.identity.visibility.clone());
         let prior = std::mem::replace(&mut current.visible_context_popup, popup);
-        let wake_popup = prior.filter(|prior| {
-            !current.visible_context_popup.as_ref().is_some_and(|next| Arc::ptr_eq(next, prior))
-        }).and_then(|prior| prior.close(ContextPopupClosure::Hidden));
+        let wake_popup = prior
+            .filter(|prior| {
+                !current
+                    .visible_context_popup
+                    .as_ref()
+                    .is_some_and(|next| Arc::ptr_eq(next, prior))
+            })
+            .and_then(|prior| prior.close(ContextPopupClosure::Hidden));
 
         #[cfg(feature = "egui-overlay")]
         {
-            current.presented_grid_scroll = attempt.programmatic_grid_scroll
-                .as_ref().map(|request| Arc::downgrade(&request.0));
+            current.presented_grid_scroll = attempt
+                .programmatic_grid_scroll
+                .as_ref()
+                .map(|request| Arc::downgrade(&request.0));
         }
         #[cfg(feature = "egui-overlay")]
         for painted in &geometry.layout.grid_scroll {
@@ -1759,9 +1953,9 @@ impl AppGeometrySurface {
         slot: u32,
     ) -> Option<GridScrollProjection> {
         let guard = self.0 .0.lock().expect("app geometry surface poisoned");
-        let frame = guard.as_ref().filter(|frame| {
-            frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene)
-        })?;
+        let frame = guard
+            .as_ref()
+            .filter(|frame| frame.figure.shares_lease(figure) && frame.scene.shares_lease(scene))?;
         Some(frame.acknowledged_layout()?.grid_scroll(slot)?.projection)
     }
 
@@ -1772,7 +1966,11 @@ impl AppGeometrySurface {
     #[cfg(feature = "egui-overlay")]
     #[doc(hidden)]
     pub fn read_grid_components_in_view(&self, request: GridViewportRead<'_>) -> Option<Vec<u8>> {
-        let GraphicsReceiverKind::AppControl { figure: owner, slot } = request.grid.kind() else {
+        let GraphicsReceiverKind::AppControl {
+            figure: owner,
+            slot,
+        } = request.grid.kind()
+        else {
             return None;
         };
         if owner != request.scene.figure()
@@ -1789,11 +1987,19 @@ impl AppGeometrySurface {
             return None;
         }
         let painted = frame.acknowledged_layout()?;
-        Some(request.components.iter().map(|component| u8::from(match *component {
-            GraphicsGridChild::AppControl(slot) => painted.get(slot).is_some(),
-            GraphicsGridChild::UiTable(id) => painted.table_position(id).is_some(),
-            GraphicsGridChild::UiAxes(index) => painted.grid_axes_in_view(index),
-        })).collect())
+        Some(
+            request
+                .components
+                .iter()
+                .map(|component| {
+                    u8::from(match *component {
+                        GraphicsGridChild::AppControl(slot) => painted.get(slot).is_some(),
+                        GraphicsGridChild::UiTable(id) => painted.table_position(id).is_some(),
+                        GraphicsGridChild::UiAxes(index) => painted.grid_axes_in_view(index),
+                    })
+                })
+                .collect(),
+        )
     }
 
     pub fn read_axes_geometry(
@@ -1813,7 +2019,12 @@ impl AppGeometrySurface {
     #[cfg(feature = "egui-overlay")]
     pub(crate) fn grid_axes_at(&self, point: [f32; 2]) -> Option<usize> {
         let guard = self.0 .0.lock().expect("app geometry surface poisoned");
-        guard.as_ref()?.presented.as_ref()?.secondary.grid_axes_at(point)
+        guard
+            .as_ref()?
+            .presented
+            .as_ref()?
+            .secondary
+            .grid_axes_at(point)
     }
 
     pub fn menu_bar_presentation(
@@ -1846,7 +2057,13 @@ impl AppGeometrySurface {
         })
     }
 
-    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
     pub(crate) fn focused_context_presentation(
         &self,
         figure: &GraphicsReceiverRef,
@@ -1921,7 +2138,13 @@ impl AppGeometrySurface {
         })
     }
 
-    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
     pub(crate) fn take_line_context_trigger(
         &self,
         figure: &GraphicsReceiverRef,
@@ -1935,9 +2158,14 @@ impl AppGeometrySurface {
                 && frame.presented.is_some()
                 && frame.input.live.load(Ordering::Acquire)
         })?;
-        let hit = frame.secondary_click.as_ref().filter(|hit| {
-            hit.line.is_some_and(|point| point.physical == sampled_pixel)
-        })?.clone();
+        let hit = frame
+            .secondary_click
+            .as_ref()
+            .filter(|hit| {
+                hit.line
+                    .is_some_and(|point| point.physical == sampled_pixel)
+            })?
+            .clone();
         frame.secondary_click = None;
         frame.focused_context = None;
         Some(PresentedContextTrigger {
@@ -2026,7 +2254,9 @@ mod tests {
             .is_none());
         assert_eq!(surface.read(&figure, &scene, 3), Some(geometry));
         assert_eq!(surface.read_axes_geometry(&figure, &scene, 0), Some(axes));
-        assert!(surface.read_axes_geometry(&figure, &GraphicsSceneLease::candidate(4), 0).is_none());
+        assert!(surface
+            .read_axes_geometry(&figure, &GraphicsSceneLease::candidate(4), 0)
+            .is_none());
         let menu_receipt = surface
             .menu_bar_presentation(&figure, &scene, &menu)
             .unwrap();
@@ -2126,14 +2356,12 @@ mod tests {
             }
             #[cfg(feature = "egui-overlay")]
             if table_on_top.get() {
-                frame
-                    .secondary
-                    .push_ui_table(
-                        [2.0, 2.0, 15.0, 20.0],
-                        3,
-                        parent.get(),
-                        ContextTableLayout::direct_preview(table_full.get(), 2, 3),
-                    );
+                frame.secondary.push_ui_table(
+                    [2.0, 2.0, 15.0, 20.0],
+                    3,
+                    parent.get(),
+                    ContextTableLayout::direct_preview(table_full.get(), 2, 3),
+                );
             }
             if blocker {
                 frame.secondary.push([9.0, 11.0, 20.0, 21.0], None);
@@ -2293,25 +2521,40 @@ mod tests {
         );
         let branch_frame = |open| {
             let mut frame = sample();
-            frame.record_context_popup(&popup, 0, None, MenuBranches {
-                painted: 1 << 8,
-                opened: if open { 1 << 8 } else { 0 },
-                pointer_engaged: if open { 1 << 8 } else { 0 },
-            });
-            surface.presented_with_gesture(surface.begin(&figure, &scene).unwrap(), frame, None, None)
+            frame.record_context_popup(
+                &popup,
+                0,
+                None,
+                MenuBranches {
+                    painted: 1 << 8,
+                    opened: if open { 1 << 8 } else { 0 },
+                    pointer_engaged: if open { 1 << 8 } else { 0 },
+                },
+            );
+            surface.presented_with_gesture(
+                surface.begin(&figure, &scene).unwrap(),
+                frame,
+                None,
+                None,
+            )
         };
         assert!(branch_frame(false).is_none());
         let branch = branch_frame(true).expect("newly painted selected branch");
         assert_eq!(branch.slot(), 8);
         assert!(branch.context_branch_opened());
         assert_eq!(branch.context_interaction(), Some(expected));
-        assert!(branch_frame(true).is_none(), "repainting the open branch does not fire again");
+        assert!(
+            branch_frame(true).is_none(),
+            "repainting the open branch does not fire again"
+        );
         let mut visible = std::pin::pin!(popup.presentation().observe_closed().unwrap());
         let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
         assert!(std::future::Future::poll(visible.as_mut(), &mut cx).is_pending());
         let removal = surface.begin(&figure, &scene).unwrap();
-        assert!(std::future::Future::poll(visible.as_mut(), &mut cx).is_pending(),
-            "preparing a frame is not a visible change");
+        assert!(
+            std::future::Future::poll(visible.as_mut(), &mut cx).is_pending(),
+            "preparing a frame is not a visible change"
+        );
         assert!(surface.presented(removal, sample()));
         assert_eq!(
             std::future::Future::poll(visible.as_mut(), &mut cx),
@@ -2339,37 +2582,60 @@ mod tests {
                 row_header: false,
                 column_header: false,
             };
-            assert_eq!(table_hit.interaction_coordinates(), Some(ContextInteractionCoordinates {
-                table: Some(cell),
-                ..expected
-            }));
+            assert_eq!(
+                table_hit.interaction_coordinates(),
+                Some(ContextInteractionCoordinates {
+                    table: Some(cell),
+                    ..expected
+                })
+            );
             advance(down, false);
             table_full.set([2., 2., 22., 65.]);
             advance(None, false);
             advance(up, false);
-            assert!(surface.take_secondary_click(&figure, &scene).unwrap().interaction_coordinates().is_none(),
-                "the same table identity cannot supply typed data from a changed grid");
+            assert!(
+                surface
+                    .take_secondary_click(&figure, &scene)
+                    .unwrap()
+                    .interaction_coordinates()
+                    .is_none(),
+                "the same table identity cannot supply typed data from a changed grid"
+            );
             advance(down, false);
             advance(up, false);
-            let read_table_hit = || surface.take_secondary_click(&figure, &scene).unwrap()
-                .interaction_coordinates().unwrap().table.unwrap();
-            assert_eq!(read_table_hit(), runmat_value::ContextTableInteraction {
-                display_row: None,
-                row: None,
-                column_header: true,
-                ..cell
-            });
+            let read_table_hit = || {
+                surface
+                    .take_secondary_click(&figure, &scene)
+                    .unwrap()
+                    .interaction_coordinates()
+                    .unwrap()
+                    .table
+                    .unwrap()
+            };
+            assert_eq!(
+                read_table_hit(),
+                runmat_value::ContextTableInteraction {
+                    display_row: None,
+                    row: None,
+                    column_header: true,
+                    ..cell
+                }
+            );
             table_full.set([2., 2., 22., 32.]);
             advance(down, false);
             advance(up, false);
-            assert_eq!(read_table_hit(), runmat_value::ContextTableInteraction {
-                display_row: None,
-                display_column: None,
-                row: None,
-                column: None,
-                row_header: false,
-                column_header: false,
-            }, "preview footer is not a source data row or header");
+            assert_eq!(
+                read_table_hit(),
+                runmat_value::ContextTableInteraction {
+                    display_row: None,
+                    display_column: None,
+                    row: None,
+                    column: None,
+                    row_header: false,
+                    column_header: false,
+                },
+                "preview footer is not a source data row or header"
+            );
         }
 
         #[cfg(feature = "egui-overlay")]
@@ -2388,7 +2654,10 @@ mod tests {
         advance(down, false);
         advance(up, false);
         let current_editor = surface.take_secondary_click(&figure, &scene).unwrap();
-        assert_eq!(current_editor.target(), SecondaryTarget::AppEditor(replacement_editor));
+        assert_eq!(
+            current_editor.target(),
+            SecondaryTarget::AppEditor(replacement_editor)
+        );
         assert!(current_editor.interaction_coordinates().is_none());
         *editor.borrow_mut() = None;
 
@@ -2396,8 +2665,10 @@ mod tests {
         // in two acknowledged frames of the exact selected surface.
         surface.invalidate();
         let focus = |slot, request| {
-            let mut geometry = AppFrameGeometry::default();
-            geometry.figure_viewport = Some([6., 8., 86., 68.]);
+            let mut geometry = AppFrameGeometry {
+                figure_viewport: Some([6., 8., 86., 68.]),
+                ..AppFrameGeometry::default()
+            };
             geometry.secondary.set_viewport([6., 12., 86., 68.]);
             geometry
                 .secondary
@@ -2412,27 +2683,41 @@ mod tests {
         assert!(surface.take_context_trigger(&figure, &scene).is_none());
         focus(2, true);
         assert!(surface.take_context_trigger(&figure, &scene).is_none());
-        #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
+        #[cfg(all(
+            feature = "egui-overlay",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "web", target_arch = "wasm32")
+            )
+        ))]
         let pressed_focus = {
-            let receipt = surface.focused_context_presentation(&figure, &scene).unwrap();
+            let receipt = surface
+                .focused_context_presentation(&figure, &scene)
+                .unwrap();
             assert!(receipt.admits(&figure, &scene));
             let foreign = GraphicsReceiverRef::issued(figure.kind(), 2);
             assert!(!receipt.admits(&foreign, &scene));
             receipt
         };
         focus(2, true);
-        #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
-        assert!(!pressed_focus.admits(&figure, &scene), "an equivalent repaint retires a previously captured key");
+        #[cfg(all(
+            feature = "egui-overlay",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "web", target_arch = "wasm32")
+            )
+        ))]
+        assert!(
+            !pressed_focus.admits(&figure, &scene),
+            "an equivalent repaint retires a previously captured key"
+        );
         let focused = surface.take_context_trigger(&figure, &scene).unwrap();
         assert_eq!(focused.target(), SecondaryTarget::AppControl(2));
         assert_eq!(focused.position(), [16., 23.]);
         assert_eq!(focused.interaction_coordinates(), None);
         assert!(surface.take_context_trigger(&figure, &scene).is_none());
 
-        let context = GraphicsReceiverRef::issued(
-            GraphicsReceiverKind::Menu,
-            1,
-        );
+        let context = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
         let tree = Arc::new(AtomicBool::new(true));
         let explicit = |point| {
             ProgrammaticContextPopup::new(
@@ -2611,34 +2896,56 @@ mod tests {
             secondary(&mut geometry);
             let point = [30., 15.];
             geometry.secondary_contacts = SecondaryContacts::selected();
-            geometry.secondary_contacts.push(SecondaryContact::Press(point));
-            geometry.secondary_contacts.push(SecondaryContact::Release { point, clicked: true });
+            geometry
+                .secondary_contacts
+                .push(SecondaryContact::Press(point));
+            geometry.secondary_contacts.push(SecondaryContact::Release {
+                point,
+                clicked: true,
+            });
             assert!(surface.presented(surface.begin(&figure, &scene).unwrap(), geometry));
             let trigger = surface.take_secondary_click(&figure, &scene).unwrap();
-            let (anchor, opening) = trigger.prepare_opening_for(
-                ContextPopupAttachment {
-                    figure: figure.clone(),
-                    target: control.clone(),
-                    menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 4),
-                    menu_slot: 4,
-                },
-                Some(&original_focus),
-            ).unwrap();
+            let (anchor, opening) = trigger
+                .prepare_opening_for(
+                    ContextPopupAttachment {
+                        figure: figure.clone(),
+                        target: control.clone(),
+                        menu: GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 4),
+                        menu_slot: 4,
+                    },
+                    Some(&original_focus),
+                )
+                .unwrap();
             assert!(opening.is_live());
-            assert!(opening.opening_editor().unwrap().control().shares_lease(&control));
+            assert!(opening
+                .opening_editor()
+                .unwrap()
+                .control()
+                .shares_lease(&control));
             let successor = next.clone();
-            ContextPopupOpening::new(anchor, async move {
-                Some(ContextPopupProjection {
-                    scene: successor,
-                    rows: vec![super::super::menu_bar::MenuBarItem {
-                        slot: 5, parent_slot: None, text: "Changed row".into(),
-                        tooltip: String::new(), foreground: None, accelerator: None,
-                        has_callback: false, visible: true, enabled: true, checked: false,
-                        separator: false,
-                    }],
-                    attachment_matches: Box::new(|| true),
-                })
-            }, || {})
+            ContextPopupOpening::new(
+                anchor,
+                async move {
+                    Some(ContextPopupProjection {
+                        scene: successor,
+                        rows: vec![super::super::menu_bar::MenuBarItem {
+                            slot: 5,
+                            parent_slot: None,
+                            text: "Changed row".into(),
+                            tooltip: String::new(),
+                            foreground: None,
+                            accelerator: None,
+                            has_callback: false,
+                            visible: true,
+                            enabled: true,
+                            checked: false,
+                            separator: false,
+                        }],
+                        attachment_matches: Box::new(|| true),
+                    })
+                },
+                || {},
+            )
         };
         let continuation = surface
             .prepare_editor_successor(&original_focus, &next)
@@ -2666,7 +2973,9 @@ mod tests {
         {
             use std::task::{Context, Poll, Waker};
             assert!(surface.editor_context_from_focus(&original_focus).is_none());
-            assert!(surface.editor_context_from_focus(&focus.open_receipt().unwrap()).is_some());
+            assert!(surface
+                .editor_context_from_focus(&focus.open_receipt().unwrap())
+                .is_some());
             assert!(matches!(
                 pending_popup.poll(&surface, &mut Context::from_waker(Waker::noop())),
                 Poll::Ready(Some(_))

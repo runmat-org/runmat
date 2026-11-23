@@ -369,7 +369,7 @@ pub fn validate_graph_attachment_name(name: &str) -> Result<(), &'static str> {
                 )
                 || (base.len() == 4
                     && (base.starts_with("COM") || base.starts_with("LPT"))
-                    && matches!(base.as_bytes()[3], b'0'..=b'9'))
+                    && base.as_bytes()[3].is_ascii_digit())
         })
     {
         return Err("attachment path must be a normalized portable project path");

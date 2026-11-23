@@ -337,7 +337,7 @@ fn numeric_coordinate(value: runmat_value::NumericScalar) -> Option<usize> {
     (number >= 1.0
         && number <= MAX_EXACT_INDEX.min(usize::MAX as u64) as f64
         && number.fract() == 0.0)
-        .then(|| number as usize)
+        .then_some(number as usize)
 }
 
 #[cfg(test)]
