@@ -97,6 +97,41 @@ fn string_scalar_without_quotes() {
     assert_eq!(captured, Value::string("<b>User text</b>\n"));
 }
 
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn formatted_display_text_flags_accept_numeric_zero_and_one() {
+    let render = |flag: Value| {
+        futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+            None,
+            Value::Bool(true),
+            test_support::builtin_arguments(vec![
+                Value::string("UseTrueFalseForLogical"),
+                flag.clone(),
+                Value::string("SuppressMarkup"),
+                flag,
+            ]),
+        ))
+    };
+    let words = render(Value::Bool(true)).unwrap();
+    let digits = render(Value::Bool(false)).unwrap();
+    assert_ne!(words, digits);
+    assert_eq!(render(Value::Num(1.0)).unwrap(), words);
+    assert_eq!(render(Value::Num(0.0)).unwrap(), digits);
+    assert_eq!(render(Value::Int(IntValue::U8(1))).unwrap(), words);
+    assert_eq!(
+        render(Value::Tensor(Tensor::new(vec![0.0], vec![1, 1]).unwrap())).unwrap(),
+        digits
+    );
+    for invalid in [
+        Value::Num(2.0),
+        Value::Num(f64::NAN),
+        Value::Tensor(Tensor::new(vec![0.0, 1.0], vec![1, 2]).unwrap()),
+        Value::string("true"),
+    ] {
+        assert!(render(invalid).is_err());
+    }
+}
+
 #[test]
 fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() {
     use runmat_value::{select_display_format_owner, DisplayFormatOwner};

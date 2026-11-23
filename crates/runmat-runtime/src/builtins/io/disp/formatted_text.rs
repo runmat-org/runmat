@@ -306,10 +306,22 @@ fn option_text<'a>(
     })
 }
 
+/// MathWorks documents these options as `false (0)` or `true (1)`, so a
+/// numeric 0 or 1 is accepted as well as a logical scalar.
 fn logical_flag(value: &Value, name: &str) -> BuiltinResult<bool> {
+    let numeric = |number: f64| match number {
+        0.0 => Ok(false),
+        1.0 => Ok(true),
+        _ => Err(invalid(&format!("{name} must be true, false, 1 or 0"))),
+    };
     match value {
         Value::Bool(flag) => Ok(*flag),
         Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
+        Value::Num(number) => numeric(*number),
+        Value::Int(number) => numeric(number.to_f64()),
+        Value::Tensor(tensor) if tensor.len() == 1 => {
+            numeric(tensor.as_f64_slice().map_or(f64::NAN, |data| data[0]))
+        }
         _ => Err(invalid(&format!("{name} must be a logical scalar"))),
     }
 }
