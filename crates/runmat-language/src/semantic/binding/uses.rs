@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    FeaBlock, FeaCallArgument, FeaExpression, FeaExpressionKind, FeaModuleItem, FeaName,
-    FeaReference, FeaStatementKind,
+    geometry_member, FeaBlock, FeaCallArgument, FeaDeclarationKind, FeaExpression,
+    FeaExpressionKind, FeaModuleItem, FeaName, FeaReference, FeaStatementKind,
 };
 
 use crate::{
@@ -40,6 +40,18 @@ pub(super) fn collect_symbol_uses(
                 collector.reference(target);
             }
             collector.block(&declaration.body);
+            // `design = <name>` names a design import.
+            if declaration.kind == FeaDeclarationKind::Geometry {
+                if let Some(FeaExpression {
+                    kind: FeaExpressionKind::Reference(reference),
+                    ..
+                }) = geometry_member(declaration, "design")
+                {
+                    if let [name] = reference.segments.as_slice() {
+                        collector.design(name);
+                    }
+                }
+            }
         }
     }
     uses.sort_by(|left, right| {
@@ -167,6 +179,21 @@ impl UseCollector<'_> {
             }
         }
         self.namespaced(reference);
+    }
+
+    /// The design a geometry's `design = <name>` names.
+    fn design(&mut self, name: &FeaName) {
+        let key = FeaSymbolKey {
+            kind: FeaSymbolKind::Design,
+            name: name.text.clone(),
+        };
+        let symbols = self.symbols;
+        if let Some(symbol) = symbols
+            .get(self.module)
+            .and_then(|symbols| symbols.get(&key))
+        {
+            self.push(symbol, name);
+        }
     }
 
     /// A reference to a declaration by its namespace: `material.aluminum`.

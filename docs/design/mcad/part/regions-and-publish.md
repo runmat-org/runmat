@@ -69,8 +69,10 @@ To add a region in the editor, run **Simulate › Region**. Give it a name, choo
 A study reads the part's face regions by name. With the `top` region above, this study geometry selects the face:
 
 ```fea fragment
+import { bracket } from "./bracket.part"
+
 geometry bracket {
-    file = "./bracket.part"
+    design = bracket
     region top : face { select name "top"; expect exactly_one }
 }
 ```

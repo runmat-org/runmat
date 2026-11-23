@@ -1,10 +1,12 @@
 mod declaration;
 mod expression;
+mod geometry_source;
 mod module;
 mod statement;
 
 pub use declaration::*;
 pub use expression::*;
+pub use geometry_source::*;
 pub use module::*;
 pub use statement::*;
 

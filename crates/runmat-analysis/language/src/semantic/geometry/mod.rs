@@ -631,7 +631,7 @@ fn assignment<'a>(
 }
 
 fn imported_file(statements: &[CheckedFeaStatement]) -> Option<&CheckedExpression> {
-    assignment(statements, "file")
+    assignment(statements, "file").or_else(|| assignment(statements, "design"))
 }
 
 fn source_format(path: &str) -> Option<GeometrySourceFormat> {

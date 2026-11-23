@@ -2467,7 +2467,7 @@
     },
     {
       "id": "geometry.source.mcad",
-      "title": "RunMat MCAD parts and assemblies as study geometry (`file = \"x.part\"` / `\"x.assembly\"`)",
+      "title": "RunMat MCAD parts and assemblies as study geometry (`import { x } from \"./x.part\"` with `design = x`)",
       "kind": "geometry",
       "area": "geometry",
       "status": "release",

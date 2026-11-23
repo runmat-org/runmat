@@ -36,6 +36,7 @@ where
     }
     builder.insert_and_visit(ParsedFeaModule::from_source(request.root));
     let resources = builder.load_resources();
+    let designs = builder.load_designs();
     FeaModuleGraph {
         root,
         source_root: request.source_root,
@@ -43,6 +44,7 @@ where
         modules: builder.modules,
         edges: builder.edges,
         resources,
+        designs,
         diagnostics: builder.diagnostics,
     }
 }
@@ -126,6 +128,49 @@ where
         resources
     }
 
+    /// Read the parts and assemblies the modules name: design imports, and `file =` paths to a
+    /// design, whose error names the import to write. A path that does not resolve or a file
+    /// that cannot be read is left out here; host inspection reports it at the geometry that
+    /// reads it.
+    fn load_designs(&mut self) -> BTreeMap<LogicalSourcePath, super::FeaDesignSource> {
+        let mut designs = BTreeMap::new();
+        let mut named = Vec::new();
+        for (path, module) in &self.modules {
+            let Some(syntax) = &module.syntax else {
+                continue;
+            };
+            for item in &syntax.items {
+                if let FeaModuleItem::Import(import) = item {
+                    if import.imports_designs() {
+                        named.push((path.clone(), import.source.clone()));
+                    }
+                }
+            }
+            for (_, file) in syntax.geometry_files() {
+                if crate::is_design_source(&file.path) {
+                    named.push((path.clone(), file.path));
+                }
+            }
+        }
+        for (module, relative) in named {
+            let Ok(target) = resolve_logical_path(&self.source_root, &module, &relative) else {
+                continue;
+            };
+            if designs.contains_key(&target) {
+                continue;
+            }
+            if let Ok(source) = self.host.load(&ModuleRequest {
+                referrer: Some(module),
+                logical_path: target.clone(),
+            }) {
+                if source.logical_path == target {
+                    designs.insert(target, super::FeaDesignSource::new(source));
+                }
+            }
+        }
+        designs
+    }
+
     fn insert_and_visit(&mut self, module: ParsedFeaModule) {
         let path = module.source.logical_path.clone();
         self.diagnostics.extend(module.diagnostics.iter().cloned());
@@ -147,7 +192,7 @@ where
                     .items
                     .iter()
                     .filter_map(|item| match item {
-                        FeaModuleItem::Import(import) if !import.imports_functions() => {
+                        FeaModuleItem::Import(import) if import.imports_declarations() => {
                             Some(import.clone())
                         }
                         _ => None,

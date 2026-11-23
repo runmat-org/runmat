@@ -1,7 +1,10 @@
 // node --test scripts/fea/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { convertFeaSource, convertMarkdown, convertRust, RULES } from './convert-074.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { convertFeaSource, convertFile, convertMarkdown, convertRust, declaredDesign, RULES } from './convert-074.mjs';
 
 test('`none` settings take their named words', () => {
   const { text, rules } = convertFeaSource([
@@ -147,5 +150,96 @@ test('Rust literals convert: plain, raw and format strings', () => {
 });
 
 test('every rule is listed', () => {
-  assert.deepEqual(RULES.map(([name]) => name), ['imports', 'none_words']);
+  assert.deepEqual(RULES.map(([name]) => name), ['imports', 'design_imports', 'none_words']);
+});
+
+test('a part or assembly `file =` becomes an import and `design =`; `units` goes', () => {
+  const { text, rules } = convertFeaSource([
+    'runmat 0.7',
+    'std 1',
+    '',
+    '// The skid.',
+    'geometry skid {',
+    '    file = "../mechanical/landing_skid.part" // the part',
+    '    units = mm',
+    '    region body : solid { select name "skid"; expect exactly_one }',
+    '}',
+    '',
+    'geometry scan {',
+    '    file = "./scan.step"',
+    '    units = mm',
+    '}',
+  ].join('\n'));
+  assert.equal(text, [
+    'runmat 0.7',
+    'std 1',
+    '',
+    'import { landing_skid } from "../mechanical/landing_skid.part"',
+    '',
+    '// The skid.',
+    'geometry skid {',
+    '    design = landing_skid // the part',
+    '    region body : solid { select name "skid"; expect exactly_one }',
+    '}',
+    '',
+    'geometry scan {',
+    '    file = "./scan.step"',
+    '    units = mm',
+    '}',
+  ].join('\n'));
+  assert.deepEqual(rules, ['design_imports']);
+});
+
+test('design imports go after the other imports and merge with one of the same path', () => {
+  const { text } = convertFeaSource([
+    'import material steel from "./steel.fea"',
+    'import { other } from "./rig.assembly"',
+    'geometry a { file = "./rig.assembly"; units = mm',
+    '    region r : solid { select name "r"; expect exactly_one }',
+    '}',
+    'geometry b {',
+    '    units = m',
+    '    file = "./parts/arm-2.part"',
+    '}',
+    'geometry c {',
+    '    file = "./parts/arm-2.part"',
+    '}',
+  ].join('\n'));
+  assert.equal(text, [
+    'import { steel } from "./steel.fea"',
+    'import { other, rig } from "./rig.assembly"',
+    'import { arm_2 } from "./parts/arm-2.part"',
+    'geometry a { design = rig',
+    '    region r : solid { select name "r"; expect exactly_one }',
+    '}',
+    'geometry b {',
+    '    design = arm_2',
+    '}',
+    'geometry c {',
+    '    design = arm_2',
+    '}',
+  ].join('\n'));
+});
+
+test('a `.fea` file takes the name its design file declares', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-074-'));
+  fs.mkdirSync(path.join(folder, 'parts'));
+  fs.writeFileSync(path.join(folder, 'parts', 'arm.part'), '// Arm.\npart arm_study {\n}\n');
+  const study = path.join(folder, 'study.fea');
+  const text = convertFile(study, 'geometry g {\n    file = "./parts/arm.part"\n}\n');
+  assert.equal(text, 'import { arm_study } from "./parts/arm.part"\n\ngeometry g {\n    design = arm_study\n}\n');
+  assert.equal(declaredDesign('assembly rig {}\n', 'rig.assembly'), 'rig');
+  assert.equal(declaredDesign('part rig {}\n', 'rig.assembly'), null);
+  fs.rmSync(folder, { recursive: true });
+});
+
+test('`file =` outside a geometry, in Markdown and in Rust literals', () => {
+  // A design file's own `file` keys are not `.fea` geometry.
+  const rust = 'let d = "drawing d { view v = standard(model = { file = \\"b.part\\" }) }";\n'
+    + 'let s = "geometry plate {\\n    file = \\"../p/plate.part\\"\\n    units = mm\\n}\\n";\n';
+  const lines = convertRust(rust).split('\n');
+  assert.equal(lines[0], 'let d = "drawing d { view v = standard(model = { file = \\"b.part\\" }) }";');
+  assert.equal(lines[1], 'let s = "import { plate } from \\"../p/plate.part\\"\\n\\ngeometry plate {\\n    design = plate\\n}\\n";');
+  const page = convertMarkdown('```fea fragment\ngeometry bracket {\n    file = "./bracket.part"\n}\n```\n');
+  assert.equal(page, '```fea fragment\nimport { bracket } from "./bracket.part"\n\ngeometry bracket {\n    design = bracket\n}\n```\n');
 });

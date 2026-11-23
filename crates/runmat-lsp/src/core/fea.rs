@@ -371,7 +371,7 @@ pub async fn analyze_fea_source(
         if runmat_runtime::geometry::design_source::is_design_geometry(
             request.logical_path.as_str(),
         ) {
-            // A regeneration failure is reported by the check at the geometry's `file =`. An
+            // A regeneration failure is reported by the check at the geometry's `design =`. An
             // open editor buffer stands in for the design's own file.
             let text = source_overlays.get(&path).map(String::as_bytes);
             match runmat_runtime::geometry::design_source::design_geometry_async(&path, text).await

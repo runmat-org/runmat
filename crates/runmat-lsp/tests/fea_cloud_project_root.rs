@@ -146,10 +146,10 @@ fn without_roots_a_cloud_study_resolves_from_the_provider_root() {
 
 /// A study at `simulation/skid.fea` that meshes `../mechanical/body/landing_skid.part`.
 fn skid_study(part: &str) -> String {
-    format!("geometry skid {{\n    file = \"{part}\"\n    units = mm\n}}\n")
+    format!("import {{ landing_skid }} from \"{part}\"\n\ngeometry skid {{\n    design = landing_skid\n}}\n")
 }
 
-/// Whether the study's geometry `file =` was refused as escaping its source root.
+/// Whether the study's geometry `design =` was refused as escaping its source root.
 fn geometry_escapes(analysis: &FeaDocumentAnalysis, source: &str) -> bool {
     analysis.diagnostics(source).iter().any(|diagnostic| {
         diagnostic.code

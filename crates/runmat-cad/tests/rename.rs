@@ -324,9 +324,10 @@ fn an_input_rename_reaches_assemblies_that_set_it() {
 #[test]
 fn a_region_rename_reaches_studies_whose_geometry_reads_the_part() {
     use runmat_cad::syntax::rename::rename_region_in_study;
-    let study = r#"geometry bracket {
-    file = "../parts/bracket.part"
-    units = mm
+    let study = r#"import { bracket } from "../parts/bracket.part"
+
+geometry bracket {
+    design = bracket
     region mount : face { select name "mount"; expect exactly_one }
 }
 

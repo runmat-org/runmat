@@ -32,6 +32,11 @@ pub struct FeaModuleGraph {
     /// Non-FEA files a module reads at check time, by logical path: the board layout a
     /// `cross_section { stackup = "<file>" }` takes its layers from.
     pub resources: BTreeMap<LogicalSourcePath, SourceModule>,
+    /// The RunMat MCAD parts and assemblies the modules name, by logical path: the targets of
+    /// design imports and of `file =` paths to a design. They are read for the name they
+    /// declare and stay out of [`Self::source_digests`]: a design's geometry reaches the run
+    /// identity through its inspected geometry, as any geometry file's does.
+    pub designs: BTreeMap<LogicalSourcePath, super::FeaDesignSource>,
     pub diagnostics: Vec<FeaDiagnostic>,
 }
 
@@ -55,29 +60,19 @@ impl FeaModuleGraph {
                 .map(|request| request.module_path),
         );
         for (module_path, module) in &self.modules {
-            for item in module.syntax.iter().flat_map(|s| &s.items) {
-                let FeaModuleItem::Declaration(decl) = item else {
-                    continue;
-                };
-                if decl.kind != crate::FeaDeclarationKind::Geometry {
-                    continue;
-                }
-                for statement in &decl.body.statements {
-                    let crate::FeaStatementKind::Assignment { target, value, .. } = &statement.kind
-                    else {
-                        continue;
-                    };
-                    if target.segments.len() != 1 || target.segments[0].text != "file" {
-                        continue;
-                    }
-                    let crate::FeaExpressionKind::String(relative) = &value.kind else {
-                        continue;
-                    };
-                    let cad = resolve_logical_path(&self.source_root, module_path, relative)?;
-                    paths.insert(cad);
-                }
+            for (_, file) in module
+                .syntax
+                .iter()
+                .flat_map(|syntax| syntax.geometry_files())
+            {
+                paths.insert(resolve_logical_path(
+                    &self.source_root,
+                    module_path,
+                    &file.path,
+                )?);
             }
         }
+        paths.extend(self.designs.keys().cloned());
         Ok(paths)
     }
     pub fn is_valid(&self) -> bool {

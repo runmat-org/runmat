@@ -15,8 +15,9 @@ impl FeaImportName {
     }
 }
 
-/// `import { a, b as c } from "<path>"`. A `.m` path imports RunMat functions; any other
-/// path imports every top-level declaration of each name in that `.fea` file.
+/// `import { a, b as c } from "<path>"`. A `.m` path imports RunMat functions, and a `.part` or
+/// `.assembly` path imports the RunMat MCAD design that file declares. Any other path imports
+/// every top-level declaration of each name in that `.fea` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeaImport {
     pub names: Vec<FeaImportName>,
@@ -30,11 +31,30 @@ impl FeaImport {
     pub fn imports_functions(&self) -> bool {
         is_function_source(&self.source)
     }
+
+    /// Whether the import names a RunMat MCAD part or assembly, which its path decides.
+    pub fn imports_designs(&self) -> bool {
+        is_design_source(&self.source)
+    }
+
+    /// Whether the import names `.fea` declarations: neither functions nor a design.
+    pub fn imports_declarations(&self) -> bool {
+        !self.imports_functions() && !self.imports_designs()
+    }
 }
 
 /// Whether an import path names a RunMat function file (`.m`).
 pub fn is_function_source(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".m")
+}
+
+/// Whether a path names a RunMat MCAD part or assembly (`.part`, `.assembly`), which a geometry
+/// names with `design = <name>`.
+pub fn is_design_source(path: &str) -> bool {
+    matches!(
+        crate::Dialect::for_path(path),
+        Some(crate::Dialect::Part | crate::Dialect::Assembly)
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -25,6 +25,11 @@ pub(super) fn extend_module_scope(
 ) {
     if let Some(symbols) = bound.symbols.get(path) {
         for symbol in symbols.values() {
+            // A design is named only in a geometry's `design = <name>`, which the binder
+            // resolves; it adds no expression name, so it never shadows an enum word.
+            if symbol.key.kind == FeaSymbolKind::Design {
+                continue;
+            }
             // An imported function is named bare (`impactPulse`); declarations by namespace.
             let path = if symbol.key.kind == FeaSymbolKind::Function {
                 vec![symbol.key.name.clone()]

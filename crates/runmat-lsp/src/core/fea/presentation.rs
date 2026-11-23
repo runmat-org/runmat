@@ -85,6 +85,7 @@ pub(super) fn active_parameter(source: &str, span: Span, offset: usize) -> usize
 pub(super) fn symbol_kind(kind: FeaSymbolKind) -> SymbolKind {
     match kind {
         FeaSymbolKind::Function => SymbolKind::FUNCTION,
+        FeaSymbolKind::Design => SymbolKind::FILE,
         FeaSymbolKind::Material | FeaSymbolKind::Table => SymbolKind::STRUCT,
         FeaSymbolKind::Study | FeaSymbolKind::Sweep | FeaSymbolKind::Execution => {
             SymbolKind::OBJECT
@@ -96,6 +97,7 @@ pub(super) fn symbol_kind(kind: FeaSymbolKind) -> SymbolKind {
 pub(super) fn completion_kind(kind: FeaSymbolKind) -> CompletionItemKind {
     match kind {
         FeaSymbolKind::Function => CompletionItemKind::FUNCTION,
+        FeaSymbolKind::Design => CompletionItemKind::FILE,
         FeaSymbolKind::Material | FeaSymbolKind::Table => CompletionItemKind::STRUCT,
         FeaSymbolKind::Geometry | FeaSymbolKind::Mesh | FeaSymbolKind::Model => {
             CompletionItemKind::CLASS
@@ -128,9 +130,9 @@ pub(super) const fn declaration_kind_name(kind: FeaDeclarationKind) -> &'static 
 }
 
 /// How a source names a symbol: `geometry.bracket` for a declaration, the bare name for an
-/// imported function.
+/// imported function or design.
 pub(super) fn symbol_label(key: &FeaSymbolKey) -> String {
-    if key.kind == FeaSymbolKind::Function {
+    if key.kind.is_bare() {
         key.name.clone()
     } else {
         format!("{}.{}", symbol_kind_name(key.kind), key.name)

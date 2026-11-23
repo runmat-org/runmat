@@ -27,9 +27,10 @@ const PART: &str = r#"part plate {
 }
 "#;
 
-const STUDY: &str = r#"geometry plate {
-    file = "../parts/plate.part"
-    units = mm
+const STUDY: &str = r#"import { plate } from "../parts/plate.part"
+
+geometry plate {
+    design = plate
     region mount : face { select name "mount"; expect exactly_one }
 }
 
