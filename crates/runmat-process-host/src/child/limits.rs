@@ -26,7 +26,10 @@ impl ResourceLimits {
 /// Observe the current process limit used by the owned native child
 /// launcher. A missing or unsupported limit is distinct from a finite one.
 pub fn current_process_memory_limit() -> ProcessHostResult<Option<u64>> {
+    // `rlim_t` is not u64 on every Linux target, and later cfg blocks follow
+    // this one, so the cast and the early return stay.
     #[cfg(target_os = "linux")]
+    #[allow(clippy::needless_return, clippy::unnecessary_cast)]
     {
         let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
         // getrlimit initializes the whole structure on success.
