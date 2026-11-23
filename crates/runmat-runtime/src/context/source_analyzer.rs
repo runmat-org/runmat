@@ -118,7 +118,42 @@ pub struct AnalyzedSource {
     pub complexity: Vec<AnalyzerComplexity>,
 }
 
+/// One node of a parse tree in preorder (source order). Offsets and lines
+/// are 1-based and count characters, so they index the original text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseTreeNode {
+    /// Node kind name, such as `FUNCTION`, `ID` or `ANONID`.
+    pub kind: String,
+    /// Token text for leaf nodes (names and literals); empty otherwise.
+    pub text: String,
+    /// 1-based character offset of the node's first character.
+    pub position: usize,
+    /// 1-based line of the node's first character.
+    pub line: usize,
+    /// 1-based line of the node's last character.
+    pub last_line: usize,
+    /// 0-based index of the enclosing node; `None` for top-level nodes.
+    pub parent: Option<usize>,
+}
+
 pub trait RuntimeSourceAnalyzer {
+    /// Parse MATLAB source text into a flat preorder node table. A syntax
+    /// error yields a single `ERR` node whose text is the parser message.
+    fn parse_tree(
+        &self,
+        runtime: RuntimeContext,
+        source: String,
+    ) -> RuntimeServiceFuture<Result<Vec<ParseTreeNode>, RuntimeError>> {
+        let _ = (runtime, source);
+        Box::pin(async {
+            Err(
+                crate::build_runtime_error("mtree: this host does not provide a source parser")
+                    .with_identifier("RunMat:mtree:ParserUnavailable")
+                    .build(),
+            )
+        })
+    }
+
     /// Paths come from the invocation's admitted filesystem and search
     /// resolution. Return one report per requested file, in request order.
     fn analyze(

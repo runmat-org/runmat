@@ -294,6 +294,32 @@ impl SettingsReceiver {
             identity,
         })
     }
+    /// Visible children of a group in name order. Hidden children stay
+    /// reachable by exact name but are not listed.
+    pub async fn visible_children(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Vec<(String, SettingsReceiverKind)>, PreferenceServiceError> {
+        let snapshot = self.snapshot(runtime).await?;
+        let Node::Group(group) = resolve(&snapshot, &self.identity)? else {
+            return Err(invalid("settings children require a group"));
+        };
+        let mut children = group
+            .groups
+            .iter()
+            .filter(|(_, child)| !child.hidden)
+            .map(|(name, _)| (name.clone(), SettingsReceiverKind::Group))
+            .chain(
+                group
+                    .settings
+                    .iter()
+                    .filter(|(_, setting)| !setting.hidden)
+                    .map(|(name, _)| (name.clone(), SettingsReceiverKind::Setting)),
+            )
+            .collect::<Vec<_>>();
+        children.sort_by(|left, right| left.0.cmp(&right.0));
+        Ok(children)
+    }
     pub async fn has_group(
         &self,
         runtime: &RuntimeContext,
@@ -640,9 +666,6 @@ impl SettingsReceiver {
         };
         if setting.read_only {
             return Err(invalid("setting is read-only"));
-        }
-        if self.effective_validation(&snapshot)?.is_some() {
-            return Err(invalid("clearing a validated setting's temporary value requires qualified fallback semantics"));
         }
         let retired = {
             let mut settings = runtime.state().settings.borrow_mut();

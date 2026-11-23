@@ -84,6 +84,7 @@ pub(super) fn enter(
                     kind,
                 },
             )
+            .or_else(|| registry.profiler_script_name_owner(body.function))
     };
     use runmat_types::FunctionSourceRole;
     runtime.prepare_profiler_function_metadata(

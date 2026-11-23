@@ -147,9 +147,9 @@ pub use profiler::{
     ProfilerCollectorError, ProfilerCollectorStatus, ProfilerControlBudget,
     ProfilerControlParseError, ProfilerControlRequest, ProfilerControlResult,
     ProfilerControlStatus, ProfilerDefinitionSource, ProfilerDefinitionTarget, ProfilerFault,
-    ProfilerFunctionMetadataRecipe, ProfilerFunctionTotals, ProfilerHistoryMode,
-    ProfilerHistoryObservation, ProfilerInfoProjection, ProfilerInvocationObservation,
-    ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
+    ProfilerFunctionLineCoverage, ProfilerFunctionMetadataRecipe, ProfilerFunctionTotals,
+    ProfilerHistoryMode, ProfilerHistoryObservation, ProfilerInfoProjection,
+    ProfilerInvocationObservation, ProfilerKnownFieldAvailability, ProfilerKnownFunctionProjection,
     ProfilerKnownFunctionTableEvidence, ProfilerKnownFunctionTableProjection,
     ProfilerKnownReportProjection, ProfilerLanguageProjection, ProfilerLineInstructionSite,
     ProfilerLineKind, ProfilerLineObservation, ProfilerLiveStopReceipt, ProfilerNameOwnerRecipe,
@@ -254,7 +254,7 @@ pub mod preparation;
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerConfiguration, AnalyzerDiagnostic,
     AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits,
-    AnalyzerSuppression, AnalyzerSuppressionScope, RuntimeSourceAnalyzer,
+    AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode, RuntimeSourceAnalyzer,
 };
 
 #[cfg(feature = "plot-core")]

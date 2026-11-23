@@ -138,10 +138,46 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     let runmat_value::Value::Struct(fields) = paired.fields().value() else {
         panic!("known report fields")
     };
+    let precision = frozen.clock_precision();
+    let speed_hz = frozen.clock_speed_hz();
     assert_eq!(
-        fields.fields.keys().collect::<Vec<_>>(),
-        ["FunctionTable", "FunctionHistory"]
+        speed_hz,
+        runtime
+            .state()
+            .profiler
+            .borrow()
+            .collector
+            .as_ref()
+            .unwrap()
+            .processor_frequency_hz
+            .map(|sample| sample.get() as f64)
     );
+    assert_eq!(
+        paired.prerequisites.clock_speed_unavailable,
+        speed_hz.is_none()
+    );
+    let mut expected_fields = vec!["FunctionTable", "FunctionHistory"];
+    if let Some(precision) = precision {
+        expected_fields.push("ClockPrecision");
+        assert_eq!(
+            fields.fields["ClockPrecision"],
+            runmat_value::Value::Num(precision.as_secs_f64())
+        );
+    }
+    if let Some(speed_hz) = speed_hz {
+        expected_fields.push("ClockSpeed");
+        assert_eq!(
+            fields.fields["ClockSpeed"],
+            runmat_value::Value::Num(speed_hz)
+        );
+    }
+    expected_fields.push("Name");
+    assert_eq!(fields.fields.keys().collect::<Vec<_>>(), expected_fields);
+    let runmat_value::Value::CharArray(name) = &fields.fields["Name"] else {
+        panic!("profiler identity is a character row");
+    };
+    assert_eq!(name.try_row_string().unwrap().as_deref(), Some("RunMat"));
+    assert!(!fields.fields.contains_key("Overhead"));
     assert_eq!(&fields.fields["FunctionHistory"], projected.value());
     assert!(paired.history_truncated);
     assert_eq!(paired.row_availability().len(), frozen.functions().len());
@@ -162,6 +198,7 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
         .unwrap();
     assert_eq!(runtime.profiler_collector_status().unwrap().invocations, 3);
     runtime.clear_profiler_collector().unwrap();
+    assert_eq!(frozen.clock_speed_hz(), speed_hz);
     assert_eq!(frozen.functions()[0].inclusive_elapsed, parent_elapsed);
     assert_eq!(frozen.history().len(), 1);
 }
@@ -1578,6 +1615,7 @@ fn line_frame_with_policy(
 fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_owners() {
     use futures::executor::block_on;
     let (outer, outer_frame, definition) = line_frame_with_policy(2, true);
+    outer.profiler_install_line_sites(&definition);
     assert!(outer
         .profiler_begin_line_instruction(
             &definition,
@@ -1638,9 +1676,21 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     assert_eq!(snapshot.functions()[0].control_stopped_calls, 1);
     assert_eq!(snapshot.functions()[0].control_stopped_elapsed, a);
     assert_eq!(
-        snapshot.lines()[0].control_stopped_elapsed(),
+        snapshot.functions()[0].observed_line_coverage(),
+        &ProfilerFunctionLineCoverage {
+            calls_with_line_sites: 1,
+            mapped_instructions_started: 1,
+            mapped_instructions_control_stopped: 1,
+            ..ProfilerFunctionLineCoverage::default()
+        }
+    );
+    let mut retained = snapshot.lines_for_function(0);
+    assert_eq!(
+        retained.next().unwrap().control_stopped_elapsed(),
         line.control_stopped_elapsed()
     );
+    assert!(retained.next().is_none());
+    assert!(snapshot.lines_for_function(1).next().is_none());
     block_on(inner.control_profiler(ProfilerControlRequest::parse(&["resume"]).unwrap(), budget))
         .unwrap();
     let (fresh, fresh_frame) = inner.clone().enter_unidentified_profiler_frame().unwrap();

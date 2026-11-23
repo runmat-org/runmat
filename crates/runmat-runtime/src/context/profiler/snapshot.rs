@@ -3,9 +3,56 @@ use super::*;
 use crate::context::host_allocation::CapturedHostAllocation;
 
 #[derive(Default)]
-struct EdgeChain {
+struct ObservationChain {
     first: Option<usize>,
     last: Option<usize>,
+}
+
+/// Exact ordinary-interpreter line evidence for the calls that reached one
+/// retained function row. Missing sites and unavailable span visits describe
+/// this collector's observations, not all language call routes. These counts
+/// do not supply the MATLAB `ExecutedLines` matrix or `PartialData` flag.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProfilerFunctionLineCoverage {
+    pub calls_with_line_sites: usize,
+    pub calls_without_line_sites: usize,
+    pub mapped_instructions_started: u64,
+    pub mapped_instructions_completed: u64,
+    pub mapped_instructions_failed: u64,
+    pub mapped_instructions_control_stopped: u64,
+    pub mapped_instructions_unsettled: u64,
+    pub unavailable_vm_span_visits: u64,
+}
+
+impl ProfilerFunctionLineCoverage {
+    fn record_line(
+        &mut self,
+        observation: &ProfilerLineObservation,
+    ) -> Result<(), ProfilerCollectorError> {
+        let inc = |count: &mut u64, added: u64| -> Result<(), ProfilerCollectorError> {
+            *count = count
+                .checked_add(added)
+                .ok_or(ProfilerCollectorError::ArithmeticOverflow)?;
+            Ok(())
+        };
+        let Some((started, completed, failed)) = observation.instructions() else {
+            return inc(&mut self.unavailable_vm_span_visits, observation.visits());
+        };
+        let stopped = observation
+            .control_stopped_instructions()
+            .ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+        let unsettled = started
+            .checked_sub(completed)
+            .and_then(|remaining| remaining.checked_sub(stopped))
+            .filter(|_| failed <= completed)
+            .ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+        inc(&mut self.mapped_instructions_started, started)?;
+        inc(&mut self.mapped_instructions_completed, completed)?;
+        inc(&mut self.mapped_instructions_failed, failed)?;
+        inc(&mut self.mapped_instructions_control_stopped, stopped)?;
+        inc(&mut self.mapped_instructions_unsettled, unsettled)?;
+        Ok(())
+    }
 }
 
 pub struct ProfilerFunctionTotals {
@@ -32,8 +79,10 @@ pub struct ProfilerFunctionTotals {
     pub unidentified_direct_parent_calls: usize,
     /// Observed calls from this row to children without a FunctionTable row.
     pub unidentified_direct_child_calls: usize,
-    incoming: EdgeChain,
-    outgoing: EdgeChain,
+    incoming: ObservationChain,
+    outgoing: ObservationChain,
+    lines: ObservationChain,
+    observed_line_coverage: ProfilerFunctionLineCoverage,
 }
 impl ProfilerFunctionTotals {
     pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
@@ -57,6 +106,10 @@ impl ProfilerFunctionTotals {
     /// Exact retained source facts, without inferring MATLAB function names.
     pub fn source_facts(&self) -> Option<ProfilerDefinitionSource<'_>> {
         self.identity.source_facts()
+    }
+
+    pub fn observed_line_coverage(&self) -> &ProfilerFunctionLineCoverage {
+        &self.observed_line_coverage
     }
 }
 
@@ -106,6 +159,7 @@ pub struct ProfilerSnapshot {
     pub status: ProfilerCollectorStatus,
     pub history_mode: ProfilerHistoryMode,
     pub clock_domain: super::super::RuntimeObservationClockDomain,
+    processor_frequency_hz: Option<std::num::NonZeroU64>,
 }
 impl ProfilerSnapshot {
     pub fn has_indirect_recursion(&self) -> bool {
@@ -165,6 +219,17 @@ impl ProfilerSnapshot {
     pub fn lines(&self) -> &[ProfilerLineObservation] {
         &self.lines
     }
+    /// Exact line observations for one function-table row, in observation
+    /// order. This includes unavailable spans and does not synthesize
+    /// MATLAB ExecutedLines counts or coverage.
+    pub fn lines_for_function(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = &ProfilerLineObservation> {
+        let first = self.functions.get(index).and_then(|row| row.lines.first);
+        std::iter::successors(first, move |&line| self.lines[line].next_for_function)
+            .map(move |line| &self.lines[line])
+    }
     pub fn invocations(&self) -> &[ProfilerInvocationObservation] {
         &self.invocations
     }
@@ -180,7 +245,8 @@ impl ProfilerSnapshot {
         self.clock_domain.nominal_resolution()
     }
     pub fn clock_speed_hz(&self) -> Option<f64> {
-        None
+        self.processor_frequency_hz
+            .map(|frequency| frequency.get() as f64)
     }
 }
 struct FrozenInvocation {
@@ -191,6 +257,7 @@ struct FrozenInvocation {
     control_elapsed: Option<Duration>,
     failed: bool,
     script: bool,
+    line_sites: bool,
     script_definition: Option<ProfilerScriptDefinition>,
     metadata:
         Option<runmat_execution::resource::ExactShared<runmat_value::FunctionObservationMetadata>>,
@@ -289,7 +356,7 @@ impl RuntimeContext {
         let status = self
             .profiler_collector_status()
             .ok_or(ProfilerCollectorError::NotRunning)?;
-        let (gate, history_mode, domain) = {
+        let (gate, history_mode, domain, processor_frequency_hz) = {
             let mut state = self.state().profiler.borrow_mut();
             if state.snapshot_busy {
                 return Err(ProfilerCollectorError::TransitionConflict);
@@ -306,6 +373,7 @@ impl RuntimeContext {
             }
             let mode = collector.history_mode;
             let domain = collector.clock.domain().clone();
+            let processor_frequency_hz = collector.processor_frequency_hz;
             state.snapshot_busy = true;
             (
                 SnapshotGate {
@@ -315,6 +383,7 @@ impl RuntimeContext {
                 },
                 mode,
                 domain,
+                processor_frequency_hz,
             )
         };
         let owner = captured.control_owner();
@@ -335,6 +404,7 @@ impl RuntimeContext {
             status,
             history_mode,
             clock_domain: domain,
+            processor_frequency_hz,
         };
         for index in 0..status.invocations {
             checkpoint_snapshot(self, captured, &mut cooperation).await?;
@@ -351,6 +421,7 @@ impl RuntimeContext {
                     control_elapsed: entry.control_elapsed,
                     failed: entry.failed,
                     script: entry.script,
+                    line_sites: entry.line_sites,
                     script_definition: entry.script_definition.clone(),
                     metadata: entry.semantic.as_ref().and_then(|identity| {
                         match &identity._definition {
@@ -445,8 +516,10 @@ impl RuntimeContext {
                             child_elapsed: Duration::ZERO,
                             unidentified_direct_parent_calls: 0,
                             unidentified_direct_child_calls: 0,
-                            incoming: EdgeChain::default(),
-                            outgoing: EdgeChain::default(),
+                            incoming: ObservationChain::default(),
+                            outgoing: ObservationChain::default(),
+                            lines: ObservationChain::default(),
+                            observed_line_coverage: ProfilerFunctionLineCoverage::default(),
                         },
                     )?;
                     index
@@ -485,6 +558,12 @@ impl RuntimeContext {
             }
             let function = &mut snapshot.functions[index];
             function.calls += 1;
+            let coverage = &mut function.observed_line_coverage;
+            if invocation.line_sites {
+                coverage.calls_with_line_sites += 1;
+            } else {
+                coverage.calls_without_line_sites += 1;
+            }
             if invocation.parent.is_some() && parent_row.is_none() {
                 function.unidentified_direct_parent_calls += 1;
             }
@@ -524,6 +603,33 @@ impl RuntimeContext {
                     edge.completed += 1;
                     edge.elapsed = add(edge.elapsed, elapsed)?;
                 }
+            }
+        }
+        // A line is indexed by the exact frame that first observed it, not a
+        // name, file path, or source line number shared by other definitions.
+        // Reuse the invocation-to-function mapping built for history and avoid
+        // rescanning either inventory for each function in a report.
+        for index in 0..snapshot.lines.len() {
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
+            let observation = &snapshot.lines[index];
+            let first = observation.first_invocation();
+            if invocations
+                .get(first.ordinal)
+                .is_none_or(|entry| entry.id != first)
+            {
+                return Err(ProfilerCollectorError::InvalidLineMetadata);
+            }
+            let function =
+                mapping[first.ordinal].ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+            let row = &mut snapshot.functions[function];
+            if !observation.matches_identity(&row.identity) {
+                return Err(ProfilerCollectorError::InvalidLineMetadata);
+            }
+            row.observed_line_coverage.record_line(observation)?;
+            if let Some(previous) = row.lines.last.replace(index) {
+                snapshot.lines[previous].next_for_function = Some(index);
+            } else {
+                row.lines.first = Some(index);
             }
         }
         for (ordinal, invocation) in invocations.iter().enumerate() {

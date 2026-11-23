@@ -74,6 +74,7 @@ pub use run_test_hook::{
     selected_worker_plugin_receiver, SelectedRunTestHook, SelectedWorkerSuiteHook,
 };
 pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};
+pub(crate) use run_test_hook::{retrieve_group_value, store_group_value};
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{
     DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerExecution, TestRunnerOutput,

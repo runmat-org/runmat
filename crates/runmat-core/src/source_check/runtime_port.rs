@@ -11,8 +11,8 @@ use runmat_runtime::{
     context::{
         AnalyzedSource, AnalyzerConfiguration, AnalyzerDiagnostic, AnalyzerLocation,
         AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits, AnalyzerSuppression,
-        AnalyzerSuppressionScope, RuntimeContext, RuntimeContextLocalId, RuntimeLanguageMode,
-        RuntimeServiceFuture, RuntimeSourceAnalyzer,
+        AnalyzerSuppressionScope, ParseTreeNode, RuntimeContext, RuntimeContextLocalId,
+        RuntimeLanguageMode, RuntimeServiceFuture, RuntimeSourceAnalyzer,
     },
     RuntimeError,
 };
@@ -65,6 +65,23 @@ impl RuntimeSourceAnalyzer for CoreSourceAnalyzer {
                 Either::Left((result, _)) if !token.is_cancelled() => result,
                 _ => Err(cancelled()),
             }
+        })
+    }
+
+    fn parse_tree(
+        &self,
+        runtime: RuntimeContext,
+        source: String,
+    ) -> RuntimeServiceFuture<Result<Vec<ParseTreeNode>, RuntimeError>> {
+        let original = self.0;
+        Box::pin(async move {
+            if runtime.local_identity() != original {
+                return Err(failure(
+                    "RunMat:mtree:SelectedSessionMismatch",
+                    "source parsing belongs to another Runtime session",
+                ));
+            }
+            Ok(super::parse_tree::parse_tree(&source))
         })
     }
 

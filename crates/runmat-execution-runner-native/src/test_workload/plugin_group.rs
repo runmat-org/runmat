@@ -5,6 +5,7 @@ use runmat_execution_artifact::ProgramExecutionRequest;
 use runmat_runtime::execution::RootedValue;
 use runmat_runtime::testing::{prepare_selected_worker_suite_hook, SelectedSuitePluginData};
 use runmat_test_runner_execution::{PluginTestWorkload, WorkerPluginBuffer};
+use std::{cell::RefCell, rc::Rc};
 
 pub(super) async fn execute(
     session: &mut runmat_core::RunMatSession,
@@ -19,7 +20,12 @@ pub(super) async fn execute(
     let (submission, selection, options, archives) = workload.into_parts();
     let assignment = selection.assignment().clone();
     let (group, num_groups) = selection.group();
-    let buffer = WorkerPluginBuffer::new(selection, worker, &submission)?;
+    let buffer = Rc::new(RefCell::new(Some(WorkerPluginBuffer::new(
+        selection,
+        worker,
+        &submission,
+    )?)));
+    let write_port = Rc::clone(&buffer);
     let runtime = session
         .execution_runtime_context(submission.plan.program_revision.clone())
         .with_cancellation_token(cancellation.clone());
@@ -40,8 +46,23 @@ pub(super) async fn execute(
                 .build());
             };
             let plugin = RootedValue::in_context(plugin.clone(), &runtime)?;
-            let data =
-                SelectedSuitePluginData::worker(&runtime, plan, selected, group, num_groups)?;
+            let data = SelectedSuitePluginData::worker(
+                &runtime,
+                plan,
+                selected,
+                group,
+                num_groups,
+                move |payload| {
+                    let mut buffer = write_port
+                        .try_borrow_mut()
+                        .map_err(|_| buffer_error("the original worker buffer is busy"))?;
+                    buffer
+                        .as_mut()
+                        .ok_or_else(|| buffer_error("the original worker buffer has retired"))?
+                        .store(0, payload)
+                        .map_err(|error| buffer_error(&error))
+                },
+            )?;
             let hook = prepare_selected_worker_suite_hook(
                 &runtime,
                 worker.clone(),
@@ -64,5 +85,15 @@ pub(super) async fn execute(
         })
         .await
         .map_err(|error| error.to_string())?;
+    let buffer = buffer
+        .borrow_mut()
+        .take()
+        .ok_or("the original worker buffer was already sealed")?;
     buffer.seal(&submission, options, receipt)?.encode()
+}
+
+fn buffer_error(message: &str) -> runmat_runtime::RuntimeError {
+    runmat_runtime::build_runtime_error(message)
+        .with_identifier("RunMat:Testing:PluginBufferValue")
+        .build()
 }

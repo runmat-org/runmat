@@ -7,6 +7,8 @@ use runmat_types::{
 };
 
 mod documentation;
+mod plugin_buffer;
+pub use plugin_buffer::{STAGED_TEST_PLUGIN_RETRIEVE, STAGED_TEST_PLUGIN_STORE};
 mod inference;
 #[cfg(test)]
 mod tests;
@@ -447,4 +449,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ADD_PLUGIN_CATALOG_ENTRY,
     &TEST_RUNNER_RUN_CATALOG_ENTRY,
     &TEST_SUITE_RUN_CATALOG_ENTRY,
+    &plugin_buffer::BUFFER_STORE,
+    &plugin_buffer::BUFFER_RETRIEVE,
 ];

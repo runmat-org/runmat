@@ -70,6 +70,8 @@ impl RuntimeExternalWebService for Launcher {
     }
 }
 
+// RuntimeError is the shared error type of this command path.
+#[allow(clippy::result_large_err)]
 fn project(
     result: Result<LaunchOutcome, PortalError<RuntimeError>>,
 ) -> Result<ExternalWebLaunch, RuntimeError> {
@@ -87,6 +89,8 @@ fn project(
     }
 }
 
+// RuntimeError is the shared error type of this command path.
+#[allow(clippy::result_large_err)]
 fn check_cancellation(cancellation: &CancellationToken) -> Result<(), RuntimeError> {
     if cancellation.is_cancelled() {
         Err(ExecutionServiceError::Cancelled.into_runtime_error())

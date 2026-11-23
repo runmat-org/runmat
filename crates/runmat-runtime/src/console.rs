@@ -431,9 +431,6 @@ pub fn install_forwarder(forwarder: Option<Arc<StreamForwarder>>) {
 
 /// Convenience helper to record formatted value output (matching MATLAB's `name = value` layout).
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
-    let retained = value.clone();
-    let displaced = with_console_state(|state| state.last_value_output.replace(retained));
-    drop(displaced);
     let value_text = match value {
         Value::Struct(_) => crate::builtins::io::disp::format_for_display(value).join("\n"),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
@@ -450,6 +447,19 @@ pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), cra
         }
         _ => value.to_string(),
     };
+    record_value_text(label, value, value_text)
+}
+
+/// Publish an owner-rendered display body with the same `name =` layout and
+/// last-value bookkeeping as [`record_value_output`].
+fn record_value_text(
+    label: Option<&str>,
+    value: &Value,
+    value_text: String,
+) -> Result<(), crate::RuntimeError> {
+    let retained = value.clone();
+    let displaced = with_console_state(|state| state.last_value_output.replace(retained));
+    drop(displaced);
     let text = if let Some(name) = label {
         if is_unlabeled_nd_page_display(&value_text) {
             inject_label_into_nd_page_headers(name, &value_text)
@@ -487,6 +497,11 @@ pub async fn emit_statement_value(
         .await
         .map_err(control)??;
     cooperation.checkpoint(0).await.map_err(control)?;
+    if let Some(lines) =
+        crate::context::settings::language::display_lines(runtime, &host_value).await
+    {
+        return record_value_text(label, &host_value, lines?.join("\n"));
+    }
     record_value_output(label, &host_value)?;
     Ok(())
 }

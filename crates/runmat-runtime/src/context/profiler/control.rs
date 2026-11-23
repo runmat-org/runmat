@@ -43,6 +43,16 @@ pub enum ProfilerControlParseError {
     UnsupportedCombination,
 }
 impl ProfilerControlRequest {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) const fn current_report() -> Self {
+        Self {
+            action: Some(ProfilerAction::Info),
+            history: None,
+            history_size: None,
+            timer: None,
+        }
+    }
+
     /// Exact documented tokens only. Numeric/value conversion and command-form
     /// coercion belong to the future language adapter, not this owner.
     pub fn parse(tokens: &[&str]) -> Result<Self, ProfilerControlParseError> {

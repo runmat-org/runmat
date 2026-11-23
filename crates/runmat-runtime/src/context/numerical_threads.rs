@@ -30,6 +30,8 @@ fn automatic_maximum() -> Option<NumericalThreadLimit> {
         not(target_arch = "wasm32"),
         not(target_os = "macos")
     ))]
+    // A macOS block follows under its own cfg, so this early return stays.
+    #[allow(clippy::needless_return)]
     {
         extern "C" {
             fn openblas_get_num_threads() -> std::ffi::c_int;

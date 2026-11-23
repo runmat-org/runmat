@@ -98,13 +98,29 @@ Frozen invocation receipts separately retain their ordinal, parent ordinal,
 optional function index, completed interval and error/script flags. An unnamed
 parent therefore remains observable without inventing a function-table index.
 
+Each retained function row also exposes its observed line coverage. The
+snapshot counts the recorded calls with and without installed compiler line
+sites. It folds mapped instruction starts, completions, failures, control
+stops, unsettled intervals, and visits to unavailable VM spans through the
+same exact row links used for the underlying line observations. Equal names,
+files, and line numbers do not combine separate definitions. The fold uses
+the existing admitted snapshot rows and cooperation checkpoints. It does not
+create another recorder or allocate a new coverage table.
+
+These counters describe only observed dispatch. Zero unavailable-span visits
+do not establish coverage of routes the profiler did not observe. The pinned
+MATLAB probe must still establish how statement and line entries map to
+`ExecutedLines`, and how edits and clears affect `PartialData`. Neither field
+nor a complete live report is published from these counters. Supplied-report
+export does not depend on them.
+
 The snapshot retains fault and coverage counters. Its explicit coverage queries
 report incomplete call-route coverage and unqualified MATLAB line-count parity.
-Clock precision and CPU speed remain unavailable. Its retained domain is the
-genuine performance-clock domain; epoch samples remain distinct from elapsed
-monotonic time. A snapshot does not supply MATLAB names, field shapes or timing
-constants. Current-invocation snapshot admission does not renew the original
-collector's mutable authority across command generations.
+The retained performance clock can report its nominal resolution. A supported
+Linux collector can also retain a CPU frequency estimate, separately from the
+clock domain and its elapsed or epoch samples. Current-invocation snapshot
+admission does not renew the original collector's mutable authority across
+command generations.
 
 ## Apply embedding controls
 
@@ -749,6 +765,26 @@ collector, or structurally validate a caller-supplied snapshot before filesystem
 effects. A MATLAB structure is data, not an authority token. A forged function
 path must not grant source-read authority. Obtain source text from a retained
 issued source or separately authorized provider reads; absence must be explicit.
+
+Bare `profsave` and `profile('info')` use the same stop and snapshot.
+After selecting a destination, `profsave` uses its captured allocation
+authority to take the snapshot and then checks the destination lease again.
+A refused report creates no output directory.
+
+The known-field projection reports the profiler name (`RunMat`) and the
+selected wall clock's precision if available. On Linux, an unbounded
+collector samples CPU 0's [CPUFreq policy estimate](https://docs.kernel.org/admin-guide/pm/cpufreq.html#policy-interface-in-sysfs)
+once when prepared. The kernel supplies the estimate in kHz, which the
+report converts to Hz for `ClockSpeed`. The estimate can reflect the last
+frequency requested by the scaling driver; it never sets the timer rate.
+A finite collector skips the probe. An absent, unreadable or invalid value
+leaves `ClockSpeed` absent, as do other platforms. Resume and report
+projection reuse the original retained sample.
+
+The known fields do not form an exportable report. Full projection still
+requires qualified line counts and time attribution, call coverage, the
+function row schema, empty and disabled-history geometry, and an explicit
+policy for unavailable clock metadata.
 
 Capture destination provider, resolved path and resource lease before the first
 await, then recheck cancellation and lease validity during rendering and

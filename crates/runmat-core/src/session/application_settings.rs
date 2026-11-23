@@ -55,6 +55,33 @@ mod tests {
     }
 
     #[test]
+    fn settings_echo_disp_and_fieldnames_list_the_live_hierarchy() {
+        let mut session = RunMatSession::with_options(false, false).expect("session");
+        session.set_compat_mode(runmat_parser::CompatMode::RunMat);
+        session
+            .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
+            .unwrap();
+        execute(
+            &mut session,
+            r#"
+                s = settings();
+                g = addGroup(s, 'tool');
+                x = addSetting(g, 'MaxWidth', 'PersonalValue', 75);
+                x.TemporaryValue = 80;
+                shown = evalc('s.tool.MaxWidth');
+                assert(contains(shown, "Setting 'tool.MaxWidth' with properties:"));
+                assert(contains(shown, "          ActiveValue: 80"));
+                assert(contains(shown, "        PersonalValue: 75"));
+                assert(contains(shown, "    InstallationValue: <no value>"));
+                listed = evalc('disp(s)');
+                assert(contains(listed, "    tool: [1×1 SettingsGroup]"));
+                names = fieldnames(g);
+                assert(isequal(names, {'MaxWidth'}));
+            "#,
+        );
+    }
+
+    #[test]
     fn isolated_authority_serves_both_ports_across_real_sessions_and_hydration() {
         let _serial = runmat_filesystem::provider_override_lock();
         let root = "/settings-example";

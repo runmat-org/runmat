@@ -222,6 +222,29 @@ pub(super) fn add_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> 
     finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
 }
 
+pub(super) fn buffer_store(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    finish_fixed_outputs(
+        entry,
+        request,
+        Vec::new(),
+        invalid_arity(request, 3, "storeIn"),
+    )
+}
+
+pub(super) fn buffer_retrieve(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let errors = if matches!(request.arguments.len(), 2 | 4) {
+        Vec::new()
+    } else {
+        invalid_arity(request, 2, "retrieveFrom")
+    };
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        errors,
+    )
+}
+
 pub(super) fn run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = invalid_arity(request, 2, "TestRunner.run");
     if request

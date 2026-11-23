@@ -125,6 +125,14 @@ async fn disp_builtin(
             .and_then(|_| Err(admission(HostAllocationError::StaleAuthority)));
         }
     }
+    if let Some(runtime) = crate::context::legacy::active() {
+        if let Some(lines) =
+            crate::context::settings::language::display_lines(&runtime, &value).await
+        {
+            record_console_line(ConsoleStream::Stdout, lines?.join("\n"))?;
+            return Ok(empty_return_value());
+        }
+    }
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(disp_gather_error)?;
@@ -145,7 +153,9 @@ pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;
 use render::FinitePreview;
-pub(crate) use render::{format_for_disp, format_for_display, write_display_string_element};
+pub(crate) use render::{
+    format_for_disp, format_for_display, format_member_lines, write_display_string_element,
+};
 
 /// Publish a supported preview without allocating ordinary formatting storage
 /// under a finite workspace. Unsupported renderers leave the console alone.

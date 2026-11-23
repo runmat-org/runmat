@@ -373,17 +373,47 @@ impl RuntimeContext {
         if requested_outputs != expected {
             return Err(invalid("controls require zero outputs and status/info require one; implicit display is unqualified"));
         }
+        self.apply_profile_request_captured(request, budget, &captured)
+            .await
+    }
+
+    /// Bare profsave uses the same selected Info transaction without creating
+    /// a second language invocation or reselecting allocation authority.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn dispatch_current_profiler_report_captured(
+        &self,
+        captured: &CapturedHostAllocation,
+    ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
+        self.apply_profile_request_captured(
+            ProfilerControlRequest::current_report(),
+            self.profiler_control_budget(),
+            captured,
+        )
+        .await
+    }
+
+    async fn apply_profile_request_captured(
+        &self,
+        request: ProfilerControlRequest,
+        budget: Option<ProfilerControlBudget>,
+        captured: &CapturedHostAllocation,
+    ) -> Result<ProfilerLanguageProjection, crate::RuntimeError> {
+        let check = || {
+            captured
+                .check(self)
+                .map_err(|cause| allocation(self, cause))
+        };
         check()?;
         if request.action == Some(ProfilerAction::Status) {
             return self
                 .profiler_control_status()
-                .project_language_status_captured(self, &captured)
+                .project_language_status_captured(self, captured)
                 .map(ProfilerLanguageProjection::Status);
         }
         let budget = match budget {
             Some(budget) => Some(budget),
             None => self
-                .use_native_profiler_control_defaults(&captured)
+                .use_native_profiler_control_defaults(captured)
                 .map_err(collection_error)?,
         };
         let budget = budget.ok_or_else(|| {
@@ -413,14 +443,14 @@ impl RuntimeContext {
             ));
         }
         let result = self
-            .control_profiler_with_capture(request, budget, Some(&captured))
+            .control_profiler_with_capture(request, budget, Some(captured))
             .await;
         check()?;
         let result = result.map_err(collection_error)?;
         match result {
             ProfilerControlResult::Changed => Ok(ProfilerLanguageProjection::Changed),
             ProfilerControlResult::Status(status) => status
-                .project_language_status_captured(self, &captured)
+                .project_language_status_captured(self, captured)
                 .map(ProfilerLanguageProjection::Status),
             ProfilerControlResult::Info(snapshot) => {
                 check()?;

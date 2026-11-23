@@ -158,8 +158,13 @@ This is a local carrier choice, not a claim that generic `eq`, `isequal`, alias
 identity, inherited handle methods or exact stale-object error identifiers have
 been qualified against pinned MATLAB. Those exact semantics remain open. A
 missing value property currently raises an explicit no-value error; the exact
-pinned missing-value read result also needs an oracle. Display and property-name
-enumeration do not yet expose the live hierarchy or Hidden filtering.
+pinned missing-value read result also needs an oracle. Command-window echo,
+`disp` and `display` render settings receivers from the live hierarchy
+(`context/settings/language.rs::display_lines`): a group lists its visible
+children in name order, a setting lists its five value layers with `<no value>`
+for empty layers, and Hidden children are left out. `fieldnames` returns the
+same visible names (`property_names`). Children are listed in name order because
+the stored hierarchy keeps no creation order.
 
 The checked transaction returns its created identity after definitive commit
 observation. `addGroup` and `addSetting` publish that identity directly rather
@@ -208,19 +213,16 @@ for source validators. Source invocation uses one candidate and zero requested
 outputs, but formal source-declaration validation remains open.
 
 `addGroup(...,ValidationFcn=@validateValue)` stores a default on the group.
-It applies to immediate settings that lack their own validator. An explicit
-setting validator takes precedence. Initial personal values and
-later personal or temporary assignments use the effective validator. Creating
-a group or a setting without a proposed value invokes no callback. Removing
-groups or settings does not validate their previous values.
-
-Recursive custom-group inheritance remains fenced. If only a more distant
-ancestor supplies a default, adding or assigning the setting raises an explicit
-qualification error before invoking a callback. Give the immediate group or
-setting its own validator to use these supported routes. The minimal pinned
-oracle is a custom parent with a rejecting validator, a child with no validator,
-and an assignment to a child setting; repeat with a child-group override and
-an explicit setting override to establish precedence.
+It applies to every setting in the group and its subgroups that lacks its own
+validator. The nearest defining group wins: a subgroup validator overrides its
+ancestors, and an explicit setting validator overrides every group. Initial
+personal values and later personal or temporary assignments use the effective
+validator. Creating a group or a setting without a proposed value invokes no
+callback. Removing groups or settings does not validate their previous values.
+Clearing a temporary or personal value proposes no value, so it invokes no
+callback; ActiveValue falls back to the next stored layer, which was validated
+when it was stored. Reference: MathWorks "Create Factory Settings for
+Toolboxes" (subgroup rule) and `addGroup` (group default).
 
 The same preference-tree owner computes the effective recipe for preparation
 and for the locked commit check. It retains the defining node's exact identity
@@ -312,11 +314,7 @@ The API remains open for these owners and qualifications:
   path-oriented administration primitive. Qualify the public error behavior of
   stale objects after deletion/recreation against the pinned MATLAB runtime.
 - Qualify engine-level source reopen and exact R2026a named-handle path/version
-  behavior and custom nested-group inheritance. Qualify clearing-value fallback
-  validation before enabling those forms. Clearing a validated setting's
-  personal or temporary layer currently rejects explicitly, including settings
-  with group defaults. No callback runs for these unsupported forms.
-  Registration-time checks of formal callback input/output declarations also
+  behavior. Registration-time checks of formal callback input/output declarations also
   need a selected source-definition signature owner for source functions.
   Compiled builtin declarations are checked before publication and reacquisition;
   invocation supplies one value and requests zero outputs.
@@ -324,7 +322,7 @@ The API remains open for these owners and qualifications:
 Finite-managed host transport remains unsupported. The hierarchy and codec
 require an unrestricted workspace; no admitted-memory completion is claimed.
 Full name-validation and option-abbreviation/duplicate rules, missing-value
-property reads, object display/introspection and exact R2026a method behavior
+property reads and exact R2026a method behavior
 remain open. The current official method pages now identify R2026b; archived
 R2026a SettingsGroup/addGroup/addSetting/hasFactoryValue requests, including the
 UK addSetting archive, failed to load during this checkpoint. These current
