@@ -44,6 +44,8 @@ pub struct Diagnostic {
     /// `error`, `warning` or `info`.
     pub severity: String,
     pub message: String,
+    /// The stable diagnostic code (`cad.*`, `lang.*`), as the docs list them.
+    pub code: String,
 }
 
 fn utf16(text: &str, at: usize) -> usize {
@@ -62,6 +64,7 @@ fn syntax_diagnostics(
     diagnostics
         .iter()
         .map(|d| Diagnostic {
+            code: d.stable_code().to_string(),
             path: path.to_owned(),
             start: utf16(text, d.span.start),
             end: utf16(text, d.span.end),
@@ -462,6 +465,7 @@ pub fn regen_diagnostics(path: &str, part: &RegeneratedPart) -> Vec<Diagnostic> 
         .diagnostics
         .iter()
         .map(|d| Diagnostic {
+            code: d.code.to_string(),
             path: path.to_owned(),
             start: d.span.as_ref().map_or(0, |s| s.start as usize),
             end: d.span.as_ref().map_or(0, |s| s.end as usize),
@@ -601,6 +605,7 @@ pub fn resolve_assembly_in(
     if let Some(c) = configuration {
         if !top.configurations.iter().any(|k| k.name.as_str() == c) {
             return Err(vec![Diagnostic {
+                code: "cad.asm.unknown_configuration".into(),
                 path: path.to_owned(),
                 start: 0,
                 end: 0,
@@ -701,6 +706,7 @@ pub fn resolve_assembly_in(
                         source.add_assembly(sub);
                     }
                     None => problems.push(Diagnostic {
+                        code: "cad.xref.publisher_broken".into(),
                         path: file.clone(),
                         start: 0,
                         end: 0,
@@ -722,6 +728,7 @@ pub fn resolve_assembly_in(
                             for d in &part.diagnostics {
                                 if d.severity == "error" {
                                     problems.push(Diagnostic {
+                                        code: "cad.xref.publisher_broken".into(),
                                         path: path.to_owned(),
                                         start: 0,
                                         end: 0,
@@ -769,6 +776,7 @@ pub fn resolve_assembly_in(
     // Two designs of one kind and name in a folder, and folders that use each other.
     for problem in scope.problems() {
         problems.push(Diagnostic {
+            code: "cad.import.conflict".into(),
             path: path.to_owned(),
             start: 0,
             end: 0,
@@ -807,6 +815,7 @@ pub fn resolve_assembly_in(
         }
         if !found {
             problems.push(Diagnostic {
+                code: "cad.xref.publisher_broken".into(),
                 path: path.to_owned(),
                 start: 0,
                 end: 0,
@@ -819,6 +828,7 @@ pub fn resolve_assembly_in(
     // not expand) is shown on the assembly, not dropped.
     for d in &resolved.diagnostics.diagnostics {
         problems.push(Diagnostic {
+            code: d.code.to_string(),
             path: path.to_owned(),
             start: 0,
             end: 0,
@@ -938,6 +948,7 @@ fn compile_assembly_with(
         crate::representation::assembly_displays(&resolved, &documents, files, &mut operated);
     let mut problems = problems;
     problems.extend(represented.into_iter().map(|(name, why)| Diagnostic {
+        code: "cad.asm.representation_unavailable".into(),
         path: path.to_owned(),
         start: 0,
         end: 0,
@@ -949,6 +960,7 @@ fn compile_assembly_with(
         let word = format!("operation {name}");
         let at = text.find(&word).unwrap_or(0);
         Diagnostic {
+            code: "cad.asm.operation_failed".into(),
             path: path.to_owned(),
             start: utf16(text, at),
             end: utf16(text, at + if at == 0 { 0 } else { word.len() }),

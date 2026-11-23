@@ -57,6 +57,7 @@ impl FeaParser {
             .diagnostics
             .iter()
             .map(|diagnostic| FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::Lexical,
                 span: diagnostic.span,
                 message: diagnostic.message.clone(),
@@ -100,6 +101,7 @@ headers start design files such as `.part` and `.assembly`)"
                     let end = self.statement_end(cursor);
                     if seen_declaration {
                         self.diagnostics.push(FeaSyntaxDiagnostic {
+                            code: None,
                             kind: FeaSyntaxDiagnosticKind::ImportAfterDeclaration,
                             span: self.token(cursor).span,
                             message: "FEA imports must precede declarations".to_string(),
@@ -134,6 +136,7 @@ headers start design files such as `.part` and `.assembly`)"
                 _ => {
                     let span = self.token(cursor).span;
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                         span,
                         message: self.top_level_message(cursor),
@@ -179,6 +182,7 @@ headers start design files such as `.part` and `.assembly`)"
                 self.tree.node(NodeKind::Block, open, cursor);
                 let eof = self.token(cursor).span;
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::UnclosedBlock,
                     span: self.token(open).span,
                     message: "unclosed FEA block".to_string(),
@@ -480,6 +484,7 @@ headers start design files such as `.part` and `.assembly`)"
                 .get(2)
                 .map_or(self.token(start).span, |index| self.token(*index).span);
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span,
                 message: "model definitions require exactly one name".to_string(),
@@ -530,6 +535,7 @@ headers start design files such as `.part` and `.assembly`)"
                 .get(2)
                 .map_or(self.token(start).span, |index| self.token(*index).span);
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span,
                 message: "output blocks require exactly one name".to_string(),
@@ -581,6 +587,7 @@ headers start design files such as `.part` and `.assembly`)"
         if remaining < indices.len() {
             let span = self.token(indices[remaining]).span;
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                 span,
                 message: "unexpected token after FEA expression".to_string(),
@@ -591,6 +598,7 @@ headers start design files such as `.part` and `.assembly`)"
 
     fn missing_expression(&mut self, span: Span, message: &str) -> FeaExpression {
         self.diagnostics.push(FeaSyntaxDiagnostic {
+            code: None,
             kind: FeaSyntaxDiagnosticKind::InvalidExpression,
             span,
             message: message.to_string(),
@@ -649,6 +657,7 @@ headers start design files such as `.part` and `.assembly`)"
                 "expected an identifier".to_string()
             };
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind,
                 span: self.token(index).span,
                 message,

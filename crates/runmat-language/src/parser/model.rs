@@ -18,6 +18,7 @@ impl FeaParser {
         let valid = matches!((on, equal), (Some(1), Some(equal)) if equal > 2 && equal + 1 < significant.len());
         if !valid {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: range.span,
                 message: "applied load requires `<kind> on <target> = <value>`".into(),

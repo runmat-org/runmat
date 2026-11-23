@@ -64,7 +64,7 @@ impl ValueSyntax for SheetValues<'_> {
 }
 
 fn error(expr: &Expr, message: impl Into<String>) -> LowerError {
-    LowerError::new(expr.span(), message)
+    LowerError::new(expr.span(), message).coded("cad.drawing.invalid")
 }
 
 /// Number text with its sign, from a number or a negated number.

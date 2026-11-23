@@ -10,6 +10,7 @@ impl FeaParser {
             .and_then(|index| import_kind(self.kind(*index)?));
         if kind.is_none() {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedImportKind,
                 span: significant
                     .get(1)
@@ -25,6 +26,7 @@ impl FeaParser {
             .is_some_and(|index| self.at(*index, FeaTokenKind::Keyword(FeaKeyword::From)));
         if !from {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: significant
                     .get(3)
@@ -38,6 +40,7 @@ impl FeaParser {
                 Some((decode_string(self.lexeme(*index)), self.token(*index).span))
             } else {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedString,
                     span: self.token(*index).span,
                     message: "expected a quoted source path in FEA import".to_string(),
@@ -48,6 +51,7 @@ impl FeaParser {
         if significant.len() > 5 {
             let index = significant[5];
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: self.token(index).span,
                 message: "unexpected token after FEA import source".to_string(),
@@ -93,6 +97,7 @@ impl FeaParser {
         }
         let Some(open) = open else {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: self.token(cursor.min(self.stream.tokens.len() - 1)).span,
                 message: "expected `{` to begin FEA declaration".to_string(),
@@ -165,6 +170,7 @@ impl FeaParser {
         let reference = self.parse_reference_indices(&header[1..]);
         if reference.is_none() {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                 span,
                 message: match kind {
@@ -197,6 +203,7 @@ impl FeaParser {
         let reference = self.parse_reference_indices(&header[1..]);
         if reference.is_none() {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                 span,
                 message: "expected a geometry reference after `on`".to_string(),

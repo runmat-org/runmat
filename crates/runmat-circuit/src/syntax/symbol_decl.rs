@@ -44,7 +44,7 @@ fn pin_of(v: &Val, symbol: &str) -> Read<SymbolPin> {
         .iter()
         .find(|(w, _)| *w == dir)
         .map(|(_, a)| *a)
-        .ok_or_else(|| diagnostic(v.span, format!("symbol `{symbol}`: pin `{name}` has dir `{dir}`; a pin runs right, up, left or down")))?;
+        .ok_or_else(|| diagnostic("circuit.symbol.invalid", v.span, format!("symbol `{symbol}`: pin `{name}` has dir `{dir}`; a pin runs right, up, left or down")))?;
     let pin = SymbolPin {
         pin: name,
         at: f.need("at").and_then(point)?,
@@ -76,6 +76,7 @@ pub(super) fn read(name: String, expr: Option<Expr>, span: Span) -> Read<Symbol>
                     } = item
                     else {
                         return Err(diagnostic(
+                            "circuit.symbol.invalid",
                             value.span(),
                             "a symbol's `body` is a list of drawings",
                         ));
@@ -92,6 +93,7 @@ pub(super) fn read(name: String, expr: Option<Expr>, span: Span) -> Read<Symbol>
             }
             other => {
                 return Err(diagnostic(
+                    "circuit.symbol.invalid",
                     value.span(),
                     format!("a symbol has no `{other}`; it takes body and pins"),
                 ))
@@ -100,6 +102,7 @@ pub(super) fn read(name: String, expr: Option<Expr>, span: Span) -> Read<Symbol>
     }
     if pins.is_empty() {
         return Err(diagnostic(
+            "circuit.symbol.invalid",
             span,
             format!("symbol `{name}` needs its `pins`"),
         ));
@@ -108,6 +111,7 @@ pub(super) fn read(name: String, expr: Option<Expr>, span: Span) -> Read<Symbol>
     for p in &pins {
         if !seen.insert(p.pin.as_str()) {
             return Err(diagnostic(
+                "circuit.symbol.invalid",
                 span,
                 format!("symbol `{name}` draws pin `{}` twice", p.pin),
             ));

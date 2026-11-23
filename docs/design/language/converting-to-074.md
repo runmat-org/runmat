@@ -52,6 +52,7 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `probe = ["net.+5V", "L1.1"]`, `max = "RO.2"` in a simulation | `probe = [net."+5V", L1."1"]`, `max = RO."2"`: a simulation names its nets and pins by reference. |
 | `size = { size = iso, name = A3 }`, `source = { source = scale }` in a sheet format, `plane = { plane = explicit, … }` in a mirror, `datum = { datum = feature, … }` | `size = iso(name = A3)`, `source = scale()`, `plane = explicit(…)`, `datum = feature(…)`: a field that holds a plain value in other records writes its variant as a call, one with no settings included. |
 | `package = none` in a part wired in the field | `wiring = field`. Design files have no `none`: an absent value is a field left out, and a part with neither `package` nor `wiring = field` is an error. |
+| `drill = none` in a footprint pad that goes through the board | `drill = no_hole`. A through pad with no `drill` is an error, so a forgotten hole is caught. |
 | `;` between two statements on one line | A line break |
 
 A variant inside a value is written as a call to the variant: `placement`, `rotation`, `spacing`, `when`, `anchor`, `motion` and the feature options (`extent`, `mode`, `layout`, `end`) take this form. A record whose fields name another record's kind stays a record.

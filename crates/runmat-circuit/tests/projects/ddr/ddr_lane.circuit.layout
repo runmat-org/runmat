@@ -276,7 +276,10 @@ layout ddr_lane {
             { number = "2", shape = roundrect, size = [0.515, 0.57] mm, at = [0.3775, 0] mm, layers = smd },
         ]
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
-        fab = [rect([-0.5, -0.25] mm, [0.5, 0.25] mm), text([0, 0] mm, "${REFERENCE}", size = 0.2 mm)]
+        fab = [
+            rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
+            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+        ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/C_0402_1005Metric_IPCN.step" }
     }
     package "PinHeader_2x05_P2.54mm_Vertical" = {
@@ -301,7 +304,10 @@ layout ddr_lane {
             line([-2.65, -6.46] mm, [-2.65, 6.46] mm),
         ]
         fab = [rect([-2.54, -6.35] mm, [2.54, 6.35] mm), text([0, 0] mm, "${REFERENCE}")]
-        body = { height = 8.5 mm, model = "${RUNMAT_3DMODELS}/PinHeader_2x05_P2.54mm_Vertical.step" }
+        body = {
+            height = 8.5 mm
+            model = "${RUNMAT_3DMODELS}/PinHeader_2x05_P2.54mm_Vertical.step"
+        }
     }
     package R_0402_1005Metric_IPCN = {
         description = "R chip 0402 (1005 metric), IPC-7351B density B"
@@ -310,7 +316,10 @@ layout ddr_lane {
             { number = "2", shape = roundrect, size = [0.515, 0.57] mm, at = [0.3775, 0] mm, layers = smd },
         ]
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
-        fab = [rect([-0.5, -0.25] mm, [0.5, 0.25] mm), text([0, 0] mm, "${REFERENCE}", size = 0.2 mm)]
+        fab = [
+            rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
+            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+        ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/R_0402_1005Metric_IPCN.step" }
     }
     package "LQFP-48_7x7mm_P0.5mm_IPCN" = {

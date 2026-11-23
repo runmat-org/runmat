@@ -35,6 +35,7 @@ pub mod commands;
 pub mod workspace;
 pub mod edit;
 pub mod exchange;
+pub mod format;
 pub mod formats;
 pub mod inspect;
 pub mod kernel;

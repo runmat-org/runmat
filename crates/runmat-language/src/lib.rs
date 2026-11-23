@@ -5,6 +5,7 @@
 //! depends on no domain crate.
 
 pub mod ast;
+pub mod comments;
 pub mod dialect;
 pub mod doc_comment;
 pub mod document;

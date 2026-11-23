@@ -8,13 +8,13 @@ part wall_framing {
         e2 = line(start = [1.5 in, input.len], end = [0 in, input.len])
         e3 = line(start = [0 in, input.len], end = [0 in, 0 in])
     }
-    feature sill = extrude(profile = sketch.sill_s, distance = 5.5 in, mode = new)
+    feature sill = extrude(profile = sketch.sill_s, distance = 5.5 in)
     sketch bottom_s on origin.zx {
         e0 = line(start = [0 in, 0 in], end = [1.5 in, 0 in])
         e1 = line(start = [1.5 in, 0 in], end = [1.5 in, input.len])
         e2 = line(start = [1.5 in, input.len], end = [0 in, input.len])
         e3 = line(start = [0 in, input.len], end = [0 in, 0 in])
     }
-    feature bottom = extrude(profile = sketch.bottom_s, distance = 5.5 in, mode = new, suppressed = true)
+    feature bottom = extrude(profile = sketch.bottom_s, distance = 5.5 in, suppressed = true)
     output wall_framing = { body = feature.sill.body, part_number = "W-A1", material = material.douglas_fir_lumber }
 }

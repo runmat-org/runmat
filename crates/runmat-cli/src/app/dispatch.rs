@@ -256,6 +256,15 @@ async fn execute_command(
                 Err(crate::AlreadyReportedCliError.into())
             }
         }
+        Commands::Fmt { args } => {
+            let code =
+                runmat_design_tools::cli::Io::std(|io| runmat_design_tools::cli::fmt(&args, io));
+            if code == std::process::ExitCode::SUCCESS {
+                Ok(())
+            } else {
+                Err(crate::AlreadyReportedCliError.into())
+            }
+        }
         Commands::Plan { file, root, json } => {
             boxed_command(|| fea::plan(file, root, json, cli, config)).await
         }

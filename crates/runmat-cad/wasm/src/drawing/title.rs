@@ -55,6 +55,7 @@ pub fn title_layouts(
                     outlines.insert(file.clone(), o);
                 }
                 Err(e) => problems.push(Diagnostic {
+                    code: "cad.drawing.title_block".into(),
                     path: path.to_owned(),
                     start: 0,
                     end: 0,

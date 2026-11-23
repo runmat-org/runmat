@@ -12,7 +12,7 @@ part supply_piping {
         l2 = line(start = [303.5 in, 96 in], end = [300.5 in, 96 in])
         l3 = line(start = [300.5 in, 96 in], end = [300.5 in, 70 in])
     }
-    feature manifold = extrude(profile = sketch.manifold_s, distance = 6 in, mode = new)
+    feature manifold = extrude(profile = sketch.manifold_s, distance = 6 in)
     assign material.pex to feature.manifold.body
     sketch service_0_path on plane.p_yz_3 {
         l0 = line(start = [30 in, -14 in], end = [30 in, 40 in])

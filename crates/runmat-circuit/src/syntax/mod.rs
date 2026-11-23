@@ -64,7 +64,7 @@ use crate::ir::{
 use crate::units::RegistryUnits;
 use runmat_language::ast::{self, Expr, Headed, Item, Statement};
 use runmat_language::json::{format_f64, is_bare_key, is_bare_word, quote, INDENT};
-use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
+use runmat_language::{parse_source, Dialect, FeaSyntaxDiagnostic};
 use runmat_rules::{parse_quantity, Dim, Quantity, SourceKey};
 use runmat_types::Span;
 use std::collections::BTreeMap;
@@ -154,12 +154,8 @@ pub struct ParsedCircuit {
     pub diagnostics: Vec<FeaSyntaxDiagnostic>,
 }
 
-fn diagnostic(span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
-    FeaSyntaxDiagnostic {
-        kind: FeaSyntaxDiagnosticKind::InvalidExpression,
-        span,
-        message: message.into(),
-    }
+fn diagnostic(code: &str, span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
+    FeaSyntaxDiagnostic::coded(code, span, message)
 }
 
 type Read<T> = Result<T, FeaSyntaxDiagnostic>;
@@ -214,7 +210,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
                     if module {
                         private.insert(name.clone());
                     } else {
-                        reader.diagnostics.push(diagnostic(
+                        reader.diagnostics.push(diagnostic("circuit.declaration.invalid", 
                             declaration.keyword_span(),
                             "`private` keeps a module's entry out of its interface; a circuit's own declarations are already its own",
                         ));
@@ -231,9 +227,11 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
             }
             Item::Declaration(declaration) if declaration.keyword() == words::CIRCUIT => {
                 if design.is_some() {
-                    reader
-                        .diagnostics
-                        .push(diagnostic(declaration.span(), "a file holds one `circuit`"));
+                    reader.diagnostics.push(diagnostic(
+                        "circuit.declaration.duplicate",
+                        declaration.span(),
+                        "a file holds one `circuit`",
+                    ));
                     continue;
                 }
                 design = Some(read_circuit(&mut reader, &declaration));
@@ -256,7 +254,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
         && declared.parts.is_empty());
     if !module && library && entries {
         // 0.7.4: a library is a module; the import lines that name it change only the extension.
-        reader.diagnostics.push(diagnostic(
+        reader.diagnostics.push(diagnostic("circuit.declaration.invalid", 
             Span::default(),
             format!(
                 "library entries live in a `.module` file since 0.7.4: rename this file to `{}.module` and import from that path",
@@ -267,6 +265,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     let mut design = design.unwrap_or_else(|| {
         if !library {
             reader.diagnostics.push(diagnostic(
+                "circuit.declaration.invalid",
                 Span::default(),
                 "expected a `circuit <name> { … }` declaration",
             ));
@@ -281,6 +280,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     for (name, f) in declared.footprints {
         if design.footprints.insert(name.clone(), f).is_some() {
             reader.diagnostics.push(diagnostic(
+                "circuit.declaration.duplicate",
                 Span::default(),
                 format!("footprint `{name}` is declared twice"),
             ));
@@ -289,6 +289,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     for (name, s) in declared.symbols {
         if design.symbols.insert(name.clone(), s).is_some() {
             reader.diagnostics.push(diagnostic(
+                "circuit.declaration.duplicate",
                 Span::default(),
                 format!("symbol `{name}` is declared twice"),
             ));
@@ -297,6 +298,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     for (name, p) in declared.parts {
         if design.parts.insert(name.clone(), p).is_some() {
             reader.diagnostics.push(diagnostic(
+                "circuit.declaration.duplicate",
                 Span::default(),
                 format!("part `{name}` is declared twice"),
             ));
@@ -328,6 +330,7 @@ fn read_import(
                 || lower.ends_with(crate::runtime::MODULE_SUFFIX))
         {
             return Err(diagnostic(
+                "circuit.declaration.invalid",
                 import.span(),
                 format!(
                     "a file's entries are imported by name: `import {{ <name>, … }} from \"{}\"`",
@@ -342,6 +345,7 @@ fn read_import(
                 .any(|e| e.local_name() == Some(name))
             {
                 return Err(diagnostic(
+                    "circuit.declaration.invalid",
                     import.span(),
                     format!("`{name}` is already imported; give one of them `as <name>`"),
                 ));
@@ -489,7 +493,7 @@ fn read_circuit(reader: &mut Reader<'_>, declaration: &ast::Declaration) -> Desi
             Statement::Block(sim) if sim.keyword() == words::SIMULATION => {
                 if let Some(s) = simulation::read(reader, sim) {
                     if design.simulations.contains_key(&s.name) {
-                        reader.diagnostics.push(diagnostic(span, format!("simulation `{}` is declared twice", s.name)));
+                        reader.diagnostics.push(diagnostic("circuit.declaration.duplicate", span, format!("simulation `{}` is declared twice", s.name)));
                     } else {
                         design.simulations.insert(s.name.clone(), s);
                     }
@@ -539,13 +543,13 @@ fn read_circuit(reader: &mut Reader<'_>, declaration: &ast::Declaration) -> Desi
                     words::PART | words::FOOTPRINT | words::SYMBOL => {
                         read_declared(reader, &mut design, &word, name, value.value(), span)
                     }
-                    other => reader.diagnostics.push(diagnostic(
+                    other => reader.diagnostics.push(diagnostic("circuit.declaration.invalid", 
                         span,
                         format!("`{other}` does not start a circuit statement"),
                     )),
                 }
             }
-            _ => reader.diagnostics.push(diagnostic(
+            _ => reader.diagnostics.push(diagnostic("circuit.declaration.invalid", 
                 span,
                 "expected a sheet, a simulation, `root`, `param`, `net_class`, `interface`, `variant`, `part`, `footprint` or `symbol`",
             )),
@@ -558,6 +562,7 @@ fn read_sheet<H: Headed>(reader: &mut Reader<'_>, design: &mut Design, header: &
     let name = header.name().map(|n| n.text()).unwrap_or_default();
     if design.sheets.contains_key(&name) {
         reader.diagnostics.push(diagnostic(
+            "circuit.declaration.duplicate",
             header.keyword_span(),
             format!("sheet `{name}` is declared twice"),
         ));
@@ -609,7 +614,13 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                             text: s.value(),
                             source: key,
                         }),
-                        _ => return Err(diagnostic(span, "a text is `text <name> = \"…\"`")),
+                        _ => {
+                            return Err(diagnostic(
+                                "circuit.declaration.invalid",
+                                span,
+                                "a text is `text <name> = \"…\"`",
+                            ))
+                        }
                     },
                     words::HARNESS => sheet.harnesses.push(HarnessDecl {
                         name,
@@ -637,6 +648,7 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                                 "class" => pair.class = Some(word_of(Some(expr), span)?),
                                 other => {
                                     return Err(diagnostic(
+                                        "circuit.declaration.invalid",
                                         span,
                                         format!("a diff pair has no `{other}`"),
                                     ))
@@ -652,6 +664,7 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                     }
                     other => {
                         return Err(diagnostic(
+                            "circuit.declaration.invalid",
                             span,
                             format!("`{other}` does not start a sheet statement"),
                         ))
@@ -686,9 +699,11 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                     renamed_from: None,
                     source: key,
                 }),
-                None => reader
-                    .diagnostics
-                    .push(diagnostic(span, "a net is `net <name>`")),
+                None => reader.diagnostics.push(diagnostic(
+                    "circuit.declaration.invalid",
+                    span,
+                    "a net is `net <name>`",
+                )),
             }
         }
         Statement::Assignment(assignment) => {
@@ -697,6 +712,7 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                 match target.as_slice() {
                     [word] if word == words::CONNECT => {
                         return Err(diagnostic(
+                            "circuit.declaration.invalid",
                             span,
                             "a connection is the relation `connect [ … ]`, with no `=`",
                         ))
@@ -706,6 +722,7 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                     }
                     _ => {
                         return Err(diagnostic(
+                            "circuit.declaration.invalid",
                             span,
                             "expected `connect [ … ]` or `no_erc = [ … ]`",
                         ))
@@ -715,8 +732,10 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
             })();
             reader.note(result);
         }
-        _ => reader
-            .diagnostics
-            .push(diagnostic(span, "this is not a sheet statement")),
+        _ => reader.diagnostics.push(diagnostic(
+            "circuit.declaration.invalid",
+            span,
+            "this is not a sheet statement",
+        )),
     }
 }

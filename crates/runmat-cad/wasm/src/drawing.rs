@@ -342,7 +342,8 @@ pub fn compile_json_in(
     let mut model_keys: BTreeMap<String, String> = BTreeMap::new();
     let stage = progress::stage();
     let mut problems: Vec<Diagnostic> = Vec::new();
-    let warn = |message: String| Diagnostic {
+    let warn = |code: &str, message: String| Diagnostic {
+        code: code.to_string(),
         path: path.to_owned(),
         start: 0,
         end: 0,
@@ -352,9 +353,10 @@ pub fn compile_json_in(
     for file in model_files(path, text, files) {
         let at = resolve_path(path, &file, files);
         let Some(source) = files.get(&at) else {
-            problems.push(warn(format!(
-                "{file} isn't in the workspace, so its views are empty"
-            )));
+            problems.push(warn(
+                "cad.xref.unknown_file",
+                format!("{file} isn't in the workspace, so its views are empty"),
+            ));
             continue;
         };
         // The sheet stage paints the sheets before any model is regenerated. A part's declared
@@ -400,9 +402,10 @@ pub fn compile_json_in(
                     models.names.insert(file.clone(), BTreeSet::new());
                     displays.insert(file.clone(), tagged("assembly", display));
                 }
-                Err(_) => problems.push(warn(format!(
-                    "{file} doesn't compile, so its views are empty"
-                ))),
+                Err(_) => problems.push(warn(
+                    "cad.xref.publisher_broken",
+                    format!("{file} doesn't compile, so its views are empty"),
+                )),
             }
             continue;
         }
@@ -476,9 +479,10 @@ pub fn compile_json_in(
                 );
                 exact.insert(file.clone(), part);
             }
-            Err(_) => problems.push(warn(format!(
-                "{file} doesn't compile, so its views are empty"
-            ))),
+            Err(_) => problems.push(warn(
+                "cad.xref.publisher_broken",
+                format!("{file} doesn't compile, so its views are empty"),
+            )),
         }
     }
     // The models as the output carries them (in the browser host, mesh arrays as references to
@@ -922,11 +926,14 @@ pub fn compile_json_in(
                         .into_iter()
                         .collect();
                 let Some(planes) = planes else {
-                    problems.push(warn(format!(
-                        "grids `{}`: `{occurrence}` draws no plane for one of {}",
-                        a.id,
-                        datums.join(", ")
-                    )));
+                    problems.push(warn(
+                        "cad.drawing.view",
+                        format!(
+                            "grids `{}`: `{occurrence}` draws no plane for one of {}",
+                            a.id,
+                            datums.join(", ")
+                        ),
+                    ));
                     continue;
                 };
                 anchors.insert(

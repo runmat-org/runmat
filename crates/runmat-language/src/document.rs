@@ -29,7 +29,7 @@ use crate::json::{
     print_arguments, print_json, print_key, quote, Json, LowerError, PathSpans, ValueSyntax,
     INDENT,
 };
-use crate::{parse_source, Dialect, FeaSyntaxDiagnostic, FeaSyntaxDiagnosticKind};
+use crate::{parse_source, Dialect, FeaSyntaxDiagnostic};
 use runmat_types::Span;
 use std::collections::BTreeMap;
 
@@ -320,21 +320,14 @@ impl DocumentSyntax {
     /// A diagnostic for a model that failed to deserialise at `path`.
     /// A model error at the text that wrote `path`. The message is what people read; the
     /// internal JSON path only places the span (it would read as "features[1].kind: ...").
-    pub fn model_error(&self, path: &str, message: &str) -> FeaSyntaxDiagnostic {
-        FeaSyntaxDiagnostic {
-            kind: FeaSyntaxDiagnosticKind::InvalidExpression,
-            span: self.span_of_json_path(path),
-            message: message.to_string(),
-        }
+    /// `code` is the stable code the model's crate reports it under.
+    pub fn model_error(&self, code: &str, path: &str, message: &str) -> FeaSyntaxDiagnostic {
+        FeaSyntaxDiagnostic::coded(code, self.span_of_json_path(path), message)
     }
 }
 
-fn diagnostic(span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
-    FeaSyntaxDiagnostic {
-        kind: FeaSyntaxDiagnosticKind::InvalidExpression,
-        span,
-        message: message.into(),
-    }
+fn diagnostic(code: &str, span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
+    FeaSyntaxDiagnostic::coded(code, span, message)
 }
 
 /// Values as written: `(key, value, span)` in source order.
@@ -370,7 +363,7 @@ fn written_values(
 }
 
 fn lower_error(error: LowerError) -> FeaSyntaxDiagnostic {
-    diagnostic(error.span, error.message)
+    diagnostic(error.code, error.span, error.message)
 }
 
 struct Parse<'a> {
@@ -423,7 +416,7 @@ pub fn parse_document(
     let mut seen_declaration = false;
     for item in file.items() {
         match item {
-            Item::Use(declaration) => parse.diagnostics.push(diagnostic(
+            Item::Use(declaration) => parse.diagnostics.push(diagnostic("lang.import.use_replaced", 
                 declaration.span(),
                 match use_item(&declaration) {
                     Ok(item) => format!(
@@ -436,14 +429,14 @@ pub fn parse_document(
             Item::Import(import) if import.is_list_form() && !import.is_export() => {
                 uses.extend(import_items(&import))
             }
-            Item::Import(import) if import.is_export() => parse.diagnostics.push(diagnostic(
+            Item::Import(import) if import.is_export() => parse.diagnostics.push(diagnostic("lang.import.reexport_outside_module", 
                 import.span(),
                 format!(
                     "a {} has no re-exports; `export {{ … }} from` belongs in a module",
                     grammar.dialect.spec().label.to_lowercase()
                 ),
             )),
-            Item::Import(import) => parse.diagnostics.push(diagnostic(
+            Item::Import(import) => parse.diagnostics.push(diagnostic("lang.import.kind_written", 
                 import.span(),
                 format!(
                     "a {} imports with `import {{ <name> }} from \"<path>\"`; the kind comes from the file",
@@ -456,7 +449,7 @@ pub fn parse_document(
                     continue;
                 }
                 if seen_declaration {
-                    parse.diagnostics.push(diagnostic(
+                    parse.diagnostics.push(diagnostic("lang.declaration.duplicate", 
                         declaration.keyword_span(),
                         format!("a file holds one `{}` declaration", grammar.declaration),
                     ));
@@ -472,6 +465,7 @@ pub fn parse_document(
     }
     if !seen_declaration {
         parse.diagnostics.push(diagnostic(
+            "lang.declaration.missing",
             Span { start: 0, end: 0 },
             format!(
                 "expected a `{} <name> {{ … }}` declaration",
@@ -504,7 +498,9 @@ pub fn parse_document(
     if let Some(forms) = hook.entry_forms() {
         for (at, message) in forms.resolve_imports(&mut syntax.json, &syntax.uses) {
             let span = syntax.span_of_json_path(&at);
-            syntax.diagnostics.push(diagnostic(span, message));
+            syntax
+                .diagnostics
+                .push(diagnostic("lang.import.unresolved", span, message));
         }
     }
     syntax
@@ -620,10 +616,17 @@ fn use_item(declaration: &ast::UseDeclaration) -> Result<UseItem, FeaSyntaxDiagn
     let from = match declaration.source() {
         Some(ast::UseSource::Path(path)) => path,
         Some(ast::UseSource::Package(segments)) => segments.join("."),
-        None => return Err(diagnostic(declaration.span(), "`use` needs a source")),
+        None => {
+            return Err(diagnostic(
+                "lang.import.use_replaced",
+                declaration.span(),
+                "`use` needs a source",
+            ))
+        }
     };
     if declaration.overrides().is_some() {
         return Err(diagnostic(
+            "lang.import.use_replaced",
             declaration.span(),
             "overrides on a file-level `use` are not part of this dialect",
         ));
@@ -652,6 +655,7 @@ impl Parse<'_> {
                 if !path.is_empty() && name != stem {
                     let span = declaration.name().map_or(declaration.span(), |n| n.span());
                     self.diagnostics.push(diagnostic(
+                        "lang.declaration.name_mismatch",
                         span,
                         format!(
                             "this {} is named `{name}`; its file is `{stem}`",
@@ -662,8 +666,11 @@ impl Parse<'_> {
             }
         }
         if let Some(clause) = declaration.clauses().first() {
-            self.diagnostics
-                .push(diagnostic(clause.span(), "a declaration takes no clauses"));
+            self.diagnostics.push(diagnostic(
+                "lang.statement.unexpected_clause",
+                clause.span(),
+                "a declaration takes no clauses",
+            ));
         }
         let Some(block) = declaration.block() else {
             return;
@@ -686,7 +693,7 @@ impl Parse<'_> {
                 let word = value.keyword();
                 if value.is_private() {
                     if !self.collection(&word).is_some_and(|c| c.private) {
-                        self.diagnostics.push(diagnostic(
+                        self.diagnostics.push(diagnostic("lang.statement.private_not_allowed", 
                             span,
                             format!(
                                 "`{word}` can't be `private` in a {}; `private` keeps an input out of the file's interface",
@@ -708,6 +715,7 @@ impl Parse<'_> {
                 }
                 let Some(collection) = self.collection(&word).filter(|c| c.id.is_some()) else {
                     self.diagnostics.push(diagnostic(
+                        "lang.statement.unknown",
                         span,
                         format!("`{word}` does not start a statement in a {}", self.label()),
                     ));
@@ -749,6 +757,7 @@ impl Parse<'_> {
                     Some(Ok(entry)) => self.block_entry(entry, span),
                     Some(Err(error)) => self.diagnostics.push(lower_error(error)),
                     None => self.diagnostics.push(diagnostic(
+                        "lang.statement.unknown",
                         span,
                         format!(
                             "`{}` does not start a statement in a {}",
@@ -770,12 +779,14 @@ impl Parse<'_> {
                         .to_string(),
                 };
                 let _ = &declaration;
-                self.diagnostics.push(diagnostic(span, message));
+                self.diagnostics
+                    .push(diagnostic("lang.import.use_replaced", span, message));
             }
             Statement::Assignment(assignment) => {
                 let target = assignment.target();
                 if assignment.relation() != ast::Relation::Equal || target.len() != 1 {
                     self.diagnostics.push(diagnostic(
+                        "lang.statement.expected_assignment",
                         assignment.target_span(),
                         format!("expected `<field> = <value>` in a {}", self.label()),
                     ));
@@ -785,6 +796,7 @@ impl Parse<'_> {
                 if let Some(collection) = self.collection(&word) {
                     if let Some(relation) = collection.relation {
                         self.diagnostics.push(diagnostic(
+                            "lang.statement.assign_relation",
                             assignment.target_span(),
                             format!(
                                 "a {word} is assigned with the relation `assign <{}> to <{}>`",
@@ -795,6 +807,7 @@ impl Parse<'_> {
                     }
                     if collection.id.is_some() {
                         self.diagnostics.push(diagnostic(
+                            "lang.statement.entry_form",
                             assignment.target_span(),
                             format!("`{word}` entries are written `{word} <name> = <value>`"),
                         ));
@@ -821,6 +834,7 @@ impl Parse<'_> {
                         .unwrap_or_default(),
                 };
                 self.diagnostics.push(diagnostic(
+                    "lang.statement.unknown",
                     span,
                     format!("`{word}` does not start a statement in a {}", self.label()),
                 ));
@@ -853,6 +867,7 @@ impl Parse<'_> {
         let word = collection.word;
         if self.scope.is_some() {
             self.diagnostics.push(diagnostic(
+                "lang.scope.nested",
                 span,
                 format!("a `{word}` is not written inside another scope"),
             ));
@@ -860,6 +875,7 @@ impl Parse<'_> {
         }
         let Some(name) = block.name() else {
             self.diagnostics.push(diagnostic(
+                "lang.scope.unnamed",
                 block.keyword_span(),
                 format!("a `{word}` needs a name: `{word} <name> {{ … }}`"),
             ));
@@ -867,6 +883,7 @@ impl Parse<'_> {
         };
         if let Some(clause) = block.clauses().first() {
             self.diagnostics.push(diagnostic(
+                "lang.statement.unexpected_clause",
                 clause.span(),
                 format!("a `{word}` takes no clauses"),
             ));
@@ -898,6 +915,7 @@ impl Parse<'_> {
             let key = assignment.target()[0].clone();
             if key == scope.back || collection.id == Some(key.as_str()) {
                 self.diagnostics.push(diagnostic(
+                    "lang.statement.not_assignable",
                     assignment.target_span(),
                     format!("`{key}` is not set by assignment"),
                 ));
@@ -905,6 +923,7 @@ impl Parse<'_> {
             }
             if fields.iter().any(|(existing, _)| *existing == key) {
                 self.diagnostics.push(diagnostic(
+                    "lang.record.duplicate_field",
                     assignment.target_span(),
                     format!("`{key}` is set twice"),
                 ));
@@ -960,7 +979,7 @@ impl Parse<'_> {
                         .map(|t| t.text().to_string())
                         .unwrap_or_default()
                 });
-                self.diagnostics.push(diagnostic(
+                self.diagnostics.push(diagnostic("lang.scope.misplaced", 
                     at,
                     format!(
                         "a `{word}` holds `<field> = <value>` and {}; `{child}` is written outside it",
@@ -986,6 +1005,7 @@ impl Parse<'_> {
                 self.entry(collection, Some(name), None, value, span);
             }
             None => self.diagnostics.push(diagnostic(
+                "lang.statement.unknown",
                 span,
                 format!("`{word}` does not start a statement in a {}", self.label()),
             )),
@@ -1051,6 +1071,7 @@ impl Parse<'_> {
         };
         if let Some(name) = name.filter(|_| same_name > 0 && collection.unique) {
             self.diagnostics.push(diagnostic(
+                "lang.declaration.duplicate_name",
                 span,
                 format!("`{} {name}` is declared twice", collection.word),
             ));
@@ -1083,6 +1104,7 @@ impl Parse<'_> {
         if let Some(outer) = self.scope_of(collection.word).filter(|_| inside.is_none()) {
             self.private_next = false;
             self.diagnostics.push(diagnostic(
+                "lang.scope.misplaced",
                 span,
                 format!(
                     "a `{}` is written inside its {outer}: `{outer} <name> {{ {} … }}`",
@@ -1102,6 +1124,7 @@ impl Parse<'_> {
                 Some(field) => fields.push((field.to_string(), Json::String(type_text))),
                 None => {
                     self.diagnostics.push(diagnostic(
+                        "lang.statement.unexpected_type",
                         span,
                         format!("`{}` entries take no type", collection.word),
                     ));
@@ -1112,7 +1135,7 @@ impl Parse<'_> {
         if let Some((back, scope_name, _)) = &inside {
             if rest.iter().any(|(key, _)| key == back) {
                 self.private_next = false;
-                self.diagnostics.push(diagnostic(
+                self.diagnostics.push(diagnostic("lang.scope.redundant_field", 
                     value_span.unwrap_or(span),
                     format!(
                         "`{back}` comes from the enclosing `{back} {scope_name} {{ … }}`; leave it out"
@@ -1125,6 +1148,7 @@ impl Parse<'_> {
         for (key, item) in rest {
             if fields.iter().any(|(existing, _)| *existing == key) {
                 self.diagnostics.push(diagnostic(
+                    "lang.record.duplicate_field",
                     value_span.unwrap_or(span),
                     format!("`{key}` is given twice"),
                 ));
@@ -1163,6 +1187,7 @@ impl Parse<'_> {
         };
         let Some(value) = value else {
             self.diagnostics.push(diagnostic(
+                "lang.statement.missing_value",
                 span,
                 format!("`{}` needs `= <value>`", collection.word),
             ));
@@ -1195,6 +1220,7 @@ impl Parse<'_> {
     fn block_entry(&mut self, block: BlockEntry, span: Span) {
         let Some(collection) = self.collection(&block.word) else {
             self.diagnostics.push(diagnostic(
+                "lang.statement.unknown",
                 span,
                 format!(
                     "`{}` does not start a statement in a {}",
@@ -1266,6 +1292,7 @@ impl Parse<'_> {
             })
         {
             return Err(diagnostic(
+                "lang.value.expected_form",
                 value.span(),
                 if collection.tagged.is_some() {
                     format!(
@@ -1285,10 +1312,17 @@ impl Parse<'_> {
                 Some(Expr::Reference(reference)) if reference.segments().len() == 1 => {
                     reference.segments().remove(0)
                 }
-                _ => return Err(diagnostic(value.span(), "expected `<kind> { … }`")),
+                _ => {
+                    return Err(diagnostic(
+                        "lang.value.expected_form",
+                        value.span(),
+                        "expected `<kind> { … }`",
+                    ))
+                }
             };
             let Some(Expr::Record(record)) = application.argument() else {
                 return Err(diagnostic(
+                    "lang.value.expected_form",
                     value.span(),
                     format!("expected `{tag} {{ … }}`"),
                 ));
@@ -1360,6 +1394,7 @@ impl Parse<'_> {
                 ))
             }
             None => Err(diagnostic(
+                "lang.value.expected_form",
                 value.span(),
                 format!("expected `{} … = {{ … }}`", collection.word),
             )),
@@ -1378,7 +1413,13 @@ impl Parse<'_> {
     ) -> Result<(Vec<(String, Json)>, Written), FeaSyntaxDiagnostic> {
         let callee = match call.callee() {
             Some(Expr::Reference(reference)) => reference,
-            _ => return Err(diagnostic(call.span(), "expected `<kind>(…)`")),
+            _ => {
+                return Err(diagnostic(
+                    "lang.value.expected_form",
+                    call.span(),
+                    "expected `<kind>(…)`",
+                ))
+            }
         };
         let callee_span = callee.span();
         let segments = callee.segments();
@@ -1388,13 +1429,20 @@ impl Parse<'_> {
             [tag, variant] => {
                 let Some(key) = forms.and_then(|f| f.subtag(collection.word, tag)) else {
                     return Err(diagnostic(
+                        "lang.value.expected_form",
                         callee_span,
                         format!("`{tag}` has no kinds written `{tag}.<kind>`"),
                     ));
                 };
                 (tag.clone(), Some((key, variant.clone())))
             }
-            _ => return Err(diagnostic(callee_span, "expected `<kind>(…)`")),
+            _ => {
+                return Err(diagnostic(
+                    "lang.value.expected_form",
+                    callee_span,
+                    "expected `<kind>(…)`",
+                ))
+            }
         };
         let mut spans = Vec::new();
         let arguments =
@@ -1413,7 +1461,7 @@ impl Parse<'_> {
         let (fields, moved) = match forms {
             Some(forms) => forms
                 .desugar(collection.word, &tag, arguments)
-                .map_err(|message| diagnostic(call.span(), message))?,
+                .map_err(|message| diagnostic("lang.value.invalid_form", call.span(), message))?,
             None => (arguments, Vec::new()),
         };
         // Spans follow the arguments to the model paths they fill.
@@ -1450,7 +1498,11 @@ impl Parse<'_> {
             if tagged.extras.contains(&key.as_str()) {
                 out.push((key, item));
             } else if kind.iter().any(|(existing, _)| *existing == key) {
-                return Err(diagnostic(call.span(), format!("`{key}` is given twice")));
+                return Err(diagnostic(
+                    "lang.record.duplicate_field",
+                    call.span(),
+                    format!("`{key}` is given twice"),
+                ));
             } else {
                 kind.push((key, item));
             }
@@ -1476,6 +1528,7 @@ impl Parse<'_> {
     fn check_block(&mut self, name: Option<ast::Name>, block: ast::Block, span: Span) {
         let Some(collection) = self.collection("check").filter(|c| c.id.is_some()) else {
             self.diagnostics.push(diagnostic(
+                "lang.statement.unknown",
                 span,
                 format!("`check` does not start a statement in a {}", self.label()),
             ));
@@ -1490,6 +1543,7 @@ impl Parse<'_> {
         for statement in block.statements() {
             let Statement::Assignment(assignment) = &statement else {
                 self.diagnostics.push(diagnostic(
+                    "lang.statement.expected_assignment",
                     statement.span(),
                     "a check's block holds `<field> = <value>` lines",
                 ));
@@ -1502,6 +1556,7 @@ impl Parse<'_> {
                 assignment.value(),
             ) else {
                 self.diagnostics.push(diagnostic(
+                    "lang.statement.expected_assignment",
                     assignment.target_span(),
                     "expected `<field> = <value>`",
                 ));
@@ -1509,6 +1564,7 @@ impl Parse<'_> {
             };
             if rest.iter().any(|(existing, _)| existing == key) {
                 self.diagnostics.push(diagnostic(
+                    "lang.record.duplicate_field",
                     assignment.target_span(),
                     format!("`{key}` is given twice"),
                 ));
@@ -1553,14 +1609,18 @@ impl Parse<'_> {
             .chain(self.grammar.links.map(|l| l.field));
         if reserved.into_iter().any(|field| field == word) {
             self.diagnostics.push(diagnostic(
+                "lang.statement.not_assignable",
                 target,
                 format!("`{word}` is not set by assignment"),
             ));
             return;
         }
         if self.fields.iter().any(|(existing, _)| existing == word) {
-            self.diagnostics
-                .push(diagnostic(target, format!("`{word}` is set twice")));
+            self.diagnostics.push(diagnostic(
+                "lang.record.duplicate_field",
+                target,
+                format!("`{word}` is set twice"),
+            ));
             return;
         }
         let Some(value) = value else {
@@ -1599,6 +1659,7 @@ impl Parse<'_> {
             .find(|collection| collection.relation.is_some())
         else {
             self.diagnostics.push(diagnostic(
+                "lang.statement.assign_not_allowed",
                 span,
                 format!("a {} takes no `assign`", self.label()),
             ));
@@ -1653,6 +1714,7 @@ impl Parse<'_> {
     fn link(&mut self, link: &ast::Link, span: Span) {
         let Some(grammar) = self.grammar.links else {
             self.diagnostics.push(diagnostic(
+                "lang.link.not_allowed",
                 span,
                 format!("a {} takes no links", self.label()),
             ));
@@ -1666,6 +1728,7 @@ impl Parse<'_> {
             other => {
                 let at = other.map_or(span, |e| e.span());
                 self.diagnostics.push(diagnostic(
+                    "lang.link.invalid",
                     at,
                     "a link starts from `<kind>.<name>` (`feature.body`)",
                 ));
@@ -1676,8 +1739,11 @@ impl Parse<'_> {
             Some(Expr::String(string)) => string.value(),
             other => {
                 let at = other.map_or(span, |e| e.span());
-                self.diagnostics
-                    .push(diagnostic(at, "a link goes to a quoted item path or URI"));
+                self.diagnostics.push(diagnostic(
+                    "lang.link.invalid",
+                    at,
+                    "a link goes to a quoted item path or URI",
+                ));
                 return;
             }
         };

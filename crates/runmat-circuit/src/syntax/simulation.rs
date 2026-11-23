@@ -48,31 +48,46 @@ fn si(v: &Val) -> Read<f64> {
     match &v.v {
         V::Num(t) => t
             .parse()
-            .map_err(|_| diagnostic(v.span, "expected a number")),
-        V::Qty(t, unit) if unit == "dB" => t
-            .parse()
-            .map_err(|_| diagnostic(v.span, "expected a number of dB")),
+            .map_err(|_| diagnostic("circuit.simulation.invalid", v.span, "expected a number")),
+        V::Qty(t, unit) if unit == "dB" => t.parse().map_err(|_| {
+            diagnostic(
+                "circuit.simulation.invalid",
+                v.span,
+                "expected a number of dB",
+            )
+        }),
         V::Qty(t, unit) => parse_quantity(&format!("{t} {unit}"), &RegistryUnits)
             .map(|q| q.value)
-            .map_err(|e| diagnostic(v.span, e)),
-        _ => Err(diagnostic(v.span, "expected a number or quantity")),
+            .map_err(|e| diagnostic("circuit.simulation.invalid", v.span, e)),
+        _ => Err(diagnostic(
+            "circuit.simulation.invalid",
+            v.span,
+            "expected a number or quantity",
+        )),
     }
 }
 
 fn word(v: &Val) -> Read<String> {
     match &v.v {
         V::Word(s) | V::Str(s) => Ok(s.clone()),
-        _ => Err(diagnostic(v.span, "expected a name")),
+        _ => Err(diagnostic(
+            "circuit.simulation.invalid",
+            v.span,
+            "expected a name",
+        )),
     }
 }
 
 /// `net.X` or `net."+5V"` → the net's name.
 fn net(v: &Val) -> Read<String> {
     let w = word(v)?;
-    let n = w
-        .strip_prefix("net.")
-        .map(str::to_string)
-        .ok_or_else(|| diagnostic(v.span, format!("expected a net (`net.{w}`)")))?;
+    let n = w.strip_prefix("net.").map(str::to_string).ok_or_else(|| {
+        diagnostic(
+            "circuit.simulation.invalid",
+            v.span,
+            format!("expected a net (`net.{w}`)"),
+        )
+    })?;
     if matches!(v.v, V::Str(_)) {
         return Err(text_refused(v, &super::simulation_print::net_ref(&n)));
     }
@@ -82,6 +97,7 @@ fn net(v: &Val) -> Read<String> {
 /// The error for a net or pin written as text: the reference to write.
 fn text_refused(v: &Val, reference: &str) -> runmat_language::FeaSyntaxDiagnostic {
     diagnostic(
+        "circuit.simulation.invalid",
         v.span,
         format!("a net or pin is a reference, not text: write `{reference}`"),
     )
@@ -113,6 +129,7 @@ fn probe_named(v: &Val) -> Read<SimProbe> {
             })
         }
         _ => Err(diagnostic(
+            "circuit.simulation.invalid",
             v.span,
             format!("a probe is a net (`net.{w}`) or a pin (`R1.2`)"),
         )),
@@ -122,7 +139,11 @@ fn probe_named(v: &Val) -> Read<SimProbe> {
 fn rec(v: &Val) -> Read<&[(String, Val)]> {
     match &v.v {
         V::Rec(r) => Ok(r),
-        _ => Err(diagnostic(v.span, "expected a record `{ … }`")),
+        _ => Err(diagnostic(
+            "circuit.simulation.invalid",
+            v.span,
+            "expected a record `{ … }`",
+        )),
     }
 }
 
@@ -132,6 +153,7 @@ fn fields<'a>(v: &'a Val, allowed: &[&str], what: &str) -> Read<BTreeMap<&'a str
     for (k, x) in rec(v)? {
         if !allowed.contains(&k.as_str()) {
             return Err(diagnostic(
+                "circuit.simulation.invalid",
                 x.span,
                 format!("{what} has no `{k}` (it takes {})", allowed.join(", ")),
             ));
@@ -142,9 +164,13 @@ fn fields<'a>(v: &'a Val, allowed: &[&str], what: &str) -> Read<BTreeMap<&'a str
 }
 
 fn req<'a>(f: &BTreeMap<&str, &'a Val>, key: &str, span: Span, what: &str) -> Read<&'a Val> {
-    f.get(key)
-        .copied()
-        .ok_or_else(|| diagnostic(span, format!("{what} needs `{key}`")))
+    f.get(key).copied().ok_or_else(|| {
+        diagnostic(
+            "circuit.simulation.invalid",
+            span,
+            format!("{what} needs `{key}`"),
+        )
+    })
 }
 
 pub(super) fn read(reader: &mut Reader<'_>, block: &ast::BlockStatement) -> Option<SimulationDef> {
@@ -156,105 +182,133 @@ pub(super) fn read(reader: &mut Reader<'_>, block: &ast::BlockStatement) -> Opti
     let body = block.block()?;
     for statement in body.statements() {
         let span = statement.span();
-        let r: Read<()> = (|| {
-            match &statement {
-                Statement::Assignment(a) if a.target() == ["sheet"] => {
-                    sim.sheet = Some(word(&val(&a
-                        .value()
-                        .ok_or_else(|| diagnostic(span, "`sheet` needs a sheet name"))?)?)?);
-                }
-                Statement::Assignment(a) if a.target() == ["probe"] => {
-                    let v = val(&a.value().ok_or_else(|| {
-                        diagnostic(span, "`probe` needs a list of nets and pins")
-                    })?)?;
-                    sim.probes = match &v.v {
-                        V::List(items) => items.iter().map(probe).collect::<Read<_>>()?,
-                        _ => vec![probe(&v)?],
-                    };
-                }
-                Statement::Value(value) => {
-                    let key = value.keyword();
-                    let nm = value.name().map(|n| n.text()).unwrap_or_default();
-                    match key.as_str() {
-                        "source" => {
-                            let v = val(&value.value().ok_or_else(|| {
-                                diagnostic(span, "a source needs `{ p = net.X, … }`")
-                            })?)?;
-                            sim.sources.insert(nm, read_source(&v, span)?);
-                        }
-                        "spice_model" => {
-                            let v = val(&value.value().ok_or_else(|| {
-                                diagnostic(
+        let r: Read<()> =
+            (|| {
+                match &statement {
+                    Statement::Assignment(a) if a.target() == ["sheet"] => {
+                        sim.sheet = Some(word(&val(&a.value().ok_or_else(|| {
+                            diagnostic(
+                                "circuit.simulation.invalid",
+                                span,
+                                "`sheet` needs a sheet name",
+                            )
+                        })?)?)?);
+                    }
+                    Statement::Assignment(a) if a.target() == ["probe"] => {
+                        let v = val(&a.value().ok_or_else(|| {
+                            diagnostic(
+                                "circuit.simulation.invalid",
+                                span,
+                                "`probe` needs a list of nets and pins",
+                            )
+                        })?)?;
+                        sim.probes = match &v.v {
+                            V::List(items) => items.iter().map(probe).collect::<Read<_>>()?,
+                            _ => vec![probe(&v)?],
+                        };
+                    }
+                    Statement::Value(value) => {
+                        let key = value.keyword();
+                        let nm = value.name().map(|n| n.text()).unwrap_or_default();
+                        match key.as_str() {
+                            "source" => {
+                                let v = val(&value.value().ok_or_else(|| {
+                                    diagnostic(
+                                        "circuit.simulation.invalid",
+                                        span,
+                                        "a source needs `{ p = net.X, … }`",
+                                    )
+                                })?)?;
+                                sim.sources.insert(nm, read_source(&v, span)?);
+                            }
+                            "spice_model" => {
+                                let v = val(&value.value().ok_or_else(|| {
+                                    diagnostic("circuit.simulation.invalid", 
                                     span,
                                     "a model needs `{ opamp = { … } }` or `{ library, subckt }`",
                                 )
-                            })?)?;
-                            sim.models.insert(nm, read_model(&v, span)?);
-                        }
-                        "tolerance" => {
-                            let v = val(&value.value().ok_or_else(|| {
-                                diagnostic(span, "a tolerance needs `{ match, value }`")
-                            })?)?;
-                            let f = fields(&v, &["match", "value"], "a tolerance")?;
-                            let t = SimTolerance {
-                                pattern: word(req(&f, "match", span, "a tolerance")?)?,
-                                value: si(req(&f, "value", span, "a tolerance")?)?,
-                            };
-                            sim.tolerances.insert(nm, t);
-                        }
-                        "analysis" => {
-                            // `analysis <name> : <kind> = { … }`; the kind alone for `op`.
-                            let kind = value.type_text().ok_or_else(|| {
-                                diagnostic(
+                                })?)?;
+                                sim.models.insert(nm, read_model(&v, span)?);
+                            }
+                            "tolerance" => {
+                                let v = val(&value.value().ok_or_else(|| {
+                                    diagnostic(
+                                        "circuit.simulation.invalid",
+                                        span,
+                                        "a tolerance needs `{ match, value }`",
+                                    )
+                                })?)?;
+                                let f = fields(&v, &["match", "value"], "a tolerance")?;
+                                let t = SimTolerance {
+                                    pattern: word(req(&f, "match", span, "a tolerance")?)?,
+                                    value: si(req(&f, "value", span, "a tolerance")?)?,
+                                };
+                                sim.tolerances.insert(nm, t);
+                            }
+                            "analysis" => {
+                                // `analysis <name> : <kind> = { … }`; the kind alone for `op`.
+                                let kind = value.type_text().ok_or_else(|| {
+                                    diagnostic("circuit.simulation.invalid", 
                                     span,
                                     "an analysis names its kind: `analysis response : ac = { … }`",
                                 )
-                            })?;
-                            let settings = value.value().map(|e| val(&e)).transpose()?;
-                            let a = read_analysis((Some(kind), settings), span)?;
-                            sim.analyses.insert(nm, a);
-                        }
-                        "measure" => {
-                            let v = val(&value
-                                .value()
-                                .ok_or_else(|| diagnostic(span, "a measure needs a record"))?)?;
-                            sim.measures.insert(nm, read_measure(&v, span)?);
-                        }
-                        "option" => {
-                            let v = val(&value
-                                .value()
-                                .ok_or_else(|| diagnostic(span, "an option needs a value"))?)?;
-                            let text = match &v.v {
-                                V::Num(t) | V::Word(t) | V::Str(t) => t.clone(),
-                                _ => format_f64(si(&v)?),
-                            };
-                            sim.options.insert(nm, text);
-                        }
-                        other => {
-                            return Err(diagnostic(
-                                span,
-                                format!(
-                                    "`{other}` does not start a simulation statement ({})",
-                                    STATEMENTS.join(", ")
-                                ),
-                            ))
+                                })?;
+                                let settings = value.value().map(|e| val(&e)).transpose()?;
+                                let a = read_analysis((Some(kind), settings), span)?;
+                                sim.analyses.insert(nm, a);
+                            }
+                            "measure" => {
+                                let v = val(&value.value().ok_or_else(|| {
+                                    diagnostic(
+                                        "circuit.simulation.invalid",
+                                        span,
+                                        "a measure needs a record",
+                                    )
+                                })?)?;
+                                sim.measures.insert(nm, read_measure(&v, span)?);
+                            }
+                            "option" => {
+                                let v = val(&value.value().ok_or_else(|| {
+                                    diagnostic(
+                                        "circuit.simulation.invalid",
+                                        span,
+                                        "an option needs a value",
+                                    )
+                                })?)?;
+                                let text = match &v.v {
+                                    V::Num(t) | V::Word(t) | V::Str(t) => t.clone(),
+                                    _ => format_f64(si(&v)?),
+                                };
+                                sim.options.insert(nm, text);
+                            }
+                            other => {
+                                return Err(diagnostic(
+                                    "circuit.simulation.invalid",
+                                    span,
+                                    format!(
+                                        "`{other}` does not start a simulation statement ({})",
+                                        STATEMENTS.join(", ")
+                                    ),
+                                ))
+                            }
                         }
                     }
+                    _ => {
+                        return Err(diagnostic(
+                            "circuit.simulation.invalid",
+                            span,
+                            format!("expected one of {}", STATEMENTS.join(", ")),
+                        ))
+                    }
                 }
-                _ => {
-                    return Err(diagnostic(
-                        span,
-                        format!("expected one of {}", STATEMENTS.join(", ")),
-                    ))
-                }
-            }
-            Ok(())
-        })();
+                Ok(())
+            })();
         reader.note(r);
     }
     for (k, m) in &sim.measures {
         if !sim.analyses.contains_key(&m.of) {
             reader.diagnostics.push(diagnostic(
+                "circuit.simulation.invalid",
                 block.span(),
                 format!(
                     "measure `{k}` reads analysis `{}`, which this simulation does not declare",
@@ -306,13 +360,23 @@ fn read_source(v: &Val, span: Span) -> Read<SimSource> {
         });
     } else if let Some(p) = f.get("pwl") {
         let V::List(items) = &p.v else {
-            return Err(diagnostic(p.span, "pwl is a list of [time, value] pairs"));
+            return Err(diagnostic(
+                "circuit.simulation.invalid",
+                p.span,
+                "pwl is a list of [time, value] pairs",
+            ));
         };
         let mut pts = vec![];
         for it in items {
             match &it.v {
                 V::List(pair) if pair.len() == 2 => pts.push((si(&pair[0])?, si(&pair[1])?)),
-                _ => return Err(diagnostic(it.span, "expected [time, value]")),
+                _ => {
+                    return Err(diagnostic(
+                        "circuit.simulation.invalid",
+                        it.span,
+                        "expected [time, value]",
+                    ))
+                }
             }
         }
         wave = Some(SimWave::Pwl(pts));
@@ -335,7 +399,13 @@ fn read_model(v: &Val, span: Span) -> Read<SimModel> {
     let pins = match f.get("pins") {
         Some(p) => match &p.v {
             V::List(items) => items.iter().map(word).collect::<Read<Vec<_>>>()?,
-            _ => return Err(diagnostic(p.span, "pins is a list of pin names")),
+            _ => {
+                return Err(diagnostic(
+                    "circuit.simulation.invalid",
+                    p.span,
+                    "pins is a list of pin names",
+                ))
+            }
         },
         None => vec![],
     };
@@ -346,6 +416,7 @@ fn read_model(v: &Val, span: Span) -> Read<SimModel> {
             .collect::<Read<BTreeMap<_, _>>>()?;
         if pins.len() != 3 && pins.len() != 5 {
             return Err(diagnostic(
+                "circuit.simulation.invalid",
                 span,
                 "an op-amp model lists its pins as [in+, in−, out] or [in+, in−, out, v+, v−]",
             ));
@@ -362,18 +433,30 @@ fn read_model(v: &Val, span: Span) -> Read<SimModel> {
 /// A temperature in °C: `85 degC`, or a plain number of degrees Celsius.
 fn celsius(v: &Val) -> Read<f64> {
     match &v.v {
-        V::Num(t) => t
-            .parse()
-            .map_err(|_| diagnostic(v.span, "expected a temperature")),
-        V::Qty(t, u) if u == "degC" || u == "°C" => t
-            .parse()
-            .map_err(|_| diagnostic(v.span, "expected a temperature")),
-        _ => Err(diagnostic(v.span, "a temperature is in degC (`85 degC`)")),
+        V::Num(t) => t.parse().map_err(|_| {
+            diagnostic(
+                "circuit.simulation.invalid",
+                v.span,
+                "expected a temperature",
+            )
+        }),
+        V::Qty(t, u) if u == "degC" || u == "°C" => t.parse().map_err(|_| {
+            diagnostic(
+                "circuit.simulation.invalid",
+                v.span,
+                "expected a temperature",
+            )
+        }),
+        _ => Err(diagnostic(
+            "circuit.simulation.invalid",
+            v.span,
+            "a temperature is in degC (`85 degC`)",
+        )),
     }
 }
 
 fn read_analysis((callee, arg): (Option<String>, Option<Val>), span: Span) -> Read<SimAnalysis> {
-    let w = callee.ok_or_else(|| diagnostic(span, "an analysis is op, dc { … }, ac { … }, tran { … }, monte_carlo { … }, noise { … } or temperature { … }"))?;
+    let w = callee.ok_or_else(|| diagnostic("circuit.simulation.invalid", span, "an analysis is op, dc { … }, ac { … }, tran { … }, monte_carlo { … }, noise { … } or temperature { … }"))?;
     let empty = Val {
         v: V::Rec(vec![]),
         span,
@@ -420,6 +503,7 @@ fn read_analysis((callee, arg): (Option<String>, Option<Val>), span: Span) -> Re
                     "normal" | "gauss" => false,
                     o => {
                         return Err(diagnostic(
+                            "circuit.simulation.invalid",
                             d.span,
                             format!("distribution is normal or uniform, not `{o}`"),
                         ))
@@ -458,6 +542,7 @@ fn read_analysis((callee, arg): (Option<String>, Option<Val>), span: Span) -> Re
                 }
                 _ => {
                     return Err(diagnostic(
+                        "circuit.simulation.invalid",
                         v.span,
                         "values is a list of temperatures (`[-40 degC, 25 degC, 85 degC]`)",
                     ))
@@ -470,6 +555,7 @@ fn read_analysis((callee, arg): (Option<String>, Option<Val>), span: Span) -> Re
         }
         o => {
             return Err(diagnostic(
+                "circuit.simulation.invalid",
                 span,
                 format!("`{o}` is not an analysis ({})", ANALYSES.join(", ")),
             ))
@@ -489,11 +575,16 @@ fn read_measure(v: &Val, span: Span) -> Read<SimMeasure> {
             spec = Some(x);
         } else if let Some((_, mk)) = MeasureKind::ALL.iter().find(|(w, _)| w == k) {
             if kind.is_some() {
-                return Err(diagnostic(x.span, "a measure computes one quantity"));
+                return Err(diagnostic(
+                    "circuit.simulation.invalid",
+                    x.span,
+                    "a measure computes one quantity",
+                ));
             }
             let p = probe(x)?;
             if mk.is_noise() && !matches!(p, SimProbe::Net(_)) {
                 return Err(diagnostic(
+                    "circuit.simulation.invalid",
                     x.span,
                     format!("`{k}` reads the noise analysis's output net (`net.X`)"),
                 ));
@@ -502,12 +593,17 @@ fn read_measure(v: &Val, span: Span) -> Read<SimMeasure> {
         } else if MEASURE_FIELDS[2..].contains(&k.as_str()) {
             args.insert(k.clone(), si(x)?);
         } else {
-            return Err(diagnostic(x.span, format!("a measure has no `{k}`")));
+            return Err(diagnostic(
+                "circuit.simulation.invalid",
+                x.span,
+                format!("a measure has no `{k}`"),
+            ));
         }
     }
     let (kind, probe) = kind.ok_or_else(|| {
         let all: Vec<&str> = MeasureKind::ALL.iter().map(|(w, _)| *w).collect();
         diagnostic(
+            "circuit.simulation.invalid",
             span,
             format!("a measure names what it computes: {}", all.join(", ")),
         )
@@ -530,6 +626,7 @@ fn read_measure(v: &Val, span: Span) -> Read<SimMeasure> {
                 "max" => spec_max = Some(v),
                 _ => {
                     return Err(diagnostic(
+                        "circuit.simulation.invalid",
                         l.span,
                         format!("a spec has `min` and `max`, not `{k}`"),
                     ))
@@ -537,16 +634,30 @@ fn read_measure(v: &Val, span: Span) -> Read<SimMeasure> {
             }
         }
         if spec_min.is_none() && spec_max.is_none() {
-            return Err(diagnostic(x.span, "a spec names `min`, `max` or both"));
+            return Err(diagnostic(
+                "circuit.simulation.invalid",
+                x.span,
+                "a spec names `min`, `max` or both",
+            ));
         }
         if let (Some(lo), Some(hi)) = (spec_min, spec_max) {
             if lo > hi {
-                return Err(diagnostic(x.span, "the spec's `min` is above its `max`"));
+                return Err(diagnostic(
+                    "circuit.simulation.invalid",
+                    x.span,
+                    "the spec's `min` is above its `max`",
+                ));
             }
         }
     }
     Ok(SimMeasure {
-        of: of.ok_or_else(|| diagnostic(span, "a measure needs `of = <analysis>`"))?,
+        of: of.ok_or_else(|| {
+            diagnostic(
+                "circuit.simulation.invalid",
+                span,
+                "a measure needs `of = <analysis>`",
+            )
+        })?,
         kind,
         probe,
         args,
@@ -562,7 +673,7 @@ fn spec_value(v: &Val, unit: &str) -> Read<f64> {
     let unit = if unit == "V/√Hz" { "V" } else { unit };
     let num = |t: &str| {
         t.parse::<f64>()
-            .map_err(|_| diagnostic(v.span, "expected a number"))
+            .map_err(|_| diagnostic("circuit.simulation.invalid", v.span, "expected a number"))
     };
     match (&v.v, unit) {
         (V::Num(t), "") => num(t),
@@ -572,11 +683,12 @@ fn spec_value(v: &Val, unit: &str) -> Read<f64> {
         (V::Num(t), "dB") => num(t),
         (V::Qty(t, u), _) if !matches!(unit, "" | "%" | "°" | "dB") => {
             let q = parse_quantity(&format!("{t} {u}"), &RegistryUnits)
-                .map_err(|e| diagnostic(v.span, e))?;
+                .map_err(|e| diagnostic("circuit.simulation.invalid", v.span, e))?;
             let want = parse_quantity(&format!("1 {unit}"), &RegistryUnits)
-                .map_err(|e| diagnostic(v.span, e))?;
+                .map_err(|e| diagnostic("circuit.simulation.invalid", v.span, e))?;
             if q.dim != want.dim {
                 return Err(diagnostic(
+                    "circuit.simulation.invalid",
                     v.span,
                     format!("this measure is in {unit}; write the limit in {unit}"),
                 ));
@@ -589,7 +701,11 @@ fn spec_value(v: &Val, unit: &str) -> Read<f64> {
                 "°" => "deg".to_string(),
                 u => u.to_string(),
             };
-            Err(diagnostic(v.span, format!("write the limit in {shown}")))
+            Err(diagnostic(
+                "circuit.simulation.invalid",
+                v.span,
+                format!("write the limit in {shown}"),
+            ))
         }
     }
 }

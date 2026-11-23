@@ -61,7 +61,11 @@ part enclosure {
     // less the air and the board, which leaves the walls with the bosses standing on the floor.
     feature boss_cut = boolean.subtract(target = feature.cavity.body, tools = [feature.bosses.body])
     feature air = boolean.subtract(target = feature.cavity.body, tools = [feature.board.body], keep_tools = true)
-    feature shell = boolean.subtract(target = feature.case.body, tools = [feature.cavity.body, feature.board.body], keep_tools = true)
+    feature shell = boolean.subtract(
+        target = feature.case.body,
+        tools = [feature.cavity.body, feature.board.body],
+        keep_tools = true,
+    )
 
     region inner_wall : face = {
         select = [
@@ -89,7 +93,13 @@ part enclosure {
         label = "Outer wall"
     }
 
-    output enclosure = { body = feature.case.body, label = "Enclosure", part_number = "EN-1208", material = "aluminum_a380", color = "#B9BFC766" }
-    output board = { body = feature.board.body, label = "Board", material = "fr4", color = "#2F6B3A" }
-    output air = { body = feature.cavity.body, label = "Air", color = "#CFE3F533" }
+    output enclosure = {
+        body = feature.case.body
+        part_number = "EN-1208"
+        material = aluminum_a380
+        color = "#B9BFC766"
+        label = Enclosure
+    }
+    output board = { body = feature.board.body, material = fr4, color = "#2F6B3A", label = Board }
+    output air = { body = feature.cavity.body, color = "#CFE3F533", label = Air }
 }

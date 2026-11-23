@@ -2,7 +2,6 @@
 // 2x5 header (two ground pins). Each line is one signal across its resistor, tuned with the others to one
 // delay.
 circuit ddr_lane {
-    root = main
     net_class supply = { track_width = "0.25 mm" }
 
     sheet main {
@@ -38,7 +37,6 @@ circuit ddr_lane {
         connect [net.DQ5, R6."2", J1."6"]
         connect [net.DQ6, R7."2", J1."7"]
         connect [net.DQ7, R8."2", J1."8"]
-        no_erc = [U1.OSC_IN, U1.OSC_OUT, U1.PC13, U1.PC14, U1.PC15, U1.PA0, U1.PA1, U1.PA2, U1.PA3, U1.PA4, U1.PA5, U1.PA6, U1.PA7, U1.PA8, U1.PA9, U1.PA10, U1.PA11, U1.PA12, U1.PA13, U1.PA14, U1.PA15]
-        no_erc = [U1.PB8, U1.PB9, U1.PB10, U1.PB12, U1.PB13, U1.PB14, U1.PB15, U1.NRST, U1.BOOT0, U1.VCAP]
+        no_erc = [U1.OSC_IN, U1.OSC_OUT, U1.PC13, U1.PC14, U1.PC15, U1.PA0, U1.PA1, U1.PA2, U1.PA3, U1.PA4, U1.PA5, U1.PA6, U1.PA7, U1.PA8, U1.PA9, U1.PA10, U1.PA11, U1.PA12, U1.PA13, U1.PA14, U1.PA15, U1.PB8, U1.PB9, U1.PB10, U1.PB12, U1.PB13, U1.PB14, U1.PB15, U1.NRST, U1.BOOT0, U1.VCAP]
     }
 }

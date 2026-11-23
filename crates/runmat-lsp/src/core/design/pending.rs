@@ -118,8 +118,11 @@ impl DesignDocumentAnalysis {
                 ),
             });
         }
-        self.problems
-            .retain(|p| p.code.as_deref() == Some("design.syntax"));
+        self.problems.retain(|p| {
+            p.code
+                .as_deref()
+                .is_some_and(|c| c.starts_with("lang.syntax."))
+        });
         self.problems.extend(marks);
         self
     }

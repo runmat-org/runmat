@@ -210,7 +210,10 @@ layout usb_bridge {
             { number = "2", shape = roundrect, size = [0.515, 0.57] mm, at = [0.3775, 0] mm, layers = smd },
         ]
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
-        fab = [rect([-0.5, -0.25] mm, [0.5, 0.25] mm), text([0, 0] mm, "${REFERENCE}", size = 0.2 mm)]
+        fab = [
+            rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
+            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+        ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/C_0402_1005Metric_IPCN.step" }
     }
     package C_0603_1608Metric_IPCN = {
@@ -220,7 +223,10 @@ layout usb_bridge {
             { number = "2", shape = roundrect, size = [0.96, 0.96] mm, at = [0.75, 0] mm, layers = smd },
         ]
         courtyard = rect([-1.48, -0.73] mm, [1.48, 0.73] mm)
-        fab = [rect([-0.8, -0.4] mm, [0.8, 0.4] mm), text([0, 0] mm, "${REFERENCE}", size = 0.32 mm)]
+        fab = [
+            rect([-0.8, -0.4] mm, [0.8, 0.4] mm),
+            text([0, 0] mm, "${REFERENCE}", size = 0.32 mm),
+        ]
         body = { height = 0.45 mm, model = "${RUNMAT_3DMODELS}/C_0603_1608Metric_IPCN.step" }
     }
     package "JST-SH_1x04_P1mm" = {
@@ -251,7 +257,10 @@ layout usb_bridge {
             { number = "2", shape = roundrect, size = [0.515, 0.57] mm, at = [0.3775, 0] mm, layers = smd },
         ]
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
-        fab = [rect([-0.5, -0.25] mm, [0.5, 0.25] mm), text([0, 0] mm, "${REFERENCE}", size = 0.2 mm)]
+        fab = [
+            rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
+            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+        ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/R_0402_1005Metric_IPCN.step" }
     }
     package "LQFP-48_7x7mm_P0.5mm_IPCN" = {
@@ -337,7 +346,10 @@ layout usb_bridge {
             line([-0.91, 1.56] mm, [0.91, 1.56] mm),
             circle([-1.975, 0.95] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-0.8, -1.45] mm, [0.8, 1.45] mm), text([0, 0] mm, "${REFERENCE}", size = 0.64 mm)]
+        fab = [
+            rect([-0.8, -1.45] mm, [0.8, 1.45] mm),
+            text([0, 0] mm, "${REFERENCE}", size = 0.64 mm),
+        ]
         body = { height = 1.1 mm, model = "${RUNMAT_3DMODELS}/SOT-23-5_IPCN.step" }
     }
     sync {

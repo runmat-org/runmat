@@ -160,6 +160,19 @@ fn declaration_errors_name_the_footprint_and_pad() {
             .any(|m| m == "footprint `f`: pad `1` goes through the board and needs a `drill`"),
         "{m:?}"
     );
+    let m =
+        bad("{ number = \"1\", shape = rect, size = [1, 1] mm, layers = through, drill = none }");
+    assert!(
+        m.iter()
+            .any(|m| m
+                == "footprint `f`: pad `1` writes `drill = no_hole` in place of `drill = none`"),
+        "{m:?}"
+    );
+    let m = bad("{ number = \"1\", shape = rect, size = [1, 1] mm, at = [0, 0] mm, layers = through, drill = no_hole }");
+    assert!(
+        !m.iter().any(|m| m.contains("pad `1`")),
+        "a through pad with `drill = no_hole` reads: {m:?}"
+    );
     let m = bad("{ number = \"1\", shape = star, size = [1, 1] mm }");
     assert!(
         m.iter().any(|m| m.contains("pad `1` has shape `star`")),
@@ -325,4 +338,38 @@ fn a_module_keeps_its_private_entries_and_a_circuit_file_is_no_library() {
         .diagnostics
         .iter()
         .any(|d| d.message.starts_with("`private` keeps a module's entry")));
+}
+
+#[test]
+fn every_diagnostic_carries_a_stable_code() {
+    let module = "footprint f = {\n    pads = [{ number = \"1\", shape = rect, size = [1, 1] mm, at = [0, 0] mm, layers = through, drill = none }]\n    courtyard = rect([-1, -1] mm, [1, 1] mm)\n}\n";
+    let parsed = parse_circuit("/p/f.module", module);
+    let codes: Vec<&str> = parsed.diagnostics.iter().map(|d| d.stable_code()).collect();
+    assert_eq!(
+        codes,
+        vec!["circuit.form.replaced"],
+        "{:?}",
+        parsed.diagnostics
+    );
+    // A parse error, a declaration error and a value error, each through the check the editor
+    // and the agent run: every diagnostic names its code.
+    for (path, text, code) in [
+        ("/p/a.circuit", "circuit a {\n    sheet main {\n        net X = {\n    }\n}\n", "lang.syntax."),
+        ("/p/b.circuit", "circuit b {\n    root = main\n    sheet main { }\n}\ncircuit c {\n    root = main\n    sheet main { }\n}\n", "circuit.declaration."),
+        ("/p/c.module", module, "circuit.form.replaced"),
+    ] {
+        let out = check(path, text, &Files::new(), &CompileOptions::default());
+        assert!(!out.diagnostics.is_empty(), "{path}");
+        for d in &out.diagnostics {
+            let got = d.code.as_deref().unwrap_or_default();
+            assert!(!got.is_empty(), "{path}: {d:?}");
+        }
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code.as_deref().is_some_and(|c| c.starts_with(code))),
+            "{path}: {:?}",
+            out.diagnostics
+        );
+    }
 }

@@ -83,7 +83,7 @@ A pad record takes:
 | `at` | the pad centre |
 | `rotation` | degrees, counter-clockwise |
 | `layers` | `smd` (top copper, paste and mask), `through` (every copper layer and mask, plated), `hole` (an unplated hole) or `edge` (edge-connector fingers: copper and mask, no paste) |
-| `drill` | the hole diameter for `through` and `hole` pads, or `{ diameter, slot }` for a slot |
+| `drill` | the hole diameter for `through` and `hole` pads, or `{ diameter, slot }` for a slot; `drill = no_hole` marks a through pad with no hole, as imported boards can hold. A through pad with no `drill` is an error. |
 | `side` | `back` for an SMD pad on the bottom |
 | `paste`, `mask` | `false` to leave out the paste or mask opening |
 | `mask_expand`, `paste_expand` | the opening's margin beyond the pad, in mm; negative shrinks it |

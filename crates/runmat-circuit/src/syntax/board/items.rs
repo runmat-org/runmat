@@ -25,6 +25,7 @@ impl Ctx<'_> {
     pub(super) fn net(&self, name: &str, span: Span) -> Read<NetId> {
         self.nets.get(name).copied().ok_or_else(|| {
             diagnostic(
+                "circuit.board.invalid",
                 span,
                 format!("`{name}` is not a net of this board; declare it with `net {name}`"),
             )
@@ -44,6 +45,7 @@ impl Ctx<'_> {
         let key = text(pv)?;
         let package = self.packages.get(&key).cloned().ok_or_else(|| {
             diagnostic(
+                "circuit.board.invalid",
                 pv.span,
                 format!("package `{key}` is not defined in this layout"),
             )
@@ -51,7 +53,11 @@ impl Ctx<'_> {
         let mut pad_nets = BTreeMap::new();
         if let Some(pads) = f.get("pads") {
             let V::Rec(entries) = &pads.v else {
-                return Err(diagnostic(pads.span, "pads are `{ \"1\" = <net>, … }`"));
+                return Err(diagnostic(
+                    "circuit.board.invalid",
+                    pads.span,
+                    "pads are `{ \"1\" = <net>, … }`",
+                ));
             };
             for (pad, net) in entries {
                 pad_nets.insert(pad.clone(), self.net(&text(net)?, net.span)?);
@@ -60,7 +66,11 @@ impl Ctx<'_> {
         let properties = match f.get("properties") {
             Some(p) => {
                 let V::Rec(entries) = &p.v else {
-                    return Err(diagnostic(p.span, "properties are `{ <name> = \"…\", … }`"));
+                    return Err(diagnostic(
+                        "circuit.board.invalid",
+                        p.span,
+                        "properties are `{ <name> = \"…\", … }`",
+                    ));
                 };
                 entries
                     .iter()
@@ -150,6 +160,7 @@ impl Ctx<'_> {
                 }
                 _ => {
                     return Err(diagnostic(
+                        "circuit.board.invalid",
                         v.span,
                         "a via's layers are its first and last copper layer: `[F.Cu, In2.Cu]`",
                     ))

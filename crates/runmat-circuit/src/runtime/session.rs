@@ -177,6 +177,7 @@ impl Session {
         self.schematic = None;
         let circuit_text = inputs.get(circuit_path).cloned().ok_or_else(|| {
             vec![Diagnostic::error(
+                "circuit.file.unreadable",
                 path,
                 Some(text),
                 0,
@@ -374,7 +375,16 @@ impl Session {
             let (mut rules, errors) = BoardRules::for_board(board);
             let rule_errors: Vec<Diagnostic> = errors
                 .into_iter()
-                .map(|e| Diagnostic::error(&path, Some(text), 0, 0, format!("{e:?}")))
+                .map(|e| {
+                    Diagnostic::error(
+                        "circuit.board.rules",
+                        &path,
+                        Some(text),
+                        0,
+                        0,
+                        format!("{e:?}"),
+                    )
+                })
                 .collect();
             rules.rebuild(&BoardGraph::new(board, &pairs));
             (rules, rule_errors)

@@ -403,6 +403,14 @@ pub enum Commands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 1..)]
         args: Vec<String>,
     },
+    /// Format design files (.part, .assembly, .drawing, .circuit, .module, .circuit.layout) in
+    /// their canonical printed form, keeping comments: `runmat fmt <file or folder>... [--check]`
+    Fmt {
+        /// Files or folders, and `--check` (report files that aren't formatted; write nothing)
+        /// or `--root <dir>`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, num_args = 1..)]
+        args: Vec<String>,
+    },
     /// Print the logical phases and analysis definition for one .fea study or sweep
     Plan {
         /// Root .fea document

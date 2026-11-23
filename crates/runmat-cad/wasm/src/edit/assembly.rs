@@ -857,6 +857,7 @@ pub(super) fn edit(
         Ok(change) => change,
         Err(EditFailure::Model(_)) => {
             let printed = print_assembly(&document, &parsed.uses).map_err(EditFailure::Print)?;
+            let printed = runmat_language::comments::keep_comments(text, &printed);
             SourceChange {
                 edits: vec![TextEdit::replace(
                     Span {

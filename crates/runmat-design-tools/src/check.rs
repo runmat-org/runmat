@@ -174,7 +174,7 @@ pub(crate) fn runtime_diagnostic(
     DesignDiagnostic {
         id: None,
         severity: d.severity.clone(),
-        code: None,
+        code: Some(d.code.clone()),
         message: d.message.clone(),
         cause: "root".into(),
         root: None,
@@ -402,7 +402,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         out.diagnostics.push(DesignDiagnostic {
             id: None,
             severity: "error".into(),
-            code: None,
+            code: Some(d.stable_code().to_string()),
             message: d.message.clone(),
             cause: "root".into(),
             root: None,
@@ -454,7 +454,7 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         Err(e) => out.diagnostics.push(DesignDiagnostic {
             id: None,
             severity: "error".into(),
-            code: None,
+            code: Some("cad.drawing.check_failed".into()),
             message: format!("the drawing check didn't run: {e}"),
             cause: "root".into(),
             root: None,
@@ -486,7 +486,7 @@ fn check_circuit(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
         out.diagnostics.push(DesignDiagnostic {
             id: None,
             severity: d.severity.clone(),
-            code: None,
+            code: d.code.clone(),
             message: d.message.clone(),
             cause: "root".into(),
             root: None,

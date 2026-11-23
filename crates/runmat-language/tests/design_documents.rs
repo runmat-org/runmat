@@ -280,7 +280,8 @@ fn model_errors_point_at_the_text_that_wrote_them() {
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let (path, message) = parsed.json.decode::<Doc>().unwrap_err();
     assert_eq!(path, "inputs[0].default");
-    let diagnostic = parsed.model_error(&path, &message);
+    let diagnostic = parsed.model_error("lang.model.invalid", &path, &message);
+    assert_eq!(diagnostic.stable_code(), "lang.model.invalid");
     assert_eq!(
         &text[diagnostic.span.start..diagnostic.span.end],
         "\"wide\""

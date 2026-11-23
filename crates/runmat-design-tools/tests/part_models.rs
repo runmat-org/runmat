@@ -11,7 +11,7 @@ const FC: &str = include_str!(
 const MODELS: &str =
     include_str!("../../runmat-cad/wasm/tests/drone/electrical/flight_controller/fc_models.lib");
 
-const SECTION_BUCK: &str = "        spice_model \"BUCK-36V-2A\" = { library = \"fc_models.lib\", subckt = BUCK36V_AVG, pins = [VIN, EN, BST, SW, FB, GND] }\n";
+const SECTION_BUCK: &str = "        spice_model \"BUCK-36V-2A\" = {\n            library = \"fc_models.lib\"\n            subckt = BUCK36V_AVG\n            pins = [VIN, EN, BST, SW, FB, GND]\n        }\n";
 const SECTION_LDO: &str = "        spice_model \"LDO-3V3-SOT23\" = { library = \"fc_models.lib\", subckt = LDO33, pins = [VIN, EN, VOUT, GND] }\n";
 
 /// The regulators as catalog parts that carry their SPICE models.
@@ -54,12 +54,12 @@ fn declarations(buck_model: &str) -> String {
 /// keeps the tolerance study's own `model` lines. The study runs 40 Monte Carlo runs.
 fn circuit(buck_model: &str, section_models: bool) -> String {
     let mut text = FC.replace(
-        "    root = main\n",
-        &format!("    root = main\n{}", declarations(buck_model)),
+        "circuit flight_controller {\n",
+        &format!("circuit flight_controller {{\n{}", declarations(buck_model)),
     );
     assert!(
         text.contains("part \"BUCK-36V-2A\" = {"),
-        "the flight controller's root line changed"
+        "the flight controller's declaration line changed"
     );
     if !section_models {
         text = text.replace(SECTION_BUCK, "").replace(SECTION_LDO, "");

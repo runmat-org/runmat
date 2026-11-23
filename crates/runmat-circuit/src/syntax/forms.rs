@@ -10,14 +10,26 @@ pub(super) fn record_of(expr: Option<Expr>, span: Span) -> Read<Vec<(String, Exp
             .into_iter()
             .map(|entry| {
                 let name = entry.name().map(|n| n.text()).unwrap_or_default();
-                let value = entry
-                    .value()
-                    .ok_or_else(|| diagnostic(entry.span(), format!("`{name}` needs a value")))?;
+                let value = entry.value().ok_or_else(|| {
+                    diagnostic(
+                        "circuit.record.invalid",
+                        entry.span(),
+                        format!("`{name}` needs a value"),
+                    )
+                })?;
                 Ok((name, value))
             })
             .collect(),
-        Some(other) => Err(diagnostic(other.span(), "expected a record `{ … }`")),
-        None => Err(diagnostic(span, "expected `= { … }`")),
+        Some(other) => Err(diagnostic(
+            "circuit.record.invalid",
+            other.span(),
+            "expected a record `{ … }`",
+        )),
+        None => Err(diagnostic(
+            "circuit.record.invalid",
+            span,
+            "expected `= { … }`",
+        )),
     }
 }
 
@@ -27,8 +39,16 @@ pub(super) fn word_of(expr: Option<Expr>, span: Span) -> Read<String> {
             Ok(reference.segments().remove(0))
         }
         Some(Expr::String(string)) => Ok(string.value()),
-        Some(other) => Err(diagnostic(other.span(), "expected a name")),
-        None => Err(diagnostic(span, "expected `= <name>`")),
+        Some(other) => Err(diagnostic(
+            "circuit.record.invalid",
+            other.span(),
+            "expected a name",
+        )),
+        None => Err(diagnostic(
+            "circuit.record.invalid",
+            span,
+            "expected `= <name>`",
+        )),
     }
 }
 
@@ -39,8 +59,16 @@ pub(super) fn words_of(expr: Option<Expr>, span: Span) -> Read<Vec<String>> {
             .into_iter()
             .map(|item| word_of(Some(item), span))
             .collect(),
-        Some(other) => Err(diagnostic(other.span(), "expected a list of names")),
-        None => Err(diagnostic(span, "expected `= [ … ]`")),
+        Some(other) => Err(diagnostic(
+            "circuit.record.invalid",
+            other.span(),
+            "expected a list of names",
+        )),
+        None => Err(diagnostic(
+            "circuit.record.invalid",
+            span,
+            "expected `= [ … ]`",
+        )),
     }
 }
 
@@ -48,17 +76,28 @@ pub(super) fn bool_of(expr: Expr) -> Read<bool> {
     match &expr {
         Expr::Reference(reference) if reference.segments() == ["true"] => Ok(true),
         Expr::Reference(reference) if reference.segments() == ["false"] => Ok(false),
-        _ => Err(diagnostic(expr.span(), "expected `true` or `false`")),
+        _ => Err(diagnostic(
+            "circuit.record.invalid",
+            expr.span(),
+            "expected `true` or `false`",
+        )),
     }
 }
 
 pub(super) fn u32_of(expr: Expr) -> Read<u32> {
     match &expr {
-        Expr::Number(number) => number
-            .text()
-            .parse::<u32>()
-            .map_err(|_| diagnostic(expr.span(), "expected a whole number")),
-        _ => Err(diagnostic(expr.span(), "expected a whole number")),
+        Expr::Number(number) => number.text().parse::<u32>().map_err(|_| {
+            diagnostic(
+                "circuit.record.invalid",
+                expr.span(),
+                "expected a whole number",
+            )
+        }),
+        _ => Err(diagnostic(
+            "circuit.record.invalid",
+            expr.span(),
+            "expected a whole number",
+        )),
     }
 }
 
@@ -67,13 +106,17 @@ pub(super) fn number_of(expr: &Expr) -> Read<f64> {
         Expr::Number(number) => number
             .text()
             .parse::<f64>()
-            .map_err(|_| diagnostic(expr.span(), "expected a number")),
+            .map_err(|_| diagnostic("circuit.record.invalid", expr.span(), "expected a number")),
         Expr::Unary(unary) if unary.is_negative() => {
             Ok(-number_of(&unary.operand().ok_or_else(|| {
-                diagnostic(expr.span(), "expected a number")
+                diagnostic("circuit.record.invalid", expr.span(), "expected a number")
             })?)?)
         }
-        _ => Err(diagnostic(expr.span(), "expected a number")),
+        _ => Err(diagnostic(
+            "circuit.record.invalid",
+            expr.span(),
+            "expected a number",
+        )),
     }
 }
 
@@ -81,15 +124,15 @@ pub(super) fn number_of(expr: &Expr) -> Read<f64> {
 pub(super) fn quantity_of(expr: &Expr) -> Read<(f64, Option<String>)> {
     match expr {
         Expr::Quantity(quantity) => {
-            let value = quantity
-                .value()
-                .ok_or_else(|| diagnostic(expr.span(), "expected a number"))?;
+            let value = quantity.value().ok_or_else(|| {
+                diagnostic("circuit.record.invalid", expr.span(), "expected a number")
+            })?;
             Ok((number_of(&value)?, Some(quantity.unit())))
         }
         Expr::Unary(unary) if unary.is_negative() => {
-            let operand = unary
-                .operand()
-                .ok_or_else(|| diagnostic(expr.span(), "expected a number"))?;
+            let operand = unary.operand().ok_or_else(|| {
+                diagnostic("circuit.record.invalid", expr.span(), "expected a number")
+            })?;
             let (value, unit) = quantity_of(&operand)?;
             Ok((-value, unit))
         }
@@ -102,7 +145,7 @@ pub(super) fn si_of(expr: &Expr) -> Read<Quantity> {
     match unit {
         None => Ok(Quantity::scalar(value)),
         Some(unit) => parse_quantity(&format!("{} {unit}", format_f64(value)), &RegistryUnits)
-            .map_err(|message| diagnostic(expr.span(), message)),
+            .map_err(|message| diagnostic("circuit.record.invalid", expr.span(), message)),
     }
 }
 
@@ -113,6 +156,7 @@ pub(super) fn tolerance_of(expr: &Expr) -> Read<Tolerance> {
             [plus, minus] => Some((plus.clone(), minus.clone())),
             _ => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     expr.span(),
                     "an asymmetric tolerance is `[plus, minus]`",
                 ))
@@ -142,12 +186,12 @@ pub(super) fn param_value(expr: &Expr) -> Read<ParamValue> {
             Ok(ParamValue::Bool(reference.segments()[0] == "true"))
         }
         Expr::Toleranced(toleranced) => {
-            let nominal = toleranced
-                .nominal()
-                .ok_or_else(|| diagnostic(expr.span(), "missing nominal"))?;
-            let tolerance = toleranced
-                .tolerance()
-                .ok_or_else(|| diagnostic(expr.span(), "missing tolerance"))?;
+            let nominal = toleranced.nominal().ok_or_else(|| {
+                diagnostic("circuit.record.invalid", expr.span(), "missing nominal")
+            })?;
+            let tolerance = toleranced.tolerance().ok_or_else(|| {
+                diagnostic("circuit.record.invalid", expr.span(), "missing tolerance")
+            })?;
             Ok(ParamValue::Quantity {
                 nominal: si_of(&nominal)?,
                 tol: tolerance_of(&tolerance)?,
@@ -164,10 +208,17 @@ pub(super) fn param_value(expr: &Expr) -> Read<ParamValue> {
                             let items = list.items();
                             range = Some((si_of(&items[0])?.value, si_of(&items[1])?.value));
                         }
-                        _ => return Err(diagnostic(value.span(), "a range is `[min, max]`")),
+                        _ => {
+                            return Err(diagnostic(
+                                "circuit.record.invalid",
+                                value.span(),
+                                "a range is `[min, max]`",
+                            ))
+                        }
                     },
                     other => {
                         return Err(diagnostic(
+                            "circuit.record.invalid",
                             value.span(),
                             format!("a ranged value has no `{other}`"),
                         ))
@@ -180,6 +231,7 @@ pub(super) fn param_value(expr: &Expr) -> Read<ParamValue> {
                     tol: Tolerance::Range { min, max },
                 }),
                 _ => Err(diagnostic(
+                    "circuit.record.invalid",
                     expr.span(),
                     "a ranged value is `{ nominal = …, range = [min, max] }`",
                 )),
@@ -193,7 +245,8 @@ pub(super) fn param_value(expr: &Expr) -> Read<ParamValue> {
 }
 
 pub(super) fn read_param(expr: Option<Expr>, span: Span, source: SourceKey) -> Read<Param> {
-    let expr = expr.ok_or_else(|| diagnostic(span, "a param needs `= <value>`"))?;
+    let expr = expr
+        .ok_or_else(|| diagnostic("circuit.record.invalid", span, "a param needs `= <value>`"))?;
     param_of(&expr, source)
 }
 
@@ -205,6 +258,7 @@ pub(super) fn param_of(expr: &Expr, source: SourceKey) -> Read<Param> {
             Some(Expr::Reference(r)) => r.segments().join("."),
             _ => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     expr.span(),
                     "a computed value calls a function by name",
                 ))
@@ -216,7 +270,11 @@ pub(super) fn param_of(expr: &Expr, source: SourceKey) -> Read<Param> {
                 ast::Argument::Named(named) => {
                     let name = named.name().map(|n| n.text()).unwrap_or_default();
                     let value = named.value().ok_or_else(|| {
-                        diagnostic(expr.span(), format!("`{name}` needs a value"))
+                        diagnostic(
+                            "circuit.record.invalid",
+                            expr.span(),
+                            format!("`{name}` needs a value"),
+                        )
                     })?;
                     arguments.push((name, si_of(&value)?));
                 }
@@ -227,7 +285,7 @@ pub(super) fn param_of(expr: &Expr, source: SourceKey) -> Read<Param> {
         let dim = match &unit {
             Some(u) => {
                 parse_quantity(&format!("1 {u}"), &RegistryUnits)
-                    .map_err(|m| diagnostic(expr.span(), m))?
+                    .map_err(|m| diagnostic("circuit.record.invalid", expr.span(), m))?
                     .dim
             }
             None => Quantity::scalar(0.0).dim,
@@ -316,17 +374,28 @@ pub(super) fn read_interface(name: String, expr: Option<Expr>, span: Span) -> Re
             "members" => interface.members = words_of(Some(value), span)?,
             "diff_pairs" => {
                 let Expr::List(list) = &value else {
-                    return Err(diagnostic(value.span(), "diff pairs are `[[p, n], …]`"));
+                    return Err(diagnostic(
+                        "circuit.record.invalid",
+                        value.span(),
+                        "diff pairs are `[[p, n], …]`",
+                    ));
                 };
                 for pair in list.items() {
                     match words_of(Some(pair.clone()), span)?.as_slice() {
                         [p, n] => interface.diff_pairs.push((p.clone(), n.clone())),
-                        _ => return Err(diagnostic(pair.span(), "a diff pair is `[p, n]`")),
+                        _ => {
+                            return Err(diagnostic(
+                                "circuit.record.invalid",
+                                pair.span(),
+                                "a diff pair is `[p, n]`",
+                            ))
+                        }
                     }
                 }
             }
             other => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     value.span(),
                     format!("an interface has no `{other}`"),
                 ))
@@ -358,7 +427,13 @@ pub(super) fn part_field(
             Some(PartRef::Entity { package, .. }) => {
                 *package = Some(word_of(Some(value.clone()), span)?)
             }
-            _ => return Err(diagnostic(value.span(), "`package` follows `entity`")),
+            _ => {
+                return Err(diagnostic(
+                    "circuit.record.invalid",
+                    value.span(),
+                    "`package` follows `entity`",
+                ))
+            }
         },
         _ => return Ok(false),
     }
@@ -382,6 +457,7 @@ pub(super) fn fitting_of(expr: &Expr, span: Span, source: &SourceKey) -> Read<Fi
             Ok(Fitting::Alternate { part, params })
         }
         _ => Err(diagnostic(
+            "circuit.record.invalid",
             expr.span(),
             "a fitting is `fitted`, `not_fitted` or `{ device = …, … }`",
         )),
@@ -411,6 +487,7 @@ pub(super) fn read_variant(name: String, expr: Option<Expr>, span: Span) -> Read
             "overrides" => variant.overrides = fittings_of(value, span, &SourceKey::default())?,
             other => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     value.span(),
                     format!("a variant has no `{other}`"),
                 ))
@@ -433,6 +510,7 @@ pub(super) fn read_port(
         .map(|(_, dir)| *dir)
         .ok_or_else(|| {
             diagnostic(
+                "circuit.record.invalid",
                 span,
                 "a port is `port <name> : in | out | inout | passive | power`",
             )
@@ -449,6 +527,7 @@ pub(super) fn read_port(
                 "interface" => PortKind::Interface(word_of(application.argument(), span)?),
                 _ => {
                     return Err(diagnostic(
+                        "circuit.record.invalid",
                         span,
                         "a port kind is `bus [ … ]` or `interface <name>`",
                     ))
@@ -457,6 +536,7 @@ pub(super) fn read_port(
         }
         Some(other) => {
             return Err(diagnostic(
+                "circuit.record.invalid",
                 other.span(),
                 "a port kind is `bus [ … ]` or `interface <name>`",
             ))
@@ -498,6 +578,7 @@ pub(super) fn read_component(
         match field.as_str() {
             "part" | "device" => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     value.span(),
                     format!(
                         "a component's library entry is its type: `component {} : {}`",
@@ -508,6 +589,7 @@ pub(super) fn read_component(
             }
             "entity" | "package" if typed => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     value.span(),
                     "a component typed by its library entry has no `entity` or `package`",
                 ))
@@ -536,7 +618,7 @@ pub(super) fn read_component(
     }
     component.part =
         part.ok_or_else(|| {
-            diagnostic(
+            diagnostic("circuit.record.invalid", 
                 span,
                 "a component names its library entry as its type (`component U1 : \"LDO-3V3\"`) or its `entity`",
             )
@@ -593,6 +675,7 @@ pub(super) fn read_blanket(
             "class" => blanket.class = Some(word_of(Some(value), span)?),
             "global" | "renamed_from" => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     span,
                     format!("a blanket can't set `{field}`; write it on the net"),
                 ))
@@ -606,6 +689,7 @@ pub(super) fn read_blanket(
     }
     if blanket.nets.is_empty() {
         return Err(diagnostic(
+            "circuit.record.invalid",
             span,
             "a blanket names its nets: `nets = [A, B]`",
         ));
@@ -635,7 +719,7 @@ pub(super) fn read_instance(
             "designators" => {
                 let template = word_of(Some(value), span)?;
                 crate::elab::check_channel_designators(&template)
-                    .map_err(|m| diagnostic(span, m))?;
+                    .map_err(|m| diagnostic("circuit.record.invalid", span, m))?;
                 instance.designators = Some(template);
             }
             "renamed_from" => instance.renamed_from = Some(word_of(Some(value), span)?),
@@ -661,6 +745,7 @@ pub(super) fn read_instance(
                                     offset,
                                 },
                                 _ => return Err(diagnostic(
+                                    "circuit.record.invalid",
                                     binding.span(),
                                     "a channel binding is `{ bus = … }` or `{ net_prefix = … }`",
                                 )),
@@ -673,6 +758,7 @@ pub(super) fn read_instance(
             }
             other => {
                 return Err(diagnostic(
+                    "circuit.record.invalid",
                     value.span(),
                     format!("an instance has no `{other}`"),
                 ))
@@ -680,7 +766,11 @@ pub(super) fn read_instance(
         }
     }
     if instance.sheet.is_empty() {
-        return Err(diagnostic(span, "an instance names its `sheet`"));
+        return Err(diagnostic(
+            "circuit.record.invalid",
+            span,
+            "an instance names its `sheet`",
+        ));
     }
     Ok(instance)
 }
@@ -688,8 +778,16 @@ pub(super) fn read_instance(
 pub(super) fn endpoints(expr: Option<Expr>, span: Span) -> Read<Vec<Endpoint>> {
     match expr {
         Some(Expr::List(list)) => list.items().iter().map(endpoint_of).collect(),
-        Some(other) => Err(diagnostic(other.span(), "expected a list of endpoints")),
-        None => Err(diagnostic(span, "expected `= [ … ]`")),
+        Some(other) => Err(diagnostic(
+            "circuit.record.invalid",
+            other.span(),
+            "expected a list of endpoints",
+        )),
+        None => Err(diagnostic(
+            "circuit.record.invalid",
+            span,
+            "expected `= [ … ]`",
+        )),
     }
 }
 
@@ -699,12 +797,14 @@ pub(super) fn endpoint_of(expr: &Expr) -> Read<Endpoint> {
             let segments = reference.segments();
             endpoint_from_segments(&segments).ok_or_else(|| {
                 diagnostic(
+                    "circuit.record.invalid",
                     expr.span(),
                     format!("`{}` is not an endpoint", segments.join(".")),
                 )
             })
         }
         Expr::String(string) => Err(diagnostic(
+            "circuit.record.invalid",
             expr.span(),
             format!(
                 "an endpoint is a reference, not a string: write {}",
@@ -714,6 +814,7 @@ pub(super) fn endpoint_of(expr: &Expr) -> Read<Endpoint> {
             ),
         )),
         _ => Err(diagnostic(
+            "circuit.record.invalid",
             expr.span(),
             "an endpoint is `<component>.<pin>`, `net.<name>`, `port.<name>`, …",
         )),

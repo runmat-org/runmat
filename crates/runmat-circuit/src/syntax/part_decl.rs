@@ -49,6 +49,7 @@ fn pin_of(expr: Expr, span: Span) -> Read<PartPin> {
             "type" => pin.kind = text_of(value, span)?,
             other => {
                 return Err(diagnostic(
+                    "circuit.part.invalid",
                     value.span(),
                     format!(
                     "a part's pin has no `{other}`; it takes `name`, `pad` or `pads`, and `type`"
@@ -58,7 +59,11 @@ fn pin_of(expr: Expr, span: Span) -> Read<PartPin> {
         }
     }
     if pin.name.is_empty() {
-        return Err(diagnostic(span, "a part's pin needs its `name`"));
+        return Err(diagnostic(
+            "circuit.part.invalid",
+            span,
+            "a part's pin needs its `name`",
+        ));
     }
     Ok(pin)
 }
@@ -71,11 +76,15 @@ fn spice_of(expr: Expr, span: Span) -> Read<PartSpice> {
             "library" => spice.library = Some(text_of(value, span)?),
             "nodes" => spice.nodes = words_of(Some(value), span)?,
             "device" => spice.device = Some(text_of(value, span)?),
-            other => return Err(diagnostic(value.span(), format!("a part's `spice` has no `{other}`; it takes `model`, `library`, `nodes` and `device`"))),
+            other => return Err(diagnostic("circuit.part.invalid", value.span(), format!("a part's `spice` has no `{other}`; it takes `model`, `library`, `nodes` and `device`"))),
         }
     }
     if spice.model.is_empty() {
-        return Err(diagnostic(span, "a part's `spice` needs its `model`"));
+        return Err(diagnostic(
+            "circuit.part.invalid",
+            span,
+            "a part's `spice` needs its `model`",
+        ));
     }
     Ok(spice)
 }
@@ -94,11 +103,11 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
             "prefix" => part.prefix = text_of(value, span)?,
             "package" => {
                 if crate::library::catalog::has_no_package(&part) {
-                    return Err(diagnostic(value.span(), format!("part `{}` is wired in the field (`wiring = field`) and takes no `package`", part.mpn)));
+                    return Err(diagnostic("circuit.part.invalid", value.span(), format!("part `{}` is wired in the field (`wiring = field`) and takes no `package`", part.mpn)));
                 }
                 match value {
                     Expr::Reference(r) if r.segments() == ["none"] => {
-                        return Err(diagnostic(r.span(), format!("part `{}`: a part wired in the field writes `wiring = field` in place of `package = none`", part.mpn)))
+                        return Err(diagnostic("circuit.form.replaced", r.span(), format!("part `{}`: a part wired in the field writes `wiring = field` in place of `package = none`", part.mpn)))
                     }
                     Expr::Reference(r) if r.segments().len() == 1 => part.footprint = Some(r.segments().remove(0)),
                     other => part.package = crate::library::footprint::canonical(&text_of(other, span)?),
@@ -107,10 +116,10 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
             "wiring" => {
                 let word = text_of(value.clone(), span)?;
                 if word != crate::library::catalog::FIELD_WIRING {
-                    return Err(diagnostic(value.span(), format!("`wiring = {word}`: a part's `wiring` is `field`, for a part wired in the field with no footprint")));
+                    return Err(diagnostic("circuit.part.invalid", value.span(), format!("`wiring = {word}`: a part's `wiring` is `field`, for a part wired in the field with no footprint")));
                 }
                 if !part.package.is_empty() || part.footprint.is_some() {
-                    return Err(diagnostic(value.span(), format!("part `{}` has a `package` and takes no `wiring = field`", part.mpn)));
+                    return Err(diagnostic("circuit.part.invalid", value.span(), format!("part `{}` has a `package` and takes no `wiring = field`", part.mpn)));
                 }
                 part.package = crate::library::catalog::NO_PACKAGE.into();
             }
@@ -127,11 +136,11 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
                 Expr::List(items) => {
                     part.pins = items.items().into_iter().map(|item| pin_of(item, span)).collect::<Read<_>>()?
                 }
-                other => return Err(diagnostic(other.span(), "a part's `pins` is a list of `{ name, pad, type }` records")),
+                other => return Err(diagnostic("circuit.part.invalid", other.span(), "a part's `pins` is a list of `{ name, pad, type }` records")),
             },
             "spice" => part.spice = Some(spice_of(value, span)?),
             other => {
-                return Err(diagnostic(
+                return Err(diagnostic("circuit.part.invalid", 
                     value.span(),
                     format!("a part has no `{other}`; it takes manufacturer, description, category, prefix, package or wiring, symbol, body, datasheet, params, pins, nc and spice"),
                 ))
@@ -139,12 +148,13 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
         }
     }
     if part.package.is_empty() && part.footprint.is_none() {
-        return Err(diagnostic(
+        return Err(diagnostic("circuit.part.invalid", 
             span,
             format!("part `{}` needs its `package`: a footprint, or `wiring = field` for a part wired in the field", part.mpn),
         ));
     }
-    crate::library::catalog::check(&part).map_err(|m| diagnostic(span, m))?;
+    crate::library::catalog::check(&part)
+        .map_err(|m| diagnostic("circuit.part.invalid", span, m))?;
     Ok(part)
 }
 

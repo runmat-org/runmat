@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { configurationInputsRule, fieldWiringRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -379,4 +379,12 @@ test('configuration_inputs: input values go in the inputs record', () => {
   assert.equal(configurationInputsRule(long, 'part'), longExpected);
   const assembly = 'assembly a {\n    configuration tall = { overrides = { gap = 30 mm }, suppress = [spare] }\n}\n';
   assert.equal(configurationInputsRule(assembly, 'assembly'), 'assembly a {\n    configuration tall = { inputs = { gap = 30 mm }, suppress = [spare] }\n}\n');
+});
+
+test('no_hole: drill = none becomes drill = no_hole', () => {
+  const text = '{ number = "1", shape = circle, size = [1, 1] mm, layers = through, drill = none }\n{ drill = 1 mm }\nnone_drill = none\n';
+  const expected = '{ number = "1", shape = circle, size = [1, 1] mm, layers = through, drill = no_hole }\n{ drill = 1 mm }\nnone_drill = none\n';
+  assert.equal(noHoleRule(text), expected);
+  assert.equal(noHoleRule(expected), expected);
+  assert.equal(convertDesignSource('footprint f = {\n    pads = [{ number = "1", layers = through, drill = none }]\n}\n', 'module').text.includes('drill = no_hole'), true);
 });

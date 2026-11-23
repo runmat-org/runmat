@@ -69,7 +69,7 @@ runmat-version = "0.7.4"
 
 When the installed RunMat doesn't meet that requirement, the project reports it once when it opens. A file outside a project is read by the installed RunMat. Files written for 0.7.2 and earlier start with `runmat 0.7` and `std 1`; RunMat reports those lines as errors, and [Converting to 0.7.4](/docs/design-language/converting-to-074) explains how to convert the files.
 
-Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter writes four spaces per level.
+Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter (`runmat fmt`) writes four spaces per level and keeps comments and blank lines between statements where they are written.
 
 A doc comment starts with `///` and documents the statement on the next line. Consecutive `///` lines form one comment. The editor shows it when you hover over the name or a reference to it, beside the name in completion, and in the outline:
 

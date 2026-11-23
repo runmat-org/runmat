@@ -45,6 +45,7 @@ pub(super) fn read_graphic(kind: &str, f: &mut Fields, span: Span) -> Read<Graph
         },
         other => {
             return Err(diagnostic(
+                "circuit.board.invalid",
                 span,
                 format!(
                     "`{other}` is not a graphic; expected line, rect, circle, arc, polygon or text"

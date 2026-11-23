@@ -27,5 +27,11 @@ part rail {
     region end_a : face = { select = [feature.bar.face.start], expect = exactly_one, label = "End A" }
     region end_b : face = { select = [feature.bar.face.end], expect = exactly_one, label = "End B" }
 
-    output rail = { body = feature.bar.body, label = "Rail", part_number = "GR-0520", material = "steel_s235", color = "#9AA3AD" }
+    output rail = {
+        body = feature.bar.body
+        part_number = "GR-0520"
+        material = steel_s235
+        color = "#9AA3AD"
+        label = Rail
+    }
 }

@@ -10,27 +10,30 @@ part vent_cover {
         rules = { thickness = 1.5 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) },
     )
     feature side = sheet_metal.edge_flange(
-        edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e2))],
+        edges = [
+            edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e2)),
+        ],
         length = 20 mm,
         angle = 90 deg,
         length_reference = tangent,
     )
     feature back = sheet_metal.edge_flange(
-        edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e3))],
+        edges = [
+            edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e3)),
+        ],
         length = 20 mm,
         angle = 90 deg,
         length_reference = tangent,
     )
     feature front = sheet_metal.edge_flange(
-        edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e1))],
+        edges = [
+            edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e1)),
+        ],
         length = 20 mm,
         angle = 90 deg,
         length_reference = tangent,
     )
-    feature relief = sheet_metal.corner_relief(
-        corners = [feature.base.face.sheet(plate, ordinal = 1)],
-        relief = rectangular(size = 3 mm),
-    )
+    feature relief = sheet_metal.corner_relief(corners = [feature.base.face.sheet(plate, ordinal = 1)], relief = rectangular(size = 3 mm))
     feature louver1 = sheet_metal.form_tool(
         tool = louver(length = 50 mm, width = 6 mm, height = 4 mm),
         face = feature.base.face.sheet(plate, ordinal = 1),

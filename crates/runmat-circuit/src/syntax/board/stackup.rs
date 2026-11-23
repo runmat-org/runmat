@@ -47,6 +47,7 @@ pub(super) fn read_material(v: &Val) -> Read<Material> {
             .map(|(_, f)| f())
             .ok_or_else(|| {
                 diagnostic(
+                    "circuit.board.stackup",
                     v.span,
                     format!(
                         "`{w}` is not a built-in material; write `{{ name = \"…\", dk = …, … }}`"
@@ -87,7 +88,11 @@ pub(super) fn read_stackup(b: &ast::BlockStatement, name: String) -> Read<Stacku
     };
     for statement in b.block().map(|b| b.statements()).unwrap_or_default() {
         let Some(h) = head(&statement)? else {
-            return Err(diagnostic(statement.span(), "expected `layer` or `finish`"));
+            return Err(diagnostic(
+                "circuit.board.stackup",
+                statement.span(),
+                "expected `layer` or `finish`",
+            ));
         };
         match h.word.as_str() {
             words::FINISH if h.name.is_none() => s.finish = text(need_value(&h)?)?,
@@ -105,7 +110,7 @@ pub(super) fn read_stackup(b: &ast::BlockStatement, name: String) -> Read<Stacku
                     "silk" => StackKind::Silkscreen,
                     "paste" => StackKind::Paste,
                     other => {
-                        return Err(diagnostic(
+                        return Err(diagnostic("circuit.board.stackup", 
                             kv.span,
                             format!("`{other}` is not a layer kind; expected copper, core, prepreg, mask, silk or paste"),
                         ))
@@ -123,6 +128,7 @@ pub(super) fn read_stackup(b: &ast::BlockStatement, name: String) -> Read<Stacku
             }
             other => {
                 return Err(diagnostic(
+                    "circuit.board.stackup",
                     h.span,
                     format!("`{other}` does not belong in a stackup; expected `layer` or `finish`"),
                 ))

@@ -52,8 +52,10 @@ impl ValueSyntax for CadValues {
             Expr::Reference(_) | Expr::Call(_) => {
                 if let Some(reference) = refs::lower_reference(expr) {
                     return Some(reference.and_then(|reference| {
-                        Json::from_serialize(&reference)
-                            .map_err(|error| LowerError::new(expr.span(), error.to_string()))
+                        Json::from_serialize(&reference).map_err(|error| {
+                            LowerError::new(expr.span(), error.to_string())
+                                .coded("cad.value.invalid")
+                        })
                     }));
                 }
                 if let Some(datum) = refs::lower_datum(expr, &lower_value) {
@@ -64,8 +66,9 @@ impl ValueSyntax for CadValues {
             _ => lower_value(expr),
         };
         Some(value.and_then(|value| {
-            Json::from_serialize(&value)
-                .map_err(|error| LowerError::new(expr.span(), error.to_string()))
+            Json::from_serialize(&value).map_err(|error| {
+                LowerError::new(expr.span(), error.to_string()).coded("cad.value.invalid")
+            })
         }))
     }
 
@@ -111,8 +114,9 @@ impl ValueSyntax for CadValues {
         }
         let reference = refs::lower_reference(expr)?;
         Some(reference.and_then(|face| {
-            Json::from_serialize(&PlaneRef::Face { face })
-                .map_err(|error| LowerError::new(expr.span(), error.to_string()))
+            Json::from_serialize(&PlaneRef::Face { face }).map_err(|error| {
+                LowerError::new(expr.span(), error.to_string()).coded("cad.value.invalid")
+            })
         }))
     }
 
@@ -217,7 +221,7 @@ fn is_volatile(application: &ast::PrefixApplication) -> bool {
 }
 
 fn error(expr: &Expr, message: impl Into<String>) -> LowerError {
-    LowerError::new(expr.span(), message)
+    LowerError::new(expr.span(), message).coded("cad.value.invalid")
 }
 
 fn number(expr: &Expr, text: &str) -> Result<f64, LowerError> {

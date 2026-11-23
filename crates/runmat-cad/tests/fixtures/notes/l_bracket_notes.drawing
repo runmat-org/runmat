@@ -6,11 +6,11 @@ drawing l_bracket_notes {
     format a3 = {
         size = iso(name = A3)
         title_block = [
-            { label = "Title", source = property(name = description) },
-            { label = "Material", source = property(name = material) },
-            { label = "Scale", source = scale() },
-            { label = "Sheet", source = sheet_number() },
-            { label = "Rev", source = revision() },
+            { label = Title, source = property(name = description) },
+            { label = Material, source = property(name = material) },
+            { label = Scale, source = scale() },
+            { label = Sheet, source = sheet_number() },
+            { label = Rev, source = revision() },
         ]
     }
 
@@ -21,7 +21,13 @@ drawing l_bracket_notes {
 
         view front = standard(orientation = front, model = l_bracket, at = [90, 150] mm, display = hidden_lines)
         view top = projected(from = front, direction = up, model = l_bracket, at = [90, 225] mm, display = hidden_lines)
-        view right = projected(from = front, direction = right, model = l_bracket, at = [200, 150] mm, display = hidden_lines)
+        view right = projected(
+            from = front,
+            direction = right,
+            model = l_bracket,
+            at = [200, 150] mm,
+            display = hidden_lines,
+        )
         view iso = standard(orientation = isometric, model = l_bracket, at = [310, 170] mm, display = visible_lines)
 
         table notes = notes(

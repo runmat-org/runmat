@@ -36,6 +36,7 @@ impl FeaParser {
                     } else {
                         if !dialect.is_declaration_word(&word) {
                             self.diagnostics.push(FeaSyntaxDiagnostic {
+                                code: None,
                                 kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                                 span: self.token(start).span,
                                 message: format!(
@@ -63,6 +64,7 @@ impl FeaParser {
                         // states its RunMat version once (`[package] runmat-version`).
                         let span = self.range_span(start, end);
                         self.diagnostics.push(FeaSyntaxDiagnostic {
+                            code: None,
                             kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                             span,
                             message: format!(
@@ -106,6 +108,7 @@ impl FeaParser {
                         }
                     } else {
                         self.diagnostics.push(FeaSyntaxDiagnostic {
+                            code: None,
                             kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                             span: self.token(start).span,
                             message: format!(
@@ -122,6 +125,7 @@ impl FeaParser {
                 BlockMemberEnd::Statement(_) | BlockMemberEnd::Close(_) => {
                     // A stray `}` at file level.
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                         span: self.token(start).span,
                         message: "unmatched `}`".into(),
@@ -137,6 +141,7 @@ impl FeaParser {
     fn design_terminator(&mut self, end: usize) -> usize {
         if self.at(end, FeaTokenKind::Semicolon) {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: self.token(end).span,
                 message: "`;` does not separate statements; start the next one on a new line"
@@ -161,6 +166,7 @@ impl FeaParser {
             self.tree.node(NodeKind::Version, version, version + 1);
         } else {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: self.token(version).span,
                 message: "expected a version after the header word".into(),
@@ -168,6 +174,7 @@ impl FeaParser {
         }
         if let Some(extra) = significant.get(2) {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: self.token(*extra).span,
                 message: "unexpected token after the version".into(),
@@ -187,6 +194,7 @@ impl FeaParser {
             }
             if self.at(cursor, FeaTokenKind::EndOfFile) {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::UnclosedBlock,
                     span: self.token(open).span,
                     message: "unclosed block".to_string(),
@@ -222,6 +230,7 @@ impl FeaParser {
                 let condition = self.significant(start + 1, open);
                 if condition.is_empty() {
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                         span: self.token(start).span,
                         message: "`when` requires a condition before `{`".into(),
@@ -234,6 +243,7 @@ impl FeaParser {
             w if w == GenericForm::Solved.word() => {
                 if let Some(extra) = self.significant(start + 1, open).first() {
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                         span: self.token(*extra).span,
                         message: "`solved` takes no header; write `solved { … }`".into(),
@@ -293,6 +303,7 @@ impl FeaParser {
                 self.tree.node_over(NodeKind::Type, &tail[1..end]);
             } else {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                     span: self.token(tail[0]).span,
                     message: "expected a type after `:`".into(),
@@ -304,6 +315,7 @@ impl FeaParser {
             let word = tail[cursor];
             if !CLAUSE_WORDS.contains(&self.lexeme(word)) && !is_name_token_at(self, word) {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                     span: self.token(word).span,
                     message: "expected a clause such as `on <reference>` in the header".into(),
@@ -314,6 +326,7 @@ impl FeaParser {
             let value = &tail[cursor + 1..end];
             if value.is_empty() {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                     span: self.token(word).span,
                     message: format!("expected a value after `{}`", self.lexeme(word)),
@@ -413,6 +426,7 @@ impl FeaParser {
                     }
                     _ => {
                         self.diagnostics.push(FeaSyntaxDiagnostic {
+                            code: None,
                             kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                             span,
                             message: "an assignment is written `assign <value> to <target>`".into(),
@@ -433,6 +447,7 @@ impl FeaParser {
                     }
                     _ => {
                         self.diagnostics.push(FeaSyntaxDiagnostic {
+                            code: None,
                             kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                             span,
                             message: "a link is written `link <kind> <from> to <target>`".into(),
@@ -467,6 +482,7 @@ impl FeaParser {
                     .is_none()
                 {
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                         span: self.token(significant[0]).span,
                         message: "an assignment target is a name or a dotted path".into(),
@@ -503,6 +519,7 @@ impl FeaParser {
 
     fn misplaced_private(&mut self, at: usize) {
         self.diagnostics.push(FeaSyntaxDiagnostic {
+            code: None,
             kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
             span: self.token(at).span,
             message: "`private` goes before a declaration, as in `private input t : length = 3 mm`"
@@ -537,6 +554,7 @@ impl FeaParser {
                     .node_over(NodeKind::Type, &significant[3..type_end]);
             } else {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                     span: self.token(significant[2]).span,
                     message: "expected a type after `:`".into(),
@@ -631,6 +649,7 @@ impl FeaParser {
                             .is_none()
                         {
                             self.diagnostics.push(FeaSyntaxDiagnostic {
+                                code: None,
                                 kind: FeaSyntaxDiagnosticKind::ExpectedString,
                                 span: self.token(significant[4]).span,
                                 message: "expected a quoted folder or a package path after `from`"
@@ -641,6 +660,7 @@ impl FeaParser {
                     }
                     None => {
                         self.diagnostics.push(FeaSyntaxDiagnostic {
+                            code: None,
                             kind: FeaSyntaxDiagnosticKind::ExpectedString,
                             span,
                             message: "expected a source after `from`".into(),
@@ -672,6 +692,7 @@ impl FeaParser {
                     .is_none()
                 {
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                         span,
                         message: "`use` takes `<kind> <name> from <source>`, a quoted folder, or a folder path"
@@ -682,6 +703,7 @@ impl FeaParser {
             }
             None => {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                     span,
                     message: "`use` requires a source".into(),
@@ -699,6 +721,7 @@ impl FeaParser {
                 }
                 _ => {
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::ExpectedString,
                         span: self.token(significant[cursor]).span,
                         message: "expected a quoted revision after `@`".into(),
@@ -737,6 +760,7 @@ impl FeaParser {
         );
         let fail = |parser: &mut FeaParser, index: usize| {
             parser.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: parser.token(index).span,
                 message: usage.clone(),
@@ -803,6 +827,7 @@ impl FeaParser {
             }
             _ => {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedString,
                     span: self.token(significant[cursor]).span,
                     message: "expected a quoted path after `from`".into(),
@@ -822,6 +847,7 @@ impl FeaParser {
                 }
                 _ => {
                     self.diagnostics.push(FeaSyntaxDiagnostic {
+                        code: None,
                         kind: FeaSyntaxDiagnosticKind::ExpectedString,
                         span: self.token(significant[cursor]).span,
                         message: "expected a quoted revision after `@`".into(),
@@ -845,6 +871,7 @@ impl FeaParser {
             }
             Some(index) => {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedIdentifier,
                     span: self.token(*index).span,
                     message: message.into(),
@@ -855,6 +882,7 @@ impl FeaParser {
                     .last()
                     .map_or(Span::default(), |index| self.token(*index).span);
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::ExpectedIdentifier,
                     span,
                     message: message.into(),
@@ -889,6 +917,7 @@ impl FeaParser {
 
     fn invalid_after_expression(&mut self, index: usize) {
         self.diagnostics.push(FeaSyntaxDiagnostic {
+            code: None,
             kind: FeaSyntaxDiagnosticKind::InvalidExpression,
             span: self.token(index).span,
             message: "unexpected token here".into(),

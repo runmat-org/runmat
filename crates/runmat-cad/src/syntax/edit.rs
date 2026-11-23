@@ -446,6 +446,8 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
     if failures.len() == tries {
         return Err(EditFailure::Apply(failures.remove(0)));
     }
+    // The whole file reprinted keeps its comments and blank-line grouping.
+    let printed = runmat_language::comments::keep_comments(source, &printed);
     Ok(SourceChange {
         edits: vec![TextEdit::replace(
             Span {

@@ -467,7 +467,7 @@ pub fn print_point(
 // ----------------------------------------------------------------------------- reading
 
 fn error(expr: &Expr, message: impl Into<String>) -> LowerError {
-    LowerError::new(expr.span(), message)
+    LowerError::new(expr.span(), message).coded("cad.ref.invalid")
 }
 
 fn segments(expr: &Expr) -> Option<Vec<String>> {

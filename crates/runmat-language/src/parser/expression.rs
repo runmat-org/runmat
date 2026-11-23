@@ -232,6 +232,7 @@ impl ExpressionParser<'_> {
             _ => {
                 self.cursor += 1;
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                     span: self.token(index).span,
                     message: "expected an FEA expression".to_string(),
@@ -499,6 +500,7 @@ impl ExpressionParser<'_> {
             close
         } else {
             self.diagnostics.push(FeaSyntaxDiagnostic {
+                code: None,
                 kind: FeaSyntaxDiagnosticKind::ExpectedToken,
                 span: self.token(open).span,
                 message: format!("expected {label} to close expression"),
@@ -605,6 +607,7 @@ impl ExpressionParser<'_> {
 
     fn invalid_at(&mut self, index: usize, message: &str) {
         self.diagnostics.push(FeaSyntaxDiagnostic {
+            code: None,
             kind: FeaSyntaxDiagnosticKind::InvalidExpression,
             span: self.token(index).span,
             message: message.to_string(),

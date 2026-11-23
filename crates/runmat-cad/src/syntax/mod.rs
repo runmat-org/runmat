@@ -369,6 +369,20 @@ pub fn grammar_parse<T: DeserializeOwned>(
     )
 }
 
+/// The stable code of a model that failed to read: a field the record doesn't take, a field
+/// it needs, a variant it doesn't have, or another invalid value.
+fn model_code(message: &str) -> &'static str {
+    if message.contains("unknown field") || message.contains(" has no `") {
+        "cad.model.unknown_field"
+    } else if message.contains("missing field") {
+        "cad.model.missing_field"
+    } else if message.contains("unknown variant") {
+        "cad.model.unknown_variant"
+    } else {
+        "cad.model.invalid"
+    }
+}
+
 /// [`grammar_parse`] with the designs it names by symbol resolved through `scope` (the folders
 /// of the workspace it was read from).
 pub fn grammar_parse_in<T: DeserializeOwned>(
@@ -390,18 +404,18 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     let mut diagnostics = syntax.diagnostics.clone();
     if diagnostics.is_empty() {
         for (at, message) in crate::modules::bind(&mut syntax.json, path, scope) {
-            diagnostics.push(FeaSyntaxDiagnostic {
-                kind: runmat_language::FeaSyntaxDiagnosticKind::InvalidExpression,
-                span: syntax.span_of_json_path(&at),
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.span_of_json_path(&at),
                 message,
-            });
+            ));
         }
     }
     let document = if diagnostics.is_empty() {
         match syntax.json.decode::<T>() {
             Ok(document) => Some(document),
             Err((json_path, message)) => {
-                diagnostics.push(syntax.model_error(&json_path, &message));
+                diagnostics.push(syntax.model_error(model_code(&message), &json_path, &message));
                 None
             }
         }

@@ -41,7 +41,11 @@ part cabin {
     feature upper = extrude(profile = sketch.upper_s, distance = input.glass_width)
     feature cabin_air = boolean.union(target = feature.lower.body, tools = [feature.upper.body])
 
-    region headliner : face = { select = [feature.upper.face.side(upper_s.roof_line)], expect = exactly_one, label = "Headliner" }
+    region headliner : face = {
+        select = [feature.upper.face.side(upper_s.roof_line)]
+        expect = exactly_one
+        label = Headliner
+    }
     region glazing : face = {
         select = [
             feature.upper.face.side(upper_s.windshield),
@@ -50,9 +54,9 @@ part cabin {
             feature.upper.face.end,
         ]
         expect = one_or_more
-        label = "Glazing"
+        label = Glazing
     }
-    region floor : face = { select = [feature.lower.face.side(lower_s.floor)], expect = exactly_one, label = "Floor" }
+    region floor : face = { select = [feature.lower.face.side(lower_s.floor)], expect = exactly_one, label = Floor }
     region trim : face = {
         select = [
             feature.lower.face.side(lower_s.seat_back),
@@ -64,8 +68,8 @@ part cabin {
             feature.upper.face.side(upper_s.parcel),
         ]
         expect = one_or_more
-        label = "Trim"
+        label = Trim
     }
 
-    output air = { body = feature.lower.body, label = "Cabin air", color = "#CFE3F5" }
+    output air = { body = feature.lower.body, color = "#CFE3F5", label = "Cabin air" }
 }

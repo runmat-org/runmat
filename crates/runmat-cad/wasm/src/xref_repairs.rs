@@ -213,6 +213,7 @@ pub fn pin_occurrence(
     };
     let printed =
         runmat_cad::syntax::print_assembly(&document, &parsed.uses).map_err(EditFailure::Print)?;
+    let printed = runmat_language::comments::keep_comments(old, &printed);
     Ok(SourceChange {
         edits: vec![TextEdit::replace(
             Span {

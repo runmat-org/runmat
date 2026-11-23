@@ -119,7 +119,7 @@ fn a_typed_error_shows_as_a_syntax_diagnostic() {
     assert!(analysis
         .diagnostics()
         .iter()
-        .any(|d| d.code == Some(NumberOrString::String("design.syntax".into()))));
+        .any(|d| matches!(&d.code, Some(NumberOrString::String(code)) if code.starts_with("lang.syntax."))));
 }
 
 #[test]
@@ -254,12 +254,18 @@ fn a_layout_names_nets_from_its_tracks() {
 
 #[test]
 fn formatting_is_stable_on_formatted_sources() {
-    let analysis = analyze("/p/bracket.part", BRACKET, &DesignFiles::new());
+    let commented = BRACKET.replacen("part bracket", "// A bracket.\npart bracket", 1);
+    let analysis = analyze("/p/bracket.part", &commented, &DesignFiles::new());
     let edits = analysis.formatting_edits();
-    if let Some(edit) = edits.first() {
-        let again = analyze("/p/bracket.part", &edit.new_text, &DesignFiles::new());
-        assert!(again.formatting_edits().is_empty());
-    }
+    let formatted = edits
+        .first()
+        .map_or(commented.clone(), |e| e.new_text.clone());
+    assert!(
+        formatted.contains("// A bracket.\npart bracket"),
+        "{formatted}"
+    );
+    let again = analyze("/p/bracket.part", &formatted, &DesignFiles::new());
+    assert!(again.formatting_edits().is_empty());
 }
 
 #[test]

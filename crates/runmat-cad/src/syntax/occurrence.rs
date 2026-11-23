@@ -84,7 +84,7 @@ fn stem_name(file: &str) -> String {
 }
 
 fn error(span: Span, message: impl Into<String>) -> LowerError {
-    LowerError::new(span, message)
+    LowerError::new(span, message).coded("cad.asm.instance_form")
 }
 
 /// The occurrence as an `instance` statement, its design imported at the head of the file

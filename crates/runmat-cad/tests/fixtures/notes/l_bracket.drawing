@@ -7,11 +7,11 @@ drawing l_bracket {
     format a3 = {
         size = iso(name = A3)
         title_block = [
-            { label = "Title", source = property(name = description) },
-            { label = "Material", source = property(name = material) },
-            { label = "Scale", source = scale() },
-            { label = "Sheet", source = sheet_number() },
-            { label = "Rev", source = revision() },
+            { label = Title, source = property(name = description) },
+            { label = Material, source = property(name = material) },
+            { label = Scale, source = scale() },
+            { label = Sheet, source = sheet_number() },
+            { label = Rev, source = revision() },
         ]
     }
 
@@ -22,7 +22,13 @@ drawing l_bracket {
 
         view front = standard(orientation = front, model = l_bracket, at = [90, 150] mm, display = hidden_lines)
         view top = projected(from = front, direction = up, model = l_bracket, at = [90, 225] mm, display = hidden_lines)
-        view right = projected(from = front, direction = right, model = l_bracket, at = [200, 150] mm, display = hidden_lines)
+        view right = projected(
+            from = front,
+            direction = right,
+            model = l_bracket,
+            at = [200, 150] mm,
+            display = hidden_lines,
+        )
         view iso = standard(orientation = isometric, model = l_bracket, at = [310, 170] mm, display = visible_lines)
     }
 
@@ -34,7 +40,19 @@ drawing l_bracket {
     annotation datum_b = datum_symbol(label = B, view = top)
     annotation datum_c = datum_symbol(label = C, view = front)
 
-    annotation n1 = note(text = "LEG THICKNESS: 3 mm EACH. MATERIAL: ALUMINUM 6061. BREAK SHARP EDGES; DEBURR ALL HOLES BOTH SIDES.", view = iso, at = [210, 40] mm)
-    annotation n2 = note(text = "GENERAL TOLERANCES: ISO 2768-mK WHERE NO INDIVIDUAL TOLERANCE IS SHOWN. HOLE DIAMETER LIMIT: 5.5 TO 5.7 mm. POSITION: ⌀0.2 mm EACH HOLE TO DATUMS A, B AND C.", view = iso, at = [20, 30] mm)
-    annotation n3 = note(text = "6X ⌀5.5 THRU, M5 CLEARANCE, 3 PER LEG. HOLE POSITIONS: X: 15, 30, 45 mm FROM DATUM C; 25 mm FROM THE BEND ON EACH LEG.", view = iso, at = [20, 30] mm)
+    annotation n1 = note(
+        text = "LEG THICKNESS: 3 mm EACH. MATERIAL: ALUMINUM 6061. BREAK SHARP EDGES; DEBURR ALL HOLES BOTH SIDES.",
+        view = iso,
+        at = [210, 40] mm,
+    )
+    annotation n2 = note(
+        text = "GENERAL TOLERANCES: ISO 2768-mK WHERE NO INDIVIDUAL TOLERANCE IS SHOWN. HOLE DIAMETER LIMIT: 5.5 TO 5.7 mm. POSITION: ⌀0.2 mm EACH HOLE TO DATUMS A, B AND C.",
+        view = iso,
+        at = [20, 30] mm,
+    )
+    annotation n3 = note(
+        text = "6X ⌀5.5 THRU, M5 CLEARANCE, 3 PER LEG. HOLE POSITIONS: X: 15, 30, 45 mm FROM DATUM C; 25 mm FROM THE BEND ON EACH LEG.",
+        view = iso,
+        at = [20, 30] mm,
+    )
 }

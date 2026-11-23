@@ -42,7 +42,7 @@ part bracket {
         characteristic = parallelism
         on = [feature.body.face.end]
         tolerance = 0.05 mm
-        datums = [{ label = "A" }]
+        datums = [{ label = A }]
     }
 
     configuration long = {}

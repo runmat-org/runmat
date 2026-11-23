@@ -47,11 +47,31 @@ pub fn qty(v: f64, unit: &str) -> String {
         "%" => mantissa(v, 0.01, "%").unwrap_or_else(|| format_f64(v)),
         _ if v == 0.0 || !v.is_finite() => format!("{} {unit}", format_f64(v)),
         _ => {
+            // The prefix that puts the number in 1..1000 first, then its neighbors: the shortest
+            // text that reads back exactly wins, so `0.7 us` doesn't print as
+            // `699.9999999999999 ns`.
             let a = v.abs();
-            PREFIXES
+            let in_range = |s: f64| a >= s * (1.0 - 1e-12) && a < s * 1000.0;
+            let near = |s: f64| a >= s * 1e-3 * (1.0 - 1e-12) && a < s * 1e6;
+            // The in-range prefix wins unless its text is over three characters longer.
+            let mut candidates: Vec<(usize, String)> = PREFIXES
                 .iter()
-                .filter(|(_, s)| a >= *s * (1.0 - 1e-12) && a < *s * 1000.0)
-                .find_map(|(p, s)| mantissa(v, *s, &format!("{p}{unit}")))
+                .filter(|(_, s)| near(*s))
+                .filter_map(|(p, s)| {
+                    let text = mantissa(v, *s, &format!("{p}{unit}"))?;
+                    let rank = if in_range(*s) {
+                        text.len().saturating_sub(3)
+                    } else {
+                        text.len()
+                    };
+                    Some((rank, text))
+                })
+                .collect();
+            candidates.sort_by_key(|(rank, _)| *rank);
+            candidates
+                .into_iter()
+                .next()
+                .map(|(_, text)| text)
                 .unwrap_or_else(|| format!("{} {unit}", format_f64(v)))
         }
     }
@@ -422,9 +442,11 @@ pub fn lines(sim: &SimulationDef) -> Vec<String> {
 /// The section's text.
 pub fn print(sim: &SimulationDef) -> String {
     let mut out = format!("{} {} {{\n", super::simulation::WORD, name(&sim.name));
+    let indent = runmat_language::json::INDENT;
     for l in lines(sim) {
-        out.push_str(runmat_language::json::INDENT);
-        out.push_str(&l);
+        // A record over several lines indents each of its lines with the section.
+        out.push_str(indent);
+        out.push_str(&l.replace('\n', &format!("\n{indent}")));
         out.push('\n');
     }
     out.push('}');
@@ -436,6 +458,16 @@ mod tests {
     use super::{as_written, qty};
     use crate::units::RegistryUnits;
     use runmat_rules::parse_quantity;
+
+    #[test]
+    fn a_value_prints_as_its_shortest_exact_text() {
+        for written in [
+            "0.7 us", "0.9 us", "1 us", "500 ns", "20.83 us", "10 ms", "1.5 us", "300 ms",
+        ] {
+            let v = parse_quantity(written, &RegistryUnits).unwrap().value;
+            assert_eq!(qty(v, "s"), written);
+        }
+    }
 
     #[test]
     fn quantities_print_with_a_prefix_and_read_back_exactly() {

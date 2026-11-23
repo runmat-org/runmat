@@ -96,7 +96,14 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    fn error(path: &str, text: Option<&str>, start: usize, end: usize, message: String) -> Self {
+    fn error(
+        code: &str,
+        path: &str,
+        text: Option<&str>,
+        start: usize,
+        end: usize,
+        message: String,
+    ) -> Self {
         let (start, end) = match text {
             Some(t) => (utf16_offset(t, start), utf16_offset(t, end)),
             None => (0, 0),
@@ -107,22 +114,19 @@ impl Diagnostic {
             end,
             severity: "error".into(),
             message,
-            code: None,
+            code: Some(code.to_string()),
         }
     }
 
     fn syntax(path: &str, text: &str, d: &FeaSyntaxDiagnostic) -> Self {
-        let mut out = Self::error(
+        Self::error(
+            d.stable_code(),
             path,
             Some(text),
             d.span.start,
             d.span.end,
             d.message.clone(),
-        );
-        if d.kind == runmat_language::FeaSyntaxDiagnosticKind::UnitMismatch {
-            out.code = Some("circuit.value.unit".into());
-        }
-        out
+        )
     }
 }
 
@@ -463,7 +467,14 @@ fn compile_library(path: &str, text: &str, files: &Files) -> Option<CompileOutpu
         Ok((scope, _)) => {
             for message in libraries::library_findings(path, &own, &scope, files) {
                 let at = finding_span(text, &message);
-                diagnostics.push(Diagnostic::error(path, Some(text), at.0, at.1, message));
+                diagnostics.push(Diagnostic::error(
+                    "circuit.library.invalid",
+                    path,
+                    Some(text),
+                    at.0,
+                    at.1,
+                    message,
+                ));
             }
         }
         Err(e) => diagnostics.push(library_error(path, text, files, e)),
@@ -493,7 +504,14 @@ fn finding_span(text: &str, message: &str) -> (usize, usize) {
 /// `path`'s first library import, naming the file it happened in.
 fn library_error(path: &str, text: &str, files: &Files, e: libraries::LibraryError) -> Diagnostic {
     if e.file == path {
-        return Diagnostic::error(path, Some(text), e.start, e.end, e.message);
+        return Diagnostic::error(
+            "circuit.library.unresolved",
+            path,
+            Some(text),
+            e.start,
+            e.end,
+            e.message,
+        );
     }
     let _ = files;
     let at = text
@@ -501,6 +519,7 @@ fn library_error(path: &str, text: &str, files: &Files, e: libraries::LibraryErr
         .map(|i| (i, text[i..].find('\n').map_or(text.len(), |n| i + n)))
         .unwrap_or((0, 0));
     Diagnostic::error(
+        "circuit.library.unresolved",
         path,
         Some(text),
         at.0,
@@ -665,10 +684,10 @@ fn load_with(
                 let span = layout_use(&parsed.uses, text)
                     .map(|u| u.span)
                     .unwrap_or_default();
-                return Err(vec![Diagnostic::error(path, Some(text), span.start, span.end, message)]);
+                return Err(vec![Diagnostic::error("circuit.layout.circuit_import", path, Some(text), span.start, span.end, message)]);
             }
             None => {
-                return Err(vec![Diagnostic::error(
+                return Err(vec![Diagnostic::error("circuit.layout.circuit_import", 
                     path,
                     Some(text),
                     0,
@@ -713,6 +732,7 @@ fn load_with(
     } else {
         files.get(&circuit_path).cloned().ok_or_else(|| {
             vec![Diagnostic::error(
+                "circuit.file.unreadable",
                 path,
                 Some(text),
                 0,
@@ -738,6 +758,7 @@ fn load_with(
             .iter()
             .map(|(k, m)| {
                 Diagnostic::error(
+                    "design.value.failed",
                     &circuit_path,
                     Some(&circuit_text),
                     at(k).0,
@@ -747,14 +768,21 @@ fn load_with(
             })
             .collect();
         if !filled.pending.is_empty() {
-            let mut d = Diagnostic::error(&circuit_path, None, 0, 0, values::PENDING_VALUES.into());
+            let mut d = Diagnostic::error(
+                "design.pending",
+                &circuit_path,
+                None,
+                0,
+                0,
+                values::PENDING_VALUES.into(),
+            );
             d.severity = "info".into();
             out.push(d);
         }
         return Err(out);
     }
     if own.library {
-        return Err(vec![Diagnostic::error(
+        return Err(vec![Diagnostic::error("circuit.module.no_circuit", 
             &circuit_path,
             Some(&circuit_text),
             0,
@@ -771,6 +799,7 @@ fn load_with(
         for message in crate::library::checks::footprint_findings(name, f) {
             let at = finding_span(&circuit_text, &message);
             used_errors.push(Diagnostic::error(
+                "circuit.footprint.invalid",
                 &circuit_path,
                 Some(&circuit_text),
                 at.0,
@@ -788,6 +817,7 @@ fn load_with(
     };
     if let Err(message) = resolve_uses(&mut design, &loader) {
         used_errors.push(Diagnostic::error(
+            "circuit.library.unresolved",
             &circuit_path,
             Some(&circuit_text),
             0,
@@ -818,12 +848,21 @@ fn load_with(
     let lock_path = lock_path_for(&circuit_path);
     let lock_text = files.get(&lock_path).cloned();
     let mut lock = match &lock_text {
-        Some(t) => LockSection::from_text(t)
-            .map_err(|m| vec![Diagnostic::error(&lock_path, Some(t), 0, 0, m)])?,
+        Some(t) => LockSection::from_text(t).map_err(|m| {
+            vec![Diagnostic::error(
+                "circuit.lock.invalid",
+                &lock_path,
+                Some(t),
+                0,
+                0,
+                m,
+            )]
+        })?,
         None => LockSection::default(),
     };
     let pool = pool(&design, &circuit_path, files).map_err(|m| {
         vec![Diagnostic::error(
+            "circuit.library.unresolved",
             &circuit_path,
             Some(&circuit_text),
             0,
@@ -909,6 +948,7 @@ pub fn compile(path: &str, text: &str, files: &Files, options: &CompileOptions) 
         let (mut rules, errors) = BoardRules::for_board(&board);
         for e in errors {
             diagnostics.push(Diagnostic::error(
+                "circuit.board.rules",
                 &layout.path,
                 Some(&layout.text),
                 0,
@@ -979,14 +1019,21 @@ pub fn check(path: &str, text: &str, files: &Files, options: &CompileOptions) ->
             end: utf16_offset(text, finding.source.end as usize),
             severity: severity.into(),
             message: format!("{} ({})", finding.message, finding.code),
-            code: None,
+            code: Some(finding.code.clone()),
         });
     }
     if let Some(layout) = project.layout.as_ref().filter(|l| l.path == path) {
         if let Some(board) = &layout.parsed.board {
             let (_, errors) = BoardRules::for_board(board);
             for e in errors {
-                diagnostics.push(Diagnostic::error(path, Some(text), 0, 0, format!("{e:?}")));
+                diagnostics.push(Diagnostic::error(
+                    "circuit.board.rules",
+                    path,
+                    Some(text),
+                    0,
+                    0,
+                    format!("{e:?}"),
+                ));
             }
         }
     }

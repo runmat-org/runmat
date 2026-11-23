@@ -15,189 +15,259 @@ part mixer {
     input port_length : length = 15 mm
 
     sketch splitter_s on origin.xy {
-        a = line(start = [-11.0000 mm, -0.7500 mm], end = [11.0000 mm, -0.7500 mm])
-        b = line(start = [11.0000 mm, -0.7500 mm], end = [11.0000 mm, 0.7500 mm])
-        c = line(start = [11.0000 mm, 0.7500 mm], end = [-11.0000 mm, 0.7500 mm])
-        d = line(start = [-11.0000 mm, 0.7500 mm], end = [-11.0000 mm, -0.7500 mm])
+        a = line(start = [-11 mm, -0.75 mm], end = [11 mm, -0.75 mm])
+        b = line(start = [11 mm, -0.75 mm], end = [11 mm, 0.75 mm])
+        c = line(start = [11 mm, 0.75 mm], end = [-11 mm, 0.75 mm])
+        d = line(start = [-11 mm, 0.75 mm], end = [-11 mm, -0.75 mm])
     }
     feature splitter = extrude(profile = sketch.splitter_s, distance = input.inlet_length)
 
     // The elements, lofted through sections every 30 degrees of twist.
-    feature e0_s0_p = plane.offset(base = origin.xy, distance = 20.0000 mm)
+    feature e0_s0_p = plane.offset(base = origin.xy, distance = 20 mm)
     sketch e0_s0 on plane.e0_s0_p {
-        c = spline(points = [[-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, 0.0000 mm], [10.7803 mm, 0.5303 mm], [10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, -0.0000 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
+        c = spline(points = [[-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, 0 mm], [10.7803 mm, 0.5303 mm], [10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, -0.0 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
     }
-    feature e0_s1_p = plane.offset(base = origin.xy, distance = 25.0000 mm)
+    feature e0_s1_p = plane.offset(base = origin.xy, distance = 25 mm)
     sketch e0_s1 on plane.e0_s1_p {
-        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.3750 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5000 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.3750 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5000 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
+        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.375 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.375 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
     }
-    feature e0_s2_p = plane.offset(base = origin.xy, distance = 30.0000 mm)
+    feature e0_s2_p = plane.offset(base = origin.xy, distance = 30 mm)
     sketch e0_s2 on plane.e0_s2_p {
-        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.3750 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5000 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.3750 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5000 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
+        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.375 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.375 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
     }
-    feature e0_s3_p = plane.offset(base = origin.xy, distance = 35.0000 mm)
+    feature e0_s3_p = plane.offset(base = origin.xy, distance = 35 mm)
     sketch e0_s3 on plane.e0_s3_p {
-        c = spline(points = [[0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm], [-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm]], closed = true)
+        c = spline(points = [[0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm], [-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm]], closed = true)
     }
-    feature e0_s4_p = plane.offset(base = origin.xy, distance = 40.0000 mm)
+    feature e0_s4_p = plane.offset(base = origin.xy, distance = 40 mm)
     sketch e0_s4 on plane.e0_s4_p {
-        c = spline(points = [[5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.3750 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5000 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm], [-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.3750 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5000 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm]], closed = true)
+        c = spline(points = [[5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.375 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm], [-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.375 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm]], closed = true)
     }
-    feature e0_s5_p = plane.offset(base = origin.xy, distance = 45.0000 mm)
+    feature e0_s5_p = plane.offset(base = origin.xy, distance = 45 mm)
     sketch e0_s5 on plane.e0_s5_p {
-        c = spline(points = [[9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.3750 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5000 mm], [-9.6012 mm, 4.9309 mm], [-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.3750 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5000 mm], [9.6012 mm, -4.9309 mm]], closed = true)
+        c = spline(points = [[9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.375 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5 mm], [-9.6012 mm, 4.9309 mm], [-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.375 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5 mm], [9.6012 mm, -4.9309 mm]], closed = true)
     }
-    feature e0_s6_p = plane.offset(base = origin.xy, distance = 50.0000 mm)
+    feature e0_s6_p = plane.offset(base = origin.xy, distance = 50 mm)
     sketch e0_s6 on plane.e0_s6_p {
-        c = spline(points = [[10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm], [-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm]], closed = true)
+        c = spline(points = [[10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm], [-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm]], closed = true)
     }
-    feature e1_s0_p = plane.offset(base = origin.xy, distance = 50.0000 mm)
+    feature e1_s0_p = plane.offset(base = origin.xy, distance = 50 mm)
     sketch e1_s0 on plane.e1_s0_p {
-        c = spline(points = [[0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm], [-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm]], closed = true)
+        c = spline(points = [[0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm], [-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm]], closed = true)
     }
-    feature e1_s1_p = plane.offset(base = origin.xy, distance = 55.0000 mm)
+    feature e1_s1_p = plane.offset(base = origin.xy, distance = 55 mm)
     sketch e1_s1 on plane.e1_s1_p {
-        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.3750 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5000 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.3750 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5000 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
+        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.375 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.375 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
     }
-    feature e1_s2_p = plane.offset(base = origin.xy, distance = 60.0000 mm)
+    feature e1_s2_p = plane.offset(base = origin.xy, distance = 60 mm)
     sketch e1_s2 on plane.e1_s2_p {
-        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.3750 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5000 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.3750 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5000 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
+        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.375 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.375 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
     }
-    feature e1_s3_p = plane.offset(base = origin.xy, distance = 65.0000 mm)
+    feature e1_s3_p = plane.offset(base = origin.xy, distance = 65 mm)
     sketch e1_s3 on plane.e1_s3_p {
-        c = spline(points = [[-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, 0.0000 mm], [10.7803 mm, 0.5303 mm], [10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, -0.0000 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
+        c = spline(points = [[-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, 0 mm], [10.7803 mm, 0.5303 mm], [10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, -0.0 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
     }
-    feature e1_s4_p = plane.offset(base = origin.xy, distance = 70.0000 mm)
+    feature e1_s4_p = plane.offset(base = origin.xy, distance = 70 mm)
     sketch e1_s4 on plane.e1_s4_p {
-        c = spline(points = [[-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.3750 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5000 mm], [9.6012 mm, -4.9309 mm], [9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.3750 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5000 mm], [-9.6012 mm, 4.9309 mm]], closed = true)
+        c = spline(points = [[-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.375 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5 mm], [9.6012 mm, -4.9309 mm], [9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.375 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5 mm], [-9.6012 mm, 4.9309 mm]], closed = true)
     }
-    feature e1_s5_p = plane.offset(base = origin.xy, distance = 75.0000 mm)
+    feature e1_s5_p = plane.offset(base = origin.xy, distance = 75 mm)
     sketch e1_s5 on plane.e1_s5_p {
-        c = spline(points = [[-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.3750 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5000 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm], [5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.3750 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5000 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm]], closed = true)
+        c = spline(points = [[-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.375 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm], [5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.375 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm]], closed = true)
     }
-    feature e1_s6_p = plane.offset(base = origin.xy, distance = 80.0000 mm)
+    feature e1_s6_p = plane.offset(base = origin.xy, distance = 80 mm)
     sketch e1_s6 on plane.e1_s6_p {
-        c = spline(points = [[-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, -0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm], [0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, 0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [-0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
+        c = spline(points = [[-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, -0.0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [0 mm, -11 mm], [0.5303 mm, -10.7803 mm], [0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, 0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [-0.0 mm, 11 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
     }
-    feature e2_s0_p = plane.offset(base = origin.xy, distance = 80.0000 mm)
+    feature e2_s0_p = plane.offset(base = origin.xy, distance = 80 mm)
     sketch e2_s0 on plane.e2_s0_p {
-        c = spline(points = [[10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm], [-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm]], closed = true)
+        c = spline(points = [[10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm], [-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm]], closed = true)
     }
-    feature e2_s1_p = plane.offset(base = origin.xy, distance = 85.0000 mm)
+    feature e2_s1_p = plane.offset(base = origin.xy, distance = 85 mm)
     sketch e2_s1 on plane.e2_s1_p {
-        c = spline(points = [[8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.3750 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5000 mm], [-9.0709 mm, -5.8494 mm], [-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.3750 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5000 mm], [9.0709 mm, 5.8494 mm]], closed = true)
+        c = spline(points = [[8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.375 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5 mm], [-9.0709 mm, -5.8494 mm], [-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.375 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5 mm], [9.0709 mm, 5.8494 mm]], closed = true)
     }
-    feature e2_s2_p = plane.offset(base = origin.xy, distance = 90.0000 mm)
+    feature e2_s2_p = plane.offset(base = origin.xy, distance = 90 mm)
     sketch e2_s2 on plane.e2_s2_p {
-        c = spline(points = [[4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.3750 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5000 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm], [-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.3750 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5000 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm]], closed = true)
+        c = spline(points = [[4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.375 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm], [-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.375 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm]], closed = true)
     }
-    feature e2_s3_p = plane.offset(base = origin.xy, distance = 95.0000 mm)
+    feature e2_s3_p = plane.offset(base = origin.xy, distance = 95 mm)
     sketch e2_s3 on plane.e2_s3_p {
-        c = spline(points = [[-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm], [0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
+        c = spline(points = [[-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm], [0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
     }
-    feature e2_s4_p = plane.offset(base = origin.xy, distance = 100.0000 mm)
+    feature e2_s4_p = plane.offset(base = origin.xy, distance = 100 mm)
     sketch e2_s4 on plane.e2_s4_p {
-        c = spline(points = [[-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.3750 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5000 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm], [5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.3750 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5000 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm]], closed = true)
+        c = spline(points = [[-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.375 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm], [5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.375 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm]], closed = true)
     }
-    feature e2_s5_p = plane.offset(base = origin.xy, distance = 105.0000 mm)
+    feature e2_s5_p = plane.offset(base = origin.xy, distance = 105 mm)
     sketch e2_s5 on plane.e2_s5_p {
-        c = spline(points = [[-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.3750 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5000 mm], [9.6012 mm, -4.9309 mm], [9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.3750 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5000 mm], [-9.6012 mm, 4.9309 mm]], closed = true)
+        c = spline(points = [[-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.375 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5 mm], [9.6012 mm, -4.9309 mm], [9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.375 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5 mm], [-9.6012 mm, 4.9309 mm]], closed = true)
     }
-    feature e2_s6_p = plane.offset(base = origin.xy, distance = 110.0000 mm)
+    feature e2_s6_p = plane.offset(base = origin.xy, distance = 110 mm)
     sketch e2_s6 on plane.e2_s6_p {
-        c = spline(points = [[-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm], [10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
+        c = spline(points = [[-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm], [10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
     }
-    feature e3_s0_p = plane.offset(base = origin.xy, distance = 110.0000 mm)
+    feature e3_s0_p = plane.offset(base = origin.xy, distance = 110 mm)
     sketch e3_s0 on plane.e3_s0_p {
-        c = spline(points = [[-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm], [0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
+        c = spline(points = [[-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm], [0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
     }
-    feature e3_s1_p = plane.offset(base = origin.xy, distance = 115.0000 mm)
+    feature e3_s1_p = plane.offset(base = origin.xy, distance = 115 mm)
     sketch e3_s1 on plane.e3_s1_p {
-        c = spline(points = [[4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.3750 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5000 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm], [-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.3750 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5000 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm]], closed = true)
+        c = spline(points = [[4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.375 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm], [-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.375 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm]], closed = true)
     }
-    feature e3_s2_p = plane.offset(base = origin.xy, distance = 120.0000 mm)
+    feature e3_s2_p = plane.offset(base = origin.xy, distance = 120 mm)
     sketch e3_s2 on plane.e3_s2_p {
-        c = spline(points = [[8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.3750 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5000 mm], [-9.0709 mm, -5.8494 mm], [-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.3750 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5000 mm], [9.0709 mm, 5.8494 mm]], closed = true)
+        c = spline(points = [[8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.375 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5 mm], [-9.0709 mm, -5.8494 mm], [-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.375 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5 mm], [9.0709 mm, 5.8494 mm]], closed = true)
     }
-    feature e3_s3_p = plane.offset(base = origin.xy, distance = 125.0000 mm)
+    feature e3_s3_p = plane.offset(base = origin.xy, distance = 125 mm)
     sketch e3_s3 on plane.e3_s3_p {
-        c = spline(points = [[10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm], [-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm]], closed = true)
+        c = spline(points = [[10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm], [-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm]], closed = true)
     }
-    feature e3_s4_p = plane.offset(base = origin.xy, distance = 130.0000 mm)
+    feature e3_s4_p = plane.offset(base = origin.xy, distance = 130 mm)
     sketch e3_s4 on plane.e3_s4_p {
-        c = spline(points = [[9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.3750 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5000 mm], [-9.6012 mm, 4.9309 mm], [-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.3750 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5000 mm], [9.6012 mm, -4.9309 mm]], closed = true)
+        c = spline(points = [[9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.375 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5 mm], [-9.6012 mm, 4.9309 mm], [-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.375 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5 mm], [9.6012 mm, -4.9309 mm]], closed = true)
     }
-    feature e3_s5_p = plane.offset(base = origin.xy, distance = 135.0000 mm)
+    feature e3_s5_p = plane.offset(base = origin.xy, distance = 135 mm)
     sketch e3_s5 on plane.e3_s5_p {
-        c = spline(points = [[5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.3750 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5000 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm], [-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.3750 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5000 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm]], closed = true)
+        c = spline(points = [[5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.375 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm], [-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.375 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm]], closed = true)
     }
-    feature e3_s6_p = plane.offset(base = origin.xy, distance = 140.0000 mm)
+    feature e3_s6_p = plane.offset(base = origin.xy, distance = 140 mm)
     sketch e3_s6 on plane.e3_s6_p {
-        c = spline(points = [[0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm], [-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm]], closed = true)
+        c = spline(points = [[0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm], [-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm]], closed = true)
     }
-    feature e4_s0_p = plane.offset(base = origin.xy, distance = 140.0000 mm)
+    feature e4_s0_p = plane.offset(base = origin.xy, distance = 140 mm)
     sketch e4_s0 on plane.e4_s0_p {
-        c = spline(points = [[-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm], [10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
+        c = spline(points = [[-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm], [10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
     }
-    feature e4_s1_p = plane.offset(base = origin.xy, distance = 145.0000 mm)
+    feature e4_s1_p = plane.offset(base = origin.xy, distance = 145 mm)
     sketch e4_s1 on plane.e4_s1_p {
-        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.3750 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5000 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.3750 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5000 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
+        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.375 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.375 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
     }
-    feature e4_s2_p = plane.offset(base = origin.xy, distance = 150.0000 mm)
+    feature e4_s2_p = plane.offset(base = origin.xy, distance = 150 mm)
     sketch e4_s2 on plane.e4_s2_p {
-        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.3750 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5000 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.3750 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5000 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
+        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.375 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.375 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
     }
-    feature e4_s3_p = plane.offset(base = origin.xy, distance = 155.0000 mm)
+    feature e4_s3_p = plane.offset(base = origin.xy, distance = 155 mm)
     sketch e4_s3 on plane.e4_s3_p {
-        c = spline(points = [[0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm], [-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm]], closed = true)
+        c = spline(points = [[0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm], [-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm]], closed = true)
     }
-    feature e4_s4_p = plane.offset(base = origin.xy, distance = 160.0000 mm)
+    feature e4_s4_p = plane.offset(base = origin.xy, distance = 160 mm)
     sketch e4_s4 on plane.e4_s4_p {
-        c = spline(points = [[5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.3750 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5000 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm], [-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.3750 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5000 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm]], closed = true)
+        c = spline(points = [[5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.375 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm], [-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.375 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm]], closed = true)
     }
-    feature e4_s5_p = plane.offset(base = origin.xy, distance = 165.0000 mm)
+    feature e4_s5_p = plane.offset(base = origin.xy, distance = 165 mm)
     sketch e4_s5 on plane.e4_s5_p {
-        c = spline(points = [[9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.3750 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5000 mm], [-9.6012 mm, 4.9309 mm], [-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.3750 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5000 mm], [9.6012 mm, -4.9309 mm]], closed = true)
+        c = spline(points = [[9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.375 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5 mm], [-9.6012 mm, 4.9309 mm], [-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.375 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5 mm], [9.6012 mm, -4.9309 mm]], closed = true)
     }
-    feature e4_s6_p = plane.offset(base = origin.xy, distance = 170.0000 mm)
+    feature e4_s6_p = plane.offset(base = origin.xy, distance = 170 mm)
     sketch e4_s6 on plane.e4_s6_p {
-        c = spline(points = [[10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm], [-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm]], closed = true)
+        c = spline(points = [[10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm], [-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm]], closed = true)
     }
-    feature e5_s0_p = plane.offset(base = origin.xy, distance = 170.0000 mm)
+    feature e5_s0_p = plane.offset(base = origin.xy, distance = 170 mm)
     sketch e5_s0 on plane.e5_s0_p {
-        c = spline(points = [[0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm], [-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm]], closed = true)
+        c = spline(points = [[0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm], [-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm]], closed = true)
     }
-    feature e5_s1_p = plane.offset(base = origin.xy, distance = 175.0000 mm)
+    feature e5_s1_p = plane.offset(base = origin.xy, distance = 175 mm)
     sketch e5_s1 on plane.e5_s1_p {
-        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.3750 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5000 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.3750 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5000 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
+        c = spline(points = [[-4.4755 mm, -9.2518 mm], [-2.1005 mm, -5.1381 mm], [0.6495 mm, -0.375 mm], [3.3995 mm, 4.3881 mm], [5.7745 mm, 8.5018 mm], [5.8494 mm, 9.0709 mm], [5.5 mm, 9.5263 mm], [4.9309 mm, 9.6012 mm], [4.4755 mm, 9.2518 mm], [2.1005 mm, 5.1381 mm], [-0.6495 mm, 0.375 mm], [-3.3995 mm, -4.3881 mm], [-5.7745 mm, -8.5018 mm], [-5.8494 mm, -9.0709 mm], [-5.5 mm, -9.5263 mm], [-4.9309 mm, -9.6012 mm]], closed = true)
     }
-    feature e5_s2_p = plane.offset(base = origin.xy, distance = 180.0000 mm)
+    feature e5_s2_p = plane.offset(base = origin.xy, distance = 180 mm)
     sketch e5_s2 on plane.e5_s2_p {
-        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.3750 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5000 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.3750 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5000 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
+        c = spline(points = [[-8.5018 mm, -5.7745 mm], [-4.3881 mm, -3.3995 mm], [0.375 mm, -0.6495 mm], [5.1381 mm, 2.1005 mm], [9.2518 mm, 4.4755 mm], [9.6012 mm, 4.9309 mm], [9.5263 mm, 5.5 mm], [9.0709 mm, 5.8494 mm], [8.5018 mm, 5.7745 mm], [4.3881 mm, 3.3995 mm], [-0.375 mm, 0.6495 mm], [-5.1381 mm, -2.1005 mm], [-9.2518 mm, -4.4755 mm], [-9.6012 mm, -4.9309 mm], [-9.5263 mm, -5.5 mm], [-9.0709 mm, -5.8494 mm]], closed = true)
     }
-    feature e5_s3_p = plane.offset(base = origin.xy, distance = 185.0000 mm)
+    feature e5_s3_p = plane.offset(base = origin.xy, distance = 185 mm)
     sketch e5_s3 on plane.e5_s3_p {
-        c = spline(points = [[-10.2500 mm, -0.7500 mm], [-5.5000 mm, -0.7500 mm], [-0.0000 mm, -0.7500 mm], [5.5000 mm, -0.7500 mm], [10.2500 mm, -0.7500 mm], [10.7803 mm, -0.5303 mm], [11.0000 mm, -0.0000 mm], [10.7803 mm, 0.5303 mm], [10.2500 mm, 0.7500 mm], [5.5000 mm, 0.7500 mm], [0.0000 mm, 0.7500 mm], [-5.5000 mm, 0.7500 mm], [-10.2500 mm, 0.7500 mm], [-10.7803 mm, 0.5303 mm], [-11.0000 mm, 0.0000 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
+        c = spline(points = [[-10.25 mm, -0.75 mm], [-5.5 mm, -0.75 mm], [-0.0 mm, -0.75 mm], [5.5 mm, -0.75 mm], [10.25 mm, -0.75 mm], [10.7803 mm, -0.5303 mm], [11 mm, -0.0 mm], [10.7803 mm, 0.5303 mm], [10.25 mm, 0.75 mm], [5.5 mm, 0.75 mm], [0 mm, 0.75 mm], [-5.5 mm, 0.75 mm], [-10.25 mm, 0.75 mm], [-10.7803 mm, 0.5303 mm], [-11 mm, 0 mm], [-10.7803 mm, -0.5303 mm]], closed = true)
     }
-    feature e5_s4_p = plane.offset(base = origin.xy, distance = 190.0000 mm)
+    feature e5_s4_p = plane.offset(base = origin.xy, distance = 190 mm)
     sketch e5_s4 on plane.e5_s4_p {
-        c = spline(points = [[-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.3750 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5000 mm], [9.6012 mm, -4.9309 mm], [9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.3750 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5000 mm], [-9.6012 mm, 4.9309 mm]], closed = true)
+        c = spline(points = [[-9.2518 mm, 4.4755 mm], [-5.1381 mm, 2.1005 mm], [-0.375 mm, -0.6495 mm], [4.3881 mm, -3.3995 mm], [8.5018 mm, -5.7745 mm], [9.0709 mm, -5.8494 mm], [9.5263 mm, -5.5 mm], [9.6012 mm, -4.9309 mm], [9.2518 mm, -4.4755 mm], [5.1381 mm, -2.1005 mm], [0.375 mm, 0.6495 mm], [-4.3881 mm, 3.3995 mm], [-8.5018 mm, 5.7745 mm], [-9.0709 mm, 5.8494 mm], [-9.5263 mm, 5.5 mm], [-9.6012 mm, 4.9309 mm]], closed = true)
     }
-    feature e5_s5_p = plane.offset(base = origin.xy, distance = 195.0000 mm)
+    feature e5_s5_p = plane.offset(base = origin.xy, distance = 195 mm)
     sketch e5_s5 on plane.e5_s5_p {
-        c = spline(points = [[-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.3750 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5000 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm], [5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.3750 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5000 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm]], closed = true)
+        c = spline(points = [[-5.7745 mm, 8.5018 mm], [-3.3995 mm, 4.3881 mm], [-0.6495 mm, -0.375 mm], [2.1005 mm, -5.1381 mm], [4.4755 mm, -9.2518 mm], [4.9309 mm, -9.6012 mm], [5.5 mm, -9.5263 mm], [5.8494 mm, -9.0709 mm], [5.7745 mm, -8.5018 mm], [3.3995 mm, -4.3881 mm], [0.6495 mm, 0.375 mm], [-2.1005 mm, 5.1381 mm], [-4.4755 mm, 9.2518 mm], [-4.9309 mm, 9.6012 mm], [-5.5 mm, 9.5263 mm], [-5.8494 mm, 9.0709 mm]], closed = true)
     }
-    feature e5_s6_p = plane.offset(base = origin.xy, distance = 200.0000 mm)
+    feature e5_s6_p = plane.offset(base = origin.xy, distance = 200 mm)
     sketch e5_s6 on plane.e5_s6_p {
-        c = spline(points = [[-0.7500 mm, 10.2500 mm], [-0.7500 mm, 5.5000 mm], [-0.7500 mm, 0.0000 mm], [-0.7500 mm, -5.5000 mm], [-0.7500 mm, -10.2500 mm], [-0.5303 mm, -10.7803 mm], [-0.0000 mm, -11.0000 mm], [0.5303 mm, -10.7803 mm], [0.7500 mm, -10.2500 mm], [0.7500 mm, -5.5000 mm], [0.7500 mm, -0.0000 mm], [0.7500 mm, 5.5000 mm], [0.7500 mm, 10.2500 mm], [0.5303 mm, 10.7803 mm], [0.0000 mm, 11.0000 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
+        c = spline(points = [[-0.75 mm, 10.25 mm], [-0.75 mm, 5.5 mm], [-0.75 mm, 0 mm], [-0.75 mm, -5.5 mm], [-0.75 mm, -10.25 mm], [-0.5303 mm, -10.7803 mm], [-0.0 mm, -11 mm], [0.5303 mm, -10.7803 mm], [0.75 mm, -10.25 mm], [0.75 mm, -5.5 mm], [0.75 mm, -0.0 mm], [0.75 mm, 5.5 mm], [0.75 mm, 10.25 mm], [0.5303 mm, 10.7803 mm], [0 mm, 11 mm], [-0.5303 mm, 10.7803 mm]], closed = true)
     }
-    feature element_1 = loft(profiles = [sketch.e0_s0, sketch.e0_s1, sketch.e0_s2, sketch.e0_s3, sketch.e0_s4, sketch.e0_s5, sketch.e0_s6])
-    feature element_2 = loft(profiles = [sketch.e1_s0, sketch.e1_s1, sketch.e1_s2, sketch.e1_s3, sketch.e1_s4, sketch.e1_s5, sketch.e1_s6])
-    feature element_3 = loft(profiles = [sketch.e2_s0, sketch.e2_s1, sketch.e2_s2, sketch.e2_s3, sketch.e2_s4, sketch.e2_s5, sketch.e2_s6])
-    feature element_4 = loft(profiles = [sketch.e3_s0, sketch.e3_s1, sketch.e3_s2, sketch.e3_s3, sketch.e3_s4, sketch.e3_s5, sketch.e3_s6])
-    feature element_5 = loft(profiles = [sketch.e4_s0, sketch.e4_s1, sketch.e4_s2, sketch.e4_s3, sketch.e4_s4, sketch.e4_s5, sketch.e4_s6])
-    feature element_6 = loft(profiles = [sketch.e5_s0, sketch.e5_s1, sketch.e5_s2, sketch.e5_s3, sketch.e5_s4, sketch.e5_s5, sketch.e5_s6])
-    feature insert = boolean.union(target = feature.splitter.body, tools = [feature.element_1.body, feature.element_2.body, feature.element_3.body, feature.element_4.body, feature.element_5.body, feature.element_6.body])
+    feature element_1 = loft(
+        profiles = [
+            sketch.e0_s0,
+            sketch.e0_s1,
+            sketch.e0_s2,
+            sketch.e0_s3,
+            sketch.e0_s4,
+            sketch.e0_s5,
+            sketch.e0_s6,
+        ],
+    )
+    feature element_2 = loft(
+        profiles = [
+            sketch.e1_s0,
+            sketch.e1_s1,
+            sketch.e1_s2,
+            sketch.e1_s3,
+            sketch.e1_s4,
+            sketch.e1_s5,
+            sketch.e1_s6,
+        ],
+    )
+    feature element_3 = loft(
+        profiles = [
+            sketch.e2_s0,
+            sketch.e2_s1,
+            sketch.e2_s2,
+            sketch.e2_s3,
+            sketch.e2_s4,
+            sketch.e2_s5,
+            sketch.e2_s6,
+        ],
+    )
+    feature element_4 = loft(
+        profiles = [
+            sketch.e3_s0,
+            sketch.e3_s1,
+            sketch.e3_s2,
+            sketch.e3_s3,
+            sketch.e3_s4,
+            sketch.e3_s5,
+            sketch.e3_s6,
+        ],
+    )
+    feature element_5 = loft(
+        profiles = [
+            sketch.e4_s0,
+            sketch.e4_s1,
+            sketch.e4_s2,
+            sketch.e4_s3,
+            sketch.e4_s4,
+            sketch.e4_s5,
+            sketch.e4_s6,
+        ],
+    )
+    feature element_6 = loft(
+        profiles = [
+            sketch.e5_s0,
+            sketch.e5_s1,
+            sketch.e5_s2,
+            sketch.e5_s3,
+            sketch.e5_s4,
+            sketch.e5_s5,
+            sketch.e5_s6,
+        ],
+    )
+    feature insert = boolean.union(
+        target = feature.splitter.body,
+        tools = [
+            feature.element_1.body,
+            feature.element_2.body,
+            feature.element_3.body,
+            feature.element_4.body,
+            feature.element_5.body,
+            feature.element_6.body,
+        ],
+    )
 
     // The plates are cut a little wide and trimmed to the bore, so their edges lie on the wall.
     sketch sleeve_s on origin.xy {
@@ -216,23 +286,42 @@ part mixer {
     sketch port_a_s on plane.port_a_p {
         bore = circle(center = [input.inlet_length / 2, 0 mm], radius = input.port / 2)
     }
-    feature port_a = extrude(profile = sketch.port_a_s, distance = input.port_length + 1 mm, mode = add(targets = [feature.tube.body]))
+    feature port_a = extrude(
+        profile = sketch.port_a_s,
+        distance = input.port_length + 1 mm,
+        mode = add(targets = [feature.tube.body]),
+    )
     feature port_b_p = plane.offset(base = origin.zx, distance = -input.bore / 2 - input.port_length)
     sketch port_b_s on plane.port_b_p {
         bore = circle(center = [input.inlet_length / 2, 0 mm], radius = input.port / 2)
     }
-    feature port_b = extrude(profile = sketch.port_b_s, distance = input.port_length + 1 mm, mode = add(targets = [feature.tube.body]))
+    feature port_b = extrude(
+        profile = sketch.port_b_s,
+        distance = input.port_length + 1 mm,
+        mode = add(targets = [feature.tube.body]),
+    )
     feature fluid = boolean.subtract(target = feature.tube.body, tools = [feature.splitter.body], keep_tools = true)
 
     region inlet_a : face = { select = [feature.port_a.face.end], expect = exactly_one, label = "Inlet A" }
     region inlet_b : face = { select = [feature.port_b.face.start], expect = exactly_one, label = "Inlet B" }
-    region outlet : face = { select = [feature.tube.face.end], expect = exactly_one, label = "Outlet" }
+    region outlet : face = { select = [feature.tube.face.end], expect = exactly_one, label = Outlet }
     region wall : face = {
-        select = [feature.tube.face.side(tube_s.bore), feature.tube.face.start, feature.port_a.face.side(port_a_s.bore), feature.port_b.face.side(port_b_s.bore)]
+        select = [
+            feature.tube.face.side(tube_s.bore),
+            feature.tube.face.start,
+            feature.port_a.face.side(port_a_s.bore),
+            feature.port_b.face.side(port_b_s.bore),
+        ]
         expect = one_or_more
-        label = "Wall"
+        label = Wall
     }
 
-    output fluid = { body = feature.tube.body, label = "Fluid", color = "#7FB7E640" }
-    output mixer = { body = feature.element_1.body, label = "Mixer", part_number = "SM-20-6", material = "stainless_316l", color = "#9AA3AD" }
+    output fluid = { body = feature.tube.body, color = "#7FB7E640", label = Fluid }
+    output mixer = {
+        body = feature.element_1.body
+        part_number = "SM-20-6"
+        material = stainless_316l
+        color = "#9AA3AD"
+        label = Mixer
+    }
 }

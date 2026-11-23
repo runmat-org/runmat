@@ -153,6 +153,7 @@ fn load_revision(
 
 fn failed(file: &str, key: &str, revision: &RevisionId, why: &str) -> Diagnostic {
     Diagnostic {
+        code: "cad.xref.revision_missing".into(),
         path: file.to_owned(),
         start: 0,
         end: 0,

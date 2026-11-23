@@ -47,6 +47,7 @@ export const RULES = [
   ['probe_pins', 'A simulation names its nets and pins by reference: `probe = ["net.+5V", "L1.1"]` becomes `probe = [net."+5V", L1."1"]`, and a measure, source or noise output written as text (`max = "RO.2"`) becomes a reference (`max = RO."2"`).'],
   ['routes', 'A layout writes each net\'s copper as one route: the `track`, `arc` and `via` statements of net `GND` become `route GND = { tracks = [ … ] vias = [ … ] }`, one track or via per line, and an arc is a track with `mid`. Copper with no net goes in one `route = { … }`. Routes follow the order the nets are declared in, the net-less route last.'],
   ['field_wiring', 'A part wired in the field says so in place of a package: `package = none` becomes `wiring = field`.'],
+  ['no_hole', 'A footprint pad that goes through the board with no hole says so by name: `drill = none` becomes `drill = no_hole`.'],
   ['configuration_inputs', 'A configuration\'s input values go in its `inputs` record, apart from its own settings: `configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }` becomes `configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }`, and an assembly configuration\'s `overrides = { … }` becomes `inputs = { … }`.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
@@ -585,6 +586,7 @@ const SINGLE_RULES = {
   probe_pins: { dialects: ['circuit'], apply: (text) => probePinsRule(text) },
   configuration_inputs: { dialects: ['part', 'assembly'], apply: (text, dialect) => configurationInputsRule(text, dialect) },
   field_wiring: { dialects: ['circuit', 'module'], apply: (text) => fieldWiringRule(text) },
+  no_hole: { dialects: ['circuit', 'module'], apply: (text) => noHoleRule(text) },
 };
 
 /** The one rule `--only` names, or null for all of them. */
@@ -631,6 +633,9 @@ export function convertDesignSource(text, dialect, file = null) {
     const wired = fieldWiringRule(out);
     if (wired !== out) converter.note('field_wiring');
     out = wired;
+    const holes = noHoleRule(out);
+    if (holes !== out) converter.note('no_hole');
+    out = holes;
   }
   if (dialect === 'circuit') {
     const pins = probePinsRule(out);
@@ -1338,6 +1343,14 @@ export function configurationInputsRule(text, dialect) {
  */
 export function fieldWiringRule(text) {
   return text.replace(/\bpackage(\s*)=(\s*)(?:none|"none")(?![\w"])/g, 'wiring$1=$2field');
+}
+
+/**
+ * Rule `no_hole`: a through pad with no hole writes `drill = no_hole` in place of
+ * `drill = none` (owner decision Q3, 2026-11-23: design files have no `none`).
+ */
+export function noHoleRule(text) {
+  return text.replace(/\bdrill(\s*)=(\s*)(?:none|"none")(?![\w"])/g, 'drill$1=$2no_hole');
 }
 
 /**

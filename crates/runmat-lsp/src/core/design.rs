@@ -22,7 +22,7 @@ use lsp_types::{
     HoverContents, Location, MarkupContent, MarkupKind, NumberOrString, Position, Range,
     SemanticToken, SemanticTokens, SymbolKind, TextEdit, Url, WorkspaceEdit,
 };
-use runmat_language::{parse_source, Dialect, FeaFormatOptions, SourceSyntax};
+use runmat_language::{parse_source, Dialect, SourceSyntax};
 use runmat_types::Span;
 use serde_json::Value;
 
@@ -133,7 +133,7 @@ impl DesignDocumentAnalysis {
             .map(|d| Problem {
                 span: d.span,
                 severity: DiagnosticSeverity::ERROR,
-                code: Some("design.syntax".into()),
+                code: Some(d.stable_code().to_string()),
                 message: d.message.clone(),
             })
             .collect();
@@ -267,11 +267,16 @@ impl DesignDocumentAnalysis {
         encode(self.source(), classify(&self.syntax, Some(&self.symbols)))
     }
 
+    /// The canonical formatter's edit (`runmat fmt`): the file's printed form with its
+    /// comments kept. A file with errors is left as it is.
     pub fn formatting_edits(&self) -> Vec<TextEdit> {
         let source = self.source();
-        let formatted =
-            runmat_language::format_source(self.dialect, source, FeaFormatOptions::default());
-        if !formatted.diagnostics.is_empty() || formatted.source == source {
+        let path = self.uri.path();
+        let Ok(formatted) = runmat_design_tools::format::format_design(path, source, &self.files)
+        else {
+            return Vec::new();
+        };
+        if formatted == source {
             return Vec::new();
         }
         vec![TextEdit {
@@ -279,7 +284,7 @@ impl DesignDocumentAnalysis {
                 Position::new(0, 0),
                 offset_to_position(source, source.len()),
             ),
-            new_text: formatted.source,
+            new_text: formatted,
         }]
     }
 

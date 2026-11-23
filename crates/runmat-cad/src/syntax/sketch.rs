@@ -54,7 +54,7 @@ use runmat_language::json::{
 use runmat_types::Span;
 
 fn error(span: Span, message: impl Into<String>) -> LowerError {
-    LowerError::new(span, message)
+    LowerError::new(span, message).coded("cad.sketch.invalid")
 }
 
 fn encode<T: serde::Serialize>(value: &T, span: Span) -> Result<Json, LowerError> {

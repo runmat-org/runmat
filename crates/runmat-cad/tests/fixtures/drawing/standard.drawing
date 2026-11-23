@@ -4,12 +4,12 @@ drawing standard {
     format a3 = {
         size = iso(name = A3)
         title_block = [
-            { label = "Title", source = literal(text = "Public bracket fixture") },
+            { label = Title, source = literal(text = "Public bracket fixture") },
             { label = "Part number", source = property(name = part_number) },
-            { label = "Material", source = property(name = material) },
-            { label = "Scale", source = scale() },
-            { label = "Sheet", source = sheet_number() },
-            { label = "Revision", source = revision() },
+            { label = Material, source = property(name = material) },
+            { label = Scale, source = scale() },
+            { label = Sheet, source = sheet_number() },
+            { label = Revision, source = revision() },
         ]
     }
 
@@ -20,7 +20,13 @@ drawing standard {
 
         view front = standard(orientation = front, model = bracket, at = [80, 70] mm, display = hidden_lines)
         view top = projected(from = front, direction = up, model = bracket, at = [80, 160] mm, display = hidden_lines)
-        view right = projected(from = front, direction = right, model = bracket, at = [260, 70] mm, display = hidden_lines)
+        view right = projected(
+            from = front,
+            direction = right,
+            model = bracket,
+            at = [260, 70] mm,
+            display = hidden_lines,
+        )
         view a_a = section(
             from = top,
             plane = feature.h.face.wall(a),
@@ -41,15 +47,51 @@ drawing standard {
         )
     }
 
-    annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
-    annotation depth = dimension(style = linear, references = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)], view = top)
-    annotation thickness = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)
-    annotation cut_width = dimension(style = linear, references = [feature.cut.face.side(s_cut.c4), feature.cut.face.side(s_cut.c2)], view = top)
-    annotation cut_height = dimension(style = linear, references = [feature.cut.face.side(s_cut.c1), feature.cut.face.side(s_cut.c3)], view = top)
-    annotation cut_x = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.cut.face.side(s_cut.c4)], view = top)
-    annotation cut_y = dimension(style = linear, references = [feature.body.face.side(s1.l1), feature.cut.face.side(s_cut.c1)], view = top)
-    annotation hole_x = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.h.face.wall(a)], view = top)
-    annotation hole_y = dimension(style = linear, references = [feature.body.face.side(s1.l1), feature.h.face.wall(a)], view = top)
+    annotation width = dimension(
+        style = linear,
+        references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)],
+        view = front,
+    )
+    annotation depth = dimension(
+        style = linear,
+        references = [feature.body.face.side(s1.l1), feature.body.face.side(s1.l3)],
+        view = top,
+    )
+    annotation thickness = dimension(
+        style = linear,
+        references = [feature.body.face.start, feature.body.face.end],
+        view = front,
+    )
+    annotation cut_width = dimension(
+        style = linear,
+        references = [feature.cut.face.side(s_cut.c4), feature.cut.face.side(s_cut.c2)],
+        view = top,
+    )
+    annotation cut_height = dimension(
+        style = linear,
+        references = [feature.cut.face.side(s_cut.c1), feature.cut.face.side(s_cut.c3)],
+        view = top,
+    )
+    annotation cut_x = dimension(
+        style = linear,
+        references = [feature.body.face.side(s1.l4), feature.cut.face.side(s_cut.c4)],
+        view = top,
+    )
+    annotation cut_y = dimension(
+        style = linear,
+        references = [feature.body.face.side(s1.l1), feature.cut.face.side(s_cut.c1)],
+        view = top,
+    )
+    annotation hole_x = dimension(
+        style = linear,
+        references = [feature.body.face.side(s1.l4), feature.h.face.wall(a)],
+        view = top,
+    )
+    annotation hole_y = dimension(
+        style = linear,
+        references = [feature.body.face.side(s1.l1), feature.h.face.wall(a)],
+        view = top,
+    )
     annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top)
     annotation parallel = gdt(tolerance = top_parallel, view = front)
     annotation datum_a = datum_symbol(label = A, view = front)

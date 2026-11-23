@@ -250,7 +250,7 @@ fn model_problems(diagnostics: &[runmat_language::FeaSyntaxDiagnostic]) -> Vec<P
         .map(|d| Problem {
             span: d.span,
             severity: DiagnosticSeverity::ERROR,
-            code: Some("design.model".into()),
+            code: Some(d.stable_code().to_string()),
             message: d.message.clone(),
         })
         .collect()
@@ -315,7 +315,8 @@ fn assembly_problems(path: &str, text: &str, files: &DesignFiles) -> Vec<Problem
     };
     out.diagnostics
         .into_iter()
-        .filter(|d| d.code.is_some())
+        // The compiler's own diagnostics carry an id; the runtime's front-end problems don't.
+        .filter(|d| d.id.is_some())
         .map(|d| Problem {
             span: d
                 .range

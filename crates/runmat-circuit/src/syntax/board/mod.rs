@@ -293,6 +293,7 @@ fn side_of(v: &Val) -> Read<Side> {
         "top" => Ok(Side::Top),
         "bottom" => Ok(Side::Bottom),
         other => Err(diagnostic(
+            "circuit.board.invalid",
             v.span,
             format!("`{other}` is not a side; expected `top` or `bottom`"),
         )),
@@ -362,6 +363,7 @@ impl Layers {
         let name = text(v)?;
         self.by_name.get(&name).copied().ok_or_else(|| {
             diagnostic(
+                "circuit.board.invalid",
                 v.span,
                 format!(
                     "`{name}` is not a copper layer of this stackup; it has {}",
@@ -402,6 +404,7 @@ impl Layers {
             return Ok(Layer::User(n));
         }
         Err(diagnostic(
+            "circuit.board.invalid",
             v.span,
             format!("`{name}` is not a layer of this board"),
         ))
@@ -425,6 +428,7 @@ fn connect_of(v: &Val) -> Read<PadConnect> {
         "no_connection" => PadConnect::None,
         other => {
             return Err(diagnostic(
+                "circuit.board.invalid",
                 v.span,
                 format!(
                     "`{other}` is not a pad connection; expected solid, thermal, thermal_tht \
@@ -459,7 +463,7 @@ fn islands_of(v: &Val) -> Read<IslandPolicy> {
         V::Qty(t, unit) if unit == "mm2" || unit == "nm2" => {
             let a: f64 = t
                 .parse()
-                .map_err(|_| diagnostic(v.span, "expected an area"))?;
+                .map_err(|_| diagnostic("circuit.board.invalid", v.span, "expected an area"))?;
             Ok(IslandPolicy::RemoveBelow(if unit == "mm2" {
                 a * NM2_PER_MM2
             } else {
@@ -467,6 +471,7 @@ fn islands_of(v: &Val) -> Read<IslandPolicy> {
             }))
         }
         _ => Err(diagnostic(
+            "circuit.board.invalid",
             v.span,
             "islands are `remove`, `keep` or an area to remove below (`0.5 mm2`)",
         )),

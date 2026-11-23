@@ -197,7 +197,8 @@ pub fn diff_board(
         return Err(EditFailure::Invalid(parsed.diagnostics.clone()));
     };
     let reprint = || {
-        let text = print_board(new, &parsed.uses);
+        let text =
+            runmat_language::comments::keep_comments(source, &print_board(new, &parsed.uses));
         Ok(SourceChange {
             edits: vec![TextEdit::replace(
                 Span {
@@ -518,7 +519,8 @@ pub fn edit_board<T>(
         .as_ref()
         .is_some_and(|b| canonical(b) == canonical(&board));
     if !fits {
-        let text = print_board(&board, &parsed.uses);
+        let text =
+            runmat_language::comments::keep_comments(source, &print_board(&board, &parsed.uses));
         change = SourceChange {
             edits: vec![TextEdit::replace(
                 Span {
@@ -741,7 +743,8 @@ pub fn edit_parsed<T>(
         .as_ref()
         .is_some_and(|b| canonical(b) == canonical(&board));
     if !fits {
-        let text = print_board(&board, &parsed.uses);
+        let text =
+            runmat_language::comments::keep_comments(source, &print_board(&board, &parsed.uses));
         change = SourceChange {
             edits: vec![TextEdit::replace(
                 Span {

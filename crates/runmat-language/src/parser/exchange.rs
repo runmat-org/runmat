@@ -29,6 +29,7 @@ impl FeaParser {
             .parse_reference_indices(&significant[1..equal])
             .unwrap_or_else(|| {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                     span: range.span,
                     message: "source parameter update requires `source.parameter.<name>`"
@@ -54,6 +55,7 @@ impl FeaParser {
             .parse_reference_indices(&significant[1..])
             .unwrap_or_else(|| {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                     span: range.span,
                     message: "`use` requires a property path".to_string(),
@@ -79,6 +81,7 @@ impl FeaParser {
             .parse_reference_indices(&significant[1..equal])
             .unwrap_or_else(|| {
                 self.diagnostics.push(FeaSyntaxDiagnostic {
+                    code: None,
                     kind: FeaSyntaxDiagnosticKind::InvalidExpression,
                     span: range.span,
                     message: "`require` requires a property path before `=`".to_string(),

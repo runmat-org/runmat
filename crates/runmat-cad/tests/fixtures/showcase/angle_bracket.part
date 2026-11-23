@@ -31,22 +31,61 @@ part angle_bracket {
         diameter = 5.5 mm,
         through_all = true,
     )
-    feature break = chamfer(edges = [edges_between(feature.body.face.side(profile.p3), feature.body.face.side(profile.p4))], distance = 2 mm)
+    feature break = chamfer(
+        edges = [edges_between(feature.body.face.side(profile.p3), feature.body.face.side(profile.p4))],
+        distance = 2 mm,
+    )
 
-    output angle_bracket = { body = feature.body.body, part_number = "AB-6061-100", material = "Aluminum 6061-T6", properties = [{ name = description, value = { type = text, value = "Angle bracket" } }] }
+    output angle_bracket = {
+        body = feature.body.body
+        part_number = "AB-6061-100"
+        material = "Aluminum 6061-T6"
+        properties = [{ name = description, value = { type = text, value = "Angle bracket" } }]
+    }
 
     datum A = { on = feature.body.face.side(profile.p1) }
     datum B = { on = feature.body.face.side(profile.p2) }
     datum C = { on = feature.body.face.start }
-    tolerance base_flat = { characteristic = flatness, on = [feature.body.face.side(profile.p1)], tolerance = 0.05 mm }
-    tolerance wall_square = { characteristic = perpendicularity, on = [feature.body.face.side(profile.p2)], tolerance = 0.1 mm, datums = [{ label = "A" }] }
-    tolerance mount_position = { characteristic = position, on = [feature.mount.face.wall(a), feature.mount.face.wall(b)], tolerance = 0.2 mm, diametral = true, modifier = mmc, datums = [{ label = "A" }, { label = "B" }, { label = "C" }] }
-    tolerance carry_position = { characteristic = position, on = [feature.carry.face.wall(a), feature.carry.face.wall(b)], tolerance = 0.2 mm, diametral = true, modifier = mmc, datums = [{ label = "B" }, { label = "A" }, { label = "C" }] }
+    tolerance base_flat = {
+        characteristic = flatness
+        on = [feature.body.face.side(profile.p1)]
+        tolerance = 0.05 mm
+    }
+    tolerance wall_square = {
+        characteristic = perpendicularity
+        on = [feature.body.face.side(profile.p2)]
+        tolerance = 0.1 mm
+        datums = [{ label = A }]
+    }
+    tolerance mount_position = {
+        characteristic = position
+        on = [feature.mount.face.wall(a), feature.mount.face.wall(b)]
+        tolerance = 0.2 mm
+        diametral = true
+        modifier = mmc
+        datums = [{ label = A }, { label = B }, { label = C }]
+    }
+    tolerance carry_position = {
+        characteristic = position
+        on = [feature.carry.face.wall(a), feature.carry.face.wall(b)]
+        tolerance = 0.2 mm
+        diametral = true
+        modifier = mmc
+        datums = [{ label = B }, { label = A }, { label = C }]
+    }
     size mount_bore = { on = [feature.mount.face.wall(a)], size = 6.6 mm ± [0.1 mm, 0 mm] }
     size carry_bore = { on = [feature.carry.face.wall(a)], size = 5.5 mm ± [0.1 mm, 0 mm] }
-    location mount_pitch = { from = feature.mount.face.wall(a), to = feature.mount.face.wall(b), distance = 60 mm ± 0.1 mm }
-    location carry_pitch = { from = feature.carry.face.wall(a), to = feature.carry.face.wall(b), distance = 40 mm ± 0.1 mm }
+    location mount_pitch = {
+        from = feature.mount.face.wall(a)
+        to = feature.mount.face.wall(b)
+        distance = 60 mm ± 0.1 mm
+    }
+    location carry_pitch = {
+        from = feature.carry.face.wall(a)
+        to = feature.carry.face.wall(b)
+        distance = 40 mm ± 0.1 mm
+    }
     location overall_width = { from = feature.body.face.start, to = feature.body.face.end, distance = 100 mm ± 0.2 mm }
-    finish seat = { on = [feature.body.face.side(profile.p1)], ra = 1.6 um, process = "milled" }
+    finish seat = { on = [feature.body.face.side(profile.p1)], ra = 1.6 um, process = milled }
     finish face = { on = [feature.body.face.side(profile.p2)], ra = 1.6 um }
 }

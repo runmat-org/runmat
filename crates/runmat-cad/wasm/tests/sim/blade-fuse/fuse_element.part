@@ -35,8 +35,22 @@ part fuse_element {
     }
     feature element = extrude(profile = sketch.element_s, distance = input.thickness)
 
-    region terminal_a : face = { select = [feature.element.face.side(element_s.terminal_a)], expect = exactly_one, label = "Terminal A" }
-    region terminal_b : face = { select = [feature.element.face.side(element_s.terminal_b)], expect = exactly_one, label = "Terminal B" }
+    region terminal_a : face = {
+        select = [feature.element.face.side(element_s.terminal_a)]
+        expect = exactly_one
+        label = "Terminal A"
+    }
+    region terminal_b : face = {
+        select = [feature.element.face.side(element_s.terminal_b)]
+        expect = exactly_one
+        label = "Terminal B"
+    }
 
-    output element = { body = feature.element.body, label = "Fuse link", part_number = "BF-20A", material = "zinc_alloy", color = "#C9CCD1" }
+    output element = {
+        body = feature.element.body
+        part_number = "BF-20A"
+        material = zinc_alloy
+        color = "#C9CCD1"
+        label = "Fuse link"
+    }
 }

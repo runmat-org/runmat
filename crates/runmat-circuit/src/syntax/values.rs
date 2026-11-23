@@ -18,12 +18,12 @@ use runmat_types::physical::{
 };
 use runmat_types::Span;
 
-pub(crate) fn diagnostic(span: Span, message: impl Into<String>) -> FeaSyntaxDiagnostic {
-    FeaSyntaxDiagnostic {
-        kind: FeaSyntaxDiagnosticKind::InvalidExpression,
-        span,
-        message: message.into(),
-    }
+pub(crate) fn diagnostic(
+    code: &str,
+    span: Span,
+    message: impl Into<String>,
+) -> FeaSyntaxDiagnostic {
+    FeaSyntaxDiagnostic::coded(code, span, message)
 }
 
 pub(crate) type Read<T> = Result<T, FeaSyntaxDiagnostic>;
@@ -78,13 +78,23 @@ pub(crate) fn val(expr: &Expr) -> Read<Val> {
         Expr::Group(g) => {
             return g
                 .inner()
-                .ok_or_else(|| diagnostic(span, "expected a value inside `( )`"))
+                .ok_or_else(|| {
+                    diagnostic(
+                        "circuit.value.invalid",
+                        span,
+                        "expected a value inside `( )`",
+                    )
+                })
                 .and_then(|e| val(&e))
         }
         Expr::Unary(u) => {
-            let operand = u
-                .operand()
-                .ok_or_else(|| diagnostic(span, "expected a number after the sign"))?;
+            let operand = u.operand().ok_or_else(|| {
+                diagnostic(
+                    "circuit.value.invalid",
+                    span,
+                    "expected a number after the sign",
+                )
+            })?;
             let inner = val(&operand)?;
             let neg = |t: String| {
                 if u.is_negative() {
@@ -99,19 +109,35 @@ pub(crate) fn val(expr: &Expr) -> Read<Val> {
             match inner.v {
                 V::Num(t) => V::Num(neg(t)),
                 V::Qty(t, unit) => V::Qty(neg(t), unit),
-                _ => return Err(diagnostic(span, "a sign goes before a number")),
+                _ => {
+                    return Err(diagnostic(
+                        "circuit.value.invalid",
+                        span,
+                        "a sign goes before a number",
+                    ))
+                }
             }
         }
         Expr::Quantity(q) => {
-            let value = q
-                .value()
-                .ok_or_else(|| diagnostic(span, "expected a number before the unit"))?;
+            let value = q.value().ok_or_else(|| {
+                diagnostic(
+                    "circuit.value.invalid",
+                    span,
+                    "expected a number before the unit",
+                )
+            })?;
             let inner = val(&value)?;
             match inner.v {
                 V::Num(t) => V::Qty(t, q.unit()),
                 // `[10, 20] mm`: the unit belongs to every number in the list.
                 V::List(_) => with_unit(inner, &q.unit())?.v,
-                _ => return Err(diagnostic(span, "a unit follows a number")),
+                _ => {
+                    return Err(diagnostic(
+                        "circuit.value.invalid",
+                        span,
+                        "a unit follows a number",
+                    ))
+                }
             }
         }
         Expr::List(l) => V::List(l.items().iter().map(val).collect::<Read<_>>()?),
@@ -123,6 +149,7 @@ pub(crate) fn val(expr: &Expr) -> Read<Val> {
         ),
         _ => {
             return Err(diagnostic(
+                "circuit.value.invalid",
                 span,
                 "expected a number, length, name, quoted text, list or record",
             ))
@@ -143,13 +170,13 @@ fn with_unit(v: Val, unit: &str) -> Read<Val> {
                 .collect::<Read<_>>()?,
         ),
         V::Qty(..) => {
-            return Err(diagnostic(
+            return Err(diagnostic("circuit.value.invalid", 
                 span,
                 format!("this list's numbers take its trailing `{unit}`; write a unit on each number or on none"),
             ))
         }
         _ => {
-            return Err(diagnostic(
+            return Err(diagnostic("circuit.value.invalid", 
                 span,
                 format!("only numbers take the list's trailing `{unit}`"),
             ))
@@ -163,10 +190,14 @@ fn entry(e: &RecordEntry) -> Read<(String, Val)> {
     let key = e
         .name()
         .map(|n| n.text())
-        .ok_or_else(|| diagnostic(span, "expected `<key> = <value>`"))?;
-    let value = e
-        .value()
-        .ok_or_else(|| diagnostic(span, format!("`{key}` needs a value")))?;
+        .ok_or_else(|| diagnostic("circuit.value.invalid", span, "expected `<key> = <value>`"))?;
+    let value = e.value().ok_or_else(|| {
+        diagnostic(
+            "circuit.value.invalid",
+            span,
+            format!("`{key}` needs a value"),
+        )
+    })?;
     Ok((key, val(&value)?))
 }
 
@@ -184,12 +215,14 @@ fn unit_mismatch(v: &Val, expected: DynamicDimension, unit: &str) -> FeaSyntaxDi
                     .map(|row| (row.kind, row.suggestions.join(", ")))
                     .unwrap_or(("value", String::new()));
             return diagnostic(
+                "circuit.value.unknown_unit",
                 v.span,
                 format!("unknown unit `{unit}`; a {} takes {}", kind.0, kind.1),
             );
         }
     };
     FeaSyntaxDiagnostic {
+        code: Some("circuit.value.unit".into()),
         kind: FeaSyntaxDiagnosticKind::UnitMismatch,
         span: v.span,
         message: unit_mismatch_message(UNNAMED, expected, found).message,
@@ -217,6 +250,7 @@ fn length_scale(v: &Val, unit: &str) -> Read<i128> {
                 Ok(whole as i128)
             } else {
                 Err(diagnostic(
+                    "circuit.value.invalid",
                     v.span,
                     format!("`{unit}` is finer than a board's 1 nm grid; use nm, um, mm or mil"),
                 ))
@@ -263,9 +297,16 @@ pub(crate) fn scaled(text: &str, scale: i128) -> Option<i64> {
 }
 
 pub(crate) fn len(v: &Val) -> Read<Coord> {
-    let bad = || diagnostic(v.span, "expected a length: `0.2 mm`, `50 mil`");
+    let bad = || {
+        diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected a length: `0.2 mm`, `50 mil`",
+        )
+    };
     match &v.v {
         V::Num(t) => Err(diagnostic(
+            "circuit.value.invalid",
             v.span,
             format!("a length carries its unit: `{t} mm`"),
         )),
@@ -278,8 +319,12 @@ pub(crate) fn num(v: &Val) -> Read<f64> {
     match &v.v {
         V::Num(t) => t
             .parse::<f64>()
-            .map_err(|_| diagnostic(v.span, "expected a number")),
-        _ => Err(diagnostic(v.span, "expected a number")),
+            .map_err(|_| diagnostic("circuit.value.invalid", v.span, "expected a number")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected a number",
+        )),
     }
 }
 
@@ -287,9 +332,13 @@ pub(crate) fn num(v: &Val) -> Read<f64> {
 pub(crate) fn angle(v: &Val) -> Read<f64> {
     match &v.v {
         V::Qty(t, unit) => {
-            let value = t
-                .parse::<f64>()
-                .map_err(|_| diagnostic(v.span, "expected an angle in degrees"))?;
+            let value = t.parse::<f64>().map_err(|_| {
+                diagnostic(
+                    "circuit.value.invalid",
+                    v.span,
+                    "expected an angle in degrees",
+                )
+            })?;
             match parse_unit_expression(unit) {
                 Ok(definition)
                     if DynamicDimension::from_unit(definition) == DynamicDimension::ANGLE =>
@@ -306,10 +355,15 @@ pub(crate) fn angle(v: &Val) -> Read<f64> {
             }
         }
         V::Num(t) => Err(diagnostic(
+            "circuit.value.invalid",
             v.span,
             format!("an angle carries its unit: `{t} deg`"),
         )),
-        _ => Err(diagnostic(v.span, "expected an angle: `90 deg`")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected an angle: `90 deg`",
+        )),
     }
 }
 
@@ -317,8 +371,12 @@ pub(crate) fn whole(v: &Val) -> Read<i64> {
     match &v.v {
         V::Num(t) => t
             .parse::<i64>()
-            .map_err(|_| diagnostic(v.span, "expected a whole number")),
-        _ => Err(diagnostic(v.span, "expected a whole number")),
+            .map_err(|_| diagnostic("circuit.value.invalid", v.span, "expected a whole number")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected a whole number",
+        )),
     }
 }
 
@@ -326,7 +384,11 @@ pub(crate) fn boolean(v: &Val) -> Read<bool> {
     match &v.v {
         V::Word(w) if w == "true" => Ok(true),
         V::Word(w) if w == "false" => Ok(false),
-        _ => Err(diagnostic(v.span, "expected `true` or `false`")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected `true` or `false`",
+        )),
     }
 }
 
@@ -334,21 +396,33 @@ pub(crate) fn boolean(v: &Val) -> Read<bool> {
 pub(crate) fn text(v: &Val) -> Read<String> {
     match &v.v {
         V::Str(s) | V::Word(s) => Ok(s.clone()),
-        _ => Err(diagnostic(v.span, "expected a name or quoted text")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected a name or quoted text",
+        )),
     }
 }
 
 pub(crate) fn list(v: &Val) -> Read<&[Val]> {
     match &v.v {
         V::List(items) => Ok(items),
-        _ => Err(diagnostic(v.span, "expected a list `[ … ]`")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "expected a list `[ … ]`",
+        )),
     }
 }
 
 pub(crate) fn point(v: &Val) -> Read<Point> {
     match list(v)? {
         [x, y] => Ok(Point::new(len(x)?, len(y)?)),
-        _ => Err(diagnostic(v.span, "a point is `[x, y] mm`")),
+        _ => Err(diagnostic(
+            "circuit.value.invalid",
+            v.span,
+            "a point is `[x, y] mm`",
+        )),
     }
 }
 
@@ -375,6 +449,7 @@ impl<'a> Fields<'a> {
     pub fn of(v: &'a Val, what: &'static str) -> Read<Fields<'a>> {
         let V::Rec(entries) = &v.v else {
             return Err(diagnostic(
+                "circuit.value.invalid",
                 v.span,
                 format!("expected a record `{{ … }}` for the {what}"),
             ));
@@ -382,7 +457,11 @@ impl<'a> Fields<'a> {
         let mut seen: Vec<&str> = Vec::with_capacity(entries.len());
         for (key, value) in entries {
             if seen.contains(&key.as_str()) {
-                return Err(diagnostic(value.span, format!("`{key}` is given twice")));
+                return Err(diagnostic(
+                    "circuit.record.duplicate_field",
+                    value.span,
+                    format!("`{key}` is given twice"),
+                ));
             }
             seen.push(key);
         }
@@ -408,8 +487,13 @@ impl<'a> Fields<'a> {
 
     pub fn need(&mut self, key: &str) -> Read<&'a Val> {
         let (span, what) = (self.span, self.what);
-        self.get(key)
-            .ok_or_else(|| diagnostic(span, format!("the {what} needs `{key}`")))
+        self.get(key).ok_or_else(|| {
+            diagnostic(
+                "circuit.value.invalid",
+                span,
+                format!("the {what} needs `{key}`"),
+            )
+        })
     }
 
     pub fn opt<T>(&mut self, key: &str, read: impl Fn(&Val) -> Read<T>) -> Read<Option<T>> {
@@ -437,6 +521,7 @@ impl<'a> Fields<'a> {
     pub fn finish(self) -> Read<()> {
         match self.entries.iter().find(|(_, _, taken)| !taken) {
             Some((key, value, _)) => Err(diagnostic(
+                "circuit.value.invalid",
                 value.span,
                 format!("the {} has no `{key}`", self.what),
             )),

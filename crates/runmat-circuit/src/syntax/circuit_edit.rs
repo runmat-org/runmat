@@ -23,7 +23,9 @@ pub fn diff_circuit(
     old: &Design,
     new: &Design,
 ) -> Result<SourceChange, String> {
-    let new_text = print_circuit(new).map_err(|e| e.0)?;
+    let printed = print_circuit(new).map_err(|e| e.0)?;
+    // A reprint keeps the source's comments and blank-line grouping.
+    let new_text = runmat_language::comments::keep_comments(source, &printed);
     let reprint = || SourceChange {
         edits: vec![TextEdit::replace(
             Span {
@@ -90,7 +92,7 @@ pub fn diff_circuit(
     let reads_back = parse_circuit(path, &edited)
         .design
         .and_then(|d| print_circuit(&d).ok())
-        .is_some_and(|t| t == new_text);
+        .is_some_and(|t| t == printed);
     if !reads_back {
         return Ok(reprint());
     }

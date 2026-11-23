@@ -49,6 +49,7 @@ pub(super) fn head(statement: &Statement) -> Read<Option<Head>> {
             let target = a.target();
             if target.len() != 1 {
                 return Err(diagnostic(
+                    "circuit.board.invalid",
                     a.target_span(),
                     "expected a statement word such as `outline` or `track`",
                 ));
@@ -69,6 +70,7 @@ pub(super) fn head(statement: &Statement) -> Read<Option<Head>> {
                 Some(Expr::String(s)) => Some((s.value(), s.span())),
                 Some(other) => {
                     return Err(diagnostic(
+                        "circuit.board.invalid",
                         other.span(),
                         format!("expected `{} <name> = <value>`", c.word()),
                     ))
@@ -94,16 +96,23 @@ pub(super) fn unquote_type(t: &str) -> String {
 }
 
 pub(super) fn need_value(h: &Head) -> Read<&Val> {
-    h.value
-        .as_ref()
-        .ok_or_else(|| diagnostic(h.span, format!("`{}` needs `= <value>`", h.word)))
+    h.value.as_ref().ok_or_else(|| {
+        diagnostic(
+            "circuit.board.invalid",
+            h.span,
+            format!("`{}` needs `= <value>`", h.word),
+        )
+    })
 }
 
 pub(super) fn need_name(h: &Head) -> Read<String> {
-    h.name
-        .as_ref()
-        .map(|(n, _)| n.clone())
-        .ok_or_else(|| diagnostic(h.span, format!("`{}` needs a name", h.word)))
+    h.name.as_ref().map(|(n, _)| n.clone()).ok_or_else(|| {
+        diagnostic(
+            "circuit.board.invalid",
+            h.span,
+            format!("`{}` needs a name", h.word),
+        )
+    })
 }
 
 pub(super) fn polygon(f: &mut Fields) -> Read<Polygon> {
@@ -163,10 +172,11 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
             },
             Item::Declaration(d) if d.keyword() == words::LAYOUT => {
                 if board.is_some() {
-                    reader
-                        .out
-                        .diagnostics
-                        .push(diagnostic(d.keyword_span(), "a file holds one `layout`"));
+                    reader.out.diagnostics.push(diagnostic(
+                        "circuit.declaration.duplicate",
+                        d.keyword_span(),
+                        "a file holds one `layout`",
+                    ));
                     continue;
                 }
                 board = Some(reader.layout(&d));
@@ -176,6 +186,7 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
     }
     if board.is_none() {
         reader.out.diagnostics.push(diagnostic(
+            "circuit.board.invalid",
             Span::default(),
             "expected a `layout <name> { … }` declaration",
         ));
@@ -236,6 +247,7 @@ pub(crate) fn use_refused(u: &ast::UseDeclaration) -> FeaSyntaxDiagnostic {
         (None, None) => "import { <name> } from \"<path>\"".into(),
     };
     diagnostic(
+        "circuit.board.invalid",
         u.span(),
         format!("`use` is replaced by `import` since 0.7.4: write `{import}`"),
     )
@@ -245,7 +257,7 @@ pub(crate) fn use_refused(u: &ast::UseDeclaration) -> FeaSyntaxDiagnostic {
 /// with: the item's kind is empty until the file is read (`crate::runtime::modules`).
 pub(crate) fn import_uses(import: &ast::Import) -> Read<Vec<UseItem>> {
     if !import.is_list_form() || import.is_export() {
-        return Err(diagnostic(
+        return Err(diagnostic("circuit.board.invalid", 
             import.span(),
             "expected `import { <name> } from \"<path>\"` or `import * as <name> from \"<folder>\"`",
         ));
@@ -253,6 +265,7 @@ pub(crate) fn import_uses(import: &ast::Import) -> Read<Vec<UseItem>> {
     let items = runmat_language::document::import_items(import);
     if items.is_empty() {
         return Err(diagnostic(
+            "circuit.board.invalid",
             import.span(),
             "expected `import { <name> } from \"<path>\"`",
         ));
@@ -311,6 +324,7 @@ impl Reader<'_> {
             Some(Expr::String(s)) => s.value(),
             _ => {
                 self.out.diagnostics.push(diagnostic(
+                    "circuit.board.invalid",
                     at,
                     "`circuit` names the imported circuit: `circuit = io`",
                 ));
@@ -318,9 +332,11 @@ impl Reader<'_> {
             }
         };
         if self.out.circuit.is_some() {
-            self.out
-                .diagnostics
-                .push(diagnostic(at, "`circuit` is given twice"));
+            self.out.diagnostics.push(diagnostic(
+                "circuit.record.duplicate_field",
+                at,
+                "`circuit` is given twice",
+            ));
             return;
         }
         let imported = self.out.uses.iter().any(|u| {
@@ -330,7 +346,7 @@ impl Reader<'_> {
                 == Some(name.as_str())
         });
         if !imported {
-            self.out.diagnostics.push(diagnostic(
+            self.out.diagnostics.push(diagnostic("circuit.board.invalid", 
                 at,
                 format!(
                     "`{name}` is not imported; import the circuit first: `import {{ {name} }} from \"./{name}.circuit\"`"
@@ -346,6 +362,7 @@ impl Reader<'_> {
         let stem = Dialect::CircuitLayout.stem(self.path);
         if !self.path.is_empty() && name != stem {
             self.out.diagnostics.push(diagnostic(
+                "circuit.declaration.name_mismatch",
                 d.name().map_or(d.span(), |n| n.span()),
                 format!("this layout is named `{name}`; its file is `{stem}`"),
             ));
@@ -372,6 +389,7 @@ impl Reader<'_> {
                     if let Some(s) = self.note(read_stackup(b, name)) {
                         if stackups.iter().any(|x| x.name == s.name) {
                             self.out.diagnostics.push(diagnostic(
+                                "circuit.record.duplicate_field",
                                 b.keyword_span(),
                                 format!("stackup `{}` is given twice", s.name),
                             ));
@@ -386,6 +404,7 @@ impl Reader<'_> {
                     if let Some(p) = self.note(read_package(&key, v.value(), statement.span())) {
                         if packages.insert(key.clone(), p).is_some() {
                             self.out.diagnostics.push(diagnostic(
+                                "circuit.record.duplicate_field",
                                 statement.span(),
                                 format!("package `{key}` is given twice"),
                             ));
@@ -414,14 +433,17 @@ impl Reader<'_> {
                     self.record(Group::Net, site, h.span, None);
                     if h.value.is_some() {
                         self.out.diagnostics.push(diagnostic(
+                            "circuit.board.invalid",
                             h.span,
                             "a net is `net <name>` or `net <name> : <class>`",
                         ));
                     }
                     if net_ids.contains_key(&name) {
-                        self.out
-                            .diagnostics
-                            .push(diagnostic(h.span, format!("net `{name}` is given twice")));
+                        self.out.diagnostics.push(diagnostic(
+                            "circuit.record.duplicate_field",
+                            h.span,
+                            format!("net `{name}` is given twice"),
+                        ));
                         continue;
                     }
                     net_ids.insert(name.clone(), NetId(nets.len() as u32));
@@ -460,15 +482,18 @@ impl Reader<'_> {
                         self.record(Group::Sync, "sync".into(), at, None);
                         if sync.is_some() {
                             self.out.diagnostics.push(diagnostic(
+                                "circuit.board.invalid",
                                 b.keyword_span(),
                                 "a layout holds one `sync` section",
                             ));
                             continue;
                         }
                         if let Some(name) = b.name() {
-                            self.out
-                                .diagnostics
-                                .push(diagnostic(name.span(), "the `sync` section takes no name"));
+                            self.out.diagnostics.push(diagnostic(
+                                "circuit.board.invalid",
+                                name.span(),
+                                "the `sync` section takes no name",
+                            ));
                         }
                         let inner = b.block().map(|b| b.statements()).unwrap_or_default();
                         let (section, errors) = read_sync_section(&inner, at);
@@ -478,6 +503,7 @@ impl Reader<'_> {
                         }
                     }
                     other => self.out.diagnostics.push(diagnostic(
+                        "circuit.board.invalid",
                         b.keyword_span(),
                         format!("`{other} {{ … }}` is not a layout section"),
                     )),
@@ -498,6 +524,7 @@ impl Reader<'_> {
                 Ok(Some(h)) => h,
                 Ok(None) => {
                     self.out.diagnostics.push(diagnostic(
+                        "circuit.board.invalid",
                         at,
                         "expected a board statement such as `footprint`, `route` or `pour`",
                     ));
@@ -513,9 +540,11 @@ impl Reader<'_> {
                 words::OUTLINE => {
                     self.record(Group::Outline, "outline".into(), at, None);
                     if outline_seen {
-                        self.out
-                            .diagnostics
-                            .push(diagnostic(at, "`outline` is given twice"));
+                        self.out.diagnostics.push(diagnostic(
+                            "circuit.record.duplicate_field",
+                            at,
+                            "`outline` is given twice",
+                        ));
                     }
                     outline_seen = true;
                     if let Some(r) = self.note(need_value(&h).and_then(ring)) {
@@ -538,9 +567,11 @@ impl Reader<'_> {
                 words::LIMITS => {
                     self.record(Group::Limits, "limits".into(), at, None);
                     if limits_seen {
-                        self.out
-                            .diagnostics
-                            .push(diagnostic(at, "`limits` is given twice"));
+                        self.out.diagnostics.push(diagnostic(
+                            "circuit.record.duplicate_field",
+                            at,
+                            "`limits` is given twice",
+                        ));
                     }
                     limits_seen = true;
                     if let Some(l) =
@@ -594,9 +625,11 @@ impl Reader<'_> {
                             },
                         };
                         if board.net_class_rules.insert(name.clone(), c).is_some() {
-                            self.out
-                                .diagnostics
-                                .push(diagnostic(at, format!("net class `{name}` is given twice")));
+                            self.out.diagnostics.push(diagnostic(
+                                "circuit.record.duplicate_field",
+                                at,
+                                format!("net class `{name}` is given twice"),
+                            ));
                         }
                     }
                 }
@@ -614,9 +647,11 @@ impl Reader<'_> {
                         .map(|r| r.at(key, order));
                     if let Some(r) = self.note(r) {
                         if board.rules.iter().any(|x| x.id == r.id) {
-                            self.out
-                                .diagnostics
-                                .push(diagnostic(at, format!("rule `{}` is given twice", r.id)));
+                            self.out.diagnostics.push(diagnostic(
+                                "circuit.record.duplicate_field",
+                                at,
+                                format!("rule `{}` is given twice", r.id),
+                            ));
                         }
                         board.rules.push(r);
                     }
@@ -643,7 +678,7 @@ impl Reader<'_> {
                 words::ROUTE => {
                     let net = h.name.as_ref().map(|(n, _)| n.clone());
                     if !routed.insert(net.clone()) {
-                        self.out.diagnostics.push(diagnostic(
+                        self.out.diagnostics.push(diagnostic("circuit.board.invalid", 
                             at,
                             match &net {
                                 Some(n) => format!(
@@ -667,6 +702,7 @@ impl Reader<'_> {
                         words::TRACKS
                     };
                     self.out.diagnostics.push(diagnostic(
+                        "circuit.board.invalid",
                         at,
                         format!(
                             "a `{}` statement is replaced by its net's route since 0.7.4: write \
@@ -679,6 +715,7 @@ impl Reader<'_> {
                     self.read_item(&mut board, &ctx, &h, at, None);
                 }
                 other => self.out.diagnostics.push(diagnostic(
+                    "circuit.board.invalid",
                     at,
                     format!(
                         "`{other}` does not start a board statement; expected stackup, region, \
@@ -702,7 +739,7 @@ impl Reader<'_> {
             for (reference, path) in &section.links {
                 match by_ref.get(reference.as_str()) {
                     Some(id) => links.push((*id, path.clone())),
-                    None => self.out.diagnostics.push(diagnostic(
+                    None => self.out.diagnostics.push(diagnostic("circuit.board.invalid", 
                         at,
                         format!("the sync section links footprint `{reference}`, which the board does not have"),
                     )),
@@ -838,8 +875,9 @@ impl Reader<'_> {
                         b: point(f.need("to")?)?,
                         offset: f.or("offset", 0, len)?,
                         precision: f.or("precision", 2, |v| {
-                            u8::try_from(whole(v)?)
-                                .map_err(|_| diagnostic(v.span, "precision is 0 to 255"))
+                            u8::try_from(whole(v)?).map_err(|_| {
+                                diagnostic("circuit.board.invalid", v.span, "precision is 0 to 255")
+                            })
                         })?,
                     };
                     f.finish()?;
@@ -883,6 +921,7 @@ impl Reader<'_> {
                 if let Some(v) = f.get(list.key()) {
                     let V::List(items) = &v.v else {
                         return Err(diagnostic(
+                            "circuit.board.invalid",
                             v.span,
                             format!(
                                 "a route's `{}` are a list of records `[{{ … }}, …]`",
@@ -896,6 +935,7 @@ impl Reader<'_> {
             f.finish()?;
             if lists.is_empty() {
                 return Err(diagnostic(
+                    "circuit.board.invalid",
                     value.span,
                     "a route holds `tracks = [ … ]`, `vias = [ … ]` or both",
                 ));

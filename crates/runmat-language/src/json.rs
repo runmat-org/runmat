@@ -189,6 +189,9 @@ impl<'de> Deserialize<'de> for Json {
 pub struct LowerError {
     pub span: Span,
     pub message: String,
+    /// The stable diagnostic code the error reports under; `lang.value.invalid` unless the
+    /// dialect's value form names its own.
+    pub code: &'static str,
 }
 
 impl LowerError {
@@ -196,7 +199,14 @@ impl LowerError {
         Self {
             span,
             message: message.into(),
+            code: "lang.value.invalid",
         }
+    }
+
+    /// The same error under the stable code `code`.
+    pub fn coded(mut self, code: &'static str) -> Self {
+        self.code = code;
+        self
     }
 }
 

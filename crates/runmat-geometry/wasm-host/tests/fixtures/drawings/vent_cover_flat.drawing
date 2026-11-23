@@ -4,9 +4,9 @@ drawing vent_cover_flat {
     format a3 = {
         size = iso(name = A3)
         title_block = [
-            { label = "Title", source = literal(text = "Vent cover, flat pattern") },
-            { label = "Scale", source = scale() },
-            { label = "Sheet", source = sheet_number() },
+            { label = Title, source = literal(text = "Vent cover, flat pattern") },
+            { label = Scale, source = scale() },
+            { label = Sheet, source = sheet_number() },
         ]
     }
 
