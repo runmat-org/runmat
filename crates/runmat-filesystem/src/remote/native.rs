@@ -554,7 +554,8 @@ impl RemoteInner {
             if let Some(cursor) = &cursor {
                 query.push(("cursor", cursor.clone()));
             }
-            let resp = handle_error(self.send_with_retry(reqwest::Method::GET, "/fs/dir", &query)?)?;
+            let resp =
+                handle_error(self.send_with_retry(reqwest::Method::GET, "/fs/dir", &query)?)?;
             let next = resp
                 .headers()
                 .get(DIR_NEXT_CURSOR_HEADER)
@@ -2122,7 +2123,11 @@ mod tests {
         }
         entries.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
         if let Some(cursor) = &params.cursor {
-            entries.retain(|entry| entry["path"].as_str().is_some_and(|path| path > cursor.as_str()));
+            entries.retain(|entry| {
+                entry["path"]
+                    .as_str()
+                    .is_some_and(|path| path > cursor.as_str())
+            });
         }
         let more = entries.len() > DIR_PAGE;
         entries.truncate(DIR_PAGE);
