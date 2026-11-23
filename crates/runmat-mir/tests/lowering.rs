@@ -4854,3 +4854,18 @@ fn ordinary_dotted_indexing_lowers_as_one_ordered_mir_path() {
         runmat_types::ObjectIndexingContext::Expression
     );
 }
+
+#[test]
+fn analysis_store_wire_form_interns_program_point_facts() {
+    let store = analyze_assembly(&lower_mir(
+        "x = 1; y = zeros(1, 4); for k = 1:4; y(k) = x + k; z = y * 2; end; w = sum(z);",
+    ));
+    let bytes = store.canonical_bytes().expect("encode analysis store");
+    let decoded: runmat_mir::analysis::AnalysisStore =
+        serde_json::from_slice(&bytes).expect("decode analysis store");
+    assert_eq!(decoded, store);
+    let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let facts = wire["program_points"]["facts"].as_array().unwrap();
+    let locals: usize = store.program_points.iter().map(|p| p.locals.len()).sum();
+    assert!(!facts.is_empty() && facts.len() < locals, "{} facts for {locals} locals", facts.len());
+}

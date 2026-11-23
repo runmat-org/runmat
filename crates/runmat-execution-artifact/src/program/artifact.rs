@@ -43,6 +43,7 @@ pub struct ProgramArtifact {
     pub recipe_id: ProgramRecipeId,
     pub target: ProgramTarget,
     pub form: ExecutableForm,
+    #[serde(with = "runmat_execution::wire_bytes")]
     pub executable_bytes: Vec<u8>,
 }
 

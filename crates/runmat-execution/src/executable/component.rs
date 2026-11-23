@@ -90,6 +90,7 @@ impl ExecutableComponentDescriptor {
 #[serde(deny_unknown_fields)]
 pub struct ExecutableComponentPayload {
     pub kind: ExecutableComponentKind,
+    #[serde(with = "crate::wire_bytes")]
     pub bytes: Vec<u8>,
 }
 
