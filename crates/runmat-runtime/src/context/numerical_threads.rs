@@ -44,9 +44,9 @@ fn automatic_maximum() -> Option<NumericalThreadLimit> {
         if !matches!(parallel, 0 | 1) {
             return None;
         }
-        return u32::try_from(unsafe { openblas_get_num_threads() })
+        u32::try_from(unsafe { openblas_get_num_threads() })
             .ok()
-            .and_then(NumericalThreadLimit::new);
+            .and_then(NumericalThreadLimit::new)
     }
     #[cfg(all(
         feature = "blas-lapack",

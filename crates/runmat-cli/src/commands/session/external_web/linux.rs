@@ -70,6 +70,7 @@ impl RuntimeExternalWebService for Launcher {
     }
 }
 
+#[allow(clippy::result_large_err)]
 fn project(
     result: Result<LaunchOutcome, PortalError<RuntimeError>>,
 ) -> Result<ExternalWebLaunch, RuntimeError> {
@@ -87,6 +88,7 @@ fn project(
     }
 }
 
+#[allow(clippy::result_large_err)]
 fn check_cancellation(cancellation: &CancellationToken) -> Result<(), RuntimeError> {
     if cancellation.is_cancelled() {
         Err(ExecutionServiceError::Cancelled.into_runtime_error())

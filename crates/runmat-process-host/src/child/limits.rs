@@ -34,7 +34,7 @@ pub fn current_process_memory_limit() -> ProcessHostResult<Option<u64>> {
             return Err(std::io::Error::last_os_error().into());
         }
         let limit = unsafe { limit.assume_init() }.rlim_cur;
-        return Ok((limit != libc::RLIM_INFINITY).then_some(limit as u64));
+        Ok((limit != libc::RLIM_INFINITY).then_some(limit))
     }
     #[cfg(windows)]
     {
