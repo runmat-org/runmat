@@ -261,7 +261,7 @@ pub(super) async fn submit_batch(
     // cannot accidentally become a zero-argument function submission.
     if values.len() < 3 {
         return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
-            "batch supports batch([cluster,] function, N, {arguments}); selected Script services additionally admit batch([cluster,] script)"));
+            "batch supports batch([cluster,] script), batch([cluster,] expression) and batch([cluster,] function, N, {arguments})"));
     }
     let options = function_options(&values[3..], explicit_cluster)?;
     let profile = options.profile.cloned();

@@ -294,7 +294,14 @@ impl NativeExecutionService {
                 runmat_execution::resource::Capability::ProcessIsolation,
             ]),
         };
-        let selected_script_jobs = client.is_some();
+        // An explicit selected profile always admits Script jobs. The ordinary
+        // host admits them when its own worker profile carries the V15 Script
+        // capability; the durable bridge then issues the same admission for
+        // the resolved supervisor profile.
+        let selected_script_jobs = client.is_some()
+            || config
+                .worker_capabilities
+                .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
         let driver = LocalDriver::new(config, scope_id)?;
         let durable = match client {
             Some(client) => DurableJobBridge::start_selected(client),

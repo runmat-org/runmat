@@ -79,6 +79,64 @@ pub async fn resolve_selected_run_source_in_context(
     })
 }
 
+/// Select the source of `batch(script)` or `batch(expression)`. Text that
+/// names a script on the search path (with or without `.m`/`.p`) selects that
+/// file through run's chooser. Any other nonempty text is an expression: its
+/// text becomes the job's script body, with an empty file path, and runs with
+/// the same captured workspace as a script.
+pub async fn resolve_selected_batch_source_in_context(
+    runtime: &crate::context::RuntimeContext,
+    value: &Value,
+) -> BuiltinResult<SelectedRunScriptSource> {
+    let text = value_to_string_scalar(value)?.ok_or_else(|| run_error(&RUN_ERROR_ARG_TYPE))?;
+    if text.trim().is_empty() {
+        return Err(run_error(&RUN_ERROR_EMPTY_SCRIPT));
+    }
+    let candidate = text.trim();
+    let script_like = !candidate.contains(['\n', ';', '=', '(']);
+    if script_like {
+        if let Some(source) = runtime.scope(try_resolve_run_source(candidate)).await? {
+            return issue_selected_source(runtime, source);
+        }
+    }
+    issue_selected_source(
+        runtime,
+        RunScriptSource {
+            path: PathBuf::new(),
+            display_name: String::new(),
+            text,
+            origin: FileCandidateOrigin::Direct {
+                spelling: PathBuf::new(),
+            },
+        },
+    )
+}
+
+fn issue_selected_source(
+    runtime: &crate::context::RuntimeContext,
+    source: RunScriptSource,
+) -> BuiltinResult<SelectedRunScriptSource> {
+    let lease = crate::source_context::lease_source_context_in_context(
+        runtime,
+        source.display_name.as_str(),
+        Some(std::sync::Arc::from(source.path.to_string_lossy().as_ref())),
+        source.text.as_str(),
+    )
+    .map_err(crate::source_context::NestedSourceIdentityError::Exhausted)
+    .map_err(|error| {
+        crate::build_runtime_error(error.to_string())
+            .with_identifier("RunMat:DynamicSourceIdentity")
+            .with_source(error)
+            .build()
+    })?;
+    let revision = runmat_execution::Digest::sha256(source.text.as_bytes());
+    Ok(SelectedRunScriptSource {
+        source,
+        lease,
+        revision,
+    })
+}
+
 fn run_error(error: &'static BuiltinErrorDescriptor) -> RuntimeError {
     run_error_with_detail(error, "")
 }

@@ -317,7 +317,7 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
     };
     let client = match selected
         .map(Ok)
-        .unwrap_or_else(LocalSupervisorClient::for_current_executable)
+        .unwrap_or_else(LocalSupervisorClient::for_current_executable_admitting_scripts)
     {
         Ok(client) => client,
         Err(error) => {

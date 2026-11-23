@@ -111,6 +111,10 @@ impl NativeExecutionConfig {
                 Capability::GraphCallableArgumentsV12,
                 Capability::GraphProjectRuntimePolicyV13,
                 Capability::GraphInvocationControlsV14,
+                // Ordinary local hosts run `batch(script)` and
+                // `batch(expression)` through the same durable supervisor as
+                // function jobs.
+                Capability::GraphScriptWorkspaceV15,
             ]),
             host_inventory,
             accelerator_devices,

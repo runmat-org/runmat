@@ -153,6 +153,69 @@ end
 }
 
 #[test]
+fn batch_runs_script_and_expression_jobs_on_the_ordinary_local_host() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    fs::write(
+        workspace.path().join("batch_script_body.m"),
+        "scriptResult = scale * 3;\n",
+    )
+    .expect("write batch script body");
+    let script = workspace.path().join("batch_script_jobs.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+scale = 4;
+j = batch('batch_script_body');
+wait(j);
+assert(strcmp(j.State,'finished'));
+r = load(j);
+assert(r.scriptResult == 12);
+assert(r.scale == 4);
+clear scriptResult;
+load(j,'scriptResult');
+assert(scriptResult == 12);
+e = batch('exprResult = scale + 1;');
+wait(e);
+r = load(e);
+assert(r.exprResult == 5);
+w = batch(parcluster('Processes'),'exprResult = input * 2;','Workspace',struct('input',21));
+wait(w);
+r = load(w);
+assert(r.exprResult == 42);
+assert(~isfield(r,'scale'));
+f = batch('error(''Batch:Expected'',''expected script failure'');');
+try; wait(f); catch; end
+caught = false;
+try
+  load(f);
+catch err
+  caught = strcmp(err.identifier,'Batch:Expected');
+end
+assert(caught);
+fprintf('BATCH_SCRIPT_OK\n');
+"#,
+            root = workspace.path().display()
+        ),
+    )
+    .expect("write batch script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_SCRIPT_OK"),
+        "batch Script jobs failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+#[test]
 fn batch_rejects_unsupported_forms_before_submitting_work() {
     let workspace = TempDir::new().expect("temporary workspace");
     let config = workspace.path().join("runmat.toml");
@@ -162,7 +225,6 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
     )
     .expect("write configuration");
     for (index, (source, identifier)) in [
-        ("batch('someScript');", "RunMat:batch:UnsupportedSignature"),
         (
             "batch(@plus,1,{2,3},'Pool',2);",
             "RunMat:batch:UnsupportedSignature",
