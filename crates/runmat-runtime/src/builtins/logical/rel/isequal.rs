@@ -194,12 +194,34 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
 
         (Value::HandleObject(a), Value::HandleObject(b)) => same_live_builtin_handle(a, b),
 
+        // Object arrays of one class compare element by element; each element
+        // uses its class's scalar comparison above.
+        (Value::ObjectArray(a), Value::ObjectArray(b)) => {
+            a.class_name() == b.class_name()
+                && array_shapes_equal(a.shape(), b.shape())
+                && a.data()
+                    .iter()
+                    .zip(b.data().iter())
+                    .all(|(left, right)| values_equal(left, right, nan_equal))
+        }
+
         (Value::Object(a), Value::Object(b))
             if a.is_class(runmat_types::standard::BUILD_TASK_SKIP_REASON) =>
         {
             task_skip_reason_member(a)
                 .zip(task_skip_reason_member(b))
                 .is_some_and(|(a, b)| a == b)
+        }
+
+        // Enumeration members are singletons: two values are equal when they
+        // name the same member of the same class.
+        (Value::Object(a), Value::Object(b))
+            if crate::object::resolve::enumeration_member_name(a).is_some()
+                && crate::object::resolve::enumeration_member_name(b).is_some() =>
+        {
+            a.class_name() == b.class_name()
+                && crate::object::resolve::enumeration_member_name(a)
+                    == crate::object::resolve::enumeration_member_name(b)
         }
 
         (a @ Value::Object(_), b @ Value::Object(_))
