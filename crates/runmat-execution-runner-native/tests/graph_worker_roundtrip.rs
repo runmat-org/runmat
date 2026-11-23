@@ -52,7 +52,10 @@ fn run() {
         .build()
         .expect("test runtime")
         .block_on(roundtrip(
-            class_worker_only, test_class_group_only, test_parallel_suite_only, test_parallel_runner_only,
+            class_worker_only,
+            test_class_group_only,
+            test_parallel_suite_only,
+            test_parallel_runner_only,
             authored_test_plugin_only,
         ));
 }
@@ -114,9 +117,12 @@ async fn roundtrip(
     }
     if test_class_group_only || test_parallel_suite_only || authored_test_plugin_only {
         selected_pool_keeps_test_class_lifecycle(
-            &mut session, &service, test_parallel_suite_only,
+            &mut session,
+            &service,
+            test_parallel_suite_only,
             authored_test_plugin_only.then(|| temporary.path()),
-        ).await;
+        )
+        .await;
         return;
     }
     if class_worker_only {
@@ -187,16 +193,25 @@ async fn selected_runner_produces_typed_parallel_results(
     let source = selected_root.join("nativeRunnerTest.m");
     let report = selected_root.join("selected-native-runner.xml");
     let quote = |path: &std::path::Path| {
-        path.to_str().expect("UTF-8 fixture path")
-            .replace('\\', "/").replace('\'', "''")
+        path.to_str()
+            .expect("UTF-8 fixture path")
+            .replace('\\', "/")
+            .replace('\'', "''")
     };
-    std::fs::write(&source, concat!(
+    std::fs::write(
+        &source,
+        concat!(
         "function tests = nativeRunnerTest()\ntests = functiontests(localfunctions);\nend\n",
         "function testPass(testCase)\ntestCase.verifyTrue(true);\nend\n",
         "function testFail(testCase)\ntestCase.verifyEqual(2,3,'selected native report');\nend\n",
-    )).expect("saved test source in the selected fixture root");
-    execute(session, "native_runner_inputs.m", &format!(
-        r#"
+    ),
+    )
+    .expect("saved test source in the selected fixture root");
+    execute(
+        session,
+        "native_runner_inputs.m",
+        &format!(
+            r#"
 suite = testsuite('{}');
 orderedSuite = [suite(2) suite(1) suite(2)];
 emptySuite = testsuite('{}','ProcedureName','absentCase');
@@ -204,18 +219,26 @@ runner = testrunner(OutputDetail="None");
 plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('{}');
 runner.addPlugin(plugin);
 "#,
-        quote(&source), quote(&source), quote(&report),
-    )).await;
+            quote(&source),
+            quote(&source),
+            quote(&report),
+        ),
+    )
+    .await;
     let variables = session.get_variables().expect("selected runner values");
     let runner = variables.get("runner").unwrap().clone();
     let ordered = variables.get("orderedSuite").unwrap().clone();
     let empty = variables.get("emptySuite").unwrap().clone();
-    let results = session.run_suite_with_selected_native_pool(runner.clone(), ordered)
-        .await.expect("native ingress runs the selected TestRunner and plugins");
+    let results = session
+        .run_suite_with_selected_native_pool(runner.clone(), ordered)
+        .await
+        .expect("native ingress runs the selected TestRunner and plugins");
     let Value::ObjectArray(results) = results.value() else {
         panic!("expected a typed TestResult row: {:?}", results.value());
     };
-    assert!(results.class_name().is(runmat_runtime::testing::TEST_RESULT_CLASS));
+    assert!(results
+        .class_name()
+        .is(runmat_runtime::testing::TEST_RESULT_CLASS));
     assert_eq!(results.shape(), [1, 3]);
     let case = |index| match &results.data()[index] {
         Value::Object(result) => result,
@@ -227,21 +250,28 @@ runner.addPlugin(plugin);
     assert_eq!(first.property("Name"), repeated.property("Name"));
     assert_ne!(first.property("Name"), second.property("Name"));
     for result in [first, second, repeated] {
-        assert!(matches!(result.property("Duration"), Some(Value::Num(elapsed)) if elapsed.is_finite() && *elapsed >= 0.0));
+        assert!(
+            matches!(result.property("Duration"), Some(Value::Num(elapsed)) if elapsed.is_finite() && *elapsed >= 0.0)
+        );
     }
-    let failed = [first, second].into_iter().find(|result| {
-        matches!(result.property("Failed"), Some(Value::Bool(true)))
-    }).expect("portable failed qualification still has a result");
+    let failed = [first, second]
+        .into_iter()
+        .find(|result| matches!(result.property("Failed"), Some(Value::Bool(true))))
+        .expect("portable failed qualification still has a result");
     let Some(Value::Struct(details)) = failed.property("Details") else {
         panic!("recording plugin must project actual diagnostic details");
     };
-    assert!(matches!(details.fields.get("DiagnosticRecord"), Some(Value::Object(record))
-        if record.class_name().is(runmat_types::standard::UNIT_TEST_QUALIFICATION_RECORD)));
+    assert!(
+        matches!(details.fields.get("DiagnosticRecord"), Some(Value::Object(record))
+        if record.class_name().is(runmat_types::standard::UNIT_TEST_QUALIFICATION_RECORD))
+    );
     let xml = std::fs::read_to_string(&report).expect("caller-owned JUnit report");
     assert!(xml.contains("selected native report"));
     assert_eq!(xml.matches("<testcase ").count(), 3);
-    let empty = session.run_suite_with_selected_native_pool(runner, empty)
-        .await.expect("canonical empty suite does not discover the current directory");
+    let empty = session
+        .run_suite_with_selected_native_pool(runner, empty)
+        .await
+        .expect("canonical empty suite does not discover the current directory");
     assert!(matches!(empty.value(), Value::ObjectArray(results)
         if results.class_name().is(runmat_runtime::testing::TEST_RESULT_CLASS) && results.data().is_empty()));
 }
@@ -262,7 +292,8 @@ async fn selected_pool_keeps_test_class_lifecycle(
     let source = |name| SavedRunSource {
         owner_identity: "path:workspace".into(),
         relative_path: format!("{name}.m"),
-        content: format!(r#"classdef {name} < matlab.unittest.TestCase
+        content: format!(
+            r#"classdef {name} < matlab.unittest.TestCase
 properties
   State = 0
 end
@@ -287,7 +318,8 @@ methods(TestClassTeardown)
     disp('{name}-teardown');
   end
 end
-end"#),
+end"#
+        ),
     };
     let snapshot = FrozenTestRunSnapshot::freeze(
         Digest::sha256("local-pool-class-groups").to_string(),
@@ -329,9 +361,15 @@ end"#),
         .handle;
     if let Some(root) = authored_plugin_root {
         selected_authored_plugin_runs_on_native_worker_and_reports_to_client(
-            session, service, root, pool, &snapshot, &plan,
+            session,
+            service,
+            root,
+            pool,
+            &snapshot,
+            &plan,
             runmat_test::result::ParallelTestAssignment::Class(groups[0].clone()),
-        ).await;
+        )
+        .await;
         return;
     }
     let runtime = runmat_runtime::context::RuntimeContext::new(service.clone());
@@ -355,7 +393,13 @@ end"#),
     stale.generation += 1;
     assert!(matches!(
         service
-            .execute_test_class_groups(stale, snapshot.clone(), plan.clone(), groups.clone(), &runtime)
+            .execute_test_class_groups(
+                stale,
+                snapshot.clone(),
+                plan.clone(),
+                groups.clone(),
+                &runtime
+            )
             .expect("admit stale-handle rejection")
             .await,
         Err(ExecutionServiceError::UnknownHandle)
@@ -370,17 +414,30 @@ end"#),
             "PoolTestA/testSecond",
             "poolFunctionTest/testException",
         ];
-        let ids = names.iter().map(|name| {
-            plan.tests().find(|test| test.display_name == *name)
-                .expect("case in saved fixture").id.clone()
-        }).collect::<Vec<_>>();
+        let ids = names
+            .iter()
+            .map(|name| {
+                plan.tests()
+                    .find(|test| test.display_name == *name)
+                    .expect("case in saved fixture")
+                    .id
+                    .clone()
+            })
+            .collect::<Vec<_>>();
         let mut reported = Vec::new();
         let evidence = TestEvidenceOptions {
             diagnostic_records: true,
             passing_diagnostics: true,
         };
         let mut report = |result: &runmat_test::result::TestResult| {
-            reported.push(result.report_identity.as_ref().unwrap().display_name.clone());
+            reported.push(
+                result
+                    .report_identity
+                    .as_ref()
+                    .unwrap()
+                    .display_name
+                    .clone(),
+            );
         };
         let unsupported = RunMatSession::with_options(false, false).expect("nonpool host");
         let refusal = unsupported
@@ -395,15 +452,32 @@ end"#),
         assert_eq!(reported, names);
         assert_eq!(run.results.len(), names.len());
         assert!(run.results[1].state.failed, "{:?}", run.results[1]);
-        assert!(run.results.iter().enumerate().all(|(index, result)| {
-            index == 1 || index == 6 || result.state.is_success()
-        }), "{:?}", run.results);
+        assert!(
+            run.results
+                .iter()
+                .enumerate()
+                .all(|(index, result)| { index == 1 || index == 6 || result.state.is_success() }),
+            "{:?}",
+            run.results
+        );
         assert!(!run.results[6].state.is_success());
-        assert!(run.results.iter().all(|case| run.observed_duration(&case.test_id).is_some()));
+        assert!(run
+            .results
+            .iter()
+            .all(|case| run.observed_duration(&case.test_id).is_some()));
         assert_ne!(run.results[2].test_id, run.results[4].test_id);
-        let all_output = run.results.iter().flat_map(|result| &result.attempts)
-            .map(|attempt| attempt.output.as_str()).collect::<String>();
-        for marker in ["PoolTestA-setup", "PoolTestB-setup", "PoolTestA-teardown", "PoolTestB-teardown"] {
+        let all_output = run
+            .results
+            .iter()
+            .flat_map(|result| &result.attempts)
+            .map(|attempt| attempt.output.as_str())
+            .collect::<String>();
+        for marker in [
+            "PoolTestA-setup",
+            "PoolTestB-setup",
+            "PoolTestA-teardown",
+            "PoolTestB-teardown",
+        ] {
             assert_eq!(all_output.matches(marker).count(), 1, "{all_output}");
         }
         assert!(run.events.iter().enumerate().all(|(sequence, event)| {
@@ -420,18 +494,31 @@ end"#),
             TestEventPayload::Diagnostic { test_id, diagnostic, .. }
                 if test_id == &run.results[6].test_id && diagnostic.identifier == "runmat:test:UncaughtError"))
             .expect("uncaught error has the original selected result event");
-        let error = run.observed_exception(exact_event.sequence).expect("owned portable diagnostic");
+        let error = run
+            .observed_exception(exact_event.sequence)
+            .expect("owned portable diagnostic");
         assert_eq!(error.identifier(), Some("Fixture:ObservedError"));
         assert_eq!(error.message(), "original worker exception");
         assert!(error.source.is_none());
-        assert!(error.context.call_frames.iter().any(|frame| {
-            frame.source_id.is_none() && frame.source_owner.is_none()
-                && frame.diagnostic_source.as_ref().is_some_and(|source| {
-                    source.is_detached() && source.display_name() == "poolFunctionTest.m"
-                        && source.line_column(frame.span).is_some_and(|(line, _)| line == 10)
-                })
-        }), "{:?}", error.context);
-        assert!(matches!(&run.events.first().unwrap().payload, runmat_test::event::TestEventPayload::RunStarted));
+        assert!(
+            error.context.call_frames.iter().any(|frame| {
+                frame.source_id.is_none()
+                    && frame.source_owner.is_none()
+                    && frame.diagnostic_source.as_ref().is_some_and(|source| {
+                        source.is_detached()
+                            && source.display_name() == "poolFunctionTest.m"
+                            && source
+                                .line_column(frame.span)
+                                .is_some_and(|(line, _)| line == 10)
+                    })
+            }),
+            "{:?}",
+            error.context
+        );
+        assert!(matches!(
+            &run.events.first().unwrap().payload,
+            runmat_test::event::TestEventPayload::RunStarted
+        ));
         assert!(matches!(&run.events.last().unwrap().payload,
             runmat_test::event::TestEventPayload::RunFinished { result } if result.tests == run.results));
         return;
@@ -445,10 +532,14 @@ end"#),
     for (result, group) in results.iter().zip(&groups) {
         result.check_selection(&plan, group, 1).unwrap();
         assert_eq!(result.results.len(), 2);
-        let output = result.results.iter().map(|case| {
-            assert!(case.state.is_success(), "{:?}", case.diagnostics);
-            case.output.as_str()
-        }).collect::<String>();
+        let output = result
+            .results
+            .iter()
+            .map(|case| {
+                assert!(case.state.is_success(), "{:?}", case.diagnostics);
+                case.output.as_str()
+            })
+            .collect::<String>();
         assert_eq!(output.matches("-setup").count(), 1, "{output}");
         assert_eq!(output.matches("-teardown").count(), 1, "{output}");
     }
@@ -526,12 +617,21 @@ end
     )).await;
     let variables = session.get_variables().expect("original client plugin instances");
     let evidence = runmat_test::result::TestEvidenceOptions::default();
-    let denied = session.run_staged_authored_test_group(
-        variables.get("denied").expect("denied plugin"),
-        snapshot, plan, &assignment, evidence,
-        |_, _| async { panic!("supportsParallel denial must precede any worker submission") },
-    ).await.expect_err("the actual selected client declined worker execution");
-    assert!(denied.message().contains("declined parallel execution"), "{denied}");
+    let denied = session
+        .run_staged_authored_test_group(
+            variables.get("denied").expect("denied plugin"),
+            snapshot,
+            plan,
+            &assignment,
+            evidence,
+            |_, _| async { panic!("supportsParallel denial must precede any worker submission") },
+        )
+        .await
+        .expect_err("the actual selected client declined worker execution");
+    assert!(
+        denied.message().contains("declined parallel execution"),
+        "{denied}"
+    );
     let selected_assignment = assignment.clone();
     let original_pool = pool.clone();
     let receipt = session.run_staged_authored_test_group(
@@ -547,7 +647,10 @@ end
     let attempts = receipt.settlement.attempts();
     assert_eq!(attempts.len(), 2);
     assert!(attempts.iter().all(|attempt| attempt.state.is_success()));
-    let output = attempts.iter().map(|attempt| attempt.output.as_str()).collect::<String>();
+    let output = attempts
+        .iter()
+        .map(|attempt| attempt.output.as_str())
+        .collect::<String>();
     assert_eq!(output.matches("-setup").count(), 1, "{output}");
     assert_eq!(output.matches("-teardown").count(), 1, "{output}");
     execute(session, "native_plugin_report.m",
