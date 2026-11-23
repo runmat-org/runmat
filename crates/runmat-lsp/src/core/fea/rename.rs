@@ -145,6 +145,9 @@ impl FeaDocumentAnalysis {
         imports
     }
 
+    /// Whether renaming `target` to `new_name` would clash with another name, or would split an
+    /// import: `import { bracket }` brings in every declaration the file names `bracket`, so
+    /// renaming only `geometry bracket` would leave `mesh bracket` without its import.
     pub(crate) fn rename_has_collision(&self, target: &FeaRenameTarget, new_name: &str) -> bool {
         self.program.bound.symbols.values().any(|symbols| {
             if !symbols
@@ -152,6 +155,28 @@ impl FeaDocumentAnalysis {
                 .any(|symbol| self.symbol_resolves_to(symbol, target))
             {
                 return false;
+            }
+            let splits_import = symbols.values().any(|symbol| {
+                let FeaSymbolOrigin::Import {
+                    target_module,
+                    target: imported,
+                } = &symbol.origin
+                else {
+                    return false;
+                };
+                self.identity_matches(target_module, imported, target)
+                    && symbols.values().any(|other| {
+                        matches!(
+                            &other.origin,
+                            FeaSymbolOrigin::Import { target_module: module, target: key }
+                                if module == target_module
+                                    && key.name == imported.name
+                                    && key.kind != imported.kind
+                        )
+                    })
+            });
+            if splits_import {
+                return true;
             }
             let candidate = FeaSymbolKey {
                 kind: target.key.kind,

@@ -524,3 +524,71 @@ fn a_study_in_a_subfolder_meshes_a_part_elsewhere_in_the_project() {
     let (escaped, diagnostics) = escapes("../../mechanical/body/landing_skid.part");
     assert!(escaped, "{diagnostics:#?}");
 }
+
+#[test]
+fn renaming_one_kind_of_a_shared_import_name_is_refused() {
+    let temporary = tempfile::tempdir().unwrap();
+    let library_path = temporary.path().join("library.fea");
+    std::fs::write(
+        &library_path,
+        r#"geometry bracket {
+    construct {
+        feature body = box(width = 1 m, depth = 1 m, height = 1 m)
+        result = feature.body
+    }
+    region body : solid {
+        select result
+        expect exactly_one
+    }
+}
+mesh bracket on geometry.bracket {
+    tetrahedra {
+        order = linear
+        target_size = 0.1 m
+        maximum_deviation = 0.01 m
+    }
+}
+material steel {
+    mass_density = 7850 kg/m^3
+    elastic {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
+    }
+}
+"#,
+    )
+    .unwrap();
+    let main_path = temporary.path().join("main.fea");
+    let source = r#"import { bracket, steel } from "./library.fea"
+model structure {
+    assign material.steel to geometry.bracket.region.body
+}
+study static {
+    geometry = geometry.bracket
+    mesh = mesh.bracket
+    model = model.structure
+    analysis solve {
+        structural static {}
+    }
+    output displacement = analysis.solve.field.node.displacement
+}
+"#;
+    let analysis = check_in_roots(source, &main_path, &[temporary.path().to_path_buf()]).unwrap();
+    assert!(
+        analysis.diagnostics(source).is_empty(),
+        "{:#?}",
+        analysis.diagnostics(source)
+    );
+    let geometry_use =
+        source.find("geometry = geometry.bracket").unwrap() + "geometry = geometry.".len();
+    let geometry = analysis
+        .rename_target(source, &offset_to_position(source, geometry_use))
+        .expect("an imported geometry is renameable");
+    assert_eq!(geometry.key.name, "bracket");
+    assert!(analysis.rename_has_collision(&geometry, "frame"));
+    let steel_use = source.find("material.steel to").unwrap() + "material.".len();
+    let steel = analysis
+        .rename_target(source, &offset_to_position(source, steel_use))
+        .expect("an imported material is renameable");
+    assert!(!analysis.rename_has_collision(&steel, "alloy"));
+}
