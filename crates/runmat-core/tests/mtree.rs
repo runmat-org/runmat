@@ -43,13 +43,20 @@ fn anonymous_parameters_can_be_renamed_by_position() {
     run(r#"
         fstr = 'f = @(x, yyz) strrep(x, ''x'', yyz)';
         tree = mtree(fstr);
-        [isrep, whichrep] = ismember(tree.strings, {'x', 'yyz'});
+        % RunMat's ismember does not yet accept cell arrays of text, so
+        % this computes the same two outputs with strcmp.
+        vars = {'x', 'yyz'};
+        names = tree.strings;
+        whichrep = zeros(numel(names), 1);
+        for v = 1:numel(vars)
+            whichrep(strcmp(names, vars{v}) & whichrep == 0) = v;
+        end
+        isrep = whichrep > 0;
         toreplace = strcmp(tree.kinds, 'ANONID') & isrep(:);
         reps = {'str', 'reps'};
         whichrep = reps(whichrep(toreplace));
         varloc = tree.position;
         starts = varloc(toreplace);
-        names = tree.strings;
         lens = cellfun(@numel, names(toreplace));
         splits = [starts(:)'; starts(:)' + lens(:)'];
         fsplit = mat2cell(fstr, 1, diff([1; splits(:); numel(fstr) + 1]));

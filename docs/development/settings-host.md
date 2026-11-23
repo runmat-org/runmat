@@ -158,8 +158,13 @@ This is a local carrier choice, not a claim that generic `eq`, `isequal`, alias
 identity, inherited handle methods or exact stale-object error identifiers have
 been qualified against pinned MATLAB. Those exact semantics remain open. A
 missing value property currently raises an explicit no-value error; the exact
-pinned missing-value read result also needs an oracle. Display and property-name
-enumeration do not yet expose the live hierarchy or Hidden filtering.
+pinned missing-value read result also needs an oracle. Command-window echo,
+`disp` and `display` render settings receivers from the live hierarchy
+(`context/settings/language.rs::display_lines`): a group lists its visible
+children in name order, a setting lists its five value layers with `<no value>`
+for empty layers, and Hidden children are left out. `fieldnames` returns the
+same visible names (`property_names`). Children are listed in name order because
+the stored hierarchy keeps no creation order.
 
 The checked transaction returns its created identity after definitive commit
 observation. `addGroup` and `addSetting` publish that identity directly rather
@@ -317,7 +322,7 @@ The API remains open for these owners and qualifications:
 Finite-managed host transport remains unsupported. The hierarchy and codec
 require an unrestricted workspace; no admitted-memory completion is claimed.
 Full name-validation and option-abbreviation/duplicate rules, missing-value
-property reads, object display/introspection and exact R2026a method behavior
+property reads and exact R2026a method behavior
 remain open. The current official method pages now identify R2026b; archived
 R2026a SettingsGroup/addGroup/addSetting/hasFactoryValue requests, including the
 UK addSetting archive, failed to load during this checkpoint. These current
