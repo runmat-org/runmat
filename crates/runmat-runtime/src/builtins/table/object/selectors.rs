@@ -162,7 +162,7 @@ pub(super) async fn parse_data_variable_selector_checked(
         });
         let mut work = WholePatternWork::new(runtime, cooperation.as_mut(), &check);
         let matcher = source
-            .whole_in_unbounded_workspace("DataVariables", &mut work)
+            .whole("DataVariables", &mut work)
             .await?;
         let mut selected = Vec::new();
         for name in names {

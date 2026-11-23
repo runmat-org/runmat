@@ -100,6 +100,17 @@ impl PatternSource<'_> {
         })
     }
 
+    /// Authored source text bytes; escaping at most doubles a literal and a
+    /// decimal run adds a short quantifier.
+    pub(crate) fn text_bytes(self) -> usize {
+        match self {
+            Self::Literal(text) => 2 * text.len(),
+            Self::Regex(text) => text.len(),
+            Self::Regexp { expression, .. } => expression.len() + 16,
+            Self::Decimal(run) => 2 * (run.prefix.len() + run.suffix.len()) + 48,
+        }
+    }
+
     pub(crate) fn append_regex(
         self,
         output: &mut String,

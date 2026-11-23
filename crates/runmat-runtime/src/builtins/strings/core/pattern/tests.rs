@@ -32,23 +32,31 @@ impl RuntimeParallelService for ManagedHost {
 }
 
 #[test]
-fn pattern_concatenation_refuses_finite_workspace_and_preserves_cancellation() {
+fn pattern_composition_runs_in_a_finite_workspace_and_preserves_cancellation() {
     let left = Value::from("Var");
     let right = pattern_object_in_context(None, r"\d").unwrap();
     let ledger = ManagedHostEffectLedger::new(1 << 20);
     let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new())).with_service_ports(
         RuntimeServicePorts::default().with_parallel(Rc::new(ManagedHost(ledger.clone()))),
     );
-    let failure = concatenate(Some(&runtime), &left, &right).unwrap_err();
-    assert_eq!(
-        failure.identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence"),
-    );
-    let failure = block_on(alternation::alternate(Some(&runtime), &left, &right)).unwrap_err();
-    assert_eq!(
-        failure.identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence")
-    );
+    // Regex operands compose into exact admitted expression text.
+    let regex_of = |value: &Value| match value {
+        Value::Object(object) => {
+            let mut text = String::new();
+            pattern_source(object)
+                .expect("pattern source")
+                .append_regex(&mut text, "test", false)
+                .unwrap();
+            text
+        }
+        other => panic!("expected a pattern, got {other:?}"),
+    };
+    let joined = concatenate(Some(&runtime), &left, &right).expect("finite concatenation");
+    assert_eq!(regex_of(&joined), r"(?:Var)(?:\d)");
+    let either = block_on(alternation::alternate(Some(&runtime), &left, &right))
+        .expect("finite alternation");
+    assert_eq!(regex_of(&either), r"(?:Var)|(?:\d)");
+    drop((joined, either));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
     let source = runmat_execution::cancellation::CancellationSource::new();

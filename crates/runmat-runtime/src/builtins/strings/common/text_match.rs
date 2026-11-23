@@ -2,19 +2,18 @@
 
 use crate::builtins::common::shape::effective_rank;
 use crate::builtins::strings::core::compat::{
-    pattern_regex_with_case, pattern_source, PatternSource,
+    pattern_regex_funded, pattern_source, pattern_text_bytes, PatternSource,
 };
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+    host_allocation_runtime_error, CapturedHostAllocation,
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
 use crate::{BuiltinResult, GpuGatherRetry, RuntimeError};
-use regex::{Regex, RegexBuilder};
 use runmat_value::Value;
 
-use super::{text_input::scalar_text_input_with_owner, TextInput};
+use super::{admitted_regex::{AdmittedRegex, RegexAdmission}, text_input::scalar_text_input_with_owner, TextInput};
 
 mod alternatives;
 mod folded;
@@ -115,7 +114,7 @@ pub(crate) enum Matcher<'a> {
     Literal(Option<TextInput<'a>>),
     FoldedLiteral(folded::Pattern),
     Alternatives(alternatives::Choices<'a>),
-    Regex(Option<Regex>),
+    Regex(Option<AdmittedRegex>),
 }
 
 impl<'a> Matcher<'a> {
@@ -165,7 +164,24 @@ impl<'a> Matcher<'a> {
                 return Ok(Self::Alternatives(choices));
             }
         }
-        work.require_unbounded("pattern compilation requires an unbounded regex workspace")?;
+        // Admit the shared regex owner's scratch peak before building the
+        // expression text; the estimate counts each source once.
+        let mut estimate = 0usize;
+        if let Some(text) = &text {
+            for index in 0..text.len {
+                if let Some(text) = text.at_selected(index, work)? {
+                    estimate = estimate.saturating_add(2 * text.as_str().len() + 6);
+                }
+                work.checkpoint(1).await?;
+            }
+        } else if let Value::ObjectArray(array) = pattern {
+            for value in array.data() {
+                estimate = estimate.saturating_add(pattern_text_bytes(value) + 6);
+            }
+        } else {
+            estimate = pattern_text_bytes(pattern) + 6;
+        }
+        let admission = work.begin_regex(estimate)?;
         let mut expression = String::new();
         let mut any = false;
         let mut append = |fragment: &str| {
@@ -186,27 +202,24 @@ impl<'a> Matcher<'a> {
             }
         } else if let Value::ObjectArray(array) = pattern {
             for value in array.data() {
-                append(&pattern_regex_with_case(value, name, ignore_case)?);
+                append(&pattern_regex_funded(value, name, ignore_case)?);
                 work.checkpoint(1).await?;
             }
         } else {
-            append(&pattern_regex_with_case(pattern, name, ignore_case)?);
+            append(&pattern_regex_funded(pattern, name, ignore_case)?);
         }
         if !any {
             work.check()?;
             return Ok(Self::Regex(None));
         }
         work.check()?;
-        let regex = RegexBuilder::new(&expression)
-            .case_insensitive(ignore_case)
-            .build()
-            .map_err(|source| {
-                crate::build_runtime_error(format!("{name}: invalid search pattern"))
-                    .with_builtin(name)
-                    .with_identifier(format!("RunMat:{name}:InvalidArgument"))
-                    .with_source(source)
-                    .build()
-            })?;
+        let regex = admission.compile(&expression, ignore_case, |source| {
+            crate::build_runtime_error(format!("{name}: invalid search pattern"))
+                .with_builtin(name)
+                .with_identifier(format!("RunMat:{name}:InvalidArgument"))
+                .with_source(source)
+                .build()
+        })?;
         work.check()?;
         Ok(Self::Regex(Some(regex)))
     }
@@ -264,8 +277,7 @@ impl<'a> Matcher<'a> {
             Self::FoldedLiteral(pattern) => pattern.visit(subject, work, matched).await?,
             Self::Alternatives(pattern) => pattern.visit(subject, work, matched).await?,
             Self::Regex(Some(regex)) => {
-                work.require_unbounded("regex matching requires an unbounded workspace")?;
-                for (index, span) in regex.find_iter(subject).enumerate() {
+                for (index, span) in regex.regex().find_iter(subject).enumerate() {
                     if index.is_multiple_of(256) {
                         work.checkpoint(256).await?;
                     }
@@ -356,13 +368,30 @@ impl<'a> Work<'a> {
         self.check()
     }
 
-    fn require_unbounded(&self, detail: &'static str) -> BuiltinResult<()> {
+    /// Admit the shared regex owner's scratch peak through this call's
+    /// original allocation owner. An unbounded workspace admits nothing.
+    fn begin_regex(
+        &self,
+        source_bytes: usize,
+    ) -> BuiltinResult<
+        RegexAdmission<
+            impl FnMut(HostAllocationPlan) -> BuiltinResult<Option<HostAllocationReceipt>> + 'a,
+            impl Fn(HostAllocationError) -> RuntimeError + 'a,
+        >,
+    > {
         self.check()?;
-        if self.is_managed() {
-            return require_unbounded_workspace(self.runtime, self.name, detail)
-                .and_then(|_| Err(self.allocation(HostAllocationError::StaleAuthority)));
-        }
-        Ok(())
+        let (name, runtime, owner) = (self.name, self.runtime, self.owner.clone());
+        RegexAdmission::begin(
+            source_bytes,
+            self.is_managed(),
+            move |plan| match (&owner, runtime) {
+                (Some(owner), Some(active)) => owner
+                    .admit(active, plan)
+                    .map_err(|cause| allocation(name, runtime, cause)),
+                _ => Ok(None),
+            },
+            move |cause| allocation(name, runtime, cause),
+        )
     }
 
     fn allocation(&self, cause: HostAllocationError) -> RuntimeError {

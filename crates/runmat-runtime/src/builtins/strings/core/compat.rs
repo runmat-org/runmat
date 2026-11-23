@@ -490,6 +490,25 @@ pub(crate) fn pattern_regex_with_case(
                     "this consumer requires an unbounded regex workspace for typed patterns",
                 )?;
             }
+            pattern_regex_funded(value, fn_name, ignore_case)
+        }
+        _ => pattern_regex_funded(value, fn_name, ignore_case),
+    }
+}
+
+/// Lower text or a Pattern to expression text for a consumer that has
+/// already admitted its regex scratch through the shared regex owner
+/// (`strings::common::admitted_regex`).
+pub(crate) fn pattern_regex_funded(
+    value: &Value,
+    fn_name: &str,
+    ignore_case: bool,
+) -> BuiltinResult<String> {
+    match value {
+        Value::Object(object) if object.is_class(runmat_types::standard::PATTERN) => {
+            let source = pattern_source(object).ok_or_else(|| {
+                compat_error(fn_name, format!("{fn_name}: invalid pattern object"))
+            })?;
             let mut regex = String::new();
             source.append_regex(&mut regex, fn_name, ignore_case)?;
             Ok(regex)
@@ -501,6 +520,22 @@ pub(crate) fn pattern_regex_with_case(
             fn_name,
             format!("{fn_name}: expected text or pattern, got {other:?}"),
         )),
+    }
+}
+
+/// Source text bytes of a text or Pattern value: the estimate a consumer
+/// admits before lowering it to expression text.
+pub(crate) fn pattern_text_bytes(value: &Value) -> usize {
+    match value {
+        Value::Object(object) => pattern_source(object).map_or(0, |source| source.text_bytes()),
+        Value::String(text) => text.as_str().map_or(0, str::len),
+        Value::StringArray(text) => text
+            .data()
+            .iter()
+            .map(|text| text.as_str().map_or(0, str::len))
+            .sum(),
+        Value::CharArray(array) => array.data().len() * 3,
+        _ => 0,
     }
 }
 

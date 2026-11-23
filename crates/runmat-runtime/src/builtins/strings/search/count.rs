@@ -28,6 +28,18 @@ async fn count_builtin(
     }
     let mut work = Work::new(NAME, runtime)?;
     let ignore_case = ignore_case(&rest, &work)?;
+    if let Value::Object(object) = &text {
+        if object.is_class(runmat_types::standard::TALL) {
+            // Validate the pattern now; the tall plan retains it for gather.
+            Matcher::new(&pattern, ignore_case, &mut work).await?;
+            return crate::builtins::table::builtins::count_tall(
+                runtime,
+                object,
+                pattern,
+                ignore_case,
+            );
+        }
+    }
     let text = TextArray::new(NAME, &text)?;
     let mut pattern = Matcher::new(&pattern, ignore_case, &mut work).await?;
     if text.len == 1 {
@@ -237,5 +249,120 @@ mod tests {
             count(Value::from("Q7-27"), regex, vec![]).unwrap(),
             Value::Num(3.0)
         );
+    }
+
+    struct Finite(crate::context::host_effect::ManagedHostEffectLedger);
+    impl crate::context::RuntimeParallelService for Finite {
+        fn supports(&self, _: crate::context::ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> crate::context::RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            crate::context::RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(
+            &self,
+        ) -> Option<crate::context::host_effect::ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn finite(bytes: u64) -> (crate::context::host_effect::ManagedHostEffectLedger, RuntimeContext) {
+        let ledger = crate::context::host_effect::ManagedHostEffectLedger::new(bytes);
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_service_ports(
+            crate::context::RuntimeServicePorts::default()
+                .with_parallel(std::rc::Rc::new(Finite(ledger.clone()))),
+        );
+        (ledger, runtime)
+    }
+
+    fn call(runtime: &RuntimeContext, name: &str, args: &[Value]) -> BuiltinResult<Value> {
+        block_on(crate::call_builtin_async_in_context(runtime, name, args))
+            .map(|value| value.value().clone())
+    }
+
+    #[test]
+    fn finite_sessions_count_and_extract_general_regular_expressions() {
+        let (ledger, runtime) = finite(8 << 20);
+        finite_count_and_extract_cases(&runtime);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
+
+    fn finite_count_and_extract_cases(runtime: &RuntimeContext) {
+        let runtime = runtime.clone();
+        let subjects = Value::StringArray(
+            StringArray::new(
+                vec!["A1 b22 C333".into(), "x9y".into(), "none".into()],
+                vec![1, 3],
+            )
+            .unwrap(),
+        );
+        let regexp = call(&runtime, "regexpPattern", &[Value::from(r"[a-z]\d+")]).unwrap();
+        let ignore = [Value::from("IgnoreCase"), Value::Bool(true)];
+        let counted = call(&runtime, "count", &[subjects.clone(), regexp.clone()]).unwrap();
+        let Value::Tensor(counted) = counted else {
+            panic!("array count")
+        };
+        assert_eq!(counted.as_f64_slice().unwrap(), &[1.0, 1.0, 0.0]);
+        let mut args = vec![subjects.clone(), regexp.clone()];
+        args.extend(ignore.iter().cloned());
+        let Value::Tensor(counted) = call(&runtime, "count", &args).unwrap() else {
+            panic!("array count")
+        };
+        assert_eq!(counted.as_f64_slice().unwrap(), &[3.0, 1.0, 0.0]);
+
+        // Composition with a typed Pattern and a lettersPattern-style regex
+        // source also runs in the finite session.
+        let letters = call(&runtime, "lettersPattern", &[]).unwrap();
+        let digits = call(&runtime, "digitsPattern", &[]).unwrap();
+        let composed = block_on(
+            crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
+                &runtime,
+                letters,
+                digits,
+                "plus",
+            ),
+        )
+        .expect("finite Pattern composition");
+        let Value::Tensor(counted) =
+            call(&runtime, "count", &[subjects.clone(), composed.value().clone()]).unwrap()
+        else {
+            panic!("array count")
+        };
+        assert_eq!(counted.as_f64_slice().unwrap(), &[3.0, 1.0, 0.0]);
+
+        let one = Value::from("A1 b22 C333");
+        let Value::String(found) = call(&runtime, "extract", &[one, regexp.clone()]).unwrap()
+        else {
+            panic!("one string match")
+        };
+        assert_eq!(found.as_str(), Some("b22"));
+        let Value::StringArray(found) =
+            call(&runtime, "extract", &[Value::from("x9y q1"), composed.value().clone()])
+                .unwrap()
+        else {
+            panic!("string matches")
+        };
+        assert_eq!(
+            found.data().iter().map(|text| text.as_str()).collect::<Vec<_>>(),
+            [Some("x9"), Some("q1")]
+        );
+    }
+
+    #[test]
+    fn finite_regex_admission_denial_reports_an_allocation_failure() {
+        let (ledger, runtime) = finite(64 * 1024);
+        let regexp = call(&runtime, "regexpPattern", &[Value::from(r"[a-z]\d+")]).unwrap();
+        let error = call(&runtime, "count", &[Value::from("a1"), regexp])
+            .expect_err("the scratch peak exceeds the session");
+        assert_eq!(error.identifier(), Some("RunMat:count:AllocationFailed"));
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }

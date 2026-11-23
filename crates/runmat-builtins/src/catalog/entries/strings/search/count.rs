@@ -86,11 +86,11 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Memory-limited workspaces",
-            paragraphs: &["Managed workspaces support literal text and arrays of literal alternatives. They also support Pattern values that retain a literal or a typed digitsPattern expression, including digit runs with literal prefixes and suffixes. These forms accept arrays of the supported Pattern values and 'IgnoreCase', true. General regular expressions still require an unbounded workspace."],
+            paragraphs: &["Finite-memory sessions accept every pattern form. Literal text, arrays of literal alternatives and digit runs match without compiling a regular expression. Other patterns, such as regexpPattern(\"[a-z]\\d+\") or lettersPattern + digitsPattern, compile once per call; the compiled expression's memory is charged to the session until the call returns. A pattern whose automata exceed the session's remaining memory reports RunMat:count:AllocationFailed."],
         },
         BuiltinDocumentationSection {
             heading: "Execution scope",
-            paragraphs: &["Use count with host text. Deferred tall and distributed text are not supported yet."],
+            paragraphs: &["For a tall string array or tall cell array of character vectors, count returns a tall double array of the same size; gather it to read the counts. The pattern and IgnoreCase setting are kept with the tall value and applied when it is gathered. Tall arrays are unavailable in finite-memory sessions. Distributed text is not supported yet."],
         },
     ],
     examples: &[BuiltinExample {
@@ -127,7 +127,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 location: "crates/runmat-runtime/src/context/host_allocation/tests.rs::finite_case_insensitive_count_uses_measured_literal_workspace",
             },
         ],
-        notes: &["Exact R2026a results for mixed empty/nonempty alternatives, missing alternatives and overlap across different starting positions require a reference run."],
+        notes: &["Reviewed against the MathWorks count reference (www.mathworks.com/help/matlab/ref/string.count.html): both syntaxes, text and pattern input forms, ordered non-overlapping alternatives and tall support are implemented. Distributed arrays, which the reference also lists, remain open. The reference does not define results for missing alternatives or empty patterns; RunMat returns NaN for a missing subject and counts an empty pattern at every boundary."],
     },
     status: Some(BuiltinDocumentationStatus::Partial),
     ..CONTAINS_CATALOG_ENTRY.documentation
