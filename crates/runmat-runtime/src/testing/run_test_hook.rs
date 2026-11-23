@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use futures::channel::oneshot;
 use futures::future::{select, Either};
-use runmat_execution::{PoolBackend, ProgramExecutionAssignment};
+use runmat_execution::{CancellationToken, PoolBackend, ProgramExecutionAssignment};
 use runmat_test::context::TestExecutionContext;
 use runmat_test::identity::RunId;
 use runmat_test::result::ParallelTestAssignment;
@@ -182,6 +182,7 @@ pub(crate) struct ProtectedRunTestHook {
     runner: Option<RootedValue>,
     plugin: RootedValue,
     data: RootedValue,
+    communication: Option<Rc<super::suite_plugin_data::SelectedCommunicationBuffer>>,
     class: Rc<SelectedObjectClassFacts>,
     owner: ClassMethodOwner,
     binding: BoundFunctionBinding,
@@ -290,7 +291,21 @@ impl SelectedRunTestHook {
 /// One already-restored authored plugin around exactly one admitted worker
 /// group. This does not create, pick, or run a worker assignment.
 #[doc(hidden)]
-pub struct SelectedWorkerSuiteHook(SelectedRunTestHook);
+pub struct SelectedWorkerSuiteHook {
+    session: RuntimeContextLocalId,
+    cancellation: CancellationToken,
+    selection: LifecycleSelection,
+    dispatch: WorkerSuiteDispatch,
+}
+
+enum WorkerSuiteDispatch {
+    Authored(SelectedRunTestHook),
+    FrameworkDefault {
+        plugin: RootedValue,
+        class: Rc<SelectedObjectClassFacts>,
+        data: RootedValue,
+    },
+}
 
 impl SelectedWorkerSuiteHook {
     pub async fn drive<F, Fut>(
@@ -307,7 +322,10 @@ impl SelectedWorkerSuiteHook {
         let worker = runtime.execution_assignment().ok_or_else(|| {
             hook_error("the selected suite continuation has no worker assignment")
         })?;
-        if runtime.local_identity() != self.0.lifetime.0.session || runtime.is_cancelled() {
+        if runtime.local_identity() != self.session
+            || runtime.is_cancelled()
+            || self.cancellation.is_cancelled()
+        {
             return Err(hook_error(
                 "the selected suite continuation belongs to a different or retired runtime",
             ));
@@ -317,7 +335,27 @@ impl SelectedWorkerSuiteHook {
             run: run.clone(),
             suite: suite.clone(),
         };
-        self.0.drive_selection(&selection, drive_suite).await
+        if self.selection != selection {
+            return Err(hook_error(
+                "the selected plugin belongs to a different scheduler selection",
+            ));
+        }
+        selection.verify_worker(runtime)?;
+        match self.dispatch {
+            WorkerSuiteDispatch::Authored(hook) => {
+                hook.drive_selection(&selection, drive_suite).await
+            }
+            WorkerSuiteDispatch::FrameworkDefault { plugin, class, data } => {
+                require_framework_handle(data.value(), selection.data_class())?;
+                let current = selected_worker_plugin_receiver(runtime, plugin.value())?;
+                if !Rc::ptr_eq(&class, &current) {
+                    return Err(hook_error("the selected default plugin receiver changed"));
+                }
+                // The framework's default performs the already-selected group
+                // once. With no override there is no suspended method to resume.
+                drive_suite().await
+            }
+        }
     }
 }
 
@@ -339,6 +377,7 @@ pub fn prepare_selected_run_test_hook(
         Some(runner),
         plugin,
         data,
+        None,
     )
 }
 
@@ -352,14 +391,32 @@ pub fn prepare_selected_worker_suite_hook(
     data: &super::SelectedSuitePluginData,
 ) -> Result<SelectedWorkerSuiteHook, RuntimeError> {
     data.verify_selection(runtime, &run, &suite)?;
-    prepare_lifecycle_hook(
-        runtime,
-        LifecycleSelection::WorkerSuite { worker, run, suite },
-        None,
-        plugin,
-        data.receiver().clone(),
-    )
-    .map(SelectedWorkerSuiteHook)
+    let selection = LifecycleSelection::WorkerSuite { worker, run, suite };
+    selection.verify_worker(runtime)?;
+    let class = selected_worker_plugin_receiver(runtime, plugin.value())?;
+    let dispatch = if uses_framework_suite_default(&class, selection.method()) {
+        require_framework_handle(data.receiver().value(), selection.data_class())?;
+        WorkerSuiteDispatch::FrameworkDefault {
+            plugin,
+            class,
+            data: data.receiver().clone(),
+        }
+    } else {
+        WorkerSuiteDispatch::Authored(prepare_lifecycle_hook(
+            runtime,
+            selection.clone(),
+            None,
+            plugin,
+            data.receiver().clone(),
+            Some(data.communication()),
+        )?)
+    };
+    Ok(SelectedWorkerSuiteHook {
+        session: runtime.local_identity(),
+        cancellation: runtime.cancellation(),
+        selection,
+        dispatch,
+    })
 }
 
 /// Deliver one already-settled group on the original selected client.
@@ -374,15 +431,45 @@ pub async fn report_selected_plugin_group(
 ) -> Result<(), RuntimeError> {
     data.verify_selection(runtime, &run, &suite)?;
     let selection = LifecycleSelection::ClientReport { run, suite };
+    selection.verify_worker(runtime)?;
+    let class = selected_worker_plugin_receiver(runtime, plugin.value())?;
+    if uses_framework_suite_default(&class, selection.method()) {
+        // The framework has already validated and settled this receipt.
+        // With no customization there is no client method to invoke.
+        return require_framework_handle(data.receiver().value(), selection.data_class());
+    }
     prepare_lifecycle_hook(
         runtime,
         selection.clone(),
         None,
         plugin,
         data.receiver().clone(),
+        Some(data.communication()),
     )?
     .drive_selection(&selection, || async { Ok(()) })
     .await
+}
+
+fn uses_framework_suite_default(class: &SelectedObjectClassFacts, method: &str) -> bool {
+    let declarations = class.declarations();
+    // Match the same two exact framework parent edges that the staged
+    // frontend admits. A method with a declaration but no usable body is an
+    // error, including private, static, abstract or foreign authored methods.
+    declarations
+        .class_declarations()
+        .get(class.class())
+        .is_some_and(|decl| {
+            let parents = &decl.direct_superclasses;
+            parents.len() == 2
+                && parents.iter().any(|class| class.is(PLUGIN))
+                && parents
+                    .iter()
+                    .any(|class| class.is(runmat_types::standard::UNIT_TEST_PARALLELIZABLE))
+        })
+        && !declarations
+            .owner_methods()
+            .keys()
+            .any(|owner| owner.method.0 == method)
 }
 
 fn prepare_lifecycle_hook(
@@ -391,6 +478,7 @@ fn prepare_lifecycle_hook(
     runner: Option<RootedValue>,
     plugin: RootedValue,
     data: RootedValue,
+    communication: Option<Rc<super::suite_plugin_data::SelectedCommunicationBuffer>>,
 ) -> Result<SelectedRunTestHook, RuntimeError> {
     selection.verify_worker(runtime)?;
     require_framework_handle(data.value(), selection.data_class())?;
@@ -448,6 +536,7 @@ fn prepare_lifecycle_hook(
         runner,
         plugin,
         data,
+        communication,
         class: Rc::clone(&class),
         owner: declaration.owner.clone(),
         binding: binding.clone(),
@@ -476,6 +565,57 @@ fn prepare_lifecycle_hook(
         request,
         lifetime: RunTestHookLifetime(hook),
     })
+}
+
+fn use_group_communication(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+    receiver: &Value,
+) -> Result<Rc<super::suite_plugin_data::SelectedCommunicationBuffer>, RuntimeError> {
+    let hook = runtime
+        .protected_run_test_hook()
+        .filter(|hook| hook.alive.get() && hook.session == runtime.local_identity())
+        .ok_or_else(|| {
+            hook_error("the plugin buffer requires its active selected group callback")
+        })?;
+    hook.selection.verify_worker(runtime)?;
+    if runtime.is_cancelled()
+        || runtime
+            .selected_method_frame_access(
+                &hook.owner,
+                runmat_types::FunctionId(hook.binding.function),
+            )?
+            .is_none()
+        || !same_live_handle(plugin, hook.plugin.value())
+    {
+        return Err(hook_error(
+            "the current plugin does not own this group buffer",
+        ));
+    }
+    let communication = hook
+        .communication
+        .as_ref()
+        .filter(|communication| same_live_handle(receiver, communication.receiver().value()))
+        .ok_or_else(|| hook_error("the supplied buffer is not from the active group"))?;
+    Ok(Rc::clone(communication))
+}
+
+pub(crate) fn store_group_value(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+    receiver: &Value,
+    value: &Value,
+) -> Result<(), RuntimeError> {
+    use_group_communication(runtime, plugin, receiver)?.store(value)
+}
+
+pub(crate) fn retrieve_group_value(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+    receiver: &Value,
+    default: Option<&Value>,
+) -> Result<Value, RuntimeError> {
+    use_group_communication(runtime, plugin, receiver)?.retrieve(default)
 }
 
 /// Intercept just the protected base method, after the language superclass

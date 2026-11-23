@@ -499,6 +499,10 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
     .any(|class| name.is(class))
 }
 
+fn is_selected_framework_method_base(name: &ClassIdentity) -> bool {
+    name.is(standard::UNIT_TEST_CASE) || name.is(standard::UNIT_TEST_PARALLELIZABLE)
+}
+
 pub fn register_class(def: RuntimeClass<impl Into<DirectSuperclasses>>) {
     register_class_with_ownership(def, false, false, false);
 }

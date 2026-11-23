@@ -143,7 +143,7 @@ pub fn prepare_selected_class_projection(
             &class,
             generation,
             Some(&registration.method_bindings),
-            name.is(runmat_types::standard::UNIT_TEST_CASE),
+            super::is_selected_framework_method_base(&name),
         ));
         if registration.is_sealed {
             sealed.insert(name.clone());
@@ -305,9 +305,9 @@ fn staged_plugin_parents(identity: runmat_types::StaticClassIdentity) -> DirectS
     }
 }
 
-/// The compiled multi-parent product can retain these framework superclass
-/// declarations. They install no plugin methods, constructors or providers.
-/// Ordinary one-parent products do not enter this staged route.
+/// The compiled multi-parent product can retain the two framework superclass
+/// declarations and the protected communication methods. Ordinary one-parent
+/// products do not enter this staged route.
 fn add_staged_plugin_bases(
     proposed: &mut BTreeMap<ClassIdentity, CheckedClassRegistration<DirectSuperclasses>>,
 ) -> Result<(), crate::RuntimeError> {
@@ -332,6 +332,33 @@ fn add_staged_plugin_bases(
             ));
         }
         let name = identity.owned();
+        let methods = if identity == UNIT_TEST_PARALLELIZABLE {
+            [
+                ("storeIn", runmat_builtins::STAGED_TEST_PLUGIN_STORE),
+                ("retrieveFrom", runmat_builtins::STAGED_TEST_PLUGIN_RETRIEVE),
+            ]
+            .into_iter()
+            .map(|(name, builtin)| {
+                let name = runmat_types::MethodName::from(name);
+                (
+                    name.clone(),
+                    super::RuntimeMethod {
+                        display: None,
+                        name,
+                        role: runmat_types::ClassMethodRole::Ordinary,
+                        is_static: false,
+                        is_abstract: false,
+                        is_sealed: true,
+                        access: runmat_types::MemberAccess::Protected,
+                        function_name: builtin.into(),
+                        implicit_class_argument: None,
+                    },
+                )
+            })
+            .collect()
+        } else {
+            Default::default()
+        };
         proposed.insert(
             name.clone(),
             CheckedClassRegistration {
@@ -341,7 +368,7 @@ fn add_staged_plugin_bases(
                     display: None,
                     properties: Default::default(),
                     events: Default::default(),
-                    methods: Default::default(),
+                    methods,
                 },
                 is_abstract: true,
                 is_sealed: false,

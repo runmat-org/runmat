@@ -26,6 +26,49 @@ const RECORDING_PLUGIN_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::UNIT_TEST_RECORDING_PLUGIN;
 
 #[runmat_macros::runtime_builtin(
+    name = "__runmat_test_plugin_store_in__",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+fn store_plugin_group_value(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref().ok_or_else(|| runner_error("storeIn requires its selected group"))?;
+    if args.len() != 3 || crate::output_count::current_output_count_in(Some(runtime)).unwrap_or(0) != 0 {
+        return Err(runner_error("storeIn needs the plugin, buffer and value, and returns no output"));
+    }
+    crate::testing::store_group_value(runtime, &args[0], &args[1], &args[2])?;
+    Ok(Value::output_list(Vec::new()))
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "__runmat_test_plugin_retrieve_from__",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+fn retrieve_plugin_group_value(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(|| runner_error("retrieveFrom requires its finalized group"))?;
+    if crate::output_count::current_output_count_in(Some(runtime)).unwrap_or(1) > 1 {
+        return Err(runner_error("retrieveFrom returns one value"));
+    }
+    let default = match args.len() {
+        2 => None,
+        4 if scalar_text(Some(runtime), &args[2])?.as_str().eq_ignore_ascii_case("DefaultData") => {
+            Some(&args[3])
+        }
+        _ => return Err(runner_error("retrieveFrom needs the plugin and buffer, with optional DefaultData")),
+    };
+    let result = crate::testing::retrieve_group_value(runtime, &args[0], &args[1], default)?;
+    crate::execution::RootedValue::in_context(result, runtime)
+}
+
+#[runmat_macros::runtime_builtin(
     name = "testrunner",
     binding_variant = "default",
     context = true,
