@@ -873,6 +873,7 @@ pub fn compile_selected_ordered_function_registry(
         &layout,
         None,
         analysis,
+        &[],
         #[cfg(feature = "native-accel")]
         crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis),
     )?;
