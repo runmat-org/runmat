@@ -257,6 +257,7 @@ fn prepare_host_unit_route<'a>(
         let runtime = runmat_runtime::context::RuntimeContext::new(Rc::new(
             runmat_runtime::execution::RuntimeExecutionService::new(),
         ));
+        runtime.initialize_computational_thread_policy();
         let ports = runtime
             .service_ports()
             .clone()
