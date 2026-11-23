@@ -65,7 +65,9 @@ impl MeteredIo<super::private_control::ControlWriter> {
         child_pid: u32,
         descriptors: &[rustix::fd::BorrowedFd<'_>],
     ) -> io::Result<()> {
-        self.inner.send_linux_descriptors(child_pid, descriptors).await?;
+        self.inner
+            .send_linux_descriptors(child_pid, descriptors)
+            .await?;
         self.counter.add(1)
     }
 }

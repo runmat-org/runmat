@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::SelectedSharedRootProfile;
-#[cfg(target_os = "linux")]
 pub(super) use linux::LinuxSharedRootIssuer;
+#[cfg(target_os = "linux")]
+pub use linux::SelectedSharedRootProfile;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -490,15 +490,18 @@ async fn execute_host_selected_graph_request(
     empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
     shared_hook_roots: Option<crate::worker::WorkerSharedHookRoots>,
 ) -> GraphHostExecution {
-    if empty_attachment_inventory.as_ref().is_some_and(|inventory| {
-        attached_task_hooks.is_some()
-            || pool_attachments.is_some()
-            || script_grant.is_some()
-            || !inventory.is_certified_empty_graph_hook_inventory_for(
-                request.assignment.as_ref(),
-                request.job_id,
-            )
-    }) {
+    if empty_attachment_inventory
+        .as_ref()
+        .is_some_and(|inventory| {
+            attached_task_hooks.is_some()
+                || pool_attachments.is_some()
+                || script_grant.is_some()
+                || !inventory.is_certified_empty_graph_hook_inventory_for(
+                    request.assignment.as_ref(),
+                    request.job_id,
+                )
+        })
+    {
         return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
             message: "empty Graph attachment inventory differs from its exact durable attempt"
                 .into(),
@@ -552,9 +555,9 @@ async fn execute_host_selected_graph_request(
         });
     }
     let materializes_attachments = attached_task_hooks.is_some() || pool_attachments.is_some();
-    let has_graph_hook_inventory =
-        (attached_task_hooks.is_some() || empty_attachment_inventory.is_some())
-            && script_grant.is_none();
+    let has_graph_hook_inventory = (attached_task_hooks.is_some()
+        || empty_attachment_inventory.is_some())
+        && script_grant.is_none();
     if shared_hook_roots.is_some() && (!has_graph_hook_inventory || pool_attachments.is_some()) {
         return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
             message: "shared hook directories lack the original Graph attachment decision".into(),
@@ -990,7 +993,9 @@ impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
                     .await?;
                 prepared.invoke(runtime).await
             };
-            execute.await.map_err(|cause| task_hook_failure(hook, cause))
+            execute
+                .await
+                .map_err(|cause| task_hook_failure(hook, cause))
         })
     }
 
@@ -1008,7 +1013,11 @@ impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
     > {
         Box::pin(async move {
             let shared = self.shared.ok_or_else(|| {
-                shared_hook_selection_failure(hook, runtime, "no retained shared hook directory owner")
+                shared_hook_selection_failure(
+                    hook,
+                    runtime,
+                    "no retained shared hook directory owner",
+                )
             })?;
             let roots = shared
                 .select(runtime, job)

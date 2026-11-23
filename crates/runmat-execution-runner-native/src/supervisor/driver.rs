@@ -32,7 +32,8 @@ pub fn prepare_batch_driver() -> NativeExecutionResult<BatchDriverInvocation> {
             }
         };
     #[cfg(target_os = "linux")]
-    let (invocation, commit) = super::driver_files::load_driver_invocation_with_bootstrap(&job_directory, assigned)?;
+    let (invocation, commit) =
+        super::driver_files::load_driver_invocation_with_bootstrap(&job_directory, assigned)?;
     #[cfg(not(target_os = "linux"))]
     let invocation = super::driver_files::load_driver_invocation(&job_directory, assigned)?;
     let attempt_id = match &invocation {
@@ -118,12 +119,17 @@ pub async fn execute_and_complete_graph_batch(
         (lease, received)
     };
     #[cfg(target_os = "linux")]
-    let relay = received.as_ref().map(crate::shared_root_transfer::ReceivedDriverSharedRoots::relay);
+    let relay = received
+        .as_ref()
+        .map(crate::shared_root_transfer::ReceivedDriverSharedRoots::relay);
     execute_and_complete_graph_batch_inner(
-        attempt, submission, &lease,
+        attempt,
+        submission,
+        &lease,
         #[cfg(target_os = "linux")]
         relay.as_ref(),
-    ).await
+    )
+    .await
 }
 
 /// Selected embedding hosts use the original durable attempt and already
@@ -144,8 +150,7 @@ async fn execute_and_complete_graph_batch_inner(
     attempt: DurableProgramAttempt,
     submission: GraphBatchSubmission,
     lease: &super::DurableAttemptLease,
-    #[cfg(target_os = "linux")]
-    shared_roots: Option<&super::AuthorizedSharedRootTransfer<'_>>,
+    #[cfg(target_os = "linux")] shared_roots: Option<&super::AuthorizedSharedRootTransfer<'_>>,
 ) -> NativeExecutionResult<ProgramBatchExecution> {
     use crate::process_provider::ProcessControl;
     use std::sync::atomic::Ordering;
@@ -158,7 +163,9 @@ async fn execute_and_complete_graph_batch_inner(
     submission.validate_retained()?;
     #[cfg(target_os = "linux")]
     if let Some(transfer) = shared_roots {
-        transfer.ticket.check_submission(submission.request_digest()?)?;
+        transfer
+            .ticket
+            .check_submission(submission.request_digest()?)?;
     }
     lease.validate_graph_hook_capture(submission.attached_task_hooks.as_ref())?;
     attempt

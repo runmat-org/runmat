@@ -165,10 +165,15 @@ impl CapturedWorkerAttachments {
     }
 
     pub(crate) fn root(&self) -> &Path {
-        self.root.as_ref().expect("selected attachment folder").root()
+        self.root
+            .as_ref()
+            .expect("selected attachment folder")
+            .root()
     }
     pub(crate) fn entries(&self) -> &[WorkerAttachedFile] {
-        self.root.as_ref().map_or(&[], |root| root.top_level_entries())
+        self.root
+            .as_ref()
+            .map_or(&[], |root| root.top_level_entries())
     }
 }
 
@@ -255,10 +260,12 @@ impl RuntimeContext {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
-        let root = attachments.root.as_ref()
+        let root = attachments
+            .root
+            .as_ref()
             .ok_or_else(|| invalid("selected Script attachments have no staged root".into()))?;
-        let filesystem = root
-            .script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone());
+        let filesystem =
+            root.script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone());
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
@@ -288,7 +295,8 @@ impl RuntimeContext {
             .map(|owner| owner.filesystem.clone())
     }
     pub(crate) fn worker_attachments(&self) -> Option<Rc<CapturedWorkerAttachments>> {
-        self.worker_attachment_inventory().filter(|receipt| receipt.root.is_some())
+        self.worker_attachment_inventory()
+            .filter(|receipt| receipt.root.is_some())
     }
 
     pub(super) fn worker_attachment_inventory(&self) -> Option<Rc<CapturedWorkerAttachments>> {

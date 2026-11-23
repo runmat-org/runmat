@@ -224,17 +224,17 @@ mod state;
 mod worker_attachments;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_shared_roots;
-#[cfg(not(target_arch = "wasm32"))]
-#[doc(hidden)]
-pub use worker_shared_roots::{
-    SelectedSharedWorkerTaskHook, SelectedWorkerSharedInput, SelectedWorkerSharedRoots, WorkerSharedReadGrant, WorkerSharedReadRoot,
-    MAX_WORKER_SHARED_ROOTS,
-};
 pub use worker_attachments::{
     CapturedTaskHookSource, CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot,
     SelectedAttachedTaskHook, WorkerAttachedFile, WorkerAttachmentInvocation,
     WorkerAttachmentsGuard, WorkerTaskHook, MAX_WORKER_ATTACHMENT_ENTRIES,
     MAX_WORKER_ATTACHMENT_METADATA_BYTES, MAX_WORKER_ATTACHMENT_PATH_BYTES,
+};
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use worker_shared_roots::{
+    SelectedSharedWorkerTaskHook, SelectedWorkerSharedInput, SelectedWorkerSharedRoots,
+    WorkerSharedReadGrant, WorkerSharedReadRoot, MAX_WORKER_SHARED_ROOTS,
 };
 mod super_constructor;
 mod tcp;

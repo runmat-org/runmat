@@ -779,8 +779,14 @@ async fn verify_language_attachments(
     for (case, expected) in [
         (AttachedHookCase::StartupFailure, "Fixture:AttachedStartup"),
         (AttachedHookCase::FinishFailure, "Fixture:AttachedFinish"),
-        (AttachedHookCase::FolderStartupFailure, "Fixture:AttachedStartup"),
-        (AttachedHookCase::FolderFinishFailure, "Fixture:AttachedFinish"),
+        (
+            AttachedHookCase::FolderStartupFailure,
+            "Fixture:AttachedStartup",
+        ),
+        (
+            AttachedHookCase::FolderFinishFailure,
+            "Fixture:AttachedFinish",
+        ),
     ] {
         let call = submit_language_attachments(config, case).await;
         let terminal = await_hook_job(client, &call).await;

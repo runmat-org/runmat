@@ -22,7 +22,8 @@ pub struct LocalSupervisor {
     _authority: runmat_filesystem::ExclusiveFileLock,
     script_admission: Option<super::config::SelectedScriptHostAdmission>,
     #[cfg(target_os = "linux")]
-    pub(super) shared_root_issuer: std::sync::OnceLock<Arc<super::shared_root_profile::LinuxSharedRootIssuer>>,
+    pub(super) shared_root_issuer:
+        std::sync::OnceLock<Arc<super::shared_root_profile::LinuxSharedRootIssuer>>,
     pub(super) config: LocalSupervisorConfig,
     pub(super) store: Mutex<JobStore>,
     pub(super) scheduler: Mutex<super::scheduler::DurableScheduler>,
@@ -217,7 +218,9 @@ impl LocalSupervisor {
                 Ok((
                     match graph_shared_roots {
                         Some(roots) => JobStore::prepare_graph_record_with_shared_roots(
-                            validated, organization, Some(roots),
+                            validated,
+                            organization,
+                            Some(roots),
                         )?,
                         None => JobStore::prepare_graph_record(validated, organization)?,
                     },
@@ -496,13 +499,20 @@ impl LocalSupervisor {
                 let original = store.validated_request(record.handle.id)?;
                 if let Some(retained) = &original.graph_shared_roots {
                     let attempt = assignment.as_ref().ok_or_else(|| {
-                        NativeExecutionError::Protocol("shared directories lack the original Graph assignment".into())
+                        NativeExecutionError::Protocol(
+                            "shared directories lack the original Graph assignment".into(),
+                        )
                     })?;
                     let issuer = self.shared_root_issuer.get().ok_or_else(|| {
-                        NativeExecutionError::Configuration("original shared directory profile is no longer live".into())
+                        NativeExecutionError::Configuration(
+                            "original shared directory profile is no longer live".into(),
+                        )
                     })?;
-                    let super::store::PersistedWorkload::Graph { submission } = &original.workload else {
-                        return Err(NativeExecutionError::Protocol("shared directories lack the retained Graph request".into()));
+                    let super::store::PersistedWorkload::Graph { submission } = &original.workload
+                    else {
+                        return Err(NativeExecutionError::Protocol(
+                            "shared directories lack the retained Graph request".into(),
+                        ));
                     };
                     let offer = issuer.offer(
                         retained,
@@ -511,9 +521,14 @@ impl LocalSupervisor {
                         submission.request_digest()?,
                         attempt.request.task.deadline_unix_millis,
                     )?;
-                    return match super::driver_shared_roots::launch(command, attempt, offer).await? {
-                        super::driver_shared_roots::DetachedSharedLaunch::Committed(pid) => Ok(Ok(pid)),
-                        super::driver_shared_roots::DetachedSharedLaunch::ReleaseUnconfirmed(message) => Ok(Err(message)),
+                    return match super::driver_shared_roots::launch(command, attempt, offer).await?
+                    {
+                        super::driver_shared_roots::DetachedSharedLaunch::Committed(pid) => {
+                            Ok(Ok(pid))
+                        }
+                        super::driver_shared_roots::DetachedSharedLaunch::ReleaseUnconfirmed(
+                            message,
+                        ) => Ok(Err(message)),
                     };
                 }
             }
@@ -522,7 +537,8 @@ impl LocalSupervisor {
                 NativeExecutionError::Protocol("batch driver did not expose a process id".into())
             })?;
             Ok::<_, NativeExecutionError>(Ok(pid))
-        }.await;
+        }
+        .await;
         let process_id = match launched {
             Ok(Ok(process_id)) => process_id,
             Ok(Err(message)) => {

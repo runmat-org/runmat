@@ -192,8 +192,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     assert!(crate::worker::open_staged_graph_in_store(wrong_resources, &artifacts).is_err());
     let scratch = tempfile::tempdir().unwrap();
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
-    let changed =
-        crate::worker::open_staged_graph_in_store(reference.clone(), &artifacts).unwrap();
+    let changed = crate::worker::open_staged_graph_in_store(reference.clone(), &artifacts).unwrap();
     assert!(changed.empty_attachment_inventory.is_none());
     let mut changed_request = changed.program.request;
     changed_inputs(&mut changed_request);
@@ -216,8 +215,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         "changed projection must refuse before worker effects"
     );
     assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
-    let opened =
-        crate::worker::open_staged_graph_in_store(reference, &artifacts).unwrap();
+    let opened = crate::worker::open_staged_graph_in_store(reference, &artifacts).unwrap();
     assert!(opened.program.attached_task_hooks.is_none());
     assert!(opened.script_grant.is_some());
     assert!(opened.empty_attachment_inventory.is_none());

@@ -197,7 +197,7 @@ parallel_entry!(
     BuiltinInferenceRule::Identity(crate::IdentityInferenceRule::new(infer_job)),
     documentation::for_entry(
         "batch",
-        "Submit a function as a durable local or selected remote job."
+        "Submit a script, expression or function as a durable local or remote job."
     ),
     BATCH_DESCRIPTOR,
     BuiltinContractMaturity::Incomplete,

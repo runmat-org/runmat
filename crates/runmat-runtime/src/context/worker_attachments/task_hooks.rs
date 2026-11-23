@@ -157,9 +157,14 @@ impl CapturedWorkerAttachments {
                 .ok_or("a folder hook must name its attached parent")?;
             if !is_portable_relative(child)
                 || basename != kind.file_name()
-                || !self.entries().iter().any(|entry| entry.logical_name == parent)
+                || !self
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.logical_name == parent)
             {
-                return Err("the captured hook is not a direct child of a listed attachment".into());
+                return Err(
+                    "the captured hook is not a direct child of a listed attachment".into(),
+                );
             }
         }
         Ok(file.or(from_folder))

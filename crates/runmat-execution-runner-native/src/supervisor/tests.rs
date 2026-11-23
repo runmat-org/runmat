@@ -1144,27 +1144,35 @@ async fn verify_empty_attached_hook_inventory(
     config.execution.local_memory_capacity_bytes = Some(config.execution.worker_memory_bytes);
     config.execution.local_cpu_capacity_millicores = Some(config.execution.worker_cpu_millicores);
     let supervisor = LocalSupervisor::open(config.clone()).unwrap();
-    let context = supervisor.execution_context(Some("retained-graph-key")).await.unwrap();
+    let context = supervisor
+        .execution_context(Some("retained-graph-key"))
+        .await
+        .unwrap();
     let task = submission.task.as_mut().unwrap();
     task.request.scope_id = context.scope_id;
     task.request.pool_id = context.pool_id;
     #[cfg(target_os = "linux")]
     let shared = check_shared_roots.then(ConfinedRootsFixture::new);
     #[cfg(target_os = "linux")]
-    let profile = shared
-        .as_ref()
-        .map(|fixture| supervisor.capture_shared_root_profile(fixture.configured()).unwrap());
+    let profile = shared.as_ref().map(|fixture| {
+        supervisor
+            .capture_shared_root_profile(fixture.configured())
+            .unwrap()
+    });
     let store = supervisor.store.lock().await;
     #[cfg(target_os = "linux")]
     let (record, _) = if let Some(profile) = &profile {
         let fixture = shared.as_ref().unwrap();
-        assert!(profile.select(&[runmat_execution::Digest::sha256(b"unapproved")]).is_err());
+        assert!(profile
+            .select(&[runmat_execution::Digest::sha256(b"unapproved")])
+            .is_err());
         let original = profile.select(&fixture.identifiers).unwrap();
         let prepared = JobStore::prepare_graph_record_with_shared_roots(
             submission.clone().into_validated().unwrap(),
             Default::default(),
             Some(original),
-        ).unwrap();
+        )
+        .unwrap();
         let (record, created, snapshot) = store.create_prepared_graph(prepared, None, 1).unwrap();
         drop(snapshot);
         (record, created)
@@ -1181,26 +1189,36 @@ async fn verify_empty_attached_hook_inventory(
     let task = submission.task.as_ref().unwrap();
     let mut scheduler = supervisor.scheduler.lock().await;
     scheduler.tick().unwrap();
-    let assigned = scheduler.admit(job, task).unwrap().into_iter().find_map(|action| {
-        match action {
+    let assigned = scheduler
+        .admit(job, task)
+        .unwrap()
+        .into_iter()
+        .find_map(|action| match action {
             DriverAction::Launch(assignment) => Some(assignment),
             _ => None,
-        }
-    }).expect("the retained Graph was assigned a local attempt");
+        })
+        .expect("the retained Graph was assigned a local attempt");
     let directory = store.job_dir(job);
     #[cfg(target_os = "linux")]
     if check_shared_roots {
-        let refusal = super::driver_files::load_driver_invocation(&directory, None).err().unwrap();
-        assert!(refusal.to_string().contains(
-            "selected shared directories require the original detached bootstrap",
-        ));
+        let refusal = super::driver_files::load_driver_invocation(&directory, None)
+            .err()
+            .unwrap();
+        assert!(refusal
+            .to_string()
+            .contains("selected shared directories require the original detached bootstrap",));
     }
-    store.assign_program(job, &super::DurableProgramAttempt {
-        schema_version: 1,
-        request: assigned.clone(),
-        config: config.execution.clone(),
-        job_directory: directory.clone(),
-    }).unwrap();
+    store
+        .assign_program(
+            job,
+            &super::DurableProgramAttempt {
+                schema_version: 1,
+                request: assigned.clone(),
+                config: config.execution.clone(),
+                job_directory: directory.clone(),
+            },
+        )
+        .unwrap();
     let lease = super::DurableAttemptLease::acquire_for_job(&directory, &assigned, job)
         .unwrap()
         .with_original_graph_hook_capture(submission.attached_task_hooks.as_ref())
@@ -1209,11 +1227,13 @@ async fn verify_empty_attached_hook_inventory(
     drop(scheduler);
     drop(store);
 
-    let artifacts = crate::local_store::ArtifactStore::new(config.paths.root.join("artifacts")).unwrap();
+    let artifacts =
+        crate::local_store::ArtifactStore::new(config.paths.root.join("artifacts")).unwrap();
     let objects = crate::FilesystemObjectStore::open(
         config.paths.root.join("objects"),
         config.execution.max_object_bytes,
-    ).unwrap();
+    )
+    .unwrap();
     let provider = crate::process_provider::NativeProcessProvider {
         config: &config.execution,
         artifacts: &artifacts,
@@ -1232,7 +1252,8 @@ async fn verify_empty_attached_hook_inventory(
             None,
             None,
             Some(&transfer),
-        ).unwrap();
+        )
+        .unwrap();
         let crate::protocol::WorkerLaunchRequest::StagedGraph(selected_graph) = &selected else {
             panic!("expected selected staged Graph");
         };
@@ -1242,51 +1263,95 @@ async fn verify_empty_attached_hook_inventory(
         verify_selected_shared_roots_child(&artifacts, &selected, transfer).await;
     }
     let (launch, _) = crate::driver::process::graph::prepare(
-        &provider, &assigned, task, submission.request.clone(), job, None, None,
-    ).unwrap();
+        &provider,
+        &assigned,
+        task,
+        submission.request.clone(),
+        job,
+        None,
+        None,
+    )
+    .unwrap();
     let crate::protocol::WorkerLaunchRequest::StagedGraph(launch) = launch else {
         panic!("the retained job must use a verified staged worker launch");
     };
     let reference = launch.staged_graph_v10;
     let opened = crate::worker::open_staged_graph_in_store(reference.clone(), &artifacts).unwrap();
-    let inventory = opened.empty_attachment_inventory.expect("verified durable empty inventory");
-    let assigned = opened.program.request.assignment.expect("worker placement is installed");
-    let runtime = RuntimeContext::new(Rc::new(runmat_runtime::execution::RuntimeExecutionService::new()));
+    let inventory = opened
+        .empty_attachment_inventory
+        .expect("verified durable empty inventory");
+    let assigned = opened
+        .program
+        .request
+        .assignment
+        .expect("worker placement is installed");
+    let runtime = RuntimeContext::new(Rc::new(
+        runmat_runtime::execution::RuntimeExecutionService::new(),
+    ));
     let _assignment = runtime.enter_execution_assignment(Some(assigned.clone()));
     let _job = runtime.enter_execution_job(Some(job));
     #[cfg(target_os = "linux")]
     if let Some((fixture, profile)) = shared.as_ref().zip(profile.as_ref()) {
-        verify_confined_shared_reads(fixture, &supervisor, profile, &directory, &lease, &runtime, &_job, &assigned).await;
+        verify_confined_shared_reads(
+            fixture,
+            &supervisor,
+            profile,
+            &directory,
+            &lease,
+            &runtime,
+            &_job,
+            &assigned,
+        )
+        .await;
     }
     #[cfg(not(target_os = "linux"))]
     let _ = check_shared_roots;
-    assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Startup).is_err());
+    assert!(runtime
+        .resolve_certified_attached_task_hook(WorkerTaskHook::Startup)
+        .is_err());
     {
         let _inventory = runtime.enter_worker_attachments(Some(inventory));
         for hook in [WorkerTaskHook::Startup, WorkerTaskHook::Finish] {
-            assert!(runtime.resolve_certified_attached_task_hook(hook).unwrap().is_none());
+            assert!(runtime
+                .resolve_certified_attached_task_hook(hook)
+                .unwrap()
+                .is_none());
         }
-        assert!(runmat_runtime::parallel::current::attached_files(&runtime, None).is_err(),
-            "a root-free decision must never grant data access");
+        assert!(
+            runmat_runtime::parallel::current::attached_files(&runtime, None).is_err(),
+            "a root-free decision must never grant data access"
+        );
         {
-            let _foreign = runtime.enter_execution_job(Some(runmat_execution::JobId::derive(&[b"foreign-job"])));
-            assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
+            let _foreign = runtime
+                .enter_execution_job(Some(runmat_execution::JobId::derive(&[b"foreign-job"])));
+            assert!(runtime
+                .resolve_certified_attached_task_hook(WorkerTaskHook::Finish)
+                .is_err());
         }
         let mut successor = assigned;
         successor.attempt_id = runmat_execution::identity::AttemptId::derive(&[b"other-attempt"]);
         let _foreign = runtime.enter_execution_assignment(Some(successor));
-        assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
+        assert!(runtime
+            .resolve_certified_attached_task_hook(WorkerTaskHook::Finish)
+            .is_err());
     }
-    assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
+    assert!(runtime
+        .resolve_certified_attached_task_hook(WorkerTaskHook::Finish)
+        .is_err());
 
     // Older or ordinary staged Graph bytes also omit attached_task_hooks, but
     // the authenticated payload has no durable job and cannot prove absence.
-    let ordinary = artifacts.put_streamed_graph(&crate::protocol::BorrowedStoredGraph {
-        request: &submission.request,
-        attached_task_hooks: None,
-        #[cfg(target_os = "linux")]
-        shared_root_transfer: None,
-    }, runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES).unwrap();
+    let ordinary = artifacts
+        .put_streamed_graph(
+            &crate::protocol::BorrowedStoredGraph {
+                request: &submission.request,
+                attached_task_hooks: None,
+                #[cfg(target_os = "linux")]
+                shared_root_transfer: None,
+            },
+            runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
+        )
+        .unwrap();
     let mut ordinary_ref = reference;
     ordinary_ref.artifact_id = ordinary.id;
     ordinary_ref.stored_digest = ordinary.digest;
@@ -1322,8 +1387,10 @@ async fn verify_selected_shared_roots_child(
     transfer: super::AuthorizedSharedRootTransfer<'_>,
 ) {
     use runmat_process_host::{
-        ipc::{private_control::PrivateControlListener, read_payload, write_payload, FrameLimits,
-            IpcByteCounter, MeteredIo},
+        ipc::{
+            private_control::PrivateControlListener, read_payload, write_payload, FrameLimits,
+            IpcByteCounter, MeteredIo,
+        },
         HostCommand, StdioPolicy,
     };
     use std::time::Duration;
@@ -1335,7 +1402,9 @@ async fn verify_selected_shared_roots_child(
         "supervisor::tests::selected_shared_roots_graph_child".into(),
         "--nocapture".into(),
     ];
-    command.environment.insert(SHARED_ROOT_FIXTURE_CHILD_ENV.into(), "1".into());
+    command
+        .environment
+        .insert(SHARED_ROOT_FIXTURE_CHILD_ENV.into(), "1".into());
     command.environment.insert(
         crate::driver::NATIVE_ARTIFACT_STORE_ROOT_ENV.into(),
         artifacts.root().to_str().unwrap().into(),
@@ -1343,22 +1412,32 @@ async fn verify_selected_shared_roots_child(
     command.stdio = StdioPolicy::PrivateControl(listener.endpoint().clone());
     let mut child = command.spawn().await.unwrap();
     let pid = child.id().unwrap();
-    let limits = FrameLimits { max_message_bytes: crate::worker::WORKER_MAX_MESSAGE_BYTES };
+    let limits = FrameLimits {
+        max_message_bytes: crate::worker::WORKER_MAX_MESSAGE_BYTES,
+    };
     let completion = tokio::time::timeout(Duration::from_secs(15), async {
         let control = listener.accept().await.unwrap();
         control.check_exact_linux_child(pid).unwrap();
         let mut reader = control.reader;
         let mut writer = MeteredIo::new(control.writer, IpcByteCounter::default());
-        write_payload(&mut writer, &serde_json::to_vec(launch).unwrap(), limits).await.unwrap();
+        write_payload(&mut writer, &serde_json::to_vec(launch).unwrap(), limits)
+            .await
+            .unwrap();
         transfer.send(&mut writer, pid).await.unwrap();
         let payload = read_payload(&mut reader, limits).await.unwrap();
-        let message: crate::protocol::WorkerProcessMessage = serde_json::from_slice(&payload).unwrap();
-        let crate::protocol::WorkerProcessMessage::InfrastructureFailure { message } = message else {
+        let message: crate::protocol::WorkerProcessMessage =
+            serde_json::from_slice(&payload).unwrap();
+        let crate::protocol::WorkerProcessMessage::InfrastructureFailure { message } = message
+        else {
             panic!("descriptor delivery alone must not admit a Graph without attempt scratch");
         };
-        assert!(message.contains("selected Graph attempt scratch is absent"), "{message}");
+        assert!(
+            message.contains("selected Graph attempt scratch is absent"),
+            "{message}"
+        );
         child.wait_and_retire_tree().await.unwrap()
-    }).await;
+    })
+    .await;
     let exit = match completion {
         Ok(exit) => exit,
         Err(error) => {
@@ -1387,13 +1466,24 @@ impl ConfinedRootsFixture {
             runmat_execution::Digest::sha256(b"profile:root-a:1"),
             runmat_execution::Digest::sha256(b"profile:root-b:1"),
         ];
-        Self { scratch, first, second, identifiers }
+        Self {
+            scratch,
+            first,
+            second,
+            identifiers,
+        }
     }
 
     fn configured(&self) -> Vec<(runmat_execution::Digest, std::fs::File)> {
         vec![
-            (self.identifiers[0], std::fs::File::open(&self.first).unwrap()),
-            (self.identifiers[1], std::fs::File::open(&self.second).unwrap()),
+            (
+                self.identifiers[0],
+                std::fs::File::open(&self.first).unwrap(),
+            ),
+            (
+                self.identifiers[1],
+                std::fs::File::open(&self.second).unwrap(),
+            ),
         ]
     }
 }
@@ -1411,13 +1501,18 @@ async fn verify_confined_shared_reads(
     assignment: &runmat_execution::ProgramExecutionAssignment,
 ) {
     use std::{fs, io::Read};
-    let different_issuer = supervisor.capture_shared_root_profile(fixture.configured()).unwrap();
+    let different_issuer = supervisor
+        .capture_shared_root_profile(fixture.configured())
+        .unwrap();
     assert!(different_issuer.adopt(lease, runtime, job).await.is_err());
     let request = directory.join("request.json");
     let original = fs::read(&request).unwrap();
     assert!(!String::from_utf8_lossy(&original).contains(fixture.first.to_str().unwrap()));
     let mut altered: serde_json::Value = serde_json::from_slice(&original).unwrap();
-    altered["graph_shared_roots"]["ordered_grants"].as_array_mut().unwrap().reverse();
+    altered["graph_shared_roots"]["ordered_grants"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
     fs::write(&request, serde_json::to_vec(&altered).unwrap()).unwrap();
     assert!(profile.adopt(lease, runtime, job).await.is_err());
 
@@ -1427,13 +1522,17 @@ async fn verify_confined_shared_reads(
     let super::store::PersistedWorkload::Graph { submission } = &altered.workload else {
         panic!("expected the original retained Graph");
     };
-    altered.request_digest = altered.bind_content_digest(submission.request_digest().unwrap()).unwrap();
+    altered.request_digest = altered
+        .bind_content_digest(submission.request_digest().unwrap())
+        .unwrap();
     fs::write(&request, serde_json::to_vec(&altered).unwrap()).unwrap();
     assert!(profile.adopt(lease, runtime, job).await.is_err());
     fs::write(&request, original).unwrap();
     {
         let foreign = runmat_execution::ProgramExecutionAssignment {
-            worker_id: runmat_execution::identity::WorkerId::derive(&[b"foreign-shared-root-worker"]),
+            worker_id: runmat_execution::identity::WorkerId::derive(&[
+                b"foreign-shared-root-worker",
+            ]),
             ..assignment.clone()
         };
         let _foreign = runtime.enter_execution_assignment(Some(foreign));

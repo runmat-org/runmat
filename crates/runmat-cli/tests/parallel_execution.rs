@@ -200,6 +200,12 @@ catch err
   caught = strcmp(err.identifier,'Batch:Expected');
 end
 assert(caught);
+setSchedulerMessageHandler(@disp);
+dctSchedulerMessage(2,'CLIENT_SCHEDULER_%d',7);
+m = batch('dctSchedulerMessage(1,''WORKER_SCHEDULER_%d'',8); messaged = 1;');
+wait(m);
+r = load(m);
+assert(r.messaged == 1);
 fprintf('BATCH_SCRIPT_OK\n');
 "#,
             root = workspace.path().display()
@@ -212,7 +218,10 @@ fprintf('BATCH_SCRIPT_OK\n');
     assert!(
         output.status.success() && stdout.contains("BATCH_SCRIPT_OK"),
         "batch Script jobs failed. stdout: {stdout} stderr: {stderr}"
-    );
+    );    // The client handler receives client messages only; a worker's
+    // scheduler messages stay in that worker, as in MATLAB.
+    assert!(stdout.contains("CLIENT_SCHEDULER_7"), "stdout: {stdout}");
+    assert!(!stdout.contains("WORKER_SCHEDULER_8"), "stdout: {stdout}");
 }
 
 #[test]

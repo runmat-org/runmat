@@ -73,11 +73,13 @@ pub(super) fn load_driver_invocation_with(
 pub(super) fn load_driver_invocation_with_bootstrap(
     job_dir: &Path,
     assigned: Option<AttemptId>,
-) -> NativeExecutionResult<(BatchDriverInvocation, Option<super::driver_shared_roots::PendingCommit>)> {
+) -> NativeExecutionResult<(
+    BatchDriverInvocation,
+    Option<super::driver_shared_roots::PendingCommit>,
+)> {
     let mut pending_commit = None;
-    let invocation = load_driver_invocation_inner(
-        job_dir, assigned, read_json, Some(&mut pending_commit),
-    )?;
+    let invocation =
+        load_driver_invocation_inner(job_dir, assigned, read_json, Some(&mut pending_commit))?;
     Ok((invocation, pending_commit))
 }
 
@@ -85,8 +87,9 @@ fn load_driver_invocation_inner(
     job_dir: &Path,
     assigned: Option<AttemptId>,
     read_request: impl FnOnce(&Path) -> NativeExecutionResult<PersistedRequest>,
-    #[cfg(target_os = "linux")]
-    pending_commit: Option<&mut Option<super::driver_shared_roots::PendingCommit>>,
+    #[cfg(target_os = "linux")] pending_commit: Option<
+        &mut Option<super::driver_shared_roots::PendingCommit>,
+    >,
 ) -> NativeExecutionResult<BatchDriverInvocation> {
     if !job_dir.is_absolute() {
         return Err(NativeExecutionError::Configuration(
@@ -119,13 +122,19 @@ fn load_driver_invocation_inner(
         if !matches!(&request.workload, PersistedWorkload::Graph { submission }
             if submission.task.is_some() && !submission.is_script_workspace())
         {
-            return Err(invalid("shared roots require an original assigned Graph job"));
+            return Err(invalid(
+                "shared roots require an original assigned Graph job",
+            ));
         }
         #[cfg(not(target_os = "linux"))]
-        return Err(invalid("detached shared directory startup is only supported on Linux"));
+        return Err(invalid(
+            "detached shared directory startup is only supported on Linux",
+        ));
         #[cfg(target_os = "linux")]
         if pending_commit.is_none() {
-            return Err(invalid("selected shared directories require the original detached bootstrap"));
+            return Err(invalid(
+                "selected shared directories require the original detached bootstrap",
+            ));
         }
     }
     match request.workload {
@@ -199,11 +208,15 @@ fn load_driver_invocation_inner(
             submission.idempotency_key = None;
             submission.validate_retained()?;
             let digest = submission.request_digest()?;
-            let selected_digest = request.graph_shared_roots.as_ref()
+            let selected_digest = request
+                .graph_shared_roots
+                .as_ref()
                 .map(|roots| roots.bind_request(digest))
-                .transpose()?.unwrap_or(digest);
+                .transpose()?
+                .unwrap_or(digest);
             if super::store::bind_organization(selected_digest, request.local_fea_organization)
-                != request.request_digest {
+                != request.request_digest
+            {
                 return Err(NativeExecutionError::Protocol(
                     "durable graph request no longer matches its identity".into(),
                 ));
@@ -216,19 +229,26 @@ fn load_driver_invocation_inner(
                 let lease = if let Some(retained) = &request.graph_shared_roots {
                     let record: super::LocalJobRecord = read_json(&job_dir.join("record.json"))?;
                     record.validate()?;
-                    if record.handle != request.handle || record.request_digest != request.request_digest
+                    if record.handle != request.handle
+                        || record.request_digest != request.request_digest
                         || record.local_fea_organization != request.local_fea_organization
                         || record.workload_kind != super::LocalJobWorkloadKind::Graph
                         || record.state.is_terminal()
                     {
-                        return Err(invalid("shared directories differ from the original retained Graph record"));
+                        return Err(invalid(
+                            "shared directories differ from the original retained Graph record",
+                        ));
                     }
                     let (roots, commit) = super::driver_shared_roots::receive(
-                        retained, &attempt, directory_id, digest,
+                        retained,
+                        &attempt,
+                        directory_id,
+                        digest,
                     )?;
                     let mut lease = lease;
                     lease.install_driver_shared_roots(roots)?;
-                    *pending_commit.expect("selected driver bootstrap owner was checked") = Some(commit);
+                    *pending_commit.expect("selected driver bootstrap owner was checked") =
+                        Some(commit);
                     lease
                 } else {
                     lease

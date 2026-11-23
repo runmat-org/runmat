@@ -1,7 +1,7 @@
 use runmat_process_host::ipc::FrameLimits;
 use runmat_runtime::context::{
-    CapturedWorkerAttachments, ProgramExecutionJobGuard, RuntimeContext,
-    SelectedWorkerSharedRoots, WorkerSharedReadGrant,
+    CapturedWorkerAttachments, ProgramExecutionJobGuard, RuntimeContext, SelectedWorkerSharedRoots,
+    WorkerSharedReadGrant,
 };
 use std::rc::Rc;
 
@@ -72,7 +72,10 @@ async fn run_parquet_worker(
         pool_attachments,
         shared_hook_graph: _,
     } = bootstrap.take_launch()?;
-    let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request else {
+    let WorkerLaunchRequest::SelectedParquet {
+        selected_parquet_v1,
+    } = request
+    else {
         return Err(NativeExecutionError::Protocol(
             "selected Parquet worker requires a Parquet launch".into(),
         ));
@@ -163,9 +166,7 @@ async fn run_program_worker(
             .await
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?,
         None => match independent_fea_host {
-            Some(host) => {
-                host.run_future(execute).await
-            }
+            Some(host) => host.run_future(execute).await,
             None => execute.await,
         },
     };
@@ -229,8 +230,7 @@ async fn execute_launch(
     shared_hook_graph: Option<SharedHookGraph>,
 ) -> NativeExecutionResult<WorkerExecutionOutcome> {
     if shared_hook_graph.is_some()
-        && (!matches!(&request, WorkerLaunchRequest::StagedGraph(_))
-            || pool_attachments.is_some())
+        && (!matches!(&request, WorkerLaunchRequest::StagedGraph(_)) || pool_attachments.is_some())
     {
         return Err(NativeExecutionError::Protocol(
             "shared hook directories require their original durable Graph".into(),
@@ -262,9 +262,14 @@ async fn execute_launch(
             )),
         },
         WorkerLaunchRequest::Reserved(reserved) => {
-            let (response, captured) =
-                console::execute_reserved(*reserved, None, channel.writer().clone(), collective, pool_attachments)
-                    .await?;
+            let (response, captured) = console::execute_reserved(
+                *reserved,
+                None,
+                channel.writer().clone(),
+                collective,
+                pool_attachments,
+            )
+            .await?;
             let console = captured
                 .as_ref()
                 .map(|capture| capture.transcript.receipt())
@@ -341,15 +346,18 @@ async fn execute_staged_graph(
         None => (open_staged_graph(reference)?, None),
     };
     let VerifiedOpenedGraph {
-        program: StoredGraphProgram {
-            request,
-            attached_task_hooks,
-            ..
-        },
+        program:
+            StoredGraphProgram {
+                request,
+                attached_task_hooks,
+                ..
+            },
         script_grant,
         empty_attachment_inventory,
     } = opened;
-    if pool_attachments.is_some() && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some()) {
+    if pool_attachments.is_some()
+        && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some())
+    {
         return Err(NativeExecutionError::Protocol(
             "pool attachments cannot share a durable Graph invocation".into(),
         ));
@@ -365,7 +373,11 @@ async fn execute_staged_graph(
         .as_ref()
         .and_then(|controls| controls.console);
     if console_budget.is_some() || attached_task_hooks.is_some() || pool_attachments.is_some() {
-        let pool_memory = pool_attachments.as_ref().map(|data| data.memory_bytes()).transpose()?.unwrap_or_default();
+        let pool_memory = pool_attachments
+            .as_ref()
+            .map(|data| data.memory_bytes())
+            .transpose()?
+            .unwrap_or_default();
         let original_floor = request
             .input_allocation_floor_bytes(wire_bytes)
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?
@@ -509,7 +521,9 @@ pub(crate) struct VerifiedOpenedGraph {
     pub(crate) empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
 }
 
-fn open_staged_graph(reference: StagedGraphWorkerReference) -> NativeExecutionResult<VerifiedOpenedGraph> {
+fn open_staged_graph(
+    reference: StagedGraphWorkerReference,
+) -> NativeExecutionResult<VerifiedOpenedGraph> {
     use runmat_execution::identity::ArtifactId;
 
     let expected_id =
@@ -563,7 +577,11 @@ pub(crate) fn open_staged_graph_in_store(
     )?;
     #[cfg(target_os = "linux")]
     if stored.shared_root_transfer
-        != reference.shared_root_ticket.as_deref().map(crate::shared_root_transfer::SharedRootTicket::fingerprint).transpose()?
+        != reference
+            .shared_root_ticket
+            .as_deref()
+            .map(crate::shared_root_transfer::SharedRootTicket::fingerprint)
+            .transpose()?
     {
         return Err(NativeExecutionError::Protocol(
             "private shared directory ticket differs from the exact staged Graph".into(),
@@ -609,14 +627,18 @@ pub(crate) fn open_staged_graph_in_store(
         && stored.attached_task_hooks.is_none()
         && reference.assignment.backend == runmat_execution::PoolBackend::LocalProcesses
     {
-        stored.request.job_id.map(|job| {
-            CapturedWorkerAttachments::from_certified_empty_graph_hook_inventory(
-                reference.assignment.clone(),
-                job,
-            )
-            .map(Rc::new)
-            .map_err(NativeExecutionError::Protocol)
-        }).transpose()?
+        stored
+            .request
+            .job_id
+            .map(|job| {
+                CapturedWorkerAttachments::from_certified_empty_graph_hook_inventory(
+                    reference.assignment.clone(),
+                    job,
+                )
+                .map(Rc::new)
+                .map_err(NativeExecutionError::Protocol)
+            })
+            .transpose()?
     } else {
         None
     };

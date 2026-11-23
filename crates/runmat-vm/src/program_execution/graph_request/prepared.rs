@@ -321,8 +321,13 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
         ),
         Err(error) => return failure(format!("worker rejected graph input: {error}")),
     };
-    if let Err(error) =
-        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Startup, &selected_runtime, &job).await
+    if let Err(error) = invoke_task_hook(
+        &mut task_hooks,
+        WorkerTaskHook::Startup,
+        &selected_runtime,
+        &job,
+    )
+    .await
     {
         return graph_runtime_failure_response(error, &selected_runtime, &selected);
     }
@@ -422,8 +427,13 @@ pub async fn execute_prepared_graph_request_with_task_hooks(
     // hook exception/cancellation behavior is independently known, preserve
     // the original body failure and run finish only after a validated success.
     drop(_selected_bound_invoker);
-    if let Err(error) =
-        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Finish, &selected_runtime, &job).await
+    if let Err(error) = invoke_task_hook(
+        &mut task_hooks,
+        WorkerTaskHook::Finish,
+        &selected_runtime,
+        &job,
+    )
+    .await
     {
         return graph_runtime_failure_response(error, &selected_runtime, &selected);
     }
@@ -465,7 +475,11 @@ async fn invoke_task_hook(
         .scope(async {
             match candidate {
                 Some(candidate) => hooks.invoke(hook, candidate, runtime).await,
-                None => hooks.invoke_shared_after_attached_miss(hook, runtime, job).await,
+                None => {
+                    hooks
+                        .invoke_shared_after_attached_miss(hook, runtime, job)
+                        .await
+                }
             }
         })
         .await;

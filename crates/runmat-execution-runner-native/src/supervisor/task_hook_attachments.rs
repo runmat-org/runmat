@@ -172,13 +172,11 @@ impl ExplicitGraphTaskHooks {
                         name,
                         digest,
                         source,
-                    } => {
-                        GraphAttachment::Hook(ExplicitTaskHookFile {
-                            name,
-                            digest,
-                            source,
-                        })
-                    }
+                    } => GraphAttachment::Hook(ExplicitTaskHookFile {
+                        name,
+                        digest,
+                        source,
+                    }),
                     CapturedGraphAttachment::File {
                         name,
                         listed,
@@ -590,7 +588,9 @@ impl ExplicitGraphTaskHooks {
         if matches!(intent, AttachmentStagingIntent::Graph) {
             // Validation proves the complete listed/direct-child tier. No
             // deeper directory or staged path is searched at invocation.
-            CapturedWorkerAttachments::from_certified_graph_hook_inventory(invocation, root, sources)
+            CapturedWorkerAttachments::from_certified_graph_hook_inventory(
+                invocation, root, sources,
+            )
         } else {
             CapturedWorkerAttachments::from_host_root(invocation, root)
         }
@@ -617,7 +617,8 @@ fn validate_source(source: &PinnedAttachmentSource, file: bool) -> Result<(), St
 }
 
 fn role(name: &str) -> Result<WorkerTaskHook, String> {
-    attachment_hook_role(name).ok_or_else(|| "Graph task hook must name an exact hook .m file".into())
+    attachment_hook_role(name)
+        .ok_or_else(|| "Graph task hook must name an exact hook .m file".into())
 }
 
 fn attachment_hook_role(name: &str) -> Option<WorkerTaskHook> {

@@ -89,9 +89,14 @@ fn kernel_attempt_lease_is_exclusive_original_bound_and_keeps_its_inode() {
     assert!(unbound.validate_graph_hook_capture(None).is_err());
     let empty = unbound.with_original_graph_hook_capture(None).unwrap();
     assert!(empty.validate_graph_hook_capture(None).is_ok());
-    assert!(empty.validate_graph_hook_capture(Some(&original_hook)).is_err());
-    assert!(empty.with_original_graph_hook_capture(Some(&original_hook)).is_err());
-    let lease = DurableAttemptLease::acquire_for_job(&directory, &request, job).unwrap()
+    assert!(empty
+        .validate_graph_hook_capture(Some(&original_hook))
+        .is_err());
+    assert!(empty
+        .with_original_graph_hook_capture(Some(&original_hook))
+        .is_err());
+    let lease = DurableAttemptLease::acquire_for_job(&directory, &request, job)
+        .unwrap()
         .with_original_graph_hook_capture(Some(&original_hook))
         .unwrap();
     assert_eq!(lease.job_id(), Some(job));

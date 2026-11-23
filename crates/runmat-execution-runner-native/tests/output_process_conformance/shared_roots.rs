@@ -77,7 +77,8 @@ pub(super) async fn witness() {
     let mut source = call_source(
         1,
         "function y = original_output_values(); fprintf(1,'shared-body'); y = 19; end",
-    ).await;
+    )
+    .await;
     source.console = Some(runmat_execution::console::ConsoleLimits {
         max_records: 8,
         max_text_bytes: 512,
@@ -193,10 +194,18 @@ pub(super) async fn witness() {
         .console
         .as_ref()
         .expect("the original Graph retained a transcript across the hook phases");
-    let actual: Vec<_> = transcript.records().iter().map(|record| record.text.to_string()).collect();
+    let actual: Vec<_> = transcript
+        .records()
+        .iter()
+        .map(|record| record.text.to_string())
+        .collect();
     assert_eq!(
         actual,
-        [format!("shared-startup={task}"), "shared-body".into(), format!("shared-finish={task}")]
+        [
+            format!("shared-startup={task}"),
+            "shared-body".into(),
+            format!("shared-finish={task}")
+        ]
     );
     let job_dir = root.join("jobs").join(job.handle.id.to_string());
     assert!(job_dir

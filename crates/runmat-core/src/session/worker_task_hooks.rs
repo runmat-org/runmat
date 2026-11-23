@@ -158,7 +158,8 @@ impl PreparedWorkerTaskHook {
     /// Invoke this exact compiler body once, on the original worker owner,
     /// passing the same typed task projection as getCurrentTask().
     pub async fn invoke(self, selected: &RuntimeContext) -> Result<(), RunError> {
-        self.invoke_checked(selected, validate_attached, false).await
+        self.invoke_checked(selected, validate_attached, false)
+            .await
     }
 }
 
