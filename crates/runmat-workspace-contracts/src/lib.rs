@@ -3,7 +3,6 @@
 //! with a sequence of ordinary reads or writes.
 pub mod execution;
 pub mod streaming;
-pub mod wire;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
