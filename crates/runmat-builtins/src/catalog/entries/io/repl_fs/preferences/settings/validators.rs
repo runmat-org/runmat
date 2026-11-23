@@ -12,6 +12,11 @@ const VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     description: "Proposed setting value.",
 };
 
+const USAGE: &[&str] = &[
+    "Pass the validator as ValidationFcn to addSetting or addGroup, for example addSetting(g,\"Enabled\",ValidationFcn=@matlab.settings.mustBeLogicalScalar). Every PersonalValue and TemporaryValue assignment then calls it with the proposed value before the value is stored.",
+    "The validator takes exactly one input and returns no output. It returns nothing when the value passes and throws an error when the value fails; the setting keeps its previous value.",
+];
+
 macro_rules! settings_validator {
     ($entry:ident, $outputs:ident, $failed:ident, $descriptor:ident, $docs:ident,
      $name:literal, $label:literal, $short:literal, $summary:literal, $rule:literal,
@@ -50,7 +55,10 @@ macro_rules! settings_validator {
         const $docs: BuiltinDocumentation = documentation(
             $name,
             $summary,
-            $rule,
+            &[
+                BuiltinDocumentationSection { heading: "Validate setting values", paragraphs: USAGE },
+                BuiltinDocumentationSection { heading: "Failure rule", paragraphs: &[$rule] },
+            ],
             &[BuiltinExample {
                 id: "setting-validator",
                 title: "Validate a value directly",
@@ -124,7 +132,7 @@ settings_validator!(
 const fn documentation(
     name: &'static str,
     summary: &'static str,
-    rule: &'static str,
+    sections: &'static [BuiltinDocumentationSection],
     examples: &'static [BuiltinExample],
 ) -> BuiltinDocumentation {
     BuiltinDocumentation {
@@ -135,16 +143,7 @@ const fn documentation(
         description: summary,
         keywords: &["settings", "ValidationFcn", "validator"],
         related: &["settings", "addSetting", "addGroup"],
-        sections: &[
-            BuiltinDocumentationSection {
-                heading: "Validate setting values",
-                paragraphs: &[
-                    "Pass the validator as ValidationFcn to addSetting or addGroup, for example addSetting(g,\"Enabled\",ValidationFcn=@matlab.settings.mustBeLogicalScalar). Every PersonalValue and TemporaryValue assignment then calls it with the proposed value before the value is stored.",
-                    "The validator takes exactly one input and returns no output. It returns nothing when the value passes and throws an error when the value fails; the setting keeps its previous value.",
-                ],
-            },
-            BuiltinDocumentationSection { heading: "Failure rule", paragraphs: &[rule] },
-        ],
+        sections,
         examples,
         example_exemption: None,
         faqs: &[],
@@ -209,7 +208,7 @@ const fn entry(
             semantic_kind: BuiltinSemanticKind::General,
             workspace_effect: None,
             environment_effect: None,
-            effects: &[EffectKind::MayThrow],
+            effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
             capabilities: &[],
         },
         placement: BuiltinPlacementContract {

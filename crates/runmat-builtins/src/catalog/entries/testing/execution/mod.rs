@@ -7,6 +7,8 @@ use runmat_types::{
 };
 
 mod documentation;
+mod plugin_buffer;
+pub use plugin_buffer::{STAGED_TEST_PLUGIN_RETRIEVE, STAGED_TEST_PLUGIN_STORE};
 mod inference;
 #[cfg(test)]
 mod tests;
@@ -438,76 +440,6 @@ pub const TEST_SUITE_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinit
     capabilities: &[CapabilityRequirement::Filesystem],
 });
 
-pub const STAGED_TEST_PLUGIN_STORE: &str = "__runmat_test_plugin_store_in__";
-pub const STAGED_TEST_PLUGIN_RETRIEVE: &str = "__runmat_test_plugin_retrieve_from__";
-const BUFFER_PLUGIN: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "plugin",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "The original selected authored plugin instance.",
-};
-const BUFFER: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "buffer",
-    description: "The original selected group communication buffer.",
-    ..BUFFER_PLUGIN
-};
-const BUFFER_VALUE: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "value",
-    description: "One value stored in the selected group buffer.",
-    ..BUFFER_PLUGIN
-};
-const BUFFER_KEY: BuiltinParamDescriptor = BuiltinParamDescriptor {
-    name: "DefaultData",
-    description: "Fallback option for an unwritten selected group buffer.",
-    ..BUFFER_PLUGIN
-};
-const BUFFER_STORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "plugin.storeIn(buffer,value)",
-        inputs: &[BUFFER_PLUGIN, BUFFER, BUFFER_VALUE],
-        outputs: &[],
-    }],
-    output_mode: BuiltinOutputMode::Fixed,
-    completion_policy: BuiltinCompletionPolicy::HiddenInternal,
-    errors: &[],
-};
-const BUFFER_RETRIEVE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[
-        BuiltinSignatureDescriptor {
-            label: "value = plugin.retrieveFrom(buffer)",
-            inputs: &[BUFFER_PLUGIN, BUFFER],
-            outputs: &[BUFFER_VALUE],
-        },
-        BuiltinSignatureDescriptor {
-            label: "value = plugin.retrieveFrom(buffer,DefaultData=value)",
-            inputs: &[BUFFER_PLUGIN, BUFFER, BUFFER_KEY, BUFFER_VALUE],
-            outputs: &[BUFFER_VALUE],
-        },
-    ],
-    ..BUFFER_STORE_DESCRIPTOR
-};
-const BUFFER_STORE: BuiltinCatalogEntry = entry(EntryDefinition {
-    name: STAGED_TEST_PLUGIN_STORE,
-    docs: BuiltinDocumentation::EMPTY,
-    descriptor: &BUFFER_STORE_DESCRIPTOR,
-    infer: inference::buffer_store,
-    async_behavior: BuiltinAsyncBehavior::NeverSuspends,
-    purity: BuiltinPurity::Impure,
-    effects: &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
-    capabilities: &[],
-});
-const BUFFER_RETRIEVE: BuiltinCatalogEntry = entry(EntryDefinition {
-    name: STAGED_TEST_PLUGIN_RETRIEVE,
-    docs: BuiltinDocumentation::EMPTY,
-    descriptor: &BUFFER_RETRIEVE_DESCRIPTOR,
-    infer: inference::buffer_retrieve,
-    async_behavior: BuiltinAsyncBehavior::NeverSuspends,
-    purity: BuiltinPurity::DeterministicReadOnly,
-    effects: &[EffectKind::EnvironmentRead, EffectKind::MayThrow],
-    capabilities: &[],
-});
-
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &FUNCTIONTESTS_CATALOG_ENTRY,
     &WITH_TEXT_OUTPUT_CATALOG_ENTRY,
@@ -517,6 +449,6 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &ADD_PLUGIN_CATALOG_ENTRY,
     &TEST_RUNNER_RUN_CATALOG_ENTRY,
     &TEST_SUITE_RUN_CATALOG_ENTRY,
-    &BUFFER_STORE,
-    &BUFFER_RETRIEVE,
+    &plugin_buffer::BUFFER_STORE,
+    &plugin_buffer::BUFFER_RETRIEVE,
 ];
