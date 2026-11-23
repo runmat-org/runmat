@@ -309,7 +309,7 @@ impl FsProvider for FailingReads {
     }
 }
 
-const READ_ERROR_STUDY: &str = r#"import material steel from "./materials.fea"
+const READ_ERROR_STUDY: &str = r#"import { steel } from "./materials.fea"
 
 geometry plate {
     file = "./plate.step"

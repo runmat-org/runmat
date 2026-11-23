@@ -272,7 +272,7 @@ Evidence kind: SemanticRealization. Criterion: Use small fixtures that cross one
 
 ## lsp_verification
 
-Evidence kind: SemanticRealization. Criterion: Verify completion, hover, signature help, definition, references, rename, formatting, semantic tokens, and diagnostics for complete and incomplete `.fea` files. Cross-language tests navigate from `import function impactPulse from "./impactPulse.m"` to the `.m` definition and report a signature/effect mismatch at the import/call site.
+Evidence kind: SemanticRealization. Criterion: Verify completion, hover, signature help, definition, references, rename, formatting, semantic tokens, and diagnostics for complete and incomplete `.fea` files. Cross-language tests navigate from `import { impactPulse } from "./impactPulse.m"` to the `.m` definition and report a signature/effect mismatch at the import/call site.
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|

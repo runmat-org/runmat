@@ -2,71 +2,166 @@ use super::*;
 use crate::tree::NodeKind;
 
 impl FeaParser {
+    /// `import { a, b as c } from "<path>"`. The 0.7.2 form `import <kind> <name> from "<path>"`
+    /// parses far enough to report the list form to write, and stands for it.
     pub(super) fn parse_import(&mut self, start: usize, end: usize) -> Option<FeaImport> {
         let significant = self.significant(start, end);
         let fallback = self.range_span(start, end);
-        let kind = significant
-            .get(1)
-            .and_then(|index| import_kind(self.kind(*index)?));
-        if kind.is_none() {
-            self.diagnostics.push(FeaSyntaxDiagnostic {
-                kind: FeaSyntaxDiagnosticKind::ExpectedImportKind,
-                span: significant
-                    .get(1)
-                    .map_or(fallback, |index| self.token(*index).span),
-                message: "expected geometry, mesh, material, model, study, sweep, execution, or function after `import`".to_string(),
-            });
+        // Match the import's syntax node. The terminator's CR and any trailing
+        // spaces/comments are trivia, outside the import.
+        let span = self
+            .trimmed_range(start, end)
+            .map_or(fallback, |range| range.span);
+        let usage = "`.fea` imports name what they take: `import { <name>, <name> as <alias> } from \"<path>\"`";
+        let Some(&second) = significant.get(1) else {
+            self.import_error(fallback, usage.to_string());
+            return None;
+        };
+        if self.kind(second).is_some_and(is_import_kind_word) {
+            return self.parse_kind_word_import(&significant, span);
         }
+        if !self.at(second, FeaTokenKind::LeftBrace) {
+            self.import_error(self.token(second).span, usage.to_string());
+            return None;
+        }
+        let mut names = Vec::new();
+        let mut cursor = 2;
+        loop {
+            let Some(&index) = significant.get(cursor) else {
+                self.import_error(span, "expected `}` to close the import list".to_string());
+                return None;
+            };
+            if self.at(index, FeaTokenKind::RightBrace) {
+                cursor += 1;
+                break;
+            }
+            let name = self.name(index, FeaSyntaxDiagnosticKind::ExpectedIdentifier)?;
+            cursor += 1;
+            let mut alias = None;
+            if significant
+                .get(cursor)
+                .is_some_and(|index| self.lexeme(*index) == "as")
+            {
+                let Some(&alias_index) = significant.get(cursor + 1) else {
+                    self.import_error(span, "expected a name after `as`".to_string());
+                    return None;
+                };
+                alias = Some(self.name(alias_index, FeaSyntaxDiagnosticKind::ExpectedIdentifier)?);
+                cursor += 2;
+            }
+            names.push(FeaImportName { name, alias });
+            match significant.get(cursor) {
+                Some(index) if self.at(*index, FeaTokenKind::Comma) => cursor += 1,
+                Some(index) if self.at(*index, FeaTokenKind::RightBrace) => {}
+                Some(index) => {
+                    self.import_error(
+                        self.token(*index).span,
+                        "expected `,` or `}` in the import list".to_string(),
+                    );
+                    return None;
+                }
+                None => {}
+            }
+        }
+        if names.is_empty() {
+            self.import_error(self.token(second).span, usage.to_string());
+            return None;
+        }
+        let (source, source_span) = self.import_source(&significant, cursor, span)?;
+        Some(FeaImport {
+            names,
+            source,
+            source_span,
+            span,
+        })
+    }
+
+    /// `from "<path>"` at `significant[cursor]`, and nothing after it.
+    fn import_source(
+        &mut self,
+        significant: &[usize],
+        cursor: usize,
+        span: Span,
+    ) -> Option<(String, Span)> {
+        match significant.get(cursor) {
+            Some(index) if self.at(*index, FeaTokenKind::Keyword(FeaKeyword::From)) => {}
+            other => {
+                let at = other.map_or(span, |index| self.token(*index).span);
+                self.import_error(at, "expected `from` in FEA import".to_string());
+                return None;
+            }
+        }
+        let Some(&index) = significant.get(cursor + 1) else {
+            self.diagnostics.push(FeaSyntaxDiagnostic {
+                kind: FeaSyntaxDiagnosticKind::ExpectedString,
+                span,
+                message: "expected a quoted source path in FEA import".to_string(),
+            });
+            return None;
+        };
+        if !self.at(index, FeaTokenKind::String) {
+            self.diagnostics.push(FeaSyntaxDiagnostic {
+                kind: FeaSyntaxDiagnosticKind::ExpectedString,
+                span: self.token(index).span,
+                message: "expected a quoted source path in FEA import".to_string(),
+            });
+            return None;
+        }
+        self.tree.node(NodeKind::StringLiteral, index, index + 1);
+        if let Some(&extra) = significant.get(cursor + 2) {
+            self.import_error(
+                self.token(extra).span,
+                "unexpected token after FEA import source".to_string(),
+            );
+        }
+        Some((decode_string(self.lexeme(index)), self.token(index).span))
+    }
+
+    /// The 0.7.2 form `import <kind> <name> from "<path>"`: an error that prints the import to
+    /// write. The import still stands for that name, so one error covers the line.
+    fn parse_kind_word_import(&mut self, significant: &[usize], span: Span) -> Option<FeaImport> {
+        let kind_word = self.lexeme(significant[1]).to_string();
         let name = significant
             .get(2)
             .and_then(|index| self.name(*index, FeaSyntaxDiagnosticKind::ExpectedIdentifier));
-        let from = significant
-            .get(3)
-            .is_some_and(|index| self.at(*index, FeaTokenKind::Keyword(FeaKeyword::From)));
-        if !from {
+        let source = match name {
+            Some(_) => self.import_source(significant, 3, span),
+            None => None,
+        };
+        let (Some(name), Some((source, source_span))) = (name, source) else {
             self.diagnostics.push(FeaSyntaxDiagnostic {
-                kind: FeaSyntaxDiagnosticKind::ExpectedToken,
-                span: significant
-                    .get(3)
-                    .map_or(fallback, |index| self.token(*index).span),
-                message: "expected `from` in FEA import".to_string(),
+                kind: FeaSyntaxDiagnosticKind::ImportKindWord,
+                span: self.token(significant[1]).span,
+                message: format!(
+                    "`.fea` imports take no kind word: write `import {{ <name> }} from \"<path>\"` in place of `import {kind_word} …`"
+                ),
             });
-        }
-        let source = significant.get(4).and_then(|index| {
-            if self.at(*index, FeaTokenKind::String) {
-                self.tree.node(NodeKind::StringLiteral, *index, *index + 1);
-                Some((decode_string(self.lexeme(*index)), self.token(*index).span))
-            } else {
-                self.diagnostics.push(FeaSyntaxDiagnostic {
-                    kind: FeaSyntaxDiagnosticKind::ExpectedString,
-                    span: self.token(*index).span,
-                    message: "expected a quoted source path in FEA import".to_string(),
-                });
-                None
-            }
+            return None;
+        };
+        self.diagnostics.push(FeaSyntaxDiagnostic {
+            kind: FeaSyntaxDiagnosticKind::ImportKindWord,
+            span,
+            message: format!(
+                "write `import {{ {} }} from {}` in place of `import {kind_word} {} from …`",
+                name.text,
+                self.lexeme(significant[4]),
+                name.text,
+            ),
         });
-        if significant.len() > 5 {
-            let index = significant[5];
-            self.diagnostics.push(FeaSyntaxDiagnostic {
-                kind: FeaSyntaxDiagnosticKind::ExpectedToken,
-                span: self.token(index).span,
-                message: "unexpected token after FEA import source".to_string(),
-            });
-        }
-        match (kind, name, source) {
-            (Some(kind), Some(name), Some((source, source_span))) => Some(FeaImport {
-                kind,
-                name,
-                source,
-                source_span,
-                // Match the import's syntax node. The terminator's CR and any
-                // trailing spaces/comments are trivia, outside the import.
-                span: self
-                    .trimmed_range(start, end)
-                    .map_or(fallback, |range| range.span),
-            }),
-            _ => None,
-        }
+        Some(FeaImport {
+            names: vec![FeaImportName { name, alias: None }],
+            source,
+            source_span,
+            span,
+        })
+    }
+
+    fn import_error(&mut self, span: Span, message: String) {
+        self.diagnostics.push(FeaSyntaxDiagnostic {
+            kind: FeaSyntaxDiagnosticKind::ExpectedToken,
+            span,
+            message,
+        });
     }
 
     pub(super) fn parse_declaration(&mut self, start: usize) -> (Option<FeaDeclaration>, usize) {

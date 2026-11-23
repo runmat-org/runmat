@@ -72,11 +72,8 @@ fn checked_session_source_retains_the_exact_entry_context() {
 fn session_reports_an_unavailable_import_as_incomplete() {
     let fixture = tempfile::tempdir().expect("create fixture");
     let path = fixture.path().join("study.fea");
-    fs::write(
-        &path,
-        "import material steel from \"./missing-materials.fea\"\n",
-    )
-    .expect("write FEA source");
+    fs::write(&path, "import { steel } from \"./missing-materials.fea\"\n")
+        .expect("write FEA source");
     let mut session = RunMatSession::with_options(false, false).expect("create session");
 
     let result = futures::executor::block_on(session.check_fea_source_path(&path))

@@ -231,7 +231,7 @@ mod tests {
     }
     fn capture() -> FeaWorkspaceSnapshot {
         FeaWorkspaceSnapshot { source_root: PathBuf::from("/project"), files: vec![
-        FeaWorkspaceFile { path: path("main.fea"), version: "v1".into(), bytes: b"import material steel from \"./materials.fea\"\n".to_vec() },
+        FeaWorkspaceFile { path: path("main.fea"), version: "v1".into(), bytes: b"import { steel } from \"./materials.fea\"\n".to_vec() },
         FeaWorkspaceFile { path: path("materials.fea"), version: "v2".into(), bytes: b"material steel {\n elastic { youngs_modulus = 200 GPa\n poisson_ratio = 0.3 }\n}\n".to_vec() },
     ] }
     }
@@ -267,7 +267,7 @@ mod tests {
                 },
                 FeaWorkspaceEdit::Write {
                     path: path("main.fea"),
-                    bytes: b"import material steel from \"./shared.fea\"\n".to_vec(),
+                    bytes: b"import { steel } from \"./shared.fea\"\n".to_vec(),
                 },
             ],
         )

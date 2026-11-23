@@ -358,13 +358,13 @@ mod tests {
                 let inside = open_study(
                     server,
                     &simulation.join("inside.fea"),
-                    "import material steel from \"../materials.fea\"\n",
+                    "import { steel } from \"../materials.fea\"\n",
                 )
                 .await;
                 let above = open_study(
                     server,
                     &simulation.join("above.fea"),
-                    "import material steel from \"../../outside.fea\"\n",
+                    "import { steel } from \"../../outside.fea\"\n",
                 )
                 .await;
                 assert!(!import_refused(server, &inside).await);
@@ -385,7 +385,7 @@ mod tests {
                 let study = open_study(
                     server,
                     &simulation.join("study.fea"),
-                    "import material steel from \"../materials.fea\"\n",
+                    "import { steel } from \"../materials.fea\"\n",
                 )
                 .await;
                 assert!(import_refused(server, &study).await);

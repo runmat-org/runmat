@@ -86,7 +86,7 @@ fn steel_source(analysis: &FeaDocumentAnalysis) -> Option<String> {
 #[test]
 fn a_cloud_study_reads_up_to_its_project_root() {
     with_cloud_files(|| {
-        let source = "import material steel from \"../materials.fea\"\n";
+        let source = "import { steel } from \"../materials.fea\"\n";
         let analysis = check(
             source,
             "/cloud/project/simulation/bracket.fea",
@@ -107,7 +107,7 @@ fn a_cloud_study_reads_up_to_its_project_root() {
 #[test]
 fn a_cloud_study_cannot_read_above_its_project_root() {
     with_cloud_files(|| {
-        let source = "import material steel from \"../../outside.fea\"\n";
+        let source = "import { steel } from \"../../outside.fea\"\n";
         let analysis = check(
             source,
             "/cloud/project/simulation/bracket.fea",
@@ -125,7 +125,7 @@ fn a_cloud_study_cannot_read_above_its_project_root() {
 #[test]
 fn without_roots_a_cloud_study_resolves_from_the_provider_root() {
     with_cloud_files(|| {
-        let source = "import material steel from \"../materials.fea\"\n";
+        let source = "import { steel } from \"../materials.fea\"\n";
         let analysis = check(source, "/simulation/bracket.fea", &[]);
         assert!(
             !refused(&analysis, source),
@@ -134,7 +134,7 @@ fn without_roots_a_cloud_study_resolves_from_the_provider_root() {
         );
         assert_eq!(steel_source(&analysis).as_deref(), Some("/materials.fea"));
 
-        let source = "import material steel from \"../../materials.fea\"\n";
+        let source = "import { steel } from \"../../materials.fea\"\n";
         let analysis = check(source, "/simulation/bracket.fea", &[]);
         assert!(
             refused(&analysis, source),
@@ -214,7 +214,7 @@ fn the_native_server_reads_a_cloud_study_through_the_provider() {
                                 .unwrap(),
                             language_id: "runmat-fea".into(),
                             version: 1,
-                            text: "import material steel from \"../materials.fea\"\n".into(),
+                            text: "import { steel } from \"../materials.fea\"\n".into(),
                         },
                     })
                     .await;

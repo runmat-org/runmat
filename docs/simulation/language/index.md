@@ -119,7 +119,7 @@ When a file declares more than one study or sweep, choose one with `--study <nam
 - **References are typed paths.** `geometry.beam.region.loaded_end` is a face region, `material.steel` a material, `analysis.static.field.node.displacement` a nodal vector field. A reference to something of the wrong kind is a check error.
 - **Region names come from the CAD file.** `select name "Loaded end"` matches a name authored in the STEP or IGES file, `select tag` matches a presentation layer, and `select persistent_id` matches a canonical entity id (`persistent-entity:sha256:…`). Inside the solver, every region is identified by its canonical id. See [geometry, models and assignments](./geometry-models-and-assignments.md).
 - **Nothing runs until everything checks.** CAD import, meshing and solving start only after the study and every module it imports check clean.
-- **Reuse is explicit.** A file imports exactly the declarations it uses (`import model mounting from "./models/mounting.fea"`), and a model can include another model's declarations. See [files, modules and imports](./files-modules-and-imports.md).
+- **Reuse is explicit.** A file imports exactly the declarations it uses (`import { mounting } from "./models/mounting.fea"`), and a model can include another model's declarations. See [files, modules and imports](./files-modules-and-imports.md).
 
 ## The same objects from `.m` code
 

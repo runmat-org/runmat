@@ -76,7 +76,7 @@ Evidence kind: SemanticRealization. Criterion: `.fea` files type-check in the br
 
 ## matlab_generated_signals
 
-Evidence kind: PublicRun. Criterion: `import function` of a MATLAB function that generates a load over time checks, solves a transient with it and returns the response shown on the runtime page.
+Evidence kind: PublicRun. Criterion: A study that imports a `.m` function generating a load over time checks, solves a transient with it and returns the response shown on the runtime page.
 
 | Formulation | Mesh | Execution | Status | Tests (boundary) |
 |---|---|---|---|---|

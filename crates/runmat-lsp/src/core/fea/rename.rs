@@ -4,7 +4,7 @@ use lsp_types::{Location, Position, Range, Url};
 use runmat_language::semantic::{
     BoundFeaSymbol, FeaSymbolKey, FeaSymbolKind, FeaSymbolOrigin, LogicalSourcePath,
 };
-use runmat_parser::fea::{FeaBlock, FeaImportKind, FeaModuleItem, FeaStatementKind};
+use runmat_parser::fea::{FeaBlock, FeaModuleItem, FeaStatementKind};
 use runmat_types::Span;
 
 use super::{span_range, token_at, FeaDocumentAnalysis};
@@ -43,7 +43,11 @@ impl FeaDocumentAnalysis {
         for symbols in self.program.bound.symbols.values() {
             for symbol in symbols.values() {
                 if self.symbol_resolves_to(symbol, target) {
-                    if let Some(location) = self.location(&symbol.module, symbol.span) {
+                    // `import { bracket as b }` keeps its alias: the rename edits `bracket`.
+                    let span = self
+                        .aliased_import_name(&symbol.module, symbol.span)
+                        .unwrap_or(symbol.span);
+                    if let Some(location) = self.location(&symbol.module, span) {
                         locations.push(location);
                     }
                 }
@@ -55,6 +59,11 @@ impl FeaDocumentAnalysis {
                 .symbol_uses
                 .iter()
                 .filter(|usage| self.identity_matches(&usage.target_module, &usage.target, target))
+                // A use through an alias names the alias, which the rename keeps.
+                .filter(|usage| {
+                    self.text_at(&usage.module, usage.span)
+                        .is_none_or(|text| text == target.key.name)
+                })
                 .filter_map(|usage| self.location(&usage.module, usage.span)),
         );
         if target.key.kind == FeaSymbolKind::Function {
@@ -92,20 +101,25 @@ impl FeaDocumentAnalysis {
                 let FeaModuleItem::Import(import) = item else {
                     continue;
                 };
-                if import.kind != FeaImportKind::Function || import.name.text != target.key.name {
+                if !import.imports_functions() {
                     continue;
                 }
-                let Some(symbol) =
-                    self.program
-                        .bound
-                        .symbols
-                        .get(module_path)
-                        .and_then(|symbols| {
-                            symbols.get(&FeaSymbolKey {
-                                kind: FeaSymbolKind::Function,
-                                name: import.name.text.clone(),
+                let Some(symbol) = import
+                    .names
+                    .iter()
+                    .filter(|imported| imported.name.text == target.key.name)
+                    .find_map(|imported| {
+                        self.program
+                            .bound
+                            .symbols
+                            .get(module_path)
+                            .and_then(|symbols| {
+                                symbols.get(&FeaSymbolKey {
+                                    kind: FeaSymbolKind::Function,
+                                    name: imported.local().text.clone(),
+                                })
                             })
-                        })
+                    })
                 else {
                     continue;
                 };
@@ -207,7 +221,7 @@ impl FeaDocumentAnalysis {
         for statement in &block.statements {
             let nested = match &statement.kind {
                 FeaStatementKind::GeneratedByFunction { function, body } => {
-                    let function_name = function.segments.get(1);
+                    let function_name = function.segments.first();
                     let resolves_to_target = function_name.is_some_and(|name| {
                         self.program.bound.symbol_uses.iter().any(|usage| {
                             usage.module == *module
@@ -266,6 +280,38 @@ impl FeaDocumentAnalysis {
                 );
             }
         }
+    }
+
+    /// The imported name an alias at `span` stands for, in `import { name as alias }`.
+    fn aliased_import_name(&self, module: &LogicalSourcePath, span: Span) -> Option<Span> {
+        let syntax = self
+            .program
+            .bound
+            .graph
+            .modules
+            .get(module)?
+            .syntax
+            .as_ref()?;
+        syntax.items.iter().find_map(|item| {
+            let FeaModuleItem::Import(import) = item else {
+                return None;
+            };
+            import.names.iter().find_map(|imported| {
+                (imported.alias.as_ref()?.span == span).then_some(imported.name.span)
+            })
+        })
+    }
+
+    fn text_at(&self, module: &LogicalSourcePath, span: Span) -> Option<&str> {
+        self.program
+            .bound
+            .graph
+            .modules
+            .get(module)?
+            .syntax
+            .as_ref()?
+            .source()
+            .get(span.start..span.end)
     }
 
     fn symbol_resolves_to(&self, symbol: &BoundFeaSymbol, target: &FeaRenameTarget) -> bool {
