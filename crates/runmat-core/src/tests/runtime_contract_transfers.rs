@@ -167,51 +167,6 @@ disp(12.5);"#,
     let ordinary = execute_text_request(&mut session, "format long; disp(12.5);")
         .expect("ordinary format after authored capture");
     assert_eq!(stdout(&captured), stdout(&ordinary));
-
-    // disp(X) on a class array calls the class's disp once with the array;
-    // formattedDisplayText captures the same text. Numeric 0/1 option values
-    // are accepted as documented.
-    const ARRAY_CLASS: &str = r#"classdef RuntimeDisplayArraySample
-properties
-    value
-end
-methods
-    function obj = RuntimeDisplayArraySample(value)
-        if nargin > 0
-            obj.value = value;
-        end
-    end
-    function disp(obj)
-        fprintf('authored array of %d\n', numel(obj));
-    end
-end
-end"#;
-    let array_declaration = execute_text_request(&mut session, ARRAY_CLASS)
-        .expect("register authored array display class");
-    assert!(
-        array_declaration.diagnostics.is_empty(),
-        "{:?}",
-        array_declaration.diagnostics
-    );
-    let array_direct = execute_text_request(
-        &mut session,
-        "items = [RuntimeDisplayArraySample(1), RuntimeDisplayArraySample(2)]; disp(items);",
-    )
-    .expect("authored array disp");
-    assert_eq!(stdout(&array_direct), "authored array of 2\n");
-    let array_captured = execute_text_request(
-        &mut session,
-        r#"text = formattedDisplayText(items, SuppressMarkup=1, UseTrueFalseForLogical=0);
-assert(strcmp(text, sprintf('authored array of 2\n')));"#,
-    )
-    .expect("capture authored array disp");
-    assert!(
-        array_captured.diagnostics.is_empty(),
-        "{:?}",
-        array_captured.diagnostics
-    );
-    assert_eq!(stdout(&array_captured), "");
-    drop((array_captured, array_direct, array_declaration));
     drop((ordinary, captured, direct, declaration, session));
 
     // The interactive class above can use ordinary named dispatch. A

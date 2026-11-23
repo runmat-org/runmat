@@ -109,14 +109,9 @@ pub(super) async fn formatted_display_text_builtin(
         NAME,
         "display rendering and capture require an unbounded workspace",
     )?;
-    // disp(X) on a class array calls the class's disp method once with the
-    // whole array, so object arrays select the same authored method.
-    if let Some((runtime, authority)) = selected.filter(|_| {
-        matches!(
-            &value,
-            Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_)
-        )
-    }) {
+    if let Some((runtime, authority)) =
+        selected.filter(|_| matches!(&value, Value::Object(_) | Value::HandleObject(_)))
+    {
         if let Some(result) = capture_authored_disp(runtime, authority, &value, style, None).await?
         {
             return Ok(result);
@@ -311,22 +306,10 @@ fn option_text<'a>(
     })
 }
 
-/// MathWorks documents these options as `false (0)` or `true (1)`, so a
-/// numeric 0 or 1 is accepted as well as a logical scalar.
 fn logical_flag(value: &Value, name: &str) -> BuiltinResult<bool> {
-    let numeric = |number: f64| match number {
-        0.0 => Ok(false),
-        1.0 => Ok(true),
-        _ => Err(invalid(&format!("{name} must be true, false, 1 or 0"))),
-    };
     match value {
         Value::Bool(flag) => Ok(*flag),
         Value::LogicalArray(array) if array.data.len() == 1 => Ok(array.data[0] != 0),
-        Value::Num(number) => numeric(*number),
-        Value::Int(number) => numeric(number.to_f64()),
-        Value::Tensor(tensor) if tensor.len() == 1 => {
-            numeric(tensor.as_f64_slice().map_or(f64::NAN, |data| data[0]))
-        }
         _ => Err(invalid(&format!("{name} must be a logical scalar"))),
     }
 }
