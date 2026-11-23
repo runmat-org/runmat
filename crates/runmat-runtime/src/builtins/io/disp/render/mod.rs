@@ -404,6 +404,15 @@ use numeric_grid::DenseDisplayGrid;
 mod containers;
 pub(crate) use containers::write_string_element as write_display_string_element;
 use containers::*;
+
+/// Render one `name: value` member with the ordinary nested renderer. Owners
+/// that compose their own object display (settings receivers) pass a name
+/// already padded to their column width.
+pub(crate) fn format_member_lines(name: &str, value: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    append_member_lines(&mut lines, name, value);
+    lines
+}
 mod left_grid;
 use left_grid::LeftGrid;
 

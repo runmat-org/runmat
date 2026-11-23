@@ -28,6 +28,13 @@ async fn fieldnames_builtin(value: Value) -> crate::BuiltinResult<Value> {
         "fieldnames",
     )?;
 
+    if let Some(runtime) = crate::context::legacy::active() {
+        if let Some(names) =
+            crate::context::settings::language::property_names(&runtime, &value).await
+        {
+            return output::field_name_cell(names?);
+        }
+    }
     execution::execute(value)
 }
 

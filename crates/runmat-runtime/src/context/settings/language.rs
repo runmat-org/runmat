@@ -378,6 +378,102 @@ pub(crate) async fn store(
     )
 }
 
+/// Object display for issued settings receivers, following the documented
+/// `SettingsGroup '<path>' with properties:` and `Setting '<path>' with
+/// properties:` layouts. `None` leaves other values to their own renderer.
+pub(crate) async fn display_lines(
+    runtime: &RuntimeContext,
+    value: &Value,
+) -> Option<BuiltinResult<Vec<String>>> {
+    let receiver = match recognize(runtime, value)? {
+        Ok(receiver) => receiver,
+        Err(error) => return Some(Err(error)),
+    };
+    Some(receiver_display_lines(runtime, &receiver).await)
+}
+
+async fn receiver_display_lines(
+    runtime: &RuntimeContext,
+    receiver: &SettingsReceiver,
+) -> BuiltinResult<Vec<String>> {
+    match receiver.kind() {
+        SettingsReceiverKind::Group => {
+            let path = group_path(receiver)?;
+            let children = receiver
+                .visible_children(runtime)
+                .await
+                .map_err(service_error)?;
+            let subject = if path.is_empty() {
+                "SettingsGroup".to_owned()
+            } else {
+                format!("SettingsGroup '{}'", path.join("."))
+            };
+            if children.is_empty() {
+                return Ok(vec![format!("  {subject} with no properties.")]);
+            }
+            let width = children.iter().map(|(name, _)| name.chars().count()).max();
+            let width = width.unwrap_or(0);
+            let mut lines = vec![format!("  {subject} with properties:"), String::new()];
+            for (name, kind) in children {
+                let class = match kind {
+                    SettingsReceiverKind::Group => "SettingsGroup",
+                    SettingsReceiverKind::Setting => "Setting",
+                };
+                lines.push(format!("    {name:>width$}: [1×1 {class}]"));
+            }
+            Ok(lines)
+        }
+        SettingsReceiverKind::Setting => {
+            let (parent, name) = setting_path(receiver)?;
+            let mut path = parent;
+            path.push(name);
+            let values = [
+                ("ActiveValue", receiver.active(runtime).await),
+                ("TemporaryValue", receiver.temporary(runtime).await),
+                ("PersonalValue", receiver.personal(runtime).await),
+                ("InstallationValue", Ok(None)),
+                ("FactoryValue", Ok(None)),
+            ];
+            let width = PROPERTIES.iter().map(|name| name.len()).max().unwrap_or(0);
+            let mut lines = vec![
+                format!("  Setting '{}' with properties:", path.join(".")),
+                String::new(),
+            ];
+            for (property, value) in values {
+                let padded = format!("{property:>width$}");
+                match value.map_err(service_error)? {
+                    Some(value) => lines.extend(crate::builtins::io::disp::format_member_lines(
+                        &padded,
+                        value.value(),
+                    )),
+                    None => lines.push(format!("    {padded}: <no value>")),
+                }
+            }
+            Ok(lines)
+        }
+    }
+}
+
+/// Public property names of an issued receiver: a group's visible children
+/// in name order, or a setting's five value layers.
+pub(crate) async fn property_names(
+    runtime: &RuntimeContext,
+    value: &Value,
+) -> Option<BuiltinResult<Vec<String>>> {
+    let receiver = match recognize(runtime, value)? {
+        Ok(receiver) => receiver,
+        Err(error) => return Some(Err(error)),
+    };
+    Some(match receiver.kind() {
+        SettingsReceiverKind::Group => receiver
+            .visible_children(runtime)
+            .await
+            .map(|children| children.into_iter().map(|(name, _)| name).collect())
+            .map_err(service_error),
+        SettingsReceiverKind::Setting => Ok(PROPERTIES.iter().map(|&name| name.into()).collect()),
+    })
+}
+
 pub(crate) fn name_is_method(runtime: &RuntimeContext, name: &str) -> bool {
     let _scope = crate::context::RuntimeContextGuard::enter(runtime.clone());
     class_registry::lookup_method(&GROUP.owned(), &name.into()).is_some()

@@ -4,6 +4,7 @@ use crate::execution::{value_codec::encode_durable_value, RuntimeExecutionServic
 use futures::executor::block_on;
 use runmat_value::{IntValue, UnboundedObjectBuilder};
 use std::rc::Rc;
+mod display;
 mod validation;
 
 fn runtime() -> (RuntimeContext, Rc<IsolatedMemoryPreferenceService>) {
