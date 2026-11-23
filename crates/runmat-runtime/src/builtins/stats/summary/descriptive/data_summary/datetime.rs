@@ -81,8 +81,8 @@ pub(super) async fn reduction(
     statistic: Statistic,
 ) -> BuiltinResult<RootedValue> {
     workspace(runtime)?;
-    if matches!(statistic, Statistic::Missing | Statistic::Unique) {
-        // ismissing and unique own datetime identity directly.
+    if statistic == Statistic::Missing {
+        // ismissing owns datetime identity directly.
         return reduce_component(runtime, value, axis, statistic).await;
     }
     let component = component(value)?;
@@ -91,6 +91,10 @@ pub(super) async fn reduction(
         Component::Zoned { seconds, .. } => (Value::Tensor(seconds.clone()), 86_400.0),
     };
     let reduced = reduce_component(runtime, &linear, axis, statistic).await?;
+    if statistic == Statistic::Unique {
+        // Distinct instants are distinct linear values; NaT is NaN.
+        return Ok(reduced);
+    }
     let reduced = tensor(reduced.value())?;
     if matches!(statistic, Statistic::Std | Statistic::Range) {
         // Spreads of points in time are elapsed times.
