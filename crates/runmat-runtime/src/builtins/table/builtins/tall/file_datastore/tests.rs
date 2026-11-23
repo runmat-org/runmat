@@ -452,7 +452,7 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
             .await
             .unwrap();
         let selected = scope.pinned(pinned).unwrap();
-        let tail = selected
+        let (tail, extracted) = selected
             .run(async {
                 let paths = Value::StringArray(
                     StringArray::new(

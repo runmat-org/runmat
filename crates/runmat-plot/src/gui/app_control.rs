@@ -1716,7 +1716,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     };
     let (normal_width, normal) = probe_text(label, &light);
     let (_, dark_text) = probe_text(label, &dark);
-    let srgba = |[red, green, blue]| Color32::from_rgb(red, green, blue);
+    let srgba = |[red, green, blue]: [u8; 3]| Color32::from_rgb(red, green, blue);
     assert_eq!(normal.len(), 1);
     assert_eq!(dark_text.len(), 1);
     assert_eq!(normal[0].2, srgba(light.text_srgb()));

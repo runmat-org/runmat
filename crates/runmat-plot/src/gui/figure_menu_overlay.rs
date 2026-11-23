@@ -43,7 +43,7 @@ impl MenuWidgetState {
         self.path.close();
     }
 
-    #[cfg(feature = "gui")]
+    #[cfg(any(feature = "gui", all(target_arch = "wasm32", feature = "web")))]
     pub(super) fn is_open(&self) -> bool {
         self.path.open.is_some()
     }
