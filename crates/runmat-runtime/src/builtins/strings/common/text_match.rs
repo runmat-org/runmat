@@ -377,12 +377,7 @@ impl<'a> Work<'a> {
     fn begin_regex(
         &self,
         source_bytes: usize,
-    ) -> BuiltinResult<
-        RegexAdmission<
-            impl FnMut(HostAllocationPlan) -> BuiltinResult<Option<HostAllocationReceipt>> + 'a,
-            impl Fn(HostAllocationError) -> RuntimeError + 'a,
-        >,
-    > {
+    ) -> BuiltinResult<RegexAdmission<impl RegexAdmit + 'a, impl RegexAllocation + 'a>> {
         self.check()?;
         let (name, runtime, owner) = (self.name, self.runtime, self.owner.clone());
         RegexAdmission::begin(
@@ -402,6 +397,15 @@ impl<'a> Work<'a> {
         allocation(self.name, self.runtime, cause)
     }
 }
+
+/// Admission and error mapping for the shared regex owner.
+trait RegexAdmit: FnMut(HostAllocationPlan) -> BuiltinResult<Option<HostAllocationReceipt>> {}
+impl<T: FnMut(HostAllocationPlan) -> BuiltinResult<Option<HostAllocationReceipt>>> RegexAdmit
+    for T
+{
+}
+trait RegexAllocation: Fn(HostAllocationError) -> RuntimeError {}
+impl<T: Fn(HostAllocationError) -> RuntimeError> RegexAllocation for T {}
 
 #[derive(Default)]
 struct Steps(u64);

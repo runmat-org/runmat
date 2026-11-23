@@ -81,7 +81,7 @@ pub(crate) struct WholePattern<'a>(WholeMatcher<'a>);
 
 enum WholeMatcher<'a> {
     Borrowed(FiniteWholePattern<'a>),
-    Compiled(AdmittedRegex),
+    Compiled(Box<AdmittedRegex>),
 }
 
 enum WholeKind<'a> {
@@ -133,7 +133,7 @@ impl<'a> PatternSource<'a> {
             )
         })?;
         work.checkpoint(0).await?;
-        Ok(WholePattern(WholeMatcher::Compiled(pattern)))
+        Ok(WholePattern(WholeMatcher::Compiled(Box::new(pattern))))
     }
 
     /// Borrow a source that can be matched without compiling a regex. Other

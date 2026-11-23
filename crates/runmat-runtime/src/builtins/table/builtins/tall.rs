@@ -1019,7 +1019,7 @@ mod tests {
                 .unwrap();
         for (source, expected) in [(table, true), (column, false)] {
             let tall = tall_builtin(Some(owner.clone()), source).unwrap();
-            let predicate = call(&owner, "istabular", &[tall.clone()]).unwrap();
+            let predicate = call(&owner, "istabular", std::slice::from_ref(&tall)).unwrap();
             let Value::Object(object) = &predicate else {
                 panic!("expected a tall logical")
             };
