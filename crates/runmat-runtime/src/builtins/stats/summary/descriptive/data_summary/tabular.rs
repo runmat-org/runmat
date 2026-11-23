@@ -1,6 +1,5 @@
 //! Selected table columns share array reductions and canonical Properties.
 use super::*;
-use crate::builtins::common::shape::{value_dimensions_borrowed, ValueDimensions};
 use crate::builtins::table;
 use runmat_value::StructValue;
 mod timetable;
@@ -114,15 +113,25 @@ fn custom_metadata(properties: &StructValue) -> BuiltinResult<()> {
     }
 }
 
+/// Summarize a table or timetable. A gathered tall table (`tall`) omits the
+/// median and standard deviation, which the reference excludes for tall data.
 pub(super) async fn evaluate(
     runtime: Option<&RuntimeContext>,
     args: &BuiltinArguments,
+    tall: bool,
 ) -> BuiltinResult<RootedValue> {
     workspace(runtime)?;
     let Value::Object(object) = &args[0] else {
         unreachable!("tabular admission")
     };
     let controls = controls(args)?;
+    let exclude = |options: &mut Options| {
+        if tall {
+            options
+                .statistics
+                .retain(|statistic| !matches!(statistic, Statistic::Median | Statistic::Std));
+        }
+    };
     let height = table::table_height(object)?;
     let names = table::table_variable_names_from_object(object)?;
     let properties = table::table_summary_properties(runtime, object)?;
@@ -130,7 +139,7 @@ pub(super) async fn evaluate(
     let continuity = empty_continuity(&properties)?;
     let (row_name, row_summary) = if object.is_class(table::TIMETABLE_CLASS) {
         let (name, summary) =
-            timetable::summarize_axis(runtime, object, controls.statistics).await?;
+            timetable::summarize_axis(runtime, object, controls.statistics, tall).await?;
         if names.contains(&name) {
             return Err(invalid(
                 "row-time dimension name collides with a data variable",
@@ -184,39 +193,17 @@ pub(super) async fn evaluate(
                 "table variable height disagrees with the observation owner",
             ));
         }
-        let shape = if categorical::is_categorical(value) {
-            ValueDimensions::Stored(categorical::shape(value)?)
-        } else {
-            value_dimensions_borrowed(value)?
-        };
-        let integer = matches!(value, Value::Int(_))
-            || matches!(value, Value::Tensor(value) if value.integer_storage().is_some());
+        let shape = Kind::of(value)?.shape(value)?;
         let mut values = vec![value.clone(), Value::Num(1.0)];
         if let Some(statistics) = controls.statistics {
             values.extend([Value::from("Statistics"), statistics.clone()]);
         }
         let arguments = BuiltinArguments::from_borrowed(&values, runtime)?;
         // Table variables always reduce observations (dimension one), including
-        // a one-row variable with several data columns.
-        let mut options = options(&arguments, shape.as_slice(), integer)?;
-        if matches!(value, Value::String(_) | Value::StringArray(_)) {
-            // Named numeric statistics are inapplicable to string variables.
-            // This is a documented type decision, not caught-error omission.
-            options
-                .statistics
-                .retain(|statistic| matches!(statistic, Statistic::Missing | Statistic::Unique));
-        } else if !matches!(
-            value,
-            Value::Num(_)
-                | Value::Int(_)
-                | Value::Tensor(_)
-                | Value::Bool(_)
-                | Value::LogicalArray(_)
-        ) && !categorical::is_categorical(value)
-            && !options.statistics.is_empty()
-        {
-            return Err(frontier(format!("variable '{name}' requires its {} summary statistics owner; select supported variables or request Statistics='none'", crate::builtins::introspection::class_identity::class_name_view(value))));
-        }
+        // a one-row variable with several data columns. Each variable's type
+        // selects its applicable statistics.
+        let mut options = options(&arguments, shape.as_slice())?;
+        exclude(&mut options);
         let fields = summary_fields(runtime, value, shape.as_slice(), &options).await?;
         let description = RootedValue::in_optional_context(
             column_text(
@@ -241,12 +228,12 @@ pub(super) async fn evaluate(
             runtime,
             fields[..2]
                 .iter()
-                .map(|(name, value)| (*name, value.value()))
+                .map(|(name, value)| (name.as_ref(), value.value()))
                 .chain(extra.iter().copied())
                 .chain(
                     fields[2..]
                         .iter()
-                        .map(|(name, value)| (*name, value.value())),
+                        .map(|(name, value)| (name.as_ref(), value.value())),
                 ),
         )?;
         summaries.push((name.as_str(), summary));
@@ -356,7 +343,7 @@ fn display(
             }
             // The reference's high detail adds category labels and counts.
             // The producer still prepares them before any console writes.
-            if !high && field == "counts" && matches!(value, Value::Cell(_)) {
+            if !high && field == categorical::DISPLAY_COUNTS && matches!(value, Value::Cell(_)) {
                 continue;
             }
             let rendered = statistic_lines(field, value)?;

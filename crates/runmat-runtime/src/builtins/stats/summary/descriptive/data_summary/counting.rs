@@ -1,12 +1,13 @@
 //! Counts compose canonical comparison, missingness, indexing and uniqueness.
 use super::*;
 
-/// Display labels are literal Boolean values, not an inferred struct schema.
+/// Logical counts publish the number of true and false elements as the
+/// `True` and `False` fields, the labels the logical summary displays.
 pub(super) async fn logical(
     runtime: Option<&RuntimeContext>,
     value: &Value,
     axis: &Value,
-) -> BuiltinResult<[(&'static str, RootedValue); 2]> {
+) -> BuiltinResult<[SummaryField; 2]> {
     if !matches!(value, Value::Bool(_) | Value::LogicalArray(_)) {
         return Err(frontier(
             "logical Counts requires canonical Boolean storage",
@@ -15,7 +16,7 @@ pub(super) async fn logical(
     let selected = call(runtime, "sum", &[value.clone(), axis.clone()]).await?;
     let inverted = call(runtime, "not", std::slice::from_ref(value)).await?;
     let unselected = call(runtime, "sum", &[inverted.value().clone(), axis.clone()]).await?;
-    Ok([("true", selected), ("false", unselected)])
+    Ok([("True".into(), selected), ("False".into(), unselected)])
 }
 
 pub(super) async fn nonzero(

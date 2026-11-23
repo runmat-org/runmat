@@ -279,18 +279,48 @@ fn counts_compose_exact_typed_slices_missingness_and_existing_reduction_geometry
 }
 
 #[test]
-fn documented_counts_display_without_guessing_structure_schema_and_strings_keep_missing_contract() {
+fn documented_counts_publish_structure_fields_and_display_and_strings_keep_missing_contract() {
+    let unique = run(vec![
+        input(),
+        Value::from("Statistics"),
+        list(&["numunique", "nnz"]),
+    ])
+    .unwrap();
+    let unique = structure(&unique);
+    assert_eq!(
+        unique.field_names().collect::<Vec<_>>(),
+        ["Size", "Type", "NumUnique", "NNZ"]
+    );
+    assert_eq!(numbers(&unique.fields["NumUnique"]), [2., 3.]);
+    assert_eq!(numbers(&unique.fields["NNZ"]), [2., 3.]);
+    let all = run(vec![
+        input(),
+        Value::from("Statistics"),
+        Value::from("allstats"),
+    ])
+    .unwrap();
+    assert_eq!(
+        structure(&all).field_names().collect::<Vec<_>>(),
+        [
+            "Size",
+            "Type",
+            "NumMissing",
+            "Min",
+            "Median",
+            "Max",
+            "Q1",
+            "Q3",
+            "Mean",
+            "Std",
+            "Var",
+            "Mode",
+            "Range",
+            "Sum",
+            "NumUnique",
+            "NNZ"
+        ]
+    );
     for selector in ["numunique", "nnz", "allstats"] {
-        assert_eq!(
-            run(vec![
-                input(),
-                Value::from("Statistics"),
-                Value::from(selector)
-            ])
-            .unwrap_err()
-            .identifier(),
-            Some("RunMat:summary:UnsupportedForm")
-        );
         crate::console::reset_thread_buffer();
         let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
         let result = run(vec![
@@ -318,13 +348,17 @@ fn documented_counts_display_without_guessing_structure_schema_and_strings_keep_
                 "Mode",
                 "Range",
                 "Sum",
-                "numunique",
-                "nnz",
+                "NumUnique",
+                "NNZ",
             ] {
                 assert!(text.contains(name), "{name}");
             }
         } else {
-            assert!(text.contains(selector));
+            assert!(text.contains(if selector == "nnz" {
+                "NNZ"
+            } else {
+                "NumUnique"
+            }));
         }
     }
     let text = Value::StringArray(
@@ -386,8 +420,8 @@ fn documented_counts_display_without_guessing_structure_schema_and_strings_keep_
         .into_iter()
         .map(|entry| entry.text.to_string())
         .collect::<String>();
-    assert!(text.contains("true"));
-    assert!(text.contains("false"));
+    assert!(text.contains("True"));
+    assert!(text.contains("False"));
 }
 
 #[test]
@@ -470,18 +504,21 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
             Some("RunMat:summary:InvalidArgument")
         );
     }
+    assert_eq!(
+        run(vec![Value::Struct(StructValue::new())])
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:summary:UnsupportedForm")
+    );
     for args in [
-        vec![Value::Bool(true)],
-        vec![input(), Value::from("Statistics"), Value::from("allstats")],
-        vec![
-            input(),
-            Value::from("Statistics"),
-            Value::FunctionHandle("sum".into()),
-        ],
+        vec![input(), Value::from("Statistics"), list(&["none", "min"])],
+        vec![Value::Cell(
+            runmat_value::CellArray::new(vec![Value::Num(1.0)], 1, 1).unwrap(),
+        )],
     ] {
         assert_eq!(
             run(args).unwrap_err().identifier(),
-            Some("RunMat:summary:UnsupportedForm")
+            Some("RunMat:summary:InvalidArgument")
         );
     }
     {
@@ -709,8 +746,8 @@ fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
             vec![3, 1],
         ),
     ] {
-        let counts = block_on(categorical::counts(None, &source, &Value::Num(axis))).unwrap();
-        let rows = category_payload(&counts);
+        let counts = block_on(categorical::counts(None, &source, &Value::Num(axis), true)).unwrap();
+        let rows = category_payload(&counts[0].1);
         assert_eq!(rows.rows, dictionary.len());
         for (index, row) in rows.data().chunks_exact(2).enumerate() {
             assert_eq!(row[0], Value::String(dictionary[index].into()));
@@ -741,8 +778,8 @@ fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
         &dictionary,
         false,
     );
-    let counts = block_on(categorical::counts(None, &source, &Value::Num(1.))).unwrap();
-    let rows = category_payload(&counts);
+    let counts = block_on(categorical::counts(None, &source, &Value::Num(1.), true)).unwrap();
+    let rows = category_payload(&counts[0].1);
     assert_eq!(numbers(&rows.data()[1]), [1., 0., 0., 0.]);
     assert_eq!(numbers(&rows.data()[3]), [1., 1., 0., 1.]);
     assert_eq!(numbers(&rows.data()[5]), [0., 0., 2., 0.]);
@@ -753,8 +790,8 @@ fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
         [1, 2, 2]
     );
     let source = category_array(&[], &[0, 2], &dictionary, false);
-    let counts = block_on(categorical::counts(None, &source, &Value::Num(1.))).unwrap();
-    assert!(category_payload(&counts)
+    let counts = block_on(categorical::counts(None, &source, &Value::Num(1.), true)).unwrap();
+    assert!(category_payload(&counts[0].1)
         .data()
         .chunks_exact(2)
         .all(|row| numbers(&row[1]) == [0., 0.]));
@@ -766,8 +803,14 @@ fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
     .unwrap();
     assert_eq!(numbers(&structure(&missing).fields["NumMissing"]), [0., 0.]);
     let all_undefined = category_array(&["", "", ""], &[3, 1], &dictionary, false);
-    let counts = block_on(categorical::counts(None, &all_undefined, &Value::Num(1.))).unwrap();
-    assert!(category_payload(&counts)
+    let counts = block_on(categorical::counts(
+        None,
+        &all_undefined,
+        &Value::Num(1.),
+        true,
+    ))
+    .unwrap();
+    assert!(category_payload(&counts[0].1)
         .data()
         .chunks_exact(2)
         .all(|row| numbers(&row[1]) == [0.]));
@@ -783,16 +826,17 @@ fn categorical_counts_preserve_dictionary_and_dimensional_groups() {
         None,
         &empty_dictionary,
         &Value::Num(1.),
+        true,
     ))
     .unwrap();
-    assert_eq!(category_payload(&counts).rows, 0);
+    assert_eq!(category_payload(&counts[0].1).rows, 0);
     let source = category_array(&["red", ""], &[2, 1], &dictionary, false);
-    let counts = block_on(categorical::counts(None, &source, &Value::Num(4.))).unwrap();
-    assert_eq!(numbers(&category_payload(&counts).data()[3]), [1., 0.]);
+    let counts = block_on(categorical::counts(None, &source, &Value::Num(4.), true)).unwrap();
+    assert_eq!(numbers(&category_payload(&counts[0].1).data()[3]), [1., 0.]);
 }
 
 #[test]
-fn categorical_display_keeps_structured_count_frontier() {
+fn categorical_counts_publish_categories_and_counts_fields() {
     let dictionary = ["green", "red", "blue", "Size", "with space"];
     let source = category_array(
         &["red", "green", "blue", "blue", "red", ""],
@@ -800,9 +844,24 @@ fn categorical_display_keeps_structured_count_frontier() {
         &dictionary,
         false,
     );
+    let published = run(vec![source.clone()]).unwrap();
+    let published = structure(&published);
     assert_eq!(
-        run(vec![source.clone()]).unwrap_err().identifier(),
-        Some("RunMat:summary:UnsupportedForm")
+        published.field_names().collect::<Vec<_>>(),
+        ["Size", "Type", "Categories", "Counts", "NumMissing"]
+    );
+    let Value::Cell(categories) = &published.fields["Categories"] else {
+        panic!("Categories is a cell array")
+    };
+    assert_eq!(categories.shape.as_slice(), &[5, 1]);
+    // Columns [red green blue] and [blue red <undefined>] counted along dim 1.
+    let Value::Tensor(counts) = &published.fields["Counts"] else {
+        panic!("Counts is numeric")
+    };
+    assert_eq!(counts.shape(), &[5, 2]);
+    assert_eq!(
+        counts.materialize_f64(),
+        [1., 1., 1., 0., 0., 0., 1., 1., 0., 0.]
     );
     for axis in [Value::from("all"), array(&[1., 2.], &[1, 2])] {
         assert_eq!(
@@ -900,10 +959,9 @@ fn categorical_display_keeps_structured_count_frontier() {
         &dictionary,
         true,
     );
-    assert_eq!(
-        run(vec![ordinal.clone()]).unwrap_err().identifier(),
-        Some("RunMat:summary:UnsupportedForm")
-    );
+    assert!(structure(&run(vec![ordinal.clone()]).unwrap())
+        .fields
+        .contains_key("Counts"));
     {
         crate::console::reset_thread_buffer();
         let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
@@ -1097,16 +1155,14 @@ fn timetable_summary_keeps_real_duration_axis_before_selected_numeric_and_string
     assert!((duration_seconds(&structure(&joint).fields["Mean"])[0] - 3.2).abs() < 1e-12);
     assert!((duration_seconds(&structure(&joint).fields["Median"])[0] - 3.).abs() < 1e-12);
     assert!((duration_seconds(&structure(&joint).fields["Sum"])[0] - 16.).abs() < 1e-12);
-    assert_eq!(
-        run(vec![
-            elapsed.value().clone(),
-            Value::from("Statistics"),
-            Value::from("var")
-        ])
-        .unwrap_err()
-        .identifier(),
-        Some("RunMat:summary:UnsupportedForm")
-    );
+    // A duration variance is inapplicable and omitted.
+    let omitted = run(vec![
+        elapsed.value().clone(),
+        Value::from("Statistics"),
+        Value::from("var"),
+    ])
+    .unwrap();
+    assert!(!structure(&omitted).fields.contains_key("Var"));
     assert_eq!(numbers(&variable(&result, "Reading").fields["Mean"]), [10.]);
     assert_eq!(
         numbers(&variable(&result, "Label").fields["NumMissing"]),
@@ -1227,16 +1283,13 @@ fn timetable_empty_metadata_and_unqualified_cadence_have_explicit_boundaries() {
             Some("RunMat:summary:UnsupportedForm")
         );
     }
-    assert_eq!(
-        run(vec![
-            duration_timetable(&[0., 2., 4.]),
-            Value::from("Statistics"),
-            Value::from("var")
-        ])
-        .unwrap_err()
-        .identifier(),
-        Some("RunMat:summary:UnsupportedForm")
-    );
+    let omitted = run(vec![
+        duration_timetable(&[0., 2., 4.]),
+        Value::from("Statistics"),
+        Value::from("var"),
+    ])
+    .unwrap();
+    assert!(!variable(&omitted, "Elapsed").fields.contains_key("Var"));
     let dates = Value::StringArray(
         StringArray::new(
             vec![
@@ -1477,17 +1530,15 @@ fn table_unready_axes_metadata_and_statistics_fail_before_display_without_swallo
         variable(&metadata, "Flag").fields["Type"],
         Value::CharArray(CharArray::new_row("logical"))
     );
-    crate::console::reset_thread_buffer();
-    let _outputs = crate::output_count::push_output_count(Some(0)).unwrap();
+    // Mean does not apply to logical data; the summary keeps only metadata.
+    let omitted = run(vec![
+        boolean,
+        Value::from("Statistics"),
+        Value::from("mean"),
+    ])
+    .unwrap();
     assert_eq!(
-        run(vec![
-            boolean,
-            Value::from("Statistics"),
-            Value::from("mean")
-        ])
-        .unwrap_err()
-        .identifier(),
-        Some("RunMat:summary:UnsupportedForm")
+        variable(&omitted, "Flag").field_names().collect::<Vec<_>>(),
+        ["Size", "Type", "Description", "Units", "Continuity"]
     );
-    assert_eq!(crate::console::take_thread_buffer().into_iter().count(), 0);
 }

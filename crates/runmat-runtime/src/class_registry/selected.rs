@@ -472,7 +472,7 @@ pub struct SelectedClassProjection {
     pub(super) method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
     pub(super) sealed: HashSet<ClassIdentity>,
     pub(super) abstract_classes: HashSet<ClassIdentity>,
-    pub(super) enumerations: HashMap<ClassIdentity, HashSet<String>>,
+    pub(super) enumerations: HashMap<ClassIdentity, Vec<String>>,
     pub(super) generation: ClassRegistryRevision,
     /// One immutable declarative receiver view per constructor class. This
     /// contains only declaration facts and scalar constant literals, never
@@ -861,7 +861,7 @@ impl SelectedClassProjection {
         method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
         sealed: HashSet<ClassIdentity>,
         abstract_classes: HashSet<ClassIdentity>,
-        enumerations: HashMap<ClassIdentity, HashSet<String>>,
+        enumerations: HashMap<ClassIdentity, Vec<String>>,
         generation: ClassRegistryRevision,
     ) -> Result<Self, crate::RuntimeError> {
         let roots =

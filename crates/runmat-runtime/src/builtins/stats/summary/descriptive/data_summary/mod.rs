@@ -8,6 +8,13 @@ mod tabular;
 mod counting;
 mod categorical;
 mod duration;
+mod datetime;
+mod enumeration;
+mod kind;
+use kind::Kind;
+
+/// Field name and rooted value of one summary field, in publication order.
+type SummaryField = (std::borrow::Cow<'static, str>, RootedValue);
 
 #[runmat_macros::runtime_builtin(
     name = "summary",
@@ -64,6 +71,8 @@ enum Statistic {
     Unique,
     Nonzero,
     Counts,
+    /// The k-th function handle in the Statistics request.
+    Custom(usize),
 }
 impl Statistic {
     fn field(self) -> &'static str {
@@ -80,11 +89,10 @@ impl Statistic {
             Self::Q3 => "Q3",
             Self::Range => "Range",
             Self::Mode => "Mode",
-            // These are documented selector labels for display. Structured
-            // publication remains fenced until its field-schema oracle.
-            Self::Unique => "numunique",
-            Self::Nonzero => "nnz",
-            Self::Counts => "counts",
+            Self::Unique => "NumUnique",
+            Self::Nonzero => "NNZ",
+            Self::Counts => "Counts",
+            Self::Custom(_) => unreachable!("custom statistics are named by their request"),
         }
     }
 }
@@ -96,9 +104,10 @@ const DEFAULT: &[Statistic] = &[
     Statistic::Mean,
     Statistic::Std,
 ];
-// Reference Statistics table order. Counts applies to categories/logicals,
-// not real numeric arrays; its schema is qualified separately.
-const NUMERIC_ALL: &[Statistic] = &[
+// Reference Statistics table order. `allstats` selects every statistic in
+// this list that applies to the input's type (see `Kind::applies`).
+const ALL: &[Statistic] = &[
+    Statistic::Counts,
     Statistic::Missing,
     Statistic::Min,
     Statistic::Median,
@@ -118,39 +127,81 @@ const NUMERIC_ALL: &[Statistic] = &[
 struct Options {
     axis: Value,
     statistics: Vec<Statistic>,
+    /// Function-handle statistics: published field name and the handle.
+    custom: Vec<(String, Value)>,
 }
-fn defaults(value: &Value) -> BuiltinResult<&'static [Statistic]> {
-    if categorical::is_categorical(value) {
-        return categorical::defaults(value);
+impl Options {
+    fn field_name(&self, statistic: Statistic) -> std::borrow::Cow<'static, str> {
+        match statistic {
+            Statistic::Custom(index) => self.custom[index].0.clone().into(),
+            statistic => statistic.field().into(),
+        }
     }
+}
+
+/// One entry of the Statistics value: a statistic name or a function handle.
+enum Request {
+    Name(String),
+    Function(Value),
+}
+fn is_function_handle(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::FunctionHandle(_)
+            | Value::ExternalFunctionHandle(_)
+            | Value::MethodFunctionHandle(_)
+            | Value::BoundFunctionHandle(_)
+            | Value::Closure(_)
+    )
+}
+fn statistic_requests(value: &Value) -> BuiltinResult<Vec<Request>> {
+    let entry = |value: &Value| -> BuiltinResult<Request> {
+        if is_function_handle(value) {
+            return Ok(Request::Function(value.clone()));
+        }
+        keyword(value)?
+            .map(|name| Request::Name(name.to_ascii_lowercase()))
+            .ok_or_else(|| invalid("Statistics must be statistic names or function handles"))
+    };
     match value {
-        Value::String(_) | Value::StringArray(_) => Ok(&[Statistic::Missing]),
-        Value::Bool(_) | Value::LogicalArray(_) => Ok(&[Statistic::Counts]),
-        _ => Ok(DEFAULT),
+        Value::StringArray(array) => array
+            .data()
+            .iter()
+            .map(|text| {
+                text.as_str()
+                    .map(|text| Request::Name(text.to_ascii_lowercase()))
+                    .ok_or_else(|| invalid("Statistics cannot contain missing text"))
+            })
+            .collect(),
+        Value::Cell(cell) => cell.data().iter().map(entry).collect(),
+        value => Ok(vec![entry(value)?]),
     }
 }
-fn check_publication(runtime: Option<&RuntimeContext>, options: &Options) -> BuiltinResult<()> {
-    if options.statistics.iter().any(|statistic| {
-        matches!(
-            statistic,
-            Statistic::Unique | Statistic::Nonzero | Statistic::Counts
-        )
-    }) && crate::output_count::current_output_count_in(runtime) != Some(0)
-    {
-        return Err(frontier("numunique, nnz and categorical/logical counts are currently display-only; their exact R2026a structure field names, classes and order require an oracle"));
-    }
-    Ok(())
+
+/// Field name for a function-handle statistic. A named function publishes
+/// its own name; an anonymous function publishes `Fun<k>`, numbered among the
+/// anonymous handles of the request.
+fn custom_field_name(handle: &Value, anonymous: &mut usize) -> String {
+    let named = match handle {
+        Value::FunctionHandle(name)
+        | Value::ExternalFunctionHandle(name)
+        | Value::MethodFunctionHandle(name) => Some(name.to_string()),
+        Value::BoundFunctionHandle(handle) => Some(handle.name.to_string()),
+        _ => None,
+    };
+    let simple = named.as_deref().and_then(|name| {
+        let leaf = name.rsplit('.').next().unwrap_or(name);
+        let valid = leaf.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && leaf.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        valid.then(|| leaf.to_owned())
+    });
+    simple.unwrap_or_else(|| {
+        *anonymous += 1;
+        format!("Fun{anonymous}")
+    })
 }
-fn statistic_names(value: &Value) -> BuiltinResult<Vec<String>> {
-    match value {
-        Value::StringArray(array) => array.data().iter().map(|text| {
-            text.as_str().map(str::to_ascii_lowercase).ok_or_else(|| invalid("Statistics cannot contain missing text"))
-        }).collect(),
-        Value::Cell(cell) => cell.data().iter().map(|value| keyword(value)?.ok_or_else(|| frontier("custom-statistic callables and nested statistic cells require a callable summary owner"))).collect(),
-        _ => Ok(vec![keyword(value)?.ok_or_else(|| frontier("Statistics requires text; custom-statistic callables are not implemented"))?]),
-    }
-}
-fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinResult<Options> {
+
+fn options(args: &BuiltinArguments, shape: &[usize]) -> BuiltinResult<Options> {
     let mut position = 1;
     // Empty dimensions are nonsingleton too. Do not use the >1 heuristic.
     let mut axis = Value::Num((shape.iter().position(|&d| d != 1).unwrap_or(0) + 1) as f64);
@@ -212,29 +263,46 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
             position += 1;
         }
     }
-    let mut statistics = if position < args.len() {
-        Vec::new()
-    } else {
-        defaults(&args[0])?
-            .iter()
-            .copied()
-            .filter(|stat| !integer || *stat != Statistic::Std)
-            .collect::<Vec<_>>()
-    };
+    let kind = Kind::of(&args[0])?;
+    let mut statistics = Vec::new();
+    let mut custom: Vec<(String, Value)> = Vec::new();
     if position < args.len() {
         if args.len() - position != 2 || keyword(&args[position])?.as_deref() != Some("statistics")
         {
             return Err(invalid("array options must be one Statistics name-value pair; Detail and DataVariables require tabular data"));
         }
-        let names = statistic_names(&args[position + 1])?;
-        if names.is_empty() {
+        let requests = statistic_requests(&args[position + 1])?;
+        if requests.is_empty() {
             return Err(invalid("Statistics must not be empty"));
         }
-        statistics.clear();
-        for name in &names {
-            let additions: &[Statistic] = match name.as_str() {
-                "default" => defaults(&args[0])?,
-                "none" if names.len() == 1 => &[],
+        let mut anonymous = 0usize;
+        let push = |statistics: &mut Vec<Statistic>, stat: Statistic| {
+            if !statistics.contains(&stat) {
+                statistics.push(stat);
+            }
+        };
+        for request in &requests {
+            let name = match request {
+                Request::Function(handle) => {
+                    let field = custom_field_name(handle, &mut anonymous);
+                    if custom.iter().any(|(existing, _)| existing == &field) {
+                        continue;
+                    }
+                    custom.push((field, handle.clone()));
+                    push(&mut statistics, Statistic::Custom(custom.len() - 1));
+                    continue;
+                }
+                Request::Name(name) => name.as_str(),
+            };
+            let additions: &[Statistic] = match name {
+                "default" => kind.defaults(),
+                "none" if requests.len() == 1 => &[],
+                "none" => {
+                    return Err(invalid(
+                        "Statistics='none' cannot be combined with other statistics",
+                    ))
+                }
+                "allstats" => ALL,
                 "nummissing" => &[Statistic::Missing],
                 "min" => &[Statistic::Min],
                 "median" => &[Statistic::Median],
@@ -247,63 +315,31 @@ fn options(args: &BuiltinArguments, shape: &[usize], integer: bool) -> BuiltinRe
                 "q3" => &[Statistic::Q3],
                 "range" => &[Statistic::Range],
                 "mode" => &[Statistic::Mode],
-                "none" => {
-                    return Err(frontier(
-                        "combining none with other statistics requires a reference oracle",
-                    ))
-                }
                 "numunique" => &[Statistic::Unique],
                 "nnz" => &[Statistic::Nonzero],
-                "allstats" if matches!(&args[0], Value::Num(_) | Value::Int(_) | Value::Tensor(_)) => NUMERIC_ALL,
-                "allstats" => return Err(frontier("allstats requires every applicable result for this class; this host route implements only real floating numeric allstats display")),
-                "counts" if matches!(&args[0], Value::Bool(_) | Value::LogicalArray(_)) => &[Statistic::Counts],
-                "counts" if categorical::is_categorical(&args[0]) => &[Statistic::Counts],
-                "counts" => return Err(frontier("categorical Counts requires its dictionary and summary schema; this display route currently supports logical Counts")),
+                "counts" => &[Statistic::Counts],
                 _ => return Err(invalid(format!("unknown statistic '{name}'"))),
             };
             for &stat in additions {
-                if integer && stat == Statistic::Std && name == "default" {
-                    continue;
-                }
-                if !statistics.contains(&stat) {
-                    statistics.push(stat);
+                // A statistic that does not apply to the input's type is
+                // omitted, as the reference omits it from a type's summary.
+                if kind.applies(stat) {
+                    push(&mut statistics, stat);
                 }
             }
         }
+    } else {
+        statistics = kind.defaults().to_vec();
     }
-    if integer
-        && statistics.iter().any(|stat| {
-            matches!(
-                stat,
-                Statistic::Std
-                    | Statistic::Var
-                    | Statistic::Q1
-                    | Statistic::Q3
-                    | Statistic::Range
-                    | Statistic::Mode
-            )
-        })
-    {
-        return Err(frontier("integer opt-in dispersion, quantile, range and mode summaries require applicability/error-omission qualification"));
-    }
-    if matches!(&args[0], Value::String(_) | Value::StringArray(_)) {
-        statistics.retain(|statistic| matches!(statistic, Statistic::Missing | Statistic::Unique));
-    }
-    if matches!(&args[0], Value::Bool(_) | Value::LogicalArray(_))
-        && statistics.iter().any(|statistic| {
-            !matches!(
-                statistic,
-                Statistic::Missing | Statistic::Unique | Statistic::Nonzero | Statistic::Counts
-            )
-        })
-    {
-        return Err(frontier("logical numeric-statistic applicability requires qualification; nummissing, counts, numunique and nnz are supported"));
-    }
-    let options = Options { axis, statistics };
-    if categorical::is_categorical(&args[0]) {
+    let options = Options {
+        axis,
+        statistics,
+        custom,
+    };
+    if let Kind::Categorical { .. } = kind {
         categorical::qualify(&args[0], &options)?;
     }
-    if crate::builtins::duration::is_duration_object(&args[0]) {
+    if kind == Kind::Duration {
         duration::qualify(&args[0], &options)?;
     }
     Ok(options)
@@ -325,13 +361,59 @@ async fn call(
 async fn reduction(
     runtime: Option<&RuntimeContext>,
     value: &Value,
-    axis: &Value,
+    options: &Options,
     statistic: Statistic,
 ) -> BuiltinResult<RootedValue> {
-    if crate::builtins::duration::is_duration_object(value) {
-        return duration::reduction(runtime, value, axis, statistic).await;
+    let axis = &options.axis;
+    if let Statistic::Custom(index) = statistic {
+        return Err(invalid(format!(
+            "custom statistic '{}' is evaluated by the field owner",
+            options.custom[index].0
+        )));
     }
-    reduce_component(runtime, value, axis, statistic).await
+    match Kind::of(value)? {
+        Kind::Duration => duration::reduction(runtime, value, axis, statistic).await,
+        Kind::Datetime => datetime::reduction(runtime, value, axis, statistic).await,
+        _ => reduce_component(runtime, value, axis, statistic).await,
+    }
+}
+
+/// Evaluate one function-handle statistic on the whole input. A failing
+/// function is omitted from the summary (`None`); cancellation and other
+/// execution-control failures still propagate.
+async fn custom_statistic(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    shape: &[usize],
+    handle: &Value,
+) -> BuiltinResult<Option<RootedValue>> {
+    workspace(runtime)?;
+    let result = match call(runtime, "feval", &[handle.clone(), value.clone()]).await {
+        Ok(result) => result,
+        Err(error) if crate::runtime_error::error_has_control_cancellation_origin(&error) => {
+            return Err(error)
+        }
+        Err(_) => return Ok(None),
+    };
+    let produced = crate::builtins::common::shape::value_dimensions_borrowed(result.value())?;
+    let produced = produced.as_slice();
+    let scalar = produced.iter().product::<usize>() == 1;
+    let rank = produced.len().max(shape.len()).max(2);
+    let conforms = (0..rank).all(|axis| {
+        let got = produced.get(axis).copied().unwrap_or(1);
+        let source = shape.get(axis).copied().unwrap_or(1);
+        if axis == 0 {
+            got == 1
+        } else {
+            got == source
+        }
+    });
+    if !(scalar || conforms) {
+        return Err(invalid(
+            "a Statistics function must return a scalar or an array the size of the input with one row",
+        ));
+    }
+    Ok(Some(result))
 }
 
 async fn reduce_component(
@@ -343,8 +425,8 @@ async fn reduce_component(
     let omit = Value::string("omitmissing");
     let empty = Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?);
     match statistic {
-        Statistic::Counts => Err(frontier(
-            "logical Counts expands through the typed summary field owner",
+        Statistic::Counts | Statistic::Custom(_) => Err(invalid(
+            "Counts and function statistics expand through the summary field owner",
         )),
         Statistic::Unique => counting::unique(runtime, value, axis).await,
         Statistic::Nonzero => counting::nonzero(runtime, value, axis).await,
@@ -437,20 +519,15 @@ async fn evaluate(
     workspace(runtime)?;
     let value = &args[0];
     if matches!(value, Value::Object(object) if crate::builtins::table::is_tabular_object(object)) {
-        return tabular::evaluate(runtime, &args).await;
+        return tabular::evaluate(runtime, &args, false).await;
     }
-    let shape = match value {
-        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::String(_) => &[1, 1][..],
-        Value::Tensor(tensor) => tensor.shape(),
-        Value::LogicalArray(array) => &array.shape,
-        Value::StringArray(array) => array.shape(),
-        value if categorical::is_categorical(value) => categorical::shape(value)?,
-        value if crate::builtins::duration::is_duration_object(value) => duration::shape(value)?,
-        _ => return Err(frontier("this host route supports real dense numeric arrays, strings, durations and selected categorical/logical statistics; character/cell text, datetime/calendarDuration, enumeration, sparse and custom arrays require their summary owners")),
-    };
-    let integer = matches!(value, Value::Int(_))
-        || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some());
-    let options = options(&args, shape, integer)?;
+    if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::TALL)) {
+        return tall(runtime, &args).await;
+    }
+    let kind = Kind::of(value)?;
+    let shape = kind.shape(value)?;
+    let shape = shape.as_slice();
+    let options = options(&args, shape)?;
     let fields = summary_fields(runtime, value, shape, &options).await?;
     let rank = crate::builtins::common::shape::effective_rank(shape);
     let class = crate::builtins::introspection::class_identity::class_name_view(value);
@@ -467,6 +544,7 @@ async fn evaluate(
         )?;
         for (name, value) in fields.iter().skip(2) {
             let lines = statistic_lines(name, value.value())?;
+            let name = name.as_ref();
             crate::console::record_console_line(
                 crate::console::ConsoleStream::Stdout,
                 format!("    {name}: {}", lines.join("\n        ")),
@@ -476,12 +554,40 @@ async fn evaluate(
     }
     crate::execution::construct_struct_from_fields_in_optional_context(
         runtime,
-        fields.iter().map(|(name, value)| (*name, value.value())),
+        fields
+            .iter()
+            .map(|(name, value)| (name.as_ref(), value.value())),
     )
 }
 
+/// Tall input: only tall tables and timetables, without name-value options.
+/// The tall plan's gather owner evaluates the data; the table owner then
+/// summarizes it without the median and standard deviation.
+async fn tall(
+    runtime: Option<&RuntimeContext>,
+    args: &BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    if args.len() > 1 {
+        return Err(invalid(
+            "tall summaries do not support Detail, Statistics, DataVariables or a dimension",
+        ));
+    }
+    let gathered = crate::builtins::table::builtins::tall::gather_tall(runtime, &args[0])
+        .await?
+        .ok_or_else(|| invalid("expected a tall array"))?;
+    if !matches!(gathered.value(), Value::Object(object) if crate::builtins::table::is_tabular_object(object))
+    {
+        return Err(invalid(
+            "only tall tables and tall timetables can be summarized",
+        ));
+    }
+    let arguments =
+        BuiltinArguments::from_borrowed(std::slice::from_ref(gathered.value()), runtime)?;
+    tabular::evaluate(runtime, &arguments, true).await
+}
+
 fn statistic_lines(name: &str, value: &Value) -> BuiltinResult<Vec<String>> {
-    if name == "counts" && matches!(value, Value::Cell(_)) {
+    if name == categorical::DISPLAY_COUNTS && matches!(value, Value::Cell(_)) {
         categorical::count_lines(value)
     } else {
         Ok(crate::builtins::io::disp::format_for_disp(value))
@@ -493,8 +599,9 @@ async fn summary_fields(
     value: &Value,
     shape: &[usize],
     options: &Options,
-) -> BuiltinResult<Vec<(&'static str, RootedValue)>> {
-    check_publication(runtime, options)?;
+) -> BuiltinResult<Vec<SummaryField>> {
+    let kind = Kind::of(value)?;
+    let display = crate::output_count::current_output_count_in(runtime) == Some(0);
     let rank = crate::builtins::common::shape::effective_rank(shape);
     let size = Value::Tensor(
         Tensor::new(
@@ -506,13 +613,19 @@ async fn summary_fields(
         .map_err(invalid)?,
     );
     let class = crate::builtins::introspection::class_identity::class_name_view(value);
-    let mut fields = vec![
-        ("Size", RootedValue::in_optional_context(size, runtime)?),
+    let mut fields: Vec<SummaryField> = vec![
         (
-            "Type",
+            "Size".into(),
+            RootedValue::in_optional_context(size, runtime)?,
+        ),
+        (
+            "Type".into(),
             RootedValue::in_optional_context(Value::CharArray(CharArray::new_row(class)), runtime)?,
         ),
     ];
+    if kind == Kind::Datetime {
+        fields.push(("TimeZone".into(), datetime::time_zone(runtime, value)?));
+    }
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     for &statistic in &options.statistics {
         if let Some(budget) = &mut budget {
@@ -522,20 +635,26 @@ async fn summary_fields(
                 .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
         }
         workspace(runtime)?;
-        if statistic == Statistic::Counts {
-            if categorical::is_categorical(value) {
-                fields.push((
-                    "counts",
-                    categorical::counts(runtime, value, &options.axis).await?,
-                ));
-            } else {
+        match (statistic, kind) {
+            (Statistic::Counts, Kind::Categorical { .. }) => {
+                fields.extend(categorical::counts(runtime, value, &options.axis, display).await?);
+            }
+            (Statistic::Counts, Kind::Enumeration) => {
+                fields.extend(enumeration::counts(runtime, value, &options.axis, display).await?);
+            }
+            (Statistic::Counts, _) => {
                 fields.extend(counting::logical(runtime, value, &options.axis).await?);
             }
-        } else {
-            fields.push((
-                statistic.field(),
-                reduction(runtime, value, &options.axis, statistic).await?,
-            ));
+            (Statistic::Custom(index), _) => {
+                let (name, handle) = &options.custom[index];
+                if let Some(result) = custom_statistic(runtime, value, shape, handle).await? {
+                    fields.push((name.clone().into(), result));
+                }
+            }
+            (statistic, _) => fields.push((
+                options.field_name(statistic),
+                reduction(runtime, value, options, statistic).await?,
+            )),
         }
     }
     workspace(runtime)?;

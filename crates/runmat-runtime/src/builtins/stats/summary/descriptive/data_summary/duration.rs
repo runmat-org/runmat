@@ -11,11 +11,6 @@ pub(super) fn shape(value: &Value) -> BuiltinResult<&[usize]> {
 }
 
 pub(super) fn qualify(value: &Value, options: &Options) -> BuiltinResult<()> {
-    if options.statistics.contains(&Statistic::Var) {
-        return Err(frontier(
-            "duration variance requires a typed variance/unit oracle",
-        ));
-    }
     if shape(value)?.contains(&0)
         && options
             .statistics
