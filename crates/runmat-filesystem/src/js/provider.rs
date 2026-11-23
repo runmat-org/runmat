@@ -104,8 +104,9 @@ impl FsProvider for JsFsProvider {
     async fn publish_workspace(
         &self,
         request: crate::workspace::WorkspacePublicationRequest,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::workspace::WorkspacePublicationOutcome> {
-        self.funcs.publish_workspace(&request).await
+        self.funcs.publish_workspace(&request, budget).await
     }
     fn supports_read(&self) -> bool {
         self.funcs.supports_read()

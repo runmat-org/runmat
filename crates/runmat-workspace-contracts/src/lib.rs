@@ -1,8 +1,13 @@
 //! Coherent project capture and conditional multi-file publication. Providers
 //! own arbitration and durability; callers must never emulate either operation
 //! with a sequence of ordinary reads or writes.
+pub mod budget;
 pub mod execution;
 pub mod streaming;
+pub use budget::{
+    budget_exceeded, platform_ceiling_bytes, WorkspaceBudget, WorkspaceBudgetError,
+    WorkspaceBudgetExceeded,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -113,9 +118,6 @@ pub enum WorkspacePublicationOutcome {
     /// Reusing an idempotency key for different contents is an error.
     IdReused,
 }
-
-pub const MAX_WORKSPACE_PUBLICATION_EDITS: usize = 10_000;
-pub const MAX_WORKSPACE_PUBLICATION_BYTES: usize = 96 * 1024 * 1024;
 
 pub fn publication_digest(request: &WorkspacePublicationRequest) -> std::io::Result<[u8; 32]> {
     use sha2::{Digest, Sha256};

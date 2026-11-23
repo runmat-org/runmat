@@ -666,7 +666,9 @@ impl Scope {
         }
         bound(arena.retained.saturating_mul(2), self.view.maximum)?;
         arena.scratch.flush()?;
-        publish_scratch_index(&self.view.index, request, digest)
+        // The scope was opened with the run's admitted bytes; they are its budget.
+        let budget = crate::workspace::WorkspaceBudget::admitted(maximum, 0)?;
+        publish_scratch_index(&self.view.index, request, digest, budget)
     }
 }
 impl WorkspaceAccess for Scope {

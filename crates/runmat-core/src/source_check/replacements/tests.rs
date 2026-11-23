@@ -17,7 +17,7 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
         Arc::new(SelectedFsProvider::new(Arc::new(memory.clone()), true, true).unwrap());
     assert_eq!(
         provider
-            .workspace_access(Path::new("/study"), true, MAX_BYTES)
+            .workspace_access(Path::new("/study"), true, 1 << 30)
             .err()
             .expect("ordinary memory does not expose private scratch access")
             .kind(),
@@ -116,6 +116,7 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
         async fn publish_workspace(
             &self,
             request: WorkspacePublicationRequest,
+            budget: runmat_filesystem::workspace::WorkspaceBudget,
         ) -> io::Result<WorkspacePublicationOutcome> {
             assert!(self
                 .original
@@ -123,7 +124,7 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
                 .unwrap()
                 .replace(request.clone())
                 .is_none());
-            self.base.publish_workspace(request).await?;
+            self.base.publish_workspace(request, budget).await?;
             Ok(unrelated_receipt())
         }
         async fn lookup_workspace_publication(
@@ -320,6 +321,7 @@ mod streamed {
         async fn publish_workspace(
             &self,
             _: WorkspacePublicationRequest,
+            _: runmat_filesystem::workspace::WorkspaceBudget,
         ) -> io::Result<WorkspacePublicationOutcome> {
             panic!("remote inline publication is forbidden");
         }

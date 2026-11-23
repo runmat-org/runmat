@@ -28,6 +28,7 @@ pub trait LocalWorkspaceAuthority: Send + Sync {
     fn publish_local(
         &self,
         request: WorkspacePublicationRequest,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<WorkspacePublicationOutcome>;
     fn lookup_local(
         &self,
@@ -281,12 +282,10 @@ impl WorkspaceAccess for NativeAccess {
             // Only immediate private-memory validation is legal inside the
             // native journal lock. Never start a nested local executor.
             use futures::FutureExt;
-            crate::workspace_native::publish_locked(
-                &self.root,
-                request,
-                None,
-                Some(maximum_resident_bytes.min(self.maximum_resident_bytes)),
-            )
+            let maximum = maximum_resident_bytes.min(self.maximum_resident_bytes);
+            // The scope was opened with the run's admitted bytes; they are its budget.
+            let budget = crate::workspace::WorkspaceBudget::admitted(maximum, 0)?;
+            crate::workspace_native::publish_locked(&self.root, request, None, budget, Some(maximum))
             .now_or_never()
             .ok_or_else(|| {
                 io::Error::other("native workspace publication unexpectedly suspended")

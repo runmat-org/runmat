@@ -36,7 +36,9 @@ pub(super) fn write_captured_evidence(
             WorkspaceCaptureRequest {
                 root: ".".into(),
                 excluded_subtrees: Vec::new(),
-                max_files: runmat_filesystem::workspace::MAX_WORKSPACE_PUBLICATION_EDITS as u32,
+                max_files: runmat_filesystem::workspace::WorkspaceBudget::admitted(maximum, 0)
+                    .map_err(|error| AnalysisPublicationError::from_io(error.into()))?
+                    .capture_files(),
                 max_bytes: maximum,
             },
             maximum,

@@ -2,8 +2,8 @@
 pub use runmat_workspace_contracts::{
     publication_digest, WorkspaceCaptureRequest, WorkspaceEdit, WorkspaceFile,
     WorkspacePublicationId, WorkspacePublicationOutcome, WorkspacePublicationReceipt,
-    WorkspacePublicationRequest, WorkspaceRevision, WorkspaceSnapshot,
-    MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
+    WorkspacePublicationRequest, WorkspaceRevision, WorkspaceSnapshot, budget_exceeded,
+    WorkspaceBudget, WorkspaceBudgetError, WorkspaceBudgetExceeded,
 };
 
 pub mod streaming;

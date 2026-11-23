@@ -48,7 +48,7 @@ fn native_publication_receipt_and_retry_survive_restart_and_later_edits() {
         block_on(provider.lookup_workspace_publication(&input)).unwrap(),
         None
     );
-    let result = block_on(provider.publish_workspace(input.clone())).unwrap();
+    let result = block_on(provider.publish_workspace(input.clone(), crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).unwrap();
     let WorkspacePublicationOutcome::Published { receipt } = &result else {
         panic!("not published")
     };
@@ -76,7 +76,7 @@ fn native_publication_receipt_and_retry_survive_restart_and_later_edits() {
         Some(result.clone())
     );
     assert_eq!(
-        block_on(restored.publish_workspace(input.clone())).unwrap(),
+        block_on(restored.publish_workspace(input.clone(), crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).unwrap(),
         result
     );
     assert_eq!(
@@ -94,7 +94,7 @@ fn native_publication_receipt_and_retry_survive_restart_and_later_edits() {
         Some(WorkspacePublicationOutcome::IdReused)
     );
     assert_eq!(
-        block_on(restored.publish_workspace(changed)).unwrap(),
+        block_on(restored.publish_workspace(changed, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).unwrap(),
         WorkspacePublicationOutcome::IdReused
     );
 }
@@ -107,12 +107,12 @@ fn invalid_late_edit_and_stale_inventory_leave_all_source_unchanged() {
     invalid.edits.push(WorkspaceEdit::Remove {
         path: "missing.fea".into(),
     });
-    assert!(block_on(provider.publish_workspace(invalid)).is_err());
+    assert!(block_on(provider.publish_workspace(invalid, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).is_err());
     assert_eq!(fs::read(root.path().join("a.fea")).unwrap(), b"old-a");
     assert!(!root.path().join("nested").exists());
     block_on(provider.write(Path::new("new_consumer.fea"), b"consumer")).unwrap();
     assert!(matches!(
-        block_on(provider.publish_workspace(original)).unwrap(),
+        block_on(provider.publish_workspace(original, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).unwrap(),
         WorkspacePublicationOutcome::Conflict { .. }
     ));
     assert_eq!(fs::read(root.path().join("a.fea")).unwrap(), b"old-a");
@@ -124,7 +124,7 @@ fn read_only_dependencies_and_reserved_journal_cannot_be_overwritten() {
     let input = request(&provider);
     block_on(provider.set_readonly(Path::new("a.fea"), true)).unwrap();
     assert!(matches!(
-        block_on(provider.publish_workspace(input)).unwrap(),
+        block_on(provider.publish_workspace(input, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).unwrap(),
         WorkspacePublicationOutcome::Conflict { .. }
     ));
     let mut forbidden = request(&provider);
@@ -133,7 +133,7 @@ fn read_only_dependencies_and_reserved_journal_cannot_be_overwritten() {
         bytes: b"bad".to_vec(),
     }];
     assert_eq!(
-        block_on(provider.publish_workspace(forbidden))
+        block_on(provider.publish_workspace(forbidden, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()))
             .unwrap_err()
             .kind(),
         io::ErrorKind::PermissionDenied
@@ -359,7 +359,7 @@ fn old_writable_handle_cannot_acknowledge_writes_into_a_replaced_inode() {
             },
         )
         .unwrap();
-    block_on(provider.publish_workspace(input)).unwrap();
+    block_on(provider.publish_workspace(input, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())).unwrap();
     assert_eq!(
         file.write_all(b"lost edit").unwrap_err().kind(),
         io::ErrorKind::InvalidInput
@@ -397,7 +397,7 @@ fn competing_native_publishers_have_one_winner_and_no_partial_capture() {
                 let provider = SandboxFsProvider::new(root).unwrap();
                 barrier.wait();
                 for _ in 0..200 {
-                    match block_on(provider.publish_workspace(input.clone())) {
+                    match block_on(provider.publish_workspace(input.clone(), crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())) {
                         Ok(WorkspacePublicationOutcome::Published { .. }) => return 1,
                         Ok(WorkspacePublicationOutcome::Conflict { .. }) => return 0,
                         Err(error) if error.kind() == io::ErrorKind::WouldBlock => {

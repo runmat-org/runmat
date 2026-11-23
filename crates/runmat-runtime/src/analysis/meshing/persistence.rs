@@ -19,14 +19,16 @@ pub(super) fn publish_supplied_pair(
 ) -> Result<(), AnalysisPublicationError> {
     use runmat_filesystem::workspace::{
         WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
-        WorkspacePublicationOutcome, WorkspacePublicationRequest, MAX_WORKSPACE_PUBLICATION_EDITS,
+        WorkspaceBudget, WorkspacePublicationOutcome, WorkspacePublicationRequest,
     };
     check()?;
     let snapshot = scope.capture(
         WorkspaceCaptureRequest {
             root: ".".into(),
             excluded_subtrees: Vec::new(),
-            max_files: MAX_WORKSPACE_PUBLICATION_EDITS as u32,
+            max_files: WorkspaceBudget::admitted(maximum, 0)
+                .map_err(|error| AnalysisPublicationError::from_io(error.into()))?
+                .capture_files(),
             max_bytes: maximum,
         },
         maximum,

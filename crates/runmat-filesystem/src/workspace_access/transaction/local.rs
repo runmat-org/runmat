@@ -4,7 +4,7 @@ use crate::{
     workspace::{
         streaming::WorkspaceTransferCheckpoint, WorkspaceCaptureRequest, WorkspaceEdit,
         WorkspacePublicationId, WorkspacePublicationOutcome, WorkspacePublicationRequest,
-        WorkspaceRevision, MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
+        WorkspaceBudget, WorkspaceBudgetExceeded, WorkspaceRevision,
     },
     workspace_access::{LocalWorkspaceAuthority, WorkspaceResourceLimit},
     CapturedFsResourceLease, FsProvider, MemoryFsProvider,
@@ -20,7 +20,7 @@ use std::{
 pub(super) struct Stage {
     view: Arc<MemoryFsProvider>,
     before: BTreeMap<PathBuf, [u8; 32]>,
-    maximum: u64,
+    budget: WorkspaceBudget,
 }
 
 impl Stage {
@@ -30,13 +30,15 @@ impl Stage {
         maximum: u64,
         check: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<(Self, WorkspaceRevision)> {
-        let maximum = maximum.min(MAX_WORKSPACE_PUBLICATION_BYTES as u64);
+        // The transaction was opened with the run's admitted bytes; they are its budget.
+        let budget = WorkspaceBudget::admitted(maximum, 0)?;
+        let maximum = budget.max_bytes();
         check()?;
-        let snapshot = authority.capture_local(request(root, maximum))?;
+        let snapshot = authority.capture_local(request(root, &budget))?;
         check()?;
         if snapshot.root != root
             || !snapshot.excluded_subtrees.is_empty()
-            || snapshot.files.len() > MAX_WORKSPACE_PUBLICATION_EDITS
+            || snapshot.files.len() as u64 > budget.max_entries()
         {
             return Err(invalid(
                 "local authority returned a different or oversized inventory",
@@ -70,7 +72,7 @@ impl Stage {
             Self {
                 view,
                 before,
-                maximum,
+                budget,
             },
             revision,
         ))
@@ -89,7 +91,7 @@ impl Stage {
         check: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>> {
         check()?;
-        let after = self.view.capture_local(request(&root, self.maximum))?;
+        let after = self.view.capture_local(request(&root, &self.budget))?;
         let mut remaining = self.before;
         let mut edits = Vec::new();
         for file in after.files {
@@ -111,9 +113,9 @@ impl Stage {
         if edits.is_empty() {
             return Ok(None);
         }
-        if edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
-            return Err(invalid("local workspace edit inventory exceeds its budget"));
-        }
+        self.budget
+            .check_edits(&edits)
+            .map_err(WorkspaceBudgetExceeded::into_io)?;
         let request = WorkspacePublicationRequest {
             id: WorkspacePublicationId::new(),
             root,
@@ -123,7 +125,7 @@ impl Stage {
         };
         let pending = request.clone();
         check()?;
-        let outcome = match authority.publish_local(pending) {
+        let outcome = match authority.publish_local(pending, self.budget) {
             Ok(outcome) => outcome,
             Err(error) => {
                 // Cancellation cannot undo a completed publication. Recover
@@ -139,12 +141,12 @@ impl Stage {
     }
 }
 
-fn request(root: &Path, maximum: u64) -> WorkspaceCaptureRequest {
+fn request(root: &Path, budget: &WorkspaceBudget) -> WorkspaceCaptureRequest {
     WorkspaceCaptureRequest {
         root: root.to_owned(),
         excluded_subtrees: Vec::new(),
-        max_files: MAX_WORKSPACE_PUBLICATION_EDITS as u32,
-        max_bytes: maximum,
+        max_files: budget.capture_files(),
+        max_bytes: budget.max_bytes(),
     }
 }
 

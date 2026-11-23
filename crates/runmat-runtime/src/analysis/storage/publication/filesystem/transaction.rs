@@ -2,7 +2,7 @@
 use super::*;
 use runmat_filesystem::workspace::{
     WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId, WorkspacePublicationOutcome,
-    WorkspacePublicationRequest, MAX_WORKSPACE_PUBLICATION_BYTES,
+    WorkspacePublicationRequest,
 };
 
 mod edits;
@@ -52,6 +52,7 @@ pub(super) fn plan_facts<'a>(
         Ok(())
     })?;
     let mut descriptors = HashMap::new();
+    let budget = crate::analysis::workspace_budget()?;
     let roots = roots(store)?;
     for root in roots.iter() {
         let name = root
@@ -61,7 +62,7 @@ pub(super) fn plan_facts<'a>(
         let digest = format!("sha256:{name}")
             .parse::<Digest>()
             .map_err(|e| e.to_string())?;
-        if let Some(descriptor) = descriptor(store, digest, MAX_WORKSPACE_PUBLICATION_BYTES as u64)?
+        if let Some(descriptor) = descriptor(store, digest, budget.max_bytes())?
         {
             inventory.grow(store.retained_estimate(&(digest, &descriptor))?)?;
             descriptors.insert(digest, descriptor);
@@ -200,11 +201,12 @@ pub(super) fn transition(
     drop(directory_reservation);
     drop(publication_roots);
     let (excluded_subtrees, exclusions_reservation) = exclusions.into_parts();
+    let budget = crate::analysis::workspace_budget()?;
     let snapshot = store.capture_workspace(WorkspaceCaptureRequest {
         root: "/".into(),
         excluded_subtrees,
-        max_files: 10_000,
-        max_bytes: MAX_WORKSPACE_PUBLICATION_BYTES as u64,
+        max_files: budget.capture_files(),
+        max_bytes: budget.max_bytes(),
     })?;
     // The provider rederives the fenced inventory; retained field/record buffers
     // are not needed while its transaction validation and journal plan execute.

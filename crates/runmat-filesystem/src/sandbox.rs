@@ -67,6 +67,7 @@ pub trait CapturedIo: Send + Sync + 'static {
         &self,
         _request: crate::workspace::WorkspacePublicationRequest,
         _lease: &crate::execution::ExecutionLease,
+        _budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::execution::FencedWorkspacePublicationOutcome> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -104,6 +105,7 @@ pub trait CapturedIo: Send + Sync + 'static {
     async fn publish_workspace(
         &self,
         _request: crate::workspace::WorkspacePublicationRequest,
+        _budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::workspace::WorkspacePublicationOutcome> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -329,12 +331,13 @@ impl FsProvider for SandboxFsProvider {
         &self,
         request: crate::workspace::WorkspacePublicationRequest,
         lease: &crate::execution::ExecutionLease,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::execution::FencedWorkspacePublicationOutcome> {
         if let Some(authority) = &self.captured_io {
-            return authority.publish_workspace_fenced(request, lease).await;
+            return authority.publish_workspace_fenced(request, lease, budget).await;
         }
         crate::execution::fenced_outcome(
-            crate::workspace_native::publish_with_lease(&self.root, request, Some(lease)).await,
+            crate::workspace_native::publish_with_lease(&self.root, request, Some(lease), budget).await,
         )
     }
     async fn transition_execution(
@@ -369,11 +372,12 @@ impl FsProvider for SandboxFsProvider {
     async fn publish_workspace(
         &self,
         request: crate::workspace::WorkspacePublicationRequest,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::workspace::WorkspacePublicationOutcome> {
         if let Some(authority) = &self.captured_io {
-            return authority.publish_workspace(request).await;
+            return authority.publish_workspace(request, budget).await;
         }
-        crate::workspace_native::publish(&self.root, request).await
+        crate::workspace_native::publish(&self.root, request, budget).await
     }
     fn path_namespace(&self) -> crate::FsPathNamespace {
         crate::FsPathNamespace::VirtualRooted

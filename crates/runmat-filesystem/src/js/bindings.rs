@@ -571,9 +571,22 @@ impl JsFsFuncs {
     pub(super) async fn publish_workspace(
         &self,
         request: &crate::workspace::WorkspacePublicationRequest,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::workspace::WorkspacePublicationOutcome> {
-        self.call_contract(&self.publish_workspace, "publishWorkspace", request)
-            .await
+        let function = self.require_fn(&self.publish_workspace, "publishWorkspace")?;
+        let invalid = |error: serde_wasm_bindgen::Error| {
+            io::Error::new(ErrorKind::InvalidInput, error.to_string())
+        };
+        let request = serde_wasm_bindgen::to_value(request).map_err(invalid)?;
+        let budget = serde_wasm_bindgen::to_value(&budget).map_err(invalid)?;
+        // The run's budget travels with every publication; the JS provider
+        // enforces it instead of a fixed ceiling.
+        let response = function
+            .call2(&self.bindings, &request, &budget)
+            .map_err(|error| map_js_error("publishWorkspace", error))?;
+        let response = resolve_maybe_promise(response, "publishWorkspace").await?;
+        serde_wasm_bindgen::from_value(response)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error.to_string()))
     }
 
     async fn call_contract<I: serde::Serialize, O: serde::de::DeserializeOwned>(

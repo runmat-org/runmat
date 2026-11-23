@@ -521,6 +521,7 @@ pub trait FsProvider: Send + Sync + 'static {
     async fn publish_workspace(
         &self,
         _request: workspace::WorkspacePublicationRequest,
+        _budget: workspace::WorkspaceBudget,
     ) -> io::Result<workspace::WorkspacePublicationOutcome> {
         Err(io::Error::new(
             ErrorKind::Unsupported,
@@ -546,6 +547,7 @@ pub trait FsProvider: Send + Sync + 'static {
         &self,
         _request: workspace::WorkspacePublicationRequest,
         _lease: &execution::ExecutionLease,
+        _budget: workspace::WorkspaceBudget,
     ) -> io::Result<execution::FencedWorkspacePublicationOutcome> {
         Err(io::Error::new(
             ErrorKind::Unsupported,

@@ -213,12 +213,13 @@ impl LocalWorkspaceAuthority for LostAcknowledgement {
     fn publish_local(
         &self,
         request: WorkspacePublicationRequest,
+        budget: runmat_filesystem::workspace::WorkspaceBudget,
     ) -> io::Result<WorkspacePublicationOutcome> {
         self.publications.fetch_add(1, Ordering::SeqCst);
         self.base
             .local_workspace_authority()
             .unwrap()
-            .publish_local(request)?;
+            .publish_local(request, budget)?;
         Err(io::Error::other("acknowledgement lost"))
     }
 
@@ -265,8 +266,9 @@ impl FsProvider for LostAcknowledgement {
     async fn publish_workspace(
         &self,
         request: runmat_filesystem::workspace::WorkspacePublicationRequest,
+        budget: runmat_filesystem::workspace::WorkspaceBudget,
     ) -> std::io::Result<WorkspacePublicationOutcome> {
-        self.base.publish_workspace(request).await?;
+        self.base.publish_workspace(request, budget).await?;
         Err(std::io::Error::other("acknowledgement lost"))
     }
     async fn lookup_workspace_publication(

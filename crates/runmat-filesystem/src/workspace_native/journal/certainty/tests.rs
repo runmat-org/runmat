@@ -68,7 +68,8 @@ fn visible_unsynchronized_commit_blocks_reads_and_preserves_exact_retry_receipt(
     assert_eq!(
         futures::executor::block_on(crate::workspace_native::publish(
             root.path(),
-            request.clone()
+            request.clone(),
+            crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap(),
         ))
         .unwrap(),
         expected

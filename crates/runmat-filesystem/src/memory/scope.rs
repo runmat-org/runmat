@@ -70,8 +70,9 @@ pub(crate) fn publish_scratch_index(
     index: &MemoryFsProvider,
     request: WorkspacePublicationRequest,
     original_digest: [u8; 32],
+    budget: crate::workspace::WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    workspace::publish_scratch_index(index, request, original_digest)
+    workspace::publish_scratch_index(index, request, original_digest, budget)
 }
 
 pub(super) fn open(
@@ -291,6 +292,8 @@ impl WorkspaceAccess for Access {
         })?;
         self.bound(bytes, maximum)?;
         request.root = self.root.clone();
-        workspace::publish(&self.provider, request)
+        // The scope was opened with the run's admitted bytes; they are its budget.
+        let budget = crate::workspace::WorkspaceBudget::admitted(maximum.min(self.maximum), 0)?;
+        workspace::publish(&self.provider, request, budget)
     }
 }
