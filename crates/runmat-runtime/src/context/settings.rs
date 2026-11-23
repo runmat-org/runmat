@@ -641,9 +641,6 @@ impl SettingsReceiver {
         if setting.read_only {
             return Err(invalid("setting is read-only"));
         }
-        if self.effective_validation(&snapshot)?.is_some() {
-            return Err(invalid("clearing a validated setting's temporary value requires qualified fallback semantics"));
-        }
         let retired = {
             let mut settings = runtime.state().settings.borrow_mut();
             let index = settings

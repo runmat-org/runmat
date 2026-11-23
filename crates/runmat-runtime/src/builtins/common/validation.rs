@@ -135,6 +135,7 @@ pub(crate) mod must_be_nonzero_length_text;
 pub(crate) mod must_be_underlying_type;
 pub(crate) mod must_be_valid_variable_name;
 pub(crate) mod must_be_vector;
+pub(crate) mod settings_scalar;
 pub(crate) mod namedargs2cell;
 pub(crate) mod validate_function_signatures_json;
 

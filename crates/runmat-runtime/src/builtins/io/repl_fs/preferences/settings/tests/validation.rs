@@ -230,8 +230,9 @@ fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
         )
         .await
         .unwrap();
-        let before = host.document_bytes().await.unwrap();
-        let unsupported = add_setting_builtin(
+        // The nearest ancestor default validates descendants of a subgroup
+        // that defines no validator of its own.
+        let descendant = add_setting_builtin(
             Some(runtime.clone()),
             args(
                 &runtime,
@@ -239,14 +240,33 @@ fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
             ),
         )
         .await
+        .unwrap();
+        assert_eq!(calls.get(), 3, "creation without a value invokes no callback");
+        let before = host.document_bytes().await.unwrap();
+        let rejected = crate::object::resolve::store_member_in_context(
+            &runtime,
+            descendant.value().clone(),
+            "PersonalValue".into(),
+            Value::Bool(false),
+            None,
+            |_, _| {},
+        )
+        .await
         .unwrap_err();
-        assert!(unsupported.to_string().contains("nested custom-group"));
-        assert_eq!(host.document_bytes().await.unwrap(), before);
         assert_eq!(
-            calls.get(),
-            3,
-            "unqualified recursive defaults invoke no callback"
+            rejected.identifier(),
+            Some("MATLAB:settingsFixture:GroupRejected")
         );
+        assert_eq!(calls.get(), 4, "the ancestor validator ran once");
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        store(
+            &runtime,
+            &descendant,
+            "PersonalValue",
+            Value::Int(IntValue::U64(3)),
+        )
+        .await;
+        assert_eq!(calls.get(), 5);
         add_setting_builtin(
             Some(runtime.clone()),
             args(
@@ -293,7 +313,7 @@ fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
         .unwrap();
         assert_eq!(
             calls.get(),
-            3,
+            5,
             "an immediate group default overrides its ancestor"
         );
         let snapshot = host.custom_settings(runtime.clone()).await.unwrap();
@@ -307,12 +327,20 @@ fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
             group.groups["overridden"].settings["bool"].validation_function,
             None
         );
-        let inherited =
+        // Clearing a validated layer proposes no value and runs no callback.
+        // The active value falls back to the personal value stored earlier.
+        let receiver =
             language::required(&runtime, inherited.value(), SettingsReceiverKind::Setting).unwrap();
-        assert!(
-            inherited.clear_temporary(&runtime).await.is_err(),
-            "inherited validation keeps unresolved clear fallback fenced"
+        receiver.clear_temporary(&runtime).await.unwrap();
+        assert_eq!(
+            read(&runtime, &inherited, "ActiveValue").await.value(),
+            &Value::Int(IntValue::U64(u64::MAX))
         );
+        clear_personal_builtin(Some(runtime.clone()), args(&runtime, &[inherited.value().clone()]))
+            .await
+            .unwrap();
+        assert!(!receiver.has_active_value(&runtime).await.unwrap());
+        assert_eq!(calls.get(), 5, "clearing invokes no validator");
     });
 }
 
@@ -885,4 +913,160 @@ fn setting_validator_freezes_before_poll_and_releases_pending_authority_on_drop(
             assert_eq!(host.document_bytes().await.unwrap(), before);
         });
     }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn documented_settings_validators_guard_values_through_group_and_setting() {
+    block_on(async {
+        let (runtime, host) = runtime();
+        let _scope = runtime.enter();
+        let root = settings_builtin(Some(runtime.clone()), args(&runtime, &[]))
+            .await
+            .unwrap();
+        let group = add_group_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    root.value().clone(),
+                    Value::string("documentedValidators"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle("matlab.settings.mustBeLogicalScalar".into()),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let nested = add_group_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[group.value().clone(), Value::string("nested")]),
+        )
+        .await
+        .unwrap();
+        // The nested setting inherits the group's logical validator.
+        let flag = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    nested.value().clone(),
+                    Value::string("Enabled"),
+                    Value::string("PersonalValue"),
+                    Value::Bool(true),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        let before = host.document_bytes().await.unwrap();
+        let rejected = crate::object::resolve::store_member_in_context(
+            &runtime,
+            flag.value().clone(),
+            "PersonalValue".into(),
+            Value::Num(1.0),
+            None,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            rejected.identifier(),
+            Some("RunMat:matlab.settings.mustBeLogicalScalar:ValidationFailed"),
+            "{rejected}"
+        );
+        assert_eq!(host.document_bytes().await.unwrap(), before);
+        // A setting's own validator overrides the inherited one.
+        let width = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    nested.value().clone(),
+                    Value::string("MaxWidth"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle("matlab.settings.mustBeIntegerScalar".into()),
+                    Value::string("PersonalValue"),
+                    Value::Num(75.0),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+        store(&runtime, &width, "TemporaryValue", Value::Num(80.0)).await;
+        assert_eq!(
+            read(&runtime, &width, "ActiveValue").await.value(),
+            &Value::Num(80.0)
+        );
+        assert!(crate::object::resolve::store_member_in_context(
+            &runtime,
+            width.value().clone(),
+            "TemporaryValue".into(),
+            Value::Num(80.5),
+            None,
+            |_, _| {},
+        )
+        .await
+        .is_err());
+        assert_eq!(
+            read(&runtime, &width, "ActiveValue").await.value(),
+            &Value::Num(80.0)
+        );
+        clear_temporary_builtin(Some(runtime.clone()), args(&runtime, &[width.value().clone()]))
+            .await
+            .unwrap();
+        assert_eq!(
+            read(&runtime, &width, "ActiveValue").await.value(),
+            &Value::Num(75.0)
+        );
+        for (name, value) in [
+            ("matlab.settings.mustBeStringScalar", Value::string("Apple Hill")),
+            ("matlab.settings.mustBeNumericScalar", Value::Num(3.0)),
+        ] {
+            add_setting_builtin(
+                Some(runtime.clone()),
+                args(
+                    &runtime,
+                    &[
+                        nested.value().clone(),
+                        Value::string(name.rsplit('.').next().unwrap()),
+                        Value::string("ValidationFcn"),
+                        Value::function_handle(name.into()),
+                        Value::string("PersonalValue"),
+                        value,
+                    ],
+                ),
+            )
+            .await
+            .unwrap();
+        }
+        let rejected = add_setting_builtin(
+            Some(runtime.clone()),
+            args(
+                &runtime,
+                &[
+                    nested.value().clone(),
+                    Value::string("Address"),
+                    Value::string("ValidationFcn"),
+                    Value::function_handle("matlab.settings.mustBeStringScalar".into()),
+                    Value::string("PersonalValue"),
+                    Value::CharArray(runmat_value::CharArray::new_row("Apple Hill")),
+                ],
+            ),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            rejected.identifier(),
+            Some("RunMat:matlab.settings.mustBeStringScalar:ValidationFailed"),
+            "{rejected}"
+        );
+        let present = has_setting_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[nested.value().clone(), Value::string("Address")]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(present.value(), &Value::Bool(false));
+    });
 }

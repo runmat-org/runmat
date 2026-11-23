@@ -208,19 +208,16 @@ for source validators. Source invocation uses one candidate and zero requested
 outputs, but formal source-declaration validation remains open.
 
 `addGroup(...,ValidationFcn=@validateValue)` stores a default on the group.
-It applies to immediate settings that lack their own validator. An explicit
-setting validator takes precedence. Initial personal values and
-later personal or temporary assignments use the effective validator. Creating
-a group or a setting without a proposed value invokes no callback. Removing
-groups or settings does not validate their previous values.
-
-Recursive custom-group inheritance remains fenced. If only a more distant
-ancestor supplies a default, adding or assigning the setting raises an explicit
-qualification error before invoking a callback. Give the immediate group or
-setting its own validator to use these supported routes. The minimal pinned
-oracle is a custom parent with a rejecting validator, a child with no validator,
-and an assignment to a child setting; repeat with a child-group override and
-an explicit setting override to establish precedence.
+It applies to every setting in the group and its subgroups that lacks its own
+validator. The nearest defining group wins: a subgroup validator overrides its
+ancestors, and an explicit setting validator overrides every group. Initial
+personal values and later personal or temporary assignments use the effective
+validator. Creating a group or a setting without a proposed value invokes no
+callback. Removing groups or settings does not validate their previous values.
+Clearing a temporary or personal value proposes no value, so it invokes no
+callback; ActiveValue falls back to the next stored layer, which was validated
+when it was stored. Reference: MathWorks "Create Factory Settings for
+Toolboxes" (subgroup rule) and `addGroup` (group default).
 
 The same preference-tree owner computes the effective recipe for preparation
 and for the locked commit check. It retains the defining node's exact identity
@@ -312,11 +309,7 @@ The API remains open for these owners and qualifications:
   path-oriented administration primitive. Qualify the public error behavior of
   stale objects after deletion/recreation against the pinned MATLAB runtime.
 - Qualify engine-level source reopen and exact R2026a named-handle path/version
-  behavior and custom nested-group inheritance. Qualify clearing-value fallback
-  validation before enabling those forms. Clearing a validated setting's
-  personal or temporary layer currently rejects explicitly, including settings
-  with group defaults. No callback runs for these unsupported forms.
-  Registration-time checks of formal callback input/output declarations also
+  behavior. Registration-time checks of formal callback input/output declarations also
   need a selected source-definition signature owner for source functions.
   Compiled builtin declarations are checked before publication and reacquisition;
   invocation supplies one value and requests zero outputs.

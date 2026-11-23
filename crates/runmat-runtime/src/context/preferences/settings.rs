@@ -135,15 +135,10 @@ pub(in crate::context) fn effective_validation<V>(
     }
     inherited
         .map(|(function, index, identity)| {
-            // The custom-group reference establishes immediate defaults. The
-            // factory-group reference separately documents recursive inheritance;
-            // do not infer that custom R2026a contract from a different class.
-            if index + 1 != parent.len() {
-                return Err(
-                    "nested custom-group default validation requires R2026a qualification"
-                        .to_string(),
-                );
-            }
+            // The nearest ancestor group that defines ValidationFcn validates
+            // every descendant setting without its own validator. MATLAB
+            // documents this subgroup rule in "Create Factory Settings for
+            // Toolboxes"; addGroup documents the immediate-group case.
             Ok(SettingsValidationRecipe {
                 function: function.clone(),
                 owner: Some(SettingsReceiverIdentity::Group {
@@ -173,8 +168,7 @@ pub(in crate::context) fn mutation_validation<V, M>(
             None,
             validation_function.as_deref(),
         ),
-        CustomSettingsMutation::SetPersonalValue { parent, name, .. }
-        | CustomSettingsMutation::ClearPersonalValue { parent, name } => {
+        CustomSettingsMutation::SetPersonalValue { parent, name, .. } => {
             effective_validation(root, incarnation, parent, Some(name), None)
         }
         _ => Ok(None),
@@ -527,23 +521,19 @@ impl StoredSettings {
                 )?,
                 personal_value.as_ref(),
             ),
-            SetPersonalValue { parent, name, .. } | ClearPersonalValue { parent, name } => {
-                let recipe = effective_validation(
+            SetPersonalValue { parent, name, value } => (
+                effective_validation(
                     &self.root,
                     Some(self.incarnation),
                     parent,
                     Some(name),
                     None,
-                )?;
-                if matches!(mutation, ClearPersonalValue { .. }) && recipe.is_some() {
-                    return Err("clearing a validated setting's personal value requires qualified fallback semantics".into());
-                }
-                let value = match mutation {
-                    SetPersonalValue { value, .. } => Some(value),
-                    _ => None,
-                };
-                (recipe, value)
-            }
+                )?,
+                Some(value),
+            ),
+            // Clearing a layer proposes no value. The next layer down was
+            // validated when it was stored, so the clear needs no callback.
+            ClearPersonalValue { .. } => (None, None),
             _ => (None, None),
         };
         match (recipe, value, proof) {
