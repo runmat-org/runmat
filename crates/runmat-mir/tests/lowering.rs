@@ -4364,6 +4364,24 @@ fn parfor_analysis_requires_safe_private_and_sliced_classification() {
         valid_read_modify_write.diagnostics
     );
     assert_eq!(valid_read_modify_write.parallel.parfor_regions.len(), 1);
+
+    // A temporary struct read through a field access in a call argument is
+    // assigned earlier in the same iteration.
+    for source in [
+        "parfor (i = 1:8, 0); c = struct(\"P\", \"x\"); cs(i) = strcmp(c.P, \"x\"); end;",
+        "cs = false(1, 8); parfor (i = 1:8, 0); c = struct(\"P\", \"x\"); cs(i) = strcmp(c.P, \"x\"); end;",
+    ] {
+        let member_argument = analyze_assembly(&lower_mir(source));
+        assert!(
+            member_argument
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code != "RM-MIR0019"),
+            "iteration-local struct field argument was rejected in {source}: {:?}",
+            member_argument.diagnostics
+        );
+        assert_eq!(member_argument.parallel.parfor_regions.len(), 1);
+    }
 }
 
 #[test]
