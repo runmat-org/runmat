@@ -1,24 +1,19 @@
 //! MATLAB control arguments and properties, backed by the selected Figure.
 
 use super::*;
-use crate::builtin::{
-    admitted_builtin_future_with, rejected_builtin_future, BuiltinContinuationInput,
-    RuntimeBuiltinBinding, RuntimeBuiltinFuture, RuntimeBuiltinInvocation,
-};
 use crate::call::FunctionArgumentView;
-use crate::execution::RootedValueSequence;
-use runmat_builtins::{BuiltinBindingIdentity, BuiltinCatalogIdentity};
 use runmat_plot::plots::app_control::{
     valid_app_label_font_name, AppEditorInputMode, AppFontWeight, AppVerticalAlignment,
     TabLocation, MAX_APP_CONTROL_TEXT_BYTES, MAX_APP_LABEL_FONT_NAME_BYTES,
 };
 
+#[cfg(test)]
 const EDIT_FIELD_NAME: &str = "uieditfield";
 
 #[cfg(any(
     test,
     all(
-        feature = "app-ui",
+        feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -38,7 +33,7 @@ pub(in super::super) async fn create_label(
         .await
 }
 
-#[cfg(any(test, feature = "app-ui"))]
+#[cfg(any(test, feature = "menu-qualification"))]
 pub(in super::super) async fn create_button(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -83,7 +78,8 @@ pub(super) async fn create_check_box(
         .await
 }
 
-/// The selected language route and the scene fixtures share the constructor.
+/// Scene fixtures construct edit fields directly.
+#[cfg(test)]
 pub(super) async fn create_edit_field(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -146,7 +142,7 @@ pub(super) async fn create_tab(
 #[cfg(any(
     test,
     all(
-        feature = "app-ui",
+        feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -169,7 +165,7 @@ async fn create_tab_control(
 }
 
 #[cfg(all(
-    feature = "app-ui",
+    feature = "menu-qualification",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -195,7 +191,7 @@ pub(in super::super) async fn create_grid_parent_container(
 #[cfg(any(
     test,
     all(
-        feature = "app-ui",
+        feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -219,7 +215,7 @@ pub(in super::super) async fn create_grid_layout(
 /// Public language constructors for the app control family. Each one runs
 /// the shared constructor on the selected presenter and then the control's
 /// `CreateFcn`, so every script-visible control has the same lifecycle.
-#[cfg(any(test, feature = "app-ui"))]
+#[cfg(test)]
 pub(crate) const PUBLIC_CONTROL_CONSTRUCTORS: &[&str] = &[
     "uilabel",
     "uibutton",

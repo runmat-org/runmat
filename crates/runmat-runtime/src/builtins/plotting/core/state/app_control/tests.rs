@@ -4232,7 +4232,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             ))
             .is_err());
             #[cfg(all(
-                feature = "app-ui",
+                feature = "menu-qualification",
                 feature = "gui",
                 not(target_arch = "wasm32")
             ))]

@@ -78,6 +78,216 @@ fn unavailable(name: &'static str) -> crate::RuntimeError {
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "uilabel",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uilabel_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uilabel",
+        Family::Control,
+        &runmat_builtins::UILABEL_DESCRIPTOR,
+        &runmat_builtins::UILABEL_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uibutton",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uibutton_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uibutton",
+        Family::Control,
+        &runmat_builtins::UIBUTTON_DESCRIPTOR,
+        &runmat_builtins::UIBUTTON_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uicheckbox",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uicheckbox_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uicheckbox",
+        Family::Control,
+        &runmat_builtins::UICHECKBOX_DESCRIPTOR,
+        &runmat_builtins::UICHECKBOX_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uieditfield",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uieditfield_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uieditfield",
+        Family::Control,
+        &runmat_builtins::UIEDITFIELD_DESCRIPTOR,
+        &runmat_builtins::UIEDITFIELD_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uicontrol",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uicontrol_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uicontrol",
+        Family::Control,
+        &runmat_builtins::UICONTROL_DESCRIPTOR,
+        &runmat_builtins::UICONTROL_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uitabgroup",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uitabgroup_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uitabgroup",
+        Family::Control,
+        &runmat_builtins::UITABGROUP_DESCRIPTOR,
+        &runmat_builtins::UITABGROUP_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uitab",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uitab_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uitab",
+        Family::Control,
+        &runmat_builtins::UITAB_DESCRIPTOR,
+        &runmat_builtins::UITAB_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uigridlayout",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uigridlayout_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uigridlayout",
+        Family::Control,
+        &runmat_builtins::UIGRIDLAYOUT_DESCRIPTOR,
+        &runmat_builtins::UIGRIDLAYOUT_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uimenu",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uimenu_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uimenu",
+        Family::Menu,
+        &runmat_builtins::UIMENU_DESCRIPTOR,
+        &runmat_builtins::UIMENU_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "uicontextmenu",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::plotting::app_controls"
+)]
+pub async fn uicontextmenu_builtin(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    construct(
+        runtime,
+        arguments,
+        "uicontextmenu",
+        Family::Menu,
+        &runmat_builtins::UICONTEXTMENU_DESCRIPTOR,
+        &runmat_builtins::UICONTEXTMENU_ERROR_TOO_MANY_OUTPUTS,
+    )
+    .await
+}
+
+#[runmat_macros::runtime_builtin(
     name = "uipanel",
     binding_variant = "default",
     context = true,

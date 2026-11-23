@@ -1,0 +1,92 @@
+//! Catalog entry for `uieditfield`.
+
+use super::shared::*;
+use crate::*;
+
+const UIEDITFIELD_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "edt",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle.",
+}];
+
+pub const UIEDITFIELD_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.UIEDITFIELD.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:uieditfield:TooManyOutputs"),
+    when: "More than one output is requested.",
+    message: "uieditfield: too many output arguments",
+};
+
+pub const UIEDITFIELD_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "edt = uieditfield",
+            inputs: &[],
+            outputs: UIEDITFIELD_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "edt = uieditfield(style)",
+            inputs: &[STYLE],
+            outputs: UIEDITFIELD_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "edt = uieditfield(parent)",
+            inputs: &[PARENT],
+            outputs: UIEDITFIELD_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "edt = uieditfield(parent, style)",
+            inputs: &[PARENT, STYLE],
+            outputs: UIEDITFIELD_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "edt = uieditfield(___, Name, Value)",
+            inputs: &[PARENT_OPTIONAL, PROPERTIES],
+            outputs: UIEDITFIELD_OUTPUT,
+        },
+    ],
+    errors: &[UIEDITFIELD_ERROR_TOO_MANY_OUTPUTS],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+};
+
+pub const UIEDITFIELD_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "uieditfield" },
+    category: "plotting",
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("uieditfield"),
+        slug: Some("uieditfield"),
+        summary: "Create a text or numeric edit field in an app.",
+        description: "Use `uieditfield` to let the user type a value. The default style, `'text'`, stores a character vector in `Value`. The `'numeric'` style stores a double and rejects text that is not a number.",
+        related: &["uifigure", "uilabel", "uibutton"],
+        keywords: &["app", "edit", "input", "text", "numeric", "ui"],
+        sections: &[
+            BuiltinDocumentationSection {
+                heading: "Properties",
+                paragraphs: &["Supported properties: `Value`, `Placeholder`, `Position`, `InnerPosition`, `FontName`, `FontSize`, `FontWeight`, `FontAngle`, `FontColor`, `BackgroundColor`, `HorizontalAlignment`, `Tooltip`, `Visible`, `Enable`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `ValueChangedFcn`, `ValueChangingFcn` (text style), `CreateFcn` and `DeleteFcn`. Numeric fields also take `Limits`, `LowerLimitInclusive`, `UpperLimitInclusive`, `RoundFractionalValues` and `ValueDisplayFormat`.", "Example:\n\n```matlab\nfig = uifigure;\nedt = uieditfield(fig, 'numeric', 'Value', 42, 'Limits', [0 100]);\nedt.ValueChangedFcn = @(src, event) disp(src.Value);\n```"],
+            },
+            HOST_SECTION,
+        ],
+        example_exemption: Some(EXAMPLE_EXEMPTION),
+        links: &[BuiltinDocumentationLink {
+            label: "MATLAB R2026a reference",
+            target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/releases/R2026a/matlab/ref/uieditfield.html"),
+        }],
+        introduced: Some("0.7.3"),
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &UIEDITFIELD_DESCRIPTOR,
+    contract: CONTRACT,
+    placement: PLACEMENT,
+    link: LINK,
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: true,
+};

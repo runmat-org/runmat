@@ -61,11 +61,13 @@ mod edit_field;
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
-#[cfg(feature = "app-ui")]
+#[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;
 #[cfg(any(test, feature = "app-ui"))]
-pub(crate) use language::{create_public_control, host_unavailable, PUBLIC_CONTROL_CONSTRUCTORS};
+pub(crate) use language::{create_public_control, host_unavailable};
+#[cfg(test)]
+pub(crate) use language::PUBLIC_CONTROL_CONSTRUCTORS;
 #[cfg(all(
     feature = "app-ui",
     any(
@@ -76,7 +78,7 @@ pub(crate) use language::{create_public_control, host_unavailable, PUBLIC_CONTRO
 pub(crate) use lifecycle::foreground_lifecycle_policy;
 // Direct fixture helpers for builds without the selected product bindings.
 #[cfg(all(
-    feature = "app-ui",
+    feature = "menu-qualification",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -91,7 +93,7 @@ use language::{
 #[cfg(any(
     test,
     all(
-        feature = "app-ui",
+        feature = "menu-qualification",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -163,7 +165,7 @@ pub(crate) fn project_grid_viewports(
     GridViewportScene::new(scene.receiver().clone(), scene.scene().clone(), bindings)
 }
 #[cfg(all(
-    feature = "app-ui",
+    feature = "menu-qualification",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")

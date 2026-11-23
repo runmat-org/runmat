@@ -1,0 +1,82 @@
+//! Catalog entry for `uilabel`.
+
+use super::shared::*;
+use crate::*;
+
+const UILABEL_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "lbl",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "The live matlab.ui.control.Label handle.",
+}];
+
+pub const UILABEL_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.UILABEL.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:uilabel:TooManyOutputs"),
+    when: "More than one output is requested.",
+    message: "uilabel: too many output arguments",
+};
+
+pub const UILABEL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "lbl = uilabel",
+            inputs: &[],
+            outputs: UILABEL_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "lbl = uilabel(parent)",
+            inputs: &[PARENT],
+            outputs: UILABEL_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "lbl = uilabel(___, Name, Value)",
+            inputs: &[PARENT_OPTIONAL, PROPERTIES],
+            outputs: UILABEL_OUTPUT,
+        },
+    ],
+    errors: &[UILABEL_ERROR_TOO_MANY_OUTPUTS],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+};
+
+pub const UILABEL_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    audience: BuiltinCatalogAudience::Public,
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    identity: BuiltinCatalogIdentity { name: "uilabel" },
+    category: "plotting",
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("uilabel"),
+        slug: Some("uilabel"),
+        summary: "Create a text label in an app.",
+        description: "Use `uilabel` to show static text in an app figure, panel, tab or grid layout. With no parent, RunMat creates a new app figure for the label.",
+        related: &["uifigure", "uibutton", "uigridlayout"],
+        keywords: &["app", "label", "text", "ui"],
+        sections: &[
+            BuiltinDocumentationSection {
+                heading: "Properties",
+                paragraphs: &["Supported properties: `Text`, `Position`, `InnerPosition`, `FontName`, `FontSize`, `FontWeight`, `FontAngle`, `FontColor`, `BackgroundColor`, `HorizontalAlignment`, `VerticalAlignment`, `WordWrap`, `Tooltip`, `Visible`, `Enable`, `Tag`, `UserData`, `HandleVisibility`, `Layout`, `ContextMenu`, `CreateFcn` and `DeleteFcn`.", "Example:\n\n```matlab\nfig = uifigure('Name', 'Status');\nlbl = uilabel(fig, 'Text', 'Ready', 'Position', [20 20 120 22]);\nlbl.FontWeight = 'bold';\n```"],
+            },
+            HOST_SECTION,
+        ],
+        example_exemption: Some(EXAMPLE_EXEMPTION),
+        links: &[BuiltinDocumentationLink {
+            label: "MATLAB R2026a reference",
+            target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/releases/R2026a/matlab/ref/uilabel.html"),
+        }],
+        introduced: Some("0.7.3"),
+        status: Some(BuiltinDocumentationStatus::Partial),
+        ..BuiltinDocumentation::EMPTY
+    },
+    descriptor: &UILABEL_DESCRIPTOR,
+    contract: CONTRACT,
+    placement: PLACEMENT,
+    link: LINK,
+    bindings: &REQUIRED_DEFAULT_BINDING,
+    extensions: &[],
+    integer_capabilities: &[],
+    integer_audit: None,
+    suppress_auto_output: true,
+};
