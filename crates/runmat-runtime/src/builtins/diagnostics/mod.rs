@@ -8,3 +8,4 @@ pub mod runtests;
 pub mod warning;
 pub mod checkcode;
 pub mod code_issues;
+pub mod mtree;

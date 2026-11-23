@@ -1,6 +1,7 @@
 //! Ordinary script/function/project checks, using the same project frontend as
 //! `runmat check`. No execution, JIT, collector or foreign runtime is started.
 mod host;
+mod parse_tree;
 mod policy;
 mod replacements;
 mod runtime_port;
