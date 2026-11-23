@@ -7,6 +7,8 @@ use runmat_value::{CellArray, UnboundedObjectBuilder, Value};
 const CLUSTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.cluster.Local");
 const SCOPE: &str = "__runmat_execution_scope";
+const JOB_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("parallel.job.CJSIndependentJob");
 const REMOTE_CLUSTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.cluster.Generic");
 const REMOTE_TARGET: &str = "__runmat_remote_cluster_selection";
@@ -86,16 +88,113 @@ pub fn local(
         }
     }
     require_local_jobs(context)?;
-    Ok(local_for_scope(context.execution().scope_id()))
+    Ok(local_for_scope(
+        context.execution().scope_id(),
+        context.execution().local_cluster_capacity(),
+    ))
 }
 
 /// Project a scheduler-owned local association without granting submission
 /// privileges. `job_target` still checks the invoking service and scope.
-pub(super) fn local_for_scope(scope: runmat_execution::ExecutionScopeId) -> Value {
+/// The properties follow the MathWorks parallel.Cluster reference; capacity
+/// comes from the issuing execution service. `Jobs` is read live through
+/// [`load_member`].
+pub(super) fn local_for_scope(
+    scope: runmat_execution::ExecutionScopeId,
+    capacity: Option<crate::execution::LocalClusterCapacity>,
+) -> Value {
     let mut cluster = UnboundedObjectBuilder::new(CLUSTER_CLASS.to_string());
     cluster.insert("Profile".into(), Value::string("Processes"));
+    cluster.insert("Type".into(), Value::string("local"));
+    cluster.insert("Modified".into(), Value::Bool(false));
+    cluster.insert("Host".into(), Value::string(host_name()));
+    cluster.insert(
+        "OperatingSystem".into(),
+        Value::string(operating_system_name()),
+    );
+    cluster.insert("RequiresOnlineLicensing".into(), Value::Bool(false));
+    cluster.insert("LicenseNumber".into(), Value::string(""));
+    cluster.insert("UserData".into(), empty_double());
+    if let Some(capacity) = capacity {
+        cluster.insert(
+            "NumWorkers".into(),
+            Value::Num(f64::from(capacity.num_workers)),
+        );
+        cluster.insert(
+            "PreferredPoolNumWorkers".into(),
+            Value::Num(f64::from(capacity.num_workers)),
+        );
+        cluster.insert(
+            "NumThreads".into(),
+            Value::Num(f64::from(capacity.num_threads)),
+        );
+        cluster.insert(
+            "JobStorageLocation".into(),
+            Value::string(capacity.job_storage_location.unwrap_or_default()),
+        );
+    }
     cluster.insert(SCOPE.into(), Value::string(scope.to_string()));
     Value::Object(cluster.finish())
+}
+
+fn empty_double() -> Value {
+    empty(vec![0, 0])
+}
+
+fn empty(shape: Vec<usize>) -> Value {
+    Value::Tensor(runmat_value::Tensor::new(Vec::new(), shape).expect("empty shape is valid"))
+}
+
+fn host_name() -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let name = gethostname::gethostname();
+        if !name.is_empty() {
+            return name.to_string_lossy().into_owned();
+        }
+    }
+    "localhost".into()
+}
+
+/// MATLAB reports `unix`, `windows` or `mixed`; macOS and Linux are `unix`.
+fn operating_system_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "unix"
+    }
+}
+
+/// Read a live local cluster property. `Jobs` lists the jobs this session
+/// submitted to the cluster, in submission order.
+pub(super) fn load_member(
+    context: &RuntimeContext,
+    value: &Value,
+    property: &str,
+) -> Option<BuiltinResult<Value>> {
+    let Value::Object(object) = value else {
+        return None;
+    };
+    if !object.class_name().is(CLUSTER_CLASS) || !property.eq_ignore_ascii_case("Jobs") {
+        return None;
+    }
+    if object.properties().get(SCOPE)
+        != Some(&Value::string(context.execution().scope_id().to_string()))
+    {
+        return Some(Ok(empty(vec![0, 1])));
+    }
+    let jobs = context.execution().local_cluster_jobs();
+    Some(match jobs.len() {
+        0 => Ok(empty(vec![0, 1])),
+        1 => Ok(Value::Job(jobs.into_iter().next().expect("one job").into())),
+        count => runmat_value::ObjectArray::new(
+            JOB_CLASS.to_string(),
+            jobs.into_iter().map(|job| Value::Job(job.into())).collect(),
+            vec![count, 1],
+        )
+        .map(Value::ObjectArray)
+        .map_err(|cause| error("RunMat:parcluster:JobsUnavailable", cause)),
+    })
 }
 
 pub fn is_cluster(value: &Value) -> bool {

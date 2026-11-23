@@ -96,7 +96,8 @@ pub use services::{
     AdmittedCallableReentry, AwaitAction, CapturedScriptInvocation, DeferredCall,
     DeferredGraphCapture, DeferredGraphProgram, DeferredGraphSnapshot, DeferredInvocation,
     DeferredProgram, DeferredSelectedCodeCapture, DurableJobOptions, GraphResultReceipt,
-    HistoricalJobState, RestoredCallableGraph, RootedNamedWorkspace, RuntimeExecutionService,
+    HistoricalJobState, LocalClusterCapacity, RestoredCallableGraph, RootedNamedWorkspace,
+    RuntimeExecutionService,
     RuntimeExecutionServices, SelectedScriptSubmission, SpmdExecutionMode, SpmdGangCall,
     SpmdGangResults, SpmdRankResult, TaskRetention,
 };

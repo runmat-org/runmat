@@ -65,6 +65,7 @@ impl super::NativeExecutionService {
             state
                 .durable_jobs
                 .insert(record.handle.id, Rc::clone(&record));
+            state.durable_job_order.push(record.handle.id);
             return Ok(record);
         }
     }
@@ -153,6 +154,7 @@ impl super::NativeExecutionService {
                     .is_some_and(|record| Rc::ptr_eq(record, original))
                 {
                     retired.extend(state.durable_jobs.remove(&id));
+                    state.durable_job_order.retain(|job| *job != id);
                 }
             }
         }

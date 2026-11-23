@@ -18,6 +18,9 @@ pub async fn load_member_in_context(
             );
         }
     }
+    if let Some(result) = super::cluster::load_member(context, value, property) {
+        return Some(result);
+    }
     load_member(context, value, property)
 }
 
