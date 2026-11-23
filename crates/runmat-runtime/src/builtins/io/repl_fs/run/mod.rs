@@ -82,7 +82,8 @@ pub async fn resolve_selected_run_source_in_context(
 /// Select the source of `batch(script)` or `batch(expression)`. Text that
 /// names a script on the search path (with or without `.m`/`.p`) selects that
 /// file through run's chooser. Any other nonempty text is an expression: its
-/// text becomes the job's script body, with an empty file path, and runs with
+/// text becomes the job's script body, named `batch expression` with an empty
+/// file path in diagnostics, and runs with
 /// the same captured workspace as a script.
 pub async fn resolve_selected_batch_source_in_context(
     runtime: &crate::context::RuntimeContext,
@@ -103,7 +104,9 @@ pub async fn resolve_selected_batch_source_in_context(
         runtime,
         RunScriptSource {
             path: PathBuf::new(),
-            display_name: String::new(),
+            // Diagnostics need a nonempty frame name; MATLAB reports
+            // expression jobs without a file, so no path is attached.
+            display_name: "batch expression".to_string(),
             text,
             origin: FileCandidateOrigin::Direct {
                 spelling: PathBuf::new(),

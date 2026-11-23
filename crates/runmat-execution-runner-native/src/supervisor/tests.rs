@@ -839,8 +839,15 @@ async fn verify_persisted_graph_failure_and_admission(check_shared_roots: bool) 
     no_task.task = None;
     assert!(no_task.validate().is_err());
     assert!(no_task.validate_retained().is_err());
-    let mut host = test_config(&temp).execution;
-    let denied_supervisor = LocalSupervisor::open(test_config(&temp)).unwrap();
+    // Ordinary profiles admit Script workers; this host explicitly lacks
+    // the V15 Script capability and must refuse before publication.
+    let mut denied_config = test_config(&temp);
+    denied_config
+        .execution
+        .worker_capabilities
+        .remove(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15);
+    let mut host = denied_config.execution.clone();
+    let denied_supervisor = LocalSupervisor::open(denied_config).unwrap();
     let jobs_before = store.job_ids().unwrap();
     assert!(denied_supervisor
         .submit_selected_script_graph(
