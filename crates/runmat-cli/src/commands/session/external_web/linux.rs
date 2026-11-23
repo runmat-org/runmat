@@ -70,6 +70,10 @@ impl RuntimeExternalWebService for Launcher {
     }
 }
 
+#[expect(
+    clippy::result_large_err,
+    reason = "Returns the canonical owned RuntimeError contract; its storage policy belongs to runmat-runtime"
+)]
 fn project(
     result: Result<LaunchOutcome, PortalError<RuntimeError>>,
 ) -> Result<ExternalWebLaunch, RuntimeError> {
@@ -87,6 +91,10 @@ fn project(
     }
 }
 
+#[expect(
+    clippy::result_large_err,
+    reason = "Returns the canonical owned RuntimeError contract; its storage policy belongs to runmat-runtime"
+)]
 fn check_cancellation(cancellation: &CancellationToken) -> Result<(), RuntimeError> {
     if cancellation.is_cancelled() {
         Err(ExecutionServiceError::Cancelled.into_runtime_error())
