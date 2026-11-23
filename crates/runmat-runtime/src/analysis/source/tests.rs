@@ -1197,3 +1197,39 @@ study static {
         runmat_analysis_fea::study::AnalysisStudyCompilationError::GeometryMeshMismatch
     ));
 }
+
+#[test]
+fn immutable_snapshot_reads_an_imported_design_and_inspects_its_path() {
+    let _filesystem = runmat_filesystem::provider_override_lock();
+    let temporary = tempdir().unwrap();
+    let root = super::FeaSourceSnapshotBuilder::source_module(
+        LogicalSourcePath::new("simulation/main.fea").unwrap(),
+        br#"import { bracket } from "../parts/bracket.part"
+
+geometry bracket {
+    design = bracket
+}
+"#,
+    );
+    let mut builder = super::FeaSourceSnapshotBuilder::new(temporary.path(), root).unwrap();
+    let design = LogicalSourcePath::new("parts/bracket.part").unwrap();
+    // The graph reads the part for the name it declares.
+    assert_eq!(
+        builder.missing_module_paths().unwrap(),
+        vec![design.clone()]
+    );
+    builder
+        .add_module(super::FeaSourceSnapshotBuilder::source_module(
+            design.clone(),
+            b"part bracket {\n}\n".to_vec(),
+        ))
+        .unwrap();
+    assert!(builder.missing_module_paths().unwrap().is_empty());
+    let prepared = builder.prepare().unwrap();
+    let requests = prepared.requests(Vec::new(), Vec::new()).unwrap();
+    // The geometry is inspected at the design's path, as `file = "../parts/bracket.part"` was.
+    assert_eq!(requests.geometry.len(), 1);
+    assert_eq!(requests.geometry[0].logical_path, design);
+    assert_eq!(requests.geometry[0].source_units, None);
+    assert!(prepared.source_dependencies().unwrap().contains(&design));
+}

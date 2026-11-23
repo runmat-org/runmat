@@ -23,6 +23,21 @@ impl FeaDocumentAnalysis {
                 range: span_range(target_source, facts.declaration_span),
             });
         }
+        if target.kind == FeaSymbolKind::Design {
+            // The part or assembly declaration in the design file, else the file's start.
+            let design = self.program.bound.graph.designs.get(&target_module);
+            let range = design
+                .and_then(|design| {
+                    let (_, span) = design.declared.as_ref()?;
+                    let text = String::from_utf8_lossy(&design.source.source);
+                    Some(span_range(&text, *span))
+                })
+                .unwrap_or_default();
+            return Some(Location {
+                uri: self.logical_uri(&target_module)?,
+                range,
+            });
+        }
         let target_symbol = self
             .program
             .bound

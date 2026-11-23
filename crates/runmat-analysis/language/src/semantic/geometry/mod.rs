@@ -630,8 +630,10 @@ fn assignment<'a>(
     })
 }
 
+/// The field that names an imported geometry's file: `file = "<path>"`, or `design = <name>`
+/// for a part or assembly. The path itself comes from the inspection, which resolves it.
 fn imported_file(statements: &[CheckedFeaStatement]) -> Option<&CheckedExpression> {
-    assignment(statements, "file")
+    assignment(statements, "file").or_else(|| assignment(statements, "design"))
 }
 
 fn source_format(path: &str) -> Option<GeometrySourceFormat> {

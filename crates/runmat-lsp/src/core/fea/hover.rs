@@ -49,6 +49,14 @@ impl FeaDocumentAnalysis {
                     symbol_label(&symbol)
                 );
             }
+            if symbol.kind == FeaSymbolKind::Design {
+                return format!(
+                    "**{}**\n\nRunMat MCAD {} imported from `{}`. A geometry reads it with `design = <name>`.",
+                    symbol_label(&symbol),
+                    design_kind_word(module.as_str()),
+                    module.as_str(),
+                );
+            }
             return format!(
                 "**{}**\n\nTyped {} declaration. {origin}",
                 symbol_label(&symbol),
@@ -189,6 +197,12 @@ fn declared_name_role(syntax: &FeaSyntaxModule, span: Span) -> Option<String> {
             {
                 return Some(if import.imports_functions() {
                     format!("RunMat function imported from `{}`.", import.source)
+                } else if import.imports_designs() {
+                    format!(
+                        "RunMat MCAD {} imported from `{}`. A geometry reads it with `design = <name>`.",
+                        design_kind_word(&import.source),
+                        import.source
+                    )
                 } else {
                     format!(
                         "Every top-level declaration of this name in `{}`, each in its own namespace.",
@@ -404,6 +418,15 @@ fn expression_quantity_at(expression: &FeaExpression, offset: usize) -> Option<S
             .iter()
             .find_map(|entry| expression_quantity_at(&entry.value, offset)),
         _ => None,
+    }
+}
+
+/// `part` or `assembly`, by the design file's extension.
+fn design_kind_word(path: &str) -> &'static str {
+    if path.ends_with(".assembly") {
+        "assembly"
+    } else {
+        "part"
     }
 }
 

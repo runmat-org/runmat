@@ -2,11 +2,15 @@ use super::{
     uses::collect_symbol_uses, BoundFeaProgram, BoundFeaSymbol, FeaSymbolKey, FeaSymbolKind,
     FeaSymbolOrigin,
 };
+use crate::semantic::workspace_path::stem_name;
+use crate::{
+    geometry_member, FeaDeclarationKind, FeaExpression, FeaExpressionKind, FeaImport,
+    FeaImportName, FeaModuleItem, FeaStatementKind, FunctionFacts,
+};
 use crate::{
     resolve_logical_path, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase, FeaModuleGraph,
     FeaRelatedDiagnostic, FunctionRequest, LogicalSourcePath, RunMatFunctionSource, SourceSymbol,
 };
-use crate::{FeaDeclarationKind, FeaImport, FeaImportName, FeaModuleItem, FunctionFacts};
 use runmat_types::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -74,6 +78,16 @@ where
                         &mut functions,
                         &mut diagnostics,
                     );
+                } else if import.imports_designs() {
+                    bind_design(
+                        &graph,
+                        &path,
+                        &target_path,
+                        import,
+                        imported,
+                        &mut symbols,
+                        &mut diagnostics,
+                    );
                 } else if graph.modules.contains_key(&target_path) {
                     bind_declarations(
                         &path,
@@ -87,6 +101,7 @@ where
         }
     }
 
+    check_geometry_files(&graph, &symbols, &mut diagnostics);
     let symbol_uses = collect_symbol_uses(&graph, &symbols, &functions);
     BoundFeaProgram {
         graph,
@@ -137,8 +152,11 @@ fn bind_declarations(
             module_symbols
                 .values()
                 .filter(|symbol| {
+                    // A function or design import binds its name in the importing module
+                    // only; another module imports the function or design itself.
                     symbol.key.name == imported.name.text
                         && symbol.origin != FeaSymbolOrigin::Function
+                        && symbol.key.kind != FeaSymbolKind::Design
                 })
                 .map(|symbol| match &symbol.origin {
                     FeaSymbolOrigin::Import {
@@ -238,6 +256,203 @@ fn bind_function<H>(
             );
             diagnostic.availability = error.availability;
             diagnostics.push(diagnostic);
+        }
+    }
+}
+
+/// One name of a `.part` or `.assembly` import: the design that file declares, under the local
+/// name. The listed name must be the one the file declares.
+fn bind_design(
+    graph: &FeaModuleGraph,
+    path: &LogicalSourcePath,
+    target_path: &LogicalSourcePath,
+    import: &FeaImport,
+    imported: &FeaImportName,
+    symbols: &mut BTreeMap<LogicalSourcePath, BTreeMap<FeaSymbolKey, BoundFeaSymbol>>,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    if let Some(declared) = graph
+        .designs
+        .get(target_path)
+        .and_then(|design| design.declared_name())
+    {
+        if declared != imported.name.text {
+            let listed = match &imported.alias {
+                Some(alias) => format!("{declared} as {}", alias.text),
+                None => declared.to_string(),
+            };
+            diagnostics.push(FeaDiagnostic::error(
+                "fea.binding.design_name_mismatch",
+                format!(
+                    "`{}` declares {} `{declared}`, not `{}`: write `import {{ {listed} }} from \"{}\"`",
+                    import.source,
+                    design_kind_word(&import.source),
+                    imported.name.text,
+                    import.source,
+                ),
+                FeaDiagnosticPhase::Binding,
+                Some(location(path, imported.name.span)),
+            ));
+            return;
+        }
+    }
+    let local = imported.local();
+    insert_symbol(
+        symbols,
+        diagnostics,
+        BoundFeaSymbol {
+            key: FeaSymbolKey {
+                kind: FeaSymbolKind::Design,
+                name: local.text.clone(),
+            },
+            module: path.clone(),
+            span: local.span,
+            origin: FeaSymbolOrigin::Import {
+                target_module: target_path.clone(),
+                target: FeaSymbolKey {
+                    kind: FeaSymbolKind::Design,
+                    name: imported.name.text.clone(),
+                },
+            },
+        },
+    );
+}
+
+/// `part` or `assembly`, by the design file's extension.
+fn design_kind_word(path: &str) -> &'static str {
+    match crate::Dialect::for_path(path) {
+        Some(crate::Dialect::Assembly) => "assembly",
+        _ => "part",
+    }
+}
+
+/// The source-file fields of each geometry: `design = <name>` names a design the module
+/// imports, takes no `file` and no `units`, and a `file =` path to a part or assembly is
+/// refused with the import and field to write.
+fn check_geometry_files(
+    graph: &FeaModuleGraph,
+    symbols: &BTreeMap<LogicalSourcePath, BTreeMap<FeaSymbolKey, BoundFeaSymbol>>,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    for (path, module) in &graph.modules {
+        let Some(syntax) = &module.syntax else {
+            continue;
+        };
+        for item in &syntax.items {
+            let FeaModuleItem::Declaration(declaration) = item else {
+                continue;
+            };
+            if declaration.kind != FeaDeclarationKind::Geometry {
+                continue;
+            }
+            let mut error = |code: &str, message: String, span: Span| {
+                diagnostics.push(FeaDiagnostic::error(
+                    code,
+                    message,
+                    FeaDiagnosticPhase::Binding,
+                    Some(location(path, span)),
+                ));
+            };
+            let file = geometry_member(declaration, "file");
+            let Some(design) = geometry_member(declaration, "design") else {
+                if let Some(FeaExpression {
+                    kind: FeaExpressionKind::String(relative),
+                    span,
+                }) = file
+                {
+                    if crate::is_design_source(relative) {
+                        let name = resolve_logical_path(&graph.source_root, path, relative)
+                            .ok()
+                            .and_then(|target| graph.designs.get(&target))
+                            .and_then(|design| design.declared_name())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| stem_name(relative));
+                        error(
+                            "fea.binding.design_file",
+                            format!(
+                                "write `import {{ {name} }} from \"{relative}\"` and `design = {name}` in place of `file = \"{relative}\"`"
+                            ),
+                            *span,
+                        );
+                    }
+                }
+                continue;
+            };
+            match &design.kind {
+                FeaExpressionKind::Reference(reference) if reference.segments.len() == 1 => {
+                    let name = &reference.segments[0].text;
+                    let module_symbols = symbols.get(path);
+                    let key = FeaSymbolKey {
+                        kind: FeaSymbolKind::Design,
+                        name: name.clone(),
+                    };
+                    if module_symbols.is_some_and(|symbols| symbols.contains_key(&key)) {
+                        // A design import binds the name.
+                    } else if let Some(other) = module_symbols
+                        .and_then(|symbols| symbols.keys().find(|key| &key.name == name))
+                    {
+                        let what = if other.kind == FeaSymbolKind::Function {
+                            "an imported function".to_string()
+                        } else {
+                            format!("a {} declaration", other.kind.namespace())
+                        };
+                        error(
+                            "fea.binding.unknown_design",
+                            format!(
+                                "`{name}` is {what}, not a design: `design` names a part or assembly imported from a `.part` or `.assembly` file"
+                            ),
+                            design.span,
+                        );
+                    } else {
+                        error(
+                            "fea.binding.unknown_design",
+                            format!(
+                                "unknown design `{name}`: import the part or assembly that declares it, as in `import {{ {name} }} from \"./{name}.part\"`"
+                            ),
+                            design.span,
+                        );
+                    }
+                }
+                FeaExpressionKind::String(relative) if crate::is_design_source(relative) => {
+                    let name = stem_name(relative);
+                    error(
+                        "fea.binding.design_value",
+                        format!(
+                            "write `import {{ {name} }} from \"{relative}\"` and `design = {name}` in place of `design = \"{relative}\"`: `design` takes the name of an imported part or assembly"
+                        ),
+                        design.span,
+                    );
+                }
+                _ => error(
+                    "fea.binding.design_value",
+                    "`design` takes the name of a part or assembly imported from a `.part` or `.assembly` file; a STEP, IGES or BREP file is read with `file = \"…\"`".to_string(),
+                    design.span,
+                ),
+            }
+            if let Some(file) = file {
+                error(
+                    "fea.binding.design_and_file",
+                    format!(
+                        "geometry `{}` names both `design` and `file`: write `design` for a RunMat part or assembly, or `file` for a STEP, IGES or BREP file",
+                        declaration.name.text
+                    ),
+                    file.span,
+                );
+            }
+            for statement in &declaration.body.statements {
+                if matches!(&statement.kind, FeaStatementKind::Assignment { target, .. }
+                    if target.segments.len() == 1 && target.segments[0].text == "units")
+                {
+                    error(
+                        "fea.binding.design_units",
+                        format!(
+                            "remove `units` from geometry `{}`: a part or assembly carries its own units",
+                            declaration.name.text
+                        ),
+                        statement.span,
+                    );
+                }
+            }
         }
     }
 }

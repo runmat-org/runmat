@@ -77,6 +77,7 @@ impl TestHost {
         self
     }
 
+    #[allow(dead_code)]
     pub fn with_function(
         self,
         path: &str,
@@ -87,6 +88,7 @@ impl TestHost {
         self.with_effectful_function(path, symbol, inputs, outputs, EffectSet::default())
     }
 
+    #[allow(dead_code)]
     pub fn with_effectful_function(
         mut self,
         path: &str,

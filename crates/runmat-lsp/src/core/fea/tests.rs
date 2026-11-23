@@ -505,7 +505,9 @@ fn a_study_in_a_subfolder_meshes_a_part_elsewhere_in_the_project() {
     std::fs::create_dir_all(&body).unwrap();
     std::fs::write(body.join("landing_skid.part"), "part landing_skid {}\n").unwrap();
     let escapes = |part: &str| {
-        let source = format!("geometry skid {{\n    file = \"{part}\"\n    units = mm\n}}\n");
+        let source = format!(
+            "import {{ landing_skid }} from \"{part}\"\n\ngeometry skid {{\n    design = landing_skid\n}}\n"
+        );
         let analysis = check_in_roots(&source, &study, std::slice::from_ref(&project)).unwrap();
         let diagnostics = analysis.diagnostics(&source);
         let escaped = diagnostics.iter().any(|diagnostic| {
@@ -591,4 +593,72 @@ study static {
         .rename_target(source, &offset_to_position(source, steel_use))
         .expect("an imported material is renameable");
     assert!(!analysis.rename_has_collision(&steel, "alloy"));
+}
+
+#[test]
+fn a_design_import_hovers_navigates_completes_and_is_not_renamed() {
+    let temporary = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temporary.path().join("arm.part"),
+        "// The arm.\npart arm {\n}\n",
+    )
+    .unwrap();
+    let main_path = temporary.path().join("main.fea");
+    let source = "import { arm } from \"./arm.part\"\n\ngeometry body {\n    design = arm\n}\n";
+    let analysis = check_in_roots(source, &main_path, &[temporary.path().to_path_buf()]).unwrap();
+    let codes = analysis
+        .diagnostics(source)
+        .into_iter()
+        .filter_map(|diagnostic| match diagnostic.code {
+            Some(lsp_types::NumberOrString::String(code)) => Some(code),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        !codes.iter().any(|code| code.starts_with("fea.binding")),
+        "{codes:?}"
+    );
+    let at = offset_to_position(
+        source,
+        source.find("design = arm").unwrap() + "design = ".len(),
+    );
+
+    let Some(HoverContents::Markup(hover)) =
+        analysis.hover(source, &at).map(|hover| hover.contents)
+    else {
+        panic!("a design hovers");
+    };
+    assert!(
+        hover.value.contains("RunMat MCAD part imported from"),
+        "{}",
+        hover.value
+    );
+
+    let definition = analysis
+        .definition(source, &at)
+        .expect("a design has a definition");
+    assert!(
+        definition.uri.path().ends_with("/arm.part"),
+        "{definition:?}"
+    );
+    assert_eq!(definition.range.start, lsp_types::Position::new(1, 5));
+
+    let references = analysis.references(source, &at);
+    assert_eq!(references.len(), 1, "{references:?}");
+
+    assert!(analysis
+        .completion_items()
+        .iter()
+        .any(|item| item.label == "arm" && item.kind == Some(lsp_types::CompletionItemKind::FILE)));
+
+    // The design's name is declared in the part file, which it also names: a study refuses it.
+    assert!(analysis.rename_target(source, &at).is_none());
+
+    let field = offset_to_position(source, source.find("design =").unwrap());
+    let Some(HoverContents::Markup(hover)) =
+        analysis.hover(source, &field).map(|hover| hover.contents)
+    else {
+        panic!("the field hovers");
+    };
+    assert!(hover.value.contains("part or assembly"), "{}", hover.value);
 }

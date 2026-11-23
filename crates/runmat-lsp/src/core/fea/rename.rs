@@ -31,6 +31,11 @@ impl FeaDocumentAnalysis {
         let syntax = self.syntax()?;
         let token = token_at(syntax, source, position)?;
         let (target_module, key) = self.target_at(source, position)?;
+        // A design's name is its declaration in the `.part` or `.assembly` file, which names
+        // the file too; a study does not rename it.
+        if key.kind == FeaSymbolKind::Design {
+            return None;
+        }
         Some(FeaRenameTarget {
             definition_uri: self.logical_uri(&target_module)?,
             key,
@@ -147,8 +152,12 @@ impl FeaDocumentAnalysis {
 
     /// Whether renaming `target` to `new_name` would clash with another name, or would split an
     /// import: `import { bracket }` brings in every declaration the file names `bracket`, so
-    /// renaming only `geometry bracket` would leave `mesh bracket` without its import.
+    /// renaming only `geometry bracket` would leave `mesh bracket` without its import. A design
+    /// imported from a `.part` or `.assembly` file is never renamed from a study.
     pub(crate) fn rename_has_collision(&self, target: &FeaRenameTarget, new_name: &str) -> bool {
+        if target.key.kind == FeaSymbolKind::Design {
+            return true;
+        }
         self.program.bound.symbols.values().any(|symbols| {
             if !symbols
                 .values()

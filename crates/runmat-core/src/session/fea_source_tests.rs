@@ -86,8 +86,10 @@ impl StudyGeometryProvider for Stub {
     }
 }
 
-const MISSING_PART_STUDY: &str = r#"geometry skid {
-    file = "./does_not_exist.part"
+const MISSING_PART_STUDY: &str = r#"import { does_not_exist } from "./does_not_exist.part"
+
+geometry skid {
+    design = does_not_exist
     region body : solid { select name "landing_skid"; expect exactly_one }
 }
 "#;
@@ -156,8 +158,15 @@ fn without_a_kernel_or_provider_the_reason_is_given_before_any_read() {
 fn a_part_study_checks_valid_on_an_installed_study_geometry_provider() {
     let _guard = runmat_filesystem::provider_override_lock();
     let step = include_bytes!("../../../../docs/simulation/examples/geometry/square-plate.step");
-    let study = include_str!("../../../../docs/simulation/examples/square-plate.fea")
-        .replace("./geometry/square-plate.step", "./plate.part");
+    // The plate study, reading the part in place of the STEP file; the part carries its units.
+    let study = format!(
+        "import {{ plate }} from \"./plate.part\"\n\n{}",
+        include_str!("../../../../docs/simulation/examples/square-plate.fea").replace(
+            "    file = \"./geometry/square-plate.step\"\n    units = mm\n",
+            "    design = plate\n"
+        )
+    );
+    assert!(study.contains("design = plate"));
     let files: [(&str, &[u8]); 3] = [
         ("/project/plate.fea", study.as_bytes()),
         (

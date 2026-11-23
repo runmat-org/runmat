@@ -16,6 +16,9 @@ pub enum FeaSymbolKind {
     Execution,
     Table,
     Function,
+    /// A RunMat MCAD part or assembly a `.part` or `.assembly` import names. A geometry names it
+    /// bare, in `design = <name>`.
+    Design,
 }
 
 impl FeaSymbolKind {
@@ -30,7 +33,14 @@ impl FeaSymbolKind {
             Self::Execution => "execution",
             Self::Table => "table",
             Self::Function => "function",
+            Self::Design => "design",
         }
+    }
+
+    /// Whether a source names symbols of this kind bare (`impactPulse`, `design = arm`) rather
+    /// than by namespace (`geometry.bracket`).
+    pub const fn is_bare(self) -> bool {
+        matches!(self, Self::Function | Self::Design)
     }
 }
 

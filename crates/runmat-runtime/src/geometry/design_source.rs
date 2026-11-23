@@ -522,7 +522,7 @@ mod tests {
         }
         let study = |mount: &str| {
             format!(
-                "geometry puck {{\n    file = \"./puck.part\"\n    region body : solid {{ select name \"puck\"; expect exactly_one }}\n    region mount : face {{ select name \"{mount}\"; expect exactly_one }}\n    region top : face {{ select name \"top\"; expect exactly_one }}\n}}\n\nmesh puck on geometry.puck {{\n    tetrahedra {{\n        order = linear\n        target_size = 2 mm\n    }}\n}}\n\nmaterial aluminum {{\n    mass_density = 2700 kg/m^3\n    elastic {{\n        youngs_modulus = 69 GPa\n        poisson_ratio = 0.33\n    }}\n}}\n\nmodel pressed {{\n    assign material.aluminum to geometry.puck.region.body\n    constraint seat {{\n        structural.fixed {{ target = geometry.puck.region.mount }}\n    }}\n    load press {{\n        traction on geometry.puck.region.top = [0, 0, -1000000] Pa\n    }}\n    load_case service {{ include load.press }}\n}}\n\nstudy pressed {{\n    geometry = geometry.puck\n    mesh = mesh.puck\n    model = model.pressed\n    analysis static {{ structural static {{}} }}\n    output displacement = analysis.static.field.node.displacement\n}}\n"
+                "import {{ puck }} from \"./puck.part\"\n\ngeometry puck {{\n    design = puck\n    region body : solid {{ select name \"puck\"; expect exactly_one }}\n    region mount : face {{ select name \"{mount}\"; expect exactly_one }}\n    region top : face {{ select name \"top\"; expect exactly_one }}\n}}\n\nmesh puck on geometry.puck {{\n    tetrahedra {{\n        order = linear\n        target_size = 2 mm\n    }}\n}}\n\nmaterial aluminum {{\n    mass_density = 2700 kg/m^3\n    elastic {{\n        youngs_modulus = 69 GPa\n        poisson_ratio = 0.33\n    }}\n}}\n\nmodel pressed {{\n    assign material.aluminum to geometry.puck.region.body\n    constraint seat {{\n        structural.fixed {{ target = geometry.puck.region.mount }}\n    }}\n    load press {{\n        traction on geometry.puck.region.top = [0, 0, -1000000] Pa\n    }}\n    load_case service {{ include load.press }}\n}}\n\nstudy pressed {{\n    geometry = geometry.puck\n    mesh = mesh.puck\n    model = model.pressed\n    analysis static {{ structural static {{}} }}\n    output displacement = analysis.static.field.node.displacement\n}}\n"
             )
         };
         let dir = tempfile::tempdir().unwrap();
@@ -556,7 +556,7 @@ mod tests {
             crate::analysis::check_fea_source_in_root(
                 dir.path(),
                 &dir.path().join("pressed.fea"),
-                format!("geometry puck {{ file = \"./puck.part\"\n    region pressed : face {{ select name \"{name}\"; expect exactly_one }}\n}}\n"),
+                format!("import {{ puck }} from \"./puck.part\"\n\ngeometry puck {{ design = puck\n    region pressed : face {{ select name \"{name}\"; expect exactly_one }}\n}}\n"),
             )
             .unwrap()
         };

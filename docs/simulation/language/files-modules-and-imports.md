@@ -1,5 +1,5 @@
 ---
-description: How .fea files act as modules: declaring several studies in one file, importing named declarations or RunMat functions, explicit composition and source identity.
+description: How .fea files act as modules: declaring several studies in one file, importing named declarations, RunMat functions or MCAD designs, explicit composition and source identity.
 keywords: [.fea modules, imports, RunMat function import, declarations, source identity, composition]
 doc_type: language-reference
 ---
@@ -82,6 +82,31 @@ The file must provide the named function entrypoint with a compatible typed sign
 an ambiguous definition, unapproved effects, or a changed source digest fails before numerical
 execution. Writing `function.impactPulse` is an error that names the bare form. See
 [RunMat function integration](./runmat-function-integration) for generated signals and geometry.
+
+## Import a part or assembly
+
+A geometry reads a RunMat MCAD part or assembly through an import:
+
+```fea
+import { arm_study } from "./arm_study.assembly"
+
+geometry arm {
+    design = arm_study
+    region arm : solid { select name "arm"; expect exactly_one }
+}
+```
+
+A `.part` or `.assembly` path imports the design that file declares, and the import must list
+that design's name. `arm_study.assembly` declares `assembly arm_study`, so the import lists
+`arm_study`. With `as`, the geometry uses the local name: `import { arm_study as arm } from
+"./arm_study.assembly"` and `design = arm`. The geometry's `design` field takes the name, not a
+path, and the geometry writes no `units`.
+
+A design import binds the name in the importing file only. Another `.fea` file that needs the
+design imports it from its `.part` or `.assembly` file. 0.7.2 files named the design file with
+`file = "./arm_study.assembly"`. That form is an error in 0.7.4, and the message gives the import
+and `design` field to write. STEP, IGES and BREP files keep `file = "…"`. See
+[Parts and assemblies](../geometry.md#parts-and-assemblies) for how the study reads the design.
 
 ## Composition is explicit
 
