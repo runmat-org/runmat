@@ -76,23 +76,6 @@ assert(~isfield(d, 'Sum') && ~isfield(d, 'Var') && isfield(d, 'Q3'));"#,
 assert(isequal(fieldnames(s), {'Size';'Type';'Min';'sum';'Fun1'}));
 assert(isnan(s.sum) && s.Fun1 == 3);"#,
     );
-    // Enumerations count members in declaration order.
-    run_clean(
-        &mut session,
-        r#"classdef SummaryLevel
-enumeration
-    Low, Mid, High
-end
-end"#,
-    );
-    run_clean(
-        &mut session,
-        r#"e = [SummaryLevel.High; SummaryLevel.Low; SummaryLevel.High];
-s = summary(e);
-assert(isequal(fieldnames(s), {'Size';'Type';'Members';'Counts'}));
-assert(isequal(s.Counts, [1; 0; 2]));
-assert(s.Members(3) == SummaryLevel.High);"#,
-    );
     // A table summarizes each variable with its type's statistics.
     run_clean(
         &mut session,
@@ -101,4 +84,38 @@ s = summary(T);
 assert(isequal(s.When.Min, datetime(2024, 1, 1)));
 assert(s.Name.NumMissing == 1 && s.Flag.True == 2);"#,
     );
+}
+
+#[test]
+fn summary_counts_enumeration_members_in_declaration_order() {
+    run_deep_semantic_test(|| {
+        let _serial = cwd_lock();
+        let classes = tempfile::TempDir::new().expect("class sources");
+        std::fs::write(
+            classes.path().join("SummaryLevel.m"),
+            "classdef SummaryLevel\nenumeration\n    Low, Mid, High\nend\nend\n",
+        )
+        .expect("enumeration source");
+        std::fs::write(
+            classes.path().join("main.m"),
+            r#"e = [SummaryLevel.High; SummaryLevel.Low; SummaryLevel.High];
+s = summary(e);
+assert(isequal(fieldnames(s), {'Size';'Type';'Members';'Counts'}));
+assert(isequal(s.Counts, [1; 0; 2]));
+assert(isa(s.Members, 'SummaryLevel'), class(s.Members));
+assert(isequal(size(s.Members), [3 1]), mat2str(size(s.Members)));
+assert(isequal(s.Members(3), SummaryLevel.High) && ~isequal(s.Members(1), SummaryLevel.High));
+assert(isequal(e, [SummaryLevel.High; SummaryLevel.Low; SummaryLevel.High]));"#,
+        )
+        .expect("request source");
+        let mut session = RunMatSession::with_options(false, false).expect("session");
+        let main = classes.path().join("main.m");
+        let outcome = execute_path_request(&mut session, main.to_string_lossy().as_ref())
+            .expect("execute enumeration summary");
+        assert!(
+            !outcome.has_errors() && outcome.diagnostics.is_empty(),
+            "{:?}",
+            outcome.diagnostics
+        );
+    });
 }

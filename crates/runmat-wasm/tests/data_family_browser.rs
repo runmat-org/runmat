@@ -72,6 +72,7 @@ const FAMILY: &[&str] = &[
     "tail",
     "struct2array",
     "ratioSentimentScores",
+    "summary",
 ];
 
 #[wasm_bindgen_test(async)]
