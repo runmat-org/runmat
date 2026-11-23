@@ -24,36 +24,31 @@ impl LocalSupervisorClient {
         let mut child = command.spawn().await?;
         let stderr = child.captured_stderr();
         let mut exit = None;
-        // The original five-second readiness budget also bounds stderr drainage.
-        let result = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                match self.ping().await {
-                    Ok(()) => {
-                        stderr.wait_closed().await;
-                        if stderr.completion() != ProcessOutputCompletion::EndOfStream {
-                            return Err(NativeExecutionError::Protocol(
-                                "original supervisor startup diagnostic stream did not close cleanly".into()));
-                        }
-                        return Ok(());
-                    }
-                    Err(error) if endpoint_absent(&error) => {}
-                    Err(error) => return Err(error),
-                }
-                if let Some(observed) = child.try_wait()? {
-                    exit = Some(observed);
-                    stderr.wait_closed().await;
-                    return Err(NativeExecutionError::Protocol(
-                        "original supervisor exited before authenticated readiness".into()));
-                }
-                tokio::time::sleep(Duration::from_millis(50)).await;
+        // Readiness is event-driven. The supervisor binds its endpoint and only
+        // then releases this startup stream (`release_startup_diagnostics`), and
+        // an exiting child closes it too. Its end of stream is therefore the
+        // readiness or failure event; a cold start that has to reconcile a large
+        // job store simply takes longer, with no fixed time budget to exceed.
+        stderr.wait_closed().await;
+        let result = match self.ping().await {
+            Ok(()) if stderr.completion() == ProcessOutputCompletion::EndOfStream => Ok(()),
+            Ok(()) => Err(NativeExecutionError::Protocol(
+                "original supervisor startup diagnostic stream did not close cleanly".into(),
+            )),
+            Err(error) if endpoint_absent(&error) => {
+                exit = child.try_wait()?;
+                Err(NativeExecutionError::Protocol(
+                    "original supervisor exited before authenticated readiness".into(),
+                ))
             }
-        }).await.unwrap_or_else(|_| Err(readiness_timeout()));
+            Err(error) => Err(error),
+        };
         if result.is_err() && exit.is_none() {
             if let Ok(observed) = child.try_wait() {
                 exit = observed;
             }
         }
-        // Detached lifetime is unchanged. A timeout does not prove child/descendant
+        // Detached lifetime is unchanged. A failed start does not prove child/descendant
         // quiescence, and cannot authorize replacing an existing endpoint.
         result.map_err(|cause| NativeExecutionError::SupervisorStartup {
             cause: Box::new(cause),

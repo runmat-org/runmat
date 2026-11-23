@@ -44,10 +44,11 @@ if sum(values) ~= 6 || total ~= 3 || sum(task_seen) ~= 2 || sum(worker_seen) ~= 
 end
 answer = pool.NumWorkers;
 "#;
-    runtime
+    let payload = runtime
         .execute_request_js(source_request("browser-parfor.m", source, 1))
         .await
         .expect("browser parfor executes through the worker host boundary");
+    assert_no_error(&payload, "browser parfor");
 }
 
 #[wasm_bindgen_test]
@@ -102,8 +103,63 @@ if any(redistributedValues ~= shared) || ~isComplete(resolvedCodist) || ~iscodis
 end
 answer = pool.NumWorkers;
 "#;
-    runtime
+    let payload = runtime
         .execute_request_js(source_request("browser-spmd.m", source, 1))
         .await
         .expect("browser SPMD executes through the cooperative typed runtime");
+    assert_no_error(&payload, "browser SPMD");
+}
+
+#[wasm_bindgen_test]
+async fn browser_scheduler_messages_use_the_installed_session_handler() {
+    let options = Object::new();
+    Reflect::set(&options, &JsValue::from_str("enableGpu"), &JsValue::FALSE).unwrap();
+    let runtime = runmat_wasm::init_runmat(options.into()).await.unwrap();
+    // Documented contract (MathWorks Answers 130554): without a handler the
+    // message is discarded; setSchedulerMessageHandler(@fcn) passes each
+    // formatted message to fcn.
+    let source = r#"
+global scheduler_seen
+scheduler_seen = {};
+dctSchedulerMessage(4,'No handler %d',1);
+assert(isempty(scheduler_seen));
+setSchedulerMessageHandler(@record_scheduler_message);
+dctSchedulerMessage(6,'%s: %d','job',17);
+dctSchedulerMessage(1,'plain');
+assert(isequal(scheduler_seen,{'job: 17','plain'}));
+caught = false;
+try
+  setSchedulerMessageHandler(42);
+catch err
+  caught = strcmp(err.identifier,'RunMat:setSchedulerMessageHandler:InvalidInput');
+end
+assert(caught);
+caught = false;
+try
+  dctSchedulerMessage(-1,'bad level');
+catch err
+  caught = ~isempty(err.identifier);
+end
+assert(caught);
+answer = numel(scheduler_seen);
+function record_scheduler_message(message)
+  global scheduler_seen
+  scheduler_seen{end+1} = message;
+end
+"#;
+    let payload = runtime
+        .execute_request_js(source_request("browser-scheduler-messages.m", source, 1))
+        .await
+        .expect("browser scheduler message request completes");
+    assert_no_error(&payload, "browser scheduler messages");
+}
+
+/// Language errors arrive in the payload, not as a rejected promise.
+fn assert_no_error(payload: &JsValue, label: &str) {
+    let error = Reflect::get(payload, &JsValue::from_str("error")).unwrap();
+    assert!(
+        error.is_undefined() || error.is_null(),
+        "{label} failed: {:?}",
+        js_sys::JSON::stringify(&error)
+    );
 }

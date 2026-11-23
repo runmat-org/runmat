@@ -31,6 +31,10 @@ pub struct LocalSupervisorClient {
 }
 
 impl LocalSupervisorClient {
+    pub(crate) fn paths(&self) -> &super::SupervisorPaths {
+        &self.config.paths
+    }
+
     pub fn new(config: LocalSupervisorConfig) -> Self {
         let selected =
             runmat_runtime::analysis::fea_run_admission::current_local_fea_organization_hint();

@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 pub struct AnalysisStore {
     pub revision: AnalysisRevision,
     pub dependencies: Vec<AnalysisDependency>,
+    #[serde(with = "program_point::wire")]
     pub program_points: Vec<ProgramPointFacts>,
     #[serde(default)]
     pub operation_contracts: Vec<MirOperationContract>,

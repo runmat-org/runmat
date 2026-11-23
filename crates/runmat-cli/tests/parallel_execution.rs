@@ -47,6 +47,10 @@ assert(ischar(getAttachedFilesFolder()) && isempty(getAttachedFilesFolder()));
 assert(ischar(getAttachedFilesFolder('data.csv')) && isempty(getAttachedFilesFolder('data.csv')));
 c = parcluster('Processes');
 assert(isempty(gcp('nocreate')));
+assert(strcmp(c.Type,'local') && ~c.Modified && ~c.RequiresOnlineLicensing);
+assert(c.NumWorkers >= 1 && c.NumThreads >= 1 && c.PreferredPoolNumWorkers == c.NumWorkers);
+assert(any(strcmp(c.OperatingSystem,{'unix','windows'})) && strlength(c.Host) > 0);
+assert(strlength(c.JobStorageLocation) > 0 && isempty(c.UserData));
 j = batch(c,@plus,1,{2,3});
 wait(j);
 assert(strcmp(j.State,'finished'));
@@ -73,6 +77,14 @@ wait(j); data = fetchOutputs(j);
 assert(isequal(size(data),[1 2])); assert(data{1} == 1); assert(data{2} == 3);
 j = batch('named_result',1,{6},Profile="local");
 wait(j); data = fetchOutputs(j); assert(data{1} == 17);
+% A local function is reachable only through a handle made in its file.
+caught = false;
+try
+  j = batch('local_only',1,{6});
+catch err
+  caught = strcmp(err.identifier,'RunMat:UndefinedFunction');
+end
+assert(caught);
 
 j = batch(@size,2,{[10 20 30]});
 wait(j); data = fetchOutputs(j);
@@ -129,8 +141,8 @@ function present = job_identity()
   assert(caught);
 end
 
-function answer = named_result(value)
-  answer = value + 11;
+function answer = local_only(value)
+  answer = value;
 end
 
 function answer = argument_order(a,b,c,d)
@@ -139,6 +151,11 @@ end
 "#,
     )
     .expect("write batch script");
+    fs::write(
+        workspace.path().join("named_result.m"),
+        "function answer = named_result(value)\n  answer = value + 11;\nend\n",
+    )
+    .expect("write path function");
     let output = run_script(&script, &config);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -267,10 +284,10 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
         ),
         ("batch('',1,{});", "RunMat:InvalidParallelCallable"),
         ("batch('@plus',1,{2,3});", "RunMat:InvalidParallelCallable"),
-        ("batch('x = 1',1,{});", "RunMat:SpawnContractUnavailable"),
+        ("batch('x = 1',1,{});", "RunMat:UndefinedFunction"),
         (
             "batch('not_a_selected_batch_function',1,{});",
-            "RunMat:SpawnContractUnavailable",
+            "RunMat:UndefinedFunction",
         ),
         (
             "parcluster('Processes',2);",

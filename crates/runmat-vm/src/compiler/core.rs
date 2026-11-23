@@ -2149,6 +2149,17 @@ impl Compiler {
                 .compile_authored_free_call(call, ResolvedCallOutputCount::Fixed(output_count));
         }
         if self.try_compile_parallel_call(call)? {
+            // An executor intrinsic pushes its handle even when the statement
+            // requests no output (`batch(...);`). Discard it so every
+            // control-flow join sees the requested stack depth.
+            let pushes = self
+                .instructions
+                .last()
+                .and_then(Instr::stack_effect)
+                .map_or(0, |effect| effect.pushes);
+            for _ in output_count..pushes {
+                self.emit(Instr::Pop);
+            }
             return Ok(());
         }
         let (specs, has_expansion) = self.mir_call_arg_specs(&call.args)?;

@@ -4364,6 +4364,24 @@ fn parfor_analysis_requires_safe_private_and_sliced_classification() {
         valid_read_modify_write.diagnostics
     );
     assert_eq!(valid_read_modify_write.parallel.parfor_regions.len(), 1);
+
+    // A temporary struct read through a field access in a call argument is
+    // assigned earlier in the same iteration.
+    for source in [
+        "parfor (i = 1:8, 0); c = struct(\"P\", \"x\"); cs(i) = strcmp(c.P, \"x\"); end;",
+        "cs = false(1, 8); parfor (i = 1:8, 0); c = struct(\"P\", \"x\"); cs(i) = strcmp(c.P, \"x\"); end;",
+    ] {
+        let member_argument = analyze_assembly(&lower_mir(source));
+        assert!(
+            member_argument
+                .diagnostics
+                .iter()
+                .all(|diagnostic| diagnostic.code != "RM-MIR0019"),
+            "iteration-local struct field argument was rejected in {source}: {:?}",
+            member_argument.diagnostics
+        );
+        assert_eq!(member_argument.parallel.parfor_regions.len(), 1);
+    }
 }
 
 #[test]
@@ -4834,5 +4852,24 @@ fn ordinary_dotted_indexing_lowers_as_one_ordered_mir_path() {
     assert_eq!(
         chain.context,
         runmat_types::ObjectIndexingContext::Expression
+    );
+}
+
+#[test]
+fn analysis_store_wire_form_interns_program_point_facts() {
+    let store = analyze_assembly(&lower_mir(
+        "x = 1; y = zeros(1, 4); for k = 1:4; y(k) = x + k; z = y * 2; end; w = sum(z);",
+    ));
+    let bytes = store.canonical_bytes().expect("encode analysis store");
+    let decoded: runmat_mir::analysis::AnalysisStore =
+        serde_json::from_slice(&bytes).expect("decode analysis store");
+    assert_eq!(decoded, store);
+    let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let facts = wire["program_points"]["facts"].as_array().unwrap();
+    let locals: usize = store.program_points.iter().map(|p| p.locals.len()).sum();
+    assert!(
+        !facts.is_empty() && facts.len() < locals,
+        "{} facts for {locals} locals",
+        facts.len()
     );
 }

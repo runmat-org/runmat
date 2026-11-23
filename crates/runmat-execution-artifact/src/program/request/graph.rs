@@ -92,6 +92,7 @@ pub struct GraphExecutionRequest {
     /// zero is `artifact`; callable units are selected by exact definition
     /// lease, while declaration-only units are retained by their caller's
     /// selected class product. The worker admits every envelope and source.
+    #[serde(with = "runmat_execution::wire_bytes::list")]
     pub retained_units: Vec<Vec<u8>>,
     /// Exact caller-to-declaration selections; no declaration is callable.
     pub class_dependencies: Vec<runmat_execution::value::GraphClassDependency>,
@@ -111,7 +112,7 @@ pub struct GraphExecutionRequest {
     /// when their selected interop is empty.
     /// These bytes are part of the request's stored/remote identity, never a
     /// later sidecar or ambient project lookup.
-    #[serde(default)]
+    #[serde(default, with = "runmat_execution::wire_bytes::optional_list")]
     pub selected_bundle_archives: Vec<Option<Vec<u8>>>,
     /// Ordered compact commitments from the exact issued receipt for each
     /// selected unit. An archive cannot be omitted merely because a retained

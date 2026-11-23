@@ -52,3 +52,150 @@ impl ProgramPointFacts {
         values
     }
 }
+
+/// Wire form of [`AnalysisStore::program_points`](super::AnalysisStore).
+///
+/// Every program point records a fact for every local of its function, so a
+/// plain encoding grows with points x locals and repeats the same few value
+/// facts thousands of times (a 100-line script produced 32 MB). The wire form
+/// stores each distinct fact once in `facts`, in first-use order, and each
+/// local as `[function, local, assignment, fact index or null]`. Decoding
+/// restores the same in-memory facts, so consumers see no difference.
+pub(crate) mod wire {
+    use super::{AssignmentFact, ProgramLocalFact, ProgramPointFacts};
+    use runmat_types::{
+        CapabilitySet, EffectSet, ProgramFunctionId, ProgramPointId, ProgramSpan, RegionValueId,
+        ValueFact,
+    };
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::HashMap;
+
+    type WireLocal = (ProgramFunctionId, u32, AssignmentFact, Option<u32>);
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct WirePoint {
+        point: ProgramPointId,
+        span: ProgramSpan,
+        locals: Vec<WireLocal>,
+        effects: EffectSet,
+        capabilities: CapabilitySet,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct WireTable {
+        facts: Vec<ValueFact>,
+        points: Vec<WirePoint>,
+    }
+
+    pub(crate) fn serialize<S: Serializer>(
+        points: &[ProgramPointFacts],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let mut facts: Vec<ValueFact> = Vec::new();
+        let mut by_text: HashMap<String, u32> = HashMap::new();
+        // Consecutive points usually carry the same fact for a local.
+        let mut last: HashMap<RegionValueId, u32> = HashMap::new();
+        let mut intern = |value: RegionValueId, fact: &ValueFact| -> Result<u32, S::Error> {
+            if let Some(&index) = last.get(&value) {
+                if facts[index as usize] == *fact {
+                    return Ok(index);
+                }
+            }
+            let text = serde_json::to_string(fact).map_err(serde::ser::Error::custom)?;
+            let index = match by_text.get(&text) {
+                Some(&index) => index,
+                None => {
+                    let index = u32::try_from(facts.len())
+                        .map_err(|_| serde::ser::Error::custom("too many program-point facts"))?;
+                    facts.push(fact.clone());
+                    by_text.insert(text, index);
+                    index
+                }
+            };
+            last.insert(value, index);
+            Ok(index)
+        };
+        let mut wire_points = Vec::with_capacity(points.len());
+        for point in points {
+            let mut locals = Vec::with_capacity(point.locals.len());
+            for local in &point.locals {
+                let fact = match &local.fact {
+                    Some(fact) => Some(intern(local.value, fact)?),
+                    None => None,
+                };
+                locals.push((
+                    local.value.function,
+                    local.value.local,
+                    local.assignment,
+                    fact,
+                ));
+            }
+            wire_points.push(WirePoint {
+                point: point.point,
+                span: point.span,
+                locals,
+                effects: point.effects.clone(),
+                capabilities: point.capabilities.clone(),
+            });
+        }
+        WireTable {
+            facts,
+            points: wire_points,
+        }
+        .serialize(serializer)
+    }
+
+    /// Stores written before schema 9 used a plain list. They still decode,
+    /// so admission reports their stale revision instead of a parse error.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum WireForm {
+        Table(WireTable),
+        Plain(Vec<ProgramPointFacts>),
+    }
+
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<ProgramPointFacts>, D::Error> {
+        let table = match WireForm::deserialize(deserializer)? {
+            WireForm::Table(table) => table,
+            WireForm::Plain(points) => return Ok(points),
+        };
+        table
+            .points
+            .into_iter()
+            .map(|point| {
+                let locals = point
+                    .locals
+                    .into_iter()
+                    .map(|(function, local, assignment, fact)| {
+                        let fact = match fact {
+                            Some(index) => {
+                                Some(table.facts.get(index as usize).cloned().ok_or_else(|| {
+                                    serde::de::Error::custom(
+                                        "program-point fact index is out of range",
+                                    )
+                                })?)
+                            }
+                            None => None,
+                        };
+                        Ok(ProgramLocalFact {
+                            value: RegionValueId { function, local },
+                            assignment,
+                            fact,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, D::Error>>()?;
+                Ok(ProgramPointFacts {
+                    point: point.point,
+                    span: point.span,
+                    locals,
+                    effects: point.effects,
+                    capabilities: point.capabilities,
+                })
+            })
+            .collect()
+    }
+}

@@ -171,6 +171,18 @@ impl SpmdGangCall {
     }
 }
 
+/// Local cluster capacity that the execution service owns. `parcluster`
+/// and `getCurrentCluster` report it as the cluster object's properties.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LocalClusterCapacity {
+    /// Workers that the local scheduler can run at once.
+    pub num_workers: u32,
+    /// Computational threads each worker starts with.
+    pub num_threads: u32,
+    /// Directory where the durable job store keeps job and task records.
+    pub job_storage_location: Option<String>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DurableJobOptions {
     pub idempotency_key: Option<String>,
@@ -531,6 +543,11 @@ pub trait RuntimeExecutionServices {
         Err(ExecutionServiceError::Failed(
             "local durable-job resource policy is unavailable".into(),
         ))
+    }
+    /// Capacity of the local cluster this service schedules on. Services
+    /// without a local scheduler report none.
+    fn local_cluster_capacity(&self) -> Option<LocalClusterCapacity> {
+        None
     }
     fn inspect_job(
         &self,
