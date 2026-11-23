@@ -212,3 +212,34 @@ fn compiler_rejects_imports_outside_the_declared_source_root() {
         .any(|diagnostic| diagnostic.code == "fea.module.invalid_path"));
     assert!(!program.is_valid());
 }
+
+#[test]
+fn an_imported_function_may_not_take_the_name_of_a_fea_word() {
+    let host =
+        TestHost::default().with_function("project/linear.m", "linear", Vec::new(), Vec::new());
+    let check = |source: &str| {
+        FeaCompiler::new(&host).check_bindings(CheckRequest {
+            modules: ModuleGraphRequest {
+                source_root: LogicalSourcePath::new("project").unwrap(),
+                root: source_module("project/main.fea", source, 1),
+            },
+        })
+    };
+
+    let program = check("import { linear } from \"./linear.m\"\nstudy s {\n}\n");
+    let words = program
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "fea.binding.function_word")
+        .collect::<Vec<_>>();
+    assert_eq!(words.len(), 1, "{:#?}", program.diagnostics);
+    assert_eq!(
+        words[0].message,
+        "`linear` is a `.fea` word: import the function under another name, as in `import { linear as linear_fn } from \"./linear.m\"`"
+    );
+    assert!(program.functions.is_empty());
+
+    let program = check("import { linear as ramp } from \"./linear.m\"\nstudy s {\n}\n");
+    assert!(program.is_valid(), "{:#?}", program.diagnostics);
+    assert_eq!(program.functions.len(), 1);
+}

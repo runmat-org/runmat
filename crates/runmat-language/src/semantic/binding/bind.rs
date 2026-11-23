@@ -218,6 +218,20 @@ fn bind_function<H>(
         return;
     };
     let local = imported.local();
+    if crate::fea_words().contains(&local.text) {
+        diagnostics.push(FeaDiagnostic::error(
+            "fea.binding.function_word",
+            format!(
+                "`{name}` is a `.fea` word: import the function under another name, as in `import {{ {original} as {name}_fn }} from \"{source}\"`",
+                name = local.text,
+                original = imported.name.text,
+                source = import.source,
+            ),
+            FeaDiagnosticPhase::Binding,
+            Some(location(path, local.span)),
+        ));
+        return;
+    }
     match host.resolve(&FunctionRequest {
         module_path: target_path.clone(),
         symbol: symbol.clone(),
