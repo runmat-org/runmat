@@ -298,6 +298,8 @@ pub struct SelectedWorkerSuiteHook {
     dispatch: WorkerSuiteDispatch,
 }
 
+// One dispatch is built per worker suite run; boxing the authored hook buys nothing.
+#[allow(clippy::large_enum_variant)]
 enum WorkerSuiteDispatch {
     Authored(SelectedRunTestHook),
     FrameworkDefault {
