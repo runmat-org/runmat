@@ -25,11 +25,30 @@ impl JobStore {
         validated: ValidatedGraphBatchSubmission,
         organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
     ) -> NativeExecutionResult<PreparedGraphRecord> {
+        Self::prepare_graph_record_with_shared_roots(validated, organization, None)
+    }
+
+    pub(in crate::supervisor) fn prepare_graph_record_with_shared_roots(
+        validated: ValidatedGraphBatchSubmission,
+        organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
+        graph_shared_roots: Option<super::super::RetainedGraphSharedRoots>,
+    ) -> NativeExecutionResult<PreparedGraphRecord> {
         let ValidatedGraphBatchSubmission {
             submission,
             request_digest,
             idempotency_key_digest,
         } = validated;
+        let request_digest = match &graph_shared_roots {
+            Some(roots) if submission.task.is_some() && !submission.is_script_workspace() => {
+                roots.bind_request(request_digest)?
+            }
+            Some(_) => {
+                return Err(NativeExecutionError::Protocol(
+                    "shared roots require an original retained Graph assignment".into(),
+                ));
+            }
+            None => request_digest,
+        };
         let request_digest = bind_organization(request_digest, organization);
         let nonce = Uuid::new_v4();
         let id = JobId::derive(&[request_digest.bytes(), nonce.as_bytes()]);
@@ -50,6 +69,7 @@ impl JobStore {
             workload: PersistedWorkload::Graph {
                 submission: Box::new(submission),
             },
+            graph_shared_roots,
             idempotency_key_digest,
         });
         let bytes = runmat_canonical_codec::encode_json_bounded(

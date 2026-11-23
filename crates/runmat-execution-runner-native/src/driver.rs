@@ -676,6 +676,8 @@ impl LocalDriver {
             &crate::protocol::BorrowedStoredGraph {
                 request: selected,
                 attached_task_hooks: None,
+                #[cfg(target_os = "linux")]
+                shared_root_transfer: None,
             },
             runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
         )?;

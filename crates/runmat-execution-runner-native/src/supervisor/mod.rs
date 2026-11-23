@@ -10,6 +10,8 @@ mod console_journal;
 mod control;
 mod driver;
 mod driver_files;
+#[cfg(target_os = "linux")]
+mod driver_shared_roots;
 mod execution;
 pub(crate) mod filesystem;
 pub(crate) use filesystem::unix_millis;
@@ -22,6 +24,7 @@ pub(crate) mod protocol;
 mod scheduler;
 mod server;
 mod service;
+mod shared_root_profile;
 mod store;
 pub(crate) mod task_hook_attachments;
 #[cfg(all(test, unix))]
@@ -35,6 +38,12 @@ pub use driver::{
     complete_batch_driver, complete_batch_driver_with_response, execute_and_complete_graph_batch,
     execute_and_complete_program_batch, execute_graph_batch, prepare_batch_driver,
 };
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use driver::execute_and_complete_graph_batch_with_shared_roots;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use crate::shared_root_transfer::AuthorizedSharedRootTransfer;
 pub use model::{
     BatchDriverInvocation, BatchSubmission, DurableExecutionContext, DurableProgramAttempt,
     GraphBatchSubmission, JobAttachment, LocalJobRecord, LocalJobState, LocalJobWorkloadKind,
@@ -45,8 +54,16 @@ pub use raw_output_model::{
 };
 pub use server::run_local_supervisor;
 pub use service::LocalSupervisor;
+#[doc(hidden)]
+pub use shared_root_profile::RetainedGraphSharedRoots;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use shared_root_profile::SelectedSharedRootProfile;
 pub use store::SupervisorPaths;
 pub use task_hook_attachments::{ExplicitGraphTaskHooks, ExplicitTaskHookFile};
 
 pub use ownership::DurableAttemptLease;
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use ownership::DurableSelectedSharedRoots;
 pub(crate) use ownership::DurableScriptWorkerGrant;

@@ -184,6 +184,27 @@ impl HostCommand {
         child::spawn_observed_with_file_control(self, evidence, endpoint).await
     }
 
+    /// A detached Linux child with file logs can use the same private sockets
+    /// for one startup exchange. The caller must authenticate both sockets,
+    /// bound the exchange, and obtain the child's release receipt before
+    /// treating it as started. No output pipes or kill-on-drop are installed.
+    #[cfg(target_os = "linux")]
+    pub async fn spawn_detached_with_file_bootstrap(
+        self,
+        evidence: &crate::ProcessSpawnEvidence,
+        endpoint: &crate::ipc::private_control::PrivateControlEndpoint,
+    ) -> ProcessHostResult<ChildProcess> {
+        if self.lifetime != ChildLifetime::Detached
+            || !matches!(&self.stdio, StdioPolicy::Files { .. })
+        {
+            return Err(ProcessHostError::Configuration(
+                "detached private bootstrap requires detached file-backed stdio".into(),
+            ));
+        }
+        self.validate()?;
+        child::spawn_observed_with_file_control(self, evidence, endpoint).await
+    }
+
     /// Collect both pipes to EOF without truncation, retaining the owned child
     /// and its process-tree teardown authority until the final wait completes.
     pub async fn output_complete(self) -> ProcessHostResult<CompleteProcessOutput> {

@@ -222,6 +222,14 @@ mod source_analyzer;
 mod source_evaluation;
 mod state;
 mod worker_attachments;
+#[cfg(not(target_arch = "wasm32"))]
+mod worker_shared_roots;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use worker_shared_roots::{
+    SelectedSharedWorkerTaskHook, SelectedWorkerSharedInput, SelectedWorkerSharedRoots, WorkerSharedReadGrant, WorkerSharedReadRoot,
+    MAX_WORKER_SHARED_ROOTS,
+};
 pub use worker_attachments::{
     CapturedTaskHookSource, CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot,
     SelectedAttachedTaskHook, WorkerAttachedFile, WorkerAttachmentInvocation,

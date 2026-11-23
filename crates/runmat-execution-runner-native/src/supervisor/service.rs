@@ -21,6 +21,8 @@ pub struct LocalSupervisor {
     // This guard outlives all service-owned reconciliation and connection futures.
     _authority: runmat_filesystem::ExclusiveFileLock,
     script_admission: Option<super::config::SelectedScriptHostAdmission>,
+    #[cfg(target_os = "linux")]
+    pub(super) shared_root_issuer: std::sync::OnceLock<Arc<super::shared_root_profile::LinuxSharedRootIssuer>>,
     pub(super) config: LocalSupervisorConfig,
     pub(super) store: Mutex<JobStore>,
     pub(super) scheduler: Mutex<super::scheduler::DurableScheduler>,
@@ -72,6 +74,8 @@ impl LocalSupervisor {
         Ok(Arc::new(Self {
             _authority: authority,
             script_admission,
+            #[cfg(target_os = "linux")]
+            shared_root_issuer: std::sync::OnceLock::new(),
             config,
             store: Mutex::new(store),
             scheduler: Mutex::new(scheduler),
@@ -128,7 +132,7 @@ impl LocalSupervisor {
         submission: GraphBatchSubmission,
         organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
-        self.submit_graph_selected(submission, organization, false)
+        self.submit_graph_selected(submission, organization, false, None)
             .await
     }
 
@@ -139,7 +143,7 @@ impl LocalSupervisor {
         organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
         self.check_script_profile()?;
-        self.submit_graph_selected(submission, organization, true)
+        self.submit_graph_selected(submission, organization, true, None)
             .await
     }
 
@@ -154,11 +158,12 @@ impl LocalSupervisor {
             .check(&self.config)
     }
 
-    async fn submit_graph_selected(
+    pub(super) async fn submit_graph_selected(
         &self,
         submission: GraphBatchSubmission,
         organization: runmat_runtime::analysis::fea_run_admission::FeaLocalOrganization,
         script: bool,
+        graph_shared_roots: Option<super::RetainedGraphSharedRoots>,
     ) -> NativeExecutionResult<(LocalJobRecord, bool)> {
         let selected_host = script.then(|| self.config.execution.clone());
         let artifacts =
@@ -194,6 +199,8 @@ impl LocalSupervisor {
                         &crate::protocol::BorrowedStoredGraph {
                             request,
                             attached_task_hooks,
+                            #[cfg(target_os = "linux")]
+                            shared_root_transfer: None,
                         },
                         runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
                     )?;
@@ -208,7 +215,12 @@ impl LocalSupervisor {
                     None
                 };
                 Ok((
-                    JobStore::prepare_graph_record(validated, organization)?,
+                    match graph_shared_roots {
+                        Some(roots) => JobStore::prepare_graph_record_with_shared_roots(
+                            validated, organization, Some(roots),
+                        )?,
+                        None => JobStore::prepare_graph_record(validated, organization)?,
+                    },
                     artifact,
                 ))
             })
@@ -478,8 +490,49 @@ impl LocalSupervisor {
             stderr: store.stderr_path(record.handle.id),
         };
         command.max_stderr_bytes = self.config.execution.max_stderr_bytes;
-        let child = match command.spawn().await {
-            Ok(child) => child,
+        let launched = async {
+            #[cfg(target_os = "linux")]
+            if record.workload_kind == super::LocalJobWorkloadKind::Graph {
+                let original = store.validated_request(record.handle.id)?;
+                if let Some(retained) = &original.graph_shared_roots {
+                    let attempt = assignment.as_ref().ok_or_else(|| {
+                        NativeExecutionError::Protocol("shared directories lack the original Graph assignment".into())
+                    })?;
+                    let issuer = self.shared_root_issuer.get().ok_or_else(|| {
+                        NativeExecutionError::Configuration("original shared directory profile is no longer live".into())
+                    })?;
+                    let super::store::PersistedWorkload::Graph { submission } = &original.workload else {
+                        return Err(NativeExecutionError::Protocol("shared directories lack the retained Graph request".into()));
+                    };
+                    let offer = issuer.offer(
+                        retained,
+                        record.handle.id,
+                        crate::driver::process::graph::native_graph_assignment(&attempt.request),
+                        submission.request_digest()?,
+                        attempt.request.task.deadline_unix_millis,
+                    )?;
+                    return match super::driver_shared_roots::launch(command, attempt, offer).await? {
+                        super::driver_shared_roots::DetachedSharedLaunch::Committed(pid) => Ok(Ok(pid)),
+                        super::driver_shared_roots::DetachedSharedLaunch::ReleaseUnconfirmed(message) => Ok(Err(message)),
+                    };
+                }
+            }
+            let child = command.spawn().await?;
+            let pid = child.id().ok_or_else(|| {
+                NativeExecutionError::Protocol("batch driver did not expose a process id".into())
+            })?;
+            Ok::<_, NativeExecutionError>(Ok(pid))
+        }.await;
+        let process_id = match launched {
+            Ok(Ok(process_id)) => process_id,
+            Ok(Err(message)) => {
+                // A release frame may have reached the exact driver. Leave
+                // the attempt Starting so ordinary lease/marker reconciliation
+                // can recover it; never apply a second descriptor delivery.
+                record.message = Some(message);
+                store.write_record(&mut record)?;
+                return Ok(record);
+            }
             Err(error) => {
                 record.state = LocalJobState::Failed;
                 record.updated_unix_millis = unix_millis();
@@ -488,15 +541,11 @@ impl LocalSupervisor {
                 return Ok(record);
             }
         };
-        let process_id = child.id().ok_or_else(|| {
-            NativeExecutionError::Protocol("batch driver did not expose a process id".into())
-        })?;
         if assignment.is_none() {
             // Program markers are published only by the original leased provider.
             // A parent PID observation cannot establish physical attempt ownership.
             write_driver_marker(&job_dir, process_id, None)?;
         }
-        drop(child);
         // The spawn PID is display metadata. Retained reconciliation uses the
         // provider lease and exact per-attempt marker for authority.
         record.state = LocalJobState::Running;

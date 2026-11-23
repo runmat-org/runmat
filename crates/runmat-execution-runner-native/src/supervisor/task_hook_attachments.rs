@@ -1,6 +1,6 @@
 //! Immutable files and directories captured with a retained native Graph job.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -118,7 +118,7 @@ impl GraphAttachment {
 
     fn listed(&self) -> bool {
         match self {
-            Self::Hook(_) => true,
+            Self::Hook(file) => !file.name.contains('/'),
             Self::File(file) => file.listed,
             Self::Object(file) => file.listed,
             Self::Directory(entry) => entry.listed,
@@ -168,9 +168,13 @@ impl ExplicitGraphTaskHooks {
         Self::from_entries(
             files
                 .map(|file| match file {
-                    CapturedGraphAttachment::Hook(kind, digest, source) => {
+                    CapturedGraphAttachment::Hook {
+                        name,
+                        digest,
+                        source,
+                    } => {
                         GraphAttachment::Hook(ExplicitTaskHookFile {
-                            name: kind.file_name().into(),
+                            name,
                             digest,
                             source,
                         })
@@ -220,12 +224,6 @@ impl ExplicitGraphTaskHooks {
         Ok(captured)
     }
 
-    pub(crate) fn contains(&self, kind: WorkerTaskHook) -> bool {
-        self.0.iter().any(
-            |file| matches!(file, GraphAttachment::Hook(file) if file.name == kind.file_name()),
-        )
-    }
-
     pub(crate) fn validate(&self) -> Result<u64, String> {
         if self.0.is_empty()
             || self.0.len() > MAX_GRAPH_ATTACHMENT_ENTRIES
@@ -242,21 +240,22 @@ impl ExplicitGraphTaskHooks {
         let mut total = 0u64;
         let mut inline_bytes = 0u64;
         let mut hook_bytes = 0;
+        let mut hook_roles = BTreeSet::new();
         let mut snapshot = None;
         for entry in &self.0 {
             let name = entry.name();
             validate_graph_attachment_name(name)?;
             if matches!(entry, GraphAttachment::Hook(_)) {
-                role(name)?;
-            } else if name
-                .rsplit('/')
-                .next()
-                .and_then(graph_attachment_hook_role)
-                .is_some()
+                if !hook_roles.insert(role(name)?) {
+                    return Err(
+                        "explicit Graph attachments contain more than one source for a task hook"
+                            .into(),
+                    );
+                }
+            } else if attachment_hook_role(name).is_some()
+                && !matches!(entry, GraphAttachment::File(file) if !file.listed)
             {
-                return Err(
-                    "attach task hook source explicitly, outside an attached folder".into(),
-                );
+                return Err("an eligible task hook must have captured source authority".into());
             }
             if files.insert(name, entry).is_some() {
                 return Err("explicit Graph attachment destinations overlap".into());
@@ -341,6 +340,14 @@ impl ExplicitGraphTaskHooks {
                 let parent = files
                     .get(parent_name)
                     .ok_or("explicit Graph attachment manifest skipped a directory")?;
+                if attachment_hook_role(name).is_some()
+                    && matches!(entry, GraphAttachment::Hook(_)) != parent.listed()
+                {
+                    return Err(
+                        "only a direct child of an explicitly attached folder can supply a task hook"
+                            .into(),
+                    );
+                }
                 match (parent.origin(), entry.origin()) {
                     (None, None) => {}
                     (Some(parent), Some(child))
@@ -399,7 +406,7 @@ impl ExplicitGraphTaskHooks {
         if self
             .0
             .iter()
-            .any(|entry| matches!(entry, GraphAttachment::Hook(_)))
+            .any(|entry| attachment_hook_role(entry.name()).is_some())
         {
             return Err("Script jobs do not admit executable task-hook attachments".into());
         }
@@ -526,6 +533,7 @@ impl ExplicitGraphTaskHooks {
         let mut script_paths = matches!(intent, AttachmentStagingIntent::Script)
             .then(|| Vec::with_capacity(self.0.len()));
         let mut sources = Vec::new();
+        let mut folder_hook_names = BTreeMap::new();
         let mut buffer = None;
         for entry in self.0 {
             let name = entry.name();
@@ -561,8 +569,12 @@ impl ExplicitGraphTaskHooks {
                 });
             }
             if let GraphAttachment::Hook(file) = entry {
+                let kind = role(&file.name)?;
+                if file.name.contains('/') {
+                    folder_hook_names.insert(kind, file.name.clone());
+                }
                 sources.push(CapturedTaskHookSource {
-                    kind: role(&file.name)?,
+                    kind,
                     logical_name: file.name,
                     content_digest: file.digest,
                     text: Arc::from(file.source),
@@ -572,10 +584,13 @@ impl ExplicitGraphTaskHooks {
         let root = Rc::new(AttachedGraphRoot {
             root,
             entries,
+            folder_hook_names,
             script_paths,
         });
         if matches!(intent, AttachmentStagingIntent::Graph) {
-            CapturedWorkerAttachments::from_host_root_with_task_hooks(invocation, root, sources)
+            // Validation proves the complete listed/direct-child tier. No
+            // deeper directory or staged path is searched at invocation.
+            CapturedWorkerAttachments::from_certified_graph_hook_inventory(invocation, root, sources)
         } else {
             CapturedWorkerAttachments::from_host_root(invocation, root)
         }
@@ -602,13 +617,17 @@ fn validate_source(source: &PinnedAttachmentSource, file: bool) -> Result<(), St
 }
 
 fn role(name: &str) -> Result<WorkerTaskHook, String> {
-    graph_attachment_hook_role(name)
-        .ok_or_else(|| "Graph task hook must be an explicit top-level .m file".into())
+    attachment_hook_role(name).ok_or_else(|| "Graph task hook must name an exact hook .m file".into())
+}
+
+fn attachment_hook_role(name: &str) -> Option<WorkerTaskHook> {
+    name.rsplit('/').next().and_then(graph_attachment_hook_role)
 }
 
 struct AttachedGraphRoot {
     root: PrivateArtifactRoot,
     entries: Vec<WorkerAttachedFile>,
+    folder_hook_names: BTreeMap<WorkerTaskHook, String>,
     script_paths: Option<Vec<PathBuf>>,
 }
 
@@ -627,6 +646,10 @@ impl RuntimeWorkerAttachmentRoot for AttachedGraphRoot {
 
     fn top_level_entries(&self) -> &[WorkerAttachedFile] {
         &self.entries
+    }
+
+    fn direct_folder_hook_name(&self, kind: WorkerTaskHook) -> Option<&str> {
+        self.folder_hook_names.get(&kind).map(String::as_str)
     }
 
     #[cfg(all(not(target_arch = "wasm32"), any(unix, windows)))]

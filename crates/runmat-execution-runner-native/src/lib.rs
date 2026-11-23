@@ -115,6 +115,8 @@ mod family_study_publication;
 pub use family_study_publication::import_family_study_result;
 pub use study_family::{CompletedFamilyStudy, StudyFamilyKind};
 pub mod supervisor;
+#[cfg(target_os = "linux")]
+mod shared_root_transfer;
 mod task_outcome;
 pub use task_outcome::NativeTaskQuiescence;
 mod program_workload;

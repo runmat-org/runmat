@@ -157,11 +157,30 @@ pub(super) struct PersistedRequest<W = PersistedWorkload> {
     pub(super) handle: JobHandle,
     pub(super) request_digest: Digest,
     pub(super) workload: W,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) graph_shared_roots: Option<super::RetainedGraphSharedRoots>,
     idempotency_key_digest: Option<Digest>,
     pub(super) retention_millis: u64,
 }
 
 impl PersistedRequest {
+    pub(super) fn bind_content_digest(&self, digest: Digest) -> NativeExecutionResult<Digest> {
+        let digest = match &self.graph_shared_roots {
+            Some(roots) => {
+                if !matches!(&self.workload, PersistedWorkload::Graph { submission }
+                    if submission.task.is_some() && !submission.is_script_workspace())
+                {
+                    return Err(NativeExecutionError::Protocol(
+                        "shared roots require an original retained Graph assignment".into(),
+                    ));
+                }
+                roots.bind_request(digest)?
+            }
+            None => digest,
+        };
+        Ok(bind_organization(digest, self.local_fea_organization))
+    }
+
     /// The stored digest field is not itself proof of the workload tag: Show
     /// and InspectKind must bind that tag to the exact persisted request before
     /// choosing the Direct or Graph result decoder.
@@ -202,7 +221,7 @@ impl PersistedRequest {
             PersistedWorkload::Program { submission } => submission.request_digest()?,
             PersistedWorkload::Graph { submission } => submission.request_digest()?,
         };
-        if bind_organization(digest, self.local_fea_organization) != self.request_digest {
+        if self.bind_content_digest(digest)? != self.request_digest {
             return Err(NativeExecutionError::Protocol(
                 "durable job workload differs from its request digest".into(),
             ));
@@ -468,6 +487,7 @@ impl JobStore {
             handle: handle.clone(),
             request_digest,
             workload: &workload,
+            graph_shared_roots: None,
             idempotency_key_digest,
             retention_millis,
         };
