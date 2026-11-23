@@ -99,7 +99,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         program: "n = count([\"Blue red\"; \"blueblue\"; \"green\"], [\"blue\" \"red\"], 'IgnoreCase', true);",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
-        harness: BuiltinExampleHarness::Native,
+        harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
