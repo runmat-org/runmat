@@ -100,7 +100,9 @@ mod tests {
     #[test]
     fn string_scalar_accepts_only_one_string() {
         assert!(is_string_scalar(&Value::string("a")));
-        assert!(!is_string_scalar(&Value::CharArray(CharArray::new_row("a"))));
+        assert!(!is_string_scalar(&Value::CharArray(CharArray::new_row(
+            "a"
+        ))));
         let pair = StringArray::new(vec!["a".into(), "b".into()], vec![1, 2]).unwrap();
         assert!(!is_string_scalar(&Value::StringArray(pair)));
         assert!(!is_string_scalar(&Value::Num(1.0)));
@@ -126,7 +128,9 @@ mod tests {
         assert!(!is_numeric_scalar(&Value::Tensor(
             Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()
         )));
-        assert!(!is_numeric_scalar(&Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap())));
+        assert!(!is_numeric_scalar(&Value::Tensor(
+            Tensor::new(vec![], vec![0, 0]).unwrap()
+        )));
         assert!(!is_numeric_scalar(&Value::Bool(true)));
         assert!(!is_numeric_scalar(&Value::string("1")));
     }

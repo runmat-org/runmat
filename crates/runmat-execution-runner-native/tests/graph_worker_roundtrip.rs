@@ -607,15 +607,24 @@ classdef NativeSuitePlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.u
 end
 "#;
     std::fs::write(&path, source).expect("authored .m plugin");
-    session.select_staged_parallel_test_plugin_source(
-        path, runmat_types::ClassIdentity::new("NativeSuitePlugin").expect("class"),
-        runmat_execution::Digest::sha256(source.as_bytes()),
-    ).expect("stage exactly this original plugin source");
-    let quoted_root = root.to_str().expect("UTF-8 source root").replace('\\', "/").replace('\'', "''");
+    session
+        .select_staged_parallel_test_plugin_source(
+            path,
+            runmat_types::ClassIdentity::new("NativeSuitePlugin").expect("class"),
+            runmat_execution::Digest::sha256(source.as_bytes()),
+        )
+        .expect("stage exactly this original plugin source");
+    let quoted_root = root
+        .to_str()
+        .expect("UTF-8 source root")
+        .replace('\\', "/")
+        .replace('\'', "''");
     execute(session, "native_plugin_selection.m", &format!(
         "addpath('{quoted_root}'); plugin = NativeSuitePlugin(true); denied = NativeSuitePlugin(false);"
     )).await;
-    let variables = session.get_variables().expect("original client plugin instances");
+    let variables = session
+        .get_variables()
+        .expect("original client plugin instances");
     let evidence = runmat_test::result::TestEvidenceOptions::default();
     let denied = session
         .run_staged_authored_test_group(
@@ -634,16 +643,30 @@ end
     );
     let selected_assignment = assignment.clone();
     let original_pool = pool.clone();
-    let receipt = session.run_staged_authored_test_group(
-        variables.get("plugin").expect("original live client"),
-        snapshot, plan, &assignment, evidence,
-        move |runtime, receivers| async move {
-            let (receipt, buffer) = service.execute_staged_test_plugin_assignment(
-                original_pool, snapshot, plan, selected_assignment, evidence, receivers, &runtime,
-            ).await?;
-            Ok((receipt, buffer.retrieve(0).expect("authored slot").cloned()))
-        },
-    ).await.expect("authored worker callback and original client finalization");
+    let receipt = session
+        .run_staged_authored_test_group(
+            variables.get("plugin").expect("original live client"),
+            snapshot,
+            plan,
+            &assignment,
+            evidence,
+            move |runtime, receivers| async move {
+                let (receipt, buffer) = service
+                    .execute_staged_test_plugin_assignment(
+                        original_pool,
+                        snapshot,
+                        plan,
+                        selected_assignment,
+                        evidence,
+                        receivers,
+                        &runtime,
+                    )
+                    .await?;
+                Ok((receipt, buffer.retrieve(0).expect("authored slot").cloned()))
+            },
+        )
+        .await
+        .expect("authored worker callback and original client finalization");
     let attempts = receipt.settlement.attempts();
     assert_eq!(attempts.len(), 2);
     assert!(attempts.iter().all(|attempt| attempt.state.is_success()));
@@ -660,7 +683,9 @@ end
     // The native group runs once whether the worker invokes an override or
     // inherits TestRunnerPlugin's implementation. Reporting is independent.
     for (class, callback, writes_buffer) in [
-        ("NativeReportOnlyPlugin", r#"
+        (
+            "NativeReportOnlyPlugin",
+            r#"
         function reportFinalizedSuite(plugin,data)
             results = data.TestResult;
             assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
@@ -668,17 +693,24 @@ end
             reportFinalizedSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
             plugin.ClientStage = 81;
         end
-"#, false),
-        ("NativeWorkerOnlyPlugin", r#"
+"#,
+            false,
+        ),
+        (
+            "NativeWorkerOnlyPlugin",
+            r#"
         function runTestSuite(plugin,data)
             assert(isempty(data.TestResult));
             runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
             assert(numel(data.TestResult) == 2);
             storeIn(plugin,data.CommunicationBuffer,29);
         end
-"#, true),
+"#,
+            true,
+        ),
     ] {
-        let source = format!(r#"
+        let source = format!(
+            r#"
 classdef {class} < matlab.unittest.plugins.TestRunnerPlugin & matlab.unittest.plugins.Parallelizable
     properties
         ClientStage = 0
@@ -692,37 +724,80 @@ classdef {class} < matlab.unittest.plugins.TestRunnerPlugin & matlab.unittest.pl
         {callback}
     end
 end
-"#);
+"#
+        );
         let path = root.join(format!("{class}.m"));
         std::fs::write(&path, &source).expect("authored single-override plugin");
-        session.select_staged_parallel_test_plugin_source(
-            path, runmat_types::ClassIdentity::new(class).expect("class"),
-            runmat_execution::Digest::sha256(source.as_bytes()),
-        ).expect("stage the exact single-override source");
-        execute(session, "native_plugin_single_hook.m", &format!("oneHook = {class}();")).await;
-        let variables = session.get_variables().expect("selected single-override receiver");
+        session
+            .select_staged_parallel_test_plugin_source(
+                path,
+                runmat_types::ClassIdentity::new(class).expect("class"),
+                runmat_execution::Digest::sha256(source.as_bytes()),
+            )
+            .expect("stage the exact single-override source");
+        execute(
+            session,
+            "native_plugin_single_hook.m",
+            &format!("oneHook = {class}();"),
+        )
+        .await;
+        let variables = session
+            .get_variables()
+            .expect("selected single-override receiver");
         let pool = pool.clone();
         let selected_assignment = assignment.clone();
-        let settled = session.run_staged_authored_test_group(
-            variables.get("oneHook").expect("original selected receiver"),
-            snapshot, plan, &assignment, evidence,
-            move |runtime, receivers| async move {
-                let (receipt, buffer) = service.execute_staged_test_plugin_assignment(
-                    pool, snapshot, plan, selected_assignment, evidence, receivers, &runtime,
-                ).await?;
-                let stored = buffer.retrieve(0).expect("original selected slot").cloned();
-                assert_eq!(stored.is_some(), writes_buffer);
-                Ok((receipt, stored))
-            },
-        ).await.expect("inherited suite hook leaves the original group admissible");
+        let settled = session
+            .run_staged_authored_test_group(
+                variables
+                    .get("oneHook")
+                    .expect("original selected receiver"),
+                snapshot,
+                plan,
+                &assignment,
+                evidence,
+                move |runtime, receivers| async move {
+                    let (receipt, buffer) = service
+                        .execute_staged_test_plugin_assignment(
+                            pool,
+                            snapshot,
+                            plan,
+                            selected_assignment,
+                            evidence,
+                            receivers,
+                            &runtime,
+                        )
+                        .await?;
+                    let stored = buffer.retrieve(0).expect("original selected slot").cloned();
+                    assert_eq!(stored.is_some(), writes_buffer);
+                    Ok((receipt, stored))
+                },
+            )
+            .await
+            .expect("inherited suite hook leaves the original group admissible");
         let attempts = settled.settlement.attempts();
         assert_eq!(attempts.len(), 2);
         assert!(attempts.iter().all(|attempt| attempt.state.is_success()));
-        assert_eq!(attempts.iter().map(|attempt| attempt.output.matches("-setup").count()).sum::<usize>(), 1);
-        assert_eq!(attempts.iter().map(|attempt| attempt.output.matches("-teardown").count()).sum::<usize>(), 1);
+        assert_eq!(
+            attempts
+                .iter()
+                .map(|attempt| attempt.output.matches("-setup").count())
+                .sum::<usize>(),
+            1
+        );
+        assert_eq!(
+            attempts
+                .iter()
+                .map(|attempt| attempt.output.matches("-teardown").count())
+                .sum::<usize>(),
+            1
+        );
         let expected = if writes_buffer { 0 } else { 81 };
-        execute(session, "native_plugin_single_hook_report.m",
-            &format!("assert(oneHook.ClientStage == {expected});")).await;
+        execute(
+            session,
+            "native_plugin_single_hook_report.m",
+            &format!("assert(oneHook.ClientStage == {expected});"),
+        )
+        .await;
     }
 }
 

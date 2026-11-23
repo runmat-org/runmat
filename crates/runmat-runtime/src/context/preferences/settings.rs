@@ -521,14 +521,12 @@ impl StoredSettings {
                 )?,
                 personal_value.as_ref(),
             ),
-            SetPersonalValue { parent, name, value } => (
-                effective_validation(
-                    &self.root,
-                    Some(self.incarnation),
-                    parent,
-                    Some(name),
-                    None,
-                )?,
+            SetPersonalValue {
+                parent,
+                name,
+                value,
+            } => (
+                effective_validation(&self.root, Some(self.incarnation), parent, Some(name), None)?,
                 Some(value),
             ),
             // Clearing a layer proposes no value. The next layer down was

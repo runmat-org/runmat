@@ -109,7 +109,13 @@ pub fn ensure_testing_classes() {
             register_plain_class(
                 class.display_name(),
                 Some("handle"),
-                &["TestSuite", "TestResult", "Group", "NumGroups", "CommunicationBuffer"],
+                &[
+                    "TestSuite",
+                    "TestResult",
+                    "Group",
+                    "NumGroups",
+                    "CommunicationBuffer",
+                ],
             );
         }
         register_plain_class(

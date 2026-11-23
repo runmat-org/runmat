@@ -73,7 +73,6 @@ pub(super) const BUFFER_RETRIEVE: BuiltinCatalogEntry = entry(EntryDefinition {
     capabilities: &[],
 });
 
-
 const fn docs(
     title: &'static str,
     summary: &'static str,

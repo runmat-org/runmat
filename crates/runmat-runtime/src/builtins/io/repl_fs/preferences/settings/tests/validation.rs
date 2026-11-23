@@ -241,7 +241,11 @@ fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
         )
         .await
         .unwrap();
-        assert_eq!(calls.get(), 3, "creation without a value invokes no callback");
+        assert_eq!(
+            calls.get(),
+            3,
+            "creation without a value invokes no callback"
+        );
         let before = host.document_bytes().await.unwrap();
         let rejected = crate::object::resolve::store_member_in_context(
             &runtime,
@@ -336,9 +340,12 @@ fn group_validation_uses_defining_authority_and_explicit_setting_precedence() {
             read(&runtime, &inherited, "ActiveValue").await.value(),
             &Value::Int(IntValue::U64(u64::MAX))
         );
-        clear_personal_builtin(Some(runtime.clone()), args(&runtime, &[inherited.value().clone()]))
-            .await
-            .unwrap();
+        clear_personal_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[inherited.value().clone()]),
+        )
+        .await
+        .unwrap();
         assert!(!receiver.has_active_value(&runtime).await.unwrap());
         assert_eq!(calls.get(), 5, "clearing invokes no validator");
     });
@@ -1012,15 +1019,21 @@ fn documented_settings_validators_guard_values_through_group_and_setting() {
             read(&runtime, &width, "ActiveValue").await.value(),
             &Value::Num(80.0)
         );
-        clear_temporary_builtin(Some(runtime.clone()), args(&runtime, &[width.value().clone()]))
-            .await
-            .unwrap();
+        clear_temporary_builtin(
+            Some(runtime.clone()),
+            args(&runtime, &[width.value().clone()]),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             read(&runtime, &width, "ActiveValue").await.value(),
             &Value::Num(75.0)
         );
         for (name, value) in [
-            ("matlab.settings.mustBeStringScalar", Value::string("Apple Hill")),
+            (
+                "matlab.settings.mustBeStringScalar",
+                Value::string("Apple Hill"),
+            ),
             ("matlab.settings.mustBeNumericScalar", Value::Num(3.0)),
         ] {
             add_setting_builtin(
@@ -1063,7 +1076,10 @@ fn documented_settings_validators_guard_values_through_group_and_setting() {
         );
         let present = has_setting_builtin(
             Some(runtime.clone()),
-            args(&runtime, &[nested.value().clone(), Value::string("Address")]),
+            args(
+                &runtime,
+                &[nested.value().clone(), Value::string("Address")],
+            ),
         )
         .await
         .unwrap();

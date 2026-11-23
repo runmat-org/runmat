@@ -345,7 +345,11 @@ impl SelectedWorkerSuiteHook {
             WorkerSuiteDispatch::Authored(hook) => {
                 hook.drive_selection(&selection, drive_suite).await
             }
-            WorkerSuiteDispatch::FrameworkDefault { plugin, class, data } => {
+            WorkerSuiteDispatch::FrameworkDefault {
+                plugin,
+                class,
+                data,
+            } => {
                 require_framework_handle(data.value(), selection.data_class())?;
                 let current = selected_worker_plugin_receiver(runtime, plugin.value())?;
                 if !Rc::ptr_eq(&class, &current) {

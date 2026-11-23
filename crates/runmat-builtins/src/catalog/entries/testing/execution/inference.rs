@@ -223,7 +223,12 @@ pub(super) fn add_plugin(request: &CallRequest, entry: &BuiltinCatalogEntry) -> 
 }
 
 pub(super) fn buffer_store(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    finish_fixed_outputs(entry, request, Vec::new(), invalid_arity(request, 3, "storeIn"))
+    finish_fixed_outputs(
+        entry,
+        request,
+        Vec::new(),
+        invalid_arity(request, 3, "storeIn"),
+    )
 }
 
 pub(super) fn buffer_retrieve(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -232,7 +237,12 @@ pub(super) fn buffer_retrieve(request: &CallRequest, entry: &BuiltinCatalogEntry
     } else {
         invalid_arity(request, 2, "retrieveFrom")
     };
-    finish_fixed(entry, request, ValueFact::unknown(DynamicReason::RuntimeValue), errors)
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        errors,
+    )
 }
 
 pub(super) fn run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
