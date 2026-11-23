@@ -75,6 +75,9 @@ mod project_test_services;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/runtime_contract_transfers.rs"]
 mod runtime_contract_transfers;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/summary_forms.rs"]
+mod summary_forms;
 #[path = "tests/timers.rs"]
 mod timers;
 

@@ -11,38 +11,15 @@ pub(super) fn shape(value: &Value) -> BuiltinResult<&[usize]> {
     };
     Ok(table::categorical_label_view(object)?.shape())
 }
-pub(super) fn defaults(value: &Value) -> BuiltinResult<&'static [Statistic]> {
+pub(super) fn is_ordinal(value: &Value) -> BuiltinResult<bool> {
     let Value::Object(object) = value else {
         unreachable!("categorical admission")
     };
-    if table::categorical_label_view(object)?.is_ordinal() {
-        return Ok(&[
-            Statistic::Counts,
-            Statistic::Missing,
-            Statistic::Min,
-            Statistic::Median,
-            Statistic::Max,
-        ]);
-    }
-    Ok(&[Statistic::Counts, Statistic::Missing])
+    Ok(table::categorical_label_view(object)?.is_ordinal())
 }
-pub(super) fn qualify(value: &Value, options: &Options) -> BuiltinResult<()> {
-    let Value::Object(object) = value else {
-        unreachable!("categorical admission")
-    };
+pub(super) fn qualify(_value: &Value, options: &Options) -> BuiltinResult<()> {
     if !matches!(options.axis, Value::Num(_)) {
         return Err(invalid("categorical summaries require a scalar operating dimension, not all or a dimension vector"));
-    }
-    let ordinal = table::categorical_label_view(object)?.is_ordinal();
-    if options.statistics.iter().any(|statistic| {
-        !(matches!(statistic, Statistic::Counts | Statistic::Missing)
-            || ordinal
-                && matches!(
-                    statistic,
-                    Statistic::Min | Statistic::Median | Statistic::Max
-                ))
-    }) {
-        return Err(frontier("categorical statistics beyond counts, nummissing and canonical ordinal min/median/max require their typed owners"));
     }
     Ok(())
 }
@@ -62,13 +39,19 @@ pub(super) async fn missing(
     call(runtime, "sum", &[mask.value().clone(), axis.clone()]).await
 }
 
-/// Internal presentation rows keep arbitrary labels as Values, never struct
-/// keys. Structured Counts publication stays fenced until the release oracle.
+/// Display label of the per-category count rows.
+pub(super) const DISPLAY_COUNTS: &str = "Counts";
+
+/// Category counts in dictionary order, unused categories included. A
+/// returned structure carries `Categories` (a column cell array of category
+/// names) and `Counts` (the per-category counts concatenated along the
+/// operating dimension). The display keeps each label with its count row.
 pub(super) async fn counts(
     runtime: Option<&RuntimeContext>,
     value: &Value,
     axis: &Value,
-) -> BuiltinResult<RootedValue> {
+    display: bool,
+) -> BuiltinResult<Vec<SummaryField>> {
     workspace(runtime)?;
     let Value::Object(object) = value else {
         unreachable!("categorical admission")
@@ -87,13 +70,59 @@ pub(super) async fn counts(
         rows.push((Value::String(label.clone()), count));
     }
     workspace(runtime)?;
-    let count = rows.len();
-    let values = rows
+    let labels = rows
         .iter()
-        .flat_map(|(label, count)| [label.clone(), count.value().clone()])
-        .collect();
-    let cell = runmat_value::CellArray::new(values, count, 2).map_err(invalid)?;
-    RootedValue::in_optional_context(Value::Cell(cell), runtime)
+        .map(|(label, _)| match label {
+            Value::String(text) => {
+                Value::CharArray(CharArray::new_row(text.as_str().unwrap_or("")))
+            }
+            _ => unreachable!("dictionary labels are strings"),
+        })
+        .collect::<Vec<_>>();
+    publish_counts(runtime, "Categories", labels, rows, axis, display).await
+}
+
+/// Shared publication for labelled counts (categories and enumeration
+/// members): one display row per label, or a label field and `Counts`.
+pub(super) async fn publish_counts(
+    runtime: Option<&RuntimeContext>,
+    label_field: &'static str,
+    labels: Vec<Value>,
+    rows: Vec<(Value, RootedValue)>,
+    axis: &Value,
+    display: bool,
+) -> BuiltinResult<Vec<SummaryField>> {
+    let count = rows.len();
+    if display {
+        let values = rows
+            .iter()
+            .flat_map(|(label, count)| [label.clone(), count.value().clone()])
+            .collect();
+        let cell = runmat_value::CellArray::new(values, count, 2).map_err(invalid)?;
+        return Ok(vec![(
+            DISPLAY_COUNTS.into(),
+            RootedValue::in_optional_context(Value::Cell(cell), runtime)?,
+        )]);
+    }
+    let names = runmat_value::CellArray::new(labels, count, 1).map_err(invalid)?;
+    let counts = if rows.is_empty() {
+        RootedValue::in_optional_context(
+            Value::Tensor(Tensor::new(vec![], vec![0, 1]).map_err(invalid)?),
+            runtime,
+        )?
+    } else {
+        let mut values = Vec::with_capacity(count + 1);
+        values.push(axis.clone());
+        values.extend(rows.iter().map(|(_, count)| count.value().clone()));
+        call(runtime, "cat", &values).await?
+    };
+    Ok(vec![
+        (
+            label_field.into(),
+            RootedValue::in_optional_context(Value::Cell(names), runtime)?,
+        ),
+        ("Counts".into(), counts),
+    ])
 }
 
 /// The ordinary formatter would summarize a vector inside a cell by shape.

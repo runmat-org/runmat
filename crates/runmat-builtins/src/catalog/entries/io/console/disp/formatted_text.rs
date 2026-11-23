@@ -72,7 +72,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Render logical values and markup",
-            paragraphs: &["Set UseTrueFalseForLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit generated table-heading markup. Markup in an input string is preserved."],
+            paragraphs: &["Set UseTrueFalseForLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit generated table-heading markup. Markup in an input string is preserved. Both options take a logical scalar or the numbers 0 and 1."],
         },
         BuiltinDocumentationSection {
             heading: "Capture output from a class",
@@ -113,7 +113,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             label: "Scoped capture options and markup",
             location: "crates/runmat-runtime/src/builtins/io/disp/tests.rs",
         }],
-        notes: &[],
+        notes: &["Reviewed against the MathWorks formattedDisplayText reference (www.mathworks.com/help/matlab/ref/formatteddisplaytext.html; introduced R2021a, no later changes): both syntaxes, the four name-value arguments with their documented values and defaults, and string output are implemented. A finite-memory session renders device-resident values and values without a bounded renderer only in an unbounded host workspace."],
     },
     status: Some(BuiltinDocumentationStatus::Partial),
     ..DISP_CATALOG_ENTRY.documentation

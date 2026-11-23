@@ -7,6 +7,7 @@ pub(super) async fn summarize_axis(
     runtime: Option<&RuntimeContext>,
     object: &ObjectInstance,
     statistics: Option<&Value>,
+    tall: bool,
 ) -> BuiltinResult<(String, RootedValue)> {
     let axis = table::timetable_duration_summary_axis(runtime, object).await?;
     let Value::Tensor(days) = axis.days() else {
@@ -17,12 +18,11 @@ pub(super) async fn summarize_axis(
         values.extend([Value::from("Statistics"), statistics.clone()]);
     }
     let arguments = BuiltinArguments::from_borrowed(&values, runtime)?;
-    let options = options(&arguments, days.shape(), false)?;
-    check_publication(runtime, &options)?;
-    if options.statistics.contains(&Statistic::Var) {
-        return Err(frontier(
-            "duration row-time variance requires a typed variance/unit oracle",
-        ));
+    let mut options = options(&arguments, days.shape())?;
+    if tall {
+        options
+            .statistics
+            .retain(|statistic| !matches!(statistic, Statistic::Median | Statistic::Std));
     }
     if axis.is_empty()
         && options
@@ -35,14 +35,15 @@ pub(super) async fn summarize_axis(
     let metadata = Options {
         axis: Value::Num(1.0),
         statistics: Vec::new(),
+        custom: Vec::new(),
     };
     let mut fields = summary_fields(runtime, axis.row_times(), days.shape(), &metadata).await?;
     fields.push((
-        "SampleRate",
+        "SampleRate".into(),
         RootedValue::in_optional_context(Value::Num(axis.sample_rate()), runtime)?,
     ));
     fields.push((
-        "StartTime",
+        "StartTime".into(),
         RootedValue::in_optional_context(axis.start().clone(), runtime)?,
     ));
     for &statistic in &options.statistics {
@@ -50,17 +51,19 @@ pub(super) async fn summarize_axis(
         // Elapsed duration storage is linear in days. The row-axis owner owns
         // the component projection and reconstructs the original duration
         // class/format; datetime serials never enter this route.
-        let result = reduction(runtime, axis.row_times(), &options.axis, statistic).await?;
-        fields.push((statistic.field(), result));
+        let result = reduction(runtime, axis.row_times(), &options, statistic).await?;
+        fields.push((options.field_name(statistic), result));
     }
     fields.push((
-        "TimeStep",
+        "TimeStep".into(),
         RootedValue::in_optional_context(axis.step().clone(), runtime)?,
     ));
     workspace(runtime)?;
     let result = crate::execution::construct_struct_from_fields_in_optional_context(
         runtime,
-        fields.iter().map(|(name, value)| (*name, value.value())),
+        fields
+            .iter()
+            .map(|(name, value)| (name.as_ref(), value.value())),
     )?;
     Ok((axis.name().to_owned(), result))
 }

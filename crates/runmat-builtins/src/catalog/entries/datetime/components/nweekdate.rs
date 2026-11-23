@@ -87,7 +87,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         program: "d = nweekdate(1, 6, 2021, 6);\nwithMonday = nweekdate(1, 6, 2021, 6, 2, 'datetime');",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
-        harness: BuiltinExampleHarness::Native,
+        harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {

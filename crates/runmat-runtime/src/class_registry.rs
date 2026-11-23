@@ -260,7 +260,7 @@ pub(crate) struct RuntimeClassState {
     sealed: HashSet<ClassIdentity>,
     abstract_classes: HashSet<ClassIdentity>,
     static_values: HashMap<(ClassIdentity, String), Value>,
-    enumerations: HashMap<ClassIdentity, HashSet<String>>,
+    enumerations: HashMap<ClassIdentity, Vec<String>>,
     registrations: HashSet<StaticClassIdentity>,
     builtin_issuances: HashMap<ClassIdentity, u64>,
 }
@@ -645,14 +645,35 @@ pub fn class_has_enumeration_member(class_name: &ClassIdentity, member: &str) ->
             return selected
                 .enumerations
                 .get(class_name)
-                .is_some_and(|members| members.contains(member));
+                .is_some_and(|members| members.iter().any(|candidate| candidate == member));
         }
     }
     with_state(|state| {
         state
             .enumerations
             .get(class_name)
-            .is_some_and(|members| members.contains(member))
+            .is_some_and(|members| members.iter().any(|candidate| candidate == member))
+    })
+}
+
+/// Enumeration members of a class in declaration order, or `None` when the
+/// class declares no enumeration block.
+pub(crate) fn class_enumeration_members(class_name: &ClassIdentity) -> Option<Vec<String>> {
+    if let Some(selected) = selected_projection() {
+        if selected.classes.contains_key(class_name) {
+            return selected
+                .enumerations
+                .get(class_name)
+                .filter(|members| !members.is_empty())
+                .cloned();
+        }
+    }
+    with_state(|state| {
+        state
+            .enumerations
+            .get(class_name)
+            .filter(|members| !members.is_empty())
+            .cloned()
     })
 }
 

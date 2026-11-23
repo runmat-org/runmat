@@ -367,7 +367,6 @@ pub(super) async fn from_posix(
 }
 
 /// Construct a typed datetime column from exact, already decoded instants.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn datetime_object_from_zoned_instants(
     runtime: Option<&RuntimeContext>,
     zone: &str,

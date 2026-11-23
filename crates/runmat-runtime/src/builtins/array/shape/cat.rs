@@ -221,6 +221,25 @@ async fn cat_builtin(
         return managed::testing_objects(context.as_ref(), dim_zero, inputs.view());
     }
 
+    if !inputs.iter().any(|value| matches!(value, Value::Cell(_))) {
+        if let Some(class) = managed::authored_object_class(inputs.view()) {
+            if like.explicit {
+                return Err(cat_err("cat: 'like' does not support object arrays"));
+            }
+            if inputs.len() == 1 {
+                return Ok(inputs[0].clone());
+            }
+            let value =
+                managed::authored_objects(context.as_ref(), dim_zero, inputs.view(), &class)?;
+            return Ok(match value {
+                Value::ObjectArray(array) if array.len() == 1 && array.shape() == [1, 1] => {
+                    array.data()[0].clone()
+                }
+                value => value,
+            });
+        }
+    }
+
     // A comma-separated list can supply just one array. Its shape and
     // storage stay intact; in particular no resident payload needs a provider
     // operation. The explicit 'like' extension still requires two operands.
