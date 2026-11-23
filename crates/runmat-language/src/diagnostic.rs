@@ -53,7 +53,8 @@ impl FeaSyntaxDiagnosticKind {
     pub fn code(self) -> &'static str {
         match self {
             Self::Lexical => "lang.syntax.lexical",
-            Self::ExpectedImportKind => "lang.syntax.expected_import_kind",
+            Self::ImportKindWord => "lang.syntax.import_kind_word",
+            Self::FunctionPrefix => "lang.syntax.function_prefix",
             Self::ExpectedIdentifier => "lang.syntax.expected_identifier",
             Self::ExpectedString => "lang.syntax.expected_string",
             Self::ExpectedToken => "lang.syntax.expected_token",
