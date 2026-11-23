@@ -174,6 +174,7 @@ pub struct ProfilerHistoryObservation {
 }
 struct Collector {
     clock: RuntimePhysicalObservationClock,
+    processor_frequency_hz: Option<std::num::NonZeroU64>,
     allocation: Option<HostControlAllocationOwner>,
     invocations: HostControlVec<Invocation>,
     history: HostControlVec<HistoryEvent>,
@@ -465,6 +466,16 @@ impl RuntimeContext {
             }
             None => HostControlAllocationOwner::capture(self)?,
         };
+        // The optional platform query is not part of finite workspace
+        // admission. Sample only when preparing an unbounded collector.
+        let processor_frequency_hz = if allocation.is_none() {
+            clock.estimated_processor_frequency_hz()
+        } else {
+            None
+        };
+        if self.cancellation().is_cancelled() {
+            return Err(ProfilerCollectorError::Cancelled);
+        }
         let invocations =
             HostControlVec::with_capacity(capacities.invocations, allocation.as_ref())?;
         let history = HostControlVec::with_capacity(capacities.history, allocation.as_ref())?;
@@ -480,6 +491,7 @@ impl RuntimeContext {
             options: None,
             collector: Collector {
                 clock,
+                processor_frequency_hz,
                 allocation,
                 invocations,
                 history,

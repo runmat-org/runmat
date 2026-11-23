@@ -1,6 +1,7 @@
 //! Paired known fields from one frozen row/index owner, never a full info report.
 use super::*;
 use crate::execution::RootedValue;
+use runmat_value::Value;
 
 pub struct ProfilerKnownReportProjection {
     fields: RootedValue,
@@ -10,8 +11,9 @@ pub struct ProfilerKnownReportProjection {
     pub history_truncated: bool,
 }
 impl ProfilerKnownReportProjection {
-    /// Only FunctionTable and FunctionHistory are present. FunctionTable keeps
-    /// its known column intersection; this value cannot replace full info.
+    /// FunctionTable keeps its known column intersection. Name identifies the
+    /// actual profiler; ClockPrecision is present only when reported by the
+    /// selected clock owner. This value cannot replace full info.
     pub fn fields(&self) -> &RootedValue {
         &self.fields
     }
@@ -29,8 +31,8 @@ impl ProfilerInfoProjection {
 }
 impl ProfilerSnapshot {
     /// Pair the existing nonempty N-by-1 known table with its own recorded
-    /// double history, preserving exact one-based row indices. No clock fields
-    /// or unqualified disabled-history/empty-table representation is substituted.
+    /// double history, preserving exact one-based row indices. Unqualified
+    /// clock or disabled-history/empty-table values are never substituted.
     pub async fn project_known_report_fields(
         &self,
         runtime: &RuntimeContext,
@@ -83,14 +85,23 @@ impl ProfilerSnapshot {
         check()?;
         // Both original roots survive construction of the exact final ordered
         // structure. The final children retain their physical payload owners.
+        let precision = self
+            .clock_precision()
+            .map(|value| Value::Num(value.as_secs_f64()));
+        let speed = self.clock_speed_hz().map(Value::Num);
+        let name = language::character_parts_captured(runtime, captured, &["RunMat"])?;
         let fields = crate::execution::structure::construct_struct_from_fields_in_captured_context(
             runtime,
             captured,
             [
-                ("FunctionTable", table.table().value()),
-                ("FunctionHistory", history.value()),
+                ("FunctionTable", Some(table.table().value())),
+                ("FunctionHistory", Some(history.value())),
+                ("ClockPrecision", precision.as_ref()),
+                ("ClockSpeed", speed.as_ref()),
+                ("Name", Some(&name)),
             ]
-            .into_iter(),
+            .into_iter()
+            .filter_map(|(name, value)| value.map(|value| (name, value))),
         )?;
         check()?;
         let common_availability = table.common_availability;

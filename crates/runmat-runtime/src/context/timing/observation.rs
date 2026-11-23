@@ -1,6 +1,8 @@
 //! Physical observations are separate from injectable language time.
 use std::{fmt, rc::Rc, time::Duration};
 
+#[cfg(target_os = "linux")]
+mod processor_frequency;
 #[cfg(not(target_arch = "wasm32"))]
 mod resolution;
 
@@ -67,6 +69,20 @@ pub enum RuntimeObservationComparisonError {
 impl RuntimePhysicalObservationClock {
     pub fn domain(&self) -> &RuntimeObservationClockDomain {
         &self.domain
+    }
+
+    /// Optional host CPU frequency estimate, separate from the timer itself.
+    pub(in crate::context) fn estimated_processor_frequency_hz(
+        &self,
+    ) -> Option<std::num::NonZeroU64> {
+        #[cfg(target_os = "linux")]
+        {
+            processor_frequency::platform()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            None
+        }
     }
 
     /// Samples monotonic time, then the adjustable Unix epoch clock. They are

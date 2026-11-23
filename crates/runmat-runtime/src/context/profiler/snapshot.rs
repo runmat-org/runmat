@@ -106,6 +106,7 @@ pub struct ProfilerSnapshot {
     pub status: ProfilerCollectorStatus,
     pub history_mode: ProfilerHistoryMode,
     pub clock_domain: super::super::RuntimeObservationClockDomain,
+    processor_frequency_hz: Option<std::num::NonZeroU64>,
 }
 impl ProfilerSnapshot {
     pub fn has_indirect_recursion(&self) -> bool {
@@ -180,7 +181,8 @@ impl ProfilerSnapshot {
         self.clock_domain.nominal_resolution()
     }
     pub fn clock_speed_hz(&self) -> Option<f64> {
-        None
+        self.processor_frequency_hz
+            .map(|frequency| frequency.get() as f64)
     }
 }
 struct FrozenInvocation {
@@ -289,7 +291,7 @@ impl RuntimeContext {
         let status = self
             .profiler_collector_status()
             .ok_or(ProfilerCollectorError::NotRunning)?;
-        let (gate, history_mode, domain) = {
+        let (gate, history_mode, domain, processor_frequency_hz) = {
             let mut state = self.state().profiler.borrow_mut();
             if state.snapshot_busy {
                 return Err(ProfilerCollectorError::TransitionConflict);
@@ -306,6 +308,7 @@ impl RuntimeContext {
             }
             let mode = collector.history_mode;
             let domain = collector.clock.domain().clone();
+            let processor_frequency_hz = collector.processor_frequency_hz;
             state.snapshot_busy = true;
             (
                 SnapshotGate {
@@ -315,6 +318,7 @@ impl RuntimeContext {
                 },
                 mode,
                 domain,
+                processor_frequency_hz,
             )
         };
         let owner = captured.control_owner();
@@ -335,6 +339,7 @@ impl RuntimeContext {
             status,
             history_mode,
             clock_domain: domain,
+            processor_frequency_hz,
         };
         for index in 0..status.invocations {
             checkpoint_snapshot(self, captured, &mut cooperation).await?;
