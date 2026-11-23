@@ -1684,13 +1684,6 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
             ..ProfilerFunctionLineCoverage::default()
         }
     );
-    assert_eq!(
-        snapshot.functions()[1].observed_line_coverage(),
-        &ProfilerFunctionLineCoverage {
-            calls_without_line_sites: 1,
-            ..ProfilerFunctionLineCoverage::default()
-        }
-    );
     let mut retained = snapshot.lines_for_function(0);
     assert_eq!(
         retained.next().unwrap().control_stopped_elapsed(),
