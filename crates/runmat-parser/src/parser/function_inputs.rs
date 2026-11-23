@@ -81,7 +81,7 @@ impl Parser {
         }
         let validation = self.parse_function_argument_validation_decl()?;
         Ok(FunctionArgumentDeclaration::Named {
-            validation,
+            validation: Box::new(validation),
             span: self.span_from(start, self.last_token_end()),
         })
     }

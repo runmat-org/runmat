@@ -397,7 +397,7 @@ pub struct FunctionArgumentBlock {
 #[derive(Debug, PartialEq, Clone)]
 pub enum FunctionArgumentDeclaration {
     Named {
-        validation: FunctionArgValidationDecl,
+        validation: Box<FunctionArgValidationDecl>,
         span: Span,
     },
     Ignored(Span),
@@ -416,7 +416,7 @@ impl FunctionArgumentDeclaration {
 
     pub fn validation(&self) -> Option<&FunctionArgValidationDecl> {
         match self {
-            Self::Named { validation, .. } => Some(validation),
+            Self::Named { validation, .. } => Some(validation.as_ref()),
             Self::Ignored(_) => None,
         }
     }
