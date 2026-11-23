@@ -232,7 +232,8 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
         let ordinary = Rc::new(
             futures::executor::block_on(selected.scope(async {
                 let object = crate::new_handle_object_builtin("handle".to_owned()).await?;
-                crate::execution::RootedValue::new(object).map_err(|error| error.into_runtime_error())
+                crate::execution::RootedValue::new(object)
+                    .map_err(|error| error.into_runtime_error())
             }))
             .unwrap(),
         );

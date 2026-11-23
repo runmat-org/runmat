@@ -6,7 +6,9 @@ use runmat_builtins::{
     BuiltinErrorDescriptor, FormatCommand, FORMAT_ERROR_ARG_CONFIG, FORMAT_ERROR_UNKNOWN_MODE,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{set_display_format, set_display_spacing, DisplaySpacing, FormatMode, Tensor, Value};
+use runmat_value::{
+    set_display_format, set_display_spacing, DisplaySpacing, FormatMode, Tensor, Value,
+};
 
 use crate::{build_runtime_error, BuiltinResult};
 

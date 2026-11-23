@@ -8,9 +8,7 @@ use crate::execution::{
     native_parquet::{ParquetArrowReader, ParquetArrowStep, ParquetFooter},
     RootedValue,
 };
-use ::parquet::{
-    arrow::push_decoder::ParquetPushDecoderBuilder, file::metadata::ParquetMetaData,
-};
+use ::parquet::{arrow::push_decoder::ParquetPushDecoderBuilder, file::metadata::ParquetMetaData};
 use arrow_array::RecordBatch;
 use runmat_filesystem::SelectedPinnedFile;
 use std::sync::Arc;
@@ -18,10 +16,10 @@ use std::sync::Arc;
 mod window;
 mod parallel;
 mod range;
-use range::read_range;
+pub(in crate::builtins::table) use parallel::ParquetParallelFile;
 #[cfg(test)]
 pub(in crate::builtins::table) use range::read_admitted_range;
-pub(in crate::builtins::table) use parallel::ParquetParallelFile;
+use range::read_range;
 pub(in crate::builtins::table) use window::{PhysicalWindow, ReadSelection};
 
 #[derive(Clone, Copy)]
@@ -256,7 +254,8 @@ impl<'a> PinnedParquetBatches<'a> {
                 ParquetArrowStep::RowGroup => {}
                 ParquetArrowStep::Ranges(ranges) => {
                     for range in ranges {
-                        let bytes = read_range(runtime, allocation, &self.file, &range, check).await?;
+                        let bytes =
+                            read_range(runtime, allocation, &self.file, &range, check).await?;
                         self.decoder.push_range(range, bytes).map_err(decode)?;
                     }
                 }
@@ -281,8 +280,16 @@ impl<'a> PinnedParquetBatches<'a> {
         rows: Option<usize>,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<RootedValue> {
-        project_batch(runtime, allocation, &self.projection, &self.options, batch, rows, check)
-            .await
+        project_batch(
+            runtime,
+            allocation,
+            &self.projection,
+            &self.options,
+            batch,
+            rows,
+            check,
+        )
+        .await
     }
 }
 
@@ -298,7 +305,9 @@ async fn project_batch(
     check()?;
     let mut columns = projection.columns()?;
     let height = if let Some(batch) = batch {
-        let batch = projection.retain_matching(Some(runtime), batch, check).await?;
+        let batch = projection
+            .retain_matching(Some(runtime), batch, check)
+            .await?;
         let batch = if let Some(rows) = rows.filter(|rows| *rows < batch.num_rows()) {
             std::borrow::Cow::Owned(batch.slice(0, rows))
         } else {
@@ -310,7 +319,9 @@ async fn project_batch(
         0
     };
     let zoned = projection.supports_zoned(&columns);
-    let result = projection.finish(Some(runtime), options, columns, height, zoned, check).await?;
+    let result = projection
+        .finish(Some(runtime), options, columns, height, zoned, check)
+        .await?;
     RootedValue::in_captured_context(result, runtime, allocation)
 }
 

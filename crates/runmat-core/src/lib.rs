@@ -37,8 +37,6 @@ pub use execution::*;
 pub use foreign_unit_host::{ForeignUnitHost, ForeignUnitRetirement};
 pub use fusion::*;
 pub use runmat_parser::CompatMode;
-#[cfg(target_arch = "wasm32")]
-pub use session::{WebAppExecutionInput, WebAppInputEffect};
 #[cfg(not(target_arch = "wasm32"))]
 pub use session::{
     ApprovedForegroundScriptVault, ForegroundScriptVaultChallenge, PreparedWorkerTaskHook,
@@ -51,6 +49,8 @@ pub use session::{
     RunMatSession, SelectedFeaDraftAuthority, SelectedNativeSourceEvaluator, SessionGraphicsHost,
     SessionRetirement, StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
 };
+#[cfg(target_arch = "wasm32")]
+pub use session::{WebAppExecutionInput, WebAppInputEffect};
 pub use telemetry::{
     TelemetryFailureInfo, TelemetryHost, TelemetryPlatformInfo, TelemetryRunConfig,
     TelemetryRunFinish, TelemetryRunGuard, TelemetrySink,

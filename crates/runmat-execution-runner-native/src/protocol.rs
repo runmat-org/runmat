@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use crate::pool_attachments::PoolAttachmentSnapshot;
+use serde::{Deserialize, Serialize};
 
 pub use runmat_execution_artifact::{
     ProgramExecutionResponse as WorkerResponse, ReservedProgramExecutionRequest,
@@ -87,12 +87,19 @@ pub(crate) const FEA_LAUNCH_LAYOUT_GROWTH: usize = std::mem::size_of::<ReservedF
     - std::mem::size_of::<ReservedProgramExecutionRequest>();
 
 impl WorkerLaunchRequest {
-    pub(crate) fn attach_pool(&mut self, attachments: Box<PoolAttachmentSnapshot>) -> Result<(), String> {
+    pub(crate) fn attach_pool(
+        &mut self,
+        attachments: Box<PoolAttachmentSnapshot>,
+    ) -> Result<(), String> {
         let slot = match self {
-            Self::ReservedFeaProxy { pool_attachments, .. } => pool_attachments,
+            Self::ReservedFeaProxy {
+                pool_attachments, ..
+            } => pool_attachments,
             Self::ReservedFea(launch) => &mut launch.pool_attachments,
             Self::StagedGraph(graph) => &mut graph.staged_graph_v10.pool_attachments,
-            _ => return Err("pool attachment requires the original private assigned launch".into()),
+            _ => {
+                return Err("pool attachment requires the original private assigned launch".into())
+            }
         };
         if slot.is_some() {
             return Err("pool attachment launch already carries a subgrant".into());
@@ -103,7 +110,9 @@ impl WorkerLaunchRequest {
 
     pub(crate) fn pool_attachments(&self) -> Option<&PoolAttachmentSnapshot> {
         match self {
-            Self::ReservedFeaProxy { pool_attachments, .. } => pool_attachments.as_deref(),
+            Self::ReservedFeaProxy {
+                pool_attachments, ..
+            } => pool_attachments.as_deref(),
             Self::ReservedFea(launch) => launch.pool_attachments.as_deref(),
             Self::StagedGraph(graph) => graph.staged_graph_v10.pool_attachments.as_deref(),
             _ => None,
@@ -133,9 +142,9 @@ impl WorkerLaunchRequest {
             | Self::ReservedConsole { request, .. } => request.request().assignment.as_ref(),
             Self::ReservedFea(launch) => launch.request.request().assignment.as_ref(),
             Self::StagedGraph(graph) => Some(&graph.staged_graph_v10.assignment),
-            Self::SelectedParquet { selected_parquet_v1 } => {
-                Some(selected_parquet_v1.task.assignment())
-            }
+            Self::SelectedParquet {
+                selected_parquet_v1,
+            } => Some(selected_parquet_v1.task.assignment()),
             _ => None,
         }
     }

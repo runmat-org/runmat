@@ -28,7 +28,8 @@ pub use wire_revision::InstructionWireRevision;
 /// version 27 is readable only with those fields absent.
 /// Version 33 carries verified function-syntax and dotted statement results.
 /// Version 34 adds the staged direct superclass lists.
-pub const BYTECODE_SCHEMA_VERSION: u16 = InstructionWireRevision::AutomaticStatement.bytecode_schema();
+pub const BYTECODE_SCHEMA_VERSION: u16 =
+    InstructionWireRevision::AutomaticStatement.bytecode_schema();
 /// Portable schema for serialized [`FunctionRegistry`] payloads. Version 18
 /// carries the borrowed stochastic opcode in retained function bodies.
 /// Version 19 retains external deferred targets in function bodies.

@@ -100,8 +100,22 @@ fn validate(
             branch_opened,
             ..
         } => match target {
-            Some(target) => super::app_menu::context_selection_matches(&reg.plot_children, state, target, context, menu, *branch_opened, activating),
-            None => super::app_menu::programmatic_context_selection_matches(state, context, menu, *branch_opened, activating),
+            Some(target) => super::app_menu::context_selection_matches(
+                &reg.plot_children,
+                state,
+                target,
+                context,
+                menu,
+                *branch_opened,
+                activating,
+            ),
+            None => super::app_menu::programmatic_context_selection_matches(
+                state,
+                context,
+                menu,
+                *branch_opened,
+                activating,
+            ),
         },
         #[cfg(any(
             test,
@@ -110,7 +124,13 @@ fn validate(
         ))]
         GraphicsCallbackRolePayload::ContextMenuOpening {
             target, context, ..
-        } => super::app_menu::opening_attachment_matches(&reg.plot_children, state, target, context, activating),
+        } => super::app_menu::opening_attachment_matches(
+            &reg.plot_children,
+            state,
+            target,
+            context,
+            activating,
+        ),
         #[cfg(not(any(
             test,
             all(feature = "gui", not(target_arch = "wasm32")),

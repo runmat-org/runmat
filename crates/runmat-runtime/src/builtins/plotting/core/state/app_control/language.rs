@@ -613,7 +613,10 @@ fn require_grid_scroll(
         }
         #[cfg(not(feature = "menu-qualification"))]
         let _ = runtime;
-        return Err(failure(name, "the selected graphics host cannot present GridLayout scrolling"));
+        return Err(failure(
+            name,
+            "the selected graphics host cannot present GridLayout scrolling",
+        ));
     }
     Ok(())
 }
@@ -646,10 +649,13 @@ struct EditedControl<'a> {
     create_action: Option<(&'a Value, &'static str)>,
     #[cfg(any(test, feature = "menu-qualification"))]
     delete_action: Option<(&'a Value, &'static str)>,
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     grid_interruptible: Option<bool>,
     #[cfg(any(
         test,
@@ -670,18 +676,28 @@ impl EditedControl<'_> {
         runtime: &RuntimeContext,
         name: &'static str,
     ) -> BuiltinResult<ControlProperties> {
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
         if self.grid_interruptible.is_some()
-            && (!runtime.service_ports().graphics_callback_queue()
+            && (!runtime
+                .service_ports()
+                .graphics_callback_queue()
                 .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
                 .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
-                || !runtime.service_ports().require_fresh_app_figure_presentation(name)
+                || !runtime
+                    .service_ports()
+                    .require_fresh_app_figure_presentation(name)
                     .is_ok_and(|host| host.admits_staged_menu_qualification(runtime)))
         {
-            return Err(failure(name, "GridLayout Interruptible requires its selected callback owner"));
+            return Err(failure(
+                name,
+                "GridLayout Interruptible requires its selected callback owner",
+            ));
         }
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
@@ -689,16 +705,25 @@ impl EditedControl<'_> {
         let lifecycle = {
             use callbacks::lifecycle::LifecycleAction;
             lifecycle::Properties {
-                create: self.create_action.map(|(body, label)| {
-                    LifecycleAction::prepare(runtime, body, "CreateFcn", label)
-                }).transpose()?,
-                delete: self.delete_action.map(|(body, label)| {
-                    LifecycleAction::prepare(runtime, body, "DeleteFcn", label)
-                }).transpose()?,
-                #[cfg(all(feature = "menu-qualification", any(
-                    all(feature = "gui", not(target_arch = "wasm32")),
-                    all(feature = "plot-web", target_arch = "wasm32"),
-                )))]
+                create: self
+                    .create_action
+                    .map(|(body, label)| {
+                        LifecycleAction::prepare(runtime, body, "CreateFcn", label)
+                    })
+                    .transpose()?,
+                delete: self
+                    .delete_action
+                    .map(|(body, label)| {
+                        LifecycleAction::prepare(runtime, body, "DeleteFcn", label)
+                    })
+                    .transpose()?,
+                #[cfg(all(
+                    feature = "menu-qualification",
+                    any(
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32"),
+                    )
+                ))]
                 interruptible: self.grid_interruptible,
             }
         };
@@ -823,20 +848,26 @@ fn edit<'a>(
                 frame.tooltip = label_text::display(value, name)?;
                 edited.label_tooltip = Some(value);
             }
-            "userdata" if frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout => {
+            "userdata"
+                if frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout =>
+            {
                 edited.label_user_data = Some(value);
             }
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
             "interruptible" if frame.kind == AppControlKind::GridLayout => {
                 edited.grid_interruptible = Some(on_off(value, name)?);
             }
             #[cfg(any(test, feature = "menu-qualification"))]
             "createfcn" | "deletefcn" => {
-                let (create, delete) = lifecycle::source_labels(frame.kind)
-                    .ok_or_else(|| failure(name, "this control has no selected lifecycle callback"))?;
+                let (create, delete) = lifecycle::source_labels(frame.kind).ok_or_else(|| {
+                    failure(name, "this control has no selected lifecycle callback")
+                })?;
                 if key == "createfcn" {
                     edited.create_action = Some((value, create));
                 } else {
@@ -854,8 +885,10 @@ fn edit<'a>(
                 )
             ))]
             "contextmenu"
-                if matches!(frame.kind, AppControlKind::Label | AppControlKind::GridLayout)
-                    && construction_parent.is_some() =>
+                if matches!(
+                    frame.kind,
+                    AppControlKind::Label | AppControlKind::GridLayout
+                ) && construction_parent.is_some() =>
             {
                 if edited.context_menu.replace(value).is_some() {
                     return Err(failure(name, "provide ContextMenu once"));

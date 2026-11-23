@@ -622,10 +622,14 @@ mod tests {
         display_name: &str,
         role: runmat_types::FunctionSourceRole,
     ) -> runmat_types::FunctionId {
-        let mut candidates = unit.functions().functions.values().filter(|body| {
-            body.display_name == display_name && body.source_role == role
-        });
-        let body = candidates.next().expect("fixture's compiler-owned local body");
+        let mut candidates = unit
+            .functions()
+            .functions
+            .values()
+            .filter(|body| body.display_name == display_name && body.source_role == role);
+        let body = candidates
+            .next()
+            .expect("fixture's compiler-owned local body");
         assert!(candidates.next().is_none(), "fixture body must be unique");
         assert!(unit.functions().resolve_name(display_name).is_none());
         body.function
@@ -724,7 +728,11 @@ mod tests {
         assert_eq!(program.entrypoint, compiled);
         assert_eq!(program.executable.entrypoint_function, Some(portable));
 
-        let decoy = selected_local(&unit, "nativeIdentityDecoy", runmat_types::FunctionSourceRole::Local);
+        let decoy = selected_local(
+            &unit,
+            "nativeIdentityDecoy",
+            runmat_types::FunctionSourceRole::Local,
+        );
         let mut wrong = unit
             .prepare_native_compilation_for(Some("nativeIdentityProbe"))
             .expect("prepare adversarial native input");
@@ -758,7 +766,11 @@ end
         ))
         .expect("compile nonfinite capture fixture");
         let helper = selected_local(&unit, "helper", runmat_types::FunctionSourceRole::Local);
-        let unused = selected_local(&unit, "unused_nested", runmat_types::FunctionSourceRole::Nested);
+        let unused = selected_local(
+            &unit,
+            "unused_nested",
+            runmat_types::FunctionSourceRole::Nested,
+        );
         let retained = unit
             .reachability_analysis()
             .1
@@ -791,8 +803,13 @@ end
             .expect("retain reachable functions");
         let registry = runmat_vm::decode_interpreter_program_v2(&input.program_capture)
             .expect("decode retained native capture");
-        let body = registry.get_current(helper).expect("retained exact local helper");
-        assert_eq!(body.binding_origin, complete.get_current(helper).unwrap().binding_origin);
+        let body = registry
+            .get_current(helper)
+            .expect("retained exact local helper");
+        assert_eq!(
+            body.binding_origin,
+            complete.get_current(helper).unwrap().binding_origin
+        );
         assert!(registry.get_current(unused).is_none());
         assert!(registry.resolve_name("helper").is_none());
         let retained_constants = constants(&registry);
@@ -827,7 +844,11 @@ end
         ))
         .expect("compile retention fixture");
         let helper = selected_local(&unit, "helper", runmat_types::FunctionSourceRole::Local);
-        let unused = selected_local(&unit, "unused_nested", runmat_types::FunctionSourceRole::Nested);
+        let unused = selected_local(
+            &unit,
+            "unused_nested",
+            runmat_types::FunctionSourceRole::Nested,
+        );
         let report = unit.reachability_report();
         assert!(report
             .nodes
@@ -873,8 +894,13 @@ end
             runmat_vm::decode_interpreter_program_v2(&input.program_capture)
                 .expect("decode retained registry");
         assert_eq!(registry.functions.len(), 1);
-        let body = registry.get_current(helper).expect("retained exact local helper");
-        let original = unit.functions().get_current(helper).expect("original helper");
+        let body = registry
+            .get_current(helper)
+            .expect("retained exact local helper");
+        let original = unit
+            .functions()
+            .get_current(helper)
+            .expect("original helper");
         assert_eq!(body.portable_function, original.portable_function);
         assert!(registry.get_current(unused).is_none());
         assert!(registry.resolve_name("helper").is_none());

@@ -195,19 +195,26 @@ impl MatDeferredPreflight {
             let progress = workspace
                 .try_trace_chunk(SCAN_QUANTUM, &mut IgnoreOtherRoots, |value| match value {
                     Value::Object(object) if object.loaded_build_plan_lease().is_some() => {
-                        unavailable_object = Some("a loaded Plan retains nonportable BuildFile authority");
+                        unavailable_object =
+                            Some("a loaded Plan retains nonportable BuildFile authority");
                         ValueTraceVisit::Match
                     }
                     Value::Object(object)
-                        if runmat_types::standard::is_runner_issued_build_result(object.class_name()) =>
+                        if runmat_types::standard::is_runner_issued_build_result(
+                            object.class_name(),
+                        ) =>
                     {
-                        unavailable_object = Some("runner-issued build results require a typed MAT codec");
+                        unavailable_object =
+                            Some("runner-issued build results require a typed MAT codec");
                         ValueTraceVisit::Match
                     }
                     Value::ObjectArray(array)
-                        if runmat_types::standard::is_runner_issued_build_result(array.class_name()) =>
+                        if runmat_types::standard::is_runner_issued_build_result(
+                            array.class_name(),
+                        ) =>
                     {
-                        unavailable_object = Some("runner-issued build results require a typed MAT codec");
+                        unavailable_object =
+                            Some("runner-issued build results require a typed MAT codec");
                         ValueTraceVisit::Match
                     }
                     Value::Object(object) if object.deferred_tall().is_some() => {

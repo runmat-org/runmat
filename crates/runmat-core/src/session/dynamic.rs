@@ -44,11 +44,11 @@ pub(super) use current_class_product::resolve as resolve_current_class_product;
 mod loader;
 #[path = "dynamic/parallel_plugin_source.rs"]
 mod parallel_plugin_source;
-pub(super) use parallel_plugin_source::SelectedParallelPluginSource;
-pub(super) use loader::compile_debugger_source;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) use loader::compile_build_tool_source;
+pub(super) use loader::compile_debugger_source;
 pub(super) use loader::{load_dynamic_function, DynamicFunctionEnvironment};
+pub(super) use parallel_plugin_source::SelectedParallelPluginSource;
 
 #[cfg(test)]
 mod tests {

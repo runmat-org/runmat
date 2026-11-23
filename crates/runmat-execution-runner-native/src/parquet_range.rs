@@ -327,7 +327,10 @@ impl ParquetRangeDriver {
             .map_err(|_| denied("Parquet already has an outstanding operation"))?;
         let (consumed, result) = oneshot::channel();
         self.requests
-            .try_send(PendingOperation::Batch(PendingBatchDelivery { batch, consumed }))
+            .try_send(PendingOperation::Batch(PendingBatchDelivery {
+                batch,
+                consumed,
+            }))
             .map_err(|_| denied("Parquet selected origin is unavailable"))?;
         tokio::select! {
             biased;

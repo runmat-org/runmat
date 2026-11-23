@@ -189,7 +189,10 @@ end
     let continued = run(&["cascade", "make", "--continue-on-failure"]);
     assert_eq!(continued.status.code(), Some(1), "{continued:#?}");
     assert!(String::from_utf8_lossy(&continued.stderr).contains("fixture task failure"));
-    assert!(!blocked.exists(), "failed dependencies must block both descendants");
+    assert!(
+        !blocked.exists(),
+        "failed dependencies must block both descendants"
+    );
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
     std::fs::remove_file(&marker).unwrap();
 

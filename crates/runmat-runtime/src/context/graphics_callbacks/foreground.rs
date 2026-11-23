@@ -144,9 +144,11 @@ impl RuntimeGraphicsCallbackQueue {
         deleting: bool,
     ) -> Result<ForegroundLifecycleGuard<'_>, RuntimeError> {
         let retired = || {
-            build_runtime_error("the foreground control lifecycle callback has no selected authority")
-                .with_identifier("RunMat:graphics:CallbackFrameMismatch")
-                .build()
+            build_runtime_error(
+                "the foreground control lifecycle callback has no selected authority",
+            )
+            .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+            .build()
         };
         if self.is_closed()
             || !self.belongs_to(runtime.local_identity())
@@ -161,8 +163,8 @@ impl RuntimeGraphicsCallbackQueue {
         {
             return Err(retired());
         }
-        let (figure, _, _) =
-            app_control::foreground_lifecycle_policy(runtime, receiver, deleting).ok_or_else(retired)?;
+        let (figure, _, _) = app_control::foreground_lifecycle_policy(runtime, receiver, deleting)
+            .ok_or_else(retired)?;
         let mut active = self.0.active.borrow_mut();
         if !active.is_empty() {
             return Err(retired());

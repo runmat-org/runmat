@@ -774,11 +774,11 @@ pub(in crate::analysis) fn capture_artifact_store() -> Result<Arc<dyn AnalysisAr
 
 mod source_access;
 mod async_access;
-pub use async_access::{
-    with_artifact_access, with_selected_artifact_publication, AnalysisArtifactSealJournal,
-};
 pub(in crate::analysis) use async_access::{
     scoped_artifact_provider, with_workspace_artifact_transaction,
+};
+pub use async_access::{
+    with_artifact_access, with_selected_artifact_publication, AnalysisArtifactSealJournal,
 };
 pub use source_access::{
     load_acoustic_frequency_result, load_assessment_metadata, load_run_metadata, load_run_result,

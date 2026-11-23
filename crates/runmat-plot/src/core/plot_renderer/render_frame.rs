@@ -559,8 +559,15 @@ impl PlotRenderer {
         clear_background: bool,
     ) -> Result<RenderResult, Box<dyn std::error::Error>> {
         self.render_camera_to_viewport_inner(
-            emission, encoder, target_view, viewport_scissor, config,
-            camera, axes_index, clear_background, None,
+            emission,
+            encoder,
+            target_view,
+            viewport_scissor,
+            config,
+            camera,
+            axes_index,
+            clear_background,
+            None,
         )
     }
 
@@ -585,11 +592,22 @@ impl PlotRenderer {
     ) -> Result<(RenderResult, Option<PendingLineFragment>), Box<dyn std::error::Error>> {
         use super::line_fragment_sample::LineFragmentRequest;
         emission.ensure_device(&self.wgpu_renderer.access)?;
-        let mut sample = adapter_flags.contains(wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE)
-            .then_some(LineFragmentRequest { pixel: physical_pixel, completion: None });
+        let mut sample = adapter_flags
+            .contains(wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE)
+            .then_some(LineFragmentRequest {
+                pixel: physical_pixel,
+                completion: None,
+            });
         let rendered = self.render_camera_to_viewport_inner(
-            emission, encoder, target_view, viewport_scissor, config,
-            camera, axes_index, clear_background, sample.as_mut(),
+            emission,
+            encoder,
+            target_view,
+            viewport_scissor,
+            config,
+            camera,
+            axes_index,
+            clear_background,
+            sample.as_mut(),
         )?;
         Ok((rendered, sample.and_then(|sample| sample.completion)))
     }

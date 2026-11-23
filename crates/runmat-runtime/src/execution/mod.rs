@@ -1,12 +1,12 @@
 mod blocking_cpu;
 mod attached_task_hooks;
 pub use attached_task_hooks::{
-    graph_attachment_hook_role, pinned_attachment_paths, submit_job_with_attachment_inputs_in_context,
-    validate_graph_attachment_name,
-    AttachmentCaller, AttachmentObjectSink, AttachmentObjectWriter, CapturedExplicitGraphAttachments,
+    graph_attachment_hook_role, pinned_attachment_paths,
+    submit_job_with_attachment_inputs_in_context, validate_graph_attachment_name, AttachmentCaller,
+    AttachmentObjectSink, AttachmentObjectWriter, CapturedExplicitGraphAttachments,
     CapturedGraphAttachment, PinnedAttachmentSource, MAX_EXPLICIT_TASK_HOOK_BYTES,
-    MAX_GRAPH_ATTACHMENT_BYTES, MAX_GRAPH_ATTACHMENT_ENTRIES, MAX_GRAPH_ATTACHMENT_PATH_BYTES,
-    MAX_GRAPH_ATTACHMENT_PATHS,
+    MAX_GRAPH_ATTACHMENT_BYTES, MAX_GRAPH_ATTACHMENT_ENTRIES, MAX_GRAPH_ATTACHMENT_PATHS,
+    MAX_GRAPH_ATTACHMENT_PATH_BYTES,
 };
 mod callback_batch;
 mod capture;
@@ -66,7 +66,9 @@ pub use completion::{
     RootedValuesBuilder, RootedValuesIntoIter,
 };
 pub(crate) use cooperation::await_cancellable_with_token;
-pub use cooperation::{await_fenced_operation, CpuCooperationBudget, CpuCooperationPolicy, OwnedCpuPayload};
+pub use cooperation::{
+    await_fenced_operation, CpuCooperationBudget, CpuCooperationPolicy, OwnedCpuPayload,
+};
 pub use errors::{
     decode_runtime_failure, decode_runtime_failure_with_source_issuer_in_context,
     encode_runtime_failure, encode_runtime_failure_in_context,

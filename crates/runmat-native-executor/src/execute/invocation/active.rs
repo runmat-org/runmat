@@ -108,7 +108,8 @@ impl ActiveInvocation {
         error: runmat_runtime::RuntimeError,
     ) -> NativeExecutorResult<()> {
         let original = runmat_runtime::runtime_error::RuntimeErrorOwner::new(
-            self.state.record_site_error(error, self.state.current_request),
+            self.state
+                .record_site_error(error, self.state.current_request),
         );
         let exception = self
             .state

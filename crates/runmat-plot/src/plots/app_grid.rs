@@ -140,10 +140,19 @@ impl GridSpec {
         // still resolves the same unshifted cell rectangles.
         #[cfg(feature = "egui-overlay")]
         let can_scroll = children.clone().next().is_some()
-            && self.rows.iter().chain(&self.columns).any(|track| matches!(track, GridTrack::Fixed(_)));
+            && self
+                .rows
+                .iter()
+                .chain(&self.columns)
+                .any(|track| matches!(track, GridTrack::Fixed(_)));
         let columns = self.columns_at_width(width, children.clone(), &mut measure)?;
         let mut fit = requirements(&self.rows, children, Some(&columns), false, &mut measure)?;
-        let rows = Axis::resolve(&self.rows, self.row_spacing, height - top - bottom, &mut fit);
+        let rows = Axis::resolve(
+            &self.rows,
+            self.row_spacing,
+            height - top - bottom,
+            &mut fit,
+        );
         #[cfg(feature = "egui-overlay")]
         let limits = if can_scroll {
             [
@@ -347,10 +356,16 @@ pub enum GridScrollEdge {
 /// A language adapter must validate child receiver identity before issuing one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GridScrollCommand {
-    Edges { horizontal: Option<GridScrollEdge>, vertical: Option<GridScrollEdge> },
+    Edges {
+        horizontal: Option<GridScrollEdge>,
+        vertical: Option<GridScrollEdge>,
+    },
     /// Display x at the left and y at the bottom of the viewport, relative
     /// to the initial lower-left origin. Grid scrolling down uses negative y.
-    Pixels { x: f64, y: f64 },
+    Pixels {
+        x: f64,
+        y: f64,
+    },
     Reveal(runmat_value::GraphicsGridChild),
 }
 
@@ -358,9 +373,13 @@ impl GridScrollCommand {
     /// Validate coordinates and edge combinations before creating a presenter request.
     pub fn is_valid(self) -> bool {
         match self {
-            Self::Edges { horizontal, vertical } => horizontal.is_some() || vertical.is_some(),
-            Self::Pixels { x, y } => x.is_finite() && x >= 0.0 && x.fract() == 0.0
-                && y.is_finite() && y.fract() == 0.0,
+            Self::Edges {
+                horizontal,
+                vertical,
+            } => horizontal.is_some() || vertical.is_some(),
+            Self::Pixels { x, y } => {
+                x.is_finite() && x >= 0.0 && x.fract() == 0.0 && y.is_finite() && y.fract() == 0.0
+            }
             Self::Reveal(_) => true,
         }
     }
@@ -412,9 +431,15 @@ impl GridGeometry {
         clip: [f64; 4],
         reveal_cell: Option<GridCell>,
     ) -> GridScrollProjection {
-        let clamp = |offset: [f64; 2]| std::array::from_fn(|axis| {
-            if offset[axis].is_finite() { offset[axis].clamp(0.0, self.limits[axis]) } else { 0.0 }
-        });
+        let clamp = |offset: [f64; 2]| {
+            std::array::from_fn(|axis| {
+                if offset[axis].is_finite() {
+                    offset[axis].clamp(0.0, self.limits[axis])
+                } else {
+                    0.0
+                }
+            })
+        };
         let offset = clamp(previous);
         let edge = |current, limit, edge| match edge {
             Some(GridScrollEdge::Leading) => 0.0,
@@ -424,21 +449,46 @@ impl GridGeometry {
         let reveal = |current: f64, start: f64, end: f64, clip_start: f64, clip_end: f64| {
             let first = start - clip_start;
             let last = end - clip_end;
-            if last <= first { current.clamp(last, first) } else { first }
+            if last <= first {
+                current.clamp(last, first)
+            } else {
+                first
+            }
         };
         let projected = match request.filter(|request| request.is_valid()) {
-            Some(GridScrollCommand::Edges { horizontal, vertical }) => Some([
+            Some(GridScrollCommand::Edges {
+                horizontal,
+                vertical,
+            }) => Some([
                 edge(offset[0], self.limits[0], horizontal),
                 edge(offset[1], self.limits[1], vertical),
             ]),
             Some(GridScrollCommand::Pixels { x, y }) => Some([x, -y]),
-            Some(GridScrollCommand::Reveal(_)) => reveal_cell.and_then(|cell| self.rect(cell))
-                .filter(|_| clip.iter().all(|component| component.is_finite()) && clip[2] > 0.0 && clip[3] > 0.0)
-                .map(|cell| [
-                    reveal(offset[0], cell[0], cell[0] + cell[2], clip[0], clip[0] + clip[2]),
-                    reveal(offset[1], self.height - cell[1] - cell[3], self.height - cell[1],
-                        self.height - clip[1] - clip[3], self.height - clip[1]),
-                ]),
+            Some(GridScrollCommand::Reveal(_)) => reveal_cell
+                .and_then(|cell| self.rect(cell))
+                .filter(|_| {
+                    clip.iter().all(|component| component.is_finite())
+                        && clip[2] > 0.0
+                        && clip[3] > 0.0
+                })
+                .map(|cell| {
+                    [
+                        reveal(
+                            offset[0],
+                            cell[0],
+                            cell[0] + cell[2],
+                            clip[0],
+                            clip[0] + clip[2],
+                        ),
+                        reveal(
+                            offset[1],
+                            self.height - cell[1] - cell[3],
+                            self.height - cell[1],
+                            self.height - clip[1] - clip[3],
+                            self.height - clip[1],
+                        ),
+                    ]
+                }),
             None => None,
         };
         GridScrollProjection {

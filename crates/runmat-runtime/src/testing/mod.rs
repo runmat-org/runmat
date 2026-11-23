@@ -53,12 +53,14 @@ pub(crate) use figure_diagnostic::diagnose as diagnose_figure;
 #[doc(hidden)]
 pub use figure_diagnostic::{FigureDiagnostic, LocalDiagnostic};
 pub use objects::{
-    admits_test_suite, diagnostic_object, fixture_object, object_array_or_scalar, object_array_or_scalar_in_context,
-    object_from_fields_in_context, plugin_object, replace_object_properties_in_context,
-    test_case_object, test_case_object_in_context, test_result_object,
-    test_result_object_in_context, test_suite_object, test_suite_object_in_context,
-    TEST_CASE_CLASS, TEST_RESULT_CLASS, TEST_SUITE_CLASS,
+    admits_test_suite, diagnostic_object, fixture_object, object_array_or_scalar,
+    object_array_or_scalar_in_context, object_from_fields_in_context, plugin_object,
+    replace_object_properties_in_context, test_case_object, test_case_object_in_context,
+    test_result_object, test_result_object_in_context, test_suite_object,
+    test_suite_object_in_context, TEST_CASE_CLASS, TEST_RESULT_CLASS, TEST_SUITE_CLASS,
 };
+#[doc(hidden)]
+pub use portable_exception::{decode_observed_test_exception, encode_observed_test_exception};
 #[doc(hidden)]
 pub use records::recorded_test_details_from_events;
 pub use records::recorded_test_details_in_context;
@@ -66,16 +68,12 @@ pub(crate) use records::{
     admits_diagnostic_record_array, select as select_diagnostic_records, RecordSelection,
 };
 #[doc(hidden)]
-pub use portable_exception::{decode_observed_test_exception, encode_observed_test_exception};
-#[doc(hidden)]
 pub use run_test_hook::{
     prepare_selected_run_test_hook, prepare_selected_worker_suite_hook,
-    report_selected_plugin_group, selected_plugin_supports_parallel, selected_worker_plugin_receiver, SelectedRunTestHook,
-    SelectedWorkerSuiteHook,
+    report_selected_plugin_group, selected_plugin_supports_parallel,
+    selected_worker_plugin_receiver, SelectedRunTestHook, SelectedWorkerSuiteHook,
 };
 pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};
-#[doc(hidden)]
-pub use suite_plugin_data::SelectedSuitePluginData;
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{
     DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerExecution, TestRunnerOutput,
@@ -83,6 +81,8 @@ pub use runner_text::{
 };
 pub(crate) use services::run_test_suite_in_context;
 pub use services::{
-    discover_tests, discover_tests_in_context, install_test_services, install_test_services_in, run_tests,
-    run_tests_in_context, RunSuiteFuture, RuntimeTestServices, TestServicesGuard,
+    discover_tests, discover_tests_in_context, install_test_services, install_test_services_in,
+    run_tests, run_tests_in_context, RunSuiteFuture, RuntimeTestServices, TestServicesGuard,
 };
+#[doc(hidden)]
+pub use suite_plugin_data::SelectedSuitePluginData;

@@ -317,7 +317,10 @@ fn finite_case_insensitive_count_uses_measured_literal_workspace() {
 fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     use crate::builtins::plotting::state;
     use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
-    use crate::{call_builtin_async_with_outputs_in_context, call_builtin_sequence_async_with_outputs_in_context};
+    use crate::{
+        call_builtin_async_with_outputs_in_context,
+        call_builtin_sequence_async_with_outputs_in_context,
+    };
     use futures::executor::block_on;
 
     let _registry = lock_plot_registry();
@@ -333,12 +336,20 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     let field = Value::string("payload");
     let write = |value| {
         block_on(call_builtin_sequence_async_with_outputs_in_context(
-            &context, "setappdata", &[object.clone(), field.clone(), Value::Bool(value)], 0,
+            &context,
+            "setappdata",
+            &[object.clone(), field.clone(), Value::Bool(value)],
+            0,
         ))
     };
-    let read = || block_on(call_builtin_async_with_outputs_in_context(
-        &context, "getappdata", &[object.clone(), field.clone()], 1,
-    ));
+    let read = || {
+        block_on(call_builtin_async_with_outputs_in_context(
+            &context,
+            "getappdata",
+            &[object.clone(), field.clone()],
+            1,
+        ))
+    };
 
     assert!(write(true).unwrap().is_empty());
     let used = ledger.snapshot().live_reserved_bytes;
@@ -361,20 +372,39 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
             RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
         );
         let missing = block_on(call_builtin_async_with_outputs_in_context(
-            &peer, "getappdata", &[object.clone(), field.clone()], 1,
-        )).unwrap();
+            &peer,
+            "getappdata",
+            &[object.clone(), field.clone()],
+            1,
+        ))
+        .unwrap();
         assert!(matches!(&*missing, Value::Tensor(tensor) if tensor.shape() == [0, 0]));
-        assert!(block_on(call_builtin_sequence_async_with_outputs_in_context(
-            &peer, "setappdata", &[object.clone(), field.clone(), Value::Bool(false)], 0,
-        )).is_err());
+        assert!(
+            block_on(call_builtin_sequence_async_with_outputs_in_context(
+                &peer,
+                "setappdata",
+                &[object.clone(), field.clone(), Value::Bool(false)],
+                0,
+            ))
+            .is_err()
+        );
         assert!(matches!(&*read().unwrap(), Value::Bool(true)));
     }
     {
         let result = block_on(call_builtin_async_with_outputs_in_context(
-            &context, "getappdata", std::slice::from_ref(&object), 1,
-        )).unwrap();
-        let Value::Struct(fields) = &*result else { panic!("expected scalar struct") };
-        assert!(matches!(fields.fields.get("payload"), Some(Value::Bool(true))));
+            &context,
+            "getappdata",
+            std::slice::from_ref(&object),
+            1,
+        ))
+        .unwrap();
+        let Value::Struct(fields) = &*result else {
+            panic!("expected scalar struct")
+        };
+        assert!(matches!(
+            fields.fields.get("payload"),
+            Some(Value::Bool(true))
+        ));
         assert!(ledger.snapshot().live_reserved_bytes > used);
     }
     assert_eq!(ledger.snapshot().live_reserved_bytes, used);
@@ -395,37 +425,67 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     let make_axes_and_line = || {
         state::select_figure(figure);
         let axes = block_on(call_builtin_async_with_outputs_in_context(
-            &producer, "axes", std::slice::from_ref(&object), 1,
-        )).unwrap();
+            &producer,
+            "axes",
+            std::slice::from_ref(&object),
+            1,
+        ))
+        .unwrap();
         let chart = block_on(call_builtin_async_with_outputs_in_context(
-            &producer, "line",
+            &producer,
+            "line",
             &[
                 axes.value().clone(),
                 Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![1, 2]).unwrap()),
                 Value::Tensor(runmat_value::Tensor::new(vec![2.0, 3.0], vec![1, 2]).unwrap()),
             ],
             1,
-        )).unwrap();
+        ))
+        .unwrap();
         [axes.value().clone(), chart.value().clone()]
     };
     let former = make_axes_and_line();
     let coordinates = Value::Num((u64::from(figure.as_u32()) << 20) as f64);
-    assert!(block_on(call_builtin_sequence_async_with_outputs_in_context(
-        &context, "setappdata", &[coordinates, field.clone(), Value::Bool(true)], 0,
-    )).is_err(), "an unissued axes coordinate must not mint authority");
+    assert!(
+        block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &context,
+            "setappdata",
+            &[coordinates, field.clone(), Value::Bool(true)],
+            0,
+        ))
+        .is_err(),
+        "an unissued axes coordinate must not mint authority"
+    );
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     for (index, receiver) in former.iter().enumerate() {
         let value = Value::Int(runmat_value::IntValue::U64(u64::MAX - index as u64));
-        assert!(block_on(call_builtin_sequence_async_with_outputs_in_context(
-            &context, "setappdata", &[receiver.clone(), field.clone(), value.clone()], 0,
-        )).unwrap().is_empty());
+        assert!(
+            block_on(call_builtin_sequence_async_with_outputs_in_context(
+                &context,
+                "setappdata",
+                &[receiver.clone(), field.clone(), value.clone()],
+                0,
+            ))
+            .unwrap()
+            .is_empty()
+        );
         let named = block_on(call_builtin_async_with_outputs_in_context(
-            &context, "getappdata", &[receiver.clone(), field.clone()], 1,
-        )).unwrap();
+            &context,
+            "getappdata",
+            &[receiver.clone(), field.clone()],
+            1,
+        ))
+        .unwrap();
         let aggregate = block_on(call_builtin_async_with_outputs_in_context(
-            &context, "getappdata", std::slice::from_ref(receiver), 1,
-        )).unwrap();
-        let Value::Struct(fields) = &*aggregate else { panic!("expected scalar struct") };
+            &context,
+            "getappdata",
+            std::slice::from_ref(receiver),
+            1,
+        ))
+        .unwrap();
+        let Value::Struct(fields) = &*aggregate else {
+            panic!("expected scalar struct")
+        };
         assert_eq!(named.value(), &value);
         assert_eq!(fields.fields.get("payload"), Some(&value));
     }
@@ -436,12 +496,23 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     let replacement = make_axes_and_line();
     for (receiver, former) in replacement.iter().zip(&former) {
         assert_ne!(receiver, former, "registry reset reissued a public alias");
-        assert!(block_on(call_builtin_async_with_outputs_in_context(
-            &context, "getappdata", &[former.clone(), field.clone()], 1,
-        )).is_err(), "a former alias resolved to a replacement");
+        assert!(
+            block_on(call_builtin_async_with_outputs_in_context(
+                &context,
+                "getappdata",
+                &[former.clone(), field.clone()],
+                1,
+            ))
+            .is_err(),
+            "a former alias resolved to a replacement"
+        );
         let missing = block_on(call_builtin_async_with_outputs_in_context(
-            &context, "getappdata", &[receiver.clone(), field.clone()], 1,
-        )).unwrap();
+            &context,
+            "getappdata",
+            &[receiver.clone(), field.clone()],
+            1,
+        ))
+        .unwrap();
         assert!(matches!(&*missing, Value::Tensor(tensor) if tensor.shape() == [0, 0]));
     }
     block_on(context.scope(async { state::close_figure(Some(figure)).unwrap() }));
@@ -456,15 +527,20 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     let terminal_name = Value::string("terminal");
     let write_owned = |owner: &RuntimeContext, target: &Value, name: &Value, scalar| {
         block_on(call_builtin_sequence_async_with_outputs_in_context(
-            owner, "setappdata", &[target.clone(), name.clone(), Value::Num(scalar)], 0,
-        )).unwrap()
+            owner,
+            "setappdata",
+            &[target.clone(), name.clone(), Value::Num(scalar)],
+            0,
+        ))
+        .unwrap()
     };
     write_owned(&context, &graphics_root, &terminal_name, 7.0);
     write_owned(&context, &object, &field, 8.0);
     let survivor_bytes = ledger.snapshot().live_reserved_bytes;
     let terminal_ledger = ManagedHostEffectLedger::new(LIMIT);
     let terminal = runtime(
-        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(terminal_ledger.clone()))),
+        RuntimeServicePorts::default()
+            .with_parallel(Rc::new(ManagedParallel(terminal_ledger.clone()))),
     );
     write_owned(&terminal, &graphics_root, &terminal_name, 92.0);
     write_owned(&terminal, &object, &terminal_name, 93.0);
@@ -475,16 +551,26 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     assert_eq!(ledger.snapshot().live_reserved_bytes, survivor_bytes);
     {
         let result = block_on(call_builtin_async_with_outputs_in_context(
-            &context, "getappdata", &[graphics_root, terminal_name.clone()], 1,
-        )).unwrap();
+            &context,
+            "getappdata",
+            &[graphics_root, terminal_name.clone()],
+            1,
+        ))
+        .unwrap();
         assert_eq!(result.value(), &Value::Num(7.0));
         assert_eq!(read().unwrap().value(), &Value::Num(8.0));
     }
     write_owned(&context, &object, &terminal_name, 9.0);
     context.retire_graphics_app_data();
     assert!(state::figure_handle_exists(figure));
-    assert!(write(true).is_err(), "retirement cannot be undone by a later callback");
-    assert!(read().is_err(), "a disposed session cannot publish a replacement read");
+    assert!(
+        write(true).is_err(),
+        "retirement cannot be undone by a later callback"
+    );
+    assert!(
+        read().is_err(),
+        "a disposed session cannot publish a replacement read"
+    );
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     block_on(context.scope(async { state::close_figure(Some(figure)).unwrap() }));

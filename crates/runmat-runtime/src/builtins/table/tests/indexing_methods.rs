@@ -45,7 +45,16 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
         Value::Tensor(Tensor::new(vec![1., 3., 5.], vec![1, 3]).unwrap()),
     ]))
     .unwrap();
-    for method in ["subsref", "addlevels", "droplevels", "getlabels", "getlevels", "isundefined", "levelcounts", "setlabels"] {
+    for method in [
+        "subsref",
+        "addlevels",
+        "droplevels",
+        "getlabels",
+        "getlevels",
+        "isundefined",
+        "levelcounts",
+        "setlabels",
+    ] {
         let bound =
             crate::class_registry::lookup_bound_method(&NOMINAL_CLASS.owned(), &method.into())
                 .expect("nominal method has an exact runtime binding");
@@ -96,11 +105,17 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
     )
     .unwrap();
     assert_eq!(through_method.value(), &Value::Cell(labels.clone()));
-    let unqualified = block_on(crate::call_builtin_async("getlabels", std::slice::from_ref(&source)))
-        .expect("ordinary type-directed instance-method dispatch");
+    let unqualified = block_on(crate::call_builtin_async(
+        "getlabels",
+        std::slice::from_ref(&source),
+    ))
+    .expect("ordinary type-directed instance-method dispatch");
     assert_eq!(unqualified, Value::Cell(labels.clone()));
-    let levels = block_on(crate::call_builtin_async("getlevels", std::slice::from_ref(&source)))
-        .expect("ordinary type-directed levels");
+    let levels = block_on(crate::call_builtin_async(
+        "getlevels",
+        std::slice::from_ref(&source),
+    ))
+    .expect("ordinary type-directed levels");
     assert!(matches!(levels.value(), Value::Object(object)
         if object.is_class(NOMINAL_CLASS)
         && object.property("Categories") == original.property("Categories")
@@ -115,70 +130,120 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
         && tensor.as_f64_slice() == Some(&[0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 0., 0.][..])));
     let no_dictionary = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
         Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap()),
-    ])).unwrap();
+    ]))
+    .unwrap();
     let no_levels = block_on(nominal_getlevels(None, no_dictionary.clone())).unwrap();
     assert!(matches!(no_levels.value(), Value::Object(object)
         if matches!(object.property("Codes"), Some(Value::Tensor(codes)) if codes.shape() == [1, 0])));
     let no_counts = block_on(nominal_counts(None, no_dictionary, None)).unwrap();
     assert!(matches!(no_counts.value(), Value::Tensor(tensor) if tensor.shape() == [0, 0]));
-    let ordinary_categories = categorical_from_args(crate::call::FunctionArgumentView::from_slice(&[
-        Value::Num(1.),
-    ])).unwrap();
+    let ordinary_categories =
+        categorical_from_args(crate::call::FunctionArgumentView::from_slice(&[
+            Value::Num(1.),
+        ]))
+        .unwrap();
     assert!(block_on(nominal_getlevels(None, ordinary_categories.clone())).is_err());
     assert!(block_on(nominal_counts(None, ordinary_categories, None)).is_err());
     let ordinal = ordinal_from_args(crate::call::FunctionArgumentView::from_slice(&[
         Value::Num(1.),
-    ])).unwrap();
+    ]))
+    .unwrap();
     assert!(block_on(nominal_getlevels(None, ordinal.clone())).is_err());
     assert!(block_on(nominal_counts(None, ordinal, None)).is_err());
-    let membership = block_on(islevel_builtin(None,
-        Value::StringArray(StringArray::new(vec!["unused".into(), "absent".into()], vec![1, 2]).unwrap()),
-        source.clone())).unwrap();
+    let membership = block_on(islevel_builtin(
+        None,
+        Value::StringArray(
+            StringArray::new(vec!["unused".into(), "absent".into()], vec![1, 2]).unwrap(),
+        ),
+        source.clone(),
+    ))
+    .unwrap();
     assert!(matches!(membership.value(), Value::LogicalArray(bits)
         if bits.shape.as_slice() == [1, 2] && bits.data.as_slice() == [1, 0]));
-    let dropped = block_on(nominal_droplevels(None, source.clone(),
-        crate::builtins::common::test_support::builtin_arguments(vec![Value::string("high")])
-    )).unwrap();
-    let Value::Object(dropped) = dropped.value() else { panic!("nominal output") };
+    let dropped = block_on(nominal_droplevels(
+        None,
+        source.clone(),
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::string("high")]),
+    ))
+    .unwrap();
+    let Value::Object(dropped) = dropped.value() else {
+        panic!("nominal output")
+    };
     assert!(dropped.is_class(NOMINAL_CLASS));
-    assert!(matches!(dropped.property("Codes"), Some(Value::Tensor(codes))
+    assert!(
+        matches!(dropped.property("Codes"), Some(Value::Tensor(codes))
         if codes.shape() == [2, 2] && codes.materialize_f64()[0].is_nan()
-        && codes.materialize_f64()[1] == 1. && codes.materialize_f64()[3].is_nan()));
-    assert!(matches!(dropped.property("Categories"), Some(Value::StringArray(dictionary))
-        if dictionary.data()[0].as_str() == Some("low") && dictionary.data()[1].as_str() == Some("unused")));
-    assert!(matches!(original.property("Categories"), Some(Value::StringArray(dictionary)) if dictionary.data().len() == 3));
-    assert!(block_on(nominal_droplevels(None, source.clone(),
+        && codes.materialize_f64()[1] == 1. && codes.materialize_f64()[3].is_nan())
+    );
+    assert!(
+        matches!(dropped.property("Categories"), Some(Value::StringArray(dictionary))
+        if dictionary.data()[0].as_str() == Some("low") && dictionary.data()[1].as_str() == Some("unused"))
+    );
+    assert!(
+        matches!(original.property("Categories"), Some(Value::StringArray(dictionary)) if dictionary.data().len() == 3)
+    );
+    assert!(block_on(nominal_droplevels(
+        None,
+        source.clone(),
         crate::builtins::common::test_support::builtin_arguments(vec![Value::string("absent")])
-    )).is_err());
+    ))
+    .is_err());
     let appended = block_on(nominal_addlevels(
-        None, source.clone(), Value::CharArray(CharArray::new_row("new")),
-    )).unwrap();
+        None,
+        source.clone(),
+        Value::CharArray(CharArray::new_row("new")),
+    ))
+    .unwrap();
     assert!(matches!(appended.value(), Value::Object(object)
         if matches!(object.property("Categories"), Some(Value::StringArray(dictionary))
             if dictionary.data().len() == 4 && dictionary.data()[3].as_str() == Some("new"))));
     for invalid in ["low", ""] {
-        assert!(block_on(nominal_addlevels(None, source.clone(), Value::string(invalid))).is_err());
+        assert!(block_on(nominal_addlevels(
+            None,
+            source.clone(),
+            Value::string(invalid)
+        ))
+        .is_err());
     }
-    let selected = || crate::builtins::common::test_support::builtin_arguments(vec![
-        Value::StringArray(StringArray::new(vec!["low".into(), "high".into()], vec![1, 2]).unwrap()),
-    ]);
-    let changed = block_on(nominal_setlabels(None, source.clone(),
-        Value::StringArray(StringArray::new(vec!["high".into(), "low".into()], vec![1, 2]).unwrap()),
+    let selected = || {
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::StringArray(
+            StringArray::new(vec!["low".into(), "high".into()], vec![1, 2]).unwrap(),
+        )])
+    };
+    let changed = block_on(nominal_setlabels(
+        None,
+        source.clone(),
+        Value::StringArray(
+            StringArray::new(vec!["high".into(), "low".into()], vec![1, 2]).unwrap(),
+        ),
         selected(),
-    )).unwrap();
+    ))
+    .unwrap();
     assert!(matches!(changed.value(), Value::Object(object)
         if matches!(object.property("Categories"), Some(Value::StringArray(dictionary))
             if dictionary.data()[0].as_str() == Some("high") && dictionary.data()[1].as_str() == Some("low")
             && dictionary.data()[2].as_str() == Some("unused"))));
-    assert!(block_on(nominal_setlabels(None, source.clone(),
+    assert!(block_on(nominal_setlabels(
+        None,
+        source.clone(),
         Value::StringArray(StringArray::new(vec!["x".into(), "x".into()], vec![1, 2]).unwrap()),
         selected(),
-    )).is_err());
-    assert!(block_on(nominal_setlabels(None, source.clone(), Value::string("wrong count"),
+    ))
+    .is_err());
+    assert!(block_on(nominal_setlabels(
+        None,
+        source.clone(),
+        Value::string("wrong count"),
         crate::builtins::common::test_support::builtin_arguments(vec![]),
-    )).is_err());
+    ))
+    .is_err());
     assert!(block_on(nominal_counts(None, source.clone(), Some(Value::Num(0.)))).is_err());
-    assert!(block_on(nominal_counts(None, source.clone(), Some(Value::Int(runmat_value::IntValue::I8(1))))).is_err());
+    assert!(block_on(nominal_counts(
+        None,
+        source.clone(),
+        Some(Value::Int(runmat_value::IntValue::I8(1)))
+    ))
+    .is_err());
     let scalar = block_on(nominal_subsref(None, source.clone(), key(Value::Num(2.)))).unwrap();
     let Value::Object(scalar) = scalar.value() else {
         panic!("nominal scalar")
@@ -377,22 +442,35 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
         let counts = block_on(nominal_counts(Some(runtime.clone()), source.clone(), None));
         let levels = block_on(nominal_getlevels(Some(runtime.clone()), source.clone()));
         let member = block_on(islevel_builtin(
-            Some(runtime.clone()), Value::CharArray(CharArray::new_row("😀")), source.clone(),
+            Some(runtime.clone()),
+            Value::CharArray(CharArray::new_row("😀")),
+            source.clone(),
         ));
         let mutation = block_on(nominal_droplevels(
-            Some(runtime.clone()), source.clone(),
+            Some(runtime.clone()),
+            source.clone(),
             crate::builtins::common::test_support::builtin_arguments(vec![Value::string("α")]),
         ));
         let appended = block_on(nominal_addlevels(
-            Some(runtime.clone()), source.clone(), Value::CharArray(CharArray::new_row("γ")),
+            Some(runtime.clone()),
+            source.clone(),
+            Value::CharArray(CharArray::new_row("γ")),
         ));
         let renamed = block_on(nominal_setlabels(
-            Some(runtime.clone()), source.clone(), Value::CharArray(CharArray::new_row("β")),
+            Some(runtime.clone()),
+            source.clone(),
+            Value::CharArray(CharArray::new_row("β")),
             crate::builtins::common::test_support::builtin_arguments(vec![Value::string("α")]),
         ));
         if budget == 1 {
-            assert!(counts.is_err() && levels.is_err() && member.is_err() && mutation.is_err()
-                && appended.is_err() && renamed.is_err());
+            assert!(
+                counts.is_err()
+                    && levels.is_err()
+                    && member.is_err()
+                    && mutation.is_err()
+                    && appended.is_err()
+                    && renamed.is_err()
+            );
         } else {
             let counts = counts.unwrap();
             let levels = levels.unwrap();
@@ -406,27 +484,41 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
                 && matches!(object.property("Codes"), Some(Value::Tensor(codes))
                     if codes.shape() == [1, 2] && codes.as_f64_slice() == Some(&[1., 2.][..]))));
             let mutation = mutation.unwrap();
-            let Value::Object(updated) = mutation.value() else { panic!("managed nominal output") };
+            let Value::Object(updated) = mutation.value() else {
+                panic!("managed nominal output")
+            };
             assert!(updated.is_class(NOMINAL_CLASS));
-            assert!(matches!(updated.property("Codes"), Some(Value::Tensor(codes))
+            assert!(
+                matches!(updated.property("Codes"), Some(Value::Tensor(codes))
                 if codes.shape() == [3, 1] && matches!(codes.as_f64_slice(),
-                    Some([first, 1., last]) if first.is_nan() && last.is_nan())));
-            assert!(matches!(updated.property("Categories"), Some(Value::StringArray(dictionary))
-                if dictionary.data().len() == 1 && dictionary.data()[0].as_str() == Some("😀")));
-            assert!(matches!(object.property("Categories"), Some(Value::StringArray(dictionary))
-                if dictionary.data().len() == 2));
+                    Some([first, 1., last]) if first.is_nan() && last.is_nan()))
+            );
+            assert!(
+                matches!(updated.property("Categories"), Some(Value::StringArray(dictionary))
+                if dictionary.data().len() == 1 && dictionary.data()[0].as_str() == Some("😀"))
+            );
+            assert!(
+                matches!(object.property("Categories"), Some(Value::StringArray(dictionary))
+                if dictionary.data().len() == 2)
+            );
             let appended = appended.unwrap();
             let renamed = renamed.unwrap();
             for (result, expected) in [
                 (&appended, vec!["α", "😀", "γ"]),
                 (&renamed, vec!["β", "😀"]),
             ] {
-                let Value::Object(updated) = result.value() else { panic!("managed level update") };
-                assert!(matches!(updated.property("Categories"), Some(Value::StringArray(dictionary))
-                    if dictionary.data().iter().map(|label| label.as_str().unwrap()).eq(expected)));
-                assert!(matches!(updated.property("Codes"), Some(Value::Tensor(codes))
+                let Value::Object(updated) = result.value() else {
+                    panic!("managed level update")
+                };
+                assert!(
+                    matches!(updated.property("Categories"), Some(Value::StringArray(dictionary))
+                    if dictionary.data().iter().map(|label| label.as_str().unwrap()).eq(expected))
+                );
+                assert!(
+                    matches!(updated.property("Codes"), Some(Value::Tensor(codes))
                     if codes.shape() == [3, 1] && matches!(codes.as_f64_slice(),
-                        Some([1., 2., last]) if last.is_nan())));
+                        Some([1., 2., last]) if last.is_nan()))
+                );
             }
             assert!(ledger.snapshot().live_claimed_bytes > prior);
             drop((levels, counts, member, mutation, appended, renamed));
@@ -496,7 +588,8 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
                     cx.waker().wake_by_ref();
                     Poll::Pending
                 }
-            }).await;
+            })
+            .await;
             Ok(())
         })
     }
@@ -504,47 +597,61 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
     const OBSERVATIONS: usize = 2048;
     let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
         Value::Tensor(Tensor::new(vec![3.; OBSERVATIONS], vec![OBSERVATIONS, 1]).unwrap()),
-        Value::StringArray(StringArray::new(
-            vec!["unused".into(), "😀".into()], vec![1, 2],
-        ).unwrap()),
+        Value::StringArray(
+            StringArray::new(vec!["unused".into(), "😀".into()], vec![1, 2]).unwrap(),
+        ),
         Value::Tensor(Tensor::new(vec![1., 3.], vec![1, 2]).unwrap()),
-    ])).unwrap();
+    ]))
+    .unwrap();
     let ledger = ManagedHostEffectLedger::new(1024 * 1024);
     let cancellation = CancellationSource::new();
     let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
-        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()), yield_once,
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()),
+        yield_once,
     )))
-        .with_service_ports(
-            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
-        )
-        .with_cancellation_token(cancellation.token());
+    .with_service_ports(
+        RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+    )
+    .with_cancellation_token(cancellation.token());
     let mut observed_destination = false;
     let result = {
         let mut operation = std::pin::pin!(nominal_droplevels(
-            Some(runtime), source.clone(),
+            Some(runtime),
+            source.clone(),
             crate::builtins::common::test_support::builtin_arguments(vec![]),
         ));
         block_on(poll_fn(|cx| {
             let progress = operation.as_mut().poll(cx);
-            if progress.is_pending() && ledger.snapshot().live_claimed_bytes >= (OBSERVATIONS * 8) as u64 {
+            if progress.is_pending()
+                && ledger.snapshot().live_claimed_bytes >= (OBSERVATIONS * 8) as u64
+            {
                 observed_destination = true;
                 cancellation.cancel(CancellationReason::User);
             }
             progress
         }))
     };
-    assert!(observed_destination, "cancellation must interrupt real admitted work");
+    assert!(
+        observed_destination,
+        "cancellation must interrupt real admitted work"
+    );
     assert!(crate::runtime_error::error_has_control_cancellation_origin(
         &result.expect_err("the new nominal value must not publish after cancellation"),
     ));
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    let Value::Object(original) = &source else { panic!("source nominal alias") };
-    assert!(matches!(original.property("Categories"), Some(Value::StringArray(dictionary))
+    let Value::Object(original) = &source else {
+        panic!("source nominal alias")
+    };
+    assert!(
+        matches!(original.property("Categories"), Some(Value::StringArray(dictionary))
         if dictionary.data().len() == 2 && dictionary.data().iter()
-            .all(|label| !label.text_ref().unwrap().has_retained_claim())));
-    assert!(matches!(original.property("Codes"), Some(Value::Tensor(codes))
-        if codes.shape() == [OBSERVATIONS, 1] && codes.as_f64_slice().unwrap()[0] == 2.));
+            .all(|label| !label.text_ref().unwrap().has_retained_claim()))
+    );
+    assert!(
+        matches!(original.property("Codes"), Some(Value::Tensor(codes))
+        if codes.shape() == [OBSERVATIONS, 1] && codes.as_f64_slice().unwrap()[0] == 2.)
+    );
 }
 
 #[test]

@@ -270,7 +270,8 @@ pub async fn fea_run_builtin(input: Value) -> BuiltinResult<Value> {
             let outcome = crate::analysis::with_study_mesh_locations(
                 composed.mesh_locations,
                 run_sweep(&composed.sweep),
-            ).await;
+            )
+            .await;
             sweep_run_result_to_object(outcome)
         }
     }

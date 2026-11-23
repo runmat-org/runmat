@@ -302,7 +302,9 @@ pub(crate) async fn vm_dynamic_workspace_builtin_with_driver(
     let _roots = crate::call::root_values(&args)?;
     execute_dynamic_workspace_builtin(
         runtime,
-        WorkspaceBuiltinArguments::Legacy(runmat_runtime::call::FunctionArgumentView::from_slice(&args)),
+        WorkspaceBuiltinArguments::Legacy(runmat_runtime::call::FunctionArgumentView::from_slice(
+            &args,
+        )),
         builtin,
         requested_outputs,
         function_registry,
@@ -450,7 +452,10 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
                 .map_err(|error| error.into_runtime_error())
         }
         DynamicWorkspaceBuiltin::Run => {
-            if args.first().is_some_and(runmat_runtime::testing::admits_test_suite) {
+            if args
+                .first()
+                .is_some_and(runmat_runtime::testing::admits_test_suite)
+            {
                 const METHOD: &str = "matlab.unittest.TestSuite.run";
                 validate_intrinsic_arg_count(METHOD, args.len(), 1)?;
                 return runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
@@ -480,9 +485,15 @@ pub(crate) async fn execute_dynamic_workspace_builtin(
                 .await;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(result) = runmat_runtime::object::protocol::try_invoke_workspace_builtin_receiver(
-                runtime, &runmat_types::StaticMethodName::new("run").owned(), inputs, requested_outputs,
-            ).await? {
+            if let Some(result) =
+                runmat_runtime::object::protocol::try_invoke_workspace_builtin_receiver(
+                    runtime,
+                    &runmat_types::StaticMethodName::new("run").owned(),
+                    inputs,
+                    requested_outputs,
+                )
+                .await?
+            {
                 return Ok(result);
             }
             validate_intrinsic_arg_count(builtin.name(), args.len(), 1)?;

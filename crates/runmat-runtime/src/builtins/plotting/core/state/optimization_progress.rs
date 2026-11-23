@@ -391,7 +391,8 @@ fn update_series_payload(
                     }
                 }
                 let id = receiver_alias::reserve_chart_aliases(1)
-                    .ok_or_else(|| failure("plot child identity exhausted"))?.start;
+                    .ok_or_else(|| failure("plot child identity exhausted"))?
+                    .start;
                 let receiver =
                     graphics_receiver::issue_graphics_receiver(GraphicsReceiverKind::PlotChild {
                         id,

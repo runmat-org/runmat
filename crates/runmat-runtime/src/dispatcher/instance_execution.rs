@@ -121,7 +121,11 @@ async fn invoke(
                     context,
                     &method,
                     args.fork(),
-                    if suppress { 0 } else { output_count.unwrap_or(1) },
+                    if suppress {
+                        0
+                    } else {
+                        output_count.unwrap_or(1)
+                    },
                 )
                 .await
                 .map(|result| Some((!suppress).then_some(result)));

@@ -93,7 +93,8 @@ async fn extract_patterns(
     if matches!(&*matcher, Matcher::Literal(_)) {
         literal::extract(text, matcher, cell_output, runtime, work).await
     } else if matches!(&*matcher, Matcher::Alternatives(_)) {
-        let runtime = runtime.ok_or_else(|| invalid("selected match assembly requires a runtime"))?;
+        let runtime =
+            runtime.ok_or_else(|| invalid("selected match assembly requires a runtime"))?;
         alternatives::extract(text, matcher, cell_output, runtime, work).await
     } else {
         require_unbounded_workspace(

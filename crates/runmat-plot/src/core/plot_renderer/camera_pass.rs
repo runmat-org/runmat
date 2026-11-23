@@ -1,7 +1,7 @@
 //! One camera's render pass into a target viewport: render items, helpers, grid and draws.
 
-use super::*;
 use super::line_fragment_sample::{LineFragmentCapture, LineFragmentRequest, MAX_PAINT_DRAWS};
+use super::*;
 
 impl PlotRenderer {
     #[allow(clippy::too_many_arguments)]
@@ -27,11 +27,15 @@ impl PlotRenderer {
         // Ensure a depth attachment exists for camera-based 3D rendering.
         // This is a no-op for pure 2D direct-mapped pipelines, but is required for correct
         // occlusion in 3D plots (surf/mesh/scatter3).
-        let (target_w, target_h) = target_extent.unwrap_or_else(|| (
-            self.wgpu_renderer.surface_config.width.max(1),
-            self.wgpu_renderer.surface_config.height.max(1),
-        ));
-        let depth_view = self.wgpu_renderer.ensure_depth_view_at(emission, (target_w, target_h));
+        let (target_w, target_h) = target_extent.unwrap_or_else(|| {
+            (
+                self.wgpu_renderer.surface_config.width.max(1),
+                self.wgpu_renderer.surface_config.height.max(1),
+            )
+        });
+        let depth_view = self
+            .wgpu_renderer
+            .ensure_depth_view_at(emission, (target_w, target_h));
 
         // Update standard uniforms from the provided camera
         let aspect_ratio = (config.width.max(1)) as f32 / (config.height.max(1)) as f32;
@@ -157,11 +161,18 @@ impl PlotRenderer {
         let mut total_vertices = 0usize;
         let mut total_triangles = 0usize;
         let render_item_logs = render_item_diagnostics_enabled();
-        let mut line_sources = sample.as_ref().filter(|request| {
-            let [x, y] = request.pixel;
-            is_2d && x >= sx && x < sx + sw && y >= sy && y < sy + sh
-                && self.last_geometry_scene.is_none()
-        }).map(|_| Vec::new());
+        let mut line_sources = sample
+            .as_ref()
+            .filter(|request| {
+                let [x, y] = request.pixel;
+                is_2d
+                    && x >= sx
+                    && x < sx + sw
+                    && y >= sy
+                    && y < sy + sh
+                    && self.last_geometry_scene.is_none()
+            })
+            .map(|_| Vec::new());
         log::debug!(
             "runmat-plot: renderer.camera_to_target_viewport.collect_render_items.start axes_index={}",
             axes_index
@@ -196,9 +207,14 @@ impl PlotRenderer {
                     }
                     if let Some(sources) = &mut line_sources {
                         if sources.len() < MAX_PAINT_DRAWS && sources.try_reserve(1).is_ok() {
-                            let source = (node.axes_index == axes_index && node.instances.is_none()
-                                && render_data.gpu_vertices.as_ref().is_none_or(|vertices| vertices.indirect.is_none()))
-                                .then_some(node.figure_series).flatten();
+                            let source = (node.axes_index == axes_index
+                                && node.instances.is_none()
+                                && render_data
+                                    .gpu_vertices
+                                    .as_ref()
+                                    .is_none_or(|vertices| vertices.indirect.is_none()))
+                            .then_some(node.figure_series)
+                            .flatten();
                             sources.push(source);
                         } else {
                             // Disable the entire observation, not just
@@ -403,12 +419,19 @@ impl PlotRenderer {
             [sw.max(1) as f32, sh.max(1) as f32],
         );
 
-        let sample_capture = sample.as_ref().zip(line_sources.as_ref()).and_then(|(request, sources)| {
-            LineFragmentCapture::prepare(
-                emission, &self.wgpu_renderer, request.pixel, sources,
-                render_items.iter().map(|(data, _, _)| data.pipeline_type),
-            )
-        });
+        let sample_capture =
+            sample
+                .as_ref()
+                .zip(line_sources.as_ref())
+                .and_then(|(request, sources)| {
+                    LineFragmentCapture::prepare(
+                        emission,
+                        &self.wgpu_renderer,
+                        request.pixel,
+                        sources,
+                        render_items.iter().map(|(data, _, _)| data.pipeline_type),
+                    )
+                });
         if let Some(capture) = &sample_capture {
             capture.clear(encoder);
         }
@@ -622,9 +645,11 @@ impl PlotRenderer {
                         let uniform_bg = self
                             .wgpu_renderer
                             .get_direct_uniform_bind_group_for_axes(axes_index);
-                        let probe = sample_capture.as_ref()
+                        let probe = sample_capture
+                            .as_ref()
                             .map(|capture| capture.binding(idx, render_data.pipeline_type));
-                        render_pass.set_pipeline(probe.map_or(pipeline_ref, |(pipeline, _, _)| pipeline));
+                        render_pass
+                            .set_pipeline(probe.map_or(pipeline_ref, |(pipeline, _, _)| pipeline));
                         render_pass.set_bind_group(0, uniform_bg, &[]);
                         if is_points {
                             if let Some(ref bg) = point_style_bind_groups[idx] {

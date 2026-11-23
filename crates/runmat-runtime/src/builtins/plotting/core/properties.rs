@@ -68,10 +68,10 @@ use set_preflight::{
 use super::point::{marker_area_points2_to_diameter_px, marker_diameter_px_to_area_points2};
 use super::state::{
     axes_handle_exists, axes_metadata_snapshot, current_figure_handle_if_exists,
-    decode_axes_handle, figure_handle_exists, legend_entries_snapshot,
-    present_figure_update, root_default_properties, root_default_property, root_figure_handles,
-    root_show_hidden_handles, root_units, set_root_default_property, set_root_show_hidden_handles,
-    set_root_units, FigureHandle, PlotObjectKind, RootPropertyValue,
+    decode_axes_handle, figure_handle_exists, legend_entries_snapshot, present_figure_update,
+    root_default_properties, root_default_property, root_figure_handles, root_show_hidden_handles,
+    root_units, set_root_default_property, set_root_show_hidden_handles, set_root_units,
+    FigureHandle, PlotObjectKind, RootPropertyValue,
 };
 use super::style::{
     color_from_name_or_token, parse_color_value, parse_handle_visibility, value_as_bool,
@@ -195,7 +195,12 @@ pub fn get_properties(
                     .ok_or_else(|| receiver::property_unavailable(builtin))?;
                 return get_decoration_property(&selection, decoration, property, builtin);
             }
-            get_plot_child_property(&state, property, builtin, PropertyReadSource::CompatibilityAlias)
+            get_plot_child_property(
+                &state,
+                property,
+                builtin,
+                PropertyReadSource::CompatibilityAlias,
+            )
         }
     }
 }
@@ -328,13 +333,7 @@ fn set_properties_for_target(
             let mut labels: Option<Vec<String>> = None;
             for pair in args.chunks_exact(2) {
                 let key = property_name(&pair[0], builtin)?;
-                apply_legend_property(
-                    &mut style,
-                    &mut labels,
-                    &key,
-                    &pair[1],
-                    builtin,
-                )?;
+                apply_legend_property(&mut style, &mut labels, &key, &pair[1], builtin)?;
             }
             super::state::set_legend_for_axes_for_property(
                 authority,
@@ -370,7 +369,9 @@ fn decoration_target(decoration: &super::state::PlotDecoration) -> PropertySetHa
     let (figure, axes, kind) = (decoration.figure, decoration.axes, decoration.kind);
     match kind {
         PlotObjectKind::Legend => PropertySetHandle::Legend(figure, axes),
-        PlotObjectKind::XAxis | PlotObjectKind::YAxis => PropertySetHandle::Ruler(figure, axes, kind),
+        PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
+            PropertySetHandle::Ruler(figure, axes, kind)
+        }
         _ => PropertySetHandle::Text(figure, axes, kind),
     }
 }
@@ -380,12 +381,21 @@ fn selected_decoration_source(
     kind: PlotObjectKind,
     builtin: &'static str,
 ) -> BuiltinResult<super::state::GraphicsPropertySnapshot> {
-    let invalid = || plotting_error(builtin, format!(
-        "{builtin}: expected a matching text handle for `{}`", key_name(kind),
-    ));
+    let invalid = || {
+        plotting_error(
+            builtin,
+            format!(
+                "{builtin}: expected a matching text handle for `{}`",
+                key_name(kind),
+            ),
+        )
+    };
     let selection = receiver::select(value, builtin)?.ok_or_else(invalid)?;
-    let source = selection.child_snapshot().map_err(|err| map_figure_error(builtin, err))?;
-    if !matches!(source.child.as_ref(), super::state::PlotChildHandleState::Decoration(dec) if dec.kind == kind) {
+    let source = selection
+        .child_snapshot()
+        .map_err(|err| map_figure_error(builtin, err))?;
+    if !matches!(source.child.as_ref(), super::state::PlotChildHandleState::Decoration(dec) if dec.kind == kind)
+    {
         return Err(invalid());
     }
     Ok(source)
@@ -397,16 +407,34 @@ fn get_decoration_property(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot = selection.child_snapshot().map_err(|err| map_figure_error(builtin, err))?;
+    let snapshot = selection
+        .child_snapshot()
+        .map_err(|err| map_figure_error(builtin, err))?;
     let (figure, axes, kind) = (decoration.figure, decoration.axes, decoration.kind);
     let result = match kind {
-        PlotObjectKind::Legend => get_legend_property_from(figure, axes, property, builtin, Some(&snapshot.figure)),
-        PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
-            get_ruler_property_from(figure, axes, kind, property, builtin, Some(&snapshot.figure))
+        PlotObjectKind::Legend => {
+            get_legend_property_from(figure, axes, property, builtin, Some(&snapshot.figure))
         }
-        _ => get_text_property_from(figure, axes, kind, property, builtin, Some(&snapshot.figure)),
+        PlotObjectKind::XAxis | PlotObjectKind::YAxis => get_ruler_property_from(
+            figure,
+            axes,
+            kind,
+            property,
+            builtin,
+            Some(&snapshot.figure),
+        ),
+        _ => get_text_property_from(
+            figure,
+            axes,
+            kind,
+            property,
+            builtin,
+            Some(&snapshot.figure),
+        ),
     }?;
-    selection.ensure_current().map_err(|err| map_figure_error(builtin, err))?;
+    selection
+        .ensure_current()
+        .map_err(|err| map_figure_error(builtin, err))?;
     Ok(result)
 }
 
@@ -593,13 +621,7 @@ pub fn split_legend_style_pairs<'a>(
         ) {
             break;
         }
-        apply_legend_property(
-            &mut style,
-            &mut labels,
-            &key,
-            &args[key_idx + 1],
-            builtin,
-        )?;
+        apply_legend_property(&mut style, &mut labels, &key, &args[key_idx + 1], builtin)?;
         split -= 2;
     }
     Ok((args.range(..split)?, style))
@@ -1008,8 +1030,9 @@ fn decoration_axes_metadata(
     builtin: &'static str,
 ) -> BuiltinResult<runmat_plot::plots::AxesMetadata> {
     if let Some(figure) = source {
-        return super::state::axes_metadata_for_read(figure, axes_index)
-            .ok_or_else(|| map_figure_error(builtin, super::state::FigureError::InvalidAxesHandle));
+        return super::state::axes_metadata_for_read(figure, axes_index).ok_or_else(|| {
+            map_figure_error(builtin, super::state::FigureError::InvalidAxesHandle)
+        });
     }
     axes_metadata_snapshot(handle, axes_index).map_err(|err| map_figure_error(builtin, err))
 }
@@ -1605,11 +1628,7 @@ fn apply_axes_property_with_runtime(
         "view" => {
             let [azimuth, elevation] = axes_stored::view_angles(value, builtin)?;
             super::state::set_view_for_axes_for_property(
-                authority,
-                handle,
-                axes_index,
-                azimuth,
-                elevation,
+                authority, handle, axes_index, azimuth, elevation,
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())
@@ -1821,10 +1840,9 @@ fn apply_axes_property_with_runtime(
             .map_err(|err| map_figure_error(builtin, err))?;
             let x = match mode {
                 TickMode::Auto => None,
-                TickMode::Manual => Some(ticks_or_auto(
-                    meta.x_ticks.as_deref(),
-                    x_bounds(display_bounds),
-                ).into()),
+                TickMode::Manual => {
+                    Some(ticks_or_auto(meta.x_ticks.as_deref(), x_bounds(display_bounds)).into())
+                }
             };
             super::state::set_axis_ticks_for_axes_for_property(
                 authority,
@@ -1847,10 +1865,9 @@ fn apply_axes_property_with_runtime(
             .map_err(|err| map_figure_error(builtin, err))?;
             let y = match mode {
                 TickMode::Auto => None,
-                TickMode::Manual => Some(ticks_or_auto(
-                    meta.y_ticks.as_deref(),
-                    y_bounds(display_bounds),
-                ).into()),
+                TickMode::Manual => {
+                    Some(ticks_or_auto(meta.y_ticks.as_deref(), y_bounds(display_bounds)).into())
+                }
             };
             super::state::set_axis_ticks_for_axes_for_property(
                 authority,
@@ -1863,10 +1880,22 @@ fn apply_axes_property_with_runtime(
             Ok(())
         }
         "xticklabel" => set_manual_tick_labels(
-            authority, handle, axes_index, AxisTickDimension::X, value, builtin, runtime,
+            authority,
+            handle,
+            axes_index,
+            AxisTickDimension::X,
+            value,
+            builtin,
+            runtime,
         ),
         "yticklabel" => set_manual_tick_labels(
-            authority, handle, axes_index, AxisTickDimension::Y, value, builtin, runtime,
+            authority,
+            handle,
+            axes_index,
+            AxisTickDimension::Y,
+            value,
+            builtin,
+            runtime,
         ),
         "xticklabelmode" => {
             let mode = tick_mode_from_value(value, builtin, "XTickLabelMode")?;
@@ -2058,7 +2087,10 @@ fn apply_axes_property_with_runtime(
                     .presentation
                     != runmat_plot::plots::figure::AxesPresentation::Ui
             {
-                return Err(plotting_error(builtin, format!("{builtin}: unsupported axes property `{key}`")));
+                return Err(plotting_error(
+                    builtin,
+                    format!("{builtin}: unsupported axes property `{key}`"),
+                ));
             }
             let position = parse_figure_position(value, builtin)?;
             super::state::set_axes_position_for_axes_for_property(
@@ -2503,7 +2535,9 @@ fn apply_plot_child_property(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     match state {
-        super::state::PlotChildHandleState::Decoration(_) => Err(receiver::property_unavailable(builtin)),
+        super::state::PlotChildHandleState::Decoration(_) => {
+            Err(receiver::property_unavailable(builtin))
+        }
         super::state::PlotChildHandleState::ColorBar(_) => {
             colorbar::set(authority, handle, key, value, builtin)
         }
@@ -2722,9 +2756,8 @@ fn is_figure_position_vector_shape(tensor: &Tensor) -> bool {
 }
 
 fn parse_plot_font_size(value: &Value, builtin: &'static str) -> BuiltinResult<f32> {
-    let size = value_as_f64(value).ok_or_else(|| {
-        plotting_error(builtin, format!("{builtin}: FontSize must be numeric"))
-    })?;
+    let size = value_as_f64(value)
+        .ok_or_else(|| plotting_error(builtin, format!("{builtin}: FontSize must be numeric")))?;
     if !size.is_finite() || size <= 0.0 || size > MAX_AXES_FONT_SIZE_POINTS {
         return Err(plotting_error(
             builtin,
@@ -2734,7 +2767,10 @@ fn parse_plot_font_size(value: &Value, builtin: &'static str) -> BuiltinResult<f
     Ok(size as f32)
 }
 
-fn parse_axes_units(value: ValidatedStyleValue<'_>, builtin: &'static str) -> BuiltinResult<String> {
+fn parse_axes_units(
+    value: ValidatedStyleValue<'_>,
+    builtin: &'static str,
+) -> BuiltinResult<String> {
     let units = value
         .text()
         .ok_or_else(|| plotting_error(builtin, format!("{builtin}: Units must be text")))?
@@ -2753,7 +2789,10 @@ fn parse_axes_units(value: ValidatedStyleValue<'_>, builtin: &'static str) -> Bu
     }
 }
 
-fn parse_axes_next_plot(value: ValidatedStyleValue<'_>, builtin: &'static str) -> BuiltinResult<AxesNextPlot> {
+fn parse_axes_next_plot(
+    value: ValidatedStyleValue<'_>,
+    builtin: &'static str,
+) -> BuiltinResult<AxesNextPlot> {
     value.text().and_then(|text| AxesNextPlot::parse(text.trim())).ok_or_else(|| {
         plotting_error(builtin, format!("{builtin}: NextPlot must be 'add', 'replacechildren', 'replace', or 'replaceall'"))
     })
@@ -7655,8 +7694,10 @@ fn set_manual_tick_labels(
         AxisTickDimension::X => (Some(ticks.into()), meta.y_ticks),
         AxisTickDimension::Y => (meta.x_ticks, Some(ticks.into())),
     };
-    super::state::set_axis_ticks_for_axes_for_property(authority, handle, axes_index, x_ticks, y_ticks)
-        .map_err(|err| map_figure_error(builtin, err))?;
+    super::state::set_axis_ticks_for_axes_for_property(
+        authority, handle, axes_index, x_ticks, y_ticks,
+    )
+    .map_err(|err| map_figure_error(builtin, err))?;
     let labels = Some(labels_padded_to_ticks(labels, count).into());
     let (x_labels, y_labels) = match axis {
         AxisTickDimension::X => (labels, meta.y_tick_labels),

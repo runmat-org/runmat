@@ -34,7 +34,8 @@ pub fn xlabel_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
     }
     let command = parse_numeric_text_command("xlabel", args.view())
         .map_err(|error| annotation_error("xlabel", &XLABEL_ERROR_INVALID_ARGUMENT, error))?;
-    command.apply("xlabel", PlotObjectKind::XLabel, set_xlabel_for_axes)
+    command
+        .apply("xlabel", PlotObjectKind::XLabel, set_xlabel_for_axes)
         .map_err(|error| annotation_error("xlabel", &XLABEL_ERROR_INTERNAL, error))
 }
 

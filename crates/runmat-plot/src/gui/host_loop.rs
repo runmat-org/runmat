@@ -377,7 +377,9 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
             });
         if result.is_ok() {
             if let Some((selection, submit)) = selected_scene.as_ref().zip(selected_close) {
-                hosted.close_input.presented(window_id, lifetime, selection.clone(), submit);
+                hosted
+                    .close_input
+                    .presented(window_id, lifetime, selection.clone(), submit);
             }
             hosted.presented_scene = selected_scene;
         }
@@ -386,10 +388,11 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
     }
 
     fn window_event(&mut self, target: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
-        if self.shutdown.load(Ordering::Acquire) || self
-            .windows
-            .get(&window_id)
-            .is_some_and(HostedWindow::close_requested)
+        if self.shutdown.load(Ordering::Acquire)
+            || self
+                .windows
+                .get(&window_id)
+                .is_some_and(HostedWindow::close_requested)
         {
             self.windows.remove(&window_id);
             return;
@@ -421,7 +424,9 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
         }
         let close = match &event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => true,
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed && !event.repeat =>
+            {
                 (matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape))
                     && !hosted.window.app_editors.captures_escape())
                     || (matches!(event.physical_key, PhysicalKey::Code(KeyCode::KeyQ))
@@ -468,7 +473,9 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
             }
         }
         for hosted in self.windows.values_mut() {
-            hosted.close_input.poll(&mut Context::from_waker(std::task::Waker::noop()));
+            hosted
+                .close_input
+                .poll(&mut Context::from_waker(std::task::Waker::noop()));
             #[cfg(any(windows, target_os = "linux"))]
             placement::observe_placement(hosted);
             hosted.window.handle_event(

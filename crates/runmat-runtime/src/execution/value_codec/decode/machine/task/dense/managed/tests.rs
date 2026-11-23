@@ -333,10 +333,12 @@ fn cooperative_context_ingress_publishes_the_same_retained_dense_backing() {
     )
     .unwrap_err();
     assert!(failure.to_string().contains("admitted cause-list owner"));
-    assert!(crate::execution::value_codec::encode_inline_value_in_context(&value, &runtime)
-        .unwrap_err()
-        .to_string()
-        .contains("admitted cause-list owner"));
+    assert!(
+        crate::execution::value_codec::encode_inline_value_in_context(&value, &runtime)
+            .unwrap_err()
+            .to_string()
+            .contains("admitted cause-list owner")
+    );
     {
         let _scope = runtime.enter();
         assert!(crate::execution::value_codec::encode_inline_value(&value).is_err());

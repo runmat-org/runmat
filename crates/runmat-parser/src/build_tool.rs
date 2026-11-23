@@ -132,10 +132,15 @@ fn parse_words(
             }
             "-skip" => return Err(argument_error(span, "-tasks cannot be combined with -skip")),
             "-continueOnFailure" if listing => {
-                return Err(argument_error(span, "-tasks cannot be combined with -continueOnFailure"));
+                return Err(argument_error(
+                    span,
+                    "-tasks cannot be combined with -continueOnFailure",
+                ));
             }
             "-continueOnFailure" => continue_on_failure = true,
-            "-tasks" if !listing && requested.is_empty() && skip.is_empty() && !continue_on_failure => {
+            "-tasks"
+                if !listing && requested.is_empty() && skip.is_empty() && !continue_on_failure =>
+            {
                 listing = true;
             }
             "-tasks" => {

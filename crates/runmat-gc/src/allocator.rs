@@ -630,10 +630,7 @@ impl GenerationalAllocator {
         Some(Some(source))
     }
 
-    pub(crate) fn retire_value(
-        &mut self,
-        handle: &GcHandle,
-    ) -> Option<Arc<CancellationSource>> {
+    pub(crate) fn retire_value(&mut self, handle: &GcHandle) -> Option<Arc<CancellationSource>> {
         let record = self.live_value_record(handle)?;
         record.semantically_retired = true;
         record.observers.take()?.retirement.take()?.upgrade()

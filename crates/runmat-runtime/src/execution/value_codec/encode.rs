@@ -410,7 +410,10 @@ fn encode(
                     ));
                 }
                 let workspace = workspace.ok_or_else(|| {
-                    ValueCodecError::unsupported(path, "exception causes need a selected codec owner")
+                    ValueCodecError::unsupported(
+                        path,
+                        "exception causes need a selected codec owner",
+                    )
                 })?;
                 require_ordinary_exception_causes(workspace, path)?;
                 Some(workspace)
@@ -521,14 +524,18 @@ fn encode_exception_value(
     path: &str,
     authority: Option<&dyn InlineSourceAuthority>,
 ) -> Result<ExceptionValue, ValueCodecError> {
-    let runtime = value.original().map(|original| {
-        if has_opaque_exception_source(original) {
-            return Err(ValueCodecError::unsupported(
-                path, "caught exception has a live opaque cause and cannot be transferred or stored",
-            ));
-        }
-        exception_runtime_metadata(original, path, authority)
-    }).transpose()?;
+    let runtime = value
+        .original()
+        .map(|original| {
+            if has_opaque_exception_source(original) {
+                return Err(ValueCodecError::unsupported(
+                    path,
+                    "caught exception has a live opaque cause and cannot be transferred or stored",
+                ));
+            }
+            exception_runtime_metadata(original, path, authority)
+        })
+        .transpose()?;
     let causes = value
         .causes
         .as_slice()
@@ -541,7 +548,11 @@ fn encode_exception_value(
     Ok(ExceptionValue {
         identifier: value.identifier.as_str().to_owned(),
         message: value.message.as_str().to_owned(),
-        stack: value.stack.iter().map(|frame| frame.as_str().to_owned()).collect(),
+        stack: value
+            .stack
+            .iter()
+            .map(|frame| frame.as_str().to_owned())
+            .collect(),
         causes,
         runtime,
     })
@@ -558,7 +569,8 @@ pub(crate) fn encode_test_diagnostic_exception(
             std::sync::Weak::new()
         }
         fn frame_ordinal(
-            &self, _frame: &crate::CallFrame,
+            &self,
+            _frame: &crate::CallFrame,
         ) -> Result<runmat_types::ProgramSourceId, &'static str> {
             Err("test exception contains a frame without detached diagnostic presentation")
         }
@@ -570,7 +582,10 @@ pub(crate) fn encode_test_diagnostic_exception(
         }
     }
     if original.identifier().is_none() {
-        return Err(ValueCodecError::unsupported("$", "test exception lacks an original identifier"));
+        return Err(ValueCodecError::unsupported(
+            "$",
+            "test exception lacks an original identifier",
+        ));
     }
     let value = crate::runtime_error::exception_from_error(original);
     encode_exception_value(&value, "$", Some(&TestDiagnosticPresentation))

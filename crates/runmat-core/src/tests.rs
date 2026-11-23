@@ -10653,7 +10653,10 @@ fn runtests_records_failing_script_test_as_result() {
         .iter()
         .map(|entry| entry.text.as_str())
         .collect();
-    assert!(text.contains("boom") && text.contains("1 failed"), "{text:?}");
+    assert!(
+        text.contains("boom") && text.contains("1 failed"),
+        "{text:?}"
+    );
 }
 
 #[test]
@@ -10937,7 +10940,11 @@ end
         "#,
     )
     .expect("exec succeeds");
-    assert!(explicit.diagnostics.is_empty(), "{:?}", explicit.diagnostics);
+    assert!(
+        explicit.diagnostics.is_empty(),
+        "{:?}",
+        explicit.diagnostics
+    );
     assert!(explicit.streams.iter().next().is_none());
     let quiet = execute_text_request(
         &mut session,
@@ -11015,7 +11022,11 @@ end
     )
     .expect("exec succeeds");
     assert!(exact.diagnostics.is_empty(), "{:?}", exact.diagnostics);
-    let text: String = exact.streams.iter().map(|entry| entry.text.as_str()).collect();
+    let text: String = exact
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
     assert_eq!(text.matches("exact-ordered-repeat").count(), 2, "{text:?}");
     assert!(!text.contains("UnexpectedSelection"), "{text:?}");
     let default_run = execute_text_request(
@@ -11087,7 +11098,10 @@ end
         xml.starts_with("<?xml") && xml.contains("name=\"testAlpha\"") && xml.contains("<failure "),
         "{xml}"
     );
-    assert!(!xml.contains("alpha-failed") && !xml.contains("replace this report"), "{xml}");
+    assert!(
+        !xml.contains("alpha-failed") && !xml.contains("replace this report"),
+        "{xml}"
+    );
     let ordinary = execute_text_request(
         &mut session,
         r#"
@@ -11133,7 +11147,10 @@ end
             assert!(result.error.is_none(), "{:?}", result.error);
             used_native |= result.used_jit;
         }
-        assert!(used_native, "plugin statement qualification must reach generic native execution");
+        assert!(
+            used_native,
+            "plugin statement qualification must reach generic native execution"
+        );
     }
     let recorded = execute_text_request(
         &mut session,
@@ -11245,10 +11262,21 @@ end
         "#,
     )
     .expect("execute the bare default and equivalent static factory");
-    assert!(defaults.diagnostics.is_empty(), "{:?}", defaults.diagnostics);
-    let visible: String = defaults.streams.iter().map(|event| event.text.as_str()).collect();
+    assert!(
+        defaults.diagnostics.is_empty(),
+        "{:?}",
+        defaults.diagnostics
+    );
+    let visible: String = defaults
+        .streams
+        .iter()
+        .map(|event| event.text.as_str())
+        .collect();
     assert!(visible.contains("record-this"), "{visible:?}");
-    assert!(!visible.contains("record-only-when-requested"), "{visible:?}");
+    assert!(
+        !visible.contains("record-only-when-requested"),
+        "{visible:?}"
+    );
     #[cfg(not(target_arch = "wasm32"))]
     assert!(
         outcome_named_upsert_value(&recorded, "loggedYear").is_some_and(|year| match year {
@@ -11354,8 +11382,16 @@ assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user
         ),
     )
     .expect("execute the native suite");
-    let nested: Vec<_> = outcome.streams.iter().map(|entry| entry.text.as_str()).collect();
-    assert!(outcome.diagnostics.is_empty(), "{:?}; nested result: {nested:?}", outcome.diagnostics);
+    let nested: Vec<_> = outcome
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(
+        outcome.diagnostics.is_empty(),
+        "{:?}; nested result: {nested:?}",
+        outcome.diagnostics
+    );
     let mut counts = std::fs::read_dir(&artifacts)
         .unwrap()
         .map(|folder| {
@@ -13855,7 +13891,11 @@ fn try_catch_binding_uses_semantic_vm() {
     let names = stack.field_values("name").unwrap();
     assert_eq!(names[0], char_row("stack_inner"));
     assert_eq!(names[1], char_row("stack_middle"));
-    assert!(outcome_has_named_upsert(&traced, "secondStack", &first.value));
+    assert!(outcome_has_named_upsert(
+        &traced,
+        "secondStack",
+        &first.value
+    ));
 
     let authored = execute_text_request_named_source(
         &mut session,
@@ -13896,7 +13936,13 @@ fn try_catch_binding_uses_semantic_vm() {
     )
     .expect("authored exception method dispatch");
     assert!(!authored.has_errors(), "{authored:?}");
-    for name in ["idsOK", "geometryOK", "originalsOK", "methodOK", "rethrowAnsOK"] {
+    for name in [
+        "idsOK",
+        "geometryOK",
+        "originalsOK",
+        "methodOK",
+        "rethrowAnsOK",
+    ] {
         assert!(
             outcome_has_named_upsert(&authored, name, &runmat_value::Value::Bool(true)),
             "missing authored cause proof {name}: {authored:?}"
@@ -18585,9 +18631,7 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
     assert_output_values(
         &native_bare_throw,
         &[
-            runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
-                "Fixture:NativeThrow",
-            )),
+            runmat_value::Value::CharArray(runmat_value::CharArray::new_row("Fixture:NativeThrow")),
             runmat_value::Value::Num(62.0),
         ],
     );
@@ -18662,12 +18706,18 @@ fn forced_generic_native_executable_lane_matches_structured_try_catch_transfer()
         ],
     );
     let runmat_value::Value::StructArray(stack) = &values[2] else {
-        panic!("expected the retained native caller chain, got {:?}", values[2]);
+        panic!(
+            "expected the retained native caller chain, got {:?}",
+            values[2]
+        );
     };
     assert_eq!(stack.shape(), &[2, 1]);
     assert_eq!(
         stack.field_values("line").unwrap(),
-        [runmat_value::Value::Num(34.0), runmat_value::Value::Num(22.0)]
+        [
+            runmat_value::Value::Num(34.0),
+            runmat_value::Value::Num(22.0)
+        ]
     );
     let char_row = |text| runmat_value::Value::CharArray(runmat_value::CharArray::new_row(text));
     assert_eq!(

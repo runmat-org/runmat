@@ -14,8 +14,8 @@ use std::ops::Range;
 mod authored;
 mod view;
 mod builtin;
-use authored::{invalid_authored_arguments, RetainedAuthoredArguments};
 pub use authored::AuthoredArgumentWindow;
+use authored::{invalid_authored_arguments, RetainedAuthoredArguments};
 pub use builtin::{BuiltinArguments, BuiltinArgumentsIntoIter};
 #[cfg(test)]
 mod range_tests;

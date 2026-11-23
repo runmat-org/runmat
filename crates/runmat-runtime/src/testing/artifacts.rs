@@ -71,14 +71,15 @@ impl WorkerTestArtifactBoundary {
     pub fn install(runtime: &RuntimeContext) -> BuiltinResult<Self> {
         Self::enter(
             runtime,
-            LocalTestArtifacts::new(LocalTestArtifactDirectoryState::WorkerUnavailable(
-                Rc::new(std::cell::Cell::new(false)),
-            )),
+            LocalTestArtifacts::new(LocalTestArtifactDirectoryState::WorkerUnavailable(Rc::new(
+                std::cell::Cell::new(false),
+            ))),
         )
     }
 
     pub fn inherit(
-        caller: Option<&RuntimeContext>, selected: &RuntimeContext,
+        caller: Option<&RuntimeContext>,
+        selected: &RuntimeContext,
     ) -> BuiltinResult<Option<Self>> {
         caller
             .and_then(|caller| caller.state().test_worker_artifacts.borrow().clone())
@@ -91,7 +92,9 @@ impl WorkerTestArtifactBoundary {
         {
             let mut current = state.test_worker_artifacts.borrow_mut();
             if current.is_some() {
-                return Err(artifact_error("a worker artifact boundary is already selected"));
+                return Err(artifact_error(
+                    "a worker artifact boundary is already selected",
+                ));
             }
             *current = Some(artifacts.clone());
         }
@@ -113,7 +116,8 @@ impl WorkerTestArtifactBoundary {
 
     pub fn ensure_no_artifacts_requested(&self) -> Result<(), &'static str> {
         let state = self.artifacts.directory.borrow();
-        if matches!(&*state, LocalTestArtifactDirectoryState::WorkerUnavailable(requested) if requested.get()) {
+        if matches!(&*state, LocalTestArtifactDirectoryState::WorkerUnavailable(requested) if requested.get())
+        {
             return Err("parallel native workers cannot publish selected test artifacts");
         }
         Ok(())
@@ -123,9 +127,10 @@ impl WorkerTestArtifactBoundary {
 impl Drop for WorkerTestArtifactBoundary {
     fn drop(&mut self) {
         let mut current = self.state.test_worker_artifacts.borrow_mut();
-        if current.as_ref().is_some_and(|artifacts| {
-            Rc::ptr_eq(&artifacts.directory, &self.artifacts.directory)
-        }) {
+        if current
+            .as_ref()
+            .is_some_and(|artifacts| Rc::ptr_eq(&artifacts.directory, &self.artifacts.directory))
+        {
             current.take();
         }
     }
@@ -419,7 +424,9 @@ impl LocalTestArtifacts {
             )),
             LocalTestArtifactDirectoryState::WorkerUnavailable(requested) => {
                 requested.set(true);
-                Err(artifact_error("parallel native workers cannot publish selected test artifacts"))
+                Err(artifact_error(
+                    "parallel native workers cannot publish selected test artifacts",
+                ))
             }
         }
     }
@@ -489,7 +496,8 @@ mod tests {
         worker.ensure_no_artifacts_requested().unwrap();
         let nested = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
         let inherited = WorkerTestArtifactBoundary::inherit(Some(&runtime), &nested)
-            .unwrap().expect("nested runner inherits the worker refusal");
+            .unwrap()
+            .expect("nested runner inherits the worker refusal");
         assert!(WorkerTestArtifactBoundary::check_caller_publication(&nested).is_err());
         assert!(worker.ensure_no_artifacts_requested().is_err());
         drop(inherited);
@@ -545,9 +553,11 @@ mod tests {
                 futures::executor::block_on(figure_diagnostic::diagnose(&runtime, &diagnostic))
                     .expect_err("a headless runtime must not diagnose a Figure");
             assert_eq!(diagnose_error.identifier(), unsupported);
-            assert!(figure_diagnostic::FigureDiagnostic::from_value(&runtime, &diagnostic)
-                .expect("text retains its ordinary diagnostic path")
-                .is_none());
+            assert!(
+                figure_diagnostic::FigureDiagnostic::from_value(&runtime, &diagnostic)
+                    .expect("text retains its ordinary diagnostic path")
+                    .is_none()
+            );
         }
 
         #[cfg(feature = "plot-core")]

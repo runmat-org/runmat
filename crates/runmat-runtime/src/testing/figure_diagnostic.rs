@@ -1,9 +1,9 @@
 //! Selected Figure diagnostic evaluation shared by test recording owners.
 
 use runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC as FIGURE_DIAGNOSTIC;
+use runmat_value::Value;
 #[cfg(feature = "plot-core")]
 use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef};
-use runmat_value::Value;
 
 #[cfg(feature = "plot-core")]
 use crate::builtins::plotting::figure_persistence::DiagnosticFigureFormat;

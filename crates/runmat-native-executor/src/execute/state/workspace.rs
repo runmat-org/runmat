@@ -202,7 +202,8 @@ impl HostState {
             "UndefinedVariable",
             format!("Undefined variable: {name}"),
         );
-        error.failure_origin = runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
+        error.failure_origin =
+            runmat_runtime::runtime_error::RuntimeFailureOrigin::LanguageEvaluation;
         Err(error.into())
     }
 

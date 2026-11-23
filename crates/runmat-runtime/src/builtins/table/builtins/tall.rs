@@ -221,7 +221,12 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "tall", source))?;
     let plan = if let Some(read_size) = partition_rows {
-        DeferredTallPlan::whole_row_array_datastore(runtime.session_lease(), source, class, read_size)
+        DeferredTallPlan::whole_row_array_datastore(
+            runtime.session_lease(),
+            source,
+            class,
+            read_size,
+        )
     } else {
         DeferredTallPlan::in_memory(runtime.session_lease(), source, class)
     };
@@ -270,9 +275,10 @@ fn datastore_data<'a>(
     let dimension = descriptor
         .property("IterationDimension")
         .ok_or_else(unsupported)?;
-    let read_size = super::constructors::array_datastore_positive_double_integer(read_size, "ReadSize")
-        .map_err(|_| unsupported())
-        .and_then(|size| std::num::NonZeroUsize::new(size).ok_or_else(unsupported))?;
+    let read_size =
+        super::constructors::array_datastore_positive_double_integer(read_size, "ReadSize")
+            .map_err(|_| unsupported())
+            .and_then(|size| std::num::NonZeroUsize::new(size).ok_or_else(unsupported))?;
     if super::constructors::array_datastore_positive_double_integer(dimension, "IterationDimension")
         .map_err(|_| unsupported())?
         != 1
@@ -399,7 +405,12 @@ pub(crate) async fn gather_tall(
                 ))
                 .await?
         }
-        DeferredTallEvaluation::Pipeline { input, steps, extract_selectors, partition_rows } => {
+        DeferredTallEvaluation::Pipeline {
+            input,
+            steps,
+            extract_selectors,
+            partition_rows,
+        } => {
             use crate::unary_arithmetic::{evaluate_in_context, UnaryArithmeticOperation};
             use std::{future::Future, task::Poll};
 
@@ -444,14 +455,19 @@ pub(crate) async fn gather_tall(
                     }
                     DeferredTallStep::ExtractText(index) => {
                         let selector = extract_selectors.get(*index).ok_or_else(|| {
-                            error("gather", "RunMat:tall:MissingPlan", "the extraction step has no retained selector")
+                            error(
+                                "gather",
+                                "RunMat:tall:MissingPlan",
+                                "the extraction step has no retained selector",
+                            )
                         })?;
-                        let extraction = crate::builtins::strings::transform::extract::extract_retained_rows(
-                            runtime,
-                            result.value(),
-                            selector,
-                            partition_rows,
-                        );
+                        let extraction =
+                            crate::builtins::strings::transform::extract::extract_retained_rows(
+                                runtime,
+                                result.value(),
+                                selector,
+                                partition_rows,
+                            );
                         let selected = crate::execution::await_fenced_operation(
                             runtime,
                             captured.cancellation_token(),
@@ -506,7 +522,11 @@ pub(crate) fn extract_tall(
 ) -> BuiltinResult<Value> {
     let (runtime, captured) = require_unbounded_session(runtime, "extract")?;
     let plan = object.deferred_tall().ok_or_else(|| {
-        error("extract", "RunMat:tall:MissingPlan", "the tall value has no deferred execution plan")
+        error(
+            "extract",
+            "RunMat:tall:MissingPlan",
+            "the tall value has no deferred execution plan",
+        )
     })?;
     let session = runtime.session_lease();
     if plan.evaluation_in(&session).is_none() {

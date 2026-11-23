@@ -58,7 +58,10 @@ pub(crate) fn from_rooted_values_captured(
     )
     .map_err(error)?;
     let receipt = captured
-        .admit(runtime, HostAllocationPlan::new(0, retained).map_err(error)?)
+        .admit(
+            runtime,
+            HostAllocationPlan::new(0, retained).map_err(error)?,
+        )
         .map_err(error)?;
     let shape = match &receipt {
         Some(receipt) => {

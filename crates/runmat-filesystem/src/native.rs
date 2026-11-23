@@ -484,10 +484,7 @@ impl FsProvider for NativeFsProvider {
     }
 }
 
-pub(crate) fn atomic_replace_native(
-    path: &Path,
-    bytes: &[u8],
-) -> io::Result<AtomicReplaceOutcome> {
+pub(crate) fn atomic_replace_native(path: &Path, bytes: &[u8]) -> io::Result<AtomicReplaceOutcome> {
     atomic_replace::publish(path, bytes)
 }
 

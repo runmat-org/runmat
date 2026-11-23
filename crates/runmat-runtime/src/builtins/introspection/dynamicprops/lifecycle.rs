@@ -3,8 +3,8 @@ use super::metadata::{
     dynamic_error, dynamic_error_with_source, metadata_target_and_name, publication_error,
 };
 use super::{DYNAMIC_PROPERTY_CLASS, TARGET_FIELD, VALID_FIELD};
-use crate::BuiltinResult;
 use crate::object::handle_mutation::SelectedHandleMutation;
+use crate::BuiltinResult;
 use runmat_builtins::{DYNAMIC_ERROR_INVALID_METADATA, DYNAMIC_ERROR_INVALID_TARGET};
 use runmat_value::{HandleRef, ObjectInstance, Value};
 

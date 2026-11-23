@@ -106,8 +106,13 @@ pub(crate) fn set_legend_for_axes_for_property(
         LegendEdit::Update | LegendEdit::Hide => DecorationTransition::UpdateIfLive,
         LegendEdit::Remove => DecorationTransition::Remove,
     };
-    let (object_handle, figure_clone) =
-        with_decoration_mut(property, handle, axes_index, PlotObjectKind::Legend, transition, |state| {
+    let (object_handle, figure_clone) = with_decoration_mut(
+        property,
+        handle,
+        axes_index,
+        PlotObjectKind::Legend,
+        transition,
+        |state| {
             let exists = state
                 .figure
                 .axes_metadata(axes_index)
@@ -115,7 +120,9 @@ pub(crate) fn set_legend_for_axes_for_property(
             match edit {
                 LegendEdit::Remove => {
                     state.figure.set_axes_legend_enabled(axes_index, false);
-                    state.figure.set_axes_legend_style(axes_index, LegendStyle::default());
+                    state
+                        .figure
+                        .set_axes_legend_style(axes_index, LegendStyle::default());
                 }
                 LegendEdit::Show | LegendEdit::Hide => {
                     // Visibility changes preserve the logical legend and its style.
@@ -138,7 +145,8 @@ pub(crate) fn set_legend_for_axes_for_property(
                     }
                 }
             }
-        })?;
+        },
+    )?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(object_handle)
 }
@@ -185,9 +193,11 @@ pub(crate) fn set_axes_units_for_axes_for_property(
                 let source = AxesPositionUnits::parse(&metadata.units)
                     .ok_or(FigureError::AxesCharacterUnitsUnavailable)?;
                 let [_, _, width, height] = current.figure.position;
-                Some(source
-                    .convert(metadata.position, target, [width, height])
-                    .ok_or(FigureError::UnconvertibleAxesPosition)?)
+                Some(
+                    source
+                        .convert(metadata.position, target, [width, height])
+                        .ok_or(FigureError::UnconvertibleAxesPosition)?,
+                )
             }
         } else {
             None

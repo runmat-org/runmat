@@ -32,11 +32,11 @@ pub use array::{
     BuiltinObjectArrayFamily, ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError,
     ObjectArrayBuilder, ObjectArrayElementError, ObjectArrayQuote, ValidatedObjectArrayParts,
 };
+pub use build_plan_lease::BuildPlanSourceLease;
 pub use builder::{
     ExactObjectBuilder, ExactObjectQuote, ObjectClassPreparationError, ObjectEditInput,
     ObjectEditPreparationError, PreparedObjectClassName, UnboundedObjectBuilder,
 };
-pub use build_plan_lease::BuildPlanSourceLease;
 pub use containers_map::{
     ContainersMapEntry, ContainersMapKey, ContainersMapKeyType, ContainersMapStorage,
     ContainersMapValueClass, ContainersMapValueType,

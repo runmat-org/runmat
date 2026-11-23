@@ -261,7 +261,14 @@ pub(super) async fn read_all(
     let (transaction, captured) = cursor::begin(runtime, allocation, &descriptor, "readall")?;
     let authority = BatchAuthority::selected(runtime, allocation, &captured.generation)?;
     let table = if parallel {
-        parallel_read::scan(runtime, allocation, &descriptor, &captured.paths, &authority).await?
+        parallel_read::scan(
+            runtime,
+            allocation,
+            &descriptor,
+            &captured.paths,
+            &authority,
+        )
+        .await?
     } else {
         scan(
             runtime,
@@ -271,7 +278,8 @@ pub(super) async fn read_all(
             &captured.paths,
             ScanSelection::Suffix(None),
             "readall",
-        ).await?
+        )
+        .await?
     };
     cursor::before_publication(&authority, source.value(), &descriptor, "readall")?;
     drop(authority);

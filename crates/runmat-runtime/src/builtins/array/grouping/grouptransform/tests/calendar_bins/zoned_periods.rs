@@ -80,14 +80,26 @@ pub(super) fn check(method: Value) {
     let ny = "America/New_York";
     for (instants, unit) in [
         // A spring gap between two observations changes the observed offset.
-        ([instant(2024, 3, 10, 6, 30), instant(2024, 3, 10, 7, 30)], "hour"),
+        (
+            [instant(2024, 3, 10, 6, 30), instant(2024, 3, 10, 7, 30)],
+            "hour",
+        ),
         // A sample in the later fold cannot imply which earlier boundary is intended.
-        ([instant(2024, 11, 3, 6, 15), instant(2024, 11, 3, 6, 17)], "minute"),
+        (
+            [instant(2024, 11, 3, 6, 15), instant(2024, 11, 3, 6, 17)],
+            "minute",
+        ),
         // An exact opening transition is also unsupported.
-        ([instant(2024, 3, 10, 7, 0), instant(2024, 3, 10, 7, 10)], "hour"),
+        (
+            [instant(2024, 3, 10, 7, 0), instant(2024, 3, 10, 7, 10)],
+            "hour",
+        ),
         // Two transitions can lie in the span even when both observations
         // have the same offset and lie at unambiguous civil times.
-        ([instant(2024, 1, 2, 5, 0), instant(2024, 12, 2, 5, 0)], "hour"),
+        (
+            [instant(2024, 1, 2, 5, 0), instant(2024, 12, 2, 5, 0)],
+            "hour",
+        ),
     ] {
         let result = transform(
             tensor(&[1., 2.], 2, 1),

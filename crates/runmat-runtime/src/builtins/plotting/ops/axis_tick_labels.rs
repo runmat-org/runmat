@@ -188,7 +188,10 @@ fn current_ticks(
             axis_bounds(bounds, axis),
         )
     };
-    Ok(runmat_plot::plots::figure::numeric_ticks_for_readback(ticks.as_deref(), bounds).into_owned())
+    Ok(
+        runmat_plot::plots::figure::numeric_ticks_for_readback(ticks.as_deref(), bounds)
+            .into_owned(),
+    )
 }
 
 fn axis_ticks(

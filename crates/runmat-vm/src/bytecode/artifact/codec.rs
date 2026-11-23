@@ -54,11 +54,13 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
     );
     let (body, revision) = match decoded {
         Ok(body) => (body, InstructionWireRevision::default()),
-        Err(error @ InterpreterPayloadError::UnsupportedRevision {
-            field: InterpreterRevisionField::Bytecode,
-            actual,
-            ..
-        }) => {
+        Err(
+            error @ InterpreterPayloadError::UnsupportedRevision {
+                field: InterpreterRevisionField::Bytecode,
+                actual,
+                ..
+            },
+        ) => {
             let revision = InstructionWireRevision::from_bytecode(actual).ok_or(error)?;
             let body = decode_envelope(
                 bytes,
@@ -164,11 +166,13 @@ pub fn decode_interpreter_program_v2(
     );
     let (body, revision) = match decoded {
         Ok(body) => (body, InstructionWireRevision::default()),
-        Err(error @ InterpreterPayloadError::UnsupportedRevision {
-            field: InterpreterRevisionField::Bytecode,
-            actual,
-            ..
-        }) => {
+        Err(
+            error @ InterpreterPayloadError::UnsupportedRevision {
+                field: InterpreterRevisionField::Bytecode,
+                actual,
+                ..
+            },
+        ) => {
             let revision = InstructionWireRevision::from_bytecode(actual).ok_or(error)?;
             let body = decode_envelope(
                 bytes,

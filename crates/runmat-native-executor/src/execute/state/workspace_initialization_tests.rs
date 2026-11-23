@@ -465,25 +465,44 @@ fn native_named_workspace_read_prefers_the_slot_then_its_registered_constant() {
         let operand = MirOperand::Local(MirLocalId(0));
         let workspace = state.workspace.as_ref().unwrap().service();
 
-        assert_eq!(materialize_operand(&mut state, &operand).unwrap(), Value::Bool(true));
+        assert_eq!(
+            materialize_operand(&mut state, &operand).unwrap(),
+            Value::Bool(true)
+        );
         assert!(state.local_reference(0).unwrap().is_null());
-        assert!(workspace.try_lookup_with_context(&runtime, "true").unwrap().is_none());
+        assert!(workspace
+            .try_lookup_with_context(&runtime, "true")
+            .unwrap()
+            .is_none());
 
-        workspace.assign_with_context(&runtime, "true", Value::Bool(false)).unwrap();
+        workspace
+            .assign_with_context(&runtime, "true", Value::Bool(false))
+            .unwrap();
         state.reconcile_external_workspace().unwrap();
-        assert_eq!(materialize_operand(&mut state, &operand).unwrap(), Value::Bool(false));
+        assert_eq!(
+            materialize_operand(&mut state, &operand).unwrap(),
+            Value::Bool(false)
+        );
 
         workspace.remove_with_context(&runtime, "true").unwrap();
         state.reconcile_external_workspace().unwrap();
-        assert_eq!(materialize_operand(&mut state, &operand).unwrap(), Value::Bool(true));
+        assert_eq!(
+            materialize_operand(&mut state, &operand).unwrap(),
+            Value::Bool(true)
+        );
         assert!(state.local_reference(0).unwrap().is_null());
 
-        let mut omitted = named_local_state_with(runtime.clone(), None, vec![NativeLocalId(0)], "true");
-        assert!(matches!(materialize_operand(&mut omitted, &operand), Err(NativeExecutorError::Runtime(error))
-            if error.identifier() == Some("RunMat:NotEnoughInputs")));
+        let mut omitted =
+            named_local_state_with(runtime.clone(), None, vec![NativeLocalId(0)], "true");
+        assert!(
+            matches!(materialize_operand(&mut omitted, &operand), Err(NativeExecutorError::Runtime(error))
+            if error.identifier() == Some("RunMat:NotEnoughInputs"))
+        );
         let mut unknown = named_local_state_with(runtime, None, Vec::new(), "unassigned_name");
-        assert!(matches!(materialize_operand(&mut unknown, &operand), Err(NativeExecutorError::Runtime(error))
-            if error.identifier() == Some("RunMat:UndefinedVariable")));
+        assert!(
+            matches!(materialize_operand(&mut unknown, &operand), Err(NativeExecutorError::Runtime(error))
+            if error.identifier() == Some("RunMat:UndefinedVariable"))
+        );
     });
 }
 

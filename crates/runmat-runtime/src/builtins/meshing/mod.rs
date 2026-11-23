@@ -176,8 +176,18 @@ pub async fn load_builtin(mesh_path: String, evidence_path: String) -> BuiltinRe
     let [mesh, evidence] = paths.as_slice() else {
         unreachable!("exactly the two input paths were captured");
     };
-    let mesh_bytes = read(mesh, &mesh_path, SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64).await?;
-    let evidence_bytes = read(evidence, &evidence_path, MeshingEvidence::LIMITS.maximum_encoded_bytes as u64).await?;
+    let mesh_bytes = read(
+        mesh,
+        &mesh_path,
+        SolverMeshArtifact::LIMITS.maximum_encoded_bytes as u64,
+    )
+    .await?;
+    let evidence_bytes = read(
+        evidence,
+        &evidence_path,
+        MeshingEvidence::LIMITS.maximum_encoded_bytes as u64,
+    )
+    .await?;
     let artifact = SolverMeshArtifact::canonical_decode_with_cancellation(&mesh_bytes, &selection)
         .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     let evidence = MeshingEvidence::canonical_decode(&evidence_bytes)
@@ -193,9 +203,14 @@ pub async fn load_builtin(mesh_path: String, evidence_path: String) -> BuiltinRe
     if evidence.resources.generated_nodes != artifact.topology.nodes.len() as u64
         || evidence.resources.generated_elements != artifact.generated_element_count()
     {
-        return Err(error(LOAD_NAME, "meshing evidence does not match the mesh entity counts"));
+        return Err(error(
+            LOAD_NAME,
+            "meshing evidence does not match the mesh entity counts",
+        ));
     }
-    selection.check().map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
+    selection
+        .check()
+        .map_err(|cause| error(LOAD_NAME, cause.to_string()))?;
     mesh_object(MeshPayload { artifact, evidence })
 }
 

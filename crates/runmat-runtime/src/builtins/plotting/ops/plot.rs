@@ -746,9 +746,7 @@ pub(crate) mod tests {
         .expect("plot should return a handle");
         let figure_handle = current_figure_handle();
         let axes = current_axes_handle_for_figure(figure_handle).unwrap();
-        let limits = || {
-            get_builtin(vec![Value::Num(axes), Value::String("XLim".into())]).unwrap()
-        };
+        let limits = || get_builtin(vec![Value::Num(axes), Value::String("XLim".into())]).unwrap();
         let geometry = || {
             clone_figure(figure_handle)
                 .unwrap()
@@ -794,7 +792,10 @@ pub(crate) mod tests {
         ]))
         .expect("plot should replace the selected series");
         let replacement_bounds = geometry();
-        assert_eq!((replacement_bounds.min.x, replacement_bounds.max.x), (-4., 6.));
+        assert_eq!(
+            (replacement_bounds.min.x, replacement_bounds.max.x),
+            (-4., 6.)
+        );
         assert_ne!(initial_limits, limits());
 
         set_hold(HoldMode::On);

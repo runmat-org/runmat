@@ -77,24 +77,20 @@ mod tests {
         first.set_compat_mode(runmat_parser::CompatMode::RunMat);
         assert!(!first.user_path_hydrated);
         first.install_application_settings(shared.clone()).unwrap();
-        assert!(
-            first
-                .runtime_context
-                .service_ports()
-                .preferences()
-                .is_some()
-        );
+        assert!(first
+            .runtime_context
+            .service_ports()
+            .preferences()
+            .is_some());
         assert!(first.runtime_context.service_ports().user_path().is_some());
         execute(
             &mut first,
             "setpref('Example', 'Value', 7); userpath('relative/MiXeD');",
         );
         assert!(first.user_path_hydrated);
-        assert!(
-            first
-                .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
-                .is_err()
-        );
+        assert!(first
+            .install_application_settings(Rc::new(IsolatedMemoryPreferenceService::new()))
+            .is_err());
         execute(
             &mut first,
             "assert(getpref('Example', 'Value') == 7); assert(strcmp(userpath(), 'relative/MiXeD'));",
@@ -137,14 +133,12 @@ mod tests {
         );
         assert!(later.user_path_hydrated);
         let expected = std::path::Path::new(root).join("relative/MiXeD");
-        assert!(
-            later
-                .runtime_context
-                .search_path()
-                .unwrap()
-                .current_string()
-                .starts_with(expected.to_str().unwrap())
-        );
+        assert!(later
+            .runtime_context
+            .search_path()
+            .unwrap()
+            .current_string()
+            .starts_with(expected.to_str().unwrap()));
         drop(later);
 
         let mut independent =

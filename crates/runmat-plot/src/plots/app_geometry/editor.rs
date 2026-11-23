@@ -130,7 +130,10 @@ impl AppFrameGeometry {
         control: &GraphicsReceiverRef,
         bounds: [f32; 4],
     ) {
-        if !self.editor_region(control).is_some_and(|editor| editor.bounds == bounds) {
+        if !self
+            .editor_region(control)
+            .is_some_and(|editor| editor.bounds == bounds)
+        {
             return;
         }
         let [left, top, right, bottom] = bounds;
@@ -333,7 +336,8 @@ impl AppEditorFocus {
     /// Capture the open focus for a contextual action without authoring text.
     pub fn open_receipt(&self) -> Option<AppEditorReceipt> {
         let binding = self.editor.binding.lock().expect("editor focus poisoned");
-        self.is_live_in(&binding).then(|| self.receipt(&binding, false))
+        self.is_live_in(&binding)
+            .then(|| self.receipt(&binding, false))
     }
 
     #[cfg(feature = "gui")]
@@ -412,7 +416,10 @@ pub struct AppEditorReceipt {
 }
 
 impl AppEditorReceipt {
-    #[cfg(all(feature = "egui-overlay", any(test, all(feature = "web", target_arch = "wasm32"))))]
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(test, all(feature = "web", target_arch = "wasm32"))
+    ))]
     pub(super) fn open_focus_center(&self, frame: &Frame) -> Option<[f32; 2]> {
         let editor = frame.editor.as_ref()?;
         if !self.owns_open_focus(&frame.figure, &frame.scene, &frame.input, editor)
@@ -430,12 +437,14 @@ impl AppEditorReceipt {
     pub(super) fn editor_remained_in(&self, frame: &Frame) -> bool {
         !self.commit
             && self.figure.shares_lease(&frame.figure)
-            && frame.editor.as_ref().is_some_and(|editor| {
-                Arc::ptr_eq(editor, &self.editor) && editor.is_open()
-            })
-            && frame.presented.as_ref().is_some_and(|geometry| {
-                geometry.matches_editor(&self.editor)
-            })
+            && frame
+                .editor
+                .as_ref()
+                .is_some_and(|editor| Arc::ptr_eq(editor, &self.editor) && editor.is_open())
+            && frame
+                .presented
+                .as_ref()
+                .is_some_and(|geometry| geometry.matches_editor(&self.editor))
     }
 
     pub(super) fn owns_open_focus(

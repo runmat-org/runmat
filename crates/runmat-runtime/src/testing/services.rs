@@ -84,7 +84,8 @@ pub fn install_test_services(services: RuntimeTestServices) -> TestServicesGuard
 
 /// Select the explicit original session without relying on ambient TLS.
 pub fn install_test_services_in(
-    runtime: &RuntimeContext, services: RuntimeTestServices,
+    runtime: &RuntimeContext,
+    services: RuntimeTestServices,
 ) -> TestServicesGuard {
     install_test_services_for_state(Some(Rc::clone(runtime.state())), services)
 }
@@ -124,7 +125,9 @@ pub(crate) fn run_test_suite_in_context(
 ) -> BuiltinResult<rooted_continuation::RuntimeContinuationFuture<'static, RootedValue>> {
     let method = match output.execution {
         super::TestRunnerExecution::Serial => "matlab.unittest.TestRunner.run",
-        super::TestRunnerExecution::SelectedLocalProcessPool => "matlab.unittest.TestRunner.runInParallel",
+        super::TestRunnerExecution::SelectedLocalProcessPool => {
+            "matlab.unittest.TestRunner.runInParallel"
+        }
     };
     let service = match runtime.as_ref() {
         Some(runtime) => runtime.state().test_services.borrow().last().cloned(),
@@ -132,13 +135,17 @@ pub(crate) fn run_test_suite_in_context(
     };
     let Some(service) = service else {
         let message = match output.execution {
-            super::TestRunnerExecution::Serial => "TestRunner.run requires an active Core test executor",
-            super::TestRunnerExecution::SelectedLocalProcessPool => "TestRunner.runInParallel requires an active Core test executor",
+            super::TestRunnerExecution::Serial => {
+                "TestRunner.run requires an active Core test executor"
+            }
+            super::TestRunnerExecution::SelectedLocalProcessPool => {
+                "TestRunner.runInParallel requires an active Core test executor"
+            }
         };
         return Err(crate::build_runtime_error(message)
-        .with_identifier("RunMat:Testing:RequiresExecutor")
-        .with_builtin(method)
-        .build());
+            .with_identifier("RunMat:Testing:RequiresExecutor")
+            .with_builtin(method)
+            .build());
     };
     let root = match runtime.as_ref() {
         Some(runtime) => RootedValueLease::for_value_slices_in_context(

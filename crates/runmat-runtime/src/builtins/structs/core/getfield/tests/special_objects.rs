@@ -123,9 +123,12 @@ fn getfield_exception_stack_preserves_typed_sources_and_true_empty() {
         crate::build_runtime_error("caught without a source basis").build(),
     );
     for unavailable in [legacy, missing] {
-        let error = run_getfield(Value::MException(unavailable), vec![Value::from("stack")])
-            .unwrap_err();
-        assert_eq!(error.identifier(), Some("RunMat:MException:StackUnavailable"));
+        let error =
+            run_getfield(Value::MException(unavailable), vec![Value::from("stack")]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:MException:StackUnavailable")
+        );
     }
 }
 

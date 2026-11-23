@@ -417,10 +417,14 @@ fn typed_dotted_invoke_distinguishes_callable_member_from_member_indexing() {
     {
         let _entry = runtime.enter();
         let plan = runtime
-            .empty_build_plan_at("/plan", crate::context::BuildPlanProjectProjection::ConfirmedAbsent)
+            .empty_build_plan_at(
+                "/plan",
+                crate::context::BuildPlanProjectProjection::ConfirmedAbsent,
+            )
             .expect("ordinary detached Plan");
         let dot_call =
-            ObjectSubscriptPath::new(ObjectSubscript::dotted_invoke("run", vec![]).to_vec()).unwrap();
+            ObjectSubscriptPath::new(ObjectSubscript::dotted_invoke("run", vec![]).to_vec())
+                .unwrap();
         let error = block_on(read_subscript_path_in_context(
             &runtime,
             plan.value().clone(),

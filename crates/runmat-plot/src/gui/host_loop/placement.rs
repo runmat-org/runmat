@@ -393,7 +393,9 @@ impl Win32Extent {
         // reapplies the destination monitor's non-client decorations. The
         // outer physical size is not a useful cross-DPI invariant.
         let old = winit::dpi::PhysicalSize::new(before.client[0], before.client[1]);
-        let expected = old.to_logical::<f64>(before.scale()).to_physical::<u32>(self.scale());
+        let expected = old
+            .to_logical::<f64>(before.scale())
+            .to_physical::<u32>(self.scale());
         self.client == [expected.width, expected.height]
     }
 }
@@ -412,16 +414,32 @@ mod tests {
             dpi: 96,
         };
         assert!(before.retains_size(before));
-        assert!(!Win32Extent { outer: [657, 518], ..before }.retains_size(before));
-        assert!(!Win32Extent { client: [638, 479], ..before }.retains_size(before));
+        assert!(!Win32Extent {
+            outer: [657, 518],
+            ..before
+        }
+        .retains_size(before));
+        assert!(!Win32Extent {
+            client: [638, 479],
+            ..before
+        }
+        .retains_size(before));
         let scaled = Win32Extent {
             outer: [985, 776],
             client: [959, 719],
             dpi: 144,
         };
         assert!(scaled.retains_size(before));
-        assert!(!Win32Extent { client: [958, 719], ..scaled }.retains_size(before));
-        assert!(!Win32Extent { client: before.client, ..scaled }.retains_size(before));
+        assert!(!Win32Extent {
+            client: [958, 719],
+            ..scaled
+        }
+        .retains_size(before));
+        assert!(!Win32Extent {
+            client: before.client,
+            ..scaled
+        }
+        .retains_size(before));
     }
 
     #[test]

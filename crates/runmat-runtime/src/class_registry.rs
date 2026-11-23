@@ -95,8 +95,7 @@ pub(crate) fn lookup_value_receiver_property(
         return lookup_property(object.class_name(), name)
             .map(|(property, owner)| (receiver_property_declaration(property), owner));
     }
-    let (declaration_index, property) =
-        runmat_builtins::PortfolioProperty::stored_member(&name.0)?;
+    let (declaration_index, property) = runmat_builtins::PortfolioProperty::stored_member(&name.0)?;
     object.property(property.name())?;
     let attrs = property.attributes();
     Some((
@@ -951,7 +950,10 @@ pub(crate) fn may_have_named_instance_method(class: &ClassIdentity, method: &str
                 break;
             };
             if nearest.is_none() {
-                nearest = definition.methods.get(method).map(|method| !method.is_static);
+                nearest = definition
+                    .methods
+                    .get(method)
+                    .map(|method| !method.is_static);
             }
             if nearest == Some(true) {
                 return true;

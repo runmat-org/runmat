@@ -12,13 +12,13 @@ mod row_append;
 #[cfg(any(test, feature = "portfolio-qualification"))]
 mod static_levels;
 pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
-pub(in crate::builtins::table) use levels::{
-    nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
-    nominal_levels, nominal_set_labels,
-};
 pub(crate) use clip::clip_categorical;
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
+};
+pub(in crate::builtins::table) use levels::{
+    nominal_add_levels, nominal_drop_levels, nominal_is_level, nominal_level_counts,
+    nominal_levels, nominal_set_labels,
 };
 pub(crate) use mat::restore_categorical_mat;
 pub(in crate::builtins::table) use row_append::CategoricalRowAppend;
@@ -524,7 +524,8 @@ fn categorical_object_from_code_tensor(
 ) -> BuiltinResult<Value> {
     let category_count = categories.len();
     let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(class, 4);
-    let categories = StringArray::new(categories, vec![1, category_count]).map_err(invalid_variable)?;
+    let categories =
+        StringArray::new(categories, vec![1, category_count]).map_err(invalid_variable)?;
     for (name, value) in categorical_code_fields(codes, categories, ordinal, protected) {
         object.insert(name.to_owned(), value);
     }

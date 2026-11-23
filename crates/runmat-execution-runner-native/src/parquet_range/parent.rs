@@ -34,9 +34,7 @@ pub async fn receive_selected_parquet_partition(
         let message: WorkerProcessMessage = serde_json::from_slice(&payload).map_err(protocol)?;
         drop(payload);
         match message {
-            WorkerProcessMessage::ParquetRange { request }
-                if frame_len <= MAX_REQUEST_FRAME =>
-            {
+            WorkerProcessMessage::ParquetRange { request } if frame_len <= MAX_REQUEST_FRAME => {
                 let reply = until_stopped(port, &work_should_stop, async {
                     port.exchange(port.task().assignment(), request)
                         .await

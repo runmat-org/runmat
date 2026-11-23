@@ -298,7 +298,9 @@ impl GraphBatchSubmission {
                 ));
             }
             if self.is_script_workspace() {
-                attachments.require_data_only().map_err(NativeExecutionError::Protocol)?;
+                attachments
+                    .require_data_only()
+                    .map_err(NativeExecutionError::Protocol)?;
             }
             attachments
                 .validate()

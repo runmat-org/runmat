@@ -59,7 +59,10 @@ pub(super) fn clear_registered_axes_children(
                     let (figure, axes) = child.figure_axes();
                     // Colorbars are figure children associated with the axes.
                     if figure != handle
-                        || matches!(child, PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_))
+                        || matches!(
+                            child,
+                            PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_)
+                        )
                     {
                         return PlotChildEdit::Keep;
                     }

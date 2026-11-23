@@ -118,7 +118,8 @@ impl ParquetPartitionResults {
     /// A terminal result cannot skip rows, omit batches or certify a prefix.
     /// The caller must also prove that every staged batch was acknowledged.
     pub fn finish(self, batch_count: u64) -> io::Result<()> {
-        if self.pending_rows.is_some() || self.next_batch != batch_count || self.remaining_rows != 0 {
+        if self.pending_rows.is_some() || self.next_batch != batch_count || self.remaining_rows != 0
+        {
             return Err(invalid("Parquet worker partition is incomplete"));
         }
         Ok(())

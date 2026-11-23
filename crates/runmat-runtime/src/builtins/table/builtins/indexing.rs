@@ -33,7 +33,9 @@ pub(crate) async fn nominal_setlabels(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     if rest.len() > 1 {
-        return Err(invalid_argument("setlabels accepts only one list of selected levels"));
+        return Err(invalid_argument(
+            "setlabels accepts only one list of selected levels",
+        ));
     }
     nominal_set_labels(runtime.as_ref(), value, labels, rest.first()).await
 }
@@ -64,7 +66,9 @@ pub(crate) async fn nominal_droplevels(
     rest: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
     if rest.len() > 1 {
-        return Err(invalid_argument("droplevels accepts only one list of labels"));
+        return Err(invalid_argument(
+            "droplevels accepts only one list of labels",
+        ));
     }
     nominal_drop_levels(runtime.as_ref(), value, rest.first()).await
 }

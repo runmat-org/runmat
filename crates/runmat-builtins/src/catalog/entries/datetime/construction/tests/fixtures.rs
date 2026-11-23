@@ -3,7 +3,11 @@ use runmat_types::{
     NumericFact, OutputSelection, RequestedOutputCount, ShapeFact, ValueFact, ValueKindFact,
 };
 
-pub(super) fn request(arguments: Vec<ValueFact>, literals: Vec<LiteralValue>, outputs: usize) -> CallRequest {
+pub(super) fn request(
+    arguments: Vec<ValueFact>,
+    literals: Vec<LiteralValue>,
+    outputs: usize,
+) -> CallRequest {
     CallRequest {
         arguments,
         literals: LiteralContext::new(literals),

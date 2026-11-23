@@ -2,7 +2,8 @@
 //! as pointer callbacks. They never create a host gesture or drain the queue.
 
 use super::super::{
-    graphics_receiver, map_figure_error, registry, FigureState, GraphicsPropertySelection, PlotRegistry,
+    graphics_receiver, map_figure_error, registry, FigureState, GraphicsPropertySelection,
+    PlotRegistry,
 };
 use super::{retain_behavior_in_context, PlotCallableToken};
 use crate::builtins::plotting::coordinate_admission::CoordinateWork;
@@ -104,49 +105,88 @@ impl LifecycleAction {
             .with_selected_foreground_graphics(runtime.service_ports());
         selected = selected.with_service_ports(services);
         let work = CoordinateWork::admit(Some(runtime), self.name)?;
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
         let foreground_policy = super::super::app_control::foreground_lifecycle_policy(
-            runtime, receiver, self.name == "DeleteFcn",
+            runtime,
+            receiver,
+            self.name == "DeleteFcn",
         );
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
-        let foreground_queue = runtime.service_ports().graphics_callback_queue()
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
+        let foreground_queue = runtime
+            .service_ports()
+            .graphics_callback_queue()
             .and_then(crate::context::WeakRuntimeGraphicsCallbackQueue::upgrade)
-            .filter(|queue| !queue.has_active_callback() && runtime.graphics_callback_mutation().is_none())
+            .filter(|queue| {
+                !queue.has_active_callback() && runtime.graphics_callback_mutation().is_none()
+            })
             .filter(|_| foreground_policy.is_some());
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
-        if foreground_queue.is_none() && foreground_policy.is_some_and(|(_, _, interruptible)| !interruptible) {
-            return Err(error(self.name, "a noninterruptible lifecycle requires its foreground callback frame"));
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
+        if foreground_queue.is_none()
+            && foreground_policy.is_some_and(|(_, _, interruptible)| !interruptible)
+        {
+            return Err(error(
+                self.name,
+                "a noninterruptible lifecycle requires its foreground callback frame",
+            ));
         }
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
-        let foreground = foreground_queue.as_ref()
-            .map(|queue| queue.begin_control_foreground_lifecycle(runtime, receiver, self.name == "DeleteFcn"))
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
+        let foreground = foreground_queue
+            .as_ref()
+            .map(|queue| {
+                queue.begin_control_foreground_lifecycle(
+                    runtime,
+                    receiver,
+                    self.name == "DeleteFcn",
+                )
+            })
             .transpose()?;
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
         if let Some(foreground) = &foreground {
             selected = selected.with_foreground_graphics_lifecycle(foreground.permit());
         }
         let check = || {
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
             if foreground.as_ref().is_some_and(|scope| !scope.is_live()) {
-                return Err(error(self.name, "the selected lifecycle callback owner retired"));
+                return Err(error(
+                    self.name,
+                    "the selected lifecycle callback owner retired",
+                ));
             }
             if !cancellation.same_generation(&runtime.cancellation()) {
                 return Err(error(self.name, "lifecycle invocation was replaced"));
@@ -228,7 +268,15 @@ pub(in super::super) async fn invoke_callable(
     // Lifecycle calls have no typed interaction event.
     let empty_event = Tensor::new(Vec::new(), vec![0, 0])
         .map_err(|cause| super::super::super::plotting_error(name, cause))?;
-    invoke_bound(runtime, work, source.value(), &Value::Tensor(empty_event), callable, name).await
+    invoke_bound(
+        runtime,
+        work,
+        source.value(),
+        &Value::Tensor(empty_event),
+        callable,
+        name,
+    )
+    .await
 }
 
 pub(in super::super) async fn invoke_bound(

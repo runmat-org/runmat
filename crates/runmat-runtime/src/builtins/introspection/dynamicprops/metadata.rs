@@ -512,13 +512,17 @@ pub fn metadata_assignment(
         )
     };
     let selected = SelectedHandleMutation::capture(runtime, &target).map_err(error)?;
-    let mut definition = selected.original().dynamic_property(&name).cloned().ok_or_else(|| {
-        dynamic_error(
-            DYNAMIC_PROPERTY_CLASS,
-            &DYNAMIC_ERROR_INVALID_METADATA,
-            format!("dynamic property '{name}' no longer exists"),
-        )
-    })?;
+    let mut definition = selected
+        .original()
+        .dynamic_property(&name)
+        .cloned()
+        .ok_or_else(|| {
+            dynamic_error(
+                DYNAMIC_PROPERTY_CLASS,
+                &DYNAMIC_ERROR_INVALID_METADATA,
+                format!("dynamic property '{name}' no longer exists"),
+            )
+        })?;
     match field {
         "GetAccess" => definition.get_access = metadata_access(runtime, &value, field)?,
         "SetAccess" => definition.set_access = metadata_access(runtime, &value, field)?,
@@ -584,7 +588,9 @@ pub fn metadata_assignment(
                 )
             })?;
     }
-    selected.publish_object(replacement, |_| Ok(())).map_err(error)?;
+    selected
+        .publish_object(replacement, |_| Ok(()))
+        .map_err(error)?;
     *metadata = projected_object.clone();
     Ok(true)
 }

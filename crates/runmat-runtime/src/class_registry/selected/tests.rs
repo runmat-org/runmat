@@ -289,7 +289,9 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             Poll::Ready(Ok(()))
         ));
         assert!(matches!(
-            wait("packet", Some(packet(3.0, true))).as_mut().poll(&mut cx),
+            wait("packet", Some(packet(3.0, true)))
+                .as_mut()
+                .poll(&mut cx),
             Poll::Ready(Ok(()))
         ));
         let handles = Value::Cell(CellArray::new(vec![receiver.clone()], 1, 1).unwrap());
@@ -317,7 +319,10 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             ))
             .unwrap();
         }
-        assert!(matches!(transient.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+        assert!(matches!(
+            transient.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
         let mut nested = wait("packet", Some(packet(8.0, true)));
         assert!(nested.as_mut().poll(&mut cx).is_pending());
         for number in [8.0, 3.0] {
@@ -363,6 +368,9 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             0,
         ))
         .unwrap();
-        assert!(matches!(retired.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+        assert!(matches!(
+            retired.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
     });
 }

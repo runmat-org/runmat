@@ -195,7 +195,9 @@ pub(super) async fn create_study_object_from_args(
             .and_then(|mesh| mesh.evidence_path.clone()),
     };
     let value = study_to_object_with_generators(spec, frozen_generators)?;
-    let locations = persisted_mesh.map(|mesh| mesh.native_locations).unwrap_or_default();
+    let locations = persisted_mesh
+        .map(|mesh| mesh.native_locations)
+        .unwrap_or_default();
     attach_mesh_locations(STUDY_NAME, value, locations.into())
 }
 
@@ -304,8 +306,10 @@ pub(super) fn create_sweep_object_from_args(
         studies: studies.iter().map(|study| study.study.clone()).collect(),
         fail_fast,
     };
-    let locations: std::sync::Arc<[_]> = studies.iter()
-        .flat_map(|study| study.mesh_locations.iter().cloned()).collect();
+    let locations: std::sync::Arc<[_]> = studies
+        .iter()
+        .flat_map(|study| study.mesh_locations.iter().cloned())
+        .collect();
     let inventory = FrozenStudyGeneratorInventory::new(
         SWEEP_NAME,
         &studies
@@ -1075,7 +1079,9 @@ pub(super) fn attach_mesh_locations(
     }
     let runtime = crate::context::legacy::active();
     crate::context::host_allocation::require_unbounded_workspace(
-        runtime.as_ref(), builtin, "a native mesh location is a live session attachment",
+        runtime.as_ref(),
+        builtin,
+        "a native mesh location is a live session attachment",
     )?;
     let Value::Object(object) = value else {
         unreachable!("a study or sweep projection returns a value object")

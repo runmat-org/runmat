@@ -331,10 +331,12 @@ impl WebGraphicsAttachment {
             .upgrade()
             .filter(|queue| queue.belongs_to(runtime.local_identity()))
             .ok_or_else(|| error("selected app input callback queue retired"))?;
-        if !self.is_selected(runtime) || execution.is_some_and(|execution| {
-            !execution.matches_queue(&queue, runtime)
-                || !self.0.accepts_foreground(&selected, execution)
-        }) {
+        if !self.is_selected(runtime)
+            || execution.is_some_and(|execution| {
+                !execution.matches_queue(&queue, runtime)
+                    || !self.0.accepts_foreground(&selected, execution)
+            })
+        {
             return Err(error(
                 "app input belongs to a different or retired execution",
             ));
@@ -353,9 +355,11 @@ impl WebGraphicsAttachment {
     ) -> Result<WebGraphicsInputRequest, RuntimeError> {
         let (selected, queue) = self.select_app_input(runtime, surface, epoch, execution)?;
         let editor_input = match &event {
-            WebGraphicsInputEvent::EditorContext { focus_generation, press, release } => {
-                Some((*focus_generation, Some((*press, *release))))
-            }
+            WebGraphicsInputEvent::EditorContext {
+                focus_generation,
+                press,
+                release,
+            } => Some((*focus_generation, Some((*press, *release)))),
             WebGraphicsInputEvent::EditorContextKey { focus_generation } => {
                 Some((*focus_generation, None))
             }
@@ -364,19 +368,29 @@ impl WebGraphicsAttachment {
         let editor_owner = match editor_input {
             Some((focus_generation, contacts)) => {
                 let focused = selected.editor.borrow();
-                let focus = focused.as_ref().and_then(|editor| {
-                    editor.context_focus(focus_generation, contacts, execution)
-                }).ok_or_else(|| error("context input belongs to a retired editor focus"))?;
+                let focus = focused
+                    .as_ref()
+                    .and_then(|editor| editor.context_focus(focus_generation, contacts, execution))
+                    .ok_or_else(|| error("context input belongs to a retired editor focus"))?;
                 selected.port.check_app_editor(runtime, surface, focus)?;
                 if !state::app_menu::editor_context_available(runtime, focus) {
                     return Ok(WebGraphicsInputRequest::NoCallback);
                 }
-                Some(focus.open_receipt().ok_or_else(|| error("context editor focus retired"))?)
+                Some(
+                    focus
+                        .open_receipt()
+                        .ok_or_else(|| error("context editor focus retired"))?,
+                )
             }
             None => None,
         };
         let (receipt, opening, picking) = selected.port.render_app_input(
-            runtime, surface, event, &queue, execution, editor_owner.as_ref(),
+            runtime,
+            surface,
+            event,
+            &queue,
+            execution,
+            editor_owner.as_ref(),
         )?;
         if let Some(picking) = picking {
             return Ok(WebGraphicsInputRequest::ContextPicking(picking));
@@ -394,7 +408,11 @@ impl WebGraphicsAttachment {
             gesture,
             &queue.host_admission_token(),
             execution,
-        )?.map_or(WebGraphicsInputRequest::NoCallback, WebGraphicsInputRequest::Callback))
+        )?
+        .map_or(
+            WebGraphicsInputRequest::NoCallback,
+            WebGraphicsInputRequest::Callback,
+        ))
     }
 
     pub fn new(
@@ -449,7 +467,9 @@ impl WebGraphicsAttachment {
         maximum_snapshot_bytes: NonZeroUsize,
     ) -> Result<Self, RuntimeError> {
         if staged_edit_fields && (!cfg!(feature = "menu-qualification") || opener.is_none()) {
-            return Err(error("staged edit fields require the qualified Browser app host"));
+            return Err(error(
+                "staged edit fields require the qualified Browser app host",
+            ));
         }
         if !callbacks
             .upgrade()
@@ -557,7 +577,11 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         // The embedding host must explicitly opt in on this exact attachment.
         self.0.staged_edit_fields
             && !self.0.retired.get()
-            && self.0.callbacks.upgrade().is_some_and(|queue| !queue.is_closed())
+            && self
+                .0
+                .callbacks
+                .upgrade()
+                .is_some_and(|queue| !queue.is_closed())
     }
 
     #[cfg(feature = "menu-qualification")]
@@ -566,7 +590,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             && self.0.identity == runtime.local_identity()
             && self.0.callbacks.upgrade().is_some_and(|queue| {
                 queue.belongs_to(runtime.local_identity())
-                    && runtime.service_ports().graphics_callback_queue()
+                    && runtime
+                        .service_ports()
+                        .graphics_callback_queue()
                         .is_some_and(|selected| selected.points_to(&queue))
             })
             && (self.0.opener.is_some() || self.0.routes.borrow().live_routes().next().is_some())
@@ -585,7 +611,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
     ) -> Result<super::graphics_presentation::RuntimeGridScrollCompletion<'a>, RuntimeError> {
         self.0.check(runtime)?;
         let receiver = request.figure().clone();
-        let selected = self.0.figure_selection(&receiver)
+        let selected = self
+            .0
+            .figure_selection(&receiver)
             .ok_or_else(|| error("no selected canvas owns the Grid Figure"))?;
         let generation = runtime.cancellation();
         let check = move |selected: &Rc<Selection>| {
@@ -593,7 +621,10 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             if runtime.execution_assignment().is_some()
                 || generation.is_cancelled()
                 || !generation.same_generation(&runtime.cancellation())
-                || !self.0.figure_selection(&receiver).is_some_and(|current| Rc::ptr_eq(selected, &current))
+                || !self
+                    .0
+                    .figure_selection(&receiver)
+                    .is_some_and(|current| Rc::ptr_eq(selected, &current))
                 || !self.supports_app_grid_scroll(runtime)
             {
                 return Err(error("Grid scroll belongs to another invocation or canvas"));
@@ -619,7 +650,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
     ) -> Result<RuntimeContextPopupCompletion<'a>, RuntimeError> {
         self.0.check(runtime)?;
         let receiver = request.figure().clone();
-        let selected = self.0.figure_selection(&receiver)
+        let selected = self
+            .0
+            .figure_selection(&receiver)
             .ok_or_else(|| error("no selected canvas owns the ContextMenu Figure"))?;
         let generation = runtime.cancellation();
         let check = move |selected: &Rc<Selection>| {
@@ -627,7 +660,10 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             if runtime.execution_assignment().is_some()
                 || generation.is_cancelled()
                 || !generation.same_generation(&runtime.cancellation())
-                || !self.0.figure_selection(&receiver).is_some_and(|current| Rc::ptr_eq(selected, &current))
+                || !self
+                    .0
+                    .figure_selection(&receiver)
+                    .is_some_and(|current| Rc::ptr_eq(selected, &current))
                 || !runtime
                     .service_ports()
                     .graphics_presentation()
@@ -730,17 +766,13 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             ));
         }
         if request.callbacks == GraphicsCallbackPolicy::Process
-            && !self
-                .0
-                .callbacks
-                .upgrade()
-                .is_some_and(|queue| {
-                    queue.belongs_to(runtime.local_identity())
-                        && runtime
-                            .service_ports()
-                            .graphics_callback_queue()
-                            .is_some_and(|selected| selected.points_to(&queue))
-                })
+            && !self.0.callbacks.upgrade().is_some_and(|queue| {
+                queue.belongs_to(runtime.local_identity())
+                    && runtime
+                        .service_ports()
+                        .graphics_callback_queue()
+                        .is_some_and(|selected| selected.points_to(&queue))
+            })
         {
             return Err(error("web graphics callback owner has retired"));
         }
@@ -850,10 +882,13 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         }
         let opening = {
             let mut routes = self.0.routes.borrow_mut();
-            if self.0.app_surface_mode == WebAppSurfaceMode::Single && routes.live_routes().next().is_some() {
+            if self.0.app_surface_mode == WebAppSurfaceMode::Single
+                && routes.live_routes().next().is_some()
+            {
                 return Err(error("the selected presenter owns one app Figure surface"));
             }
-            routes.begin_opening()
+            routes
+                .begin_opening()
                 .ok_or_else(|| error("app Figure host has no available surface reservation"))?
         };
         let mounting_execution = self
@@ -980,7 +1015,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         index: usize,
     ) -> Result<Option<runmat_plot::plots::app_geometry::GridAxesGeometry>, RuntimeError> {
         self.0.check(runtime)?;
-        self.0.live_figure(runtime, figure)?.port
+        self.0
+            .live_figure(runtime, figure)?
+            .port
             .presented_grid_axes_geometry(runtime, figure, scene, index)
     }
 
@@ -991,7 +1028,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         request: runmat_plot::plots::app_geometry::GridViewportRead<'_>,
     ) -> Result<Option<Vec<u8>>, RuntimeError> {
         self.0.check(runtime)?;
-        self.0.live_figure(runtime, request.figure)?.port
+        self.0
+            .live_figure(runtime, request.figure)?
+            .port
             .presented_grid_components_in_view(runtime, request)
     }
 
@@ -1003,7 +1042,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         id: u32,
     ) -> Result<Option<[f64; 4]>, RuntimeError> {
         self.0.check(runtime)?;
-        self.0.live_figure(runtime, figure)?.port
+        self.0
+            .live_figure(runtime, figure)?
+            .port
             .presented_table_position(runtime, figure, scene, id)
     }
 
@@ -1016,7 +1057,10 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         menu: &runmat_value::GraphicsReceiverRef,
     ) -> Result<Option<runmat_plot::plots::app_geometry::ContextPopupReadback>, RuntimeError> {
         self.0.check(runtime)?;
-        self.0.live_figure(runtime, figure)?.port.context_popup_readback(runtime, figure, scene, menu)
+        self.0
+            .live_figure(runtime, figure)?
+            .port
+            .context_popup_readback(runtime, figure, scene, menu)
     }
     fn web_app_input_epoch(
         &self,
@@ -1091,9 +1135,14 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         execution: Option<&GraphicsCallbackExecutionIngress>,
         accepted: bool,
         cx: &mut Context<'_>,
-    ) -> Result<Poll<Option<runmat_plot::plots::app_geometry::ContextPopupPresentation>>, RuntimeError> {
+    ) -> Result<
+        Poll<Option<runmat_plot::plots::app_geometry::ContextPopupPresentation>>,
+        RuntimeError,
+    > {
         let (selected, _) = self.select_app_input(runtime, surface, epoch, execution)?;
-        selected.port.poll_context_opening(runtime, surface, handle, accepted, cx)
+        selected
+            .port
+            .poll_context_opening(runtime, surface, handle, accepted, cx)
     }
 
     fn poll_web_context_line(
@@ -1106,7 +1155,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         cx: &mut Context<'_>,
     ) -> Result<Poll<WebContextLinePickingResult>, RuntimeError> {
         let (selected, queue) = self.select_app_input(runtime, surface, epoch, execution)?;
-        selected.port.poll_context_line(runtime, surface, handle, &queue, execution, cx)
+        selected
+            .port
+            .poll_context_line(runtime, surface, handle, &queue, execution, cx)
     }
 
     fn supports_web_app_execution_input(&self) -> bool {

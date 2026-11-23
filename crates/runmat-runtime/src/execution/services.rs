@@ -372,14 +372,20 @@ pub trait RuntimeExecutionServices {
         >,
         ExecutionServiceError,
     > {
-        let assignments = groups.into_iter().map(runmat_test::result::ParallelTestAssignment::Class)
+        let assignments = groups
+            .into_iter()
+            .map(runmat_test::result::ParallelTestAssignment::Class)
             .collect::<Vec<_>>();
-        let wave = self.execute_test_parallel_wave(pool, &snapshot, &plan, &assignments, None, runtime)?;
+        let wave =
+            self.execute_test_parallel_wave(pool, &snapshot, &plan, &assignments, None, runtime)?;
         super::admit_execution_supervisor_with(runtime, move || async move {
-            wave.await?.into_iter().map(|result| match result.settlement {
-                runmat_test::result::SettledParallelAssignment::Class(class) => Ok(class),
-                _ => Err(ExecutionServiceError::InvalidOutputContract),
-            }).collect()
+            wave.await?
+                .into_iter()
+                .map(|result| match result.settlement {
+                    runmat_test::result::SettledParallelAssignment::Class(class) => Ok(class),
+                    _ => Err(ExecutionServiceError::InvalidOutputContract),
+                })
+                .collect()
         })
     }
     /// Atomic worker publication and task-change wake, not a serial pool.

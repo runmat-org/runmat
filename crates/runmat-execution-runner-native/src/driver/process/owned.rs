@@ -56,7 +56,6 @@ pub(crate) trait OwnedProcessControl:
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         Err("Graph attempt has no admitted collective authority".into())
     }
-
 }
 pub(super) struct LocalControl<'a> {
     pub(super) driver: &'a LocalDriver,
@@ -322,7 +321,8 @@ pub(super) async fn run_process(
     let _pool_control_claim = if pool_attachments.is_some() {
         // The optional reference adds one small boxed descriptor plus its
         // fixed JSON metadata. Binary data never enters this control frame.
-        pool_control.as_ref()
+        pool_control
+            .as_ref()
             .map(|owner| owner.claim(2048))
             .transpose()
             .map_err(super::control_allocation_failure)?
@@ -336,18 +336,25 @@ pub(super) async fn run_process(
         let resources = retained_request.request.resources().ok_or_else(|| {
             TransferFailure::Infrastructure("pool data lacks its worker reservation".into())
         })?;
-        attachments.verify_assignment(assignment, resources)
+        attachments
+            .verify_assignment(assignment, resources)
             .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
-        if driver.config.executable != std::env::current_exe()
-            .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?
+        if driver.config.executable
+            != std::env::current_exe()
+                .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?
         {
-            return Err(TransferFailure::Infrastructure("pool data requires the paired RunMat worker".into()));
+            return Err(TransferFailure::Infrastructure(
+                "pool data requires the paired RunMat worker".into(),
+            ));
         }
-        retained_request.request.attach_pool(Box::new(attachments.clone()))
+        retained_request
+            .request
+            .attach_pool(Box::new(attachments.clone()))
             .map_err(TransferFailure::Infrastructure)?;
     }
     let request = &retained_request.request;
-    let requires_scratch = matches!(request, WorkerLaunchRequest::StagedGraph(_)) || pool_attachments.is_some();
+    let requires_scratch =
+        matches!(request, WorkerLaunchRequest::StagedGraph(_)) || pool_attachments.is_some();
     let _fea_proxy_close = fea_proxy
         .as_ref()
         .map(|proxy| crate::fea_proxy::Close(std::sync::Arc::clone(proxy)));

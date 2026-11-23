@@ -232,9 +232,16 @@ async fn probe_root(
     } else {
         None
     };
-    let name = name::capture(filesystem, provider, root, layout, &definition_bytes, fixed_root.as_ref())
-        .await
-        .ok();
+    let name = name::capture(
+        filesystem,
+        provider,
+        root,
+        layout,
+        &definition_bytes,
+        fixed_root.as_ref(),
+    )
+    .await
+    .ok();
     let mut can_open = false;
     let startup = match &fixed_root {
         Some(fixed_root) => startup::capture(filesystem, provider, runtime, root, fixed_root)
@@ -244,8 +251,16 @@ async fn probe_root(
     };
     if let (Some((_, true)), Some(fixed_root), Some(name)) = (&startup, &fixed_root, &name) {
         can_open = operational::check(
-            filesystem, provider, root, &marker_bytes, &definition_bytes, fixed_root, name,
-        ).await.is_ok();
+            filesystem,
+            provider,
+            root,
+            &marker_bytes,
+            &definition_bytes,
+            fixed_root,
+            name,
+        )
+        .await
+        .is_ok();
     }
     Ok(Some(BuildProjectDescriptor::from_verified_descriptor(
         runtime,
@@ -254,7 +269,11 @@ async fn probe_root(
         layout,
         Digest::sha256(&marker_bytes),
         Digest::sha256(&definition_bytes),
-        MatlabProjectReadback { name, startup: startup.map(|(inputs, _)| inputs), can_open },
+        MatlabProjectReadback {
+            name,
+            startup: startup.map(|(inputs, _)| inputs),
+            can_open,
+        },
     )))
 }
 
@@ -371,7 +390,9 @@ fn visit_descriptor(
 ) -> io::Result<()> {
     let source = std::str::from_utf8(bytes).map_err(invalid_xml)?;
     if !source.chars().all(valid_xml_character) {
-        return Err(invalid("project descriptor contains an invalid XML character"));
+        return Err(invalid(
+            "project descriptor contains an invalid XML character",
+        ));
     }
     let mut reader = NsReader::from_str(source);
     reader.config_mut().check_comments = true;

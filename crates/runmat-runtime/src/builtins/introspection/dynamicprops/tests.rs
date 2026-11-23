@@ -265,7 +265,11 @@ fn dynamic_property_supports_value_access_and_metadata_mutation() {
         .expect("default subsasgn writes the same dynamic property");
         block_on(crate::call_builtin_async(
             "setfield",
-            &[target.clone(), Value::String("gain".into()), Value::Num(7.0)],
+            &[
+                target.clone(),
+                Value::String("gain".into()),
+                Value::Num(7.0),
+            ],
         ))
         .expect("restore original value in a different generation");
         assert!(matches!(

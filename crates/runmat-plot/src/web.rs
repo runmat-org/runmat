@@ -59,7 +59,9 @@ pub enum SelectedAppInput {
     },
     /// A trusted Context Menu key on the exact already-focused DOM editor.
     /// Its coordinates must come from acknowledged renderer geometry.
-    EditorContextKey { focus_generation: u32 },
+    EditorContextKey {
+        focus_generation: u32,
+    },
 }
 
 #[derive(Default)]
@@ -487,7 +489,9 @@ impl WebRenderer {
             #[cfg(feature = "egui-overlay")]
             if self.has_current_app_viewport() {
                 let ppp = self.pixels_per_point.max(0.5);
-                return self.app_geometry.grid_axes_at([position.x / ppp, position.y / ppp]);
+                return self
+                    .app_geometry
+                    .grid_axes_at([position.x / ppp, position.y / ppp]);
             }
             return None;
         }
@@ -503,26 +507,36 @@ impl WebRenderer {
                 return Some(i);
             }
         }
-        Some((0..self.plot_renderer.figure_axes_count())
-            .find(|index| self.plot_renderer.figure_axes_is_live(*index))
-            .unwrap_or(0))
+        Some(
+            (0..self.plot_renderer.figure_axes_count())
+                .find(|index| self.plot_renderer.figure_axes_is_live(*index))
+                .unwrap_or(0),
+        )
     }
 
     fn axes_camera_viewport(&self, index: usize) -> (f32, f32, u32, u32) {
         #[cfg(feature = "egui-overlay")]
         if self.plot_renderer.figure_has_app_grid_axes() {
-            if let Some(rect) = self.overlay.as_ref()
+            if let Some(rect) = self
+                .overlay
+                .as_ref()
                 .and_then(|overlay| overlay.plot_overlay.axes_plot_rects().get(index))
                 .filter(|rect| rect.is_positive())
             {
                 let ppp = self.pixels_per_point.max(0.5);
-                return ((rect.left() * ppp).round(), (rect.top() * ppp).round(),
+                return (
+                    (rect.left() * ppp).round(),
+                    (rect.top() * ppp).round(),
                     (rect.width() * ppp).round().max(1.0) as u32,
-                    (rect.height() * ppp).round().max(1.0) as u32);
+                    (rect.height() * ppp).round().max(1.0) as u32,
+                );
             }
         }
         let (x, y, width, height) = self.last_axes_viewports_px.get(index).copied().unwrap_or((
-            0, 0, self.render_config.width.max(1), self.render_config.height.max(1),
+            0,
+            0,
+            self.render_config.width.max(1),
+            self.render_config.height.max(1),
         ));
         (x as f32, y as f32, width, height)
     }
@@ -585,7 +599,12 @@ impl WebRenderer {
 
     pub fn handle_event(&mut self, event: PlotEvent) -> bool {
         #[cfg(feature = "egui-overlay")]
-        if let PlotEvent::MouseWheel { position, delta, modifiers } = &event {
+        if let PlotEvent::MouseWheel {
+            position,
+            delta,
+            modifiers,
+        } = &event
+        {
             if !modifiers.ctrl
                 && !modifiers.meta
                 && self.camera_controller.active_button.is_none()
@@ -594,16 +613,20 @@ impl WebRenderer {
                     !overlay.plot_overlay.app_grid_wheel_is_priority_blocked()
                 })
                 && self.has_current_app_viewport()
-                && self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
-                    let ppp = self.pixels_per_point.max(0.5);
-                    let unit = f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
-                    self.app_geometry.queue_grid_wheel(
-                        figure,
-                        scene,
-                        [position.x / ppp, position.y / ppp],
-                        [-f64::from(delta.x) * unit, -f64::from(delta.y) * unit],
-                    )
-                })
+                && self
+                    .app_geometry_scene
+                    .as_ref()
+                    .is_some_and(|(figure, scene)| {
+                        let ppp = self.pixels_per_point.max(0.5);
+                        let unit =
+                            f64::from(crate::core::interaction::OVERLAY_WHEEL_POINTS_PER_LINE);
+                        self.app_geometry.queue_grid_wheel(
+                            figure,
+                            scene,
+                            [position.x / ppp, position.y / ppp],
+                            [-f64::from(delta.x) * unit, -f64::from(delta.y) * unit],
+                        )
+                    })
             {
                 self.context_line = None;
                 self.context_line_issued = None;
@@ -692,7 +715,8 @@ impl WebRenderer {
                 );
                 if buttons != 0 && delta.length_squared() > f32::EPSILON {
                     let axes = if self.plot_renderer.figure_has_app_grid_axes() {
-                        self.grid_drag_axes.filter(|index| self.plot_renderer.figure_axes_is_live(*index))
+                        self.grid_drag_axes
+                            .filter(|index| self.plot_renderer.figure_axes_is_live(*index))
                     } else {
                         self.pick_axes_index(position)
                     };
@@ -862,8 +886,10 @@ impl WebRenderer {
 
     fn retire_app_viewport(&self, continue_figure: bool, retire_viewport: bool) {
         #[cfg(feature = "egui-overlay")]
-        if let Some((figure, scene)) = self.app_geometry_scene.as_ref().filter(|_| continue_figure) {
-            self.app_geometry.invalidate_grid_reflow(figure, scene, retire_viewport);
+        if let Some((figure, scene)) = self.app_geometry_scene.as_ref().filter(|_| continue_figure)
+        {
+            self.app_geometry
+                .invalidate_grid_reflow(figure, scene, retire_viewport);
             return;
         }
         #[cfg(not(feature = "egui-overlay"))]
@@ -942,7 +968,8 @@ impl WebRenderer {
         if !self.has_current_app_viewport() {
             return None;
         }
-        self.app_geometry.context_popup_readback(receiver, scene, menu)
+        self.app_geometry
+            .context_popup_readback(receiver, scene, menu)
     }
 
     pub fn menu_bar_presentation(
@@ -1076,12 +1103,14 @@ impl WebRenderer {
         if self.app_geometry_scene.is_some() {
             return self.owns_selected_app_geometry(admitted);
         }
-        matches!(event, SelectedAppInput::Pointer(PlotEvent::MouseMove { buttons: 0, .. }))
-            && self.selected_figure_frame.as_ref().is_some_and(|frame| {
-                frame.passive_hover
-                    && frame.belongs_to(attachment)
-                    && admitted(&frame.receiver, &frame.scene)
-            })
+        matches!(
+            event,
+            SelectedAppInput::Pointer(PlotEvent::MouseMove { buttons: 0, .. })
+        ) && self.selected_figure_frame.as_ref().is_some_and(|frame| {
+            frame.passive_hover
+                && frame.belongs_to(attachment)
+                && admitted(&frame.receiver, &frame.scene)
+        })
     }
 
     /// Redraw the selected scene instead of replaying its numeric Figure.
@@ -1103,7 +1132,8 @@ impl WebRenderer {
         &mut self,
         event: SelectedAppInput,
     ) -> Result<Option<crate::plots::app_geometry::AppSurfaceGesture>, WebRendererError> {
-        self.render_selected_app_input_with_popup(event, None, None).map(|receipt| receipt.gesture)
+        self.render_selected_app_input_with_popup(event, None, None)
+            .map(|receipt| receipt.gesture)
     }
 
     #[cfg(feature = "egui-overlay")]
@@ -1119,19 +1149,27 @@ impl WebRenderer {
         let focused_context = matches!(&event, SelectedAppInput::Menu(MenuKey::OpenContext));
         let editor_key = matches!(&event, SelectedAppInput::EditorContextKey { .. });
         let editor_context = editor_key || matches!(&event, SelectedAppInput::EditorContext { .. });
-        if editor_context && (resolve_popup.is_none()
-            || editor.is_none()
-            || overlay.plot_overlay.has_context_popup() || self.context_opening.is_some())
+        if editor_context
+            && (resolve_popup.is_none()
+                || editor.is_none()
+                || overlay.plot_overlay.has_context_popup()
+                || self.context_opening.is_some())
         {
             return Ok(SelectedAppInputReceipt::default());
         }
-        if focused_context && (resolve_popup.is_none()
-            || overlay.plot_overlay.has_context_popup()
-            || self.context_opening.is_some()
-            || !self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
-                self.app_geometry.focused_context_presentation(figure, scene)
-                    .is_some_and(|presented| presented.admits(figure, scene))
-            })) {
+        if focused_context
+            && (resolve_popup.is_none()
+                || overlay.plot_overlay.has_context_popup()
+                || self.context_opening.is_some()
+                || !self
+                    .app_geometry_scene
+                    .as_ref()
+                    .is_some_and(|(figure, scene)| {
+                        self.app_geometry
+                            .focused_context_presentation(figure, scene)
+                            .is_some_and(|presented| presented.admits(figure, scene))
+                    }))
+        {
             return Ok(SelectedAppInputReceipt::default());
         }
         if matches!(&event, SelectedAppInput::Menu(key) if !matches!(key, MenuKey::Dismiss | MenuKey::OpenContext))
@@ -1149,7 +1187,8 @@ impl WebRenderer {
             // Cancel the original gesture, rather than treating DOM pointer
             // cancellation as a synthetic button release on the app scene.
             if let Some((figure, scene)) = &self.app_geometry_scene {
-                self.app_geometry.invalidate_grid_pointer_frame(figure, scene);
+                self.app_geometry
+                    .invalidate_grid_pointer_frame(figure, scene);
             } else {
                 self.app_geometry.invalidate();
             }
@@ -1206,7 +1245,8 @@ impl WebRenderer {
                     }
                 }
             }
-            let receipt = self.render_current_scene_with_input_sample(emission, resolve_popup.is_some())?;
+            let receipt =
+                self.render_current_scene_with_input_sample(emission, resolve_popup.is_some())?;
             if receipt != WebRenderReceipt::Presented {
                 return Ok(receipt);
             }
@@ -1235,7 +1275,9 @@ impl WebRenderer {
                 Some(crate::plots::app_geometry::ContextPopupRequest::Ready(popup)) => {
                     let proof = popup.presentation();
                     let opened = overlay.plot_overlay.mount_context_popup(
-                        &overlay.egui_ctx, &self.app_geometry, popup,
+                        &overlay.egui_ctx,
+                        &self.app_geometry,
+                        popup,
                     );
                     context_presentation = opened.then_some(proof);
                     opened
@@ -1254,20 +1296,25 @@ impl WebRenderer {
                 // frame paints/dismisses the popup without replaying it.
                 let gesture = self.app_gesture.take();
                 let mut repaint = self.render_current_scene_with_emission(emission);
-                if editor_context && matches!(&repaint, Ok(WebRenderReceipt::Presented))
-                    && context_presentation.as_ref().is_some_and(|receipt| {
-                        !self.app_geometry.did_present_popup(receipt)
-                    })
+                if editor_context
+                    && matches!(&repaint, Ok(WebRenderReceipt::Presented))
+                    && context_presentation
+                        .as_ref()
+                        .is_some_and(|receipt| !self.app_geometry.did_present_popup(receipt))
                 {
                     // The first egui frame can size the popup without
                     // painting it. Never give up the DOM layer on a size pass.
                     repaint = self.render_current_scene_with_emission(emission);
                 }
-                if editor_context && context_presentation.as_ref().is_some_and(|receipt| {
-                    !self.app_geometry.did_present_popup(receipt)
-                }) {
+                if editor_context
+                    && context_presentation
+                        .as_ref()
+                        .is_some_and(|receipt| !self.app_geometry.did_present_popup(receipt))
+                {
                     if let Some(overlay) = self.overlay.as_mut() {
-                        overlay.plot_overlay.dismiss_context_popup(&overlay.egui_ctx);
+                        overlay
+                            .plot_overlay
+                            .dismiss_context_popup(&overlay.egui_ctx);
                     }
                 }
                 if let Some(gesture) = gesture {
@@ -1355,7 +1402,11 @@ impl WebRenderer {
         use std::task::Poll;
         #[cfg(feature = "egui-overlay")]
         {
-            if !self.context_line_issued.as_ref().is_some_and(|identity| handle.belongs_to(identity)) {
+            if !self
+                .context_line_issued
+                .as_ref()
+                .is_some_and(|identity| handle.belongs_to(identity))
+            {
                 return Poll::Ready(None);
             }
             if !accepted || !self.has_current_app_viewport() {
@@ -1363,7 +1414,9 @@ impl WebRenderer {
                 handle.retire();
                 return Poll::Ready(None);
             }
-            let Poll::Ready(request) = handle.poll(cx) else { return Poll::Pending };
+            let Poll::Ready(request) = handle.poll(cx) else {
+                return Poll::Pending;
+            };
             self.context_line_issued = None;
             return Poll::Ready(request);
         }
@@ -1384,14 +1437,15 @@ impl WebRenderer {
         #[cfg(feature = "egui-overlay")]
         match request {
             crate::plots::app_geometry::ContextPopupRequest::Ready(popup) => {
-                return self.paint_selected_context_popup(popup)
+                return self
+                    .paint_selected_context_popup(popup)
                     .map(|popup| ResultKind::Settled(popup.is_some()));
             }
             crate::plots::app_geometry::ContextPopupRequest::Opening(opening) => {
                 self.context_opening = Some(opening);
-                return Ok(self.take_context_opening_handle().map_or(
-                    ResultKind::Settled(false), ResultKind::Opening,
-                ));
+                return Ok(self
+                    .take_context_opening_handle()
+                    .map_or(ResultKind::Settled(false), ResultKind::Opening));
             }
         }
         #[cfg(not(feature = "egui-overlay"))]
@@ -1406,7 +1460,10 @@ impl WebRenderer {
         handle: &crate::plots::app_geometry::ContextPopupOpeningHandle,
         accepted: bool,
         cx: &mut std::task::Context<'_>,
-    ) -> Result<std::task::Poll<Option<crate::plots::app_geometry::ContextPopupPresentation>>, WebRendererError> {
+    ) -> Result<
+        std::task::Poll<Option<crate::plots::app_geometry::ContextPopupPresentation>>,
+        WebRendererError,
+    > {
         #[cfg(feature = "egui-overlay")]
         {
             use std::task::Poll;
@@ -1445,7 +1502,8 @@ impl WebRenderer {
     fn paint_selected_context_popup(
         &mut self,
         popup: crate::plots::app_geometry::ContextPopup,
-    ) -> Result<Option<crate::plots::app_geometry::ContextPopupPresentation>, WebRendererError> {
+    ) -> Result<Option<crate::plots::app_geometry::ContextPopupPresentation>, WebRendererError>
+    {
         let proof = popup.presentation();
         let Some(overlay) = self.overlay.as_mut() else {
             return Ok(None);
@@ -1521,12 +1579,16 @@ impl WebRenderer {
                 let Some(overlay) = &mut self.overlay else {
                     return Ok(Receipt::Unavailable);
                 };
-                if !overlay.plot_overlay.withdraw_context_popup(&overlay.egui_ctx, &posted) {
+                if !overlay
+                    .plot_overlay
+                    .withdraw_context_popup(&overlay.egui_ctx, &posted)
+                {
                     return Ok(Receipt::Unavailable);
                 }
                 let access = self.access.clone();
                 let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
-                    if self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
+                    if self.render_current_scene_with_emission(emission)?
+                        == WebRenderReceipt::Presented
                         && self.has_current_app_viewport()
                         && self.app_geometry.did_withdraw_popup(&posted)
                     {
@@ -1563,19 +1625,27 @@ impl WebRenderer {
         &mut self,
         request: crate::plots::app_geometry::GridScrollRequest,
     ) -> Result<bool, WebRendererError> {
-        if self.overlay.is_none() || !self.has_current_app_viewport()
-            || !self.app_geometry_scene.as_ref().is_some_and(|(figure, scene)| {
-                figure.shares_lease(request.figure()) && scene.shares_lease(request.scene())
-            })
+        if self.overlay.is_none()
+            || !self.has_current_app_viewport()
+            || !self
+                .app_geometry_scene
+                .as_ref()
+                .is_some_and(|(figure, scene)| {
+                    figure.shares_lease(request.figure()) && scene.shares_lease(request.scene())
+                })
             || !self.app_geometry.queue_programmatic_grid_scroll(&request)
         {
             return Ok(false);
         }
         let access = self.access.clone();
         let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
-            Ok(self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
-                && self.has_current_app_viewport()
-                && self.app_geometry.did_present_programmatic_grid_scroll(&request))
+            Ok(
+                self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
+                    && self.has_current_app_viewport()
+                    && self
+                        .app_geometry
+                        .did_present_programmatic_grid_scroll(&request),
+            )
         };
         if access.session_allows_device_access() {
             access.with_shared(redraw)
@@ -1602,10 +1672,11 @@ impl WebRenderer {
         _: Option<&crate::plots::app_geometry::ScopedContextPopupResolver<'_>>,
         _: Option<&crate::plots::app_geometry::AppEditorReceipt>,
     ) -> Result<SelectedAppInputReceipt, WebRendererError> {
-        self.render_selected_app_input(event).map(|gesture| SelectedAppInputReceipt {
-            gesture,
-            context_popup: None,
-        })
+        self.render_selected_app_input(event)
+            .map(|gesture| SelectedAppInputReceipt {
+                gesture,
+                context_popup: None,
+            })
     }
 
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
@@ -1689,7 +1760,14 @@ impl WebRenderer {
         started: impl FnOnce(),
     ) -> Result<WebRenderReceipt, WebRendererError> {
         self.render_selected_scene_with_app_controls(
-            figure, attachment, receiver, scene, context_input, editors, None, started,
+            figure,
+            attachment,
+            receiver,
+            scene,
+            context_input,
+            editors,
+            None,
+            started,
         )
     }
 
@@ -1737,22 +1815,33 @@ impl WebRenderer {
                     || figure.app_menu_bar().is_some()
                     || context_input;
                 let continues_figure = has_app_scene
-                    && self.app_geometry_attachment.ptr_eq(&Rc::downgrade(attachment))
+                    && self
+                        .app_geometry_attachment
+                        .ptr_eq(&Rc::downgrade(attachment))
                     && self
                         .app_geometry_scene
                         .as_ref()
                         .is_some_and(|(old, _)| old.shares_lease(receiver));
                 let retain_viewport = continues_figure && self.has_pending_context_opening();
-                let continue_editor = continues_figure && has_app_controls
+                let continue_editor = continues_figure
+                    && has_app_controls
                     && self.app_geometry.preserves_editor_on(receiver, scene);
-                let passive = !has_app_controls && figure.kind() == crate::plots::figure::FigureKind::Ui;
-                self.prepare_figure(emission, figure, continues_figure, retain_viewport, continue_editor);
+                let passive =
+                    !has_app_controls && figure.kind() == crate::plots::figure::FigureKind::Ui;
+                self.prepare_figure(
+                    emission,
+                    figure,
+                    continues_figure,
+                    retain_viewport,
+                    continue_editor,
+                );
                 if has_app_scene {
                     self.app_geometry_scene = Some((receiver.clone(), scene.clone()));
                     self.app_geometry_attachment = Rc::downgrade(attachment);
                     #[cfg(feature = "egui-overlay")]
                     {
-                        self.app_grid_viewports = grid_viewports.filter(|viewports| viewports.admits(receiver, scene));
+                        self.app_grid_viewports =
+                            grid_viewports.filter(|viewports| viewports.admits(receiver, scene));
                         self.app_editor_receivers = editors;
                     }
                 }
@@ -1992,7 +2081,9 @@ impl WebRenderer {
             .and_then(|(receiver, scene)| {
                 #[cfg(feature = "egui-overlay")]
                 return self.app_geometry.begin_with_grid_viewports(
-                    receiver, scene, self.app_grid_viewports.as_ref(),
+                    receiver,
+                    scene,
+                    self.app_grid_viewports.as_ref(),
                 );
                 #[cfg(not(feature = "egui-overlay"))]
                 self.app_geometry.begin(receiver, scene)
@@ -2057,7 +2148,9 @@ impl WebRenderer {
         let app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         if !use_overlay {
             if self.plot_renderer.figure_has_app_grid_axes() {
-                return Err(WebRendererError::Render("grid axes needs the browser overlay compositor".into()));
+                return Err(WebRendererError::Render(
+                    "grid axes needs the browser overlay compositor".into(),
+                ));
             }
             // Existing fast path: full-surface render (clears).
             self.plot_renderer.fit_pending_figure_cameras_for_surface(
@@ -2277,12 +2370,20 @@ impl WebRenderer {
                 let mut grid_config = self.render_config.clone();
                 grid_config.msaa_samples = requested_samples;
                 let shapes = crate::overlay::ordered_axes::prepare(
-                    emission, &mut encoder, &mut self.plot_renderer, &mut overlay.egui_renderer,
-                    &grid_config, full_output.pixels_per_point,
+                    emission,
+                    &mut encoder,
+                    &mut self.plot_renderer,
+                    &mut overlay.egui_renderer,
+                    &grid_config,
+                    full_output.pixels_per_point,
                     [self.surface_config.width, self.surface_config.height],
-                    full_output.shapes, ordered_axes,
-                ).map_err(|error| WebRendererError::Render(error.to_string()))?;
-                let paint_jobs = overlay.egui_ctx.tessellate(shapes, full_output.pixels_per_point);
+                    full_output.shapes,
+                    ordered_axes,
+                )
+                .map_err(|error| WebRendererError::Render(error.to_string()))?;
+                let paint_jobs = overlay
+                    .egui_ctx
+                    .tessellate(shapes, full_output.pixels_per_point);
 
                 for (id, image_delta) in &full_output.textures_delta.set {
                     overlay.egui_renderer.update_texture(
@@ -2368,14 +2469,25 @@ impl WebRenderer {
                     })
                     .collect();
                 if !composed_axes {
-                    self.plot_renderer.ensure_scene_viewport_dependent_geometry_for_axes(emission, &axes_plot_sizes_px);
+                    self.plot_renderer
+                        .ensure_scene_viewport_dependent_geometry_for_axes(
+                            emission,
+                            &axes_plot_sizes_px,
+                        );
                 }
                 if composed_axes {
-                    self.last_axes_viewports_px = overlay.plot_overlay.axes_visible_plot_rects().iter().map(|rect| {
-                        crate::overlay::ordered_axes::visible_viewport(*rect, ppp, [
-                            self.surface_config.width, self.surface_config.height,
-                        ])
-                    }).collect();
+                    self.last_axes_viewports_px = overlay
+                        .plot_overlay
+                        .axes_visible_plot_rects()
+                        .iter()
+                        .map(|rect| {
+                            crate::overlay::ordered_axes::visible_viewport(
+                                *rect,
+                                ppp,
+                                [self.surface_config.width, self.surface_config.height],
+                            )
+                        })
+                        .collect();
                 } else if axes_plot_rects.len() > 1 {
                     let sw = self.surface_config.width as f32;
                     let sh = self.surface_config.height as f32;
@@ -2451,19 +2563,46 @@ impl WebRenderer {
                     let scissor = (rvx, rvy, rvw, rvh);
                     if ppp == full_output.pixels_per_point {
                         app_geometry.secondary.line_camera =
-                            crate::plots::app_geometry::LineContactCamera::new(scissor, ppp, &cam, cfg.depth_mode);
+                            crate::plots::app_geometry::LineContactCamera::new(
+                                scissor,
+                                ppp,
+                                &cam,
+                                cfg.depth_mode,
+                            );
                     }
-                    let pixel = _allow_line_sample.then(|| app_attempt.as_ref()?.line_pixel(&app_geometry)).flatten();
+                    let pixel = _allow_line_sample
+                        .then(|| app_attempt.as_ref()?.line_pixel(&app_geometry))
+                        .flatten();
                     if let Some(pixel) = pixel {
-                        let (_, capture) = self.plot_renderer.render_camera_to_viewport_with_line_sample(
-                            emission, self.adapter_flags, &mut encoder, &frame_view, scissor,
-                            &cfg, &cam, 0, true, pixel,
-                        ).map_err(|err| WebRendererError::Render(err.to_string()))?;
+                        let (_, capture) = self
+                            .plot_renderer
+                            .render_camera_to_viewport_with_line_sample(
+                                emission,
+                                self.adapter_flags,
+                                &mut encoder,
+                                &frame_view,
+                                scissor,
+                                &cfg,
+                                &cam,
+                                0,
+                                true,
+                                pixel,
+                            )
+                            .map_err(|err| WebRendererError::Render(err.to_string()))?;
                         sampled_line = capture;
                     } else {
-                        self.plot_renderer.render_camera_to_viewport(
-                            emission, &mut encoder, &frame_view, scissor, &cfg, &cam, 0, true,
-                        ).map_err(|err| WebRendererError::Render(err.to_string()))?;
+                        self.plot_renderer
+                            .render_camera_to_viewport(
+                                emission,
+                                &mut encoder,
+                                &frame_view,
+                                scissor,
+                                &cfg,
+                                &cam,
+                                0,
+                                true,
+                            )
+                            .map_err(|err| WebRendererError::Render(err.to_string()))?;
                     }
                 }
 
@@ -2504,7 +2643,9 @@ impl WebRenderer {
         if app_attempt.as_ref().is_some_and(|attempt| {
             !attempt.grid_request_admits_paint(|| self.has_current_app_viewport())
         }) {
-            return Err(WebRendererError::Render("the selected Grid scroll was cancelled or its scene was replaced".into()));
+            return Err(WebRendererError::Render(
+                "the selected Grid scroll was cancelled or its scene was replaced".into(),
+            ));
         }
         emission.queue().submit(
             preparation
@@ -2522,13 +2663,15 @@ impl WebRenderer {
                     app_activation,
                     menu_activation,
                 );
-                if let Some((sample, (figure, scene))) = sampled_line.zip(
-                    self.app_geometry_scene.as_ref(),
-                ) {
-                    if let Some(trigger) = self.app_geometry.take_line_context_trigger(figure, scene, sample.pixel()) {
-                        self.context_line = crate::plots::app_geometry::PendingLineContext::new(
-                            trigger, sample,
-                        );
+                if let Some((sample, (figure, scene))) =
+                    sampled_line.zip(self.app_geometry_scene.as_ref())
+                {
+                    if let Some(trigger) =
+                        self.app_geometry
+                            .take_line_context_trigger(figure, scene, sample.pixel())
+                    {
+                        self.context_line =
+                            crate::plots::app_geometry::PendingLineContext::new(trigger, sample);
                     }
                 }
                 if let Some((overlay, gesture)) =

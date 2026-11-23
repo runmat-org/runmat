@@ -61,8 +61,14 @@ pub use DatastoreCursorError as ParquetDatastoreCursorError;
 impl SelectedDatastoreCursor<ParquetDatastoreSource, ParquetDatastorePosition> {
     /// The immutable inventory from a FileSet, independent of read position.
     pub fn file_set_inventory(&self) -> Result<Option<Arc<FileSetSource>>, DatastoreCursorError> {
-        let state = self.state.lock().map_err(|_| DatastoreCursorError::Retired)?;
-        Ok(state.source.as_ref().and_then(|source| source.file_set.clone()))
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| DatastoreCursorError::Retired)?;
+        Ok(state
+            .source
+            .as_ref()
+            .and_then(|source| source.file_set.clone()))
     }
 }
 

@@ -476,7 +476,9 @@ impl ExplicitGraphTaskHooks {
             AttachmentStagingIntent::Graph
         };
         let invocation = WorkerAttachmentInvocation::new(Some(assignment), Some(job))?;
-        self.stage_for_invocation(scratch, attachment_index, invocation, intent, None, || Ok(()))
+        self.stage_for_invocation(scratch, attachment_index, invocation, intent, None, || {
+            Ok(())
+        })
     }
 
     pub(crate) fn stage_for_pool_attempt(

@@ -63,7 +63,11 @@ fn grid_parent_binding(name: &str) -> Option<(&'static str, Invoke)> {
             invoke(invocation, "uipanel", Constructor::GridParentContainer)
         }),
         "uibuttongroup" => ("uibuttongroup", |invocation| {
-            invoke(invocation, "uibuttongroup", Constructor::GridParentContainer)
+            invoke(
+                invocation,
+                "uibuttongroup",
+                Constructor::GridParentContainer,
+            )
         }),
         "uitabgroup" => ("uitabgroup", |invocation| {
             invoke(invocation, "uitabgroup", Constructor::GridParentContainer)
@@ -78,7 +82,9 @@ fn grid_parent_binding(name: &str) -> Option<(&'static str, Invoke)> {
 fn admits(runtime: &RuntimeContext, name: &'static str) -> bool {
     runtime.execution_assignment().is_none()
         && !runtime.is_cancelled()
-        && runtime.service_ports().require_fresh_app_figure_presentation(name)
+        && runtime
+            .service_ports()
+            .require_fresh_app_figure_presentation(name)
             .is_ok_and(|presenter| presenter.admits_staged_menu_qualification(runtime))
 }
 
@@ -121,13 +127,15 @@ pub(crate) fn selected_qualification_binding(
         )))]
         _ => return None,
     };
-    admits(runtime, builtin).then(|| RuntimeBuiltinBinding::new(
-        BuiltinBindingIdentity {
-            builtin: BuiltinCatalogIdentity { name: builtin },
-            variant: "selected-menu-qualification",
-        },
-        invoke,
-    ))
+    admits(runtime, builtin).then(|| {
+        RuntimeBuiltinBinding::new(
+            BuiltinBindingIdentity {
+                builtin: BuiltinCatalogIdentity { name: builtin },
+                variant: "selected-menu-qualification",
+            },
+            invoke,
+        )
+    })
 }
 
 fn invoke_item(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
@@ -163,13 +171,22 @@ fn invoke_grid_layout(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuilti
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 fn invoke_grid_scroll(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
-    let BuiltinContinuationInput { args, context, requested_outputs, .. } = match invocation.into_continuation_input() {
+    let BuiltinContinuationInput {
+        args,
+        context,
+        requested_outputs,
+        ..
+    } = match invocation.into_continuation_input() {
         Ok(input) => input,
         Err(error) => return rejected_builtin_future(error),
     };
     admitted_builtin_future_with(context, GRID_SCROLL, move |runtime| async move {
-        let runtime = runtime.as_ref().filter(|runtime| admits(runtime, GRID_SCROLL))
-            .ok_or_else(|| super::error(GRID_SCROLL, "requires the selected Grid scroll presenter"))?;
+        let runtime = runtime
+            .as_ref()
+            .filter(|runtime| admits(runtime, GRID_SCROLL))
+            .ok_or_else(|| {
+                super::error(GRID_SCROLL, "requires the selected Grid scroll presenter")
+            })?;
         if requested_outputs.is_some_and(|count| count != 0) {
             return Err(super::error(GRID_SCROLL, "does not return outputs"));
         }
@@ -183,12 +200,19 @@ fn invoke_grid_scroll(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuilti
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 fn invoke_grid_in_view(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
-    let BuiltinContinuationInput { args, context, requested_outputs, .. } = match invocation.into_continuation_input() {
+    let BuiltinContinuationInput {
+        args,
+        context,
+        requested_outputs,
+        ..
+    } = match invocation.into_continuation_input() {
         Ok(input) => input,
         Err(error) => return rejected_builtin_future(error),
     };
     admitted_builtin_future_with(context, GRID_IN_VIEW, move |runtime| async move {
-        let runtime = runtime.as_ref().filter(|runtime| admits(runtime, GRID_IN_VIEW))
+        let runtime = runtime
+            .as_ref()
+            .filter(|runtime| admits(runtime, GRID_IN_VIEW))
             .ok_or_else(|| super::error(GRID_IN_VIEW, "requires the selected Grid viewport"))?;
         if requested_outputs.is_some_and(|count| count > 1) {
             return Err(super::error(GRID_IN_VIEW, "returns at most one output"));
@@ -207,19 +231,30 @@ fn invoke(
     name: &'static str,
     constructor: Constructor,
 ) -> RuntimeBuiltinFuture {
-    let BuiltinContinuationInput { args, context, requested_outputs, .. } = match invocation.into_continuation_input() {
+    let BuiltinContinuationInput {
+        args,
+        context,
+        requested_outputs,
+        ..
+    } = match invocation.into_continuation_input() {
         Ok(input) => input,
         Err(error) => return rejected_builtin_future(error),
     };
     admitted_builtin_future_with(context, name, move |runtime| async move {
-        let runtime = runtime.as_ref().filter(|runtime| admits(runtime, name))
-            .ok_or_else(|| super::error(name, "requires the live selected qualification presenter"))?;
+        let runtime = runtime
+            .as_ref()
+            .filter(|runtime| admits(runtime, name))
+            .ok_or_else(|| {
+                super::error(name, "requires the live selected qualification presenter")
+            })?;
         if requested_outputs.is_some_and(|count| count > 1) {
             return Err(super::error(name, "returns at most one output"));
         }
         let receiver = match constructor {
             Constructor::Menu(role) => construction::construct(runtime, role, args.view()).await?,
-            Constructor::PressTarget => super::app_control::qualify_press_target(runtime, args.view()).await?,
+            Constructor::PressTarget => {
+                super::app_control::qualify_press_target(runtime, args.view()).await?
+            }
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
@@ -229,13 +264,16 @@ fn invoke(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
-            Constructor::GridLayout => super::app_control::create_grid_layout(runtime, args.view()).await?,
+            Constructor::GridLayout => {
+                super::app_control::create_grid_layout(runtime, args.view()).await?
+            }
             #[cfg(any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
-            Constructor::GridParentContainer =>
-                super::app_control::create_grid_parent_container(runtime, args.view(), name).await?,
+            Constructor::GridParentContainer => {
+                super::app_control::create_grid_parent_container(runtime, args.view(), name).await?
+            }
         };
         if requested_outputs == Some(0) {
             Ok(RootedValueSequence::empty())

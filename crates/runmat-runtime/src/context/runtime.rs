@@ -201,11 +201,15 @@ pub struct RuntimeContext {
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
     #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
     graphics_lifecycle_discovery: Option<std::rc::Weak<GraphicsLifecycleDiscovery>>,
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
-    foreground_graphics_lifecycle: Option<std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>>,
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
+    foreground_graphics_lifecycle:
+        Option<std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>>,
     execution: Rc<dyn RuntimeExecutionServices>,
     /// Call-local selected V3 graph authority. This carrier retains no
     /// execution port and snapshots Values only when a task is spawned.
@@ -364,10 +368,13 @@ impl RuntimeContext {
             .source_for(self, figure)
     }
 
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     pub(crate) fn with_foreground_graphics_lifecycle(
         mut self,
         permit: std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>,
@@ -376,10 +383,13 @@ impl RuntimeContext {
         self
     }
 
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     pub(crate) fn foreground_graphics_lifecycle(
         &self,
     ) -> Option<&std::rc::Weak<super::graphics_callbacks::ForegroundLifecycle>> {
@@ -464,10 +474,13 @@ impl RuntimeContext {
             graphics_callback_mutation: None,
             #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
             graphics_lifecycle_discovery: None,
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
             foreground_graphics_lifecycle: None,
             execution,
             environment: Rc::new(std::cell::RefCell::new(environment)),
@@ -1168,7 +1181,11 @@ impl RuntimeContext {
             .map(super::NumericalThreadLimit::maximum)
     }
 
-    #[cfg(all(feature = "blas-lapack", not(target_arch = "wasm32"), target_os = "macos"))]
+    #[cfg(all(
+        feature = "blas-lapack",
+        not(target_arch = "wasm32"),
+        target_os = "macos"
+    ))]
     pub(crate) fn captured_single_threaded_blas_default(&self) -> bool {
         self.state
             .computational_threads
@@ -1320,7 +1337,10 @@ impl RuntimeContext {
     #[doc(hidden)]
     pub fn retire_graphics_app_data(&self) {
         use super::GraphicsAppDataState;
-        if self.state.graphics_app_data.replace(GraphicsAppDataState::Retired)
+        if self
+            .state
+            .graphics_app_data
+            .replace(GraphicsAppDataState::Retired)
             == GraphicsAppDataState::Populated
         {
             crate::builtins::plotting::state::app_data::retire_session(self.local_identity());
@@ -1346,7 +1366,12 @@ impl RuntimeContext {
 
     #[cfg(feature = "plot-core")]
     pub(crate) fn graphics_value(&self, slot: u64) -> Option<runmat_value::Value> {
-        let value = self.state.graphics_values.borrow().get(&slot).map(|root| root.value.clone());
+        let value = self
+            .state
+            .graphics_values
+            .borrow()
+            .get(&slot)
+            .map(|root| root.value.clone());
         self.prune_revoked_graphics_values();
         value
     }
@@ -1376,7 +1401,9 @@ impl RuntimeContext {
                 })?;
             root.behavior_authority.clone()
         };
-        authority.map(|authority| (authority.get().authority)(self)).transpose()
+        authority
+            .map(|authority| (authority.get().authority)(self))
+            .transpose()
     }
 
     #[cfg(feature = "plot-core")]
@@ -1398,16 +1425,19 @@ impl RuntimeContext {
         source: super::SessionSourceEvaluation,
     ) -> crate::BuiltinResult<()> {
         let mut values = self.state.graphics_values.borrow_mut();
-        let root = values.get_mut(&slot).filter(|root| {
-            root.live.load(std::sync::atomic::Ordering::Acquire)
-                && root.behavior_authority.is_some()
-                && root.behavior_source.is_none()
-                && source.session() == self.local_identity()
-        }).ok_or_else(|| {
-            crate::build_runtime_error("graphics callback cannot retain this source authority")
-                .with_identifier("RunMat:graphics:CallbackSource")
-                .build()
-        })?;
+        let root = values
+            .get_mut(&slot)
+            .filter(|root| {
+                root.live.load(std::sync::atomic::Ordering::Acquire)
+                    && root.behavior_authority.is_some()
+                    && root.behavior_source.is_none()
+                    && source.session() == self.local_identity()
+            })
+            .ok_or_else(|| {
+                crate::build_runtime_error("graphics callback cannot retain this source authority")
+                    .with_identifier("RunMat:graphics:CallbackSource")
+                    .build()
+            })?;
         root.behavior_source = Some(Box::new(source));
         Ok(())
     }
@@ -1418,7 +1448,8 @@ impl RuntimeContext {
         slot: u64,
     ) -> crate::BuiltinResult<Option<super::SessionSourceEvaluation>> {
         let values = self.state.graphics_values.borrow();
-        let root = values.get(&slot)
+        let root = values
+            .get(&slot)
             .filter(|root| root.live.load(std::sync::atomic::Ordering::Acquire))
             .ok_or_else(|| {
                 crate::build_runtime_error("graphics callback root has retired")
@@ -2418,10 +2449,13 @@ impl RuntimeContext {
         self.state.execution_assignment.borrow().clone()
     }
 
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     pub(crate) fn has_execution_assignment(&self) -> bool {
         self.state.execution_assignment.borrow().is_some()
     }
@@ -2766,7 +2800,9 @@ impl RuntimeContext {
 fn selected_invocation_filesystem() -> Option<runmat_filesystem::InvocationFilesystemSelection> {
     let active = super::scope::active_runtime_context()?;
     if let Some(filesystem) = active.selected_script_attachment_filesystem() {
-        return Some(runmat_filesystem::InvocationFilesystemSelection::Selected(filesystem));
+        return Some(runmat_filesystem::InvocationFilesystemSelection::Selected(
+            filesystem,
+        ));
     }
     active
         .service_ports()

@@ -69,7 +69,8 @@ const COUNTS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Double array with one count for each declared level along the selected dimension.",
+    description:
+        "Double array with one count for each declared level along the selected dimension.",
 };
 const UNDEFINED: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "tf",
@@ -102,7 +103,9 @@ const GETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 const ISLEVEL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
-        label: "tf = islevel(levels, A)", inputs: &[QUERY, A], outputs: &[MEMBERSHIP],
+        label: "tf = islevel(levels, A)",
+        inputs: &[QUERY, A],
+        outputs: &[MEMBERSHIP],
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -110,8 +113,22 @@ const ISLEVEL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 const DROPLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
-        BuiltinSignatureDescriptor { label: "B = nominal.droplevels(A)", inputs: &[A], outputs: &[UPDATED] },
-        BuiltinSignatureDescriptor { label: "B = nominal.droplevels(A, oldlevels)", inputs: &[A, BuiltinParamDescriptor { name: "oldlevels", ..QUERY }], outputs: &[UPDATED] },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal.droplevels(A)",
+            inputs: &[A],
+            outputs: &[UPDATED],
+        },
+        BuiltinSignatureDescriptor {
+            label: "B = nominal.droplevels(A, oldlevels)",
+            inputs: &[
+                A,
+                BuiltinParamDescriptor {
+                    name: "oldlevels",
+                    ..QUERY
+                },
+            ],
+            outputs: &[UPDATED],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
@@ -120,7 +137,14 @@ const DROPLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 const ADDLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "B = nominal.addlevels(A, newlevels)",
-        inputs: &[A, BuiltinParamDescriptor { name: "newlevels", ..QUERY }], outputs: &[UPDATED],
+        inputs: &[
+            A,
+            BuiltinParamDescriptor {
+                name: "newlevels",
+                ..QUERY
+            },
+        ],
+        outputs: &[UPDATED],
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
@@ -130,11 +154,26 @@ const SETLABELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
             label: "B = nominal.setlabels(A, labels)",
-            inputs: &[A, BuiltinParamDescriptor { name: "labels", ..QUERY }], outputs: &[UPDATED],
+            inputs: &[
+                A,
+                BuiltinParamDescriptor {
+                    name: "labels",
+                    ..QUERY
+                },
+            ],
+            outputs: &[UPDATED],
         },
         BuiltinSignatureDescriptor {
             label: "B = nominal.setlabels(A, labels, levels)",
-            inputs: &[A, BuiltinParamDescriptor { name: "labels", ..QUERY }, QUERY], outputs: &[UPDATED],
+            inputs: &[
+                A,
+                BuiltinParamDescriptor {
+                    name: "labels",
+                    ..QUERY
+                },
+                QUERY,
+            ],
+            outputs: &[UPDATED],
         },
     ],
     output_mode: BuiltinOutputMode::Fixed,
@@ -153,8 +192,16 @@ const GETLEVELS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
 };
 const LEVELCOUNTS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
-        BuiltinSignatureDescriptor { label: "C = nominal.levelcounts(A)", inputs: &[A], outputs: &[COUNTS] },
-        BuiltinSignatureDescriptor { label: "C = nominal.levelcounts(A, dim)", inputs: &[A, DIMENSION], outputs: &[COUNTS] },
+        BuiltinSignatureDescriptor {
+            label: "C = nominal.levelcounts(A)",
+            inputs: &[A],
+            outputs: &[COUNTS],
+        },
+        BuiltinSignatureDescriptor {
+            label: "C = nominal.levelcounts(A, dim)",
+            inputs: &[A, DIMENSION],
+            outputs: &[COUNTS],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
@@ -181,7 +228,6 @@ const SUBSREF_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: ERRORS,
 };
 
-
 pub(super) const GETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()),
     "nominal.getlabels",
@@ -192,28 +238,58 @@ pub(super) const GETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
     &[],
 );
 pub(super) const GETLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
-    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.getlevels",
-    GETLEVELS_DOCUMENTATION, &GETLEVELS_DESCRIPTOR, super::inference::nominal_getlevels, false, &[],
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.getlevels",
+    GETLEVELS_DOCUMENTATION,
+    &GETLEVELS_DESCRIPTOR,
+    super::inference::nominal_getlevels,
+    false,
+    &[],
 );
 pub(super) const ISLEVEL_ENTRY: BuiltinCatalogEntry = super::entry(
-    BuiltinCatalogProvenance::new(file!(), module_path!()), "islevel",
-    ISLEVEL_DOCUMENTATION, &ISLEVEL_DESCRIPTOR, super::inference::nominal_islevel, false, &[],
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "islevel",
+    ISLEVEL_DOCUMENTATION,
+    &ISLEVEL_DESCRIPTOR,
+    super::inference::nominal_islevel,
+    false,
+    &[],
 );
 pub(super) const DROPLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
-    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.droplevels",
-    DROPLEVELS_DOCUMENTATION, &DROPLEVELS_DESCRIPTOR, super::inference::nominal_droplevels, false, &[],
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.droplevels",
+    DROPLEVELS_DOCUMENTATION,
+    &DROPLEVELS_DESCRIPTOR,
+    super::inference::nominal_droplevels,
+    false,
+    &[],
 );
 pub(super) const ADDLEVELS_ENTRY: BuiltinCatalogEntry = super::entry(
-    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.addlevels",
-    ADDLEVELS_DOCUMENTATION, &ADDLEVELS_DESCRIPTOR, super::inference::nominal_addlevels, false, &[],
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.addlevels",
+    ADDLEVELS_DOCUMENTATION,
+    &ADDLEVELS_DESCRIPTOR,
+    super::inference::nominal_addlevels,
+    false,
+    &[],
 );
 pub(super) const SETLABELS_ENTRY: BuiltinCatalogEntry = super::entry(
-    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.setlabels",
-    SETLABELS_DOCUMENTATION, &SETLABELS_DESCRIPTOR, super::inference::nominal_setlabels, false, &[],
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.setlabels",
+    SETLABELS_DOCUMENTATION,
+    &SETLABELS_DESCRIPTOR,
+    super::inference::nominal_setlabels,
+    false,
+    &[],
 );
 pub(super) const LEVELCOUNTS_ENTRY: BuiltinCatalogEntry = super::entry(
-    BuiltinCatalogProvenance::new(file!(), module_path!()), "nominal.levelcounts",
-    LEVELCOUNTS_DOCUMENTATION, &LEVELCOUNTS_DESCRIPTOR, super::inference::nominal_levelcounts, false, &[],
+    BuiltinCatalogProvenance::new(file!(), module_path!()),
+    "nominal.levelcounts",
+    LEVELCOUNTS_DOCUMENTATION,
+    &LEVELCOUNTS_DESCRIPTOR,
+    super::inference::nominal_levelcounts,
+    false,
+    &[],
 );
 pub(super) const ISUNDEFINED_ENTRY: BuiltinCatalogEntry = super::entry(
     BuiltinCatalogProvenance::new(file!(), module_path!()),

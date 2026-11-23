@@ -7,8 +7,8 @@ use crate::{
     BuiltinCatalogEntry,
 };
 use runmat_types::{
-    CallInference, CallRequest, CellFact, LiteralValue, NumericClass,
-    NumericDomain, NumericFact, ObjectFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, CellFact, LiteralValue, NumericClass, NumericDomain, NumericFact,
+    ObjectFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::{BTreeMap, BTreeSet};
 mod literals;

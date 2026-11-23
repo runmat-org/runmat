@@ -34,8 +34,14 @@ fn parquet_arrow_result_frames_keep_exact_types_and_ordinals() {
     let mut truncated = encoded.clone();
     truncated[4..8].copy_from_slice(&i32::MAX.to_le_bytes());
     assert!(selected.prepare(0, truncated).is_err());
-    assert!(selected.prepare(0, encoded[..encoded.len() - 1].to_vec()).is_err());
-    let roundtrip = selected.prepare(0, encoded.clone()).unwrap().decode().unwrap();
+    assert!(selected
+        .prepare(0, encoded[..encoded.len() - 1].to_vec())
+        .is_err());
+    let roundtrip = selected
+        .prepare(0, encoded.clone())
+        .unwrap()
+        .decode()
+        .unwrap();
     assert!(selected.prepare(0, encoded.clone()).is_err());
     assert_eq!(roundtrip.column(0).as_any().downcast_ref(), Some(&ids));
     assert_eq!(

@@ -115,7 +115,8 @@ pub const DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDe
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Variadic,
             default: None,
-            description: "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
+            description:
+                "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
         }],
         outputs: OBJECT_OUTPUT,
     }],

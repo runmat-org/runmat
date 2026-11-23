@@ -63,7 +63,11 @@ fn plotting_shader_sources_parse_and_validate_for_every_declared_variant() {
         ("vertex/line-or-triangle-direct-sample", false),
         ("vertex/point-direct-sample", true),
     ] {
-        validate(name, &vertex::planar_fragment_sample::source(points), &mut failures);
+        validate(
+            name,
+            &vertex::planar_fragment_sample::source(points),
+            &mut failures,
+        );
         variants += 1;
     }
     for (depth_tested, reversed_z) in [(true, true), (true, false), (false, true)] {

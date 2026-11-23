@@ -198,12 +198,20 @@ fn admit_launch(
         } => (reserved(request, console_budget), None, pool_attachments),
         WorkerLaunchRequest::ReservedFea(launch) => {
             let (request, budget, grant, pool_attachments) = launch.into_parts();
-            (reserved(Box::new(request), budget), Some(grant), pool_attachments)
+            (
+                reserved(Box::new(request), budget),
+                Some(grant),
+                pool_attachments,
+            )
         }
         WorkerLaunchRequest::StagedGraph(mut graph) => {
             let grant = graph.staged_graph_v10.fea_grant.take();
             let pool_attachments = graph.staged_graph_v10.pool_attachments.take();
-            (WorkerLaunchRequest::StagedGraph(graph), grant, pool_attachments)
+            (
+                WorkerLaunchRequest::StagedGraph(graph),
+                grant,
+                pool_attachments,
+            )
         }
         other => (other, None, None),
     };
@@ -280,9 +288,14 @@ fn decode_launch(payload: &[u8], role: WorkerRole) -> NativeExecutionResult<Work
 }
 
 fn validate_launch(request: &WorkerLaunchRequest, role: WorkerRole) -> NativeExecutionResult<()> {
-    if let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request {
+    if let WorkerLaunchRequest::SelectedParquet {
+        selected_parquet_v1,
+    } = request
+    {
         if !matches!(role, WorkerRole::Parquet) {
-            return Err(protocol("Parquet requires the selected native process role"));
+            return Err(protocol(
+                "Parquet requires the selected native process role",
+            ));
         }
         return selected_parquet_v1
             .validate()
@@ -323,11 +336,17 @@ fn validate_launch(request: &WorkerLaunchRequest, role: WorkerRole) -> NativeExe
         if matches!(role, WorkerRole::Meshing)
             || direct.is_some_and(|reserved| reserved.request().job_id.is_some())
         {
-            return Err(protocol("pool data requires a private nondurable program attempt"));
+            return Err(protocol(
+                "pool data requires a private nondurable program attempt",
+            ));
         }
         attachments.verify_assignment(
-            request.assignment().ok_or_else(|| protocol("pool data lacks a placement"))?,
-            request.resources().ok_or_else(|| protocol("pool data lacks a reservation"))?,
+            request
+                .assignment()
+                .ok_or_else(|| protocol("pool data lacks a placement"))?,
+            request
+                .resources()
+                .ok_or_else(|| protocol("pool data lacks a reservation"))?,
         )?;
     }
     if matches!(role, WorkerRole::Meshing) {

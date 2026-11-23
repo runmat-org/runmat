@@ -470,7 +470,9 @@ impl FsProvider for SelectedFsProvider {
     ) -> io::Result<Vec<DirEntry>> {
         self.require_read()?;
         self.require_absolute(directory)?;
-        self.inner.read_dir_bounded(directory, maximum_entries).await
+        self.inner
+            .read_dir_bounded(directory, maximum_entries)
+            .await
     }
     async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         self.require_read()?;

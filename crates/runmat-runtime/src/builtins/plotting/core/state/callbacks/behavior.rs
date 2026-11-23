@@ -34,7 +34,7 @@ pub(crate) fn retain_behavior_in_context(
 
 impl PlotCallableToken {
     pub(crate) fn shares_lease(&self, other: &Self) -> bool {
-        self.value.0.0.ptr_eq(&other.value.0.0)
+        self.value.0 .0.ptr_eq(&other.value.0 .0)
     }
 
     pub(crate) fn source_text(&self, runtime: &crate::context::RuntimeContext) -> Option<String> {
@@ -66,7 +66,10 @@ impl PlotCallableToken {
         source: crate::context::SessionSourceEvaluation,
     ) -> BuiltinResult<()> {
         if !self.belongs_to(runtime) {
-            return Err(plotting_error("graphics", "callback belongs to another or ended session"));
+            return Err(plotting_error(
+                "graphics",
+                "callback belongs to another or ended session",
+            ));
         }
         runtime.retain_prepared_plot_behavior_source(self.value.0.slot, source)
     }
@@ -77,7 +80,10 @@ impl PlotCallableToken {
         runtime: &crate::context::RuntimeContext,
     ) -> BuiltinResult<Option<crate::context::SessionSourceEvaluation>> {
         if !self.belongs_to(runtime) {
-            return Err(plotting_error("graphics", "callback belongs to another or ended session"));
+            return Err(plotting_error(
+                "graphics",
+                "callback belongs to another or ended session",
+            ));
         }
         runtime.prepared_plot_behavior_source(self.value.0.slot)
     }

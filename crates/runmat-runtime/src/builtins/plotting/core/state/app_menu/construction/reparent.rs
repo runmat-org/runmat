@@ -74,15 +74,22 @@ pub(super) async fn move_menu(
             destination: PreparedStructure::capture(
                 new,
                 destination_bar,
-                super::super::context::assigned_ancestor(&guard.plot_children, new, destination.receiver()),
+                super::super::context::assigned_ancestor(
+                    &guard.plot_children,
+                    new,
+                    destination.receiver(),
+                ),
             ),
             // Even an unattached menu might have been opened programmatically.
             // The source scene is always retired in the commit below.
             source: PreparedStructure::capture(
                 old,
                 source_bar,
-                super::super::context::assigned_ancestor(&guard.plot_children, old, source.receiver())
-                    && runtime.service_ports().graphics_presentation().is_some(),
+                super::super::context::assigned_ancestor(
+                    &guard.plot_children,
+                    old,
+                    source.receiver(),
+                ) && runtime.service_ports().graphics_presentation().is_some(),
             ),
         }
     };
@@ -145,10 +152,18 @@ pub(super) async fn move_menu(
         // Keep both trees under the same registry write. There is no await,
         // host operation, or fallible action after extracting the subtree.
         get_state_mut(&mut guard, source.figure_handle());
-        let PlotRegistry { figures, plot_children, .. } = &mut *guard;
-        let old = figures.get_mut(&source.figure_handle()).expect("admitted source");
+        let PlotRegistry {
+            figures,
+            plot_children,
+            ..
+        } = &mut *guard;
+        let old = figures
+            .get_mut(&source.figure_handle())
+            .expect("admitted source");
         old.app_menus.bump_edit_generation();
-        super::super::context::detach_removed(plot_children, old, |receiver| subtree.contains(receiver));
+        super::super::context::detach_removed(plot_children, old, |receiver| {
+            subtree.contains(receiver)
+        });
         moved.extend(
             old.app_menus
                 .entries

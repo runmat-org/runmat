@@ -150,7 +150,8 @@ fn typed_creators_infer_intrinsic_host_half_without_copying_prototype_shape() {
 
         if builtin != "eye" {
             let unsupported = crate::catalog::inference::infer_catalog_call(
-                entry, &request(&["half", "gpuArray"]),
+                entry,
+                &request(&["half", "gpuArray"]),
             );
             assert!(!unsupported.diagnostics.is_empty(), "{builtin}");
             assert_eq!(unsupported.outputs[0].kind, ValueKindFact::Unknown);

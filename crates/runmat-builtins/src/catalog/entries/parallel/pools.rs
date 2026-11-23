@@ -32,15 +32,18 @@ const GCP_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Use 'nocreate' to inspect the current pool without creating one.",
 }];
-const PARPOOL_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [BuiltinSignatureDescriptor {
-    label: "pool = parpool(___)",
-    inputs: &PARPOOL_INPUTS,
-    outputs: &POOL_OUTPUT,
-}, BuiltinSignatureDescriptor {
-    label: "pool = parpool(___, 'AttachedFiles', paths)",
-    inputs: &PARPOOL_INPUTS,
-    outputs: &POOL_OUTPUT,
-}];
+const PARPOOL_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "pool = parpool(___)",
+        inputs: &PARPOOL_INPUTS,
+        outputs: &POOL_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "pool = parpool(___, 'AttachedFiles', paths)",
+        inputs: &PARPOOL_INPUTS,
+        outputs: &POOL_OUTPUT,
+    },
+];
 const GCP_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
     label: "pool = gcp(option)",
     inputs: &GCP_INPUTS,

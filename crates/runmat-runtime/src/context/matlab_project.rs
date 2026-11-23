@@ -67,7 +67,13 @@ impl MatlabProjectStartupInput {
         pointer_digest: Digest,
         definition_digest: Digest,
     ) -> Self {
-        Self { path, source_digest, source, pointer_digest, definition_digest }
+        Self {
+            path,
+            source_digest,
+            source,
+            pointer_digest,
+            definition_digest,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -271,9 +277,13 @@ impl CapturedMatlabProject {
         if !self.can_open
             || self.selecting.get()
             || self.selection.get().is_some()
-            || !runtime.service_ports().allows_explicit_local_matlab_project_inspection()
+            || !runtime
+                .service_ports()
+                .allows_explicit_local_matlab_project_inspection()
         {
-            return Err(unavailable("this capture has no supported native Project opening"));
+            return Err(unavailable(
+                "this capture has no supported native Project opening",
+            ));
         }
         self.captured_startup_inputs(runtime)
     }
@@ -290,7 +300,10 @@ impl CapturedMatlabProject {
         let (owner, selected) = self.bind_local(
             runtime,
             SelectionAuthority::SessionLocalOpen,
-            MatlabProjectState { load_state: MatlabProjectLoadState::Open, read_only: false },
+            MatlabProjectState {
+                load_state: MatlabProjectLoadState::Open,
+                read_only: false,
+            },
         )?;
         Ok(MatlabProjectOpenLease { owner, selected })
     }
@@ -303,7 +316,9 @@ impl CapturedMatlabProject {
         state: MatlabProjectState,
     ) -> BuiltinResult<(MatlabProjectLifecycleOwner, SelectedMatlabProject)> {
         if self.selecting.get() || self.selection.get().is_some() {
-            return Err(unavailable("the original project selection has already been decided"));
+            return Err(unavailable(
+                "the original project selection has already been decided",
+            ));
         }
         let owner = MatlabProjectLifecycleOwner::new(self.descriptor.clone(), state);
         owner.0.inspection.replace(Some(ExplicitInspection {
@@ -332,7 +347,8 @@ impl CapturedMatlabProject {
             Selection::Selected(selected)
                 if matches!(
                     &selected.authority,
-                    SelectionAuthority::ExplicitLocalInspection | SelectionAuthority::SessionLocalOpen
+                    SelectionAuthority::ExplicitLocalInspection
+                        | SelectionAuthority::SessionLocalOpen
                 ) =>
             {
                 Some(selected.clone())
@@ -573,7 +589,9 @@ impl SelectedMatlabProject {
             &self.authority,
             SelectionAuthority::ExplicitLocalInspection | SelectionAuthority::SessionLocalOpen
         ) {
-            return Err(unavailable("a scalar Project requires a retained native lifecycle"));
+            return Err(unavailable(
+                "a scalar Project requires a retained native lifecycle",
+            ));
         }
         let owner = self
             .owner
@@ -602,7 +620,9 @@ impl SelectedMatlabProject {
             .ok_or_else(|| unavailable("the selected Project root folder is not valid UTF-8"))?;
         let backing = ObjectInstance::new(MATLAB_PROJECT).with_matlab_project_inspection(
             text.into(),
-            self.descriptor.name_evidence().map(|name| name.text().into()),
+            self.descriptor
+                .name_evidence()
+                .map(|name| name.text().into()),
             self.session.clone(),
             proof,
             properties.state.load_state == MatlabProjectLoadState::Open,
@@ -684,7 +704,9 @@ impl RuntimeContext {
         if !receiver.valid
             || receiver.class_name != MATLAB_PROJECT
             || self.is_cancelled()
-            || !self.service_ports().allows_explicit_local_matlab_project_inspection()
+            || !self
+                .service_ports()
+                .allows_explicit_local_matlab_project_inspection()
         {
             return None;
         }
@@ -727,14 +749,18 @@ impl RuntimeContext {
             "selected Project inspection",
             "reading a Project inspection requires unrestricted workspace",
         )?;
-        self.with_live_matlab_project_inspection(receiver, |root, project_name, _, read_only| match name {
-            "RootFolder" => Ok(Value::String(root.clone())),
-            "Name" => project_name
-                .cloned()
-                .map(Value::String)
-                .ok_or_else(|| unavailable("the selected Project has no verified name record")),
-            "ReadOnly" => Ok(Value::Bool(read_only)),
-            _ => Err(unavailable("this property is unavailable on the selected Project")),
+        self.with_live_matlab_project_inspection(receiver, |root, project_name, _, read_only| {
+            match name {
+                "RootFolder" => Ok(Value::String(root.clone())),
+                "Name" => project_name
+                    .cloned()
+                    .map(Value::String)
+                    .ok_or_else(|| unavailable("the selected Project has no verified name record")),
+                "ReadOnly" => Ok(Value::Bool(read_only)),
+                _ => Err(unavailable(
+                    "this property is unavailable on the selected Project",
+                )),
+            }
         })
         .ok_or_else(|| unavailable("the original Project inspection is not live"))?
     }
@@ -935,7 +961,10 @@ mod tests {
                 panic!("the explicit inspection must issue a scalar Project handle");
             };
             assert_eq!(receiver.class_name, MATLAB_PROJECT);
-            assert_eq!(value, selected.issue_explicit_receiver(&standalone).unwrap());
+            assert_eq!(
+                value,
+                selected.issue_explicit_receiver(&standalone).unwrap()
+            );
             assert!(standalone.matlab_project_inspection_is_live(receiver));
             assert!(!standalone
                 .matlab_project_inspection_loaded(receiver)
@@ -943,8 +972,8 @@ mod tests {
             assert!(!crate::is_handle_valid(receiver), "no ambient validity");
             assert!(!foreign.matlab_project_inspection_is_live(receiver));
             assert!(foreign.matlab_project_inspection_loaded(receiver).is_err());
-            let lookalike = gc_allocate_rooted(Value::Object(ObjectInstance::new(MATLAB_PROJECT)))
-                .unwrap();
+            let lookalike =
+                gc_allocate_rooted(Value::Object(ObjectInstance::new(MATLAB_PROJECT))).unwrap();
             assert!(!standalone.matlab_project_inspection_is_live(&HandleRef {
                 class_name: MATLAB_PROJECT.into(),
                 target: lookalike.handle(),

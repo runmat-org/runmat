@@ -179,11 +179,14 @@ impl PinnedFsProvider {
             return Err(ErrorKind::Unsupported.into());
         }
         if destination.len() > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
-            || offset.checked_add(destination.len() as u64).is_none_or(|end| end > size)
+            || offset
+                .checked_add(destination.len() as u64)
+                .is_none_or(|end| end > size)
         {
             return Err(ErrorKind::InvalidInput.into());
         }
-        self.base.read_version_range_into(path, version, size, &self.snapshot, offset, destination)
+        self.base
+            .read_version_range_into(path, version, size, &self.snapshot, offset, destination)
     }
     /// Read only a file explicitly in the input snapshot. Unlike ordinary
     /// execution reads, this never consults mounts or the output registry.

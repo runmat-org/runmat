@@ -132,8 +132,10 @@ fn register_descriptor_class(
                 is_dependent: false,
                 get_access: MemberAccess::Public,
                 set_access: if name == PARQUET_DATASTORE_CLASS
-                    && matches!(*property_name, "Folders" | "FileExtensions" | "IncludeSubfolders")
-                {
+                    && matches!(
+                        *property_name,
+                        "Folders" | "FileExtensions" | "IncludeSubfolders"
+                    ) {
                     MemberAccess::Private
                 } else {
                     MemberAccess::Public

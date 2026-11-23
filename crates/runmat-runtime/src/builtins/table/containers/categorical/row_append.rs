@@ -264,8 +264,12 @@ impl CategoricalRowAppend {
         drop(views);
         drop(codes);
         let dictionary = super::dictionary::selected_categorical_dictionary(
-            Some(runtime), Some(&self.allocation), self.categories.len(), self.categories.iter(),
-        ).await?;
+            Some(runtime),
+            Some(&self.allocation),
+            self.categories.len(),
+            self.categories.iter(),
+        )
+        .await?;
         let fields =
             categorical_code_fields(output_codes, dictionary, self.ordinal, self.protected);
         let value = crate::execution::object::construct_object_with_metadata_in_captured_context(
@@ -279,7 +283,6 @@ impl CategoricalRowAppend {
         self.allocation.check(runtime).map_err(error)?;
         Ok(value.into_value_and_lease().0)
     }
-
 }
 
 fn layout(object: &ObjectInstance) -> BuiltinResult<(bool, bool, &[usize])> {

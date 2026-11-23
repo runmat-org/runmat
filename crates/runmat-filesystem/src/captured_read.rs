@@ -318,9 +318,12 @@ impl CapturedReadScope {
         directory: &Path,
         future: F,
     ) -> io::Result<F::Output> {
-        if self.selected.directory.as_ref().is_some_and(|current| {
-            current.captured_dir() == directory
-        }) {
+        if self
+            .selected
+            .directory
+            .as_ref()
+            .is_some_and(|current| current.captured_dir() == directory)
+        {
             return self.run(future).await;
         }
         self.run_in_read_directory(directory, future).await
@@ -853,7 +856,9 @@ mod tests {
         let _serial = provider_override_lock();
         let first = Arc::new(MemoryFsProvider::with_current_dir("/first"));
         first.write_project_path("/first/a.m", b"first").unwrap();
-        first.write_project_path("/first/sub/a.m", b"selected").unwrap();
+        first
+            .write_project_path("/first/sub/a.m", b"selected")
+            .unwrap();
         let first: Arc<dyn FsProvider> = first;
         let _restore = replace_provider(first.clone());
         let (scope, paths) = CapturedReadScope::capture(&[Path::new("a.m")], None).unwrap();
@@ -896,11 +901,12 @@ mod tests {
                 })
                 .await
                 .is_err());
-            assert!(
-                scope.run_with_selected_read_directory(Path::new("/first/sub"), async {
+            assert!(scope
+                .run_with_selected_read_directory(Path::new("/first/sub"), async {
                     panic!("an explicit directory displaced the active read selection");
-                }).await.is_err()
-            );
+                })
+                .await
+                .is_err());
         }))
         .unwrap();
         assert_eq!(crate::current_dir().unwrap(), ambient_directory);

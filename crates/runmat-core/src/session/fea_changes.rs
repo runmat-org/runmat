@@ -233,7 +233,8 @@ impl RunMatSession {
         check().map_err(|error: std::io::Error| error.to_string())?;
         let base = match request.base {
             Some(id) => {
-                let stage = Self::read_change_set_on(provider.as_ref(), &root, id, &mut check).await?;
+                let stage =
+                    Self::read_change_set_on(provider.as_ref(), &root, id, &mut check).await?;
                 self.validate_change_set_environment(&stage)?;
                 match authority {
                     Some(authority) => {

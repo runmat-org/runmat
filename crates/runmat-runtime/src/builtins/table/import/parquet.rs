@@ -22,12 +22,12 @@ pub(in crate::builtins::table) use nested::plain_nested_parquet_field;
 mod projection;
 #[cfg(not(target_arch = "wasm32"))]
 mod selected;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(in crate::builtins::table) use selected::read_admitted_range;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use selected::{
     ParquetParallelFile, PinnedParquetBatches, PreparedParquetInput, ReadSelection, ReadUnit,
 };
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(in crate::builtins::table) use selected::read_admitted_range;
 #[cfg(not(target_arch = "wasm32"))]
 mod timetable;
 #[cfg(not(target_arch = "wasm32"))]
@@ -106,7 +106,11 @@ impl<'a> ParquetWorkspace<'a> {
             let allocation = CapturedHostAllocation::capture(runtime)
                 .map_err(|source| Self::error(runtime, caller, source))?;
             if allocation.is_managed() {
-                return Err(Self::error(runtime, caller, HostAllocationError::StaleAuthority));
+                return Err(Self::error(
+                    runtime,
+                    caller,
+                    HostAllocationError::StaleAuthority,
+                ));
             }
             Some((runtime, allocation))
         } else {

@@ -15,8 +15,8 @@ pub use document::SelectedWebDocument;
 #[cfg(not(target_arch = "wasm32"))]
 pub use invocation::ExternalWebFile;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
-pub(super) use viewer::{viewer_unavailable, WebViewerReceivers};
 pub(crate) use viewer::SelectedWebViewer;
+pub(super) use viewer::{viewer_unavailable, WebViewerReceivers};
 pub use viewer::{
     GeneratedWebViewerReport, PreparedWebViewerPresentation, RuntimePreparedWebViewer,
     RuntimeWebViewerService, RuntimeWebViewerTab, WebViewerCommitOutcome, WebViewerContent,

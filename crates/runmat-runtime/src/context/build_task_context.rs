@@ -81,12 +81,15 @@ impl RuntimeContext {
             return Err(invalid("loaded Plan belongs to another or ended session"));
         }
         let plan = plan_object(authored)?;
-        if plan.selected_class().is_some() || plan.has_native_payload()
+        if plan.selected_class().is_some()
+            || plan.has_native_payload()
             || crate::class_registry::issue_builtin_class_in_context(self, &PLAN.owned()).is_none()
         {
             return Err(invalid("expected the original unbound authored Plan"));
         }
-        let mut object = plan.clone().into_unbounded_builder()
+        let mut object = plan
+            .clone()
+            .into_unbounded_builder()
             .map_err(|_| invalid("loaded Plan requires an ordinary value generation"))?
             .finish();
         if !object.attach_loaded_build_plan_unbounded(lease) {
@@ -107,7 +110,9 @@ impl RuntimeContext {
         let Some(lease) = object.loaded_build_plan_lease() else {
             return Ok(None);
         };
-        lease.retained_owner(&self.session_lease()).map(Some)
+        lease
+            .retained_owner(&self.session_lease())
+            .map(Some)
             .ok_or_else(|| invalid("loaded Plan lost its exact issuing session or source owner"))
     }
 
@@ -747,7 +752,9 @@ pub(crate) fn validate_detached_build_plan_edit(
 ) -> BuiltinResult<()> {
     for plan in [original, proposal] {
         if plan_object(plan)?.loaded_build_plan_lease().is_some() {
-            return Err(invalid("editing a loaded Plan requires its issuing program service"));
+            return Err(invalid(
+                "editing a loaded Plan requires its issuing program service",
+            ));
         }
         for task in task_array(plan)?.data() {
             check_cancellation(runtime)?;
@@ -952,19 +959,26 @@ pub(crate) fn builtin_build_plan_definition() -> RuntimeClass {
         display: None,
         parent: None,
         events: Default::default(),
-        properties: class.properties.into_iter().map(|property| {
-            let name = property.name;
-            (name.clone(), RuntimeProperty {
-                name,
-                display: None,
-                is_static: false,
-                is_constant: false,
-                is_dependent: false,
-                get_access: property.attributes.get_access,
-                set_access: property.attributes.set_access,
-                default_value: None,
+        properties: class
+            .properties
+            .into_iter()
+            .map(|property| {
+                let name = property.name;
+                (
+                    name.clone(),
+                    RuntimeProperty {
+                        name,
+                        display: None,
+                        is_static: false,
+                        is_constant: false,
+                        is_dependent: false,
+                        get_access: property.attributes.get_access,
+                        set_access: property.attributes.set_access,
+                        default_value: None,
+                    },
+                )
             })
-        }).collect(),
+            .collect(),
         methods: crate::class_registry::standard_runtime_methods(PLAN),
     }
 }

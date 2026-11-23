@@ -56,16 +56,22 @@ pub use workspace_handoff::GraphicsCallbackWorkspaceHandoff;
 ))]
 #[path = "graphics_callbacks/suspension.rs"]
 mod suspension;
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32"),
-)))]
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )
+))]
 #[path = "graphics_callbacks/foreground.rs"]
 mod foreground;
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32"),
-)))]
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )
+))]
 pub(crate) use foreground::ForegroundLifecycle;
 pub use runmat_value::{GraphicsCallbackDisposition, GraphicsCallbackHostFailure};
 
@@ -97,7 +103,11 @@ struct Envelope {
 #[derive(Clone)]
 enum AppInput {
     Gesture(Arc<AppControlGesture>),
-    #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        feature = "gui",
+        feature = "menu-qualification",
+        not(target_arch = "wasm32")
+    ))]
     NativeClose(Arc<runmat_plot::gui::frame_command::NativeFigureCloseRequest>),
     Editor {
         receipt: AppEditorReceipt,
@@ -130,11 +140,19 @@ impl AppInput {
                     && receipt.control().shares_lease(control)
             }
             (Self::Editor { .. }, _) => false,
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             (Self::NativeClose(request), GraphicsCallbackRolePayload::NativeFigureClose { .. }) => {
                 request.figure().shares_lease(figure) && request.scene().shares_lease(scene)
             }
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             (Self::NativeClose(_), _) => false,
         }
     }
@@ -142,7 +160,11 @@ impl AppInput {
     fn is_admissible(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             Self::NativeClose(request) => request.is_live(),
             Self::Editor {
                 receipt,
@@ -159,7 +181,11 @@ impl AppInput {
     fn is_live(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             Self::NativeClose(request) => request.is_live(),
             Self::Editor {
                 receipt,
@@ -176,7 +202,11 @@ impl AppInput {
     fn is_queued_or_dispatching(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             Self::NativeClose(request) => request.is_live(),
             Self::Editor { receipt, .. } => receipt.is_queued_or_dispatching(),
         }
@@ -185,7 +215,11 @@ impl AppInput {
     fn begin_dispatch(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             Self::NativeClose(request) => request.begin_dispatch(),
             Self::Editor {
                 receipt,
@@ -314,11 +348,16 @@ impl GraphicsCallbackIngress {
     }
 
     pub fn figure(&self) -> u32 {
-        self.menu.as_ref().and_then(GraphicsReceiverRef::menu_figure).unwrap_or(self.figure)
+        self.menu
+            .as_ref()
+            .and_then(GraphicsReceiverRef::menu_figure)
+            .unwrap_or(self.figure)
     }
 
     fn matches_figure(&self, figure: u32) -> bool {
-        self.menu.as_ref().map_or(self.figure == figure, |menu| menu.menu_figure() == Some(figure))
+        self.menu.as_ref().map_or(self.figure == figure, |menu| {
+            menu.menu_figure() == Some(figure)
+        })
     }
 
     pub fn kind(&self) -> GraphicsCallbackKind {
@@ -425,7 +464,11 @@ impl GraphicsCallbackIngress {
         self.request_inner(event, Some(payload), None)
     }
 
-    #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        feature = "gui",
+        feature = "menu-qualification",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn request_native_figure_close(
         &self,
         request: runmat_plot::gui::frame_command::NativeFigureCloseRequest,
@@ -441,7 +484,13 @@ impl GraphicsCallbackIngress {
             scene: request.scene().clone(),
         };
         let (reply, ticket) = HostReply::for_execution(None);
-        self.enqueue_app_input(event, payload, AppInput::NativeClose(Arc::new(request)), host_queue, Some(reply))?;
+        self.enqueue_app_input(
+            event,
+            payload,
+            AppInput::NativeClose(Arc::new(request)),
+            host_queue,
+            Some(reply),
+        )?;
         Ok(ticket)
     }
 
@@ -466,7 +515,13 @@ impl GraphicsCallbackIngress {
         gesture: runmat_plot::plots::app_geometry::AppSurfaceGesture,
         host_queue: &Arc<AtomicBool>,
     ) -> Result<(), GraphicsCallbackIngressError> {
-        self.enqueue_app_input(event, payload, AppInput::Gesture(Arc::new(gesture)), host_queue, None)
+        self.enqueue_app_input(
+            event,
+            payload,
+            AppInput::Gesture(Arc::new(gesture)),
+            host_queue,
+            None,
+        )
     }
 
     #[cfg(any(
@@ -597,61 +652,81 @@ impl GraphicsCallbackIngress {
         let fail = |failure| GraphicsCallbackIngressError { event, failure };
         let gesture_matches = match &input {
             AppInput::Gesture(gesture) => {
-        let (figure, scene) = payload.figure_and_scene();
-        let matches_menu_slot = |menu: &GraphicsReceiverRef| {
-            crate::builtins::plotting::state::app_menu::matches_paint_slot(
-                figure, scene, menu, gesture.slot(),
-            )
-        };
-        match &payload {
-            GraphicsCallbackRolePayload::MenuBarSelection {
-                menu_tree, menu, ..
-            } => {
-                gesture
-                    .menu_revision()
-                    .is_some_and(|revision| revision.shares_lease(menu_tree))
-                    && matches_menu_slot(menu)
-            }
-            GraphicsCallbackRolePayload::ContextMenuSelection {
-                target,
-                context,
-                menu,
-                interaction,
-                branch_opened,
-                ..
-            } => {
-                let origin_matches = match target {
-                    Some(target) => gesture.context_attachment().is_some_and(|attachment| {
-                        attachment.target.shares_lease(target) && attachment.menu.shares_lease(context)
-                    }),
-                    None => interaction.is_none() && gesture.programmatic_context()
-                        .is_some_and(|menu| menu.shares_lease(context)),
+                let (figure, scene) = payload.figure_and_scene();
+                let matches_menu_slot = |menu: &GraphicsReceiverRef| {
+                    crate::builtins::plotting::state::app_menu::matches_paint_slot(
+                        figure,
+                        scene,
+                        menu,
+                        gesture.slot(),
+                    )
                 };
-                origin_matches && gesture.context_interaction() == *interaction
-                    && gesture.context_branch_opened() == *branch_opened
-                    && matches_menu_slot(menu)
-            }
-            GraphicsCallbackRolePayload::ContextMenuOpening {
-                target, context, interaction, ..
-            } => {
-                gesture.opening_attachment().is_some_and(|attachment| {
-                    attachment.target.shares_lease(target) && attachment.menu.shares_lease(context)
-                }) && gesture.context_interaction() == *interaction
-                    && matches_menu_slot(context)
-            }
-            _ => {
-                event.kind.is_app_control()
-                    && gesture.menu_revision().is_none()
-                    && gesture.context_attachment().is_none()
-                    && gesture.programmatic_context().is_none()
-                    && gesture.opening_attachment().is_none()
-            }
-        }
+                match &payload {
+                    GraphicsCallbackRolePayload::MenuBarSelection {
+                        menu_tree, menu, ..
+                    } => {
+                        gesture
+                            .menu_revision()
+                            .is_some_and(|revision| revision.shares_lease(menu_tree))
+                            && matches_menu_slot(menu)
+                    }
+                    GraphicsCallbackRolePayload::ContextMenuSelection {
+                        target,
+                        context,
+                        menu,
+                        interaction,
+                        branch_opened,
+                        ..
+                    } => {
+                        let origin_matches = match target {
+                            Some(target) => {
+                                gesture.context_attachment().is_some_and(|attachment| {
+                                    attachment.target.shares_lease(target)
+                                        && attachment.menu.shares_lease(context)
+                                })
+                            }
+                            None => {
+                                interaction.is_none()
+                                    && gesture
+                                        .programmatic_context()
+                                        .is_some_and(|menu| menu.shares_lease(context))
+                            }
+                        };
+                        origin_matches
+                            && gesture.context_interaction() == *interaction
+                            && gesture.context_branch_opened() == *branch_opened
+                            && matches_menu_slot(menu)
+                    }
+                    GraphicsCallbackRolePayload::ContextMenuOpening {
+                        target,
+                        context,
+                        interaction,
+                        ..
+                    } => {
+                        gesture.opening_attachment().is_some_and(|attachment| {
+                            attachment.target.shares_lease(target)
+                                && attachment.menu.shares_lease(context)
+                        }) && gesture.context_interaction() == *interaction
+                            && matches_menu_slot(context)
+                    }
+                    _ => {
+                        event.kind.is_app_control()
+                            && gesture.menu_revision().is_none()
+                            && gesture.context_attachment().is_none()
+                            && gesture.programmatic_context().is_none()
+                            && gesture.opening_attachment().is_none()
+                    }
+                }
             }
             AppInput::Editor { .. } => true,
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
-            AppInput::NativeClose(_) => event.kind == GraphicsCallbackKind::NativeFigureClose
-                && reply.is_some(),
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
+            AppInput::NativeClose(_) => {
+                event.kind == GraphicsCallbackKind::NativeFigureClose && reply.is_some()
+            }
         };
         if self.representation != IngressRepresentation::Bound
             || !Arc::ptr_eq(&self.closed, host_queue)
@@ -885,10 +960,13 @@ struct ActiveCallback {
 
 enum CallbackFrameSource {
     Host(Arc<Envelope>),
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     Foreground(Rc<ForegroundLifecycle>),
 }
 
@@ -896,10 +974,13 @@ impl ActiveCallback {
     fn host_envelope(&self) -> Option<&Arc<Envelope>> {
         match &self.source {
             CallbackFrameSource::Host(envelope) => Some(envelope),
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
             CallbackFrameSource::Foreground(_) => None,
         }
     }
@@ -1190,10 +1271,16 @@ impl RuntimeGraphicsCallbackQueue {
         self.require_registration_admission()?;
         let figure = match receiver.kind() {
             GraphicsReceiverKind::Figure { figure } if !kind.requires_bound_scene() => figure,
-            #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                feature = "gui",
+                feature = "menu-qualification",
+                not(target_arch = "wasm32")
+            ))]
             GraphicsReceiverKind::Figure { figure }
                 if kind == GraphicsCallbackKind::NativeFigureClose
-                    && crate::builtins::plotting::state::app_menu::owns_native_figure_close(selected, receiver) =>
+                    && crate::builtins::plotting::state::app_menu::owns_native_figure_close(
+                        selected, receiver,
+                    ) =>
             {
                 figure
             }
@@ -1247,7 +1334,11 @@ impl RuntimeGraphicsCallbackQueue {
         Ok(figure)
     }
 
-    #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        feature = "gui",
+        feature = "menu-qualification",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn register_native_figure_close(
         &self,
         selected: RuntimeContext,
@@ -1256,7 +1347,13 @@ impl RuntimeGraphicsCallbackQueue {
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
         let kind = GraphicsCallbackKind::NativeFigureClose;
         let figure = self.validate_graphics_source(&selected, &receiver, kind)?;
-        self.register_inner(selected, figure, kind, Some(receiver), RegisteredCallback::Bound(callback))
+        self.register_inner(
+            selected,
+            figure,
+            kind,
+            Some(receiver),
+            RegisteredCallback::Bound(callback),
+        )
     }
 
     /// Replace exactly one live Figure property registration. The queue's
@@ -1390,7 +1487,10 @@ impl RuntimeGraphicsCallbackQueue {
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
         let callback = callback.into();
         let representation = callback.representation();
-        let menu = receiver.as_ref().filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu).cloned();
+        let menu = receiver
+            .as_ref()
+            .filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu)
+            .cloned();
         self.require_registration_admission()?;
         if self.0.registrations.borrow().len() >= self.0.maximum_registrations.get() {
             return Err(
@@ -1529,7 +1629,9 @@ impl Drop for ActiveCallbackGuard<'_> {
             return;
         }
         debug_assert!(active.is_some_and(|frame| frame.id == self.id
-            && frame.host_envelope().is_some_and(|envelope| Arc::ptr_eq(envelope, &self.envelope))));
+            && frame
+                .host_envelope()
+                .is_some_and(|envelope| Arc::ptr_eq(envelope, &self.envelope))));
         if !self.settled {
             let mut head = self.owner.in_flight.borrow_mut();
             if matches!(head.as_ref(), Some(InFlight::Indeterminate(_))) {
@@ -1615,10 +1717,12 @@ impl RuntimeGraphicsCallbackQueue {
                 .into());
         }
         if !queue.dispatch_parent_selected(parent) {
-            return Err(build_runtime_error("graphics callback frame is not selected")
-                .with_identifier("RunMat:graphics:CallbackFrameMismatch")
-                .build()
-                .into());
+            return Err(
+                build_runtime_error("graphics callback frame is not selected")
+                    .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+                    .build()
+                    .into(),
+            );
         }
         let current = queue.0.in_flight.borrow().clone();
         let envelope = match current {
@@ -1634,9 +1738,15 @@ impl RuntimeGraphicsCallbackQueue {
                 envelope
             }
         };
-        #[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            feature = "gui",
+            feature = "menu-qualification",
+            not(target_arch = "wasm32")
+        ))]
         if envelope.event.kind == GraphicsCallbackKind::NativeFigureClose {
-            if let Some(parent) = parent.filter(|parent| queue.native_close_conflicts(*parent, &envelope)) {
+            if let Some(parent) =
+                parent.filter(|parent| queue.native_close_conflicts(*parent, &envelope))
+            {
                 if wait_override {
                     // An ordinary child may borrow that live scene in a nested
                     // wait. Physical retirement cannot hand it back.
@@ -1656,7 +1766,10 @@ impl RuntimeGraphicsCallbackQueue {
             registrations
                 .get(&envelope.registration)
                 .and_then(|registration| {
-                    (registration.receiver.as_ref().filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu)
+                    (registration
+                        .receiver
+                        .as_ref()
+                        .filter(|receiver| receiver.kind() == GraphicsReceiverKind::Menu)
                         .map_or(registration.figure == envelope.event.figure, |receiver| {
                             receiver.menu_figure() == Some(envelope.event.figure)
                         })
@@ -1780,10 +1893,12 @@ impl RuntimeGraphicsCallbackQueue {
                     .into());
             }
             if queue.is_closed() || !queue.dispatch_parent_selected(parent) {
-                return Err(build_runtime_error("nested graphics callback authority has retired")
-                    .with_identifier("RunMat:graphics:CallbackFrameMismatch")
-                    .build()
-                    .into());
+                return Err(
+                    build_runtime_error("nested graphics callback authority has retired")
+                        .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+                        .build()
+                        .into(),
+                );
             }
             // Canonical workspace publication can drop a retired owner.
             // Recheck the exact presentation before beginning any callback.
@@ -1801,12 +1916,13 @@ impl RuntimeGraphicsCallbackQueue {
         let event = envelope.event;
         #[cfg(feature = "plot-core")]
         let can_close_own_figure = event.kind == GraphicsCallbackKind::NativeFigureClose
-            || (parent.is_none() && matches!(
-                event.kind,
-                GraphicsCallbackKind::AppButtonPushed
-                    | GraphicsCallbackKind::AppButtonValueChanged
-                    | GraphicsCallbackKind::AppTabSelectionChanged
-            ));
+            || (parent.is_none()
+                && matches!(
+                    event.kind,
+                    GraphicsCallbackKind::AppButtonPushed
+                        | GraphicsCallbackKind::AppButtonValueChanged
+                        | GraphicsCallbackKind::AppTabSelectionChanged
+                ));
         let mutation = receiver
             .as_ref()
             .zip(envelope.payload.as_ref())
@@ -1817,10 +1933,16 @@ impl RuntimeGraphicsCallbackQueue {
                     #[cfg(feature = "plot-core")]
                     can_close_own_figure.then(|| Arc::clone(&claim)),
                     #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
-                    envelope.app_input.as_ref().and_then(AppInput::opening_editor),
+                    envelope
+                        .app_input
+                        .as_ref()
+                        .and_then(AppInput::opening_editor),
                     #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
                     if event.kind == GraphicsCallbackKind::ContextMenuOpening {
-                        envelope.app_input.as_ref().and_then(AppInput::opening_popup)
+                        envelope
+                            .app_input
+                            .as_ref()
+                            .and_then(AppInput::opening_popup)
                     } else {
                         None
                     },

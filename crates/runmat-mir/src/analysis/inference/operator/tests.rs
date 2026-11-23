@@ -58,11 +58,8 @@ fn primitive_operators_use_their_canonical_call_contract() {
                 operator.overload_name().unwrap().display_name(),
             )
             .unwrap();
-            let callable = infer_entry_operator(
-                public,
-                vec![elapsed.clone()],
-                vec![LiteralValue::Unknown],
-            );
+            let callable =
+                infer_entry_operator(public, vec![elapsed.clone()], vec![LiteralValue::Unknown]);
             let infix = infer_unary_operator(operator, elapsed.clone(), LiteralValue::Unknown);
             for result in [callable, infix] {
                 assert!(result.diagnostics.is_empty());

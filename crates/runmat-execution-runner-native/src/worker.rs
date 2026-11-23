@@ -66,7 +66,10 @@ async fn run_parquet_worker(
         host,
         pool_attachments,
     } = bootstrap.take_launch()?;
-    let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request else {
+    let WorkerLaunchRequest::SelectedParquet {
+        selected_parquet_v1,
+    } = request
+    else {
         return Err(NativeExecutionError::Protocol(
             "selected Parquet worker requires a Parquet launch".into(),
         ));
@@ -145,13 +148,23 @@ async fn run_program_worker(
 
     let response = match &fea_scope {
         Some(scope) => scope
-            .run_checked_future(execute_launch(request, channel.clone(), collective, pool_attachments))
+            .run_checked_future(execute_launch(
+                request,
+                channel.clone(),
+                collective,
+                pool_attachments,
+            ))
             .await
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?,
         None => match independent_fea_host {
             Some(host) => {
-                host.run_future(execute_launch(request, channel.clone(), collective, pool_attachments))
-                    .await
+                host.run_future(execute_launch(
+                    request,
+                    channel.clone(),
+                    collective,
+                    pool_attachments,
+                ))
+                .await
             }
             None => execute_launch(request, channel.clone(), collective, pool_attachments).await,
         },
@@ -240,9 +253,14 @@ async fn execute_launch(
             )),
         },
         WorkerLaunchRequest::Reserved(reserved) => {
-            let (response, captured) =
-                console::execute_reserved(*reserved, None, channel.writer().clone(), collective, pool_attachments)
-                    .await?;
+            let (response, captured) = console::execute_reserved(
+                *reserved,
+                None,
+                channel.writer().clone(),
+                collective,
+                pool_attachments,
+            )
+            .await?;
             let console = captured
                 .as_ref()
                 .map(|capture| capture.transcript.receipt())
@@ -314,7 +332,9 @@ async fn execute_staged_graph(
         },
         script_grant,
     ) = open_staged_graph(reference)?;
-    if pool_attachments.is_some() && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some()) {
+    if pool_attachments.is_some()
+        && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some())
+    {
         return Err(NativeExecutionError::Protocol(
             "pool attachments cannot share a durable Graph invocation".into(),
         ));
@@ -330,7 +350,11 @@ async fn execute_staged_graph(
         .as_ref()
         .and_then(|controls| controls.console);
     if console_budget.is_some() || attached_task_hooks.is_some() || pool_attachments.is_some() {
-        let pool_memory = pool_attachments.as_ref().map(|data| data.memory_bytes()).transpose()?.unwrap_or_default();
+        let pool_memory = pool_attachments
+            .as_ref()
+            .map(|data| data.memory_bytes())
+            .transpose()?
+            .unwrap_or_default();
         let original_floor = request
             .input_allocation_floor_bytes(wire_bytes)
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?

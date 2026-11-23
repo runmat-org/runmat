@@ -298,7 +298,12 @@ where
                     retirement.arm();
                     clear_axes::clear_registered_axes(&mut reg, handle, &targets);
                     for &index in &targets {
-                        decoration::retire_decoration(&mut reg, handle, index, PlotObjectKind::Legend);
+                        decoration::retire_decoration(
+                            &mut reg,
+                            handle,
+                            index,
+                            PlotObjectKind::Legend,
+                        );
                     }
                     let state = get_state_mut(&mut reg, handle);
                     for index in targets {

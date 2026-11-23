@@ -89,9 +89,10 @@ pub async fn prepare_named_cluster_program(
                 ));
             }
             path(&target)?;
-            let program = runmat_core::cluster_settings::prepare_named_program(&scope, &project, &target)
-                .await
-                .map_err(|error| JsValue::from_str(&error))?;
+            let program =
+                runmat_core::cluster_settings::prepare_named_program(&scope, &project, &target)
+                    .await
+                    .map_err(|error| JsValue::from_str(&error))?;
             super::cluster_program::encode_project_program(program)
         })
         .await

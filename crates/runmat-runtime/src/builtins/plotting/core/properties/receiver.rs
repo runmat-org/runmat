@@ -19,8 +19,10 @@ fn is_menu_attachment_target(value: &Value, selection: &GraphicsPropertySelectio
 
 #[cfg(any(test, feature = "menu-qualification"))]
 fn is_exact_line(value: &Value, selection: &GraphicsPropertySelection) -> bool {
-    matches!(selection.receiver().kind(), GraphicsReceiverKind::PlotChild { .. })
-        && matches!(value, Value::HandleObject(handle) if handle.class_name.is(runmat_types::standard::GRAPHICS_LINE))
+    matches!(
+        selection.receiver().kind(),
+        GraphicsReceiverKind::PlotChild { .. }
+    ) && matches!(value, Value::HandleObject(handle) if handle.class_name.is(runmat_types::standard::GRAPHICS_LINE))
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -135,17 +137,27 @@ pub(crate) async fn get_receiver_properties(
     #[cfg(any(test, feature = "menu-qualification"))]
     if let Some(property) = property.filter(|name| is_axes_context_pickability(&selection, name)) {
         let runtime = crate::context::legacy::active();
-        return super::super::state::app_menu::read_axes_context_property(runtime.as_ref(), &selection, property).map(Some);
+        return super::super::state::app_menu::read_axes_context_property(
+            runtime.as_ref(),
+            &selection,
+            property,
+        )
+        .map(Some);
     }
     #[cfg(any(test, feature = "menu-qualification"))]
-    if let Some(property) = property.filter(|name| is_exact_line(value, &selection) && is_context_pickability(name)) {
-        let runtime = crate::context::legacy::active();
-        return super::super::state::app_menu::read_line_context_property(runtime.as_ref(), &selection, property).map(Some);
-    }
-    #[cfg(any(test, feature = "menu-qualification"))]
-    if property.is_some_and(is_context_menu_name)
-        && is_menu_attachment_target(value, &selection)
+    if let Some(property) =
+        property.filter(|name| is_exact_line(value, &selection) && is_context_pickability(name))
     {
+        let runtime = crate::context::legacy::active();
+        return super::super::state::app_menu::read_line_context_property(
+            runtime.as_ref(),
+            &selection,
+            property,
+        )
+        .map(Some);
+    }
+    #[cfg(any(test, feature = "menu-qualification"))]
+    if property.is_some_and(is_context_menu_name) && is_menu_attachment_target(value, &selection) {
         let runtime = crate::context::legacy::active();
         return super::super::state::app_menu::read_attachment_property(
             runtime.as_ref(),
@@ -165,10 +177,17 @@ pub(crate) async fn get_receiver_properties(
                 let runtime = crate::context::legacy::active();
                 super::super::state::app_table::read_data(&selection, runtime.as_ref(), builtin)?
             }
-            Some(name) if ["Layout", "Parent", "Position"].iter().any(|property| name.eq_ignore_ascii_case(property)) => {
+            Some(name)
+                if ["Layout", "Parent", "Position"]
+                    .iter()
+                    .any(|property| name.eq_ignore_ascii_case(property)) =>
+            {
                 let runtime = crate::context::legacy::active();
                 super::super::state::app_table::read_grid_property(
-                    runtime.as_ref(), &selection, name, builtin,
+                    runtime.as_ref(),
+                    &selection,
+                    name,
+                    builtin,
                 )?
             }
             _ => return Err(property_unavailable(builtin)),
@@ -216,39 +235,55 @@ async fn set_selected_properties_with_runtime(
         GraphicsReceiverKind::Axes { index, .. } => {
             if super::super::state::app_axes::owns_grid_layout(&selection, builtin)? {
                 for pair in args.chunks_exact(2) {
-                    let key = ValidatedStyleValue::new(&pair[0], builtin)?.text()
+                    let key = ValidatedStyleValue::new(&pair[0], builtin)?
+                        .text()
                         .ok_or_else(|| property_unavailable(builtin))?;
                     match canonical_property_name(&key).as_ref() {
                         "layout" if args.len() == 2 => {
-                            super::super::state::app_axes::reaccept_layout(runtime, &selection, &pair[1], builtin)?;
+                            super::super::state::app_axes::reaccept_layout(
+                                runtime, &selection, &pair[1], builtin,
+                            )?;
                             return Ok(PropertySetOutcome::Complete);
                         }
                         "parent" if args.len() == 2 => {
                             super::super::state::app_axes::reparent_grid_axes(
                                 runtime, &selection, index, &pair[1], builtin,
-                            ).await?;
+                            )
+                            .await?;
                             return Ok(PropertySetOutcome::Complete);
                         }
-                        "position" | "outerposition" | "innerposition" | "parent" | "layout" =>
-                            return Err(plotting_error(builtin, "selected grid owns the axes layout")),
+                        "position" | "outerposition" | "innerposition" | "parent" | "layout" => {
+                            return Err(plotting_error(
+                                builtin,
+                                "selected grid owns the axes layout",
+                            ))
+                        }
                         _ => {}
                     }
                 }
             }
             set_properties_for_target(
-                &authority, PropertySetHandle::Axes(selection.figure_handle(), index), args, builtin, runtime,
+                &authority,
+                PropertySetHandle::Axes(selection.figure_handle(), index),
+                args,
+                builtin,
+                runtime,
             )
-        },
+        }
         #[cfg(any(test, feature = "menu-qualification"))]
         GraphicsReceiverKind::Menu => {
             super::super::state::app_menu::set(runtime, &selection, args, builtin).await?;
             Ok(PropertySetOutcome::Complete)
         }
         GraphicsReceiverKind::UiTable { .. } => {
-            if args.len() == 2 && crate::builtins::common::arg_tokens::scalar_keyword_eq(
-                &args[0], "Layout", builtin,
-            )? {
-                super::super::state::app_table::reaccept_layout(runtime, &selection, &args[1], builtin)?;
+            if args.len() == 2
+                && crate::builtins::common::arg_tokens::scalar_keyword_eq(
+                    &args[0], "Layout", builtin,
+                )?
+            {
+                super::super::state::app_table::reaccept_layout(
+                    runtime, &selection, &args[1], builtin,
+                )?;
                 return Ok(PropertySetOutcome::Complete);
             }
             Err(property_unavailable(builtin))
@@ -296,10 +331,18 @@ pub(crate) async fn set_receiver_properties_with_runtime(
         return Ok(None);
     };
     #[cfg(any(test, feature = "menu-qualification"))]
-    if args.len() == 2 && matches!(selection.receiver().kind(), GraphicsReceiverKind::Axes { .. }) {
+    if args.len() == 2
+        && matches!(
+            selection.receiver().kind(),
+            GraphicsReceiverKind::Axes { .. }
+        )
+    {
         if let Ok(Some(property)) = crate::builtins::plotting::style::value_as_string(&args[0]) {
             if is_axes_context_pickability(&selection, &property) {
-                super::super::state::app_menu::set_axes_context_property(runtime, &selection, &property, &args[1]).await?;
+                super::super::state::app_menu::set_axes_context_property(
+                    runtime, &selection, &property, &args[1],
+                )
+                .await?;
                 return Ok(Some(()));
             }
         }
@@ -308,7 +351,10 @@ pub(crate) async fn set_receiver_properties_with_runtime(
     if args.len() == 2 && is_exact_line(value, &selection) {
         if let Ok(Some(property)) = crate::builtins::plotting::style::value_as_string(&args[0]) {
             if is_context_pickability(&property) {
-                super::super::state::app_menu::set_line_context_property(runtime, &selection, &property, &args[1]).await?;
+                super::super::state::app_menu::set_line_context_property(
+                    runtime, &selection, &property, &args[1],
+                )
+                .await?;
                 return Ok(Some(()));
             }
         }
@@ -415,6 +461,8 @@ async fn complete_selected_property(
 
 #[cfg(any(test, feature = "menu-qualification"))]
 fn is_axes_context_pickability(selection: &GraphicsPropertySelection, property: &str) -> bool {
-    matches!(selection.receiver().kind(), GraphicsReceiverKind::Axes { .. })
-        && is_context_pickability(property)
+    matches!(
+        selection.receiver().kind(),
+        GraphicsReceiverKind::Axes { .. }
+    ) && is_context_pickability(property)
 }

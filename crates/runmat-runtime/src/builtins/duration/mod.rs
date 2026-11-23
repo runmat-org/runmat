@@ -5,10 +5,10 @@ mod metadata;
 mod model;
 mod prelude;
 
+pub(crate) use display::DurationTextView;
 pub use display::{
     duration_char_array, duration_display_text, duration_string_array, duration_summary,
 };
-pub(crate) use display::DurationTextView;
 use error::*;
 use metadata::*;
 pub(crate) use metadata::{FixedDurationUnit, DEFAULT_DURATION_FORMAT};

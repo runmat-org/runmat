@@ -63,17 +63,21 @@ impl GraphicsCallbackExecutionIngress {
     #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
     #[doc(hidden)]
     pub fn retirement(&self) -> impl Future<Output = ()> + use<> {
-        let owned = self.0.upgrade().map(|flight| {
-            (Arc::clone(&flight.wait_wake), flight.cancellation.clone())
-        });
+        let owned = self
+            .0
+            .upgrade()
+            .map(|flight| (Arc::clone(&flight.wait_wake), flight.cancellation.clone()));
         let original = self.0.clone();
         async move {
-            let Some((wake, cancellation)) = owned else { return };
+            let Some((wake, cancellation)) = owned else {
+                return;
+            };
             loop {
                 let notify = wake.notified();
                 if original.upgrade().is_none_or(|flight| {
                     flight.retired.get() || flight.queue.load(Ordering::Acquire)
-                }) || cancellation.is_cancelled() {
+                }) || cancellation.is_cancelled()
+                {
                     return;
                 }
                 let cancelled = cancellation.cancelled();
@@ -290,10 +294,13 @@ impl RuntimeGraphicsCallbackQueue {
     }
 
     fn foreground_or_drain_in_progress(&self) -> bool {
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
         if self.foreground_lifecycle_active() {
             return true;
         }
@@ -691,20 +698,26 @@ mod tests {
                     }
                 }
                 let (finish, finished) = oneshot::channel::<()>();
-                let mut completion = Box::pin(queue.drive_execution_with_host_input(&runtime, |input| {
-                    lease.replace(Some(input));
-                    async move { finished.await.unwrap() }
-                }));
+                let mut completion =
+                    Box::pin(queue.drive_execution_with_host_input(&runtime, |input| {
+                        lease.replace(Some(input));
+                        async move { finished.await.unwrap() }
+                    }));
                 assert!(completion.as_mut().now_or_never().is_none());
                 let observed = lease.borrow().clone().unwrap();
-                let mut wait = std::pin::pin!(queue.wait_for_foreground_host_input_retirement(&runtime, &observed));
+                let mut wait = std::pin::pin!(
+                    queue.wait_for_foreground_host_input_retirement(&runtime, &observed)
+                );
                 let counter = Arc::new(WakeCount::default());
                 let waker = std::task::Waker::from(counter.clone());
                 let mut cx = std::task::Context::from_waker(&waker);
                 assert!(wait.as_mut().poll(&mut cx).is_pending());
                 finish.send(()).unwrap();
                 completion.as_mut().now_or_never().unwrap().unwrap();
-                assert!(counter.0.load(Ordering::Relaxed) > 0, "normal completion wakes a paint observer with no queued reply");
+                assert!(
+                    counter.0.load(Ordering::Relaxed) > 0,
+                    "normal completion wakes a paint observer with no queued reply"
+                );
                 assert!(wait.as_mut().poll(&mut cx).is_ready());
                 assert!(!runtime.is_cancelled() && !queue.is_closed());
             }

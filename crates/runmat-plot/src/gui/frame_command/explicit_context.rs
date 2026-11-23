@@ -1,12 +1,16 @@
 //! Explicit draw operations use the already selected window's frame port.
 
 use super::*;
-use crate::plots::app_geometry::{GridScrollRequest, ProgrammaticContextPopup, ProgrammaticPopupReceipt};
+use crate::plots::app_geometry::{
+    GridScrollRequest, ProgrammaticContextPopup, ProgrammaticPopupReceipt,
+};
 
 type DrawResult<T> = Result<T, FrameError>;
-pub(in crate::gui) type ExplicitContextCommand = SelectedDrawCommand<ProgrammaticContextPopup, ProgrammaticPopupReceipt>;
+pub(in crate::gui) type ExplicitContextCommand =
+    SelectedDrawCommand<ProgrammaticContextPopup, ProgrammaticPopupReceipt>;
 pub(in crate::gui) type GridScrollCommand = SelectedDrawCommand<GridScrollRequest, bool>;
-pub type ExplicitContextTicket = SelectedDrawTicket<ProgrammaticContextPopup, ProgrammaticPopupReceipt>;
+pub type ExplicitContextTicket =
+    SelectedDrawTicket<ProgrammaticContextPopup, ProgrammaticPopupReceipt>;
 pub type GridScrollTicket = SelectedDrawTicket<GridScrollRequest, bool>;
 
 pub(in crate::gui) struct SelectedDrawCommand<R, T> {
@@ -75,8 +79,11 @@ impl FramePort {
                     && request.is_current()
             },
             |receipt| match receipt {
-                ProgrammaticPopupReceipt::Presented | ProgrammaticPopupReceipt::Withdrawn => Some(true),
-                ProgrammaticPopupReceipt::OutsideFigure | ProgrammaticPopupReceipt::NoVisibleItems => Some(false),
+                ProgrammaticPopupReceipt::Presented | ProgrammaticPopupReceipt::Withdrawn => {
+                    Some(true)
+                }
+                ProgrammaticPopupReceipt::OutsideFigure
+                | ProgrammaticPopupReceipt::NoVisibleItems => Some(false),
                 ProgrammaticPopupReceipt::Unavailable => None,
             },
             NativeWindowRequest::ExplicitContext,
@@ -152,10 +159,7 @@ impl<R, T> Future for SelectedDrawTicket<R, T> {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(command) = self.command.take() {
-            if let Err(error) = self
-                .sender
-                .send((self.enqueue)(command))
-            {
+            if let Err(error) = self.sender.send((self.enqueue)(command)) {
                 self.state.abandon();
                 return Poll::Ready(Err(error));
             }

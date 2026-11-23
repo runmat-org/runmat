@@ -15,8 +15,9 @@ pub(super) fn get_compatibility(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot = super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
-        .map_err(|error| map_figure_error(builtin, error))?;
+    let snapshot =
+        super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
+            .map_err(|error| map_figure_error(builtin, error))?;
     if (snapshot.has_menus
         || (snapshot.figure.kind() == FigureKind::Plot
             && !snapshot.figure.app_control_frames().is_empty()))
@@ -42,7 +43,10 @@ fn reads_children(property: Option<&str>) -> bool {
 }
 
 fn reads_sg_title(property: Option<&str>) -> bool {
-    matches!(property.map(canonical_property_name).as_deref(), None | Some("children" | "sgtitle"))
+    matches!(
+        property.map(canonical_property_name).as_deref(),
+        None | Some("children" | "sgtitle")
+    )
 }
 
 pub(super) fn get_selected(

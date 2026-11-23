@@ -73,11 +73,13 @@ pub(crate) fn has_stored_member(
         } else {
             MemberPresence::Absent
         }),
-        Value::MException(_) => Ok(if runmat_types::ExceptionProperty::from_name(&field.0).is_some() {
-            MemberPresence::Present
-        } else {
-            MemberPresence::Absent
-        }),
+        Value::MException(_) => Ok(
+            if runmat_types::ExceptionProperty::from_name(&field.0).is_some() {
+                MemberPresence::Present
+            } else {
+                MemberPresence::Absent
+            },
+        ),
         Value::ObjectArray(array) => {
             if array.is_empty()
                 && crate::class_registry::lookup_property(array.class_name(), field).is_some()

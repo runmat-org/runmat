@@ -720,11 +720,20 @@ impl NativeSurfaceRenderContext {
 
             let composed_axes = self.renderer.figure_has_app_grid_axes();
             let shapes = crate::overlay::ordered_axes::prepare(
-                emission, encoder, &mut self.renderer, &mut overlay.egui_renderer, &self.config,
-                full_output.pixels_per_point, [self.config.width, self.config.height],
-                full_output.shapes, ordered_axes,
-            ).map_err(|error| format!("native ordered axes render failed: {error}"))?;
-            let paint_jobs = overlay.egui_ctx.tessellate(shapes, full_output.pixels_per_point);
+                emission,
+                encoder,
+                &mut self.renderer,
+                &mut overlay.egui_renderer,
+                &self.config,
+                full_output.pixels_per_point,
+                [self.config.width, self.config.height],
+                full_output.shapes,
+                ordered_axes,
+            )
+            .map_err(|error| format!("native ordered axes render failed: {error}"))?;
+            let paint_jobs = overlay
+                .egui_ctx
+                .tessellate(shapes, full_output.pixels_per_point);
             for (id, image_delta) in &full_output.textures_delta.set {
                 overlay.egui_renderer.update_texture(
                     emission.device(),
@@ -778,11 +787,18 @@ impl NativeSurfaceRenderContext {
                 plot_area_points.is_some()
             );
             if composed_axes {
-                axes_viewports_px = overlay.plot_overlay.axes_visible_plot_rects().iter().map(|rect| {
-                    crate::overlay::ordered_axes::visible_viewport(*rect, ppp, [
-                        self.config.width, self.config.height,
-                    ])
-                }).collect();
+                axes_viewports_px = overlay
+                    .plot_overlay
+                    .axes_visible_plot_rects()
+                    .iter()
+                    .map(|rect| {
+                        crate::overlay::ordered_axes::visible_viewport(
+                            *rect,
+                            ppp,
+                            [self.config.width, self.config.height],
+                        )
+                    })
+                    .collect();
             } else if self.renderer.figure_requires_axes_layout() {
                 log::debug!(
                     "runmat-plot: native_surface.render_scene_with_overlay.branch_subplot_axes"
@@ -968,8 +984,10 @@ impl NativeSurfaceRenderContext {
                                 load: if composed_axes {
                                     let color = self.config.background_color;
                                     wgpu::LoadOp::Clear(wgpu::Color {
-                                        r: color.x as f64, g: color.y as f64,
-                                        b: color.z as f64, a: color.w as f64,
+                                        r: color.x as f64,
+                                        g: color.y as f64,
+                                        b: color.z as f64,
+                                        a: color.w as f64,
                                     })
                                 } else {
                                     wgpu::LoadOp::Load
@@ -1594,7 +1612,10 @@ mod parity_tests {
         use crate::plots::figure::FigureKind;
         use runmat_value::GraphicsGridChild;
 
-        let cell = GridCell { row: [1, 1], column: [1, 1] };
+        let cell = GridCell {
+            row: [1, 1],
+            column: [1, 1],
+        };
         let scene = |panel_width, axes_on_top: bool| {
             let mut figure = Figure::new_with_kind(FigureKind::Ui);
             let axes = figure.add_ui_axes();
@@ -1618,11 +1639,26 @@ mod parity_tests {
             cover.grid_cell = Some(cell);
             cover.text.clear();
             cover.background_color = Some([0.0, 1.0, 0.0]);
-            let mut order = vec![GraphicsGridChild::AppControl(2), GraphicsGridChild::UiAxes(axes)];
-            if !axes_on_top { order.reverse(); }
+            let mut order = vec![
+                GraphicsGridChild::AppControl(2),
+                GraphicsGridChild::UiAxes(axes),
+            ];
+            if !axes_on_top {
+                order.reverse();
+            }
             grid.grid_child_order = order;
-            figure.replace_app_control_frames(vec![panel, grid, cover]).unwrap();
-            figure.place_ui_axes_in_app_grid(axes, AppGridPlacement { parent_slot: 1, cell }).unwrap();
+            figure
+                .replace_app_control_frames(vec![panel, grid, cover])
+                .unwrap();
+            figure
+                .place_ui_axes_in_app_grid(
+                    axes,
+                    AppGridPlacement {
+                        parent_slot: 1,
+                        cell,
+                    },
+                )
+                .unwrap();
             let mut line = LinePlot::new(vec![0.1, 0.5, 0.9], vec![0.35, 0.65, 0.35]).unwrap();
             line.color = Vec4::new(1.0, 0.0, 0.0, 1.0);
             line.line_width = 5.0;
@@ -1633,11 +1669,26 @@ mod parity_tests {
         let camera = Camera::new_2d((0.0, 1.0, 0.0, 1.0));
         live.set_pixels_per_point(1.0);
         live.set_presence(Default::default()).unwrap();
-        let wide = live.render_to_rgba(&scene(460.0, true), Some(&camera), None).await.unwrap();
-        let full = live.overlay.as_ref().unwrap().plot_overlay.axes_plot_rects()[0];
-        let narrow = live.render_to_rgba(&scene(254.0, true), Some(&camera), None).await.unwrap();
+        let wide = live
+            .render_to_rgba(&scene(460.0, true), Some(&camera), None)
+            .await
+            .unwrap();
+        let full = live
+            .overlay
+            .as_ref()
+            .unwrap()
+            .plot_overlay
+            .axes_plot_rects()[0];
+        let narrow = live
+            .render_to_rgba(&scene(254.0, true), Some(&camera), None)
+            .await
+            .unwrap();
         let overlay = &live.overlay.as_ref().unwrap().plot_overlay;
-        assert_eq!(overlay.axes_plot_rects()[0], full, "ancestor clipping must not move the plot projection");
+        assert_eq!(
+            overlay.axes_plot_rects()[0],
+            full,
+            "ancestor clipping must not move the plot projection"
+        );
         let visible = overlay.axes_visible_plot_rects()[0];
         assert!(visible.left() == full.left() && visible.right() < full.right());
         let width = live.config.width as usize;
@@ -1651,16 +1702,35 @@ mod parity_tests {
                 foreground_line += usize::from(is_red(pixel));
             }
         }
-        assert!(foreground_line > 25, "the real chart must paint above opaque ancestor fills");
+        assert!(
+            foreground_line > 25,
+            "the real chart must paint above opaque ancestor fills"
+        );
 
-        let covered = live.render_to_rgba(&scene(254.0, false), Some(&camera), None).await.unwrap();
+        let covered = live
+            .render_to_rgba(&scene(254.0, false), Some(&camera), None)
+            .await
+            .unwrap();
         let center = visible.center();
         let offset = 4 * (center.y as usize * width + center.x as usize);
-        assert_eq!(&covered[offset..offset + 4], &[0, 255, 0, 255], "the same axes must go behind its higher sibling");
+        assert_eq!(
+            &covered[offset..offset + 4],
+            &[0, 255, 0, 255],
+            "the same axes must go behind its higher sibling"
+        );
 
         let mut rgba = peer(live, 1.0, &live.renderer.theme).await;
-        let rgba_narrow = rgba.render_to_rgba(&scene(254.0, true), Some(&camera), None).await.unwrap();
-        assert_pixels("ordered-grid-axes", &rgba_narrow, &narrow, live.config.width, live.config.height);
+        let rgba_narrow = rgba
+            .render_to_rgba(&scene(254.0, true), Some(&camera), None)
+            .await
+            .unwrap();
+        assert_pixels(
+            "ordered-grid-axes",
+            &rgba_narrow,
+            &narrow,
+            live.config.width,
+            live.config.height,
+        );
     }
 
     #[tokio::test]

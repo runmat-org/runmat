@@ -5,23 +5,24 @@
 //! migrated through [`legacy`] and must not become new semantic dependencies.
 
 mod build_task_context;
-pub(crate) use build_task_context::{
-    is_installed_build_task_snapshot_class, missing_build_plan_project,
-};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use build_task_context::{
-    builtin_build_plan_definition, decode_task_names, normalize_plan_default_tasks, normalize_task_edit, plan_named_task, propose_named_task,
-    replace_task_action_at, replace_task_actions, task_action_count, task_action_inputs,
-    validate_detached_build_plan_edit,
-    validate_plan_index_receiver, validate_task_index_receiver,
-};
+pub use build_task_context::StandaloneBuildPlanLocation;
 pub use build_task_context::{
     build_task_callback_key, prepare_build_task_invocation_arguments, AuthoredBuildPlan,
     AuthoredBuildTask, BuildPlanProjectProjection, BuildPlanSnapshot, BuildTaskResultState,
-    BuildTaskResultView, BuildTaskSnapshot, RuntimeBuildTaskArgumentGroup, RuntimeBuildTaskArguments,
+    BuildTaskResultView, BuildTaskSnapshot, RuntimeBuildTaskArgumentGroup,
+    RuntimeBuildTaskArguments,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use build_task_context::StandaloneBuildPlanLocation;
+pub(crate) use build_task_context::{
+    builtin_build_plan_definition, decode_task_names, normalize_plan_default_tasks,
+    normalize_task_edit, plan_named_task, propose_named_task, replace_task_action_at,
+    replace_task_actions, task_action_count, task_action_inputs, validate_detached_build_plan_edit,
+    validate_plan_index_receiver, validate_task_index_receiver,
+};
+pub(crate) use build_task_context::{
+    is_installed_build_task_snapshot_class, missing_build_plan_project,
+};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;
@@ -35,15 +36,6 @@ mod current_class_product;
 mod graphics_presentation;
 #[cfg(feature = "plot-core")]
 #[doc(hidden)]
-pub use graphics_presentation::RuntimeContextPopupCompletion;
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
-)))]
-#[doc(hidden)]
-pub use graphics_presentation::RuntimeGridScrollCompletion;
-#[cfg(feature = "plot-core")]
-#[doc(hidden)]
 pub use crate::builtins::plotting::state::app_control::{
     AppControlFocusReceipt, AppControlFocusRequest,
 };
@@ -53,12 +45,27 @@ pub use crate::object::handle_validity::OrdinaryHandleWaitRequest;
 #[cfg(feature = "plot-core")]
 #[doc(hidden)]
 pub use graphics_presentation::AppControlFocusCompletion;
+#[cfg(feature = "plot-core")]
+#[doc(hidden)]
+pub use graphics_presentation::RuntimeContextPopupCompletion;
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
+#[doc(hidden)]
+pub use graphics_presentation::RuntimeGridScrollCompletion;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub use graphics_presentation::{NativeFigureWaitCompletion, NativeOrdinaryHandleWaitCompletion};
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 mod web_graphics;
-#[cfg(any(all(test, feature = "plot-core"), all(target_arch = "wasm32", feature = "plot-web")))]
+#[cfg(any(
+    all(test, feature = "plot-core"),
+    all(target_arch = "wasm32", feature = "plot-web")
+))]
 #[path = "web_graphics/routes.rs"]
 pub(crate) mod web_surface_routes;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
@@ -67,10 +74,10 @@ pub use crate::builtins::plotting::state::{app_control::AppControlWaitRequest, A
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 #[doc(hidden)]
 pub use graphics_presentation::WebGraphicsWait;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
-pub use runmat_plot::web::SelectedAppInput as WebGraphicsInputEvent;
 #[cfg(feature = "plot-core")]
 pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use runmat_plot::web::SelectedAppInput as WebGraphicsInputEvent;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 pub use web_graphics::{WebAppEditorCommit, WebAppEditorFocus, WebAppEditorInput};
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
@@ -90,13 +97,13 @@ pub use crate::builtins::plotting::state::NativeAxesWaitRequest;
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 #[doc(hidden)]
-pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
+pub use crate::builtins::plotting::state::PreparedAxesTickLabelProjection;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 #[doc(hidden)]
-pub use crate::builtins::plotting::state::PreparedAxesTickLabelProjection;
+pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use native_graphics::window_placement::{
     NativeFigurePlacementCompletion, NativeFigurePlacementRequest,
@@ -156,13 +163,14 @@ mod local_task_admission;
 mod local_tasks;
 mod managed_observations;
 mod matlab_project;
+pub use matlab_project::{
+    CapturedMatlabProject, MatlabProjectDescriptor, MatlabProjectLayout,
+    MatlabProjectLifecycleOwner, MatlabProjectLoadState, MatlabProjectNameEvidence,
+    MatlabProjectProperties, MatlabProjectReadback, MatlabProjectStartupInput, MatlabProjectState,
+    SelectedMatlabProject,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use matlab_project::{MatlabProjectInspectionLease, MatlabProjectOpenLease};
-pub use matlab_project::{
-    CapturedMatlabProject, MatlabProjectDescriptor, MatlabProjectLayout, MatlabProjectLifecycleOwner,
-    MatlabProjectLoadState, MatlabProjectNameEvidence, MatlabProjectProperties, MatlabProjectReadback,
-    MatlabProjectStartupInput, MatlabProjectState, SelectedMatlabProject,
-};
 mod native_continuation;
 pub(crate) mod output_projection;
 pub(crate) mod overlay_storage;
@@ -406,9 +414,9 @@ pub use source_evaluation::{
     RuntimeSourceEvaluationAuthority, RuntimeSourceEvaluationService, SessionSourceEvaluation,
     SessionSourcePurpose, SourceEvaluationPolicy, SourceEvaluationProvenance,
 };
-pub(crate) use state::{RuntimeContextState, SourceState};
 #[cfg(feature = "plot-core")]
 pub(crate) use state::GraphicsAppDataState;
+pub(crate) use state::{RuntimeContextState, SourceState};
 pub(crate) use super_constructor::RetainedSuperConstructorTarget;
 pub use super_constructor::{
     RetainedClassDeclaration, RetainedConstructorDeclaration, RetainedSuperConstructorBinding,

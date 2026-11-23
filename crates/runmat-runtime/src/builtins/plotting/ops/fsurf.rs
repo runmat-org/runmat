@@ -224,7 +224,10 @@ fn gate_typed_integer_axes_alias(args: crate::call::FunctionArgumentView<'_>) ->
     // Only an exact axes alias may precede the function handle(s).
     // An integer domain is legal only after those function handles.
     let actual = exact_integer_scalar(first).and_then(|value| value.try_to_u64());
-    if actual.and_then(super::state::axes_receiver_for_alias).is_none() {
+    if actual
+        .and_then(super::state::axes_receiver_for_alias)
+        .is_none()
+    {
         return Err(fsurf_invalid(
             "typed-integer axes alias must be an issued axes handle",
         ));

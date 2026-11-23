@@ -596,9 +596,13 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
                     .await
                     .is_err());
                 let first = text_file_source(&runtime, &["first.txt"]).await;
-                let extracted = call(&runtime, "extract", &[first.value().clone(), Value::Num(1.0)])
-                    .await
-                    .unwrap();
+                let extracted = call(
+                    &runtime,
+                    "extract",
+                    &[first.value().clone(), Value::Num(1.0)],
+                )
+                .await
+                .unwrap();
                 assert!(call(&runtime, "gather", &[extracted.value().clone()])
                     .await
                     .is_err());
@@ -650,7 +654,9 @@ async fn verify_pinned_text_extraction(runtime: &RuntimeContext) -> RootedValue 
         shape: &[usize],
         expected: &[&str],
     ) {
-        let result = call(runtime, "gather", &[plan.value().clone()]).await.unwrap();
+        let result = call(runtime, "gather", &[plan.value().clone()])
+            .await
+            .unwrap();
         let Value::Cell(cells) = result.value() else {
             panic!("file-backed extraction must preserve the cell result");
         };
@@ -685,21 +691,33 @@ async fn verify_pinned_text_extraction(runtime: &RuntimeContext) -> RootedValue 
     verify(runtime, &empty, &[2, 0], &[]).await;
 
     let pattern = call(runtime, "digitsPattern", &[]).await.unwrap();
-    let matches = call(runtime, "extract", &[pair.value().clone(), pattern.value().clone()])
-        .await
-        .unwrap();
+    let matches = call(
+        runtime,
+        "extract",
+        &[pair.value().clone(), pattern.value().clone()],
+    )
+    .await
+    .unwrap();
     verify(runtime, &matches, &[2, 2], &["12", "7", "3", "89"]).await;
 
     let single = text_file_source(runtime, &["matches-a.txt"]).await;
-    let singleton = call(runtime, "extract", &[single.value().clone(), pattern.value().clone()])
-        .await
-        .unwrap();
+    let singleton = call(
+        runtime,
+        "extract",
+        &[single.value().clone(), pattern.value().clone()],
+    )
+    .await
+    .unwrap();
     verify(runtime, &singleton, &[2, 1], &["12", "3"]).await;
 
     let uneven = text_file_source(runtime, &["matches-a.txt", "matches-uneven.txt"]).await;
-    let deferred = call(runtime, "extract", &[uneven.value().clone(), pattern.value().clone()])
-        .await
-        .unwrap();
+    let deferred = call(
+        runtime,
+        "extract",
+        &[uneven.value().clone(), pattern.value().clone()],
+    )
+    .await
+    .unwrap();
     let failure = call(runtime, "gather", &[deferred.value().clone()])
         .await
         .unwrap_err();

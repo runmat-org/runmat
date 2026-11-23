@@ -529,7 +529,9 @@ mod tests {
         };
         let _provider_lock = runmat_filesystem::provider_override_lock();
         let directory = tempfile::tempdir().expect("temporary module directory");
-        let module = directory.path().join(format!("test_stack_admission.{suffix}"));
+        let module = directory
+            .path()
+            .join(format!("test_stack_admission.{suffix}"));
         let name = module.to_str().expect("module path is UTF-8");
         let text = "value = 1;";
         let sources = ExecutableSourceMapV2::new(vec![ExecutableSourceRecordV2 {

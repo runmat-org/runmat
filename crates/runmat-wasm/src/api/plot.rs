@@ -68,46 +68,61 @@ pub(crate) fn app_surface_opener(
     use runmat_runtime::context::{RuntimeServiceFuture, WebMountedAppSurface};
     use std::rc::Rc;
 
-    Rc::new(move || -> RuntimeServiceFuture<Result<WebMountedAppSurface, RuntimeError>> {
-        let handler = handler.clone();
-        Box::pin(async move {
-            let retirement = AppSurfaceMount(
-                web_sys::AbortController::new()
-                    .map_err(|_| app_surface_error("the host cannot retire a pending app mount"))?,
-            );
-            let pending = handler
-                .call1(&JsValue::UNDEFINED, retirement.0.signal().as_ref())
-                .map_err(|_| app_surface_error("the selected host refused the app surface request"))?;
-            let response =
-                wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
-                    .await
-                    .map_err(|_| app_surface_error("the selected host did not mount an app surface"))?;
-            let surface = Reflect::get(&response, &JsValue::from_str("surfaceId"))
-                .map_err(|_| app_surface_error("the selected host returned no surface id"))?
-                .as_f64()
-                .filter(|id| *id >= 0.0 && *id <= f64::from(u32::MAX) && id.fract() == 0.0)
-                .ok_or_else(|| app_surface_error("the selected host returned an invalid surface id"))?
-                as u32;
-            let published = Reflect::get(&response, &JsValue::from_str("published"))
-                .ok()
-                .and_then(|callback| callback.dyn_into::<js_sys::Function>().ok())
-                .ok_or_else(|| app_surface_error("the selected host has no app publication receiver"))?;
-            // Keep the exact host abort signal across the first-frame
-            // transaction and for the lifetime of the selected surface.
-            Ok(WebMountedAppSurface::new_with_epoch(
-                surface,
-                move |figure, epoch| {
-                    if published
-                        .call2(&JsValue::UNDEFINED, &JsValue::from(figure), &JsValue::from(epoch))
-                        .is_err()
-                    {
-                        log::warn!("selected app host could not receive its Figure publication");
-                    }
-                },
-                move || drop(retirement),
-            ))
-        })
-    })
+    Rc::new(
+        move || -> RuntimeServiceFuture<Result<WebMountedAppSurface, RuntimeError>> {
+            let handler = handler.clone();
+            Box::pin(async move {
+                let retirement =
+                    AppSurfaceMount(web_sys::AbortController::new().map_err(|_| {
+                        app_surface_error("the host cannot retire a pending app mount")
+                    })?);
+                let pending = handler
+                    .call1(&JsValue::UNDEFINED, retirement.0.signal().as_ref())
+                    .map_err(|_| {
+                        app_surface_error("the selected host refused the app surface request")
+                    })?;
+                let response =
+                    wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
+                        .await
+                        .map_err(|_| {
+                            app_surface_error("the selected host did not mount an app surface")
+                        })?;
+                let surface = Reflect::get(&response, &JsValue::from_str("surfaceId"))
+                    .map_err(|_| app_surface_error("the selected host returned no surface id"))?
+                    .as_f64()
+                    .filter(|id| *id >= 0.0 && *id <= f64::from(u32::MAX) && id.fract() == 0.0)
+                    .ok_or_else(|| {
+                        app_surface_error("the selected host returned an invalid surface id")
+                    })? as u32;
+                let published = Reflect::get(&response, &JsValue::from_str("published"))
+                    .ok()
+                    .and_then(|callback| callback.dyn_into::<js_sys::Function>().ok())
+                    .ok_or_else(|| {
+                        app_surface_error("the selected host has no app publication receiver")
+                    })?;
+                // Keep the exact host abort signal across the first-frame
+                // transaction and for the lifetime of the selected surface.
+                Ok(WebMountedAppSurface::new_with_epoch(
+                    surface,
+                    move |figure, epoch| {
+                        if published
+                            .call2(
+                                &JsValue::UNDEFINED,
+                                &JsValue::from(figure),
+                                &JsValue::from(epoch),
+                            )
+                            .is_err()
+                        {
+                            log::warn!(
+                                "selected app host could not receive its Figure publication"
+                            );
+                        }
+                    },
+                    move || drop(retirement),
+                ))
+            })
+        },
+    )
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -917,18 +932,29 @@ mod error_tests {
             Closure::wrap(Box::new(move |signal: web_sys::AbortSignal| -> JsValue {
                 *received.borrow_mut() = Some(signal);
                 let mounted = js_sys::Object::new();
-                Reflect::set(&mounted, &JsValue::from_str("surfaceId"), &JsValue::from(19_u32)).unwrap();
+                Reflect::set(
+                    &mounted,
+                    &JsValue::from_str("surfaceId"),
+                    &JsValue::from(19_u32),
+                )
+                .unwrap();
                 Reflect::set(
                     &mounted,
                     &JsValue::from_str("published"),
                     &js_sys::Function::new_no_args("").into(),
-                ).unwrap();
+                )
+                .unwrap();
                 js_sys::Promise::resolve(&mounted).into()
-            }) as Box<dyn FnMut(web_sys::AbortSignal) -> JsValue>)
+            })
+                as Box<dyn FnMut(web_sys::AbortSignal) -> JsValue>)
         };
-        let opener = app_surface_opener(handler.as_ref().unchecked_ref::<js_sys::Function>().clone());
+        let opener =
+            app_surface_opener(handler.as_ref().unchecked_ref::<js_sys::Function>().clone());
         let pending = opener();
-        assert!(received.borrow().is_none(), "mount must wait until the first poll");
+        assert!(
+            received.borrow().is_none(),
+            "mount must wait until the first poll"
+        );
         let mount = pending.await.unwrap();
         let signal = received.borrow().as_ref().unwrap().clone();
         assert!(!signal.aborted());

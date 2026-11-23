@@ -214,10 +214,14 @@ fn ancestor_chain(raw_handle: f64, handle: PlotHandle) -> Vec<AncestorCandidate>
             chain_from_axes(AncestorKind::Legend, raw_handle, figure, axes_index)
         }
         PlotHandle::PlotChild(_, state) => {
-            if let crate::builtins::plotting::state::PlotChildHandleState::Decoration(dec) = state.as_ref() {
+            if let crate::builtins::plotting::state::PlotChildHandleState::Decoration(dec) =
+                state.as_ref()
+            {
                 let role = match dec.kind {
                     PlotObjectKind::Legend => PlotHandle::Legend(dec.figure, dec.axes),
-                    PlotObjectKind::XAxis | PlotObjectKind::YAxis => PlotHandle::Ruler(dec.figure, dec.axes, dec.kind),
+                    PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
+                        PlotHandle::Ruler(dec.figure, dec.axes, dec.kind)
+                    }
                     _ => PlotHandle::Text(dec.figure, dec.axes, dec.kind),
                 };
                 return ancestor_chain(raw_handle, role);
@@ -575,9 +579,9 @@ mod tests {
             get_builtin(vec![Value::Num(axes_handle), Value::from("Legend")]).unwrap(),
             Value::Num(legend_handle),
         );
-        legend_builtin(
-            crate::builtins::common::test_support::builtin_arguments(vec![Value::from("off")]),
-        )
+        legend_builtin(crate::builtins::common::test_support::builtin_arguments(
+            vec![Value::from("off")],
+        ))
         .unwrap();
 
         let result = ancestor_builtin(

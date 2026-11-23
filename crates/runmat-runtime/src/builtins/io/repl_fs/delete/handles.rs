@@ -33,12 +33,18 @@ async fn process_handle_value(
         Value::HandleObject(handle) => {
             #[cfg(feature = "plot-core")]
             {
-                let deleted = crate::builtins::plotting::state::app_table::try_delete(context, value).await?
-                    || crate::builtins::plotting::state::app_axes::try_delete(context, value).await?
-                    || crate::builtins::plotting::state::app_control::try_delete(context, value).await?;
+                let deleted =
+                    crate::builtins::plotting::state::app_table::try_delete(context, value).await?
+                        || crate::builtins::plotting::state::app_axes::try_delete(context, value)
+                            .await?
+                        || crate::builtins::plotting::state::app_control::try_delete(
+                            context, value,
+                        )
+                        .await?;
                 #[cfg(any(test, feature = "menu-qualification"))]
                 let deleted = deleted
-                    || crate::builtins::plotting::state::app_menu::try_delete(context, value).await?;
+                    || crate::builtins::plotting::state::app_menu::try_delete(context, value)
+                        .await?;
                 if deleted {
                     let mut invalid = handle.clone();
                     invalid.valid = false;

@@ -238,7 +238,9 @@ assert(isempty(fieldnames(results(1).Details)) && isempty(fieldnames(results(2).
     .await;
     assert!(printed.error.is_none(), "{:?}", printed.error);
     assert_eq!(
-        shared::stdout_text(&printed).matches("browser diagnostic").count(),
+        shared::stdout_text(&printed)
+            .matches("browser diagnostic")
+            .count(),
         2
     );
 
@@ -298,7 +300,9 @@ end
             &js_sys::Uint8Array::from(figure_fixture.as_slice()).into(),
         )
         .unwrap();
-    JsFuture::from(js_sys::Promise::resolve(&saved)).await.unwrap();
+    JsFuture::from(js_sys::Promise::resolve(&saved))
+        .await
+        .unwrap();
     let figure = shared::execute_script_with_runtime(
         &runtime,
         r#"
@@ -313,13 +317,23 @@ artifact = record.AdditionalDiagnosticResults.Artifacts;
 assert(startsWith(artifact.Name, 'Browser_') && endsWith(artifact.Name, '.fig'));
 disp(artifact.FullPath);
 "#,
-    ).await;
+    )
+    .await;
     assert!(figure.error.is_none(), "{:?}", figure.error);
     let path = shared::stdout_text(&figure);
-    let read: js_sys::Function = js_sys::Reflect::get(&provider, &JsValue::from_str("readFile")).unwrap().dyn_into().unwrap();
-    let bytes = read.call1(&provider, &JsValue::from_str(path.trim())).unwrap();
-    let bytes = JsFuture::from(js_sys::Promise::resolve(&bytes)).await.unwrap();
-    assert!(js_sys::Uint8Array::new(&bytes).to_vec().starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
+    let read: js_sys::Function = js_sys::Reflect::get(&provider, &JsValue::from_str("readFile"))
+        .unwrap()
+        .dyn_into()
+        .unwrap();
+    let bytes = read
+        .call1(&provider, &JsValue::from_str(path.trim()))
+        .unwrap();
+    let bytes = JsFuture::from(js_sys::Promise::resolve(&bytes))
+        .await
+        .unwrap();
+    assert!(js_sys::Uint8Array::new(&bytes)
+        .to_vec()
+        .starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
     runtime.dispose();
 }
 
@@ -1140,35 +1154,56 @@ assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
             }
         };
         assert!(runtime.capture_app_graphics_pointer_epoch(surface).is_err());
-        assert!(runtime
-            .handle_active_app_graphics_pointer(
-                surface, selection.run_generation, epoch, hover.clone()
-            )
-            .await
-            .is_err(), "the mounting run's input can never replay");
+        assert!(
+            runtime
+                .handle_active_app_graphics_pointer(
+                    surface,
+                    selection.run_generation,
+                    epoch,
+                    hover.clone()
+                )
+                .await
+                .is_err(),
+            "the mounting run's input can never replay"
+        );
         let current = runtime.capture_active_app_graphics_pointer_selection(surface);
         if opted_in {
-            let current: PointerSelection = serde_wasm_bindgen::from_value(current.unwrap()).unwrap();
+            let current: PointerSelection =
+                serde_wasm_bindgen::from_value(current.unwrap()).unwrap();
             assert_ne!(current.run_generation, selection.run_generation);
             assert_eq!(current.surface_epoch, epoch, "no remount or new attachment");
             assert!(runtime
                 .capture_active_app_graphics_pointer_selection(surface.wrapping_add(1))
                 .is_err());
-            assert!(!runtime
-                .handle_active_app_graphics_pointer(
-                    surface, current.run_generation, current.surface_epoch, hover.clone()
-                )
-                .await
-                .unwrap(), "passive hover can render without claiming a callback");
+            assert!(
+                !runtime
+                    .handle_active_app_graphics_pointer(
+                        surface,
+                        current.run_generation,
+                        current.surface_epoch,
+                        hover.clone()
+                    )
+                    .await
+                    .unwrap(),
+                "passive hover can render without claiming a callback"
+            );
         } else {
-            assert!(current.is_err(), "no foreground lease without explicit opt-in");
+            assert!(
+                current.is_err(),
+                "no foreground lease without explicit opt-in"
+            );
         }
         release.send(()).unwrap();
         let completed: FigureExecution =
             serde_wasm_bindgen::from_value(execution.await.unwrap()).unwrap();
         assert!(completed.error.is_none(), "{:?}", completed.error);
-        assert!(runtime.capture_active_app_graphics_pointer_selection(surface).is_err());
-        assert_eq!(runtime.capture_app_graphics_pointer_epoch(surface).unwrap(), epoch);
+        assert!(runtime
+            .capture_active_app_graphics_pointer_selection(surface)
+            .is_err());
+        assert_eq!(
+            runtime.capture_app_graphics_pointer_epoch(surface).unwrap(),
+            epoch
+        );
     }
     assert_eq!(committed.get(), Some(figure));
     assert!(!request.borrow().as_ref().unwrap().aborted());

@@ -11,10 +11,10 @@ use runmat_builtins::ERROR_DESCRIPTOR;
 use runmat_builtins::{
     BuiltinErrorDescriptor, ERROR_ERROR_CORRECTION_UNSUPPORTED, ERROR_ERROR_EXTRA_ARGS_MEXCEPTION,
     ERROR_ERROR_EXTRA_ARGS_STRUCT, ERROR_ERROR_INVALID_IDENTIFIER, ERROR_ERROR_INVALID_INPUT,
-    ERROR_ERROR_MISSING_MESSAGE, ERROR_ERROR_STRUCT_NO_FIELDS, ERROR_ERROR_STRUCT_STACK_UNSUPPORTED,
-    ERROR_MEXCEPTION_EXTENSION, ERROR_STRUCT_ALIAS_EXTENSION, ERROR_UNQUALIFIED_IDENTIFIER_EXTENSION,
-    MEXCEPTION_CONSTRUCTOR_DESCRIPTOR, MEXCEPTION_CONSTRUCTOR_INPUT_ERROR,
-    MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
+    ERROR_ERROR_MISSING_MESSAGE, ERROR_ERROR_STRUCT_NO_FIELDS,
+    ERROR_ERROR_STRUCT_STACK_UNSUPPORTED, ERROR_MEXCEPTION_EXTENSION, ERROR_STRUCT_ALIAS_EXTENSION,
+    ERROR_UNQUALIFIED_IDENTIFIER_EXTENSION, MEXCEPTION_CONSTRUCTOR_DESCRIPTOR,
+    MEXCEPTION_CONSTRUCTOR_INPUT_ERROR, MEXCEPTION_CONSTRUCTOR_OUTPUT_ERROR,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{StructValue, Value};
@@ -146,11 +146,10 @@ async fn handle_message_arguments(
         format_args = extra_args;
     }
 
-    let message = format_diagnostic_message(
-        runtime, BUILTIN_NAME, &format_string, format_args, false,
-    )
-    .await
-    .map_err(|flow| remap_error_flow(flow, &ERROR_ERROR_INVALID_INPUT))?;
+    let message =
+        format_diagnostic_message(runtime, BUILTIN_NAME, &format_string, format_args, false)
+            .await
+            .map_err(|flow| remap_error_flow(flow, &ERROR_ERROR_INVALID_INPUT))?;
     Err(error_flow(&identifier, message))
 }
 
@@ -195,10 +194,14 @@ async fn mexception_constructor(
         runtime,
     )?;
     let Some((identifier, rest)) = args.view().split_first() else {
-        return Err(constructor_input(MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.message));
+        return Err(constructor_input(
+            MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.message,
+        ));
     };
     let Some((template, replacements)) = rest.split_first() else {
-        return Err(constructor_input(MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.message));
+        return Err(constructor_input(
+            MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.message,
+        ));
     };
     // The formatter and owned exception generation both allocate. Refuse
     // before decoding inputs or gathering any replacement under finite policy.
@@ -213,18 +216,30 @@ async fn mexception_constructor(
         return Err(constructor_input("invalid exception identifier"));
     }
     let template = constructor_text(template, runtime)?;
-    if replacements.into_iter().any(|value| !scalar_replacement(value)) {
-        return Err(constructor_input("message replacements must be scalar text or numeric values"));
+    if replacements
+        .into_iter()
+        .any(|value| !scalar_replacement(value))
+    {
+        return Err(constructor_input(
+            "message replacements must be scalar text or numeric values",
+        ));
     }
     let message = format_diagnostic_message(
-        runtime, CONSTRUCTOR_NAME, template.as_str(), replacements, true,
+        runtime,
+        CONSTRUCTOR_NAME,
+        template.as_str(),
+        replacements,
+        true,
     )
     .await?;
     crate::context::host_allocation::require_unbounded_workspace(
-        runtime, CONSTRUCTOR_NAME, "the exception constructor requires the original allocation owner",
+        runtime,
+        CONSTRUCTOR_NAME,
+        "the exception constructor requires the original allocation owner",
     )?;
     Ok(Value::MException(runmat_value::MException::new(
-        identifier.to_owned(), message,
+        identifier.to_owned(),
+        message,
     )))
 }
 
@@ -265,7 +280,11 @@ fn constructor_text<'a>(
 fn constructor_input(message: &'static str) -> RuntimeError {
     build_runtime_error(message)
         .with_builtin(CONSTRUCTOR_NAME)
-        .with_identifier(MEXCEPTION_CONSTRUCTOR_INPUT_ERROR.identifier.expect("identifier"))
+        .with_identifier(
+            MEXCEPTION_CONSTRUCTOR_INPUT_ERROR
+                .identifier
+                .expect("identifier"),
+        )
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
 }

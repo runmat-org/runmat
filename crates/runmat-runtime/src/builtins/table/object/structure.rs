@@ -513,7 +513,8 @@ where
         check()?;
         if let Some(duplicates) = keys.windows(2).find(|keys| keys[0] == keys[1]) {
             return Err(invalid_variable(format!(
-                "table: duplicate variable name '{}'", duplicates[0]
+                "table: duplicate variable name '{}'",
+                duplicates[0]
             )));
         }
     } else {

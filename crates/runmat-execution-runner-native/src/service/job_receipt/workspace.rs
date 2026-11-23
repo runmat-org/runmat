@@ -61,16 +61,22 @@ impl super::super::NativeExecutionService {
             let attachments = if paths.is_empty() {
                 None
             } else {
-                let files = runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_data(
-                    runtime, original, paths,
-                ).await?;
-                Some(crate::durable::PendingGraphAttachments::from_capture(files)?)
+                let files =
+                    runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_data(
+                        runtime, original, paths,
+                    )
+                    .await?;
+                Some(crate::durable::PendingGraphAttachments::from_capture(
+                    files,
+                )?)
             };
             receipt.check_issuing_context(runtime)?;
             super::super::job_output::require_local_bridge_workspace(runtime)?;
             runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
             let outputs = request.recipe.outputs.clone();
-            let submitted = self.durable.submit_script_graph(request, options, attachments)?;
+            let submitted = self
+                .durable
+                .submit_script_graph(request, options, attachments)?;
             if submitted.handle.outputs != outputs {
                 return Err(ExecutionServiceError::InvalidOutputContract);
             }

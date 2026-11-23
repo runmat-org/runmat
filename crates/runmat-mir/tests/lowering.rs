@@ -3336,11 +3336,14 @@ fn command_call_lowers_to_zero_output_with_the_commands_text_carrier() {
 
         assert_eq!(call.requested_outputs, RequestedOutputCount::Zero);
         assert_eq!(call.syntax, CallSyntax::Command);
-        assert!(matches!(
-            call.args.as_slice(),
-            [MirCallArg::Single(MirOperand::Constant(MirConstant::String(value)))]
-                if value.0 == literal
-        ), "{statement} must pass {literal}");
+        assert!(
+            matches!(
+                call.args.as_slice(),
+                [MirCallArg::Single(MirOperand::Constant(MirConstant::String(value)))]
+                    if value.0 == literal
+            ),
+            "{statement} must pass {literal}"
+        );
     }
 }
 

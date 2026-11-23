@@ -115,16 +115,19 @@ fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings(
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
         .body
         .statements;
-    assert!(matches!(&body[1].kind, HirStmtKind::Assign(_, expression, _)
-        if matches!(&expression.kind, HirExprKind::Binding(_))));
+    assert!(
+        matches!(&body[1].kind, HirStmtKind::Assign(_, expression, _)
+        if matches!(&expression.kind, HirExprKind::Binding(_)))
+    );
 
-    let local =
-        parse("g = uigridlayout;\nfunction g = uigridlayout()\ng = 7;\nend").unwrap();
+    let local = parse("g = uigridlayout;\nfunction g = uigridlayout()\ng = 7;\nend").unwrap();
     let assembly = lower(&local, &selected).unwrap().assembly;
     let body = &assembly.functions[assembly.entrypoints[0].target.0]
         .body
         .statements;
-    assert!(matches!(&body[0].kind, HirStmtKind::Assign(_, expression, _)
+    assert!(
+        matches!(&body[0].kind, HirStmtKind::Assign(_, expression, _)
         if matches!(&expression.kind, HirExprKind::Call(call)
-            if matches!(&call.callee, HirCallableRef::Function(_)))));
+            if matches!(&call.callee, HirCallableRef::Function(_))))
+    );
 }

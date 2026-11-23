@@ -238,7 +238,8 @@ impl RunMatSession {
             mex_runtime: std::rc::Rc::clone(&self.mex_runtime),
         });
         #[cfg(not(target_arch = "wasm32"))]
-        self.program_service.set_build_tool_environment(&dynamic_environment);
+        self.program_service
+            .set_build_tool_environment(&dynamic_environment);
         let class_environment = dynamic_environment.clone();
         let class_resolver: std::rc::Rc<runmat_runtime::context::CurrentClassProductResolver> =
             std::rc::Rc::new(move |runtime, class| {
@@ -843,11 +844,13 @@ impl RunMatSession {
         // A BuildTool continuation may borrow the exact foreground
         // interpreter's source scope. It does not borrow this session again.
         #[cfg(not(target_arch = "wasm32"))]
-        let _build_tool_frame = if self.foreground_script_host && !unit.has_local_script_vault_code() {
-            self.program_service.enter_foreground_build_tool(unit, &runtime)
-        } else {
-            None
-        };
+        let _build_tool_frame =
+            if self.foreground_script_host && !unit.has_local_script_vault_code() {
+                self.program_service
+                    .enter_foreground_build_tool(unit, &runtime)
+            } else {
+                None
+            };
         let source_name = self.current_source_name().to_string();
         let dynamic_admission = Some(self.source_evaluator.dynamic_admission_port());
         if runtime.has_source_breakpoints() && self.current_source_fullpath_name().is_some() {

@@ -28,10 +28,10 @@ pub use y_direction::YDirection;
 mod dimensionality;
 #[path = "figure/axes_geometry.rs"]
 mod axes_geometry;
+use axes_geometry::PreparedAxesGeometry;
 pub use axes_geometry::{
     numeric_ticks_for_readback, AxesGeometrySummary, AxisTickDimension, AxisTickValues,
 };
-use axes_geometry::PreparedAxesGeometry;
 #[path = "figure/axis_tick_labels.rs"]
 mod axis_tick_labels;
 pub use axis_tick_labels::AxisTickLabels;
@@ -409,10 +409,7 @@ impl AxesMetadata {
             .into_iter()
             .flatten()
         {
-            crate::plots::clone_budget::add(
-                &mut total,
-                labels.retained_bytes()?,
-            )?;
+            crate::plots::clone_budget::add(&mut total, labels.retained_bytes()?)?;
         }
         crate::plots::clone_budget::add(
             &mut total,
@@ -529,9 +526,9 @@ mod ui_table;
 mod ui_table_raster;
 pub(crate) use ui_table::bounded_table_presentations;
 pub use ui_table::{
-    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
-    UiTableGridPlacement, UiTableIconAlignment, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
-    UiTableStyleTarget, UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableGridPlacement,
+    UiTableHorizontalClipping, UiTableIcon, UiTableIconAlignment, UiTablePresentation,
+    UiTablePreviewText, UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
 };
 pub(super) use ui_table_raster::bounded_sequence;
 pub use ui_table_raster::UiTableRasterIcon;
@@ -775,7 +772,8 @@ impl Figure {
 
     pub fn insert_ui_table(&mut self, table: UiTablePresentation) -> Result<(), &'static str> {
         self.check_ui_table_insert(&table)?;
-        if !Self::validates_table_placements(&self.app_control_frames, std::slice::from_ref(&table)) {
+        if !Self::validates_table_placements(&self.app_control_frames, std::slice::from_ref(&table))
+        {
             return Err("table placement has no live grid covering its cell");
         }
         self.ui_tables.push(table);
@@ -802,11 +800,15 @@ impl Figure {
         frames: &[super::app_control::AppControlFrame],
         tables: &[UiTablePresentation],
     ) -> bool {
-        tables.iter().all(|table| table.grid_placement().is_none_or(|placement| {
-            frames.iter().find(|frame| frame.slot == placement.parent_slot)
-                .and_then(|frame| frame.grid.as_ref())
-                .is_some_and(|grid| grid.contains(placement.cell))
-        }))
+        tables.iter().all(|table| {
+            table.grid_placement().is_none_or(|placement| {
+                frames
+                    .iter()
+                    .find(|frame| frame.slot == placement.parent_slot)
+                    .and_then(|frame| frame.grid.as_ref())
+                    .is_some_and(|grid| grid.contains(placement.cell))
+            })
+        })
     }
 
     pub fn prepare_ui_table_insertion(
@@ -856,7 +858,9 @@ impl Figure {
         placement: UiTableGridPlacement,
     ) -> Result<PreparedUiTableProjection, &'static str> {
         let mut tables = self.ui_tables.clone();
-        tables.iter_mut().find(|table| table.id() == id)
+        tables
+            .iter_mut()
+            .find(|table| table.id() == id)
             .ok_or("no table projection with that id")?
             .place_in_grid(placement);
         self.prepare_ui_table_projection(tables, None)
@@ -910,9 +914,14 @@ impl Figure {
     pub fn remove_ui_table(&mut self, id: u32) -> bool {
         if let Some(index) = self.ui_tables.iter().position(|table| table.id() == id) {
             if let Some(placement) = self.ui_tables[index].grid_placement() {
-                if let Some(parent) = self.app_control_frames.iter_mut()
-                    .find(|frame| frame.slot == placement.parent_slot) {
-                    parent.grid_child_order.retain(|key| *key != runmat_value::GraphicsGridChild::UiTable(id));
+                if let Some(parent) = self
+                    .app_control_frames
+                    .iter_mut()
+                    .find(|frame| frame.slot == placement.parent_slot)
+                {
+                    parent
+                        .grid_child_order
+                        .retain(|key| *key != runmat_value::GraphicsGridChild::UiTable(id));
                 }
             }
             self.ui_tables.remove(index);
@@ -952,7 +961,10 @@ impl Figure {
         &self,
         bar: Option<&super::menu_bar::MenuBarFrame>,
     ) -> Option<usize> {
-        let current = self.app_menu_bar.as_ref().map_or(Some(0), |bar| bar.retained_bytes())?;
+        let current = self
+            .app_menu_bar
+            .as_ref()
+            .map_or(Some(0), |bar| bar.retained_bytes())?;
         let next = bar.map_or(Some(0), |bar| bar.retained_bytes())?;
         self.retained_snapshot_bytes()?
             .checked_sub(current)?
@@ -1002,13 +1014,12 @@ impl Figure {
     }
 
     /// Delete tables owned by containers absent from a prepared successor.
-    pub fn prune_ui_table_grid_children(
-        &mut self,
-        frames: &[super::app_control::AppControlFrame],
-    ) {
+    pub fn prune_ui_table_grid_children(&mut self, frames: &[super::app_control::AppControlFrame]) {
         self.ui_tables.retain(|table| {
             table.grid_placement().is_none_or(|placement| {
-                frames.iter().any(|frame| frame.slot == placement.parent_slot)
+                frames
+                    .iter()
+                    .any(|frame| frame.slot == placement.parent_slot)
             })
         });
     }
@@ -1016,15 +1027,13 @@ impl Figure {
     /// A Figure's ordinary clear retains tables only through protected
     /// containers. Direct tables are Figure children and clear separately.
     pub fn remove_direct_ui_tables(&mut self) {
-        self.ui_tables.retain(|table| table.grid_placement().is_some());
+        self.ui_tables
+            .retain(|table| table.grid_placement().is_some());
     }
 
     /// Drop ordering preferences for children that left this exact
     /// container. This runs on a proposed scene, before a slot can be reused.
-    pub fn reconcile_app_grid_order(
-        &self,
-        frames: &mut [super::app_control::AppControlFrame],
-    ) {
+    pub fn reconcile_app_grid_order(&self, frames: &mut [super::app_control::AppControlFrame]) {
         let mut parents = [None; super::app_control::MAX_APP_CONTROLS_PER_FIGURE];
         for frame in frames.iter() {
             if let Some(parent) = parents.get_mut(frame.slot as usize) {
@@ -1034,15 +1043,20 @@ impl Figure {
         for frame in frames {
             let parent = Some(frame.slot);
             frame.grid_child_order.retain(|key| match *key {
-                runmat_value::GraphicsGridChild::AppControl(slot) =>
-                    parents.get(slot as usize).copied().flatten() == parent,
-                runmat_value::GraphicsGridChild::UiTable(id) => self.ui_tables.iter().any(|table| {
-                    table.id() == id && table.grid_placement()
-                        .is_some_and(|placement| Some(placement.parent_slot) == parent)
-                }),
-                runmat_value::GraphicsGridChild::UiAxes(index) =>
-                    self.axes_app_grid_placement(index)
-                        .is_some_and(|placement| Some(placement.parent_slot) == parent),
+                runmat_value::GraphicsGridChild::AppControl(slot) => {
+                    parents.get(slot as usize).copied().flatten() == parent
+                }
+                runmat_value::GraphicsGridChild::UiTable(id) => {
+                    self.ui_tables.iter().any(|table| {
+                        table.id() == id
+                            && table
+                                .grid_placement()
+                                .is_some_and(|placement| Some(placement.parent_slot) == parent)
+                    })
+                }
+                runmat_value::GraphicsGridChild::UiAxes(index) => self
+                    .axes_app_grid_placement(index)
+                    .is_some_and(|placement| Some(placement.parent_slot) == parent),
             });
         }
     }
@@ -1050,8 +1064,12 @@ impl Figure {
     pub(crate) fn validates_app_grid_order(&self) -> bool {
         self.app_control_frames.iter().all(|frame| {
             super::app_control::grid_children_in_paint_order(
-                &self.app_control_frames, &self.ui_tables, self.app_grid_axes(), frame.slot,
-            ).starts_with(&frame.grid_child_order)
+                &self.app_control_frames,
+                &self.ui_tables,
+                self.app_grid_axes(),
+                frame.slot,
+            )
+            .starts_with(&frame.grid_child_order)
         })
     }
 
@@ -1119,9 +1137,15 @@ impl Figure {
     pub fn app_grid_axes(
         &self,
     ) -> impl Iterator<Item = (usize, super::app_grid::AppGridPlacement)> + Clone + '_ {
-        self.axes_metadata.iter().enumerate().filter_map(|(index, meta)| {
-            (!meta.retired).then_some(meta.app_grid_placement).flatten().map(|placement| (index, placement))
-        })
+        self.axes_metadata
+            .iter()
+            .enumerate()
+            .filter_map(|(index, meta)| {
+                (!meta.retired)
+                    .then_some(meta.app_grid_placement)
+                    .flatten()
+                    .map(|placement| (index, placement))
+            })
     }
 
     pub(crate) fn validates_app_grid_axes(&self) -> bool {
@@ -1136,27 +1160,53 @@ impl Figure {
         tables: &[UiTablePresentation],
     ) -> bool {
         use super::app_control::MAX_APP_GRID_CHILDREN;
-        if !self.axes_metadata.iter().any(|axis| axis.app_grid_placement.is_some()) {
+        if !self
+            .axes_metadata
+            .iter()
+            .any(|axis| axis.app_grid_placement.is_some())
+        {
             return true;
         }
-        if self.kind != FigureKind::Ui || self.geometry_source.is_some()
+        if self.kind != FigureKind::Ui
+            || self.geometry_source.is_some()
             || self.axes_metadata.len() > MAX_APP_GRID_CHILDREN
-            || self.axes_metadata.iter().any(|axis| !axis.retired && axis.app_grid_placement.is_none())
+            || self
+                .axes_metadata
+                .iter()
+                .any(|axis| !axis.retired && axis.app_grid_placement.is_none())
         {
             return false;
         }
         self.axes_metadata.iter().all(|meta| {
-            let Some(placement) = meta.app_grid_placement else { return true; };
-            if meta.retired || meta.presentation != AxesPresentation::Ui || meta.overlay_parent.is_some()
-                || !frames.iter().any(|frame| frame.slot == placement.parent_slot
-                    && frame.grid.as_ref().is_some_and(|grid| grid.contains(placement.cell)))
+            let Some(placement) = meta.app_grid_placement else {
+                return true;
+            };
+            if meta.retired
+                || meta.presentation != AxesPresentation::Ui
+                || meta.overlay_parent.is_some()
+                || !frames.iter().any(|frame| {
+                    frame.slot == placement.parent_slot
+                        && frame
+                            .grid
+                            .as_ref()
+                            .is_some_and(|grid| grid.contains(placement.cell))
+                })
             {
                 return false;
             }
-            let controls = frames.iter().filter(|frame| frame.parent_slot == Some(placement.parent_slot)).count();
-            let tables = tables.iter().filter_map(UiTablePresentation::grid_placement)
-                .filter(|child| child.parent_slot == placement.parent_slot).count();
-            let axes = self.app_grid_axes().filter(|(_, child)| child.parent_slot == placement.parent_slot).count();
+            let controls = frames
+                .iter()
+                .filter(|frame| frame.parent_slot == Some(placement.parent_slot))
+                .count();
+            let tables = tables
+                .iter()
+                .filter_map(UiTablePresentation::grid_placement)
+                .filter(|child| child.parent_slot == placement.parent_slot)
+                .count();
+            let axes = self
+                .app_grid_axes()
+                .filter(|(_, child)| child.parent_slot == placement.parent_slot)
+                .count();
             controls + tables + axes <= MAX_APP_GRID_CHILDREN
         })
     }
@@ -1169,14 +1219,24 @@ impl Figure {
         if self.kind != FigureKind::Ui || self.geometry_source.is_some() {
             return Err("app grid axes require a UI Figure");
         }
-        if !self.app_control_frames.iter().any(|frame| frame.slot == placement.parent_slot
-            && frame.grid.as_ref().is_some_and(|grid| grid.contains(placement.cell)))
-        {
+        if !self.app_control_frames.iter().any(|frame| {
+            frame.slot == placement.parent_slot
+                && frame
+                    .grid
+                    .as_ref()
+                    .is_some_and(|grid| grid.contains(placement.cell))
+        }) {
             return Err("UIAxes placement has no live grid covering its cell");
         }
-        let meta = self.axes_metadata.get_mut(index).filter(|meta| {
-            !meta.retired && meta.presentation == AxesPresentation::Ui && meta.overlay_parent.is_none()
-        }).ok_or("app grid placement requires a live standalone UIAxes")?;
+        let meta = self
+            .axes_metadata
+            .get_mut(index)
+            .filter(|meta| {
+                !meta.retired
+                    && meta.presentation == AxesPresentation::Ui
+                    && meta.overlay_parent.is_none()
+            })
+            .ok_or("app grid placement requires a live standalone UIAxes")?;
         let before = meta.app_grid_placement.replace(placement);
         if !self.validates_app_grid_axes() {
             self.axes_metadata[index].app_grid_placement = before;
@@ -1229,8 +1289,14 @@ impl Figure {
             return;
         }
         if let Some(placement) = self.axes_app_grid_placement(axes_index) {
-            if let Some(parent) = self.app_control_frames.iter_mut().find(|frame| frame.slot == placement.parent_slot) {
-                parent.grid_child_order.retain(|child| *child != runmat_value::GraphicsGridChild::UiAxes(axes_index));
+            if let Some(parent) = self
+                .app_control_frames
+                .iter_mut()
+                .find(|frame| frame.slot == placement.parent_slot)
+            {
+                parent
+                    .grid_child_order
+                    .retain(|child| *child != runmat_value::GraphicsGridChild::UiAxes(axes_index));
             }
         }
         self.clear_axes(axes_index);
@@ -1311,10 +1377,9 @@ impl Figure {
             .iter()
             .enumerate()
             .any(|(index, cell)| self.axes_is_live(index) && cell.is_some())
-            || self
-                .axes_metadata
-                .iter()
-                .any(|axes| !axes.retired && (axes.position_explicit || axes.app_grid_placement.is_some()))
+            || self.axes_metadata.iter().any(|axes| {
+                !axes.retired && (axes.position_explicit || axes.app_grid_placement.is_some())
+            })
     }
 
     pub fn set_axes_grid_cell(
@@ -1664,7 +1729,11 @@ impl Figure {
         x_labels: Option<Vec<String>>,
         y_labels: Option<Vec<String>>,
     ) {
-        self.set_axes_tick_label_values(axes_index, x_labels.map(Into::into), y_labels.map(Into::into));
+        self.set_axes_tick_label_values(
+            axes_index,
+            x_labels.map(Into::into),
+            y_labels.map(Into::into),
+        );
     }
 
     pub fn set_axes_tick_label_values(
@@ -1674,10 +1743,15 @@ impl Figure {
         y_labels: Option<AxisTickLabels>,
     ) -> [Option<AxisTickLabels>; 2] {
         self.ensure_axes_metadata_capacity(axes_index + 1);
-        let retired = self.axes_metadata.get_mut(axes_index).map_or([None, None], |meta| [
-            std::mem::replace(&mut meta.x_tick_labels, x_labels),
-            std::mem::replace(&mut meta.y_tick_labels, y_labels),
-        ]);
+        let retired = self
+            .axes_metadata
+            .get_mut(axes_index)
+            .map_or([None, None], |meta| {
+                [
+                    std::mem::replace(&mut meta.x_tick_labels, x_labels),
+                    std::mem::replace(&mut meta.y_tick_labels, y_labels),
+                ]
+            });
         self.dirty = true;
         retired
     }
@@ -1691,7 +1765,11 @@ impl Figure {
         axis: AxisTickDimension,
         labels: AxisTickLabels,
     ) -> Result<Option<AxisTickLabels>, AxisTickLabels> {
-        let Some(meta) = self.axes_metadata.get_mut(axes_index).filter(|meta| !meta.retired) else {
+        let Some(meta) = self
+            .axes_metadata
+            .get_mut(axes_index)
+            .filter(|meta| !meta.retired)
+        else {
             return Err(labels);
         };
         let slot = match axis {
@@ -2783,7 +2861,10 @@ impl Figure {
         edit: impl FnOnce(&mut PlotElement) -> R,
     ) -> Option<R> {
         let axes = self.plot_axes_indices.get(index).copied()?;
-        let previous = self.prepared_axes_geometry.get_mut(axes).and_then(Option::take);
+        let previous = self
+            .prepared_axes_geometry
+            .get_mut(axes)
+            .and_then(Option::take);
         let result = edit(self.get_plot_mut(index)?);
         if let Some(slot) = self.prepared_axes_geometry.get_mut(axes) {
             *slot = previous;
@@ -2921,9 +3002,15 @@ impl Figure {
         gpu: Option<&GpuPackContext<'_>>,
     ) -> Vec<(usize, RenderData)> {
         let mut out = Vec::new();
-        self.emit_series_draws(viewport_px, axes_viewports_px, axes_view_bounds, gpu, |axes, _, data| {
-            out.push((axes, data));
-        });
+        self.emit_series_draws(
+            viewport_px,
+            axes_viewports_px,
+            axes_view_bounds,
+            gpu,
+            |axes, _, data| {
+                out.push((axes, data));
+            },
+        );
         out
     }
 
@@ -2990,10 +3077,16 @@ impl Figure {
                 .get(axes_index)
                 .map(|meta| (meta.x_log, meta.y_log))
                 .unwrap_or((self.x_log, self.y_log));
-            let mut push = |kind, data| emit(axes_index, FigureSeriesPrimitive {
-                plot_index: plot_idx,
-                kind,
-            }, data);
+            let mut push = |kind, data| {
+                emit(
+                    axes_index,
+                    FigureSeriesPrimitive {
+                        plot_index: plot_idx,
+                        kind,
+                    },
+                    data,
+                )
+            };
             match p {
                 PlotElement::Line(plot) => {
                     let axes_viewport_px = axes_viewports_px

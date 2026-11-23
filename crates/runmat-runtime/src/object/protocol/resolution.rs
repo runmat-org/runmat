@@ -103,7 +103,8 @@ pub type ProtocolResolution = Option<ResolvedObjectMethod>;
 pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
     #[cfg(feature = "portfolio-qualification")]
     if let ResolvedObjectMethodTarget::PortfolioQualification(selected) = &method.target {
-        return crate::context::legacy::active().is_some_and(|runtime| selected.is_current(&runtime));
+        return crate::context::legacy::active()
+            .is_some_and(|runtime| selected.is_current(&runtime));
     }
     if matches!(
         method.target,
@@ -309,7 +310,11 @@ fn selected_method_kind(
     let target = if let Some(builtin) = method.host_builtin.as_ref() {
         ResolvedObjectMethodTarget::SelectedHost(Rc::clone(facts), builtin.clone())
     } else {
-        let binding = method.binding.as_ref().cloned().ok_or_else(missing_selected_body)?;
+        let binding = method
+            .binding
+            .as_ref()
+            .cloned()
+            .ok_or_else(missing_selected_body)?;
         ResolvedObjectMethodTarget::Selected(Rc::clone(facts), method.owner.clone(), binding)
     };
     Ok(Some(ResolvedObjectMethod {

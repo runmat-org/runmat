@@ -31,8 +31,6 @@ mod timer_firing;
 
 use self::business_calendar::*;
 #[cfg(target_arch = "wasm32")]
-pub(crate) use self::calendar::__runmat_wasm_register_builtin_calendar_builtin;
-#[cfg(target_arch = "wasm32")]
 pub(crate) use self::business_day_builtins::{
     __runmat_wasm_register_builtin_busdays_builtin,
     __runmat_wasm_register_builtin_days252bus_builtin,
@@ -42,6 +40,8 @@ pub(crate) use self::business_day_builtins::{
     __runmat_wasm_register_builtin_isbusday_builtin,
     __runmat_wasm_register_builtin_lbusdate_builtin,
 };
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::calendar::__runmat_wasm_register_builtin_calendar_builtin;
 use self::calendar_duration::*;
 pub(crate) use self::calendar_duration::{
     calendar_duration_object_from_tensors, calendar_duration_tensors_from_value,
@@ -69,17 +69,17 @@ pub use self::char_conversion::datetime_char_array;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::component_builtins::{
     __runmat_wasm_register_builtin_clock_builtin, __runmat_wasm_register_builtin_date_builtin,
-    __runmat_wasm_register_builtin_day_builtin,
-    __runmat_wasm_register_builtin_hour_builtin, __runmat_wasm_register_builtin_isdatetime_builtin,
+    __runmat_wasm_register_builtin_day_builtin, __runmat_wasm_register_builtin_hour_builtin,
+    __runmat_wasm_register_builtin_isdatetime_builtin,
     __runmat_wasm_register_builtin_minute_builtin, __runmat_wasm_register_builtin_month_builtin,
     __runmat_wasm_register_builtin_now_builtin, __runmat_wasm_register_builtin_today_builtin,
     __runmat_wasm_register_builtin_year_builtin,
 };
 use self::construction::*;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use self::constructor_builtin::zoned::datetime_object_from_zoned_instants;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::constructor_builtin::__runmat_wasm_register_builtin_datetime_builtin;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use self::constructor_builtin::zoned::datetime_object_from_zoned_instants;
 pub use self::conversion::datetime_summary;
 use self::conversion::*;
 #[cfg(target_arch = "wasm32")]
@@ -103,12 +103,12 @@ pub(crate) use self::legacy_builtins::{
 };
 use self::metadata::*;
 use self::model::*;
-#[cfg(target_arch = "wasm32")]
-pub(crate) use self::nweekdate::__runmat_wasm_register_builtin_nweekdate_builtin;
 pub(crate) use self::model::{
     datenum_from_naive, datetime_from_observed_epoch_millis, datetime_object_from_captured_scalar,
     datetime_object_from_serial_tensor, naive_from_datenum, serial_tensor_for_object,
 };
+#[cfg(target_arch = "wasm32")]
+pub(crate) use self::nweekdate::__runmat_wasm_register_builtin_nweekdate_builtin;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::operators::{
     __runmat_wasm_register_builtin_calendar_duration_eq,

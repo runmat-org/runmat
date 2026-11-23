@@ -28,7 +28,16 @@ pub(crate) async fn execute_unit_with_pool_attachments(
     let Some(attachments) = attachments else {
         return execute_unit(request, project, environment, cancellation).await;
     };
-    match invoke_unit(request, project, environment, cancellation, None, Some(attachments)).await {
+    match invoke_unit(
+        request,
+        project,
+        environment,
+        cancellation,
+        None,
+        Some(attachments),
+    )
+    .await
+    {
         Ok(outputs) => ProgramExecutionResponse::from_success_outputs(outputs, vec![]),
         Err(message) => ProgramExecutionResponse::Failure { message },
     }

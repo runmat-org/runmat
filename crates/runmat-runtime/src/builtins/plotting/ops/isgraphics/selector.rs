@@ -87,8 +87,11 @@ impl GraphicsType {
             PlotHandle::PlotChild(_, child) => match child.as_ref() {
                 crate::builtins::plotting::state::PlotChildHandleState::Decoration(decoration) => {
                     self.matches_class(child.class_identity())
-                        || matches!((self, decoration.kind),
-                            (Self::XAxis, PlotObjectKind::XAxis) | (Self::YAxis, PlotObjectKind::YAxis))
+                        || matches!(
+                            (self, decoration.kind),
+                            (Self::XAxis, PlotObjectKind::XAxis)
+                                | (Self::YAxis, PlotObjectKind::YAxis)
+                        )
                 }
                 _ => self.matches_class(child.class_identity()),
             },

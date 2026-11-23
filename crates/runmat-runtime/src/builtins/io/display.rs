@@ -502,7 +502,10 @@ mod tests {
             Value::string("bank"),
         ];
         let formatted = crate::dispatcher::call_builtin_async_with_outputs_in_context(
-            &runtime, "formattedDisplayText", &arguments, 1,
+            &runtime,
+            "formattedDisplayText",
+            &arguments,
+            1,
         );
         let mut formatted = std::pin::pin!(formatted);
         let mut cx = Context::from_waker(futures::task::noop_waker_ref());
@@ -512,7 +515,10 @@ mod tests {
                 break;
             }
         }
-        assert!(suspended.load(Ordering::Acquire), "entered the authored body");
+        assert!(
+            suspended.load(Ordering::Acquire),
+            "entered the authored body"
+        );
         assert_eq!(get_display_format(), FormatMode::Long);
         assert!(stdout_text().is_empty());
         record_console_line(ConsoleStream::Stdout, "sibling console line").unwrap();

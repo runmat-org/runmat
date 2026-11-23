@@ -91,9 +91,13 @@ pub(super) struct Entry {
 impl Entry {
     fn accepts_input(&self) -> bool {
         #[cfg(any(test, feature = "menu-qualification"))]
-        { !self.deletion_reserved }
+        {
+            !self.deletion_reserved
+        }
         #[cfg(not(any(test, feature = "menu-qualification")))]
-        { true }
+        {
+            true
+        }
     }
 }
 
@@ -140,7 +144,11 @@ pub(super) struct AxesContextState {
     pickable: Option<bool>,
 }
 
-#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[derive(Debug, Default)]
 pub(super) struct LineContextState {
     menu: Option<GraphicsReceiverRef>,
@@ -148,7 +156,11 @@ pub(super) struct LineContextState {
     pickability: LinePickability,
 }
 
-#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum LinePickability {
     #[default]
@@ -167,7 +179,10 @@ impl MenuTree {
     pub(super) fn bump_edit_generation(&mut self) {
         use std::sync::atomic::{AtomicBool, Ordering};
 
-        if let Some(previous) = self.edit_generation.replace(Arc::new(AtomicBool::new(true))) {
+        if let Some(previous) = self
+            .edit_generation
+            .replace(Arc::new(AtomicBool::new(true)))
+        {
             previous.store(false, Ordering::Release);
         }
     }
@@ -188,11 +203,20 @@ impl Entry {
         show_hidden: bool,
     ) -> bool {
         self.value.is_visible_to(Some(runtime))
-            && self.fields.visibility.discoverable(in_callback, show_hidden)
+            && self
+                .fields
+                .visibility
+                .discoverable(in_callback, show_hidden)
     }
 
-    pub(super) fn discovery_candidate(&self) -> (callbacks::GraphicsValueToken, &'static str, String) {
-        (self.value.clone(), self.role.type_name(), self.fields.tag.clone())
+    pub(super) fn discovery_candidate(
+        &self,
+    ) -> (callbacks::GraphicsValueToken, &'static str, String) {
+        (
+            self.value.clone(),
+            self.role.type_name(),
+            self.fields.tag.clone(),
+        )
     }
 
     pub(super) fn discovery_value(&self) -> callbacks::GraphicsValueToken {
@@ -209,7 +233,10 @@ impl MenuTree {
         MenuDiscoveryGeneration(self.edit_generation())
     }
 
-    pub(super) fn matches_discovery_generation(&self, generation: &MenuDiscoveryGeneration) -> bool {
+    pub(super) fn matches_discovery_generation(
+        &self,
+        generation: &MenuDiscoveryGeneration,
+    ) -> bool {
         self.unchanged_since(generation.0.as_ref())
     }
 
@@ -221,7 +248,8 @@ impl MenuTree {
         show_hidden: bool,
     ) -> impl DoubleEndedIterator<Item = &'a Entry> + 'a {
         self.entries.iter().rev().filter(move |entry| {
-            entry.parent.shares_lease(parent) && entry.discoverable(runtime, in_callback, show_hidden)
+            entry.parent.shares_lease(parent)
+                && entry.discoverable(runtime, in_callback, show_hidden)
         })
     }
 
@@ -245,11 +273,20 @@ pub(crate) fn matches_paint_slot(
     slot: u32,
 ) -> bool {
     let guard = registry();
-    guard.figures.get(&FigureHandle::from(scene.figure())).is_some_and(|state| {
-        state.scene_lease.shares_lease(scene)
-            && state.figure_receiver.as_ref().is_some_and(|owned| owned.shares_lease(figure))
-            && state.app_menus.entry(receiver).is_some_and(|entry| entry.slot == slot)
-    })
+    guard
+        .figures
+        .get(&FigureHandle::from(scene.figure()))
+        .is_some_and(|state| {
+            state.scene_lease.shares_lease(scene)
+                && state
+                    .figure_receiver
+                    .as_ref()
+                    .is_some_and(|owned| owned.shares_lease(figure))
+                && state
+                    .app_menus
+                    .entry(receiver)
+                    .is_some_and(|entry| entry.slot == slot)
+        })
 }
 
 /// The root opens; an item selects. Both belong to one owning foreground session.
@@ -337,7 +374,8 @@ pub(super) fn menu_bar_matches(
             return false;
         };
         if entry.role != Role::Item
-            || (activating && !(entry.accepts_input() && entry.fields.enabled && entry.fields.visible))
+            || (activating
+                && !(entry.accepts_input() && entry.fields.enabled && entry.fields.visible))
         {
             return false;
         }
@@ -395,9 +433,13 @@ pub(crate) fn read(
     if property == "visible" && entry.role == Role::Context {
         use runmat_plot::plots::app_geometry::ContextPopupReadback;
         drop(guard);
-        let posted = matches!(context::legacy_popup_readback(runtime, &work, selection, name)?,
-            ContextPopupReadback::Posted(_));
-        return Ok(Value::CharArray(runmat_value::CharArray::new_row(on_off(posted))));
+        let posted = matches!(
+            context::legacy_popup_readback(runtime, &work, selection, name)?,
+            ContextPopupReadback::Posted(_)
+        );
+        return Ok(Value::CharArray(runmat_value::CharArray::new_row(on_off(
+            posted,
+        ))));
     }
     #[cfg(any(test, feature = "menu-qualification"))]
     if property == "position" && entry.role == Role::Item {
@@ -418,11 +460,18 @@ pub(crate) fn read(
     }
     #[cfg(any(test, feature = "menu-qualification"))]
     if matches!(property.as_str(), "createfcn" | "deletefcn") {
-        let callback = if property == "createfcn" { &entry.properties.create } else { &entry.properties.delete };
+        let callback = if property == "createfcn" {
+            &entry.properties.create
+        } else {
+            &entry.properties.delete
+        };
         let callback = callback.clone();
         drop(guard);
         work.check()?;
-        return callback.map_or_else(|| Ok(Value::CharArray(runmat_value::CharArray::new_row(""))), |callback| callback.authored(runtime));
+        return callback.map_or_else(
+            || Ok(Value::CharArray(runmat_value::CharArray::new_row(""))),
+            |callback| callback.authored(runtime),
+        );
     }
     if property == "userdata" || (property == "tooltip" && entry.role == Role::Item) {
         let token = if property == "tooltip" {
@@ -510,7 +559,13 @@ pub(crate) fn read(
         "tag" => &fields.tag,
         "handlevisibility" => fields.visibility.as_str(),
         "interruptible" => on_off(fields.interruptible),
-        "busyaction" => if fields.busy_cancel { "cancel" } else { "queue" },
+        "busyaction" => {
+            if fields.busy_cancel {
+                "cancel"
+            } else {
+                "queue"
+            }
+        }
         "text" | "label" if entry.role == Role::Item => &fields.text,
         "enable" if entry.role == Role::Item => on_off(fields.enabled),
         "visible" if entry.role == Role::Item => on_off(fields.visible),
@@ -532,17 +587,36 @@ fn read_properties(
     name: &'static str,
 ) -> BuiltinResult<Value> {
     const COMMON: &[&str] = &[
-        "BeingDeleted", "BusyAction", "Children", "CreateFcn", "DeleteFcn",
-        "HandleVisibility", "Interruptible", "Parent", "Tag", "Type", "UserData",
+        "BeingDeleted",
+        "BusyAction",
+        "Children",
+        "CreateFcn",
+        "DeleteFcn",
+        "HandleVisibility",
+        "Interruptible",
+        "Parent",
+        "Tag",
+        "Type",
+        "UserData",
     ];
     const ITEM: &[&str] = &[
-        "Accelerator", "Checked", "ContextMenu", "Enable", "ForegroundColor",
-        "MenuSelectedFcn", "Separator", "Text", "Tooltip", "Visible",
+        "Accelerator",
+        "Checked",
+        "ContextMenu",
+        "Enable",
+        "ForegroundColor",
+        "MenuSelectedFcn",
+        "Separator",
+        "Text",
+        "Tooltip",
+        "Visible",
     ];
     let (specific, generation) = {
         let guard = registry();
         let state = owned_figure(&guard, runtime, selection, name)?;
-        let item = state.app_menus.entry(selection.receiver())
+        let item = state
+            .app_menus
+            .entry(selection.receiver())
             .ok_or_else(|| error(name, "menu has retired"))?;
         let properties = match item.role {
             Role::Item => ITEM,
@@ -600,7 +674,11 @@ pub(super) fn owned_figure<'a>(
     Ok(state)
 }
 
-#[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "gui",
+    feature = "menu-qualification",
+    not(target_arch = "wasm32")
+))]
 pub(crate) fn owns_native_figure_close(
     runtime: &RuntimeContext,
     receiver: &GraphicsReceiverRef,
@@ -609,18 +687,30 @@ pub(crate) fn owns_native_figure_close(
         && native_figure_close_selected(runtime.local_identity(), receiver)
 }
 
-#[cfg(all(feature = "gui", feature = "menu-qualification", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "gui",
+    feature = "menu-qualification",
+    not(target_arch = "wasm32")
+))]
 pub(crate) fn native_figure_close_selected(
     owner: crate::context::RuntimeContextLocalId,
     receiver: &GraphicsReceiverRef,
 ) -> bool {
-    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else { return false };
-    registry().figures.get(&FigureHandle::from(figure)).is_some_and(|state| {
+    let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+        return false;
+    };
+    registry()
+        .figures
+        .get(&FigureHandle::from(figure))
+        .is_some_and(|state| {
             state.control_owner == Some(owner)
                 && state.figure.visible
                 && state.figure.geometry_source().is_none()
-                && state.figure_receiver.as_ref().is_some_and(|owned| owned.shares_lease(receiver))
-    })
+                && state
+                    .figure_receiver
+                    .as_ref()
+                    .is_some_and(|owned| owned.shares_lease(receiver))
+        })
 }
 
 #[cfg(any(
@@ -637,9 +727,8 @@ mod activation;
 pub(crate) use activation::select_presented_action;
 #[cfg(test)]
 pub(super) use activation::{
-    capture_bar_selection, capture_context_item, capture_context_opening, capture_context_opening_at,
-    capture_context_selection, set_on_opening,
-    set_on_select,
+    capture_bar_selection, capture_context_item, capture_context_opening,
+    capture_context_opening_at, capture_context_selection, set_on_opening, set_on_select,
 };
 #[cfg(any(test, feature = "menu-qualification"))]
 #[path = "app_menu/construction.rs"]
@@ -657,26 +746,28 @@ mod context;
 #[cfg(feature = "menu-qualification")]
 #[path = "app_menu/qualification.rs"]
 mod qualification;
-#[cfg(feature = "menu-qualification")]
-pub(crate) use qualification::selected_qualification_binding;
-#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use context::popup_resolver;
-#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
-pub(crate) use context::{editor_context_available, resolve_web_popup};
+#[cfg(any(test, feature = "menu-qualification"))]
+pub(crate) use context::dispatch_explicit_context_open;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use context::needs_selected_context_input;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use context::popup_resolver;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
-pub(super) use context::{context_selection_matches, opening_attachment_matches, programmatic_context_selection_matches};
-#[cfg(any(test, feature = "menu-qualification"))]
-pub(crate) use context::dispatch_explicit_context_open;
+pub(super) use context::{
+    context_selection_matches, opening_attachment_matches, programmatic_context_selection_matches,
+};
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub(crate) use context::{editor_context_available, resolve_web_popup};
+#[cfg(feature = "menu-qualification")]
+pub(crate) use qualification::selected_qualification_binding;
 #[cfg(any(
     test,
     all(feature = "gui", not(target_arch = "wasm32")),
@@ -685,15 +776,19 @@ pub(crate) use context::dispatch_explicit_context_open;
 #[path = "app_menu/projection.rs"]
 mod projection;
 #[cfg(any(test, feature = "menu-qualification"))]
+pub(super) use construction::close_owned_figure_with_callbacks;
+#[cfg(any(test, feature = "menu-qualification"))]
 pub(crate) use construction::set;
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(super) use construction::ClearMenuPlan;
-#[cfg(any(test, feature = "menu-qualification"))]
-pub(super) use construction::close_owned_figure_with_callbacks;
 #[cfg(test)]
 pub(super) use construction::{child_receivers_in_paint_order, construct};
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(crate) use construction::{close_owned_figure_menus, try_delete};
+#[cfg(test)]
+pub(super) use context::axes_context_recipient;
+#[cfg(test)]
+pub(super) use context::line_context_recipient;
 #[cfg(test)]
 pub(super) use context::prepare_explicit_context_open;
 #[cfg(test)]
@@ -710,8 +805,7 @@ pub(super) use context::{attach_context, project_context, selected_context};
 ))]
 pub(super) use context::{prepare_control_attachment, resolve_control_attachment};
 #[cfg(any(test, feature = "menu-qualification"))]
-pub(crate) use context::{read_attachment_property, read_axes_context_property, read_line_context_property, set_attachment_property, set_axes_context_property, set_line_context_property};
-#[cfg(test)]
-pub(super) use context::axes_context_recipient;
-#[cfg(test)]
-pub(super) use context::line_context_recipient;
+pub(crate) use context::{
+    read_attachment_property, read_axes_context_property, read_line_context_property,
+    set_attachment_property, set_axes_context_property, set_line_context_property,
+};

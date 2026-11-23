@@ -41,21 +41,32 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             kind: ClassKind::Value,
             is_sealed: false,
             is_abstract: false,
-            properties: ["RootFolder", "DefaultTasks", "Tasks", "Project"].into_iter()
+            properties: ["RootFolder", "DefaultTasks", "Tasks", "Project"]
+                .into_iter()
                 .map(|name| ExternalPropertyDeclaration {
                     name: name.into(),
                     attributes: PropertyAttributes {
-                        set_access: if name == "DefaultTasks" { MemberAccess::Public } else { MemberAccess::Private },
+                        set_access: if name == "DefaultTasks" {
+                            MemberAccess::Public
+                        } else {
+                            MemberAccess::Private
+                        },
                         ..Default::default()
                     },
                 })
                 .collect(),
-            methods: ["load", "run", "subsref", "subsasgn"].into_iter()
+            methods: ["load", "run", "subsref", "subsasgn"]
+                .into_iter()
                 .map(|method| ExternalMethodDeclaration {
                     name: method.into(),
                     is_static: method == "load",
-                    attributes: MethodAttributes { is_sealed: true, ..Default::default() },
-                    callable: CallableIdentity::Builtin(BuiltinId(format!("matlab.buildtool.Plan.{method}"))),
+                    attributes: MethodAttributes {
+                        is_sealed: true,
+                        ..Default::default()
+                    },
+                    callable: CallableIdentity::Builtin(BuiltinId(format!(
+                        "matlab.buildtool.Plan.{method}"
+                    ))),
                     implicit_class_argument: None,
                 })
                 .collect(),

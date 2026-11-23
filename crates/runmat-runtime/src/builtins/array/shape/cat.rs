@@ -311,7 +311,11 @@ pub(crate) fn concatenate_captured_columns(
                 CatCategory::Numeric => managed::numeric_captured(context, captured, 0, values)?,
                 CatCategory::Logical => managed::logical_captured(context, captured, 0, values)?,
                 CatCategory::String => managed::strings(context, captured, 0, values)?,
-                _ => return Err(cat_err("cat: measured column has no managed assembly owner")),
+                _ => {
+                    return Err(cat_err(
+                        "cat: measured column has no managed assembly owner",
+                    ))
+                }
             }
         }
     };

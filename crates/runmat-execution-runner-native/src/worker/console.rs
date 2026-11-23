@@ -91,22 +91,40 @@ pub(super) async fn execute_reserved(
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
     }
     let (program, resources) = request.into_parts();
-    let attachments = pool_attachments.map(|snapshot| {
-        let invalid = NativeExecutionError::Protocol;
-        let assignment = program.assignment.clone()
-            .filter(|_| program.job_id.is_none())
-            .ok_or_else(|| invalid("private pool data has no nondurable worker assignment".into()))?;
-        snapshot.verify_assignment(&assignment, &resources)?;
-        crate::attempt_scratch::remaining_bytes(
-            resources.scratch_bytes, snapshot.materialized_bytes(), program.console,
-        ).map_err(|error| invalid(error.to_string()))?;
-        let scratch = std::env::var_os(crate::driver::NATIVE_GRAPH_ATTEMPT_SCRATCH_ENV)
-            .ok_or_else(|| invalid("private pool attempt scratch is absent".into()))?;
-        let objects = crate::attachment_objects::worker_object_store(snapshot.materialized_bytes())?;
-        snapshot.open_from_private_parent()?.stage_for_pool_attempt(
-            std::path::Path::new(&scratch), 0, assignment, snapshot.pool(), &objects, || Ok(()),
-        ).map_err(invalid)
-    }).transpose()?;
+    let attachments = pool_attachments
+        .map(|snapshot| {
+            let invalid = NativeExecutionError::Protocol;
+            let assignment = program
+                .assignment
+                .clone()
+                .filter(|_| program.job_id.is_none())
+                .ok_or_else(|| {
+                    invalid("private pool data has no nondurable worker assignment".into())
+                })?;
+            snapshot.verify_assignment(&assignment, &resources)?;
+            crate::attempt_scratch::remaining_bytes(
+                resources.scratch_bytes,
+                snapshot.materialized_bytes(),
+                program.console,
+            )
+            .map_err(|error| invalid(error.to_string()))?;
+            let scratch = std::env::var_os(crate::driver::NATIVE_GRAPH_ATTEMPT_SCRATCH_ENV)
+                .ok_or_else(|| invalid("private pool attempt scratch is absent".into()))?;
+            let objects =
+                crate::attachment_objects::worker_object_store(snapshot.materialized_bytes())?;
+            snapshot
+                .open_from_private_parent()?
+                .stage_for_pool_attempt(
+                    std::path::Path::new(&scratch),
+                    0,
+                    assignment,
+                    snapshot.pool(),
+                    &objects,
+                    || Ok(()),
+                )
+                .map_err(invalid)
+        })
+        .transpose()?;
     let console_owner = budget
         .map(|budget| {
             let assignment = program.assignment.as_ref().ok_or_else(|| {

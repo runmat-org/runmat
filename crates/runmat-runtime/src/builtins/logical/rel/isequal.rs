@@ -182,11 +182,13 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
                     a.field_names().map(|name| (name, a.field_values(name))),
                     b.field_names().len(),
                     |name| b.field_values(name),
-                    |left, right| left.is_some_and(|left| {
-                        equal_sequence(left, right, |left, right| {
-                            values_equal(left, right, nan_equal)
+                    |left, right| {
+                        left.is_some_and(|left| {
+                            equal_sequence(left, right, |left, right| {
+                                values_equal(left, right, nan_equal)
+                            })
                         })
-                    }),
+                    },
                 )
         }
 
@@ -452,7 +454,9 @@ fn string_arrays_equal(a: &StringArray, b: &StringArray, nan_equal: bool) -> boo
 }
 
 fn cells_equal(a: &CellArray, b: &CellArray, nan_equal: bool) -> bool {
-    equal_sequence(a.data(), b.data(), |left, right| values_equal(left, right, nan_equal))
+    equal_sequence(a.data(), b.data(), |left, right| {
+        values_equal(left, right, nan_equal)
+    })
 }
 
 pub(crate) fn equal_sequence<L, R>(
@@ -461,7 +465,10 @@ pub(crate) fn equal_sequence<L, R>(
     mut compare: impl FnMut(&L, &R) -> bool,
 ) -> bool {
     left.len() == right.len()
-        && left.iter().zip(right).all(|(left, right)| compare(left, right))
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| compare(left, right))
 }
 
 /// Structure field names are exact but insertion order is not meaningful.

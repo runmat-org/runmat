@@ -340,10 +340,7 @@ mod tests {
         let figure = crate::builtins::plotting::state::import_figure(figure);
 
         let err = legend_builtin(crate::builtins::common::test_support::builtin_arguments(
-            vec![
-                Value::Num(retired_axes),
-                Value::String("A".into()),
-            ],
+            vec![Value::Num(retired_axes), Value::String("A".into())],
         ))
         .unwrap_err();
         assert!(err.message.contains("invalid axes") || err.message.contains("out of range"));

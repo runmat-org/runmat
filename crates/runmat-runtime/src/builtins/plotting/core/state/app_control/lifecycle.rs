@@ -9,19 +9,25 @@ use callbacks::lifecycle::LifecycleAction;
 pub(super) struct Properties {
     pub(super) create: Option<LifecycleAction>,
     pub(super) delete: Option<LifecycleAction>,
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     pub(super) interruptible: Option<bool>,
 }
 
 impl Properties {
     pub(super) fn has_replacement(&self) -> bool {
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
         if self.interruptible.is_some() {
             return true;
         }
@@ -36,11 +42,16 @@ impl Properties {
             delete: self
                 .delete
                 .and_then(|action| current.delete.replace(action)),
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
-            interruptible: self.interruptible.and_then(|value| current.interruptible.replace(value)),
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
+            interruptible: self
+                .interruptible
+                .and_then(|value| current.interruptible.replace(value)),
         }
     }
 }
@@ -81,10 +92,13 @@ pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'sta
     })
 }
 
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32"),
-)))]
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32"),
+    )
+))]
 pub(crate) fn foreground_lifecycle_policy(
     runtime: &RuntimeContext,
     receiver: &GraphicsReceiverRef,
@@ -95,14 +109,20 @@ pub(crate) fn foreground_lifecycle_policy(
     let can_schedule_label = !runtime.has_execution_assignment();
     let _scope = runtime.enter();
     let guard = registry();
-    let selection = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard).ok()?;
+    let selection =
+        GraphicsPropertySelection::capture_in_registry(receiver.clone(), &guard).ok()?;
     let state = selection.validate(&guard).ok()?;
     let slot = owned_slot(runtime, &selection, state, "app control lifecycle").ok()?;
     let entry = state.app_controls.get(&slot)?;
     let supports_foreground = entry.class == runmat_types::standard::UI_GRID_LAYOUT
         || (entry.class == runmat_types::standard::UI_LABEL && can_schedule_label);
     if !supports_foreground
-        || entry.deletion != if deleting { Deletion::Callback } else { Deletion::Live }
+        || entry.deletion
+            != if deleting {
+                Deletion::Callback
+            } else {
+                Deletion::Live
+            }
         || !entry.is_live_receiver(receiver)
     {
         return None;
@@ -152,13 +172,18 @@ pub(super) fn read(
     let create = key.eq_ignore_ascii_case("CreateFcn");
     let delete = key.eq_ignore_ascii_case("DeleteFcn");
     let being_deleted = key.eq_ignore_ascii_case("BeingDeleted");
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32"),
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32"),
+        )
+    ))]
     if key.eq_ignore_ascii_case("Interruptible") {
         let guard = registry();
-        let state = selection.validate(&guard).map_err(|cause| map_figure_error(name, cause))?;
+        let state = selection
+            .validate(&guard)
+            .map_err(|cause| map_figure_error(name, cause))?;
         let slot = owned_slot(runtime, selection, state, name)?;
         let entry = &state.app_controls[&slot];
         return Ok((entry.class == runmat_types::standard::UI_GRID_LAYOUT)
@@ -250,7 +275,9 @@ pub(super) async fn try_delete_retained_figure(
     };
     let receiver = selection.receiver().clone();
     owner
-        .scope(app_menu::close_owned_figure_with_callbacks(owner, &receiver, name, true))
+        .scope(app_menu::close_owned_figure_with_callbacks(
+            owner, &receiver, name, true,
+        ))
         .await
 }
 
@@ -259,10 +286,11 @@ pub(in super::super) fn figure_needs_deletion(state: &FigureState) -> bool {
 }
 
 pub(in super::super) fn admits_live_control_mutation(state: &FigureState, slot: u32) -> bool {
-    !state.app_menus.is_closing() && state
-        .app_controls
-        .get(&slot)
-        .is_some_and(|entry| entry.deletion == Deletion::Live)
+    !state.app_menus.is_closing()
+        && state
+            .app_controls
+            .get(&slot)
+            .is_some_and(|entry| entry.deletion == Deletion::Live)
 }
 
 /// Join the Menu tree and controls under the same Figure close reservation.
@@ -288,7 +316,10 @@ impl FigureDeletion {
         remove: impl Fn(u32) -> bool,
         name: &'static str,
     ) -> BuiltinResult<Self> {
-        let slots = state.figure.app_control_frames().iter()
+        let slots = state
+            .figure
+            .app_control_frames()
+            .iter()
             .filter_map(|frame| remove(frame.slot).then_some(frame.slot))
             .collect::<Vec<_>>();
         let actions = deletion_actions(runtime, selection, state, &slots, name)?
@@ -313,9 +344,11 @@ impl FigureDeletion {
         state.app_menus.bump_edit_generation();
         ClearReservation {
             figure: figure.clone(),
-            targets: self.slots.iter().map(|&slot| {
-                (slot, state.app_controls[&slot].receiver.clone())
-            }).collect(),
+            targets: self
+                .slots
+                .iter()
+                .map(|&slot| (slot, state.app_controls[&slot].receiver.clone()))
+                .collect(),
             actions: self.actions,
             committed: false,
         }
@@ -357,15 +390,22 @@ impl ClearReservation {
         name: &'static str,
     ) -> BuiltinResult<u64> {
         if state.figure.app_control_frames().len() != state.app_controls.len() {
-            return Err(failure(name, "app Figure children changed during clear callbacks"));
+            return Err(failure(
+                name,
+                "app Figure children changed during clear callbacks",
+            ));
         }
-        let bit = |slot| 1_u64.checked_shl(slot)
-            .ok_or_else(|| failure(name, "clear control slot is out of bounds"));
+        let bit = |slot| {
+            1_u64
+                .checked_shl(slot)
+                .ok_or_else(|| failure(name, "clear control slot is out of bounds"))
+        };
         let mut remove = 0;
         for (slot, receiver) in &self.targets {
             if !state.app_controls.get(slot).is_some_and(|entry| {
                 entry.owner == runtime.local_identity()
-                    && entry.is_live_receiver(receiver) && entry.deletion != Deletion::Live
+                    && entry.is_live_receiver(receiver)
+                    && entry.deletion != Deletion::Live
             }) {
                 return Err(failure(name, "selected control clear reservation changed"));
             }
@@ -374,7 +414,8 @@ impl ClearReservation {
         let mut kept = 0;
         let mut seen = 0;
         for frame in state.figure.app_control_frames() {
-            let selected = HierarchyControl::from_frame(state, runtime.local_identity(), frame, name)?;
+            let selected =
+                HierarchyControl::from_frame(state, runtime.local_identity(), frame, name)?;
             if !selected.entry.is_live_receiver(&selected.entry.receiver) {
                 return Err(failure(name, "a control retired during clear callbacks"));
             }
@@ -385,7 +426,10 @@ impl ClearReservation {
             }
             if let Some(parent) = frame.parent_slot {
                 if bit(parent)? & remove != 0 {
-                    return Err(failure(name, "an unreserved child entered the clear subtree"));
+                    return Err(failure(
+                        name,
+                        "an unreserved child entered the clear subtree",
+                    ));
                 }
             }
             kept |= mask;
@@ -410,12 +454,24 @@ impl Drop for ClearReservation {
             return;
         };
         let mut guard = registry();
-        let Some(state) = guard.figures.get_mut(&FigureHandle::from(figure)).filter(|state| {
-            state.figure_receiver.as_ref().is_some_and(|live| live.shares_lease(&self.figure))
-        }) else { return; };
+        let Some(state) = guard
+            .figures
+            .get_mut(&FigureHandle::from(figure))
+            .filter(|state| {
+                state
+                    .figure_receiver
+                    .as_ref()
+                    .is_some_and(|live| live.shares_lease(&self.figure))
+            })
+        else {
+            return;
+        };
         for (slot, receiver) in &self.targets {
-            if let Some(entry) = state.app_controls.get_mut(slot)
-                .filter(|entry| entry.is_live_receiver(receiver)) {
+            if let Some(entry) = state
+                .app_controls
+                .get_mut(slot)
+                .filter(|entry| entry.is_live_receiver(receiver))
+            {
                 entry.deletion = Deletion::Live;
             }
         }

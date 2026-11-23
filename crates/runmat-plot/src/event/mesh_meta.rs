@@ -90,8 +90,12 @@ impl From<AxesMetadata> for SerializedAxesMetadata {
             z_label: value.z_label,
             x_ticks: value.x_ticks.as_deref().map(<[f64]>::to_vec),
             y_ticks: value.y_ticks.as_deref().map(<[f64]>::to_vec),
-            x_tick_labels: value.x_tick_labels.map(crate::plots::figure::AxisTickLabels::into_serialized_vec),
-            y_tick_labels: value.y_tick_labels.map(crate::plots::figure::AxisTickLabels::into_serialized_vec),
+            x_tick_labels: value
+                .x_tick_labels
+                .map(crate::plots::figure::AxisTickLabels::into_serialized_vec),
+            y_tick_labels: value
+                .y_tick_labels
+                .map(crate::plots::figure::AxisTickLabels::into_serialized_vec),
             x_tick_format: value.x_tick_format,
             y_tick_format: value.y_tick_format,
             x_tick_label_rotation: value.x_tick_label_rotation,

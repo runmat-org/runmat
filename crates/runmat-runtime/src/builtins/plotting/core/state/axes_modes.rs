@@ -94,7 +94,10 @@ pub(super) fn z_limits_for_state_axes(
         return None;
     }
     let bounds = state.figure.data_bounds_for_axes(axes_index);
-    Some(z_limits_from_data(bounds, state.figure.axes_metadata(axes_index)))
+    Some(z_limits_from_data(
+        bounds,
+        state.figure.axes_metadata(axes_index),
+    ))
 }
 
 pub(super) fn z_limits_from_data(

@@ -360,12 +360,20 @@ impl EncodedMeshPair {
         let artifact_bytes = artifact
             .canonical_encode_with_cancellation(cancellation)
             .map_err(|error| error.to_string())?;
-        let evidence_bytes = evidence.canonical_encode().map_err(|error| error.to_string())?;
+        let evidence_bytes = evidence
+            .canonical_encode()
+            .map_err(|error| error.to_string())?;
         let evidence_digest = encode_digest(&Sha256::digest(&evidence_bytes).into());
         Ok(Self {
             files: [
-                (format!("{artifact_digest}.solver-mesh.cbor").into(), artifact_bytes),
-                (format!("{artifact_digest}-{evidence_digest}.meshing-evidence.cbor").into(), evidence_bytes),
+                (
+                    format!("{artifact_digest}.solver-mesh.cbor").into(),
+                    artifact_bytes,
+                ),
+                (
+                    format!("{artifact_digest}-{evidence_digest}.meshing-evidence.cbor").into(),
+                    evidence_bytes,
+                ),
             ],
         })
     }

@@ -146,7 +146,10 @@ impl Flush {
         if figure.kind() == runmat_plot::plots::figure::FigureKind::Ui
             || !figure.app_control_frames().is_empty()
             || figure.app_menu_bar().is_some()
-            || state::app_menu::needs_selected_context_input(&scene.receiver, &scene.snapshot.scene_lease)
+            || state::app_menu::needs_selected_context_input(
+                &scene.receiver,
+                &scene.snapshot.scene_lease,
+            )
         {
             if let Some(queue) = self.owner.callbacks.upgrade() {
                 let host_queue = queue.host_admission_token();
@@ -208,22 +211,28 @@ impl Flush {
                     .collect();
                 let popup = state::app_menu::popup_resolver(&queue);
                 let grid_viewports = state::app_control::project_grid_viewports(&snapshot);
-                return window.present_interactive_with_editors(
-                    figure,
-                    &scene.receiver,
-                    &scene.snapshot.scene_lease,
-                    std::sync::Arc::new(move |gesture| {
-                        if let Err(error) =
-                            state::app_control::submit_presented_activation(gesture, &host_queue)
-                        {
-                            log::warn!("native app control gesture refused: {error}");
-                        }
-                    }),
-                    editors,
-                ).with_grid_viewports(grid_viewports).with_context_popup_resolver(popup).with_selected_close(close);
+                return window
+                    .present_interactive_with_editors(
+                        figure,
+                        &scene.receiver,
+                        &scene.snapshot.scene_lease,
+                        std::sync::Arc::new(move |gesture| {
+                            if let Err(error) = state::app_control::submit_presented_activation(
+                                gesture,
+                                &host_queue,
+                            ) {
+                                log::warn!("native app control gesture refused: {error}");
+                            }
+                        }),
+                        editors,
+                    )
+                    .with_grid_viewports(grid_viewports)
+                    .with_context_popup_resolver(popup)
+                    .with_selected_close(close);
             }
         }
-        window.present_selected(figure, &scene.receiver, &scene.snapshot.scene_lease)
+        window
+            .present_selected(figure, &scene.receiver, &scene.snapshot.scene_lease)
             .with_selected_close(close)
     }
 
@@ -344,10 +353,10 @@ impl Future for Flush {
                                     close_binding: None,
                                 };
                                 let frame = self.present_in(&mut window, &scene);
-                                self.owner.windows.borrow_mut().insert(
-                                    scene.snapshot.handle.as_u32(),
-                                    window,
-                                );
+                                self.owner
+                                    .windows
+                                    .borrow_mut()
+                                    .insert(scene.snapshot.handle.as_u32(), window);
                                 Phase::Presenting(scene, frame)
                             }
                         }

@@ -54,7 +54,8 @@ const IDENT_FUNCTION_ARGUMENT_DEFAULT_UNSUPPORTED: &str =
 
 fn authored_call_arguments(args: &[AstExpr]) -> runmat_types::AuthoredCallLayout {
     runmat_types::AuthoredCallLayout::from_syntax(
-        args.iter().map(|arg| matches!(arg, AstExpr::NameValueArg(..))),
+        args.iter()
+            .map(|arg| matches!(arg, AstExpr::NameValueArg(..))),
     )
 }
 
@@ -2969,7 +2970,10 @@ impl LoweringCtx {
                 } else if is_builtin(name)
                     || self.resolve_scoped_function_name(name).is_some()
                     || self.external_function_names.contains_key(name)
-                    || self.selected_bare_calls.iter().any(|call| call.name == name)
+                    || self
+                        .selected_bare_calls
+                        .iter()
+                        .any(|call| call.name == name)
                 {
                     let mut call = self.call_for_name(
                         name,
@@ -3050,7 +3054,8 @@ impl LoweringCtx {
                 } else {
                     let mut call =
                         self.call_for_name(name, args, CallSyntax::Plain, requested_outputs, span)?;
-                    if matches!(&call.callee, HirCallableRef::Builtin(id) if id.0 == RUN_BUILTIN_NAME) {
+                    if matches!(&call.callee, HirCallableRef::Builtin(id) if id.0 == RUN_BUILTIN_NAME)
+                    {
                         call.authored_arguments = Some(authored_call_arguments(authored_args));
                     }
                     if self.current_scope().external_bindings_visible {

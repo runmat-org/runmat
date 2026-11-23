@@ -27,14 +27,14 @@ use geometry::WindowGeometryCommand;
 mod explicit_context;
 #[path = "frame_command/user_close.rs"]
 mod user_close;
-pub use user_close::{NativeFigureCloseRequest, NativeFigureCloseSink, NativeFigureCloseTicket};
-pub(super) use user_close::WindowCloseInput;
 use explicit_context::{ExplicitContextCommand, GridScrollCommand};
 pub use explicit_context::{ExplicitContextTicket, GridScrollTicket};
 pub use geometry::{
     AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
     NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket,
 };
+pub(super) use user_close::WindowCloseInput;
+pub use user_close::{NativeFigureCloseRequest, NativeFigureCloseSink, NativeFigureCloseTicket};
 
 const QUEUED: u8 = 0;
 const RETIRED: u8 = 1;
@@ -156,7 +156,11 @@ pub type NativeAppGestureSink = Arc<dyn Fn(AppSurfaceGesture) + Send + Sync>;
 
 impl SelectedFrameScene {
     pub(super) fn new(figure: GraphicsReceiverRef, scene: GraphicsSceneLease) -> Self {
-        Self { figure, scene, grid_viewports: None }
+        Self {
+            figure,
+            scene,
+            grid_viewports: None,
+        }
     }
     pub(super) fn shares_selection(&self, other: &Self) -> bool {
         self.figure.shares_lease(&other.figure) && self.scene.shares_lease(&other.scene)
@@ -394,7 +398,9 @@ impl FramePort {
         if self.close_signal.load(Ordering::Acquire) {
             return None;
         }
-        let geometry = self.app_geometry.read_axes_geometry(receiver, scene, index)?;
+        let geometry = self
+            .app_geometry
+            .read_axes_geometry(receiver, scene, index)?;
         (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
     }
 
@@ -432,7 +438,9 @@ impl FramePort {
         if self.close_signal.load(Ordering::Acquire) {
             return None;
         }
-        let popup = self.app_geometry.context_popup_readback(receiver, scene, menu)?;
+        let popup = self
+            .app_geometry
+            .context_popup_readback(receiver, scene, menu)?;
         (!self.close_signal.load(Ordering::Acquire)).then_some(popup)
     }
 
@@ -522,14 +530,23 @@ impl FrameTicket {
         mut self,
         viewports: Option<crate::plots::app_geometry::GridViewportScene>,
     ) -> Self {
-        if let Some(scene) = self.command.as_mut().and_then(|command| command.scene.as_mut()) {
-            scene.grid_viewports = viewports.filter(|viewports| viewports.admits(&scene.figure, &scene.scene));
+        if let Some(scene) = self
+            .command
+            .as_mut()
+            .and_then(|command| command.scene.as_mut())
+        {
+            scene.grid_viewports =
+                viewports.filter(|viewports| viewports.admits(&scene.figure, &scene.scene));
         }
         self
     }
 
     pub fn with_selected_close(mut self, sink: Option<NativeFigureCloseSink>) -> Self {
-        if let Some(command) = self.command.as_mut().filter(|command| command.scene.is_some()) {
+        if let Some(command) = self
+            .command
+            .as_mut()
+            .filter(|command| command.scene.is_some())
+        {
             command.selected_close = sink;
         }
         self
@@ -651,7 +668,10 @@ mod tests {
         let command = FrameCommand {
             target: FrameTarget::Synthetic,
             figure: Some(Box::new(Figure::new())),
-            scene: Some(SelectedFrameScene::new(figure_receiver.clone(), scene.clone())),
+            scene: Some(SelectedFrameScene::new(
+                figure_receiver.clone(),
+                scene.clone(),
+            )),
             on_app_gesture: None,
             context_popup: None,
             selected_close: None,
@@ -700,9 +720,15 @@ mod tests {
         assert_eq!(read(), Some(geometry));
 
         let mut close = WindowCloseInput::default();
-        assert!(!close.close_requested(), "ordinary windows keep ordinary handling");
+        assert!(
+            !close.close_requested(),
+            "ordinary windows keep ordinary handling"
+        );
         close.begin_frame(true);
-        assert!(close.close_requested(), "unpainted selected frame refuses raw close");
+        assert!(
+            close.close_requested(),
+            "unpainted selected frame refuses raw close"
+        );
         let (requests, observed) = std::sync::mpsc::channel();
         let (settle, receipt) = oneshot::channel();
         let first_receipt = std::sync::Mutex::new(Some(receipt));
@@ -721,16 +747,31 @@ mod tests {
         let old = observed.try_recv().unwrap();
         assert!(old.belongs_to_window(&port));
         assert!(old.figure().shares_lease(&figure_receiver) && old.scene().shares_lease(&scene));
-        assert!(observed.try_recv().is_err(), "the physical window has one pending ticket");
+        assert!(
+            observed.try_recv().is_err(),
+            "the physical window has one pending ticket"
+        );
         close.begin_frame(true);
-        let new_scene = SelectedFrameScene::new(figure_receiver.clone(), GraphicsSceneLease::candidate(17));
+        let new_scene =
+            SelectedFrameScene::new(figure_receiver.clone(), GraphicsSceneLease::candidate(17));
         close.presented(window, lifetime, new_scene.clone(), sink);
-        assert!(!old.begin_dispatch(), "a replacement painted frame fences queued close");
+        assert!(
+            !old.begin_dispatch(),
+            "a replacement painted frame fences queued close"
+        );
         assert!(close.close_requested());
-        assert!(observed.try_recv().is_err(), "redraw cannot replay a pending close");
-        settle.send(Err(GraphicsCallbackHostFailure::Retired)).unwrap();
+        assert!(
+            observed.try_recv().is_err(),
+            "redraw cannot replay a pending close"
+        );
+        settle
+            .send(Err(GraphicsCallbackHostFailure::Retired))
+            .unwrap();
         close.poll(&mut Context::from_waker(std::task::Waker::noop()));
-        assert!(port.is_live(), "rejection does not close the physical window");
+        assert!(
+            port.is_live(),
+            "rejection does not close the physical window"
+        );
         assert!(close.close_requested());
         let current = observed.try_recv().unwrap();
         assert!(current.scene().shares_lease(&new_scene.scene));
@@ -740,7 +781,10 @@ mod tests {
         };
         assert!(!current.belongs_to_window(&other_port));
         assert!(current.begin_dispatch());
-        assert!(!current.begin_dispatch(), "one host request authorizes at most one dispatch");
+        assert!(
+            !current.begin_dispatch(),
+            "one host request authorizes at most one dispatch"
+        );
         port.close();
         assert!(!current.is_live());
         assert!(

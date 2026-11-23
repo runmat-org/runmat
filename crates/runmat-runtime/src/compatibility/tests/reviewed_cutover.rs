@@ -18,7 +18,9 @@ fn rows(source: &'static str) -> impl Iterator<Item = &'static str> {
 }
 pub(super) fn audited_names() -> BTreeSet<&'static str> {
     rows(include_str!("reviewed/audit-additions.txt"))
-        .chain(rows(include_str!("reviewed/compatibility-073-audit-additions.txt")))
+        .chain(rows(include_str!(
+            "reviewed/compatibility-073-audit-additions.txt"
+        )))
         .collect()
 }
 pub(super) fn extensions() -> impl Iterator<Item = (&'static str, &'static str)> {

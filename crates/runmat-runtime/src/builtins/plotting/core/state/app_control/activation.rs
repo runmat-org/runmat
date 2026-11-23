@@ -342,7 +342,8 @@ fn select_surface_activation(
             "a context opening needs its pre-paint receipt owner",
         ));
     }
-    if gesture.menu_revision().is_some() || gesture.context_attachment().is_some()
+    if gesture.menu_revision().is_some()
+        || gesture.context_attachment().is_some()
         || gesture.programmatic_context().is_some()
     {
         return super::super::app_menu::select_presented_action(gesture);
@@ -643,8 +644,8 @@ async fn present_selected_successor(
         .service_ports()
         .require_graphics_presentation(NAME)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
-    let continuation =
-        editor.and_then(|editor| service.prepare_app_editor_successor(runtime, editor, scene.scene()));
+    let continuation = editor
+        .and_then(|editor| service.prepare_app_editor_successor(runtime, editor, scene.scene()));
     present(runtime, service.as_ref(), &scene).await?;
     if require_focus && !continuation.is_some_and(|continuation| continuation.retained_focus()) {
         return Err(crate::build_runtime_error(

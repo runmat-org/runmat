@@ -74,8 +74,7 @@ fn full_evd_exact_owners_preserve_complex_pencil_residuals_and_retire_on_control
                         target_os = "macos"
                     ))]
                     let native = native
-                        || (maximum == Some(1)
-                            && crate::lapack::accelerate_threading::available());
+                        || (maximum == Some(1) && crate::lapack::accelerate_threading::available());
                     assert_eq!(
                         prepared.workspace.threading.uses_native(),
                         native,

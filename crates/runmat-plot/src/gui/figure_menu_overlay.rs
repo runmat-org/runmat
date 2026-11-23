@@ -458,7 +458,12 @@ impl OpenContextPopup {
         paint: &MenuPaint,
     ) {
         if paint.popup_drawn {
-            geometry.record_context_popup(&self.popup, paint.leaves, paint.selected, paint.branches);
+            geometry.record_context_popup(
+                &self.popup,
+                paint.leaves,
+                paint.selected,
+                paint.branches,
+            );
         }
     }
 

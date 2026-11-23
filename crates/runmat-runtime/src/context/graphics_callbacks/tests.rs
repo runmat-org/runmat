@@ -1059,7 +1059,9 @@ fn finite_ingress_reports_backpressure_without_blocking_or_dropping_event() {
     assert_eq!(error.failure, GraphicsCallbackIngressFailure::Full);
     let pending = queue.next_envelope(false).expect("claim the FIFO head");
     *queue.0.in_flight.borrow_mut() = Some(InFlight::Ready(pending));
-    let error = ingress.send(second).expect_err("cooperation does not free a pending slot");
+    let error = ingress
+        .send(second)
+        .expect_err("cooperation does not free a pending slot");
     assert_eq!(error.failure, GraphicsCallbackIngressFailure::Full);
     assert_eq!(calls.get(), 0, "backpressure cannot invoke on host lane");
     futures::executor::block_on(queue.process()).unwrap();

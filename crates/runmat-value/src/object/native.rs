@@ -10,9 +10,9 @@ use super::optimization_model::{
 use super::warm_start::ActiveSetWarmStartData;
 use super::{
     optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
-    BuildPlanSourceLease, ContainersMapStorage, DeferredTallPlan, FileSetCursor, GraphicsReceiverRef,
-    MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData, ObjectInstance,
-    ParquetDatastoreCursor,
+    BuildPlanSourceLease, ContainersMapStorage, DeferredTallPlan, FileSetCursor,
+    GraphicsReceiverRef, MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData,
+    ObjectInstance, ParquetDatastoreCursor,
 };
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
@@ -173,7 +173,8 @@ pub(super) struct MatlabProjectInspection {
 
 impl std::fmt::Debug for MatlabProjectInspection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MatlabProjectInspection").finish_non_exhaustive()
+        f.debug_struct("MatlabProjectInspection")
+            .finish_non_exhaustive()
     }
 }
 
@@ -368,7 +369,9 @@ impl Trace for NativeObjectPayload {
             | Self::LoadedBuildPlan(_)
             | Self::WebViewerReceiver
             | Self::AuthoredPortfolio(_) => {}
-            Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
+            Self::NumericFactor(_)
+            | Self::AnalyzerReport(_)
+            | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
             Self::DeferredTall(value) => value
                 .get()
@@ -507,7 +510,9 @@ impl ObjectInstance {
                 NativeObjectPayload::analyzer_report_requested_bytes(storage.get())?,
                 1,
             )),
-            NativeObjectPayload::FeaMeshLocations(_) => Err(ExactHostNumericAllocationError::UnsupportedClass),
+            NativeObjectPayload::FeaMeshLocations(_) => {
+                Err(ExactHostNumericAllocationError::UnsupportedClass)
+            }
             NativeObjectPayload::ContainersMap(storage) if !storage.has_retained_claim() => Ok((
                 NativeObjectPayload::containers_map_requested_bytes(storage.get())?,
                 1,
@@ -553,7 +558,9 @@ impl ObjectInstance {
             Some(NativeObjectPayload::AnalyzerReport(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
-            Some(NativeObjectPayload::FeaMeshLocations(_)) => Err(ExactHostNumericAllocationError::UnsupportedClass),
+            Some(NativeObjectPayload::FeaMeshLocations(_)) => {
+                Err(ExactHostNumericAllocationError::UnsupportedClass)
+            }
             Some(NativeObjectPayload::ContainersMap(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
@@ -799,7 +806,10 @@ impl ObjectInstance {
             _ => None,
         }
     }
-    pub fn with_fea_mesh_locations(self, locations: std::sync::Arc<[super::FeaMeshLocation]>) -> Self {
+    pub fn with_fea_mesh_locations(
+        self,
+        locations: std::sync::Arc<[super::FeaMeshLocation]>,
+    ) -> Self {
         self.with_native(NativeObjectPayload::FeaMeshLocations(locations))
     }
 
@@ -873,7 +883,14 @@ impl ObjectInstance {
         read_only: bool,
     ) -> Self {
         self.with_native(NativeObjectPayload::MatlabProjectInspection(
-            MatlabProjectInspection { root, name, session, owner, loaded, read_only },
+            MatlabProjectInspection {
+                root,
+                name,
+                session,
+                owner,
+                loaded,
+                read_only,
+            },
         ))
     }
 
@@ -889,15 +906,12 @@ impl ObjectInstance {
         };
         let _live_owner = inspection.owner.upgrade()?;
         let _live_session = inspection.session.upgrade()?;
-        inspection
-            .session
-            .ptr_eq(session)
-            .then_some((
-                &inspection.root,
-                inspection.name.as_ref(),
-                inspection.loaded,
-                inspection.read_only,
-            ))
+        inspection.session.ptr_eq(session).then_some((
+            &inspection.root,
+            inspection.name.as_ref(),
+            inspection.loaded,
+            inspection.read_only,
+        ))
     }
 
     /// Retain builtin receiver provenance without additional payload or a
@@ -1019,10 +1033,7 @@ impl ObjectInstance {
     /// Attach only to an unpublished ordinary Plan. Copying a Plan's
     /// properties never turns a detached value into an admitted Plan.
     #[doc(hidden)]
-    pub fn attach_loaded_build_plan_unbounded(
-        &mut self,
-        lease: BuildPlanSourceLease,
-    ) -> bool {
+    pub fn attach_loaded_build_plan_unbounded(&mut self, lease: BuildPlanSourceLease) -> bool {
         if !self.is_class(runmat_types::standard::BUILD_PLAN) {
             return false;
         }

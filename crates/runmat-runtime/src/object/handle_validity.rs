@@ -295,7 +295,8 @@ impl RuntimeContext {
             {
                 let selected_callback = self.graphics_callback_mutation().is_some();
                 #[cfg(feature = "menu-qualification")]
-                let selected_callback = selected_callback || self.foreground_graphics_lifecycle().is_some();
+                let selected_callback =
+                    selected_callback || self.foreground_graphics_lifecycle().is_some();
                 if selected_callback {
                     let host = self
                         .service_ports()

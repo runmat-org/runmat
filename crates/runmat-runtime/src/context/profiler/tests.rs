@@ -146,7 +146,10 @@ fn nested_invocations_keep_parent_identity_and_history_saturation_keeps_timings(
     assert!(paired.history_truncated);
     assert_eq!(paired.row_availability().len(), frozen.functions().len());
     assert!(paired.prerequisites.function_table_schema_unqualified);
-    assert_eq!(frozen.clock_precision(), frozen.clock_domain.nominal_resolution());
+    assert_eq!(
+        frozen.clock_precision(),
+        frozen.clock_domain.nominal_resolution()
+    );
     assert!(matches!(
         runtime.begin_profiler_invocation(None),
         Err(ProfilerCollectorError::NotRunning)
@@ -1779,7 +1782,13 @@ fn line_backing_does_not_grow_and_exceptional_instruction_exit_is_measured() {
     assert_eq!(frame.complete(&selected, Ok(23)).unwrap(), 23);
     let status = selected.profiler_collector_status().unwrap();
     assert_eq!(status.truncated_by, Some(ProfilerTruncatedBy::Lines));
-    assert_eq!((status.active, status.completed, status.line_records), (0, 0, 1));
+    assert_eq!(
+        (status.active, status.completed, status.line_records),
+        (0, 0, 1)
+    );
     assert!(status.fault.is_none());
-    assert!(matches!(selected.resume_profiler_collector(), Err(ProfilerCollectorError::CapacityExhausted)));
+    assert!(matches!(
+        selected.resume_profiler_collector(),
+        Err(ProfilerCollectorError::CapacityExhausted)
+    ));
 }

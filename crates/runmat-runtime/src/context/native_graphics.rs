@@ -71,15 +71,22 @@ impl NativeGraphicsAttachment {
         if runtime.is_cancelled()
             || self.0.is_closed()
             || self.0.opener.is_closed()
-            || !self.0.callbacks.upgrade()
+            || !self
+                .0
+                .callbacks
+                .upgrade()
                 .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
             || !state::figure_scene_is_current(receiver, scene)
         {
             return Ok(None);
         }
-        let windows = self.0.windows.try_borrow()
+        let windows = self
+            .0
+            .windows
+            .try_borrow()
             .map_err(|_| error("native window owner is busy"))?;
-        Ok(windows.get(&scene.figure())
+        Ok(windows
+            .get(&scene.figure())
             .filter(|window| window.receiver.shares_lease(receiver))
             .and_then(|window| read(window.receipt.frame_port())))
     }
@@ -201,7 +208,10 @@ impl NativeGraphicsAttachment {
             .and_then(|scope| scope.live_selection());
         #[cfg(feature = "menu-qualification")]
         let selection = selection.or_else(|| {
-            runtime.foreground_graphics_lifecycle()?.upgrade()?.live_native_selection(runtime)
+            runtime
+                .foreground_graphics_lifecycle()?
+                .upgrade()?
+                .live_native_selection(runtime)
         });
         let (receiver, scene) = selection
             .ok_or_else(|| error("the ordinary handle's native callback selection retired"))?;
@@ -521,7 +531,8 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         menu: &GraphicsReceiverRef,
     ) -> Result<Option<runmat_plot::plots::app_geometry::ContextPopupReadback>, RuntimeError> {
         let generation = runtime.cancellation();
-        let port = self.selected_window_port_for(runtime, figure, scene, &generation, "ContextMenu")?;
+        let port =
+            self.selected_window_port_for(runtime, figure, scene, &generation, "ContextMenu")?;
         Ok(port.context_popup_readback(figure, scene, menu))
     }
 
@@ -629,13 +640,20 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         let generation = runtime.cancellation();
         let receiver = request.figure().clone();
         let scene = request.scene().clone();
-        let port = self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
+        let port =
+            self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
         if !request.is_current() || !port.is_live() {
             return Err(error("Grid scroll selection has retired"));
         }
         Ok(Box::pin(async move {
             let check = || {
-                let current = self.selected_window_port_for(runtime, &receiver, &scene, &generation, "scroll")?;
+                let current = self.selected_window_port_for(
+                    runtime,
+                    &receiver,
+                    &scene,
+                    &generation,
+                    "scroll",
+                )?;
                 if !port.shares_live_window(&current) {
                     return Err(error("Grid scroll window was replaced"));
                 }
@@ -643,7 +661,8 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
             };
             check()?;
             let mut ticket = std::pin::pin!(port.present_grid_scroll(request));
-            let result = runtime.cpu_cooperation()
+            let result = runtime
+                .cpu_cooperation()
                 .await_cancellable(runtime.scope(poll_fn(|cx| {
                     if let Err(failure) = check() {
                         return Poll::Ready(Err(failure));
@@ -658,16 +677,25 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
                 .and_then(|presented| {
                     check()?;
                     if !presented {
-                        return Err(error("the selected native window did not acknowledge the Grid scroll"));
+                        return Err(error(
+                            "the selected native window did not acknowledge the Grid scroll",
+                        ));
                     }
                     Ok(true)
                 });
             result.map_err(|failure| {
-                super::attach_graphics_disposition(failure, match ticket.abandon() {
-                    FrameDisposition::NotPublished => super::GraphicsFlushDisposition::NotPublished,
-                    FrameDisposition::Indeterminate => super::GraphicsFlushDisposition::Indeterminate,
-                    FrameDisposition::Published => super::GraphicsFlushDisposition::Published,
-                })
+                super::attach_graphics_disposition(
+                    failure,
+                    match ticket.abandon() {
+                        FrameDisposition::NotPublished => {
+                            super::GraphicsFlushDisposition::NotPublished
+                        }
+                        FrameDisposition::Indeterminate => {
+                            super::GraphicsFlushDisposition::Indeterminate
+                        }
+                        FrameDisposition::Published => super::GraphicsFlushDisposition::Published,
+                    },
+                )
             })
         }))
     }
@@ -760,7 +788,9 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         {
             return Err(error("native graphics callback owner has retired"));
         }
-        Ok(Box::pin(operation::Flush::new(Rc::clone(&self.0), request).for_invocation(runtime)))
+        Ok(Box::pin(
+            operation::Flush::new(Rc::clone(&self.0), request).for_invocation(runtime),
+        ))
     }
 
     fn admit_scene_update(
@@ -811,19 +841,14 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
             return Err(error("inspection requires the exact attached Figure"));
         };
-        let attached = self
-            .0
-            .windows
-            .borrow()
-            .get(&figure)
-            .is_some_and(|window| {
-                window.receiver.shares_lease(receiver)
-                    && window.receipt.frame_port().is_live()
-                    && window
-                        .last_presented_scene
-                        .as_ref()
-                        .is_some_and(|presented| presented.shares_lease(proposal.scene()))
-            });
+        let attached = self.0.windows.borrow().get(&figure).is_some_and(|window| {
+            window.receiver.shares_lease(receiver)
+                && window.receipt.frame_port().is_live()
+                && window
+                    .last_presented_scene
+                    .as_ref()
+                    .is_some_and(|presented| presented.shares_lease(proposal.scene()))
+        });
         if !attached {
             return Err(error(
                 "the native inspector host has not presented the current Figure scene",

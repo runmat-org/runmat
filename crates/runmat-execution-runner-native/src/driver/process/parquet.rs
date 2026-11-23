@@ -155,21 +155,15 @@ async fn run(
                 .map_err(infrastructure)
         })
         .await?;
-        receive_selected_parquet_partition(
-            &mut reader,
-            &mut writer,
-            &port,
-            assembler,
-            should_stop,
-        )
-        .await
-        .map_err(|error| {
-            if should_stop() {
-                TransferFailure::Cancelled
-            } else {
-                infrastructure(error)
-            }
-        })?;
+        receive_selected_parquet_partition(&mut reader, &mut writer, &port, assembler, should_stop)
+            .await
+            .map_err(|error| {
+                if should_stop() {
+                    TransferFailure::Cancelled
+                } else {
+                    infrastructure(error)
+                }
+            })?;
         drop(writer);
         drop(reader);
         Ok::<_, TransferFailure>(())

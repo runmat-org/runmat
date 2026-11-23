@@ -88,8 +88,9 @@ pub(super) async fn selected_constructor_dependencies(
             .as_ref()
             .map(|context| context.dynamic_inventory_revision())
             .unwrap_or_else(|| runmat_execution::Digest::sha256("empty-source-inventory"));
-        let cached = cache.get(&path).filter(|entry| {
-            !entry.has_implicit_constructor && entry.selection.matches_selection(
+        let cached =
+            cache.get(&path).filter(|entry| {
+                !entry.has_implicit_constructor && entry.selection.matches_selection(
                 &primary_revision,
                 &inventory_revision,
                 selected.origin(),
@@ -97,7 +98,7 @@ pub(super) async fn selected_constructor_dependencies(
             ) && super::super::super::dynamic_cache::DynamicFunctionCache::declares_super_class(
                 entry, &parent,
             )
-        });
+            });
         let cached = if let Some(entry) = cached {
             super::super::reusable_dynamic_product(&entry)
                 .await

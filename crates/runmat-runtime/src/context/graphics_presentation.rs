@@ -37,12 +37,16 @@ pub type RuntimeContextPopupCompletion<'a> = Pin<
     >,
 >;
 
-#[cfg(all(feature = "menu-qualification", any(
-    all(feature = "gui", not(target_arch = "wasm32")),
-    all(feature = "plot-web", target_arch = "wasm32")
-)))]
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
 #[doc(hidden)]
-pub type RuntimeGridScrollCompletion<'a> = Pin<Box<dyn Future<Output = Result<bool, RuntimeError>> + 'a>>;
+pub type RuntimeGridScrollCompletion<'a> =
+    Pin<Box<dyn Future<Output = Result<bool, RuntimeError>> + 'a>>;
 
 /// Work admitted by one exact browser input. A deferred popup remains owned
 /// by the selected renderer while the session drains its existing queue.
@@ -365,10 +369,13 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    ))]
     #[doc(hidden)]
     fn presented_grid_components_in_view(
         &self,
@@ -397,10 +404,13 @@ pub trait RuntimeGraphicsPresentationService {
         false
     }
 
-    #[cfg(all(feature = "menu-qualification", any(
-        all(feature = "gui", not(target_arch = "wasm32")),
-        all(feature = "plot-web", target_arch = "wasm32")
-    )))]
+    #[cfg(all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    ))]
     #[doc(hidden)]
     fn prepare_grid_scroll<'a>(
         &'a self,
@@ -739,10 +749,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// Release this invocation’s route grants and focus; leave surfaces attached.
     #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
-    fn retire_web_app_execution_input(
-        &self,
-        _execution: &super::GraphicsCallbackExecutionIngress,
-    ) {
+    fn retire_web_app_execution_input(&self, _execution: &super::GraphicsCallbackExecutionIngress) {
     }
 
     /// Transfer a selected scene's presentation to this host without presenting
@@ -765,7 +772,9 @@ impl super::RuntimeContext {
     /// Supply a zero-argument syntax hint only when this host admits GridLayout.
     /// Execution still resolves the ordinary selected binding.
     #[doc(hidden)]
-    pub fn selected_grid_layout_bare_call(&self) -> Option<runmat_builtins::BuiltinCatalogIdentity> {
+    pub fn selected_grid_layout_bare_call(
+        &self,
+    ) -> Option<runmat_builtins::BuiltinCatalogIdentity> {
         self.selected_graphics_language_binding("uigridlayout")
             .map(|binding| binding.identity.builtin)
     }
@@ -775,7 +784,9 @@ impl super::RuntimeContext {
         name: &str,
     ) -> Option<crate::builtin::RuntimeBuiltinBinding> {
         #[cfg(feature = "menu-qualification")]
-        if let Some(binding) = crate::builtins::plotting::state::app_menu::selected_qualification_binding(self, name) {
+        if let Some(binding) =
+            crate::builtins::plotting::state::app_menu::selected_qualification_binding(self, name)
+        {
             return Some(binding);
         }
         crate::builtins::plotting::state::app_control::selected_language_binding(self, name)

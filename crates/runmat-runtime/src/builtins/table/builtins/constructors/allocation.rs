@@ -671,7 +671,11 @@ mod tests {
                 "Exact",
             );
             let date = "1969-12-31 19:00:01.500 -05:00";
-            let zoned = format!("1x1 table\n{:<width$}\n{date}\n", "Time", width = date.len());
+            let zoned = format!(
+                "1x1 table\n{:<width$}\n{date}\n",
+                "Time",
+                width = date.len()
+            );
             assert_eq!(
                 entries.iter().map(|entry| entry.text.as_str()).collect::<Vec<_>>(),
                 [

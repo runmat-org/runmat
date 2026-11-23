@@ -52,13 +52,12 @@ impl PreparedPlotTarget {
                     source,
                 )
             })?;
-            let ids = receiver_alias::reserve_chart_aliases(count)
-                .ok_or_else(|| {
-                    crate::builtins::plotting::plotting_error(
-                        builtin,
-                        "graphics child identity space exhausted",
-                    )
-                })?;
+            let ids = receiver_alias::reserve_chart_aliases(count).ok_or_else(|| {
+                crate::builtins::plotting::plotting_error(
+                    builtin,
+                    "graphics child identity space exhausted",
+                )
+            })?;
             // Issued IDs are never reused, including on later failure.
             for id in ids {
                 let receiver =
@@ -84,7 +83,11 @@ impl PreparedPlotTarget {
                         receiver: Some(receiver),
                         value: None,
                         app_data: AppData::default(),
-                        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32")), all(feature = "plot-web", target_arch = "wasm32")))]
+                        #[cfg(any(
+                            test,
+                            all(feature = "gui", not(target_arch = "wasm32")),
+                            all(feature = "plot-web", target_arch = "wasm32")
+                        ))]
                         context: Default::default(),
                     },
                 ));

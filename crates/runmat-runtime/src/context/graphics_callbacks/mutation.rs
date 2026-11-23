@@ -109,7 +109,9 @@ impl GraphicsCallbackMutationScope {
     }
 
     #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
-    pub(crate) fn opening_editor(&self) -> Option<&runmat_plot::plots::app_geometry::AppEditorReceipt> {
+    pub(crate) fn opening_editor(
+        &self,
+    ) -> Option<&runmat_plot::plots::app_geometry::AppEditorReceipt> {
         (self.0.live.get() && !self.0.retired.get() && !self.0.suspended.get())
             .then_some(self.0.opening_editor.as_ref())
             .flatten()
@@ -117,8 +119,14 @@ impl GraphicsCallbackMutationScope {
 
     #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
     pub(crate) fn suppress_opening_popup(&self, menu: &GraphicsReceiverRef) -> bool {
-        self.0.live.get() && !self.0.retired.get() && !self.0.suspended.get()
-            && self.0.opening_popup.as_ref().is_some_and(|opening| opening.suppress(menu))
+        self.0.live.get()
+            && !self.0.retired.get()
+            && !self.0.suspended.get()
+            && self
+                .0
+                .opening_popup
+                .as_ref()
+                .is_some_and(|opening| opening.suppress(menu))
     }
 
     pub(crate) fn selects(&self, receiver: &GraphicsReceiverRef) -> bool {

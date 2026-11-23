@@ -81,9 +81,18 @@ fn artifact_writing_constructor_declares_selected_transaction_effects() {
         .contract
         .effects
         .contains(&runmat_types::EffectKind::FilesystemWrite));
-    assert!(writer.contract.effects.contains(&runmat_types::EffectKind::FilesystemRead));
-    assert!(writer.contract.effects.contains(&runmat_types::EffectKind::MaySuspend));
-    assert_eq!(writer.contract.async_behavior, crate::BuiltinAsyncBehavior::MaySuspend);
+    assert!(writer
+        .contract
+        .effects
+        .contains(&runmat_types::EffectKind::FilesystemRead));
+    assert!(writer
+        .contract
+        .effects
+        .contains(&runmat_types::EffectKind::MaySuspend));
+    assert_eq!(
+        writer.contract.async_behavior,
+        crate::BuiltinAsyncBehavior::MaySuspend
+    );
     assert!(writer.contract.capabilities.is_empty());
 }
 

@@ -34,7 +34,10 @@ impl AppAxesEdits {
         for edit in &self.layout {
             match *edit {
                 LayoutEdit::Position(_) => {
-                    return Err(plotting_error("uiaxes", "uiaxes: the grid lays out these axes"));
+                    return Err(plotting_error(
+                        "uiaxes",
+                        "uiaxes: the grid lays out these axes",
+                    ));
                 }
                 LayoutEdit::Units(target) => units = target,
             }
@@ -170,9 +173,15 @@ fn require_parent(
 ) -> BuiltinResult<SelectedAppFigure> {
     let selection = select_graphics_property(value, builtin)?
         .ok_or_else(|| plotting_error(builtin, "uiaxes: Parent must be a live app figure"))?;
-    if matches!(selection.receiver().kind(), runmat_value::GraphicsReceiverKind::AppControl { .. }) {
+    if matches!(
+        selection.receiver().kind(),
+        runmat_value::GraphicsReceiverKind::AppControl { .. }
+    ) {
         if let Some(runtime) = runtime.filter(|runtime| {
-            cfg!(test) || runtime.selected_graphics_language_binding("uigridlayout").is_some()
+            cfg!(test)
+                || runtime
+                    .selected_graphics_language_binding("uigridlayout")
+                    .is_some()
         }) {
             return SelectedAppFigure::capture_grid_child(selection, runtime, builtin);
         }

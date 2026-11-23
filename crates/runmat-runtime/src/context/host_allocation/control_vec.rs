@@ -71,7 +71,9 @@ impl HostControlVec<u8> {
     /// or uninitialized slice is handed to the I/O provider.
     pub(crate) fn append_zeroed(&mut self, count: usize) -> Result<&mut [u8], HostAllocationError> {
         let start = self.values.len();
-        let end = start.checked_add(count).ok_or(HostAllocationError::Overflow)?;
+        let end = start
+            .checked_add(count)
+            .ok_or(HostAllocationError::Overflow)?;
         if end > self.values.capacity() {
             return Err(HostAllocationError::Overflow);
         }

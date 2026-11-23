@@ -519,10 +519,7 @@ impl AppControlKind {
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),
-            Self::Panel
-            | Self::ButtonGroup
-            | Self::PushButton
-            | Self::StateButton { .. } => {
+            Self::Panel | Self::ButtonGroup | Self::PushButton | Self::StateButton { .. } => {
                 matches!(
                     parent,
                     None | Some(Self::Panel | Self::Tab | Self::GridLayout)

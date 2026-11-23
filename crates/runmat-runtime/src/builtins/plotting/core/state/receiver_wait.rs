@@ -318,7 +318,8 @@ pub struct AxesWaitRequest {
     runtime: crate::context::RuntimeContextLocalId,
     generation: runmat_execution::CancellationToken,
     selection: super::GraphicsPropertySelection,
-    condition: Option<crate::builtins::plotting::properties::axes_wait_condition::AxesWaitCondition>,
+    condition:
+        Option<crate::builtins::plotting::properties::axes_wait_condition::AxesWaitCondition>,
     arguments: crate::call::BuiltinArguments,
 }
 
@@ -343,7 +344,9 @@ impl AxesWaitRequest {
         runtime: &RuntimeContext,
         selection: super::GraphicsPropertySelection,
         arguments: crate::call::BuiltinArguments,
-        condition: Option<crate::builtins::plotting::properties::axes_wait_condition::AxesWaitCondition>,
+        condition: Option<
+            crate::builtins::plotting::properties::axes_wait_condition::AxesWaitCondition,
+        >,
     ) -> BuiltinResult<Self> {
         let request = Self {
             runtime: runtime.local_identity(),

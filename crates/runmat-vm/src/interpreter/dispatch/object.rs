@@ -149,7 +149,9 @@ pub(super) async fn materialize_ordered_selector_arguments<'a>(
         runmat_runtime::execution::RootedValueLease,
     >,
     state: &super::SequenceState,
-    mut authored_widths: Option<&mut runmat_runtime::context::host_allocation::PreparedHostArray<usize>>,
+    mut authored_widths: Option<
+        &mut runmat_runtime::context::host_allocation::PreparedHostArray<usize>,
+    >,
 ) -> Result<
     runmat_value::ExactArrayStorage<runmat_runtime::object::indexing::ObjectIndexComponent>,
     RuntimeError,
@@ -213,7 +215,9 @@ pub(super) async fn materialize_ordered_selector_arguments<'a>(
         };
         segments.push(segment);
         if let Some(widths) = authored_widths.as_deref_mut() {
-            widths.try_push(width - before).map_err(|_| selector_layout_error())?;
+            widths
+                .try_push(width - before)
+                .map_err(|_| selector_layout_error())?;
         }
         cooperation
             .checkpoint(1)

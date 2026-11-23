@@ -373,7 +373,7 @@ impl DeferredTallPlan {
                 }
                 _ => DeferredFileDatastoreOperation::Rows {
                     suffix_rows: suffix()?,
-                }
+                },
             };
             return Some(DeferredTallEvaluation::FileDatastore {
                 descriptor,

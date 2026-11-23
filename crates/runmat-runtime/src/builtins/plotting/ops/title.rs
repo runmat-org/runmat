@@ -20,7 +20,8 @@ pub fn title_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResul
     )?;
     let command = parse_numeric_text_command("title", args.view())
         .map_err(|error| annotation_error("title", &TITLE_ERROR_INVALID_ARGUMENT, error))?;
-    command.apply("title", PlotObjectKind::Title, set_figure_title_for_axes)
+    command
+        .apply("title", PlotObjectKind::Title, set_figure_title_for_axes)
         .map_err(|error| annotation_error("title", &TITLE_ERROR_INTERNAL, error))
 }
 

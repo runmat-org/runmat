@@ -34,7 +34,8 @@ pub fn zlabel_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
     }
     let command = parse_numeric_text_command("zlabel", args.view())
         .map_err(|error| annotation_error("zlabel", &ZLABEL_ERROR_INVALID_ARGUMENT, error))?;
-    command.apply("zlabel", PlotObjectKind::ZLabel, set_zlabel_for_axes)
+    command
+        .apply("zlabel", PlotObjectKind::ZLabel, set_zlabel_for_axes)
         .map_err(|error| annotation_error("zlabel", &ZLABEL_ERROR_INTERNAL, error))
 }
 

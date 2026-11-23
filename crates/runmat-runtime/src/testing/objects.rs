@@ -26,19 +26,21 @@ pub const TEST_RESULT_CLASS: runmat_types::StaticClassIdentity =
 pub fn admits_test_suite(value: &Value) -> bool {
     let member = |value: &Value| {
         matches!(value, Value::Object(object) if object.is_class(TEST_SUITE_CLASS)
-            && object.selected_class().is_none()
-            && (matches!(
-                object.property("__runmat_test_selection"),
-                Some(Value::String(runmat_value::StringElement::Text(_)))
-            ) || matches!(
-                object.property("__runmat_procedure"),
-                Some(Value::BoundFunctionHandle(_) | Value::FunctionHandle(_))
-            )))
+        && object.selected_class().is_none()
+        && (matches!(
+            object.property("__runmat_test_selection"),
+            Some(Value::String(runmat_value::StringElement::Text(_)))
+        ) || matches!(
+            object.property("__runmat_procedure"),
+            Some(Value::BoundFunctionHandle(_) | Value::FunctionHandle(_))
+        )))
     };
     match value {
-        Value::ObjectArray(array) => array.class_name().is(TEST_SUITE_CLASS)
-            && array.selected_provenance().is_empty()
-            && array.data().iter().all(member),
+        Value::ObjectArray(array) => {
+            array.class_name().is(TEST_SUITE_CLASS)
+                && array.selected_provenance().is_empty()
+                && array.data().iter().all(member)
+        }
         other => member(other),
     }
 }

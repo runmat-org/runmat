@@ -862,7 +862,10 @@ impl crate::CapturedIo for CapturedMount {
 #[test]
 fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
     use crate::workspace_access::{SealedWorkspaceCommitKey, WorkspaceTransaction};
-    use std::{cell::{Cell, RefCell}, future::ready};
+    use std::{
+        cell::{Cell, RefCell},
+        future::ready,
+    };
     let (harness, provider, _rt) = spawn_streaming_server();
     let sandbox_dir = tempfile::tempdir().unwrap();
     let mount = |misroute, prefix: &str| {

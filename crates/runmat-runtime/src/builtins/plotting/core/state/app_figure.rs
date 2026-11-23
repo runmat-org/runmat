@@ -40,16 +40,21 @@ impl SelectedAppFigure {
             return Err(invalid_parent(builtin));
         };
         let guard = registry();
-        let state = selection.validate(&guard)
+        let state = selection
+            .validate(&guard)
             .map_err(|source| super::map_figure_error(builtin, source))?;
         #[cfg(any(test, feature = "menu-qualification"))]
         require_open_parent(state, builtin)?;
         if state.figure.kind() != FigureKind::Ui
             || state.figure.geometry_source().is_some()
-            || !state.app_controls.get(&slot)
-                .is_some_and(|entry| entry.owner == runtime.local_identity()
-                    && entry.is_live_receiver(selection.receiver()))
-            || !state.figure.app_control_frames().iter()
+            || !state.app_controls.get(&slot).is_some_and(|entry| {
+                entry.owner == runtime.local_identity()
+                    && entry.is_live_receiver(selection.receiver())
+            })
+            || !state
+                .figure
+                .app_control_frames()
+                .iter()
                 .any(|frame| frame.slot == slot && frame.kind == AppControlKind::GridLayout)
         {
             return Err(invalid_parent(builtin));
@@ -112,7 +117,11 @@ impl SelectedAppFigure {
         require_open_parent(state, builtin)?;
         #[cfg(any(test, feature = "menu-qualification"))]
         if let Some((owner, _, _)) = child {
-            if state.figure_value.as_ref().is_some_and(|value| !value.belongs_to_owner(owner)) {
+            if state
+                .figure_value
+                .as_ref()
+                .is_some_and(|value| !value.belongs_to_owner(owner))
+            {
                 return Err(invalid_parent(builtin));
             }
         }
@@ -193,7 +202,9 @@ impl SelectedAppFigure {
         #[cfg(any(test, feature = "menu-qualification"))]
         require_open_parent(state, builtin)?;
         #[cfg(any(test, feature = "menu-qualification"))]
-        if self.parent_slot.is_some_and(|slot| !super::app_control::lifecycle::admits_live_control_mutation(state, slot)) {
+        if self.parent_slot.is_some_and(|slot| {
+            !super::app_control::lifecycle::admits_live_control_mutation(state, slot)
+        }) {
             return Err(parent_changed(builtin));
         }
         if state.revision != self.revision

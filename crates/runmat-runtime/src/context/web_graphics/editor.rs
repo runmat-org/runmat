@@ -63,13 +63,13 @@ impl EditorSession {
         execution: Option<&GraphicsCallbackExecutionIngress>,
     ) -> Option<&AppEditorFocus> {
         let [left, top, right, bottom] = self.bounds;
-        let inside = |[x, y]: [f32; 2]| {
-            (left..right).contains(&x) && (top..bottom).contains(&y)
-        };
-        (generation == self.generation && self.owns_input(execution)
-            && self.focus.live() && !self.composing
+        let inside = |[x, y]: [f32; 2]| (left..right).contains(&x) && (top..bottom).contains(&y);
+        (generation == self.generation
+            && self.owns_input(execution)
+            && self.focus.live()
+            && !self.composing
             && contacts.is_none_or(|(press, release)| inside(press) && inside(release)))
-            .then_some(&self.focus)
+        .then_some(&self.focus)
     }
 }
 

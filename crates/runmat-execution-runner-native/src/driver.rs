@@ -1160,10 +1160,7 @@ impl LocalDriver {
 
     /// Apply one scheduler cancellation decision, persist it, and publish every
     /// task whose complete terminal history it established.
-    fn apply_cancellation(
-        self: &Arc<Self>,
-        command: DriverCommand,
-    ) -> NativeExecutionResult<()> {
+    fn apply_cancellation(self: &Arc<Self>, command: DriverCommand) -> NativeExecutionResult<()> {
         let prepared = self.prepare_cancellation(command)?;
         self.publish_cancellation(prepared);
         Ok(())

@@ -6,7 +6,8 @@ use runmat_value::Value;
 use crate::builtins::plotting::properties::{parse_text_style_pairs, split_legend_style_pairs};
 use crate::builtins::plotting::state::{
     axes_handle_exists, current_axes_state, decode_axes_handle, is_axes_handle_alias_number,
-    set_text_properties_for_axes_for_property, FigureError, FigureHandle, LegendEdit, PlotObjectKind,
+    set_text_properties_for_axes_for_property, FigureError, FigureHandle, LegendEdit,
+    PlotObjectKind,
 };
 use crate::builtins::plotting::style::value_as_string;
 use crate::builtins::plotting::{plotting_error, plotting_error_with_source};
@@ -44,7 +45,12 @@ impl TextCommand {
                 let target = target.resolve(builtin)?;
                 let (figure, axes) = target.coordinates();
                 set_text_properties_for_axes_for_property(
-                    target.authority(), figure, axes, kind, Some(self.text), Some(self.style),
+                    target.authority(),
+                    figure,
+                    axes,
+                    kind,
+                    Some(self.text),
+                    Some(self.style),
                 )
             }
         }
@@ -209,7 +215,10 @@ fn split_annotation_axes<'a>(
     if let Some(first @ Value::HandleObject(_)) = args.first() {
         let runtime = crate::context::legacy::active();
         if let Some(target) = prepare_graphics_target(runtime.as_ref(), builtin, first)? {
-            return Ok((AnnotationAxes::Selected(target.into_axes(builtin)?), args.range(1..)?));
+            return Ok((
+                AnnotationAxes::Selected(target.into_axes(builtin)?),
+                args.range(1..)?,
+            ));
         }
     }
     let DeferredAxesArguments { target, rest } = split_axes_target_deferred(builtin, args)?;

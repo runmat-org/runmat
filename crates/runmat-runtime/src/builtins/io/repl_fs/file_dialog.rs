@@ -53,7 +53,9 @@ fn dialog_text_array(
             (0..array.data().len())
                 .map(|index| match array.get_column_major(index) {
                     Some(item @ Value::CharArray(_)) => dialog_text(item, role, invalid),
-                    _ => Err(invalid(format!("{role} cells must contain character vectors"))),
+                    _ => Err(invalid(format!(
+                        "{role} cells must contain character vectors"
+                    ))),
                 })
                 .collect()
         }

@@ -52,17 +52,34 @@ impl PendingLineFragment {
         self.read_inner(false).await
     }
 
-    #[cfg(all(feature = "egui-overlay", any(all(feature = "gui", not(target_arch = "wasm32")), all(feature = "web", target_arch = "wasm32"))))]
-    pub(crate) async fn read_for_input(self) -> Result<Vec<FigureSeriesPrimitive>, LineFragmentSampleError> {
+    #[cfg(all(
+        feature = "egui-overlay",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "web", target_arch = "wasm32")
+        )
+    ))]
+    pub(crate) async fn read_for_input(
+        self,
+    ) -> Result<Vec<FigureSeriesPrimitive>, LineFragmentSampleError> {
         self.read_inner(true).await
     }
 
-    async fn read_inner(mut self, selected: bool) -> Result<Vec<FigureSeriesPrimitive>, LineFragmentSampleError> {
+    async fn read_inner(
+        mut self,
+        selected: bool,
+    ) -> Result<Vec<FigureSeriesPrimitive>, LineFragmentSampleError> {
         let bytes = if selected {
-            crate::gpu::util::readback_bytes_for_selected_input(&self.access, &self.staging, STAGING_BYTES).await
+            crate::gpu::util::readback_bytes_for_selected_input(
+                &self.access,
+                &self.staging,
+                STAGING_BYTES,
+            )
+            .await
         } else {
             crate::gpu::util::readback_bytes(&self.access, &self.staging, STAGING_BYTES).await
-        }.map_err(LineFragmentSampleError::Readback)?;
+        }
+        .map_err(LineFragmentSampleError::Readback)?;
         let (mask, marker) = bytes.split_at(RESULT_BYTES as usize);
         if marker != [0; 4].as_slice() {
             return Err(LineFragmentSampleError::NotSubmitted);

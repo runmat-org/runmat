@@ -114,15 +114,25 @@ fn render(
     } = snapshot;
     let app_grid = meta.app_grid_placement.is_some();
     let grid_property = |property| -> BuiltinResult<Value> {
-        let selected = selection.as_ref()
-            .ok_or_else(|| plotting_error(builtin, "grid axes properties require the exact UIAxes handle"))?;
+        let selected = selection.as_ref().ok_or_else(|| {
+            plotting_error(
+                builtin,
+                "grid axes properties require the exact UIAxes handle",
+            )
+        })?;
         let runtime = crate::context::legacy::active();
         super::super::state::app_axes::read_grid_property(
-            runtime.as_ref(), selected, property, builtin,
+            runtime.as_ref(),
+            selected,
+            property,
+            builtin,
         )
     };
     if app_grid {
-        if let Some(property @ ("layout" | "parent" | "position" | "innerposition" | "outerposition")) = property {
+        if let Some(
+            property @ ("layout" | "parent" | "position" | "innerposition" | "outerposition"),
+        ) = property
+        {
             return grid_property(property);
         }
     }
@@ -200,44 +210,22 @@ fn render(
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
             st.insert(
                 "Handle",
-                Value::Num(alias.ok_or_else(|| map_figure_error(builtin, super::super::state::FigureError::InvalidAxesHandle))?),
+                Value::Num(alias.ok_or_else(|| {
+                    map_figure_error(builtin, super::super::state::FigureError::InvalidAxesHandle)
+                })?),
             );
             st.insert("Figure", Value::Num(handle.as_u32() as f64));
             st.insert("Rows", Value::Num(axes.rows as f64));
             st.insert("Cols", Value::Num(axes.cols as f64));
             st.insert("Index", Value::Num((axes_index + 1) as f64));
-            st.insert(
-                "Title",
-                object(PlotObjectKind::Title),
-            );
-            st.insert(
-                "Subtitle",
-                object(PlotObjectKind::Subtitle),
-            );
-            st.insert(
-                "XLabel",
-                object(PlotObjectKind::XLabel),
-            );
-            st.insert(
-                "YLabel",
-                object(PlotObjectKind::YLabel),
-            );
-            st.insert(
-                "ZLabel",
-                object(PlotObjectKind::ZLabel),
-            );
-            st.insert(
-                "Legend",
-                object(PlotObjectKind::Legend),
-            );
-            st.insert(
-                "XAxis",
-                object(PlotObjectKind::XAxis),
-            );
-            st.insert(
-                "YAxis",
-                object(PlotObjectKind::YAxis),
-            );
+            st.insert("Title", object(PlotObjectKind::Title));
+            st.insert("Subtitle", object(PlotObjectKind::Subtitle));
+            st.insert("XLabel", object(PlotObjectKind::XLabel));
+            st.insert("YLabel", object(PlotObjectKind::YLabel));
+            st.insert("ZLabel", object(PlotObjectKind::ZLabel));
+            st.insert("Legend", object(PlotObjectKind::Legend));
+            st.insert("XAxis", object(PlotObjectKind::XAxis));
+            st.insert("YAxis", object(PlotObjectKind::YAxis));
             st.insert(
                 "LegendVisible",
                 Value::Bool(meta.legend_enabled && meta.legend_style.visible),

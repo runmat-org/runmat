@@ -123,7 +123,10 @@ fn axes_condition(
     arguments
         .get(1)
         .map(|property| {
-            super::properties::axes_wait_condition::AxesWaitCondition::parse(property, arguments.get(2))
+            super::properties::axes_wait_condition::AxesWaitCondition::parse(
+                property,
+                arguments.get(2),
+            )
         })
         .transpose()
 }
@@ -694,10 +697,11 @@ mod tests {
 
         // A held plot writes without clearing the Axes first. Its exact line
         // receipt must still pass through the same scene commit observer.
-        use crate::builtins::plotting::state::{append_active_plot, set_hold, HoldMode, PlotRenderOptions};
-        let vec2 = |lo, hi| {
-            Value::Tensor(runmat_value::Tensor::new(vec![lo, hi], vec![1, 2]).unwrap())
+        use crate::builtins::plotting::state::{
+            append_active_plot, set_hold, HoldMode, PlotRenderOptions,
         };
+        let vec2 =
+            |lo, hi| Value::Tensor(runmat_value::Tensor::new(vec![lo, hi], vec![1, 2]).unwrap());
         let mut derived = Box::pin(start_axes_wait(&[axes.clone(), Value::string("XLim")]));
         assert!(derived.as_mut().poll(property_cx).is_pending());
         set_hold(HoldMode::On);
@@ -709,9 +713,11 @@ mod tests {
             vec2(1.0, 2.0),
         ]))
         .unwrap();
-        let mut aggregate_change = Box::pin(start_axes_wait(&[axes.clone(), Value::string("XLim")]));
+        let mut aggregate_change =
+            Box::pin(start_axes_wait(&[axes.clone(), Value::string("XLim")]));
         assert!(aggregate_change.as_mut().poll(property_cx).is_pending());
-        let mut auto_ticks_changed = Box::pin(start_axes_wait(&[axes.clone(), Value::string("XTick")]));
+        let mut auto_ticks_changed =
+            Box::pin(start_axes_wait(&[axes.clone(), Value::string("XTick")]));
         assert!(auto_ticks_changed.as_mut().poll(property_cx).is_pending());
         let second_line =
             futures::executor::block_on(crate::builtins::plotting::plot::plot_builtin(vec![
@@ -748,12 +754,19 @@ mod tests {
             max_label_bytes: 32,
             max_total_bytes: 2048,
         };
-        let projection = runtime.prepare_automatic_axis_tick_labels(
-            axes_receiver.clone(), AxisTickDimension::X, None, label_limits,
-        ).unwrap();
+        let projection = runtime
+            .prepare_automatic_axis_tick_labels(
+                axes_receiver.clone(),
+                AxisTickDimension::X,
+                None,
+                label_limits,
+            )
+            .unwrap();
         let rendered = futures::executor::block_on(
-            super::super::properties::get_receiver_properties(&axes, Some("XTickLabel"), "get")
-        ).unwrap().unwrap();
+            super::super::properties::get_receiver_properties(&axes, Some("XTickLabel"), "get"),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(
             projection.labels(),
             crate::builtins::plotting::axis_tick_labels::label_cell_texts(&rendered).as_slice(),
@@ -762,8 +775,10 @@ mod tests {
 
         let ledger = crate::context::host_effect::ManagedHostEffectLedger::new(65_536);
         let finite = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
-            .with_service_ports(crate::context::RuntimeServicePorts::default()
-                .with_parallel(Rc::new(FiniteTickLabels(ledger.clone()))));
+            .with_service_ports(
+                crate::context::RuntimeServicePorts::default()
+                    .with_parallel(Rc::new(FiniteTickLabels(ledger.clone()))),
+            );
         assert!(matches!(
             finite.prepare_automatic_axis_tick_labels(
                 axes_receiver.clone(), AxisTickDimension::X, None, label_limits,
@@ -771,16 +786,23 @@ mod tests {
             Err(error) if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
         ));
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-        let authored = || PreparedTickLabels::from_manual(
-            vec!["first ".to_owned(), String::new(), String::new()], label_limits,
-        ).unwrap();
-        assert!(finite.prepare_manual_axis_tick_labels(
-            axes_receiver.clone(), AxisTickDimension::X, authored(),
-        ).is_err());
+        let authored = || {
+            PreparedTickLabels::from_manual(
+                vec!["first ".to_owned(), String::new(), String::new()],
+                label_limits,
+            )
+            .unwrap()
+        };
+        assert!(finite
+            .prepare_manual_axis_tick_labels(
+                axes_receiver.clone(),
+                AxisTickDimension::X,
+                authored(),
+            )
+            .is_err());
 
-        let manual_ticks = Value::Tensor(
-            runmat_value::Tensor::new(vec![-29.0, 0.0, 29.0], vec![1, 3]).unwrap(),
-        );
+        let manual_ticks =
+            Value::Tensor(runmat_value::Tensor::new(vec![-29.0, 0.0, 29.0], vec![1, 3]).unwrap());
         let mut exact_ticks = Box::pin(start_axes_wait(&[
             axes.clone(),
             Value::string("XTick"),
@@ -802,7 +824,10 @@ mod tests {
         set_ticks("XTick", manual_ticks.clone());
         set_ticks("YTick", manual_ticks.clone());
         assert_eq!(
-            projection.ensure_current(&runtime).unwrap_err().identifier(),
+            projection
+                .ensure_current(&runtime)
+                .unwrap_err()
+                .identifier(),
             Some("RunMat:graphics:StaleTickLabelScene")
         );
         assert_eq!(
@@ -814,11 +839,18 @@ mod tests {
             .unwrap(),
             Some(manual_ticks.clone()),
         );
-        let prepare_labels = || finite.prepare_manual_axis_tick_labels(
-            axes_receiver.clone(), AxisTickDimension::X, authored(),
-        ).unwrap();
+        let prepare_labels = || {
+            finite
+                .prepare_manual_axis_tick_labels(
+                    axes_receiver.clone(),
+                    AxisTickDimension::X,
+                    authored(),
+                )
+                .unwrap()
+        };
         let held = super::super::state::PropertyMutationTarget::alias()
-            .figure_snapshot(figure).unwrap();
+            .figure_snapshot(figure)
+            .unwrap();
         let rejected = prepare_labels();
         assert!(ledger.snapshot().live_reserved_bytes > 0);
         assert_eq!(
@@ -834,21 +866,32 @@ mod tests {
         retained.commit_manual(&finite).unwrap();
         assert!(ledger.snapshot().live_reserved_bytes > 0);
         let rendered = futures::executor::block_on(
-            super::super::properties::get_receiver_properties(&axes, Some("XTickLabel"), "get")
-        ).unwrap().unwrap();
+            super::super::properties::get_receiver_properties(&axes, Some("XTickLabel"), "get"),
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(
             crate::builtins::plotting::axis_tick_labels::label_cell_texts(&rendered),
             ["first ", "", ""],
         );
         assert!(matches!(
-            Box::pin(start_axes_wait(&[axes.clone(), Value::string("XTickLabel"), rendered]))
-                .as_mut().poll(property_cx),
+            Box::pin(start_axes_wait(&[
+                axes.clone(),
+                Value::string("XTickLabel"),
+                rendered
+            ]))
+            .as_mut()
+            .poll(property_cx),
             Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
         ));
         let label_value = |first: &str| {
-            Value::StringArray(runmat_value::StringArray::new(
-                vec![first.to_owned(), String::new(), String::new()], vec![1, 3],
-            ).unwrap())
+            Value::StringArray(
+                runmat_value::StringArray::new(
+                    vec![first.to_owned(), String::new(), String::new()],
+                    vec![1, 3],
+                )
+                .unwrap(),
+            )
         };
         assert!(matches!(
             Box::pin(start_axes_wait(&[axes.clone(), Value::string("YTickLabel")]))
@@ -856,23 +899,35 @@ mod tests {
             Poll::Ready(Err(error))
                 if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
         )); // automatic labels
-        let mut x_changed = Box::pin(start_axes_wait(&[axes.clone(), Value::string("XTickLabel")]));
+        let mut x_changed = Box::pin(start_axes_wait(&[
+            axes.clone(),
+            Value::string("XTickLabel"),
+        ]));
         let mut x_match = Box::pin(start_axes_wait(&[
-            axes.clone(), Value::string("XTickLabel"), label_value("matching "),
+            axes.clone(),
+            Value::string("XTickLabel"),
+            label_value("matching "),
         ]));
         assert!(x_changed.as_mut().poll(property_cx).is_pending());
         assert!(x_match.as_mut().poll(property_cx).is_pending());
         let previous_scene = super::super::state::PropertyMutationTarget::alias()
-            .figure_snapshot(figure).unwrap();
+            .figure_snapshot(figure)
+            .unwrap();
         set_tick_properties(&[
-            Value::string("XTickLabel"), Value::string("first "),
-            Value::string("YTickLabel"), Value::string("vertical"),
+            Value::string("XTickLabel"),
+            Value::string("first "),
+            Value::string("YTickLabel"),
+            Value::string("vertical"),
         ]);
         drop(previous_scene);
         let read = |property| {
-            futures::executor::block_on(
-                super::super::properties::get_receiver_properties(&axes, Some(property), "get"),
-            ).unwrap().unwrap()
+            futures::executor::block_on(super::super::properties::get_receiver_properties(
+                &axes,
+                Some(property),
+                "get",
+            ))
+            .unwrap()
+            .unwrap()
         };
         assert_eq!(
             crate::builtins::plotting::axis_tick_labels::label_cell_texts(&read("YTickLabel")),
@@ -881,14 +936,19 @@ mod tests {
         assert_eq!(read("YTickLabelMode"), Value::string("manual"));
         assert_eq!(read("YTick"), manual_ticks);
         assert!(x_changed.as_mut().poll(property_cx).is_pending());
-        let mut y_changed = Box::pin(start_axes_wait(&[axes.clone(), Value::string("YTickLabel")]));
+        let mut y_changed = Box::pin(start_axes_wait(&[
+            axes.clone(),
+            Value::string("YTickLabel"),
+        ]));
         assert!(y_changed.as_mut().poll(property_cx).is_pending());
         set_ticks("XTickLabel", Value::string("matching "));
         set_ticks("XTickLabel", Value::string("first "));
         assert!(y_changed.as_mut().poll(property_cx).is_pending());
         set_ticks("YTickLabel", Value::string("changed"));
         let mut x_lost = Box::pin(start_axes_wait(&[
-            axes.clone(), Value::string("XTickLabel"), label_value("never committed"),
+            axes.clone(),
+            Value::string("XTickLabel"),
+            label_value("never committed"),
         ]));
         assert!(x_lost.as_mut().poll(property_cx).is_pending());
         prepare_labels().commit_manual(&finite).unwrap();
@@ -907,14 +967,20 @@ mod tests {
                 if error.identifier() == Some("RunMat:waitfor:PropertyUnavailable")
         ));
         drop((x_changed, x_match, y_changed, x_lost));
-        assert!(ledger.snapshot().live_reserved_bytes > 0, "an old scene still owns the labels");
+        assert!(
+            ledger.snapshot().live_reserved_bytes > 0,
+            "an old scene still owns the labels"
+        );
         drop(retained_figure);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
         let stale_labels = prepare_labels();
         set_ticks("XLim", vec2(-25.0, 30.0));
         assert_eq!(
-            stale_labels.commit_manual(&finite).unwrap_err().identifier(),
+            stale_labels
+                .commit_manual(&finite)
+                .unwrap_err()
+                .identifier(),
             Some("RunMat:graphics:StaleTickLabelScene"),
         );
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
@@ -938,9 +1004,8 @@ mod tests {
         ));
         let defaults = runmat_plot::core::plot_utils::generate_major_ticks(-1.0, 1.0);
         let default_count = defaults.len();
-        let empty_ticks = Value::Tensor(
-            runmat_value::Tensor::new(defaults, vec![1, default_count]).unwrap(),
-        );
+        let empty_ticks =
+            Value::Tensor(runmat_value::Tensor::new(defaults, vec![1, default_count]).unwrap());
         let mut cleared_x = Box::pin(start_axes_wait(&[
             axes.clone(),
             Value::string("XTick"),
@@ -956,18 +1021,17 @@ mod tests {
         set_ticks("XLim", vec2(-6.0, 6.0));
         assert!(cleared_x.as_mut().poll(property_cx).is_pending());
         assert!(cleared_y.as_mut().poll(property_cx).is_pending());
-        crate::builtins::plotting::cmds::cla_builtin(vec![
-            axes.clone(),
-            Value::string("reset"),
-        ])
-        .unwrap();
+        crate::builtins::plotting::cmds::cla_builtin(vec![axes.clone(), Value::string("reset")])
+            .unwrap();
         let after_clear = axes_graphics_receiver(figure, 0).unwrap().unwrap();
         assert!(after_clear.shares_lease(&axes_receiver));
         for property in ["XTick", "YTick"] {
             assert_eq!(
-                futures::executor::block_on(
-                    super::super::properties::get_receiver_properties(&axes, Some(property), "get")
-                )
+                futures::executor::block_on(super::super::properties::get_receiver_properties(
+                    &axes,
+                    Some(property),
+                    "get"
+                ))
                 .unwrap(),
                 Some(empty_ticks.clone()),
             );
@@ -993,7 +1057,7 @@ mod tests {
         ]));
         assert!(derived_missing.as_mut().poll(property_cx).is_pending());
         let get_limit = futures::executor::block_on(
-            super::super::properties::get_receiver_properties(&axes, Some("XLim"), "get")
+            super::super::properties::get_receiver_properties(&axes, Some("XLim"), "get"),
         )
         .unwrap()
         .expect("an exact Axes was selected");

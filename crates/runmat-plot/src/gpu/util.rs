@@ -84,7 +84,9 @@ fn mapping_access<T>(
             .with_selected_web_surface_render(|_| apply())
             .map_err(PlotReadbackError::Access);
     }
-    access.with_shared(|_| apply()).map_err(PlotReadbackError::Access)
+    access
+        .with_shared(|_| apply())
+        .map_err(PlotReadbackError::Access)
 }
 
 async fn readback_mapped_inner<T>(
@@ -114,13 +116,17 @@ async fn readback_mapped_inner<T>(
     };
     let result = async {
         mapping_access(access, selected_input, || {
-                mapping.registered = true;
-                slice.map_async(wgpu::MapMode::Read, move |result| {
-                    let _ = tx.send(result);
-                });
-            })?;
+            mapping.registered = true;
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = tx.send(result);
+            });
+        })?;
         #[cfg(not(target_arch = "wasm32"))]
-        access.poll(if selected_input { wgpu::Maintain::Poll } else { wgpu::Maintain::Wait });
+        access.poll(if selected_input {
+            wgpu::Maintain::Poll
+        } else {
+            wgpu::Maintain::Wait
+        });
         #[cfg(target_arch = "wasm32")]
         {
             access.poll(wgpu::Maintain::Poll);
@@ -136,22 +142,23 @@ async fn readback_mapped_inner<T>(
                         cx.waker().wake_by_ref();
                         std::task::Poll::Pending
                     }
-                }).await;
+                })
+                .await;
             }
         }
         rx.await
             .map_err(|_| PlotReadbackError::MapCallbackDropped)?
             .map_err(PlotReadbackError::Map)?;
         mapping_access(access, selected_input, || {
-                let data = slice.get_mapped_range();
-                if data.len() < byte_len {
-                    return Err(PlotReadbackError::BufferTooSmall {
-                        requested: byte_len,
-                        available: data.len() as u64,
-                    });
-                }
-                decode(&data[..byte_len])
-            })?
+            let data = slice.get_mapped_range();
+            if data.len() < byte_len {
+                return Err(PlotReadbackError::BufferTooSmall {
+                    requested: byte_len,
+                    available: data.len() as u64,
+                });
+            }
+            decode(&data[..byte_len])
+        })?
     }
     .await;
     // The mapped view and emission permit have both ended before cleanup.

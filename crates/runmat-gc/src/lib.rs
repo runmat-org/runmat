@@ -348,18 +348,17 @@ pub struct GcValueMut<'gc> {
 
 impl GcValueMut<'_> {
     pub fn is_retired(&self) -> bool {
-        self._borrow.gc.allocator.lock().is_value_retired(&self.owner)
+        self._borrow
+            .gc
+            .allocator
+            .lock()
+            .is_value_retired(&self.owner)
     }
 
     /// Complete an already committed semantic retirement, such as object
     /// deletion. Release the exclusive value borrow before waking observers.
     pub fn publish_retirement(self) {
-        let signal = self
-            ._borrow
-            .gc
-            .allocator
-            .lock()
-            .retire_value(&self.owner);
+        let signal = self._borrow.gc.allocator.lock().retire_value(&self.owner);
         drop(self);
         if let Some(signal) = signal {
             signal.cancel(runmat_execution::CancellationReason::Shutdown);

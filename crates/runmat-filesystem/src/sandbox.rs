@@ -136,7 +136,9 @@ impl SandboxFsProvider {
         let canonical = fs::canonicalize(root)?;
         Ok(Self {
             #[cfg(any(unix, windows))]
-            local_files: local_files::LocalFiles::capture(&canonical).ok().map(Arc::new),
+            local_files: local_files::LocalFiles::capture(&canonical)
+                .ok()
+                .map(Arc::new),
             root: canonical,
             captured_io: None,
             workspace_transfer_prefix: None,
@@ -165,7 +167,10 @@ impl SandboxFsProvider {
         };
         crate::workspace::streaming::validate_scope(&scope)?;
         if self.captured_io.is_none() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "workspace transfer prefix requires a captured authority"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "workspace transfer prefix requires a captured authority",
+            ));
         }
         self.workspace_transfer_prefix = Some(scope.root);
         Ok(self)
@@ -244,7 +249,9 @@ impl FsProvider for SandboxFsProvider {
         use crate::workspace::streaming::validate_scope;
         validate_scope(&scope)?;
         let (Some(authority), Some(prefix)) = (&self.captured_io, &self.workspace_transfer_prefix)
-        else { return Ok(None) };
+        else {
+            return Ok(None);
+        };
         let wire = crate::workspace::streaming::WorkspaceTransferScope {
             root: match (prefix.as_str(), scope.root.as_str()) {
                 ("/", _) => scope.root.clone(),
@@ -255,8 +262,14 @@ impl FsProvider for SandboxFsProvider {
         };
         validate_scope(&wire)?;
         let opened = authority.open_workspace_transfer(scope.clone(), wire.clone(), writable)?;
-        if opened.as_ref().is_some_and(|bound| !bound.matches(&scope, writable) || bound.wire != wire) {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "captured workspace scope changed"));
+        if opened
+            .as_ref()
+            .is_some_and(|bound| !bound.matches(&scope, writable) || bound.wire != wire)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "captured workspace scope changed",
+            ));
         }
         Ok(opened)
     }
@@ -294,7 +307,10 @@ impl FsProvider for SandboxFsProvider {
         let target = self.resolve(root);
         let mount_guard = if let Some(staging_root) = &self.private_staging_root {
             if &target != staging_root {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "workspace access escapes its private staging root"));
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workspace access escapes its private staging root",
+                ));
             }
             None
         } else if target != self.root {
@@ -386,7 +402,9 @@ impl FsProvider for SandboxFsProvider {
 
     #[cfg(any(unix, windows))]
     fn supports_atomic_replace(&self) -> bool {
-        self.local_files.as_ref().is_some_and(|owner| owner.check().is_ok())
+        self.local_files
+            .as_ref()
+            .is_some_and(|owner| owner.check().is_ok())
     }
 
     #[cfg(any(unix, windows))]
@@ -395,7 +413,10 @@ impl FsProvider for SandboxFsProvider {
         path: &Path,
         bytes: &[u8],
     ) -> io::Result<crate::AtomicReplaceOutcome> {
-        let local = self.local_files.as_ref().ok_or_else(local_files::unavailable)?;
+        let local = self
+            .local_files
+            .as_ref()
+            .ok_or_else(local_files::unavailable)?;
         local.atomic_replace(&self.resolve_local_file_path(path)?, bytes)
     }
 
@@ -742,7 +763,9 @@ impl SandboxFsProvider {
         // resolved virtual file. Never clamp an escaping destination.
         if !self.path_namespace().is_absolute(path)
             || path.file_name().is_none()
-            || path.components().any(|part| matches!(part, Component::ParentDir))
+            || path
+                .components()
+                .any(|part| matches!(part, Component::ParentDir))
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -873,9 +896,11 @@ mod tests {
         );
         assert!(!provider.supports_atomic_replace());
         assert!(provider.resource_lease_handle().is_none());
-        assert!(executor::block_on(provider.open_bounded_input(Path::new("/basic.m")))
-            .unwrap()
-            .is_none());
+        assert!(
+            executor::block_on(provider.open_bounded_input(Path::new("/basic.m")))
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             executor::block_on(provider.atomic_replace(Path::new("/basic.m"), b"replacement"))
                 .unwrap_err()
@@ -963,7 +988,10 @@ mod tests {
                 ErrorKind::PermissionDenied
             );
         }
-        assert_eq!(fs::read(outside.path().join("artifact")).unwrap(), b"external");
+        assert_eq!(
+            fs::read(outside.path().join("artifact")).unwrap(),
+            b"external"
+        );
     }
 
     #[cfg(any(unix, windows))]
@@ -999,7 +1027,10 @@ mod tests {
         executor::block_on(provider.atomic_replace(path, b"new complete payload")).unwrap();
         assert!(lease.is_valid());
         assert_eq!(old.seek(SeekFrom::End(0)).unwrap(), 3);
-        assert_eq!(old.seek(SeekFrom::Start(4)).unwrap_err().kind(), ErrorKind::InvalidInput);
+        assert_eq!(
+            old.seek(SeekFrom::Start(4)).unwrap_err().kind(),
+            ErrorKind::InvalidInput
+        );
         old.rewind().unwrap();
         let mut output = [0; 32];
         assert_eq!(old.read(&mut output).unwrap(), 3);
@@ -1013,7 +1044,12 @@ mod tests {
         assert_eq!(&output[..20], b"new complete payload");
         assert_eq!(fs::read_dir(temp.path().join("docs")).unwrap().count(), 1);
 
-        for path in ["relative.json", "/../outside.json", "/docs/../outside.json", "/"] {
+        for path in [
+            "relative.json",
+            "/../outside.json",
+            "/docs/../outside.json",
+            "/",
+        ] {
             let path = Path::new(path);
             assert_eq!(
                 executor::block_on(provider.atomic_replace(path, b"no"))
@@ -1023,10 +1059,10 @@ mod tests {
             );
         }
         assert_eq!(
-            executor::block_on(provider.atomic_replace(
-                Path::new("/.artifacts/workspace-publications/lock"),
-                b"no"
-            ))
+            executor::block_on(
+                provider
+                    .atomic_replace(Path::new("/.artifacts/workspace-publications/lock"), b"no")
+            )
             .unwrap_err()
             .kind(),
             ErrorKind::PermissionDenied

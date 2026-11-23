@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::context::{GraphicsCallbackIngress, GraphicsCallbackKind, GraphicsCallbackRolePayload};
-use runmat_value::ContextInteractionCoordinates;
 #[cfg(any(test, feature = "menu-qualification"))]
 use crate::context::{
     GraphicsCallbackResult, GraphicsSelectedBoundCallbackResponder, RuntimeGraphicsCallbackQueue,
@@ -10,6 +9,7 @@ use crate::context::{
 };
 #[cfg(any(test, feature = "menu-qualification"))]
 use crate::execution::RootedValue;
+use runmat_value::ContextInteractionCoordinates;
 #[cfg(any(test, feature = "menu-qualification"))]
 use std::rc::Rc;
 
@@ -37,7 +37,9 @@ impl MenuCallback {
         figure_kind: FigureKind,
         target: Option<&GraphicsReceiverRef>,
     ) -> bool {
-        self.command_source || figure_kind == FigureKind::Plot || is_ordinary_graphics_target(target)
+        self.command_source
+            || figure_kind == FigureKind::Plot
+            || is_ordinary_graphics_target(target)
     }
 
     pub(super) fn accepts_opening_hit(
@@ -248,7 +250,8 @@ pub(super) fn prepare_callback(
                 } else if matches!(
                     &payload,
                     GraphicsCallbackRolePayload::MenuBarSelection { .. }
-                ) || ordinary_context_source(&payload) {
+                ) || ordinary_context_source(&payload)
+                {
                     invoke_callable(&runtime, &work, menu, &callable, name).await?;
                 } else {
                     return Err(error(name, "context callback event data is unavailable"));
@@ -259,7 +262,8 @@ pub(super) fn prepare_callback(
                     // its selected successor before publishing that popup.
                     super::super::app_control::present_context_opening_successor(
                         &runtime, &work, figure, scene,
-                    ).await?;
+                    )
+                    .await?;
                 }
                 work.check()?;
                 Ok(GraphicsCallbackResult::Completed)
@@ -337,7 +341,10 @@ fn component_opening_hit(
     if !state.figure_receiver.as_ref()?.shares_lease(figure) {
         return None;
     }
-    Some((target, component_opening_coordinates(state, target, *interaction)?))
+    Some((
+        target,
+        component_opening_coordinates(state, target, *interaction)?,
+    ))
 }
 
 fn is_ordinary_graphics_target(target: Option<&GraphicsReceiverRef>) -> bool {
@@ -396,7 +403,8 @@ async fn invoke_callable_with_event(
         .ok_or_else(|| error(name, "menu retired before callback"))?;
     let source = RootedValue::in_context(source, runtime)?;
     let event = component_opening_event(runtime, source.value(), target, coordinates, name)?;
-    callbacks::lifecycle::invoke_bound(runtime, work, source.value(), event.value(), callable, name).await
+    callbacks::lifecycle::invoke_bound(runtime, work, source.value(), event.value(), callable, name)
+        .await
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
@@ -450,7 +458,6 @@ fn replace_slot(
         .expect("selected Menu item");
     std::mem::replace(&mut entry.callback, value)
 }
-
 
 /// Source-only fixture: production ingress requires a real renderer gesture.
 #[cfg(test)]
@@ -514,8 +521,19 @@ pub(in super::super) fn capture_context_item(
 ) -> BuiltinResult<(GraphicsCallbackIngress, GraphicsCallbackRolePayload)> {
     let guard = registry();
     let state = owned_figure(&guard, runtime, target, NAME)?;
-    if !super::context_selection_matches(&guard.plot_children, state, target.receiver(), context, menu, branch_opened, true) {
-        return Err(error(NAME, "expected the attached context item and its presented role"));
+    if !super::context_selection_matches(
+        &guard.plot_children,
+        state,
+        target.receiver(),
+        context,
+        menu,
+        branch_opened,
+        true,
+    ) {
+        return Err(error(
+            NAME,
+            "expected the attached context item and its presented role",
+        ));
     }
     let action = state
         .app_menus
@@ -557,7 +575,13 @@ pub(in super::super) fn capture_context_opening_at(
 ) -> BuiltinResult<(GraphicsCallbackIngress, GraphicsCallbackRolePayload)> {
     let guard = registry();
     let state = owned_figure(&guard, runtime, target, OPENING_NAME)?;
-    if !super::opening_attachment_matches(&guard.plot_children, state, target.receiver(), context, true) {
+    if !super::opening_attachment_matches(
+        &guard.plot_children,
+        state,
+        target.receiver(),
+        context,
+        true,
+    ) {
         return Err(error(
             OPENING_NAME,
             "expected the live attached context menu",
@@ -569,7 +593,10 @@ pub(in super::super) fn capture_context_opening_at(
         .and_then(|entry| entry.callback.as_ref())
         .ok_or_else(|| error(OPENING_NAME, "expected a context opening callback"))?;
     if !action.accepts_opening_hit(state, target.receiver(), interaction) {
-        return Err(error(OPENING_NAME, "context callback event data is unavailable"));
+        return Err(error(
+            OPENING_NAME,
+            "context callback event data is unavailable",
+        ));
     }
     Ok((
         action.ingress.clone(),
@@ -645,7 +672,13 @@ pub(crate) fn select_presented_action(
             branch_opened,
         }
     } else if let Some(context) = gesture.programmatic_context() {
-        if !super::programmatic_context_selection_matches(state, context, &entry.receiver, branch_opened, true) {
+        if !super::programmatic_context_selection_matches(
+            state,
+            context,
+            &entry.receiver,
+            branch_opened,
+            true,
+        ) {
             return Err(error(
                 NAME,
                 "programmatically opened menu is no longer current",

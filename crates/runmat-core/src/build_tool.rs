@@ -25,8 +25,8 @@ use crate::ExecutableUnit;
 mod observation;
 mod plan;
 mod project;
-pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
 pub(crate) use observation::SerialBuildReporting;
+pub use observation::{BuildPlanRunReceipt, BuildTaskRunOutcome, BuildTaskRunReceipt};
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
     SelectedBuildPlanAuthoring,
@@ -532,9 +532,13 @@ impl SelectedBuildFile {
             .ok_or_else(|| task_error("selected build-file definition is absent"))?;
         if body.binding_origin != Some(*origin)
             || body.source_role != FunctionSourceRole::Local
-            || handle.authority.local_definition().is_none_or(|definition| {
-                definition.function() != function.0 || !definition.matches(&body.definition_owner)
-            })
+            || handle
+                .authority
+                .local_definition()
+                .is_none_or(|definition| {
+                    definition.function() != function.0
+                        || !definition.matches(&body.definition_owner)
+                })
             || body
                 .selected_source_owner
                 .as_ref()

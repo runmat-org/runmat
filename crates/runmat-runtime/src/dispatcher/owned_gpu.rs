@@ -15,7 +15,8 @@ pub(super) fn has_transformable_gpu(value: &Value) -> bool {
             found
         }
         Value::Object(object) => {
-            object.deferred_tall().is_none() && object.properties().values().any(has_transformable_gpu)
+            object.deferred_tall().is_none()
+                && object.properties().values().any(has_transformable_gpu)
         }
         Value::ObjectArray(array) => array.data().iter().any(has_transformable_gpu),
         Value::Closure(closure) => closure.captures.iter().any(has_transformable_gpu),

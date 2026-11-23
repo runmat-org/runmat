@@ -177,7 +177,9 @@ impl RuntimeProgramService for SessionProgramService {
             .last()
             .and_then(|entry| entry.build.clone());
         match build {
-            Some(build) => build.validate_edit(runtime, original, proposal).map(|()| true),
+            Some(build) => build
+                .validate_edit(runtime, original, proposal)
+                .map(|()| true),
             None if self.build_file_authoring.borrow().is_none() => Ok(false),
             None => Err(build_plan::build_file_required()),
         }

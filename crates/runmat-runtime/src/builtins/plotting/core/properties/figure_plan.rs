@@ -263,7 +263,8 @@ impl FigurePropertyEdit {
                         style: None,
                     }
                 } else {
-                    let source = selected_decoration_source(value, PlotObjectKind::SuperTitle, builtin)?;
+                    let source =
+                        selected_decoration_source(value, PlotObjectKind::SuperTitle, builtin)?;
                     if Some(source.selection.figure_handle()) == target {
                         // Copying this Figure's own title is an identity at this
                         // point in the ordered plan, including earlier edits.

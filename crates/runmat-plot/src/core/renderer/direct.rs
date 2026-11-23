@@ -83,7 +83,8 @@ impl WgpuRenderer {
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) {
         if self.direct_triangle_pipeline.is_none() {
-            self.direct_triangle_pipeline = Some(self.create_direct_triangle_pipeline(emission, None));
+            self.direct_triangle_pipeline =
+                Some(self.create_direct_triangle_pipeline(emission, None));
         }
     }
 

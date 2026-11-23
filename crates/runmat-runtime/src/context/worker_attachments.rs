@@ -89,11 +89,7 @@ pub struct CapturedWorkerAttachments {
 impl CapturedWorkerAttachments {
     /// Verify an ordinary data receipt before passing it into an isolated
     /// Script Runtime whose assignment has not been installed yet.
-    pub fn is_script_data_for(
-        &self,
-        assignment: &ProgramExecutionAssignment,
-        job: JobId,
-    ) -> bool {
+    pub fn is_script_data_for(&self, assignment: &ProgramExecutionAssignment, job: JobId) -> bool {
         self.invocation.assignment.as_ref() == Some(assignment)
             && self.invocation.job == Some(job)
             && self.task_hooks.is_empty()
@@ -250,7 +246,8 @@ impl RuntimeContext {
         let lifetime = Arc::new(());
         let cancellation = self.cancellation();
         let cancelled = || {
-            crate::execution::ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(self))
+            crate::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(self))
         };
         if cancellation.is_cancelled() {
             return Err(cancelled());

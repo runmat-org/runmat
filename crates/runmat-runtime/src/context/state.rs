@@ -205,7 +205,9 @@ impl Drop for RuntimeContextState {
             cleanup();
         }
         #[cfg(feature = "plot-core")]
-        if self.graphics_app_data.replace(GraphicsAppDataState::Retired)
+        if self
+            .graphics_app_data
+            .replace(GraphicsAppDataState::Retired)
             == GraphicsAppDataState::Populated
         {
             crate::builtins::plotting::state::app_data::retire_session(self.local_identity);

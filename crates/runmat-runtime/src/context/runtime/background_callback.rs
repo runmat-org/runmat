@@ -30,10 +30,13 @@ impl RuntimeContext {
         {
             runtime.graphics_lifecycle_discovery = None;
         }
-        #[cfg(all(feature = "menu-qualification", any(
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32"),
-        )))]
+        #[cfg(all(
+            feature = "menu-qualification",
+            any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32"),
+            )
+        ))]
         {
             runtime.foreground_graphics_lifecycle = None;
         }
@@ -120,10 +123,13 @@ impl RuntimeContext {
             graphics_callback_mutation: None,
             #[cfg(any(test, feature = "menu-qualification"))]
             graphics_lifecycle_discovery: None,
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
             foreground_graphics_lifecycle: None,
             execution: self.execution.clone(),
             // Callbacks run in the session's own environment.
@@ -206,12 +212,15 @@ impl RuntimeContext {
             dense_evd_thread_limit,
             graphics_callback_mutation: _,
             #[cfg(any(test, feature = "menu-qualification"))]
-            graphics_lifecycle_discovery: _,
-            #[cfg(all(feature = "menu-qualification", any(
-                all(feature = "gui", not(target_arch = "wasm32")),
-                all(feature = "plot-web", target_arch = "wasm32"),
-            )))]
-            foreground_graphics_lifecycle: _,
+                graphics_lifecycle_discovery: _,
+            #[cfg(all(
+                feature = "menu-qualification",
+                any(
+                    all(feature = "gui", not(target_arch = "wasm32")),
+                    all(feature = "plot-web", target_arch = "wasm32"),
+                )
+            ))]
+                foreground_graphics_lifecycle: _,
             execution,
             environment,
             selected_graph_program,
@@ -308,10 +317,13 @@ impl RuntimeContext {
                     graphics_callback_mutation: None,
                     #[cfg(any(test, feature = "menu-qualification"))]
                     graphics_lifecycle_discovery: None,
-                    #[cfg(all(feature = "menu-qualification", any(
-                        all(feature = "gui", not(target_arch = "wasm32")),
-                        all(feature = "plot-web", target_arch = "wasm32"),
-                    )))]
+                    #[cfg(all(
+                        feature = "menu-qualification",
+                        any(
+                            all(feature = "gui", not(target_arch = "wasm32")),
+                            all(feature = "plot-web", target_arch = "wasm32"),
+                        )
+                    ))]
                     foreground_graphics_lifecycle: None,
                     execution,
                     environment: environment.clone(),

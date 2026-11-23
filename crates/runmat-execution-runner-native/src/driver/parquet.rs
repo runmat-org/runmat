@@ -5,9 +5,7 @@ use crate::parquet_range::ParquetRangeDriver;
 use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::{Digest, PoolBackend, ProgramExecutionAssignment, TaskExecutableIdentity};
 use runmat_execution_runner::AttemptRequest;
-use runmat_runtime::execution::native_parquet::{
-    ParquetPartitionPlan, ParquetPartitionResults,
-};
+use runmat_runtime::execution::native_parquet::{ParquetPartitionPlan, ParquetPartitionResults};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 

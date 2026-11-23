@@ -200,14 +200,15 @@ pub fn add_exception_cause_in_context(
         "addCause",
         "the authored cause list has no finite allocation owner",
     )?;
-    base.try_append_cause_unbounded(cause.clone()).map_err(|source| {
-        build_runtime_error(source.to_string())
-            .with_identifier("RunMat:MException:AddCause")
-            .with_builtin("addCause")
-            .with_gpu_gather_retry(GpuGatherRetry::Never)
-            .with_source(source)
-            .build()
-    })
+    base.try_append_cause_unbounded(cause.clone())
+        .map_err(|source| {
+            build_runtime_error(source.to_string())
+                .with_identifier("RunMat:MException:AddCause")
+                .with_builtin("addCause")
+                .with_gpu_gather_retry(GpuGatherRetry::Never)
+                .with_source(source)
+                .build()
+        })
 }
 
 fn exception_identifier(identifier: &str) -> String {
@@ -414,8 +415,15 @@ mod tests {
             .unwrap()
             .downcast_ref::<SharedRuntimeErrorSource>()
             .expect("throw retains the exact prior diagnostic as a distinct source");
-        assert_eq!(current_source.original().context.call_frames[0].source_id, Some(7));
-        assert!(current_source.original().source().unwrap().is::<std::io::Error>());
+        assert_eq!(
+            current_source.original().context.call_frames[0].source_id,
+            Some(7)
+        );
+        assert!(current_source
+            .original()
+            .source()
+            .unwrap()
+            .is::<std::io::Error>());
         assert_eq!(
             exception_from_error(fresh).causes.as_slice().as_ptr(),
             appended.causes.as_slice().as_ptr(),

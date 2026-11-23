@@ -53,7 +53,9 @@ impl AnalysisPublicationError {
             return codec.clone().into();
         }
         if let Some(uncertain) = runmat_filesystem::workspace::unverified_commit(&error) {
-            return Self::WorkspaceCommitUnverified { finish: uncertain.finish };
+            return Self::WorkspaceCommitUnverified {
+                finish: uncertain.finish,
+            };
         }
         match runmat_filesystem::workspace::indeterminate_receipt(&error) {
             Some(receipt) => Self::DurabilityIndeterminate {

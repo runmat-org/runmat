@@ -644,10 +644,8 @@ impl HostState {
                 let source_owner = self
                     .runtime
                     .call_frame_source_owner_for_program_source(self.function.source)?;
-                let info = runmat_runtime::source_context::source_info_in_context(
-                    &self.runtime,
-                    source,
-                )?;
+                let info =
+                    runmat_runtime::source_context::source_info_in_context(&self.runtime, source)?;
                 let start = usize::try_from(self.current_source.start).ok()?;
                 let end = usize::try_from(self.current_source.end).ok()?;
                 Some(runmat_runtime::CallFrame {

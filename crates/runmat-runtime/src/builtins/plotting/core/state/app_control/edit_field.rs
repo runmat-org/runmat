@@ -575,7 +575,8 @@ pub(super) async fn handle_selected_input(
         GraphicsAppEditorChange::Commit { text, .. } => text,
     };
     let candidate = field.commit_candidate(text).and_then(|next| {
-        next.map(|state| state.display().map(|face| (state, face))).transpose()
+        next.map(|state| state.display().map(|face| (state, face)))
+            .transpose()
     });
     let (next, face) = match candidate {
         Ok(Some(candidate)) => candidate,
@@ -623,7 +624,8 @@ pub(super) async fn handle_selected_input(
             }
         };
     }
-    if let Some((_, scene)) = install_state(runtime, &work, &selection, next, face, classic, true)? {
+    if let Some((_, scene)) = install_state(runtime, &work, &selection, next, face, classic, true)?
+    {
         notify_current(&scene);
     }
     work.check()?;
@@ -803,12 +805,18 @@ enum TextInputType {
 
 impl TextInputType {
     fn parse(value: &Value) -> BuiltinResult<Self> {
-        match language::text(value, 13, NAME)?.to_ascii_lowercase().as_str() {
+        match language::text(value, 13, NAME)?
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "text" => Ok(Self::Text),
             "letters" => Ok(Self::Letters),
             "digits" => Ok(Self::Digits),
             "alphanumerics" => Ok(Self::Alphanumerics),
-            _ => Err(failure(NAME, "InputType must be text, letters, digits or alphanumerics")),
+            _ => Err(failure(
+                NAME,
+                "InputType must be text, letters, digits or alphanumerics",
+            )),
         }
     }
 
@@ -904,7 +912,9 @@ impl Default for NumericState {
 
 impl NumericState {
     fn format(&self) -> &str {
-        self.display_format.as_deref().unwrap_or(DEFAULT_NUMERIC_FORMAT)
+        self.display_format
+            .as_deref()
+            .unwrap_or(DEFAULT_NUMERIC_FORMAT)
     }
 
     fn validate(&self, value: Option<f64>) -> BuiltinResult<Option<f64>> {
@@ -965,7 +975,10 @@ impl NumericBounds {
         let [lower, upper] = self.finite_range()?;
         let [first, last] = [lower.ceil(), upper.floor()];
         if first > last {
-            Err(failure(NAME, "RoundFractionalValues requires an integer inside Limits"))
+            Err(failure(
+                NAME,
+                "RoundFractionalValues requires an integer inside Limits",
+            ))
         } else {
             Ok([first, last])
         }
@@ -1024,8 +1037,8 @@ fn format_numeric_face(format: &str, value: f64) -> BuiltinResult<String> {
         plotting_error_with_source(NAME, "invalid bounded ValueDisplayFormat", source)
     };
     let format = decode_escape_sequences(NAME, format).map_err(invalid)?;
-    let display = format_bounded_scalar_f64(&format, value, MAX_APP_CONTROL_TEXT_BYTES)
-        .map_err(invalid)?;
+    let display =
+        format_bounded_scalar_f64(&format, value, MAX_APP_CONTROL_TEXT_BYTES).map_err(invalid)?;
     bounded_line(&display)?;
     Ok(display)
 }

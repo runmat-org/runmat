@@ -323,7 +323,9 @@ pub(super) fn append_array(
                 .downcast_ref::<Float32Array>()
                 .ok_or_else(|| invalid_variable("parquetread: invalid single column"))?;
             let ParquetColumnBuilder::Single(output) = builder else {
-                return Err(invalid_variable("parquetread: expected single column storage"));
+                return Err(invalid_variable(
+                    "parquetread: expected single column storage",
+                ));
             };
             output.extend(input.iter().map(|value| value.unwrap_or(f32::NAN)));
         }

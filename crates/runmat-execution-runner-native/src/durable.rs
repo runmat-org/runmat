@@ -102,8 +102,8 @@ impl PendingGraphAttachments {
         if original.is_cancelled() {
             return Err(ExecutionServiceError::Cancelled);
         }
-        let files = ExplicitGraphTaskHooks::from_capture(files)
-            .map_err(ExecutionServiceError::Failed)?;
+        let files =
+            ExplicitGraphTaskHooks::from_capture(files).map_err(ExecutionServiceError::Failed)?;
         Ok(Self { files, original })
     }
 }
@@ -395,7 +395,11 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
             } => {
                 let result = runtime
                     .block_on(submit_original_graph(
-                        &client, *program, options, true, attachments,
+                        &client,
+                        *program,
+                        options,
+                        true,
+                        attachments,
                     ))
                     .map(|(record, disposition)| SubmittedJob {
                         handle: record.handle,

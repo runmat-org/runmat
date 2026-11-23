@@ -639,7 +639,9 @@ fn catalog_entry_families_own_registration_without_domain_builtin_lists() {
                 );
                 if local_extension {
                     let (family_module_path, family_module) = topology::module_source(directory)
-                        .unwrap_or_else(|error| panic!("read owner of {}: {error}", path.display()));
+                        .unwrap_or_else(|error| {
+                            panic!("read owner of {}: {error}", path.display())
+                        });
                     let module = path
                         .file_stem()
                         .and_then(|name| name.to_str())
@@ -677,8 +679,12 @@ fn catalog_entry_families_own_registration_without_domain_builtin_lists() {
                     .filter_map(|directory| {
                         let (candidate, source) = match topology::module_source(directory) {
                             Ok(module) => module,
-                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-                            Err(error) => panic!("read module for {}: {error}", directory.display()),
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                return None
+                            }
+                            Err(error) => {
+                                panic!("read module for {}: {error}", directory.display())
+                            }
                         };
                         if source.contains("const ENTRIES") {
                             return Some((candidate, source));

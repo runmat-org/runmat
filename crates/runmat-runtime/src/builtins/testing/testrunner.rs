@@ -697,19 +697,31 @@ pub async fn run_in_selected_native_pool(
 ) -> BuiltinResult<crate::execution::RootedValue> {
     const NAME: &str = "matlab.unittest.TestRunner.runInParallel";
     if !runtime.execution().supports_test_parallel_waves() {
-        return Err(build_runtime_error("this session does not own a native parallel test pool")
-            .with_identifier("RunMat:Testing:ParallelSuite")
-            .with_builtin(NAME)
-            .build());
+        return Err(
+            build_runtime_error("this session does not own a native parallel test pool")
+                .with_identifier("RunMat:Testing:ParallelSuite")
+                .with_builtin(NAME)
+                .build(),
+        );
     }
     crate::output_count::validate_bounded_outputs_in(
-        &TEST_RUNNER_RUN_DESCRIPTOR, &TEST_RUNNER_RUN_OUTPUT_ERROR, NAME, Some(&runtime),
+        &TEST_RUNNER_RUN_DESCRIPTOR,
+        &TEST_RUNNER_RUN_OUTPUT_ERROR,
+        NAME,
+        Some(&runtime),
     )?;
     if !crate::testing::admits_test_suite(&suite) {
-        return Err(runner_error("the selected suite must contain concrete TestSuite cases"));
+        return Err(runner_error(
+            "the selected suite must contain concrete TestSuite cases",
+        ));
     }
-    run_selected_suite(Some(runtime), runner, suite, TestRunnerExecution::SelectedLocalProcessPool)
-        .await
+    run_selected_suite(
+        Some(runtime),
+        runner,
+        suite,
+        TestRunnerExecution::SelectedLocalProcessPool,
+    )
+    .await
 }
 
 async fn run_selected_suite(
@@ -829,10 +841,12 @@ async fn run_suite(
         runtime.as_ref(),
     )?;
     if !crate::testing::admits_test_suite(&suite) {
-        return Err(build_runtime_error("TestSuite.run requires a selected TestSuite")
-            .with_identifier("RunMat:Testing:InvalidSuite")
-            .with_builtin(NAME)
-            .build());
+        return Err(
+            build_runtime_error("TestSuite.run requires a selected TestSuite")
+                .with_identifier("RunMat:Testing:InvalidSuite")
+                .with_builtin(NAME)
+                .build(),
+        );
     }
     let suite = crate::execution::RootedValue::in_optional_context(suite, runtime.as_ref())?;
     let runner = new_runner(

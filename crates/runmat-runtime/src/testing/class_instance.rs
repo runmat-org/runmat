@@ -101,9 +101,7 @@ impl SelectedTestClassInstance {
                     && !method.is_abstract
                     && method.access == MemberAccess::Public
             })
-            .and_then(|method| {
-                Some((Arc::clone(&method.declaration), method.binding.clone()?))
-            })
+            .and_then(|method| Some((Arc::clone(&method.declaration), method.binding.clone()?)))
             .ok_or_else(|| case_error("the fixture has no exact public instance declaration"))?;
         let selected = runtime
             .clone()

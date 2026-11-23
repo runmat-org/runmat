@@ -67,7 +67,8 @@ pub async fn findobj_builtin_async(
                 request.max_depth,
                 |class, tag| request.expr.matches_app_properties(class, tag),
                 BUILTIN_NAME,
-            ).map_err(super::coordinate_admission::terminal);
+            )
+            .map_err(super::coordinate_admission::terminal);
         }
     }
     #[cfg(any(test, feature = "menu-qualification"))]
@@ -81,12 +82,17 @@ pub async fn findobj_builtin_async(
                     state::app_control::select_menu_figure_alias(figure, &runtime, BUILTIN_NAME)?
                 {
                     let work = super::coordinate_admission::CoordinateWork::admit(
-                        Some(&runtime), BUILTIN_NAME,
+                        Some(&runtime),
+                        BUILTIN_NAME,
                     )?;
                     let root = state::graphics_receiver_object(selected.receiver().clone())
-                        .map_err(|source| super::plotting_error_with_source(
-                            BUILTIN_NAME, source.to_string(), source,
-                        ))?
+                        .map_err(|source| {
+                            super::plotting_error_with_source(
+                                BUILTIN_NAME,
+                                source.to_string(),
+                                source,
+                            )
+                        })?
                         .ok_or_else(|| invalid_argument("Figure retired during menu search"))?;
                     let root = crate::execution::RootedValue::in_context(root, &runtime)?;
                     return state::app_control::find_subtree(
@@ -101,7 +107,8 @@ pub async fn findobj_builtin_async(
                         },
                         |class, tag| request.expr.matches_app_properties(class, tag),
                         BUILTIN_NAME,
-                    ).map_err(super::coordinate_admission::terminal);
+                    )
+                    .map_err(super::coordinate_admission::terminal);
                 }
             }
         }
@@ -316,9 +323,10 @@ impl Expr {
     fn is_exact_menu_type(&self) -> crate::BuiltinResult<bool> {
         match self {
             Self::Equals(name, value) if name.eq_ignore_ascii_case("type") => {
-                Ok(single_text(value)?.is_some_and(|value|
-                    value.eq_ignore_ascii_case("uimenu") || value.eq_ignore_ascii_case("uicontextmenu")
-                ))
+                Ok(single_text(value)?.is_some_and(|value| {
+                    value.eq_ignore_ascii_case("uimenu")
+                        || value.eq_ignore_ascii_case("uicontextmenu")
+                }))
             }
             Self::And(left, right) => Ok(left.is_exact_menu_type()? || right.is_exact_menu_type()?),
             Self::Or(left, right) | Self::Xor(left, right) => {
@@ -593,15 +601,19 @@ fn child_handles(handle: f64) -> crate::BuiltinResult<Vec<f64>> {
 fn figure_children(figure: FigureHandle) -> crate::BuiltinResult<Vec<f64>> {
     let mut children = state::axes_handles_for_figure(figure)
         .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
-    children.extend(state::decoration_handle(figure, 0, PlotObjectKind::SuperTitle)
-        .map_err(|err| map_figure_error(BUILTIN_NAME, err))?);
+    children.extend(
+        state::decoration_handle(figure, 0, PlotObjectKind::SuperTitle)
+            .map_err(|err| map_figure_error(BUILTIN_NAME, err))?,
+    );
     Ok(children)
 }
 
 fn axes_children(figure: FigureHandle, axes_index: usize) -> crate::BuiltinResult<Vec<f64>> {
     let mut children = state::plot_child_handles_for_axes(figure, axes_index);
-    children.extend(state::discover_axes_decorations(figure, axes_index)
-        .map_err(|err| map_figure_error(BUILTIN_NAME, err))?);
+    children.extend(
+        state::discover_axes_decorations(figure, axes_index)
+            .map_err(|err| map_figure_error(BUILTIN_NAME, err))?,
+    );
     Ok(children)
 }
 
@@ -1124,16 +1136,12 @@ mod tests {
         assert_eq!(
             rulers,
             vec![
-                state::decoration_handle(
-                    axes.handle,
-                    axes.active_index,
-                    PlotObjectKind::XAxis
-                ).unwrap().unwrap(),
-                state::decoration_handle(
-                    axes.handle,
-                    axes.active_index,
-                    PlotObjectKind::YAxis
-                ).unwrap().unwrap(),
+                state::decoration_handle(axes.handle, axes.active_index, PlotObjectKind::XAxis)
+                    .unwrap()
+                    .unwrap(),
+                state::decoration_handle(axes.handle, axes.active_index, PlotObjectKind::YAxis)
+                    .unwrap()
+                    .unwrap(),
             ]
         );
     }

@@ -3,13 +3,13 @@ use super::fea_run_context::LocalFeaRunContext;
 use super::session::RunMatWasm;
 use crate::runtime::filesystem::captured::CapturedFilesystem;
 use crate::wire::errors::{js_error, js_value_to_string};
-use runmat_filesystem::workspace_access::SealedWorkspaceCommitKey;
 use runmat_analysis_execution::{
     GeometryProviderProfile, PreparedFeaGeometry, PreparedGeometryMaterializationProgram,
     PreparedGeometrySource, SerialAnalysisHost,
 };
 use runmat_core::{FeaGeometryExecutionHost, PreparedSerialFeaStudy};
 use runmat_execution::Digest;
+use runmat_filesystem::workspace_access::SealedWorkspaceCommitKey;
 use runmat_runtime::analysis::fea_run_admission::{FeaRunKind, FeaRunOutcome, FeaRunRequest};
 use runmat_runtime::analysis::AnalysisExecutionReadiness;
 use std::{future::Future, io, path::Path, pin::Pin};
@@ -52,13 +52,19 @@ impl runmat_runtime::analysis::storage::AnalysisArtifactSealJournal for BrowserA
                 .call2(&JsValue::UNDEFINED, &JsValue::from_str(self.plan), &key)
                 .map_err(|_| io::Error::other("the selected simulation journal refused the key"))?;
             let promise: js_sys::Promise = result.dyn_into().map_err(|_| {
-                io::Error::other("the selected simulation journal did not return a durable acknowledgement")
+                io::Error::other(
+                    "the selected simulation journal did not return a durable acknowledgement",
+                )
             })?;
             let ack = wasm_bindgen_futures::JsFuture::from(promise)
                 .await
-                .map_err(|_| io::Error::other("the selected simulation journal could not retain the key"))?;
+                .map_err(|_| {
+                    io::Error::other("the selected simulation journal could not retain the key")
+                })?;
             if ack.as_bool() != Some(true) {
-                return Err(io::Error::other("the selected simulation journal did not acknowledge the key"));
+                return Err(io::Error::other(
+                    "the selected simulation journal did not acknowledge the key",
+                ));
             }
             Ok(())
         })
@@ -329,7 +335,10 @@ impl RunMatWasm {
                     let provider = runmat_filesystem::current_provider();
                     key.lookup_with_selected_provider(&provider, key.finish_request(), &mut || {
                         if cancellation.token().is_cancelled() {
-                            Err(io::Error::new(io::ErrorKind::Interrupted, "simulation recovery was cancelled"))
+                            Err(io::Error::new(
+                                io::ErrorKind::Interrupted,
+                                "simulation recovery was cancelled",
+                            ))
                         } else {
                             Ok(())
                         }

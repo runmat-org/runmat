@@ -12,8 +12,13 @@ pub(crate) fn set_text_properties_for_axes_for_property(
     text: Option<String>,
     style: Option<TextStyle>,
 ) -> Result<f64, FigureError> {
-    let (object_handle, figure_clone) =
-        with_decoration_mut(property, handle, axes_index, kind, DecorationTransition::CreateOrUpdate, |state| {
+    let (object_handle, figure_clone) = with_decoration_mut(
+        property,
+        handle,
+        axes_index,
+        kind,
+        DecorationTransition::CreateOrUpdate,
+        |state| {
             if let Some(text) = text {
                 match kind {
                     PlotObjectKind::Title => state.figure.set_axes_title(axes_index, text),
@@ -38,7 +43,8 @@ pub(crate) fn set_text_properties_for_axes_for_property(
                     PlotObjectKind::SuperTitle => state.figure.set_sg_title_style(style),
                 }
             }
-        })?;
+        },
+    )?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(object_handle)
 }

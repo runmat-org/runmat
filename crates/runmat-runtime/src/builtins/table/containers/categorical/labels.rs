@@ -127,7 +127,13 @@ impl<'a> CategoricalLabelView<'a> {
     ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
         projection_workspace(runtime)?;
         let mut seen = HashSet::with_capacity(self.categories.len());
-        Self::validate_dictionary(self.categories, runtime, || projection_workspace(runtime), |label| seen.insert(label)).await
+        Self::validate_dictionary(
+            self.categories,
+            runtime,
+            || projection_workspace(runtime),
+            |label| seen.insert(label),
+        )
+        .await
     }
 
     /// Validate the original dictionary using exact scratch under the
@@ -138,7 +144,8 @@ impl<'a> CategoricalLabelView<'a> {
         runtime: &crate::context::RuntimeContext,
         captured: &CapturedHostAllocation,
     ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
-        Self::validate_dictionary_values_captured(self.categories, Some(runtime), Some(captured)).await
+        Self::validate_dictionary_values_captured(self.categories, Some(runtime), Some(captured))
+            .await
     }
 
     pub(super) async fn validate_dictionary_values_captured(
@@ -151,33 +158,52 @@ impl<'a> CategoricalLabelView<'a> {
         let Some((runtime, captured)) = runtime.zip(captured) else {
             projection_workspace(runtime)?;
             let mut seen = HashSet::with_capacity(categories.len());
-            return Self::validate_dictionary(categories, runtime, || projection_workspace(runtime), |label| seen.insert(label)).await;
+            return Self::validate_dictionary(
+                categories,
+                runtime,
+                || projection_workspace(runtime),
+                |label| seen.insert(label),
+            )
+            .await;
         };
-        let error = |cause| host_allocation_runtime_error(
-            Some(runtime),
-            "RunMat:categorical:AllocationFailed",
-            "categorical dictionary validation allocation failed",
-            cause,
-        );
+        let error = |cause| {
+            host_allocation_runtime_error(
+                Some(runtime),
+                "RunMat:categorical:AllocationFailed",
+                "categorical dictionary validation allocation failed",
+                cause,
+            )
+        };
         let check = || captured.check(runtime).map_err(error);
         check()?;
         if !captured.is_managed() {
             let mut seen = HashSet::with_capacity(categories.len());
-            return Self::validate_dictionary(categories, Some(runtime), check, |label| seen.insert(label)).await;
+            return Self::validate_dictionary(categories, Some(runtime), check, |label| {
+                seen.insert(label)
+            })
+            .await;
         }
         if categories.is_empty() {
             return Ok(categories);
         }
         let bytes = frame_hash_table_retained_bytes::<&str, ()>(categories.len()).map_err(error)?;
         let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
-        let receipt = captured.admit(runtime, plan).map_err(error)?
+        let receipt = captured
+            .admit(runtime, plan)
+            .map_err(error)?
             .ok_or_else(|| error(HostAllocationError::StaleAuthority))?;
         let allocator = receipt.collection_allocator(runtime).map_err(error)?;
-        let mut seen = hashbrown::HashSet::with_hasher_in(std::collections::hash_map::RandomState::new(), allocator);
-        seen.try_reserve(categories.len()).map_err(|_| error(HostAllocationError::Numeric(
-            runmat_value::ExactHostNumericAllocationError::AllocationFailed,
-        )))?;
-        Self::validate_dictionary(categories, Some(runtime), check, |label| seen.insert(label)).await
+        let mut seen = hashbrown::HashSet::with_hasher_in(
+            std::collections::hash_map::RandomState::new(),
+            allocator,
+        );
+        seen.try_reserve(categories.len()).map_err(|_| {
+            error(HostAllocationError::Numeric(
+                runmat_value::ExactHostNumericAllocationError::AllocationFailed,
+            ))
+        })?;
+        Self::validate_dictionary(categories, Some(runtime), check, |label| seen.insert(label))
+            .await
     }
 
     async fn validate_dictionary(
@@ -246,19 +272,20 @@ impl<'a> CategoricalLabelView<'a> {
             .map_err(allocation)
         };
         check()?;
-        let receipt = if let Some((runtime, captured)) = context.filter(|(_, owner)| owner.is_managed()) {
-            let bytes = HostAllocationPlan::retained_logical_tensor_bytes(self.shape())
-                .map_err(allocation)?;
-            let plan = HostAllocationPlan::new(0, bytes).map_err(allocation)?;
-            Some(
-                captured
-                    .admit(runtime, plan)
-                    .map_err(allocation)?
-                    .ok_or_else(|| allocation(HostAllocationError::StaleAuthority))?,
-            )
-        } else {
-            None
-        };
+        let receipt =
+            if let Some((runtime, captured)) = context.filter(|(_, owner)| owner.is_managed()) {
+                let bytes = HostAllocationPlan::retained_logical_tensor_bytes(self.shape())
+                    .map_err(allocation)?;
+                let plan = HostAllocationPlan::new(0, bytes).map_err(allocation)?;
+                Some(
+                    captured
+                        .admit(runtime, plan)
+                        .map_err(allocation)?
+                        .ok_or_else(|| allocation(HostAllocationError::StaleAuthority))?,
+                )
+            } else {
+                None
+            };
         let mut ordinary = if receipt.is_none() {
             vec![0; self.len()]
         } else {
@@ -335,7 +362,12 @@ impl<'a> CategoricalLabelView<'a> {
             return Ok(None);
         }
         category_index_for_numeric_code(code)
-            .filter(|&index| self.categories.get(index).and_then(|label| label.as_str()).is_some())
+            .filter(|&index| {
+                self.categories
+                    .get(index)
+                    .and_then(|label| label.as_str())
+                    .is_some()
+            })
             .map(Some)
             .ok_or_else(|| invalid_variable("categorical: category code is out of range"))
     }

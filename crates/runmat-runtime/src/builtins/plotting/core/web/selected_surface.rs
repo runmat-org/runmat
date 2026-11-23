@@ -201,7 +201,11 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_grid_axes_geometry(self, runtime, figure, scene, index)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "menu-qualification"))]
+    #[cfg(all(
+        target_arch = "wasm32",
+        feature = "plot-web",
+        feature = "menu-qualification"
+    ))]
     pub(crate) fn presented_grid_components_in_view(
         &self,
         runtime: &RuntimeContext,
@@ -221,7 +225,11 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_table_position(self, runtime, figure, scene, id)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web", any(test, feature = "menu-qualification")))]
+    #[cfg(all(
+        target_arch = "wasm32",
+        feature = "plot-web",
+        any(test, feature = "menu-qualification")
+    ))]
     pub fn context_popup_readback(
         &self,
         runtime: &RuntimeContext,
@@ -293,7 +301,11 @@ impl WebSurfacePresentationPort {
         super::wasm::present_explicit_context_popup(self, runtime, request)
     }
 
-    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "menu-qualification"))]
+    #[cfg(all(
+        target_arch = "wasm32",
+        feature = "plot-web",
+        feature = "menu-qualification"
+    ))]
     pub(crate) fn present_grid_scroll(
         &self,
         runtime: &RuntimeContext,

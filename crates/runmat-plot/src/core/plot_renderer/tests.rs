@@ -142,8 +142,8 @@ fn submitted_planar_line_sample_uses_painted_order_and_marker_discard() {
     #[cfg(feature = "gui")]
     {
         use crate::plots::app_geometry::{
-            AppFrameGeometry, AppGeometrySurface, LineContactCamera,
-            PendingLineContext, SecondaryContact, SecondaryContacts, SecondaryTarget,
+            AppFrameGeometry, AppGeometrySurface, LineContactCamera, PendingLineContext,
+            SecondaryContact, SecondaryContacts, SecondaryTarget,
         };
         use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
         use std::task::Poll;
@@ -154,8 +154,11 @@ fn submitted_planar_line_sample_uses_painted_order_and_marker_discard() {
         let geometry = |contact| {
             let mut geometry = AppFrameGeometry::default();
             geometry.secondary.set_viewport(screen);
-            geometry.secondary.push(screen, Some(SecondaryTarget::LineAxes(0)));
-            geometry.secondary.line_camera = LineContactCamera::new((0, 0, 64, 64), 1., &camera, config.depth_mode);
+            geometry
+                .secondary
+                .push(screen, Some(SecondaryTarget::LineAxes(0)));
+            geometry.secondary.line_camera =
+                LineContactCamera::new((0, 0, 64, 64), 1., &camera, config.depth_mode);
             geometry.secondary_contacts = SecondaryContacts::selected();
             if let Some(contact) = contact {
                 geometry.secondary_contacts.push(contact);
@@ -169,11 +172,18 @@ fn submitted_planar_line_sample_uses_painted_order_and_marker_discard() {
         let mut continuation = || {
             frame(Some(SecondaryContact::Press([32., 32.])));
             let attempt = surface.begin(&receiver, &scene).unwrap();
-            let release = geometry(Some(SecondaryContact::Release { point: [32., 32.], clicked: true }));
-            let pixel = attempt.line_pixel(&release).expect("selected physical sample");
+            let release = geometry(Some(SecondaryContact::Release {
+                point: [32., 32.],
+                clicked: true,
+            }));
+            let pixel = attempt
+                .line_pixel(&release)
+                .expect("selected physical sample");
             let sample = encode_sample(pixel, true);
             assert!(surface.presented(attempt, release));
-            let trigger = surface.take_line_context_trigger(&receiver, &scene, sample.pixel()).unwrap();
+            let trigger = surface
+                .take_line_context_trigger(&receiver, &scene, sample.pixel())
+                .unwrap();
             PendingLineContext::new(trigger, sample).unwrap()
         };
         let mut current = continuation();
@@ -183,15 +193,26 @@ fn submitted_planar_line_sample_uses_painted_order_and_marker_discard() {
                 Poll::Pending
             }
             ready => ready,
-        }).block_on().expect("only the current receipt returns the exact Line trigger");
+        })
+        .block_on()
+        .expect("only the current receipt returns the exact Line trigger");
         assert!(trigger.is_live());
         assert_eq!(trigger.target(), SecondaryTarget::LineAxes(0));
-        assert_eq!(trigger.painted_lines().unwrap().iter().map(|d| (d.plot_index, d.kind)).collect::<Vec<_>>(),
-            [(1, LineMarker), (0, LineStroke)]);
+        assert_eq!(
+            trigger
+                .painted_lines()
+                .unwrap()
+                .iter()
+                .map(|d| (d.plot_index, d.kind))
+                .collect::<Vec<_>>(),
+            [(1, LineMarker), (0, LineStroke)]
+        );
         let mut replaced = continuation();
         frame(None);
         assert!(matches!(
-            replaced.poll(&mut std::task::Context::from_waker(futures::task::noop_waker_ref())),
+            replaced.poll(&mut std::task::Context::from_waker(
+                futures::task::noop_waker_ref()
+            )),
             Poll::Ready(None)
         ));
     }

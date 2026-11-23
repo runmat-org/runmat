@@ -365,22 +365,20 @@ impl<'a> OrdinaryExceptionTask<'a> {
             Stage::Frame(index) => {
                 let metadata = self.metadata().expect("frame metadata");
                 let frame = &metadata.call_frames[index];
-                let (source_id, source_owner, selected_diagnostic) = match (
-                    frame.program_source_id(),
-                    self.frame_sources,
-                ) {
-                    (Some(ordinal), Some(sources)) => {
-                        let (source, owner, diagnostic) =
-                            sources.frame_source(ordinal).ok_or_else(|| {
-                                ValueCodecError::invalid(
+                let (source_id, source_owner, selected_diagnostic) =
+                    match (frame.program_source_id(), self.frame_sources) {
+                        (Some(ordinal), Some(sources)) => {
+                            let (source, owner, diagnostic) =
+                                sources.frame_source(ordinal).ok_or_else(|| {
+                                    ValueCodecError::invalid(
                                     &self.path,
                                     "exception frame source is absent from selected graph units",
                                 )
-                            })?;
-                        (Some(source.0), Some(owner), diagnostic)
-                    }
-                    _ => (None, None, None),
-                };
+                                })?;
+                            (Some(source.0), Some(owner), diagnostic)
+                        }
+                        _ => (None, None, None),
+                    };
                 self.frames.push(crate::CallFrame {
                     function: text,
                     source_id,

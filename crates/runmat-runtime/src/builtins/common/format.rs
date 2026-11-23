@@ -191,7 +191,11 @@ pub fn validate_format_syntax(fmt: &str) -> BuiltinResult<FormatSummary> {
 /// and precision are checked before materializing text, and a single scalar
 /// cannot supply dynamic arguments or satisfy a second conversion.
 #[cfg(feature = "plot-core")]
-pub(crate) fn format_bounded_scalar_f64(fmt: &str, value: f64, limit: usize) -> BuiltinResult<String> {
+pub(crate) fn format_bounded_scalar_f64(
+    fmt: &str,
+    value: f64,
+    limit: usize,
+) -> BuiltinResult<String> {
     let invalid = || format_error("expected one bounded numeric conversion");
     if fmt.len() > limit {
         return Err(invalid());

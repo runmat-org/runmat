@@ -394,7 +394,11 @@ fn load_roundtrip_nominal_restores_its_class_and_typed_dictionary() {
             .to_string_lossy()
             .into_owned(),
     );
-    block_on(crate::call_builtin_async("save", std::slice::from_ref(&file))).unwrap();
+    block_on(crate::call_builtin_async(
+        "save",
+        std::slice::from_ref(&file),
+    ))
+    .unwrap();
 
     let restored = block_on(evaluate(&[file])).expect("load nominal arrays");
     let expected: [(&str, &[usize], &[f64]); 2] = [
@@ -423,8 +427,11 @@ fn load_roundtrip_nominal_restores_its_class_and_typed_dictionary() {
         for (actual, &expected) in codes.materialize_f64().into_iter().zip(expected_codes) {
             assert!(actual == expected || (actual.is_nan() && expected.is_nan()));
         }
-        let labels = block_on(crate::call_builtin_async("getlabels", std::slice::from_ref(value)))
-            .expect("restored class dispatches its label accessor");
+        let labels = block_on(crate::call_builtin_async(
+            "getlabels",
+            std::slice::from_ref(value),
+        ))
+        .expect("restored class dispatches its label accessor");
         let Value::Cell(labels) = labels.value() else {
             panic!("expected cell array of level names");
         };

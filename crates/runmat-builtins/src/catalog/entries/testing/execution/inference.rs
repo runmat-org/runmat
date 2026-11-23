@@ -8,8 +8,7 @@ use runmat_types::{
 };
 
 const RUNNER_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER;
-const SUITE_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::standard::UNIT_TEST_SUITE;
+const SUITE_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_SUITE;
 const RESULT_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.TestResult");
 
@@ -252,12 +251,18 @@ pub(super) fn run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
 
 pub(super) fn suite_run(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = invalid_arity(request, 1, "TestSuite.run");
-    if request.arguments.first().is_some_and(|suite| match &suite.kind {
-        ValueKindFact::Unknown => false,
-        ValueKindFact::Object(object) => object.runtime_class.as_ref()
-            .is_some_and(|class| !class.is(SUITE_CLASS)),
-        _ => true,
-    }) {
+    if request
+        .arguments
+        .first()
+        .is_some_and(|suite| match &suite.kind {
+            ValueKindFact::Unknown => false,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|class| !class.is(SUITE_CLASS)),
+            _ => true,
+        })
+    {
         diagnostics.push(argument_error(
             "RM-TESTING-SUITE-RECEIVER",
             "TestSuite.run requires a TestSuite selection",

@@ -9,7 +9,9 @@ fn planar_shader(
 ) -> (wgpu::ShaderSource<'static>, &'static str) {
     if sample.is_some() {
         (
-            wgpu::ShaderSource::Wgsl(shaders::vertex::planar_fragment_sample::source(points).into()),
+            wgpu::ShaderSource::Wgsl(
+                shaders::vertex::planar_fragment_sample::source(points).into(),
+            ),
             "fs_sample",
         )
     } else {
@@ -248,7 +250,9 @@ impl WgpuRenderer {
             });
 
         let mut bindings = [&self.direct_uniform_bind_group_layout; 2];
-        if let Some(sample) = sample { bindings[1] = sample; }
+        if let Some(sample) = sample {
+            bindings[1] = sample;
+        }
         let pipeline_layout =
             emission
                 .device()
@@ -311,7 +315,9 @@ impl WgpuRenderer {
             });
 
         let mut bindings = [&self.direct_uniform_bind_group_layout; 2];
-        if let Some(sample) = sample { bindings[1] = sample; }
+        if let Some(sample) = sample {
+            bindings[1] = sample;
+        }
         let pipeline_layout =
             emission
                 .device()
@@ -375,7 +381,9 @@ impl WgpuRenderer {
             &self.point_style_bind_group_layout,
             &self.direct_uniform_bind_group_layout,
         ];
-        if let Some(sample) = sample { bindings[2] = sample; }
+        if let Some(sample) = sample {
+            bindings[2] = sample;
+        }
         let pipeline_layout =
             emission
                 .device()

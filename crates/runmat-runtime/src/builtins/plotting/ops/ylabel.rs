@@ -34,7 +34,8 @@ pub fn ylabel_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
     }
     let command = parse_numeric_text_command("ylabel", args.view())
         .map_err(|error| annotation_error("ylabel", &YLABEL_ERROR_INVALID_ARGUMENT, error))?;
-    command.apply("ylabel", PlotObjectKind::YLabel, set_ylabel_for_axes)
+    command
+        .apply("ylabel", PlotObjectKind::YLabel, set_ylabel_for_axes)
         .map_err(|error| annotation_error("ylabel", &YLABEL_ERROR_INTERNAL, error))
 }
 

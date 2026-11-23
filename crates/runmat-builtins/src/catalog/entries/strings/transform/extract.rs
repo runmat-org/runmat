@@ -185,7 +185,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ShapeFact::Unknown,
         ),
         Some(ValueKindFact::Object(object))
-            if object.runtime_class.as_ref().is_some_and(|class| class.is(runmat_types::standard::TALL)) =>
+            if object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|class| class.is(runmat_types::standard::TALL)) =>
         {
             ValueFact::proven(
                 ValueKindFact::Object(object.clone()),

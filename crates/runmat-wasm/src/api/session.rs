@@ -595,10 +595,14 @@ fn web_editor_context_trigger(
     }
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "lowercase")]
-    enum KeyKind { Keyboard }
+    enum KeyKind {
+        Keyboard,
+    }
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct Key { kind: KeyKind }
+    struct Key {
+        kind: KeyKind,
+    }
     #[derive(serde::Deserialize)]
     #[serde(untagged)]
     enum Trigger {
@@ -613,11 +617,15 @@ fn web_editor_context_trigger(
         Ok(Trigger::Contacts(Contacts { press, release }))
             if press.into_iter().chain(release).all(f32::is_finite) =>
         {
-            Ok(WebGraphicsInputEvent::EditorContext { focus_generation, press, release })
+            Ok(WebGraphicsInputEvent::EditorContext {
+                focus_generation,
+                press,
+                release,
+            })
         }
-        Ok(Trigger::Key(Key { kind: KeyKind::Keyboard })) => {
-            Ok(WebGraphicsInputEvent::EditorContextKey { focus_generation })
-        }
+        Ok(Trigger::Key(Key {
+            kind: KeyKind::Keyboard,
+        })) => Ok(WebGraphicsInputEvent::EditorContextKey { focus_generation }),
         _ => Err(js_error("Invalid focused editor context trigger")),
     }
 }
@@ -1811,7 +1819,10 @@ impl RunMatWasm {
             .unwrap_or_default();
         self.take_session()?
             .install_lazy_web_app_surface_opener(
-                super::plot::app_surface_opener(handler), mode, staged_edit_fields, &gui,
+                super::plot::app_surface_opener(handler),
+                mode,
+                staged_edit_fields,
+                &gui,
             )
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
@@ -1940,10 +1951,13 @@ impl RunMatWasm {
         payload: JsValue,
     ) -> Result<JsValue, JsValue> {
         let (_, selected) = self.selected_active_app_input(Some(run_generation))?;
-        let retirement = selected.retirement()
+        let retirement = selected
+            .retirement()
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
         let event = web_editor_context_trigger(focus_generation, payload)?;
-        let effect = selected.handle_with_presentation(surface, epoch, event).await
+        let effect = selected
+            .handle_with_presentation(surface, epoch, event)
+            .await
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
         encode_web_editor_context_popup(effect, retirement)
     }
@@ -1959,8 +1973,10 @@ impl RunMatWasm {
     ) -> Result<JsValue, JsValue> {
         self.ensure_not_disposed()?;
         let event = web_editor_context_trigger(focus_generation, payload)?;
-        let effect = self.take_session()?
-            .handle_web_app_input_with_presentation(surface, epoch, event).await
+        let effect = self
+            .take_session()?
+            .handle_web_app_input_with_presentation(surface, epoch, event)
+            .await
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))?;
         encode_web_editor_context_popup(effect, std::future::pending())
     }

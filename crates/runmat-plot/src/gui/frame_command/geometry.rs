@@ -340,8 +340,7 @@ mod tests {
             AppFrameGeometry, ContextMenuPosition, ProgrammaticContextPopup,
             ProgrammaticPopupReceipt, ProgrammaticPopupResolution,
         };
-        let menu =
-            GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
+        let menu = GraphicsReceiverRef::issued(GraphicsReceiverKind::Menu, 1);
         let mut frame = AppFrameGeometry::default();
         frame.record_figure_viewport([
             0.,

@@ -24,7 +24,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let dimension_end = like.unwrap_or_else(|| literals.len() - usize::from(last_class.is_some()));
     let shape = super::super::shape_facts::dimensions(request, 0, dimension_end, ShapeFact::Scalar);
     if (like.is_some() && is_intrinsic_half(&output))
-        || last_class.as_deref().is_some_and(|class| class.eq_ignore_ascii_case("half"))
+        || last_class
+            .as_deref()
+            .is_some_and(|class| class.eq_ignore_ascii_case("half"))
     {
         return finish_fixed(entry, request, intrinsic_half_fact(shape), Vec::new());
     }

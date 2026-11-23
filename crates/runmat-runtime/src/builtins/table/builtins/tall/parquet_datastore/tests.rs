@@ -1,8 +1,7 @@
 use super::*;
 use arrow_array::{
     builder::StringDictionaryBuilder, types::Int32Type, Array, ArrayRef, Float32Array, RecordBatch,
-    StringArray as ArrowStringArray, Time64MicrosecondArray,
-    TimestampNanosecondArray, UInt64Array,
+    StringArray as ArrowStringArray, Time64MicrosecondArray, TimestampNanosecondArray, UInt64Array,
 };
 use futures::executor::block_on;
 use parquet::arrow::ArrowWriter;
@@ -42,7 +41,13 @@ fn categorical_group(labels: &[Option<&str>]) -> RecordBatch {
         arrow_schema::Field::new("kind", array.data_type().clone(), true),
         arrow_schema::Field::new("quality", arrow_schema::DataType::Float32, true),
     ]);
-    let quality = Float32Array::from(labels.iter().copied().map(quality_value).collect::<Vec<_>>());
+    let quality = Float32Array::from(
+        labels
+            .iter()
+            .copied()
+            .map(quality_value)
+            .collect::<Vec<_>>(),
+    );
     RecordBatch::try_new(Arc::new(schema), vec![Arc::new(array), Arc::new(quality)]).unwrap()
 }
 
@@ -57,24 +62,39 @@ fn quality_value(label: Option<&str>) -> Option<f32> {
 
 async fn verify_categorical_cursor(runtime: &RuntimeContext) {
     let call = crate::call_builtin_async_in_context;
-    let ds = call(runtime, "parquetDatastore", &[
-        names(&["categories-a.parquet", "categories-b.parquet"]),
-        Value::from("ReadSize"), Value::from("rowgroup"),
-    ]).await.unwrap();
+    let ds = call(
+        runtime,
+        "parquetDatastore",
+        &[
+            names(&["categories-a.parquet", "categories-b.parquet"]),
+            Value::from("ReadSize"),
+            Value::from("rowgroup"),
+        ],
+    )
+    .await
+    .unwrap();
     let verify = |result: &RootedValue, labels: &[Option<&str>], levels: Option<&[&str]>| {
-        let Value::Object(table) = result.value() else { panic!("categorical table") };
-        let columns = crate::builtins::table::table_variables_ref(table).unwrap().unwrap();
+        let Value::Object(table) = result.value() else {
+            panic!("categorical table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
         let Some(Value::Object(column)) = columns.fields.get("kind") else {
             panic!("categorical dictionary column");
         };
         let view = crate::builtins::table::categorical_label_view(column).unwrap();
-        let Some(Value::Tensor(codes)) = column.property("Codes") else { panic!("codes") };
+        let Some(Value::Tensor(codes)) = column.property("Codes") else {
+            panic!("codes")
+        };
         let Some(Value::Tensor(quality)) = columns.fields.get("quality") else {
             panic!("typed Parquet single column");
         };
         assert_eq!(codes.shape(), &[labels.len(), 1]);
         assert_eq!(quality.shape(), &[labels.len(), 1]);
-        let quality = quality.as_f32_slice().expect("Parquet FLOAT must stay single");
+        let quality = quality
+            .as_f32_slice()
+            .expect("Parquet FLOAT must stay single");
         for (row, label) in labels.iter().enumerate() {
             assert_eq!(view.observation_label_at(row).unwrap(), *label);
             if let Some(expected) = quality_value(*label) {
@@ -87,24 +107,52 @@ async fn verify_categorical_cursor(runtime: &RuntimeContext) {
             let Some(Value::StringArray(dictionary)) = column.property("Categories") else {
                 panic!("categorical dictionary");
             };
-            assert_eq!(dictionary.data().iter().map(|label| label.as_str()).collect::<Vec<_>>(),
-                levels.iter().copied().map(Some).collect::<Vec<_>>());
+            assert_eq!(
+                dictionary
+                    .data()
+                    .iter()
+                    .map(|label| label.as_str())
+                    .collect::<Vec<_>>(),
+                levels.iter().copied().map(Some).collect::<Vec<_>>()
+            );
         }
     };
-    let first = cursor::methods::read_group(runtime, &ds, || {}).await.unwrap();
+    let first = cursor::methods::read_group(runtime, &ds, || {})
+        .await
+        .unwrap();
     verify(&first, &[Some("β"), None], None);
-    let all = call(runtime, "readall", &[ds.value().clone()]).await.unwrap();
+    let all = call(runtime, "readall", &[ds.value().clone()])
+        .await
+        .unwrap();
     verify(
         &all,
-        &[Some("β"), None, Some("blue"), Some("blue"), Some("green"), Some("blue"), None],
+        &[
+            Some("β"),
+            None,
+            Some("blue"),
+            Some("blue"),
+            Some("green"),
+            Some("blue"),
+            None,
+        ],
         Some(&["β", "blue", "green"]),
     );
-    let next = cursor::methods::read_group(runtime, &ds, || {}).await.unwrap();
+    let next = cursor::methods::read_group(runtime, &ds, || {})
+        .await
+        .unwrap();
     verify(&next, &[Some("blue")], None);
     let tall = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
-    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(3.0)]).await.unwrap();
-    let gathered = call(runtime, "gather", &[suffix.value().clone()]).await.unwrap();
-    verify(&gathered, &[Some("green"), Some("blue"), None], Some(&["β", "blue", "green"]));
+    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(3.0)])
+        .await
+        .unwrap();
+    let gathered = call(runtime, "gather", &[suffix.value().clone()])
+        .await
+        .unwrap();
+    verify(
+        &gathered,
+        &[Some("green"), Some("blue"), None],
+        Some(&["β", "blue", "green"]),
+    );
 }
 
 fn group(ids: &[u64], notes: Vec<String>) -> RecordBatch {
@@ -1334,7 +1382,9 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     rejected.identifier(),
                     Some("RunMat:readall:ParallelUnavailable")
                 );
-                assert!(rejected.message().contains("selected bounded Parquet worker pool"));
+                assert!(rejected
+                    .message()
+                    .contains("selected bounded Parquet worker pool"));
                 assert!(matches!(
                     std::error::Error::source(&rejected).and_then(
                         |source| source.downcast_ref::<crate::execution::ExecutionServiceError>()
@@ -1476,7 +1526,9 @@ async fn verify_file_set_input(runtime: &RuntimeContext) {
     let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(2.0)])
         .await
         .unwrap();
-    let gathered = call(runtime, "gather", &[suffix.value().clone()]).await.unwrap();
+    let gathered = call(runtime, "gather", &[suffix.value().clone()])
+        .await
+        .unwrap();
     assert_eq!(
         typed_ids(&gathered),
         [FIRST + 5, FIRST + 6].map(NumericScalar::U64)
