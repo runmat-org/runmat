@@ -83,6 +83,13 @@ an ambiguous definition, unapproved effects, or a changed source digest fails be
 execution. Writing `function.impactPulse` is an error that names the bare form. See
 [RunMat function integration](./runmat-function-integration) for generated signals and geometry.
 
+A function cannot take the name of a `.fea` word, such as `linear`, `static` or `mm`, because a
+bare word keeps one meaning in every `.fea` file. Import such a function under another name:
+
+```fea
+import { linear as linear_ramp } from "./linear.m"
+```
+
 ## Import a part or assembly
 
 A geometry reads a RunMat MCAD part or assembly through an import:

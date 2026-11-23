@@ -81,3 +81,43 @@ pub fn textmate_grammar(dialect: Dialect) -> &'static str {
         .map(|(_, grammar)| *grammar)
         .expect("every design dialect has a grammar")
 }
+
+/// The `.fea` words that a bare name can mean in a value: value words (`linear`, `off`), study
+/// family and procedure words, built-in function names and units, all read from the grammar's
+/// vocabulary. An imported RunMat function may not take one of these names, so a word keeps one
+/// meaning in every `.fea` file. Structural keywords and field names are left out: they never
+/// stand alone as a value.
+pub fn fea_words() -> &'static std::collections::BTreeSet<String> {
+    static WORDS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
+        std::sync::OnceLock::new();
+    WORDS.get_or_init(|| {
+        let grammar: serde_json::Value =
+            serde_json::from_str(FEA_TEXTMATE_GRAMMAR).expect("the .fea grammar is valid JSON");
+        let vocabulary = &grammar["vocabulary"];
+        const VALUE_SCOPES: [&str; 3] = [
+            "constant.language.fea",
+            "storage.type.fea",
+            "support.function.fea",
+        ];
+        vocabulary["scopes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|scope| {
+                scope["scope"]
+                    .as_str()
+                    .is_some_and(|name| VALUE_SCOPES.contains(&name))
+            })
+            .flat_map(|scope| scope["words"].as_array().into_iter().flatten())
+            .chain(
+                vocabulary["units"]["words"]
+                    .as_array()
+                    .into_iter()
+                    .flatten(),
+            )
+            .filter_map(|word| word.as_str())
+            .filter(|word| !word.contains('.'))
+            .map(str::to_string)
+            .collect()
+    })
+}
