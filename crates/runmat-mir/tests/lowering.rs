@@ -4873,3 +4873,25 @@ fn analysis_store_wire_form_interns_program_point_facts() {
         facts.len()
     );
 }
+
+#[test]
+fn parfor_member_argument_has_the_effects_of_the_member_read() {
+    // `f(c.P)` expands `c.P` as a comma list; it reads the same property as
+    // `p = c.P; f(p)` and must not make the region effect-unknown.
+    let effects = |source: &str| {
+        let store = analyze_assembly(&lower_mir(source));
+        assert_eq!(store.parallel.parfor_regions.len(), 1, "{source}");
+        store.parallel.parfor_regions[0].effects.clone()
+    };
+    let assigned = effects(
+        "s = zeros(1, 4); parfor (i = 1:4, 2); c = getCurrentCluster(); p = c.Profile; s(i) = strcmp(p, 'Processes'); end;",
+    );
+    let argument = effects(
+        "s = zeros(1, 4); parfor (i = 1:4, 2); c = getCurrentCluster(); s(i) = strcmp(c.Profile, 'Processes'); end;",
+    );
+    assert!(
+        !argument.0.contains(&runmat_types::EffectKind::Unknown),
+        "{argument:?}"
+    );
+    assert_eq!(argument, assigned);
+}
