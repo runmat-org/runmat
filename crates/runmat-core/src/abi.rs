@@ -184,6 +184,7 @@ impl ExecutionOutcome {
 
     /// Recover the delivered language error for callers that cannot continue
     /// after a failed script. A delivered outcome can still retain effects.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn language_error(&self) -> Option<runmat_runtime::RuntimeError> {
         let diagnostic = self
             .diagnostics
