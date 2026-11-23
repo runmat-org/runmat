@@ -48,6 +48,9 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `sheet "1" = { format = a3, scale = [1, 2] }` in a drawing, and `sheet = "1"` in its views and tables | `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`: the sheet is a block that holds its views and tables, and they no longer name it. A sheet named by a number is named `s<number>`; its number in the title block is its position. |
 | `at = [100, 80]` and `scale = [1, 2]` in a drawing | `at = [100, 80] mm` and `scale = 1/2`: a sheet position carries its unit, and a scale is a fraction. |
 | `at = [10.5, 20]`, `width = 0.25` and `rotation = 90` in a layout, and lengths in footprints and symbols | `at = [10.5, 20] mm`, `width = 0.25 mm` and `rotation = 90 deg`: every board length and angle carries its unit. |
+| `track GND = { … }`, `arc SW = { … }` and `via GND = { … }` in a layout | `route GND = { tracks = [ … ] vias = [ … ] }`: each net's copper is one route, with one track or via per line, and an arc is a track with `mid`. Copper with no net goes in `route = { … }`. |
+| `probe = ["net.+5V", "L1.1"]`, `max = "RO.2"` in a simulation | `probe = [net."+5V", L1."1"]`, `max = RO."2"`: a simulation names its nets and pins by reference. |
+| `size = { size = iso, name = A3 }`, `source = { source = scale }` in a sheet format, `plane = { plane = explicit, … }` in a mirror, `datum = { datum = feature, … }` | `size = iso(name = A3)`, `source = scale()`, `plane = explicit(…)`, `datum = feature(…)`: a field that holds a plain value in other records writes its variant as a call, one with no settings included. |
 | `;` between two statements on one line | A line break |
 
 A variant inside a value is written as a call to the variant: `placement`, `rotation`, `spacing`, `when`, `anchor`, `motion` and the feature options (`extent`, `mode`, `layout`, `end`) take this form. A record whose fields name another record's kind stays a record.

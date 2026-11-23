@@ -138,11 +138,11 @@ import { vent_cover } from "./vent_cover.part"
 
 drawing vent_cover_flat {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = literal, text = "Vent cover, flat pattern" } },
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Scale", source = { source = scale } },
+            { label = "Title", source = literal(text = "Vent cover, flat pattern") },
+            { label = "Part number", source = property(name = part_number) },
+            { label = "Scale", source = scale() },
         ]
     }
 

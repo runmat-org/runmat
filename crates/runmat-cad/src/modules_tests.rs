@@ -184,7 +184,7 @@ assembly top {
     let drawing = r#"import { seat_frame } from "./cabin"
 
 drawing seat {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
+    format a3 = { size = iso(name = A3), title_block = [] }
 
     sheet s1 {
         format = a3
@@ -335,7 +335,7 @@ fn a_written_definition_names_an_imported_design() {
     let row = "import { seat_frame } from \"./seat_frame.part\"\n\nassembly row {\n    instance seat : seat_frame\n}\n";
     let text = |imports: &str, record: &str| {
         format!(
-            "{imports}\nassembly cabin {{\n    instance seat : seat_frame\n    mirror seat_port = {{ seeds = [seat], plane = {{ plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }}, hand = opposite(source = {{ definition = {record} }}, configuration = {{ select = named, name = port }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]) }}\n}}\n"
+            "{imports}\nassembly cabin {{\n    instance seat : seat_frame\n    mirror seat_port = {{ seeds = [seat], plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]), hand = opposite(source = {{ definition = {record} }}, configuration = {{ select = named, name = port }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]) }}\n}}\n"
         )
     };
     let imports = "import { seat_frame } from \"./seat_frame.part\"\nimport { galley } from \"./galley.part\"\n";

@@ -266,7 +266,7 @@ pub fn mirror_port(
     values.extend(extra.iter().map(|(k, v)| (k.to_string(), v.clone())));
     let values: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
     format!(
-        "    mirror {name} = {{\n        seeds = [{}],\n        plane = {{ plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }},\n        hand = opposite(source = {{ definition = {{ kind = {kind}, name = {design} }} }}, configuration = {{ select = inputs, values = {{ {} }} }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }}\n",
+        "    mirror {name} = {{\n        seeds = [{}],\n        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]),\n        hand = opposite(source = {{ definition = {{ kind = {kind}, name = {design} }} }}, configuration = {{ select = inputs, values = {{ {} }} }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }}\n",
         seeds.join(", "),
         values.join(", ")
     )
@@ -289,7 +289,7 @@ pub fn with_port_configuration(part: &str, number: &str) -> String {
 /// image is that configuration, so it carries the port part number.
 pub fn mirror_port_named(name: &str, kind: &str, design: &str, seeds: &[&str]) -> String {
     format!(
-        "    mirror {name} = {{\n        seeds = [{}],\n        plane = {{ plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }},\n        hand = opposite(source = {{ definition = {{ kind = {kind}, name = {design} }} }}, configuration = {{ select = named, name = port }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }}\n",
+        "    mirror {name} = {{\n        seeds = [{}],\n        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0]),\n        hand = opposite(source = {{ definition = {{ kind = {kind}, name = {design} }} }}, configuration = {{ select = named, name = port }}, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n    }}\n",
         seeds.join(", ")
     )
 }

@@ -51,7 +51,7 @@ pub struct SymbolTable {
 }
 
 /// Layout statements named after the net they carry, not declaring a name of their own.
-const NET_NAMED: &[&str] = &["track", "arc", "via", "pour"];
+const NET_NAMED: &[&str] = &["route", "pour"];
 
 fn is_circuit(dialect: Dialect) -> bool {
     matches!(

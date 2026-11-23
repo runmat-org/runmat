@@ -1,8 +1,8 @@
 import { bracket } from "./bracket.part"
 
 drawing bracket {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [], standard = asme }
-    format a4 = { size = { size = iso, name = A4 }, title_block = [], standard = asme }
+    format a3 = { size = iso(name = A3), title_block = [], standard = asme }
+    format a4 = { size = iso(name = A4), title_block = [], standard = asme }
 
     sheet s1 {
         format = a3

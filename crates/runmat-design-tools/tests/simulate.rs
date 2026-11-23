@@ -20,8 +20,8 @@ const SECTION: &str = r#"
     simulation front_end {
         sheet = channel
         source VIN = { p = net.IN, ac = 1 V, pulse = { from = 0.25 V, to = 1.75 V, delay = 2 us, rise = 10 ns } }
-        source V5 = { p = "net.+5V", dc = 5 V }
-        source V3 = { p = "net.+3V3", dc = 3.3 V }
+        source V5 = { p = net."+5V", dc = 5 V }
+        source V3 = { p = net."+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
         spice_model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
         tolerance resistors = { match = "R*", value = 1 % }
@@ -211,14 +211,14 @@ fn the_desktop_simulation_scene_reports_the_current_probe() {
     let text = DAQ
         .replace(
             "probe = [net.IN, net.INF, net.AMP, net.AIN]",
-            "probe = [net.IN, net.AMP, net.AIN, \"RO.1\"]",
+            "probe = [net.IN, net.AMP, net.AIN, RO.\"1\"]",
         )
         .replace(
             "        measure rise = {",
-            "        measure i_ro = { of = step, max = \"RO.1\" }\n        measure rise = {",
+            "        measure i_ro = { of = step, max = RO.\"1\" }\n        measure rise = {",
         );
     assert!(
-        text.contains("\"RO.1\"]") && text.contains("measure i_ro"),
+        text.contains("RO.\"1\"]") && text.contains("measure i_ro"),
         "the daq section changed; update the scene"
     );
     let dir = concat!(

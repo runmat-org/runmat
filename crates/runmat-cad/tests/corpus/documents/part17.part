@@ -34,7 +34,7 @@ part bracket {
                     base = bf3eb921d0db60d7cabf7d22fd055413
                     whole = bf3eb921d0db60d7cabf7d22fd055413
                     pattern = mir
-                    instance = { instance = mirror }
+                    instance = mirror()
                 }
             },
         ]
@@ -50,7 +50,7 @@ part bracket {
                     base = "493373e2750901efc3fa5741797dfab1"
                     whole = "493373e2750901efc3fa5741797dfab1"
                     pattern = mir
-                    instance = { instance = mirror }
+                    instance = mirror()
                 }
             },
         ]

@@ -31,13 +31,13 @@ const RC: &str = r#"circuit rc {
         analysis hiss : noise = { output = net.OUT, input = VIN, from = 1 Hz, to = 10 GHz, points = 50 }
         analysis hot : temperature = { of = hiss, values = [-40 degC, 27 degC, 85 degC] }
         analysis warm : temperature = { of = step, values = [0 degC, 50 degC] }
-        probe = [net.OUT, "C1.1"]
+        probe = [net.OUT, C1."1"]
         measure en = { of = hiss, output_noise = net.OUT }
         measure en_in = { of = hiss, input_noise = net.OUT, from = 1 Hz, to = 1 kHz }
         measure density = { of = hiss, noise_density = net.OUT, at = 100 Hz, spec = { max = 5 nV } }
         measure en_hot = { of = hot, output_noise = net.OUT }
-        measure ipk = { of = step, max = "C1.1", spec = { min = 900 uA, max = 1.1 mA } }
-        measure ipk_warm = { of = warm, max = "C1.1" }
+        measure ipk = { of = step, max = C1."1", spec = { min = 900 uA, max = 1.1 mA } }
+        measure ipk_warm = { of = warm, max = C1."1" }
     }
 }
 "#;
@@ -59,7 +59,7 @@ fn the_section_prints_back_and_reads_to_the_same_design() {
     for line in [
         "analysis hiss = noise { output = net.OUT, input = VIN, from = 1 Hz, to = 10 GHz, points = 50 }",
         "analysis hot = temperature { of = hiss, values = [-40 degC, 27 degC, 85 degC] }",
-        "measure ipk = { of = step, max = \"C1.1\", spec = { min = 900 uA, max = 1.1 mA } }",
+        "measure ipk = { of = step, max = C1.\"1\", spec = { min = 900 uA, max = 1.1 mA } }",
         "measure density = { of = hiss, noise_density = net.OUT, at = 100 Hz, spec = { max = 5 nV } }",
     ] {
         assert!(text.contains(line), "missing `{line}` in\n{text}");
@@ -239,7 +239,7 @@ fn errors_name_what_is_wrong() {
             .collect::<Vec<_>>()
             .join("; ")
     };
-    assert!(bad("output_noise = net.OUT }", "output_noise = \"C1.1\" }").contains("output net"));
+    assert!(bad("output_noise = net.OUT }", "output_noise = C1.\"1\" }").contains("output net"));
     assert!(bad("[-40 degC, 27 degC, 85 degC]", "[-40 V]").contains("degC"));
     assert!(bad("values = [0 degC, 50 degC]", "values = []").contains("list of temperatures"));
     assert!(bad(
@@ -258,8 +258,8 @@ fn a_noise_run_stopped_at_its_grant_reports_what_it_spent() {
         .replace("        analysis hot = temperature { of = hiss, values = [-40 degC, 27 degC, 85 degC] }\n", "")
         .replace("        analysis warm = temperature { of = step, values = [0 degC, 50 degC] }\n", "")
         .replace("        measure en_hot = { of = hot, output_noise = net.OUT }\n", "")
-        .replace("        measure ipk = { of = step, max = \"C1.1\", spec = { min = 900 uA, max = 1.1 mA } }\n", "")
-        .replace("        measure ipk_warm = { of = warm, max = \"C1.1\" }\n", "");
+        .replace("        measure ipk = { of = step, max = C1.\"1\", spec = { min = 900 uA, max = 1.1 mA } }\n", "")
+        .replace("        measure ipk_warm = { of = warm, max = C1.\"1\" }\n", "");
     let parsed = parse_circuit("/p/rc.circuit", &text);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let d = parsed.design.unwrap();

@@ -43,6 +43,9 @@ export const RULES = [
   ['sheets', 'A drawing sheet is a scope that holds its views and tables: `sheet "1" = { format = a3, scale = [1, 2] }` and each `view` or `table` that says `sheet = "1"` become `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`, without the `sheet` arguments. A sheet named by a number takes the name `s<number>`; its number in the title block is its position.'],
   ['sheet_units', 'A drawing\'s sheet positions carry their unit and its scales are fractions: `at = [100, 80]` becomes `at = [100, 80] mm`, and `scale = [1, 2]` becomes `scale = 1/2`.'],
   ['board_units', 'In a layout, and in the footprints and symbols of circuits and modules, every length and angle carries its unit: `at = [10.5, 20]` becomes `at = [10.5, 20] mm`, `width = 0.25` becomes `width = 0.25 mm`, `rotation = 90` becomes `rotation = 90 deg`, and `rect([-1, -0.5], [1, 0.5])` becomes `rect([-1, -0.5] mm, [1, 0.5] mm)`.'],
+  ['call_variants', 'A field that holds a variant in some records and a plain value in others writes the variant as a call, one with no fields included: `size = { size = iso, name = A3 }` becomes `size = iso(name = A3)`, `source = { source = scale }` becomes `source = scale()`, and `plane = { plane = explicit, … }`, `datum = { datum = feature, … }`, `at = { at = station, … }`, `select`, `tag`, `instance` and `curve` the same way.'],
+  ['probe_pins', 'A simulation names its nets and pins by reference: `probe = ["net.+5V", "L1.1"]` becomes `probe = [net."+5V", L1."1"]`, and a measure, source or noise output written as text (`max = "RO.2"`) becomes a reference (`max = RO."2"`).'],
+  ['routes', 'A layout writes each net\'s copper as one route: the `track`, `arc` and `via` statements of net `GND` become `route GND = { tracks = [ … ] vias = [ … ] }`, one track or via per line, and an arc is a track with `mid`. Copper with no net goes in one `route = { … }`. Routes follow the order the nets are declared in, the net-less route last.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -221,6 +224,14 @@ export const VARIANT_KEYS = new Set([
   'extent', 'mode', 'layout', 'seeds', 'profile', 'end', 'relief', 'rule', 'motion', 'hand',
   'placement', 'rotation', 'anchor', 'action', 'context', 'domain', 'grip', 'spacing', 'when',
   'column',
+]);
+
+/**
+ * Keys that hold variants in some records and plain values in others (runmat-cad
+ * `CALL_VARIANT_FIELDS`): their variants are always calls, one with no fields included.
+ */
+export const CALL_VARIANT_KEYS = new Set([
+  'plane', 'at', 'select', 'size', 'source', 'datum', 'tag', 'instance', 'curve',
 ]);
 
 /** Variants whose fields sit in one record named after the variant (runmat-cad `WRAPPED_VARIANTS`). */
@@ -567,6 +578,9 @@ const SINGLE_RULES = {
   sheets: { dialects: ['drawing'], apply: (text) => sheetsRule(text) },
   sheet_units: { dialects: ['drawing'], apply: (text) => sheetUnitsRule(text) },
   board_units: { dialects: ['circuit', 'circuit.layout', 'module'], apply: (text, dialect) => boardUnitsRule(text, dialect) },
+  routes: { dialects: ['circuit.layout'], apply: (text) => routesRule(text) },
+  call_variants: { dialects: ['part', 'assembly', 'drawing'], apply: (text) => callVariantsRule(text) },
+  probe_pins: { dialects: ['circuit'], apply: (text) => probePinsRule(text) },
 };
 
 /** The one rule `--only` names, or null for all of them. */
@@ -609,6 +623,11 @@ export function convertDesignSource(text, dialect, file = null) {
     if (modules !== imported) converter.note('module');
     out = modules;
   }
+  if (dialect === 'circuit') {
+    const pins = probePinsRule(out);
+    if (pins !== out) converter.note('probe_pins');
+    out = pins;
+  }
   if (dialect === 'circuit' || dialect === 'circuit.layout' || dialect === 'module') {
     const units = boardUnitsRule(out, dialect);
     if (units !== out) converter.note('board_units');
@@ -617,7 +636,9 @@ export function convertDesignSource(text, dialect, file = null) {
   if (dialect === 'circuit.layout') {
     const named = layoutCircuitRule(out);
     if (named !== out) converter.note('layout_circuit');
-    out = named;
+    const routed = routesRule(named);
+    if (routed !== named) converter.note('routes');
+    out = routed;
   }
   if (dialect === 'drawing') {
     const scoped = sheetsRule(out);
@@ -625,6 +646,11 @@ export function convertDesignSource(text, dialect, file = null) {
     const units = sheetUnitsRule(scoped);
     if (units !== scoped) converter.note('sheet_units');
     out = units;
+  }
+  if (['part', 'assembly', 'drawing'].includes(dialect)) {
+    const called = callVariantsRule(out);
+    if (called !== out) converter.note('call_variants');
+    out = called;
   }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     // Designs in other folders by file first (needs the file's place), then imports.
@@ -1180,6 +1206,168 @@ export function layoutCircuitRule(text) {
   if (!imp) return text;
   const name = imp[2] ?? imp[1];
   return text.replace(/^(layout\s+(?:"[^"\n]*"|[A-Za-z_][A-Za-z0-9_]*)\s*\{[ \t]*\r?\n)/m, (open) => `${open}    circuit = ${name}\n`);
+}
+
+/**
+ * Rule `call_variants`: `K = { K = V, … }` for a key of CALL_VARIANT_KEYS becomes
+ * `K = V(…)`, and `K = { K = V }` becomes `K = V()`. The innermost record goes first.
+ */
+export function callVariantsRule(text) {
+  for (;;) {
+    const t = tokenize(text);
+    let edit = null;
+    for (let i = t.length - 1; i >= 0 && !edit; i--) {
+      if (t[i].kind !== 'punct' || t[i].text !== '{') continue;
+      const eq = prevSignificant(t, i - 1);
+      if (eq < 0 || t[eq].kind !== 'punct' || t[eq].text !== '=') continue;
+      const k = prevSignificant(t, eq - 1);
+      if (k < 0 || t[k].kind !== 'ident' || !CALL_VARIANT_KEYS.has(t[k].text)) continue;
+      const close = closing(t, i);
+      if (close < 0) continue;
+      const items = splitItems(t, i, close, true).map((item) => entryParts(t, item));
+      if (!items.length || items.some((item) => item === null)) continue;
+      const [first, ...rest] = items;
+      if (first.key !== t[k].text || nextSignificant(t, first.valueStart + 1) < first.valueEnd) continue;
+      const tag = t[first.valueStart];
+      if (tag.kind !== 'ident') continue;
+      if (rest.some((entry) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.key) || entry.key === first.key)) continue;
+      const args = rest.map((entry) => `${entry.key} = ${text.slice(t[entry.valueStart].start, t[entry.valueEnd - 1].end).trim()}`);
+      edit = [t[i].start, t[close].end, `${tag.text}(${args.join(', ')})`];
+    }
+    if (!edit) return text;
+    text = text.slice(0, edit[0]) + edit[2] + text.slice(edit[1]);
+  }
+}
+
+/** Simulation keys whose values name a net or a pin. */
+const SIM_REF_KEYS = new Set([
+  'p', 'n', 'output', 'reference', 'value', 'max', 'min', 'peak_to_peak', 'average', 'rms', 'final',
+  'rise_time', 'settling', 'overshoot', 'bandwidth', 'peak_frequency', 'q', 'unity_gain',
+  'phase_margin', 'gain', 'phase', 'output_noise', 'input_noise', 'noise_density',
+]);
+
+/** `"net.+5V"` → `net."+5V"`, `"R1.2"` → `R1."2"`; null when the text names neither. */
+function simReference(raw) {
+  let inner;
+  try { inner = JSON.parse(raw); } catch { return null; }
+  const bare = (s) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s);
+  const dot = inner.indexOf('.');
+  if (dot <= 0 || dot === inner.length - 1) return null;
+  const head = inner.slice(0, dot);
+  const rest = inner.slice(dot + 1);
+  if (!bare(head)) return null;
+  if (head === 'net') return `net.${bare(rest) ? rest : JSON.stringify(rest)}`;
+  if (['port', 'bus', 'harness', 'instance'].includes(head)) return null;
+  return `${head}.${rest.split('.').every(bare) ? rest : JSON.stringify(rest)}`;
+}
+
+/**
+ * Rule `probe_pins`: in a circuit's `simulation` blocks, a net or pin written as text in a
+ * `probe` list or as a source's, noise analysis's or measure's net becomes a reference.
+ */
+export function probePinsRule(text) {
+  const t = tokenize(text);
+  const edits = [];
+  for (let s = 0; s < t.length; s++) {
+    if (t[s].kind !== 'ident' || t[s].text !== 'simulation') continue;
+    let open = s + 1;
+    while (open < t.length && !(t[open].kind === 'punct' && t[open].text === '{')) open++;
+    const close = closing(t, open);
+    if (close < 0) break;
+    for (let i = open; i < close; i++) {
+      if (t[i].kind !== 'string') continue;
+      const before = prevSignificant(t, i - 1);
+      let wanted = false;
+      if (t[before]?.text === '=') {
+        wanted = SIM_REF_KEYS.has(t[prevSignificant(t, before - 1)]?.text);
+      } else if (t[before]?.text === '[' || t[before]?.text === ',') {
+        // An item of `probe = [ … ]`.
+        let depth = 0;
+        let j = i;
+        for (; j > open; j--) {
+          if (t[j].kind !== 'punct') continue;
+          if (t[j].text === ']' || t[j].text === ')' || t[j].text === '}') depth++;
+          else if (t[j].text === '[' || t[j].text === '(' || t[j].text === '{') {
+            if (depth === 0) break;
+            depth--;
+          }
+        }
+        const eq = prevSignificant(t, j - 1);
+        wanted = t[j]?.text === '[' && t[eq]?.text === '=' && t[prevSignificant(t, eq - 1)]?.text === 'probe';
+      }
+      if (!wanted) continue;
+      const reference = simReference(t[i].text);
+      if (reference) edits.push([t[i].start, t[i].end, reference]);
+    }
+    s = close;
+  }
+  for (const [a, b, r] of edits.reverse()) text = text.slice(0, a) + r + text.slice(b);
+  return text;
+}
+
+/** A one-line copper statement of a layout: indent, word, net (as written) and record. */
+const COPPER_LINE = /^([ \t]*)(track|arc|via)(?:[ \t]+("(?:[^"\\\n]|\\.)*"|[A-Za-z_][A-Za-z0-9_.]*))?[ \t]*=[ \t]*(\{.*\})[ \t]*$/;
+
+/**
+ * Rule `routes`: a layout's `track`, `arc` and `via` statements become one
+ * `route <net> = { tracks = [ … ] vias = [ … ] }` per net, written where the first copper
+ * statement was, one record per line; comment lines directly above a statement move with it.
+ * Routes follow the order of the nets' declarations; net-less statements go in one
+ * `route = { … }`, last. Statements written over several lines are left for the reader to report.
+ */
+export function routesRule(text) {
+  const lines = text.split('\n');
+  const routes = new Map(); // net as written ('' for none) → { tracks: [], vias: [] }
+  let first = -1;
+  let indent = '';
+  const keep = [];
+  let comments = [];
+  for (const line of lines) {
+    if (/^[ \t]*\/\//.test(line)) {
+      comments.push(line);
+      continue;
+    }
+    const m = COPPER_LINE.exec(line);
+    if (!m) {
+      keep.push(...comments.splice(0), line);
+      continue;
+    }
+    const [, ind, word, net = '', record] = m;
+    if (first < 0) {
+      first = keep.length;
+      indent = ind;
+    }
+    if (!routes.has(net)) routes.set(net, { tracks: [], vias: [] });
+    const list = word === 'via' ? routes.get(net).vias : routes.get(net).tracks;
+    for (const c of comments.splice(0)) list.push({ comment: c.trim() });
+    list.push({ record });
+  }
+  keep.push(...comments);
+  if (first < 0) return text;
+  // Routes go in the order the nets are declared, the net-less route last.
+  const declared = [];
+  for (const line of lines) {
+    const m = /^[ \t]*net[ \t]+("(?:[^"\\\n]|\\.)*"|[A-Za-z_][A-Za-z0-9_.]*)/.exec(line);
+    if (m) declared.push(m[1]);
+  }
+  const rank = (net) => (net === '' ? Infinity : declared.indexOf(net) < 0 ? declared.length : declared.indexOf(net));
+  const ordered = [...routes.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+  const unit = '    ';
+  const block = [];
+  for (const [net, { tracks, vias }] of ordered) {
+    block.push(`${indent}route${net ? ` ${net}` : ''} = {`);
+    for (const [key, items] of [['tracks', tracks], ['vias', vias]]) {
+      if (!items.some((x) => x.record)) continue;
+      block.push(`${indent}${unit}${key} = [`);
+      for (const x of items) {
+        block.push(`${indent}${unit}${unit}${x.record ? `${x.record},` : x.comment}`);
+      }
+      block.push(`${indent}${unit}]`);
+    }
+    block.push(`${indent}}`);
+  }
+  keep.splice(first, 0, ...block);
+  return keep.join('\n');
 }
 
 /** A sheet's scope name from its old quoted name: `"1"` → `s1`, `detail` → `detail`. */

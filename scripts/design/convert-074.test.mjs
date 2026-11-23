@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardUnitsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -335,4 +335,29 @@ test('board lengths and angles carry their unit', () => {
   // In a circuit, only footprints and symbols: a schematic placement stays as written.
   const circuit = 'circuit c {\n    component R1 : R = { at = [10, 20] }\n}\nsymbol op = { pins = [{ name = A, at = [-5.08, 0], dir = right, length = 2.54 }] }\n';
   assert.equal(boardUnitsRule(circuit, 'circuit'), 'circuit c {\n    component R1 : R = { at = [10, 20] }\n}\nsymbol op = { pins = [{ name = A, at = [-5.08, 0] mm, dir = right, length = 2.54 mm }] }\n');
+});
+
+test('a net\'s tracks, arcs and vias become its route', () => {
+  const text = 'layout io {\n    net GND\n    net SW\n    // the ground spine\n    track GND = { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm }\n    track = { layer = B.Cu, width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm }\n    arc SW = { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm }\n    track GND = { layer = B.Cu, width = 0.25 mm, from = [30, 20] mm, to = [30, 40] mm }\n    via SW = { at = [2, 0] mm, size = 0.6 mm, drill = 0.3 mm }\n    via GND = { at = [30, 20] mm, size = 0.6 mm, drill = 0.3 mm }\n    pour GND = { layers = [F.Cu], outline = [[0, 0], [5, 0], [5, 5]] mm }\n}\n';
+  const expected = 'layout io {\n    net GND\n    net SW\n    route GND = {\n        tracks = [\n            // the ground spine\n            { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm },\n            { layer = B.Cu, width = 0.25 mm, from = [30, 20] mm, to = [30, 40] mm },\n        ]\n        vias = [\n            { at = [30, 20] mm, size = 0.6 mm, drill = 0.3 mm },\n        ]\n    }\n    route SW = {\n        tracks = [\n            { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm },\n        ]\n        vias = [\n            { at = [2, 0] mm, size = 0.6 mm, drill = 0.3 mm },\n        ]\n    }\n    route = {\n        tracks = [\n            { layer = B.Cu, width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm },\n        ]\n    }\n    pour GND = { layers = [F.Cu], outline = [[0, 0], [5, 0], [5, 5]] mm }\n}\n';
+  assert.equal(routesRule(text), expected);
+  assert.equal(routesRule(expected), expected);
+  assert.equal(convertDesignSource(text, 'circuit.layout').text, expected);
+});
+
+test('a field that also holds plain values writes its variants as calls', () => {
+  const text = 'drawing d {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = "Title", source = { source = literal, text = "Plate" } },\n            { label = "Scale", source = { source = scale } },\n        ]\n    }\n}\n';
+  const expected = 'drawing d {\n    format a3 = {\n        size = iso(name = A3)\n        title_block = [\n            { label = "Title", source = literal(text = "Plate") },\n            { label = "Scale", source = scale() },\n        ]\n    }\n}\n';
+  assert.equal(callVariantsRule(text), expected);
+  assert.equal(callVariantsRule(expected), expected);
+  assert.equal(convertDesignSource(text, 'drawing').text, expected);
+  const part = 'part p {\n    export grid_a = datum(datum = { datum = feature, feature = grid_a })\n}\n';
+  assert.equal(callVariantsRule(part), 'part p {\n    export grid_a = datum(datum = feature(feature = grid_a))\n}\n');
+});
+
+test('a simulation names its nets and pins by reference', () => {
+  const text = 'circuit c {\n    simulation sim {\n        model q = { file = "models.lib" }\n        source v1 = { p = "net.+5V", n = net.GND, dc = 5 V }\n        probe = [net.VBAT, "net.+5V", "L1.1", "U.A.OUT", "U.IN+"]\n        measure ripple = { of = startup, peak_to_peak = "net.+5V", from = 1 ms }\n        tolerance r = { match = "R*", value = 1 % }\n    }\n}\n';
+  const expected = 'circuit c {\n    simulation sim {\n        model q = { file = "models.lib" }\n        source v1 = { p = net."+5V", n = net.GND, dc = 5 V }\n        probe = [net.VBAT, net."+5V", L1."1", U.A.OUT, U."IN+"]\n        measure ripple = { of = startup, peak_to_peak = net."+5V", from = 1 ms }\n        tolerance r = { match = "R*", value = 1 % }\n    }\n}\n';
+  assert.equal(probePinsRule(text), expected);
+  assert.equal(probePinsRule(expected), expected);
 });

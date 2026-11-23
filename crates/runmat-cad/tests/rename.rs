@@ -97,7 +97,7 @@ fn a_drawing_of_the_part_follows_a_feature_rename() {
     let drawing = r#"import { plate } from "."
 
 drawing plate {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
+    format a3 = { size = iso(name = A3), title_block = [] }
 
     sheet s1 {
         format = a3

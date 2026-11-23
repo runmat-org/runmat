@@ -127,7 +127,7 @@ const FLAT_DRAWING: &str = r#"import { plate_sm } from "."
 
 drawing plate_flat {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = []
     }
 

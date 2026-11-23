@@ -240,7 +240,7 @@ const BRACKET: &str = r#"part bracket {
 const PRODUCTION: &str = r#"import { bracket } from "."
 
 drawing production {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = "Title", source = { source = literal, text = "Bracket" } }] }
+    format a3 = { size = iso(name = A3), title_block = [{ label = "Title", source = literal(text = "Bracket") }] }
 
     sheet s1 {
         format = a3
@@ -267,10 +267,10 @@ const DRAWING: &str = r#"import { bracket } from "."
 
 drawing standard {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = literal, text = "Bracket" } },
-            { label = "Part number", source = { source = property, name = part_number } },
+            { label = "Title", source = literal(text = "Bracket") },
+            { label = "Part number", source = property(name = part_number) },
         ]
     }
 
@@ -485,7 +485,7 @@ fn a_weldment_drawing_exports_its_cut_list() {
     let drawing = r#"import { frame } from "."
 
 drawing frame {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
+    format a3 = { size = iso(name = A3), title_block = [] }
 
     sheet s1 {
         format = a3
@@ -637,9 +637,9 @@ fn the_hand_built_drawing_exports_every_annotation_kind_from_the_one_layout() {
 /// dimensions as dimension entities.
 #[test]
 fn a_plan_s_grid_lines_export_as_center_lines_beside_their_dimension_row() {
-    let skeleton = "part skel {\n    feature g1 = plane.offset(base = origin.yz, distance = 0 mm)\n    feature g2 = plane.offset(base = origin.yz, distance = 40 mm)\n    feature g3 = plane.offset(base = origin.yz, distance = 80 mm)\n    export grid_1 = datum(datum = { datum = feature, feature = g1 })\n    export grid_2 = datum(datum = { datum = feature, feature = g2 })\n    export grid_3 = datum(datum = { datum = feature, feature = g3 })\n}\n";
+    let skeleton = "part skel {\n    feature g1 = plane.offset(base = origin.yz, distance = 0 mm)\n    feature g2 = plane.offset(base = origin.yz, distance = 40 mm)\n    feature g3 = plane.offset(base = origin.yz, distance = 80 mm)\n    export grid_1 = datum(datum = feature(feature = g1))\n    export grid_2 = datum(datum = feature(feature = g2))\n    export grid_3 = datum(datum = feature(feature = g3))\n}\n";
     let rig = "import { skel, bracket } from \".\"\n\nassembly rig {\n    instance skeleton : skel\n    instance a : bracket\n}\n";
-    let drawing = "import { rig } from \".\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = rig, at = [150, 150] mm, display = visible_lines)\n    }\n\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n}\n";
+    let drawing = "import { rig } from \".\"\n\ndrawing rig {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = rig, at = [150, 150] mm, display = visible_lines)\n    }\n\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n}\n";
     let mut files = files();
     files.insert("/p/skel.part".into(), skeleton.into());
     files.insert("/p/rig.assembly".into(), rig.into());

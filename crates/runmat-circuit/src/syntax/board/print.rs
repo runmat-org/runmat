@@ -109,16 +109,26 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     let mut out: Vec<Printed> = Vec::new();
     let mut sites = Sites::default();
     let layers = Layers::of(&board.stackup);
-    let mut push = |group: Group, site: String, text: String, item: Option<ItemId>| {
+    let mut push_in = |group: Group,
+                       site: String,
+                       text: String,
+                       item: Option<ItemId>,
+                       route: Option<RouteKey>| {
         out.push(Printed {
             group,
             site,
             text,
             item,
+            route,
         })
     };
+    macro_rules! push {
+        ($group:expr, $site:expr, $text:expr, $item:expr $(,)?) => {
+            push_in($group, $site, $text, $item, None)
+        };
+    }
     for s in std::iter::once(&board.stackup).chain(board.stackups.values()) {
-        push(
+        push!(
             Group::Stackup,
             sites.named(words::STACKUP, &s.name),
             stackup_text(s),
@@ -147,7 +157,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
                 .collect();
             rec.put("bends", format!("[{}]", bends.join(", ")));
         }
-        push(
+        push!(
             Group::Region,
             sites.named(words::REGION, &r.name),
             format!("{} {} = {}", words::REGION, name_text(&r.name), rec.text()),
@@ -155,7 +165,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         );
     }
     if !board.outline.outer.is_empty() {
-        push(
+        push!(
             Group::Outline,
             "outline".into(),
             format!("{} = {}", words::OUTLINE, ring_text(&board.outline.outer)),
@@ -163,7 +173,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         );
     }
     for hole in &board.outline.holes {
-        push(
+        push!(
             Group::Outline,
             sites.indexed(words::CUTOUT),
             format!("{} = {}", words::CUTOUT, ring_text(hole)),
@@ -187,7 +197,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
                 r.len(key, *field);
             }
         }
-        push(
+        push!(
             Group::Limits,
             "limits".into(),
             format!("{} = {}", words::LIMITS, r.text()),
@@ -195,7 +205,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         );
     }
     if let Some(settings) = &board.fabrication {
-        push(
+        push!(
             Group::Limits,
             words::FABRICATION.into(),
             format!("{} = {}", words::FABRICATION, fabrication_text(settings)),
@@ -207,7 +217,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         for (k, v) in &c.decls {
             r.put(k, rule_value_text(v));
         }
-        push(
+        push!(
             Group::NetClass,
             sites.named(words::NET_CLASS, class),
             format!("{} {} = {}", words::NET_CLASS, name_text(class), r.text()),
@@ -229,7 +239,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         for (k, v) in &rule.decls {
             r.put(k, rule_value_text(v));
         }
-        push(
+        push!(
             Group::Rule,
             sites.named(words::RULE, &rule.id),
             format!("{} {} = {}", words::RULE, name_text(&rule.id), r.text()),
@@ -241,7 +251,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             Some(c) => format!("{} {} : {}", words::NET, name_text(&n.name), name_text(c)),
             None => format!("{} {}", words::NET, name_text(&n.name)),
         };
-        push(Group::Net, sites.named(words::NET, &n.name), text, None);
+        push!(Group::Net, sites.named(words::NET, &n.name), text, None);
     }
     for room in &board.rooms {
         let mut r = Rec::new();
@@ -250,7 +260,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             let m: Vec<String> = room.members.iter().map(|m| name_text(m)).collect();
             r.put("members", format!("[{}]", m.join(", ")));
         }
-        push(
+        push!(
             Group::Room,
             sites.named(words::ROOM, &room.name),
             format!("{} {} = {}", words::ROOM, name_text(&room.name), r.text()),
@@ -261,7 +271,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     for f in board.footprints.values() {
         if !want(f.id) {
             let site = sites.named(words::FOOTPRINT, &f.reference);
-            push(Group::Footprint, site, String::new(), Some(f.id));
+            push!(Group::Footprint, site, String::new(), Some(f.id));
             continue;
         }
         let mut r = Rec::new();
@@ -294,7 +304,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             }
             r.put("properties", props.text());
         }
-        push(
+        push!(
             Group::Footprint,
             sites.named(words::FOOTPRINT, &f.reference),
             format!(
@@ -309,7 +319,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     for fid in board.fiducials.values() {
         if !want(fid.id) {
             let site = sites.named(words::FIDUCIAL, &fid.name);
-            push(Group::Fiducial, site, String::new(), Some(fid.id));
+            push!(Group::Fiducial, site, String::new(), Some(fid.id));
             continue;
         }
         let mut r = Rec::new();
@@ -320,7 +330,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         r.len("diameter", fid.diameter)
             .len("opening", fid.opening)
             .flag("locked", fid.locked);
-        push(
+        push!(
             Group::Fiducial,
             sites.named(words::FIDUCIAL, &fid.name),
             format!(
@@ -332,81 +342,54 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             Some(fid.id),
         );
     }
-    for t in board.tracks.values() {
-        if !want(t.id) {
+    for route in routes(board) {
+        let net = route.net.map(|n| board.net_name(n).to_owned());
+        for id in &route.tracks {
+            let t = &board.tracks[id];
             let word = match t.geom {
                 TrackGeom::Segment { .. } => words::TRACK,
                 TrackGeom::Arc { .. } => words::ARC,
             };
-            push(
+            let key = RouteKey {
+                net: net.clone(),
+                list: RouteList::Tracks,
+            };
+            let text = if want(t.id) {
+                track_text(&layers, t)
+            } else {
+                String::new()
+            };
+            push_in(
                 Group::Copper,
                 sites.indexed(word),
-                String::new(),
+                text,
                 Some(t.id),
+                Some(key),
             );
-            continue;
         }
-        let mut r = Rec::new();
-        r.put("layer", layers.copper_text(t.layer))
-            .len("width", t.width);
-        let word = match t.geom {
-            TrackGeom::Segment { a, b } => {
-                r.pt("from", a).pt("to", b);
-                words::TRACK
-            }
-            TrackGeom::Arc { start, mid, end } => {
-                r.pt("from", start).pt("mid", mid).pt("to", end);
-                words::ARC
-            }
-        };
-        r.flag("locked", t.locked);
-        push(
-            Group::Copper,
-            sites.indexed(word),
-            format!("{} {}", net_head(board, word, t.net), r.text()),
-            Some(t.id),
-        );
-    }
-    let n = board.copper_count();
-    for v in board.vias.values() {
-        if !want(v.id) {
-            push(
+        for id in &route.vias {
+            let v = &board.vias[id];
+            let key = RouteKey {
+                net: net.clone(),
+                list: RouteList::Vias,
+            };
+            let text = if want(v.id) {
+                via_text(&layers, v, board.copper_count())
+            } else {
+                String::new()
+            };
+            push_in(
                 Group::Via,
                 sites.indexed(words::VIA),
-                String::new(),
+                text,
                 Some(v.id),
-            );
-            continue;
-        }
-        let mut r = Rec::new();
-        r.pt("at", v.at)
-            .len("size", v.diameter)
-            .len("drill", v.drill);
-        if v.from != 0 || v.to + 1 != n {
-            r.put(
-                "layers",
-                format!(
-                    "[{}, {}]",
-                    layers.copper_text(v.from),
-                    layers.copper_text(v.to)
-                ),
+                Some(key),
             );
         }
-        r.flag("micro", v.micro);
-        if !v.tented {
-            r.put("tented", "false");
-        }
-        r.flag("locked", v.locked);
-        push(
-            Group::Via,
-            sites.indexed(words::VIA),
-            format!("{} {}", net_head(board, words::VIA, v.net), r.text()),
-            Some(v.id),
-        );
     }
     for z in board.zones.values() {
         if !want(z.id) {
-            push(
+            push!(
                 Group::Pour,
                 sites.indexed(words::POUR),
                 String::new(),
@@ -444,7 +427,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             r.put("islands", islands_text(z.islands));
         }
         r.flag("locked", z.locked);
-        push(
+        push!(
             Group::Pour,
             sites.indexed(words::POUR),
             format!("{} {}", net_head(board, words::POUR, z.net), r.text()),
@@ -453,7 +436,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     }
     for k in board.keepouts.values() {
         if !want(k.id) {
-            push(
+            push!(
                 Group::Keepout,
                 sites.indexed(words::KEEPOUT),
                 String::new(),
@@ -480,7 +463,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         } else {
             format!("{} {} =", words::KEEPOUT, name_text(&k.name))
         };
-        push(
+        push!(
             Group::Keepout,
             sites.indexed(words::KEEPOUT),
             format!("{head} {}", r.text()),
@@ -489,7 +472,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     }
     for t in board.texts.values() {
         if !want(t.id) {
-            push(
+            push!(
                 Group::Text,
                 sites.indexed(words::TEXT),
                 String::new(),
@@ -506,7 +489,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
             r.put("angle", deg_text(t.angle));
         }
         r.flag("mirrored", t.mirrored);
-        push(
+        push!(
             Group::Text,
             sites.indexed(words::TEXT),
             format!(
@@ -520,7 +503,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     }
     for g in board.graphics.values() {
         if !want(g.id) {
-            push(
+            push!(
                 Group::Graphic,
                 sites.indexed(words::GRAPHIC),
                 String::new(),
@@ -531,7 +514,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         let mut r = Rec::new();
         r.put("layer", layers.layer_text(g.layer));
         let (kind, text) = graphic_text(&g.graphic, r);
-        push(
+        push!(
             Group::Graphic,
             sites.indexed(words::GRAPHIC),
             format!("{} {kind} = {text}", words::GRAPHIC),
@@ -540,7 +523,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     }
     for d in board.dimensions.values() {
         if !want(d.id) {
-            push(
+            push!(
                 Group::Dimension,
                 sites.indexed(words::DIMENSION),
                 String::new(),
@@ -558,7 +541,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         if d.precision != 2 {
             r.put("precision", d.precision.to_string());
         }
-        push(
+        push!(
             Group::Dimension,
             sites.indexed(words::DIMENSION),
             format!("{} = {}", words::DIMENSION, r.text()),
@@ -566,7 +549,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
         );
     }
     for (key, p) in &packages {
-        push(
+        push!(
             Group::Package,
             sites.named(words::PACKAGE, key),
             package_text(key, p),
@@ -575,7 +558,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
     }
     let section = SyncSection::of(board);
     if section != SyncSection::default() {
-        push(Group::Sync, "sync".into(), print_sync(&section, 1), None);
+        push!(Group::Sync, "sync".into(), print_sync(&section, 1), None);
     }
     out
 }
@@ -620,12 +603,147 @@ pub fn print_board(board: &Board, uses: &[UseItem]) -> String {
         out.push_str(&line);
         out.push('\n');
     }
-    for p in &printed {
+    let mut k = 0;
+    while k < printed.len() {
+        let p = &printed[k];
         out.push_str(INDENT);
-        out.push_str(&p.text);
+        match &p.route {
+            None => {
+                out.push_str(&p.text);
+                k += 1;
+            }
+            Some(key) => {
+                let n = printed[k..]
+                    .iter()
+                    .take_while(|q| q.route.as_ref().is_some_and(|r| r.net == key.net))
+                    .count();
+                let elements: Vec<(RouteList, &str)> = printed[k..k + n]
+                    .iter()
+                    .map(|q| {
+                        (
+                            q.route.as_ref().expect("a route element").list,
+                            q.text.as_str(),
+                        )
+                    })
+                    .collect();
+                out.push_str(&route_text(key.net.as_deref(), &elements));
+                k += n;
+            }
+        }
         out.push('\n');
     }
     out.push_str("}\n");
+    out
+}
+
+/// A track's record in its route.
+fn track_text(layers: &Layers, t: &Track) -> String {
+    let mut r = Rec::new();
+    r.put("layer", layers.copper_text(t.layer))
+        .len("width", t.width);
+    match t.geom {
+        TrackGeom::Segment { a, b } => {
+            r.pt("from", a).pt("to", b);
+        }
+        TrackGeom::Arc { start, mid, end } => {
+            r.pt("from", start).pt("mid", mid).pt("to", end);
+        }
+    }
+    r.flag("locked", t.locked);
+    r.text()
+}
+
+/// A via's record in its route; `copper` is the board's count of copper layers.
+fn via_text(layers: &Layers, v: &Via, copper: CopperIndex) -> String {
+    let mut r = Rec::new();
+    r.pt("at", v.at)
+        .len("size", v.diameter)
+        .len("drill", v.drill);
+    if v.from != 0 || v.to + 1 != copper {
+        r.put(
+            "layers",
+            format!(
+                "[{}, {}]",
+                layers.copper_text(v.from),
+                layers.copper_text(v.to)
+            ),
+        );
+    }
+    r.flag("micro", v.micro);
+    if !v.tented {
+        r.put("tented", "false");
+    }
+    r.flag("locked", v.locked);
+    r.text()
+}
+
+/// One net's tracks and vias, in print order.
+pub(super) struct Route {
+    pub(super) net: Option<NetId>,
+    pub(super) tracks: Vec<ItemId>,
+    pub(super) vias: Vec<ItemId>,
+}
+
+/// A board's routes, in the order of their nets' declarations, the net-less route last: one
+/// per net that has copper. Tracks and vias keep id order. The order doesn't depend on ids, so
+/// an edit that replaces a net's copper leaves its route in place.
+pub(super) fn routes(board: &Board) -> Vec<Route> {
+    let mut by_net: BTreeMap<(bool, Option<NetId>), Route> = BTreeMap::new();
+    let copper = board
+        .tracks
+        .values()
+        .map(|t| (t.net, t.id, RouteList::Tracks))
+        .chain(board.vias.values().map(|v| (v.net, v.id, RouteList::Vias)));
+    for (net, id, list) in copper {
+        let route = by_net.entry((net.is_none(), net)).or_insert_with(|| Route {
+            net,
+            tracks: Vec::new(),
+            vias: Vec::new(),
+        });
+        match list {
+            RouteList::Tracks => route.tracks.push(id),
+            RouteList::Vias => route.vias.push(id),
+        }
+    }
+    by_net.into_values().collect()
+}
+
+/// The text a route prints: `route <net> = {`, its lists with one record per line, and `}`;
+/// the first line unindented and the rest indented for a layout block. `elements` are its
+/// records, each with its list, tracks before vias.
+pub fn route_text(net: Option<&str>, elements: &[(RouteList, &str)]) -> String {
+    let mut out = match net {
+        Some(n) => format!("{} {} = {{\n", words::ROUTE, name_text(n)),
+        None => format!("{} = {{\n", words::ROUTE),
+    };
+    for list in [RouteList::Tracks, RouteList::Vias] {
+        let records: Vec<&str> = elements
+            .iter()
+            .filter(|(l, _)| *l == list)
+            .map(|(_, t)| *t)
+            .collect();
+        if records.is_empty() {
+            continue;
+        }
+        out.push_str(&list_text(list, &records));
+        out.push('\n');
+    }
+    out.push_str(INDENT);
+    out.push('}');
+    out
+}
+
+/// A route's list entry, `tracks = [` to `]`, indented for a route in a layout block.
+pub fn list_text(list: RouteList, records: &[&str]) -> String {
+    let (entry, item) = (INDENT.repeat(2), INDENT.repeat(3));
+    let mut out = format!("{entry}{} = [\n", list.key());
+    for r in records {
+        out.push_str(&item);
+        out.push_str(r);
+        out.push_str(",\n");
+    }
+    out.push_str(&entry);
+    out.push(']');
     out
 }
 
@@ -652,8 +770,21 @@ pub fn canonical(board: &Board) -> Board {
     }
     renumber_map!(footprints);
     renumber_map!(fiducials);
-    renumber_map!(tracks);
-    renumber_map!(vias);
+    // Tracks and vias print route by route.
+    let mut tracks = std::mem::take(&mut b.tracks);
+    let mut vias = std::mem::take(&mut b.vias);
+    for route in routes(board) {
+        for id in route.tracks {
+            let mut t = tracks.remove(&id).expect("a routed track");
+            renumber(&mut t.id);
+            b.tracks.insert(t.id, t);
+        }
+        for id in route.vias {
+            let mut v = vias.remove(&id).expect("a routed via");
+            renumber(&mut v.id);
+            b.vias.insert(v.id, v);
+        }
+    }
     renumber_map!(zones);
     renumber_map!(keepouts);
     renumber_map!(texts);

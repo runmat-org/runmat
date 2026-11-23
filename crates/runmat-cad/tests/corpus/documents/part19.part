@@ -21,7 +21,7 @@ part rib {
                     form = generated
                     feature = fr
                     role = blend
-                    tag = { tag = face, face = "4c37207b7632566bf8547d88b1232114" }
+                    tag = face(face = "4c37207b7632566bf8547d88b1232114")
                 }
             },
         ]

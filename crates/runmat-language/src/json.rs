@@ -230,6 +230,14 @@ pub trait ValueSyntax {
         false
     }
 
+    /// Whether the field `key` holds tagged values (tag key `key`) in some records and plain
+    /// values in others (`size = iso(name = A3)` in a sheet format, `size = "M6"` in a
+    /// fastener). A call is the tagged value, written only as a call (`source = scale()`); a
+    /// bare word stays a plain value.
+    fn call_variant(&self, _key: &str) -> bool {
+        false
+    }
+
     /// Lowers the value of the field `key` when the field has a form of its own (a plane
     /// written as a face reference); `None` leaves it to the other rules.
     fn lower_keyed(&self, _key: &str, _expr: &Expr) -> Option<Result<Json, LowerError>> {
@@ -378,6 +386,43 @@ pub fn lower_field(
     if let Some(result) = hook.lower_keyed(key, expr) {
         spans.push((path.to_string(), expr.span()));
         return result;
+    }
+    if hook.call_variant(key) {
+        if let Expr::Record(record) = expr {
+            let first = record.entries().into_iter().next();
+            if first
+                .as_ref()
+                .and_then(|entry| entry.name())
+                .is_some_and(|name| name.text() == key)
+            {
+                return Err(LowerError::new(
+                    expr.span(),
+                    format!("a variant is a call: write `{key} = <variant>(…)`, not a record tagged by `{key}`"),
+                ));
+            }
+        }
+        // A call with named arguments only (or none) is the variant; one with positional
+        // arguments (`point(0 mm, 0 mm, 0 mm)`) is one of the dialect's value forms.
+        if let Expr::Call(call) = expr {
+            let named = call
+                .arguments()
+                .iter()
+                .all(|argument| matches!(argument, ast::Argument::Named(_)));
+            if let Some(variant) = call.callee().as_ref().and_then(bare_word).filter(|_| named) {
+                spans.push((path.to_string(), expr.span()));
+                let mut entries = vec![(key.to_string(), Json::String(variant))];
+                for (field, value) in lower_arguments(call, hook, None, path, spans)? {
+                    if entries.iter().any(|(existing, _)| *existing == field) {
+                        return Err(LowerError::new(
+                            expr.span(),
+                            format!("`{field}` is given twice"),
+                        ));
+                    }
+                    entries.push((field, value));
+                }
+                return Ok(Json::Object(entries));
+            }
+        }
     }
     if let Some(tag) = hook.tag_field(scope, key) {
         if let Some(variant) = bare_word(expr) {
@@ -726,6 +771,22 @@ pub fn print_field(
 ) -> String {
     if let Some(text) = hook.print_keyed(key, value) {
         return text;
+    }
+    if hook.call_variant(key) {
+        if let Json::Object(entries) = value {
+            if let Some(((first, Json::String(variant)), rest)) = entries.split_first() {
+                if first == key
+                    && is_identifier(variant)
+                    && !NOT_BARE.contains(&variant.as_str())
+                    && rest.iter().all(|(k, _)| k != key && is_identifier(k))
+                {
+                    if rest.is_empty() {
+                        return format!("{variant}()");
+                    }
+                    return format!("{variant}{}", print_arguments(rest, hook, None, depth));
+                }
+            }
+        }
     }
     let Some(tag) = hook.tag_field(scope, key) else {
         return print_json(value, hook, depth);

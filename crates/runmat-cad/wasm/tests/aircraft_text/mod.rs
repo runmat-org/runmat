@@ -77,9 +77,7 @@ fn skeleton() -> String {
     }
     s += "\n";
     for (name, ..) in frames() {
-        s += &format!(
-            "    publish {name} = datum(datum = {{ datum = feature, feature = {name} }})\n"
-        );
+        s += &format!("    publish {name} = datum(datum = feature(feature = {name}))\n");
     }
     for input in [
         "span",

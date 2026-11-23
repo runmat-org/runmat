@@ -151,7 +151,7 @@ fn a_tracks_width_and_a_vias_sizes_are_written_on_that_item_only() {
     let track = *board.tracks.keys().next().expect("a track");
     let widths = |text: &str| {
         text.lines()
-            .filter(|l| l.trim_start().starts_with("track ") && l.contains("width = 0.5 mm,"))
+            .filter(|l| l.trim_start().starts_with("{ layer = ") && l.contains("width = 0.5 mm,"))
             .count()
     };
     let next = ok(

@@ -37,7 +37,7 @@ simulation filter {
 | `measure <name> = { of, <kind> = <net or pin>, from, to, spec }` | a number from an analysis, with limits |
 | `option <name> = <value>` | a simulator option |
 
-A net in a source, probe or measure is `net.X` (its voltage); `"R1.2"` is the current into that pin.
+A source, probe or measure names a net or a pin by reference. `net.X` is the net's voltage, and `R1."2"` is the current into pin 2 of R1. A segment that is not a name is quoted, as in `connect`: `net."+5V"`, `U1."IN+"`. Text such as `"R1.2"` is an error that shows the reference to write.
 
 ## Analyses
 

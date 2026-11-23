@@ -19,6 +19,8 @@ use std::collections::{BTreeMap, HashMap};
 
 pub(super) struct Reader<'a> {
     pub(super) path: &'a str,
+    /// The text the statements' value spans index (a window's wrapper when re-reading one).
+    pub(super) source: &'a str,
     pub(super) out: ParsedBoard,
     pub(super) sites: Sites,
 }
@@ -135,12 +137,14 @@ fn read_board(path: &str, source: &str) -> (ParsedBoard, Option<Board>) {
     let syntax = parse_source(Dialect::CircuitLayout, source);
     let mut reader = Reader {
         path,
+        source,
         out: ParsedBoard {
             board: None,
             name: None,
             uses: Vec::new(),
             circuit: None,
             statements: Vec::new(),
+            routes: Vec::new(),
             spans: BTreeMap::new(),
             sites: BTreeMap::new(),
             block: None,
@@ -276,6 +280,17 @@ impl Reader<'_> {
     }
 
     pub(super) fn record(&mut self, group: Group, site: String, span: Span, item: Option<ItemId>) {
+        self.record_in(group, site, span, item, None);
+    }
+
+    fn record_in(
+        &mut self,
+        group: Group,
+        site: String,
+        span: Span,
+        item: Option<ItemId>,
+        route: Option<RouteKey>,
+    ) {
         if let Some(id) = item {
             self.out.sites.insert(id, site.clone());
         }
@@ -285,6 +300,7 @@ impl Reader<'_> {
             site,
             span,
             item,
+            route,
         });
     }
 
@@ -432,6 +448,7 @@ impl Reader<'_> {
         };
         // Pass 2: everything else, in source order.
         let mut sync: Option<(SyncSection, Span)> = None;
+        let mut routed: std::collections::HashSet<Option<String>> = Default::default();
         let mut outline_seen = false;
         let mut limits_seen = false;
         for statement in &statements {
@@ -482,7 +499,7 @@ impl Reader<'_> {
                 Ok(None) => {
                     self.out.diagnostics.push(diagnostic(
                         at,
-                        "expected a board statement such as `footprint`, `track` or `via`",
+                        "expected a board statement such as `footprint`, `route` or `pour`",
                     ));
                     continue;
                 }
@@ -623,6 +640,41 @@ impl Reader<'_> {
                         board.rooms.push(r);
                     }
                 }
+                words::ROUTE => {
+                    let net = h.name.as_ref().map(|(n, _)| n.clone());
+                    if !routed.insert(net.clone()) {
+                        self.out.diagnostics.push(diagnostic(
+                            at,
+                            match &net {
+                                Some(n) => format!(
+                                    "net `{n}` has a route already; a net's tracks and vias go in its one route"
+                                ),
+                                None => "the copper with no net has a route already; it goes in one `route = { … }`".into(),
+                            },
+                        ));
+                    }
+                    self.read_route(&mut board, &ctx, &h, at, &|s| s, &[]);
+                }
+                words::TRACK | words::ARC | words::VIA => {
+                    let net = h
+                        .name
+                        .as_ref()
+                        .map(|(n, _)| format!(" {}", name_text(n)))
+                        .unwrap_or_default();
+                    let list = if h.word == words::VIA {
+                        words::VIAS
+                    } else {
+                        words::TRACKS
+                    };
+                    self.out.diagnostics.push(diagnostic(
+                        at,
+                        format!(
+                            "a `{}` statement is replaced by its net's route since 0.7.4: write \
+                             `route{net} = {{ {list} = [{{ … }}] }}`, one route per net",
+                            h.word
+                        ),
+                    ));
+                }
                 w if ITEM_WORDS.contains(&w) => {
                     self.read_item(&mut board, &ctx, &h, at, None);
                 }
@@ -631,13 +683,14 @@ impl Reader<'_> {
                     format!(
                         "`{other}` does not start a board statement; expected stackup, region, \
                          outline, cutout, limits, net_class, rule, net, room, footprint, \
-                         fiducial, track, arc, via, pour, keepout, text, graphic, dimension, \
-                         package or sync"
+                         fiducial, route, pour, keepout, text, graphic, dimension, package or \
+                         sync"
                     ),
                 )),
             }
         }
         self.out.statements.sort_by_key(|s| s.span.start);
+        self.out.routes.sort_by_key(|r| r.span.start);
         if let Some((section, at)) = sync {
             board.sync = section.sync;
             let by_ref: HashMap<&str, ItemId> = board
@@ -709,32 +762,6 @@ impl Reader<'_> {
                 });
                 if let Some(f) = self.note(r) {
                     board.fiducials.insert(id, f);
-                }
-                Some(id)
-            }
-            words::TRACK | words::ARC => {
-                let word = if h.word == words::TRACK {
-                    words::TRACK
-                } else {
-                    words::ARC
-                };
-                let site = self.sites.indexed(word);
-                let id = reuse.unwrap_or_else(|| board.alloc());
-                self.record(Group::Copper, site, at, Some(id));
-                let r = ctx.track(id, word, h);
-                if let Some(t) = self.note(r) {
-                    board.tracks.insert(id, t);
-                }
-                Some(id)
-            }
-            words::VIA => {
-                let site = self.sites.indexed(words::VIA);
-                let id = reuse.unwrap_or_else(|| board.alloc());
-                self.record(Group::Via, site, at, Some(id));
-                let n = board.copper_count();
-                let r = ctx.via(id, h, n);
-                if let Some(v) = self.note(r) {
-                    board.vias.insert(id, v);
                 }
                 Some(id)
             }
@@ -825,5 +852,150 @@ impl Reader<'_> {
             }
             _ => None,
         }
+    }
+
+    /// Reads `route <net> = { tracks = [ … ], vias = [ … ] }` into `board`: one item per
+    /// track and via, in source order, under the ids `reuse` gives (by that order) or new
+    /// ones. `to_file` moves a span of [`Reader::source`] into the file. The items' ids, or
+    /// `None` when the route doesn't read.
+    pub(super) fn read_route(
+        &mut self,
+        board: &mut Board,
+        ctx: &Ctx,
+        h: &Head,
+        at: Span,
+        to_file: &dyn Fn(Span) -> Span,
+        reuse: &[Option<ItemId>],
+    ) -> Option<Vec<ItemId>> {
+        let net_name = h.name.as_ref().map(|(n, _)| n.clone());
+        let site = match &net_name {
+            Some(n) => self.sites.named(words::ROUTE, n),
+            None => words::ROUTE.to_owned(),
+        };
+        self.out.spans.insert(site.clone(), at);
+        let source = self.source;
+        let read = (|| {
+            let net = ctx.head_net(h)?;
+            let value = need_value(h)?;
+            let mut f = Fields::of(value, "route")?;
+            let mut lists = Vec::new();
+            for list in [RouteList::Tracks, RouteList::Vias] {
+                if let Some(v) = f.get(list.key()) {
+                    let V::List(items) = &v.v else {
+                        return Err(diagnostic(
+                            v.span,
+                            format!(
+                                "a route's `{}` are a list of records `[{{ … }}, …]`",
+                                list.key()
+                            ),
+                        ));
+                    };
+                    lists.push((list, v, items));
+                }
+            }
+            f.finish()?;
+            if lists.is_empty() {
+                return Err(diagnostic(
+                    value.span,
+                    "a route holds `tracks = [ … ]`, `vias = [ … ]` or both",
+                ));
+            }
+            lists.sort_by_key(|(_, v, _)| v.span.start);
+            Ok((net, lists))
+        })();
+        let (net, lists) = self.note(read)?;
+        let mut spans = Vec::with_capacity(lists.len());
+        let mut elements: Vec<(RouteList, &Val)> = Vec::new();
+        for (list, v, items) in &lists {
+            let items_span = trim_span(source, v.span);
+            spans.push(RouteListSpan {
+                list: *list,
+                entry: to_file(Span {
+                    start: entry_start(source, items_span.start, list.key()),
+                    end: items_span.end,
+                }),
+                items: to_file(items_span),
+            });
+            elements.extend(items.iter().map(|e| (*list, e)));
+        }
+        self.out.routes.push(RouteStatement {
+            net: net_name.clone(),
+            site,
+            span: at,
+            lists: spans,
+        });
+        let copper = board.copper_count();
+        let mut ids = Vec::with_capacity(elements.len());
+        for (k, (list, e)) in elements.into_iter().enumerate() {
+            let id = reuse
+                .get(k)
+                .copied()
+                .flatten()
+                .unwrap_or_else(|| board.alloc());
+            let span = to_file(trim_span(source, e.span));
+            let key = Some(RouteKey {
+                net: net_name.clone(),
+                list,
+            });
+            match list {
+                RouteList::Tracks => {
+                    let arc =
+                        matches!(&e.v, V::Rec(entries) if entries.iter().any(|(k, _)| k == "mid"));
+                    let word = if arc { words::ARC } else { words::TRACK };
+                    let site = self.sites.indexed(word);
+                    self.record_in(Group::Copper, site, span, Some(id), key);
+                    if let Some(t) = self.note(ctx.track(id, net, e)) {
+                        board.tracks.insert(id, t);
+                    }
+                }
+                RouteList::Vias => {
+                    let site = self.sites.indexed(words::VIA);
+                    self.record_in(Group::Via, site, span, Some(id), key);
+                    if let Some(v) = self.note(ctx.via(id, net, e, copper)) {
+                        board.vias.insert(id, v);
+                    }
+                }
+            }
+            ids.push(id);
+        }
+        Some(ids)
+    }
+}
+
+/// A route value's tracks and vias in source order, each with its list; what doesn't read as
+/// a list is left out (the reader reports it).
+pub(super) fn route_values(value: &Val) -> Vec<(RouteList, &Val)> {
+    let V::Rec(entries) = &value.v else {
+        return Vec::new();
+    };
+    let mut lists: Vec<(RouteList, &Val)> = entries
+        .iter()
+        .filter_map(|(k, v)| {
+            let list = [RouteList::Tracks, RouteList::Vias]
+                .into_iter()
+                .find(|l| l.key() == k)?;
+            Some((list, v))
+        })
+        .collect();
+    lists.sort_by_key(|(_, v)| v.span.start);
+    let mut out = Vec::new();
+    for (list, v) in lists {
+        if let V::List(items) = &v.v {
+            out.extend(items.iter().map(|e| (list, e)));
+        }
+    }
+    out
+}
+
+/// Where the entry `key = <value>` starts, its value starting at `value_start` of `source`.
+pub(super) fn entry_start(source: &str, value_start: usize, key: &str) -> usize {
+    let before = source[..value_start].trim_end();
+    let Some(before) = before.strip_suffix('=') else {
+        return value_start;
+    };
+    let before = before.trim_end();
+    match before.strip_suffix(key) {
+        Some(rest) => rest.len(),
+        None => value_start,
     }
 }

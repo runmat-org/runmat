@@ -50,7 +50,7 @@ assembly pegboard {
     pattern pegs = linear(seeds = [peg], direction = [1, 0, 0], spacing = 30 mm, count = 4)
     mirror pegs_far = {
         seeds = [pegs]
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
+        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
         hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
     }
 

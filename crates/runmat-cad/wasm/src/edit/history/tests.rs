@@ -42,7 +42,7 @@ fn statuses(text: &str) -> Vec<(String, String)> {
 
 #[test]
 fn rename_follows_references_in_the_part_and_its_drawings() {
-    let drawing = "import { plate } from \".\"\n\ndrawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = plate, at = [100, 100] mm, display = visible_lines)\n    }\n\n    annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n}\n";
+    let drawing = "import { plate } from \".\"\n\ndrawing plate {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = plate, at = [100, 100] mm, display = visible_lines)\n    }\n\n    annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n}\n";
     let files: Files = [("/p/plate.drawing".to_owned(), drawing.to_owned())].into();
     let out = run(
         PLATE,

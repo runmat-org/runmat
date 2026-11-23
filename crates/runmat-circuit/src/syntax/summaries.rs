@@ -55,6 +55,7 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "rule" => "A design rule: clearance, width or via size between items.",
         "room" => "An area components of a class stay inside.",
         "fiducial" => "A fiducial mark for assembly machines.",
+        "route" => "A net's copper: its tracks and vias.",
         "track" => "A copper track on one layer.",
         "arc" => "A curved copper track.",
         "via" => "A plated hole joining layers.",

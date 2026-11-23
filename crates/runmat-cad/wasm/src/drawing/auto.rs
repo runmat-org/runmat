@@ -176,7 +176,7 @@ pub fn auto(
     let mut lines: Vec<String> = Vec::new();
     let new_sheet = document.is_none_or(|d| d.sheets.is_empty());
     if document.is_none_or(|d| d.sheets.is_empty()) {
-        lines.push("    format a3 = {\n        size = { size = iso, name = A3 },\n        title_block = [\n            { label = \"Part number\", source = { source = property, name = part_number } },\n            { label = \"Material\", source = { source = property, name = material } },\n            { label = \"Scale\", source = { source = scale } },\n            { label = \"Sheet\", source = { source = sheet_number } }\n        ]\n    }\n".into());
+        lines.push("    format a3 = {\n        size = iso(name = A3),\n        title_block = [\n            { label = \"Part number\", source = property(name = part_number) },\n            { label = \"Material\", source = property(name = material) },\n            { label = \"Scale\", source = scale() },\n            { label = \"Sheet\", source = sheet_number() }\n        ]\n    }\n".into());
     }
     let (vf, vt, vr) = (fresh("front"), fresh("top"), fresh("right"));
     let p = |v: [f64; 2]| format!("[{}, {}] mm", v[0].round(), v[1].round());

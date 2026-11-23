@@ -42,7 +42,7 @@ assembly aircraft {
 
     mirror wing_mirror = {
         seeds = [wing_left]
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
+        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
         hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
     }
 

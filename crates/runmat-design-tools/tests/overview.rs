@@ -112,11 +112,11 @@ fn a_part_overview_links_its_study_and_drawing() {
 
 drawing plate {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = [
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = Rev, source = { source = revision } },
-            { label = Sheet, source = { source = sheet_number } },
+            { label = "Part number", source = property(name = part_number) },
+            { label = Rev, source = revision() },
+            { label = Sheet, source = sheet_number() },
         ]
     }
 

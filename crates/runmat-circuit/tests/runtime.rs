@@ -516,7 +516,7 @@ fn drawn_board_commands_take_canvas_points() {
         json!({ "points": [[6.0, 6.0]], "size": "0.3/0.6" }),
         vec![],
     );
-    added(&out, "via");
+    added(&out, "drill = 0.3 mm");
     let square = json!([[2.0, 2.0], [12.0, 2.0], [12.0, 9.0], [2.0, 9.0]]);
     let out = run(
         "board.pour",

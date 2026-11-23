@@ -5,12 +5,7 @@ assembly frame {
     instance web : frame_std = {
         configuration = {
             select = switch
-            cases = [
-                {
-                    when = range(axis = msn, min = 41)
-                    select = { select = named, name = heavy }
-                },
-            ]
+            cases = [{ when = range(axis = msn, min = 41), select = named(name = heavy) }]
             otherwise = { select = named, name = std }
         }
     }

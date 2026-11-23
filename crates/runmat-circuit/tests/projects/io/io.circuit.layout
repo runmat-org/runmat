@@ -53,215 +53,275 @@ layout io {
     footprint C6 = { package = C_0402_1005Metric_IPCN, at = [49, 20] mm, value = "100 nF ±10%", pads = { "1" = "/ch[1]/INF", "2" = GND }, properties = { "param:capacitance" = "100 nF ±10%", "param:voltage_rating" = "16 V" } }
     footprint C4 = { package = C_0402_1005Metric_IPCN, at = [59, 18] mm, value = "100 nF ±10%", pads = { "1" = "+5V", "2" = GND }, properties = { "param:capacitance" = "100 nF ±10%", "param:voltage_rating" = "16 V" } }
     footprint C5 = { package = C_0402_1005Metric_IPCN, at = [49, 18] mm, value = "100 nF ±10%", pads = { "1" = GND, "2" = "-5V" }, properties = { "param:capacitance" = "100 nF ±10%", "param:voltage_rating" = "16 V" } }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [15.5, 25.5] mm, to = [16, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [16.5, 25.5] mm, to = [17, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [17.5, 25.5] mm, to = [18, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [18.5, 25.5] mm, to = [19, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [19.5, 25.5] mm, to = [20, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [20.5, 25.5] mm, to = [21, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [21.5, 25.5] mm, to = [22, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [22.5, 25.5] mm, to = [23, 25] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [7.5, 24.5] mm, to = [7, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [8.5, 24.5] mm, to = [8, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [9.5, 24.5] mm, to = [9, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [10.5, 24.5] mm, to = [10, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [11.5, 24.5] mm, to = [11, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [12.5, 24.5] mm, to = [12, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [13.5, 24.5] mm, to = [13, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [14.5, 24.5] mm, to = [14, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [15.5, 24.5] mm, to = [16, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [16.5, 24.5] mm, to = [17, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [17.5, 24.5] mm, to = [18, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [18.5, 24.5] mm, to = [19, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [19.5, 24.5] mm, to = [20, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [20.5, 24.5] mm, to = [21, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [21.5, 24.5] mm, to = [22, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [22.5, 24.5] mm, to = [23, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [7.5, 23.5] mm, to = [7, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [8.5, 23.5] mm, to = [8, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [9.5, 23.5] mm, to = [9, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [10.5, 23.5] mm, to = [10, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [11.5, 23.5] mm, to = [11, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [12.5, 23.5] mm, to = [12, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [13.5, 23.5] mm, to = [13, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [14.5, 23.5] mm, to = [14, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [15.5, 23.5] mm, to = [16, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [16.5, 23.5] mm, to = [17, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [17.5, 23.5] mm, to = [18, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [18.5, 23.5] mm, to = [19, 23] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [96.6225, 24] mm, to = [95.7225, 24] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [87.6225, 10] mm, to = [86.7225, 10] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [37.175, 20] mm, to = [36.275, 20] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [44.6225, 18] mm, to = [44.6225, 18.7] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [51.175, 20] mm, to = [50.275, 20] mm }
-    track "+5V" = { layer = F.Cu, width = 0.3 mm, from = [58.6225, 18] mm, to = [58.6225, 18.7] mm }
-    track "-5V" = { layer = F.Cu, width = 0.3 mm, from = [42.825, 20] mm, to = [43.725, 20] mm }
-    track "-5V" = { layer = F.Cu, width = 0.3 mm, from = [35.3775, 18] mm, to = [35.3775, 18.7] mm }
-    track "-5V" = { layer = F.Cu, width = 0.3 mm, from = [56.825, 20] mm, to = [57.725, 20] mm }
-    track "-5V" = { layer = F.Cu, width = 0.3 mm, from = [49.3775, 18] mm, to = [49.3775, 18.7] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [19.5, 23.5] mm, to = [20, 23] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [20.5, 23.5] mm, to = [21, 23] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [21.5, 23.5] mm, to = [22, 23] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [22.5, 23.5] mm, to = [23, 23] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [7.5, 22.5] mm, to = [7, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [8.5, 22.5] mm, to = [8, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [9.5, 22.5] mm, to = [9, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [10.5, 22.5] mm, to = [10, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [11.5, 22.5] mm, to = [11, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [12.5, 22.5] mm, to = [12, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [13.5, 22.5] mm, to = [13, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [14.5, 22.5] mm, to = [14, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [15.5, 22.5] mm, to = [16, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [16.5, 22.5] mm, to = [17, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [17.5, 22.5] mm, to = [18, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [18.5, 22.5] mm, to = [19, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [19.5, 22.5] mm, to = [20, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [20.5, 22.5] mm, to = [21, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [21.5, 22.5] mm, to = [22, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [22.5, 22.5] mm, to = [23, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [97.3775, 24] mm, to = [98.9775, 24] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [88.3775, 10] mm, to = [89.9775, 10] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [37.175, 19.35] mm, to = [35.925, 19.35] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [42.825, 19.35] mm, to = [44.075, 19.35] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [42.825, 20.65] mm, to = [44.075, 20.65] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [45.3775, 22] mm, to = [46.9775, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [35.3775, 20] mm, to = [35.3775, 20.7] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [45.3775, 18] mm, to = [46.9775, 18] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [34.6225, 18] mm, to = [33.7225, 18] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [51.175, 19.35] mm, to = [49.925, 19.35] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [56.825, 19.35] mm, to = [58.075, 19.35] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [56.825, 20.65] mm, to = [58.075, 20.65] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [59.3775, 22] mm, to = [60.9775, 22] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [49.3775, 20] mm, to = [49.3775, 20.7] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [59.3775, 18] mm, to = [60.9775, 18] mm }
-    track GND = { layer = F.Cu, width = 0.3 mm, from = [48.6225, 18] mm, to = [47.7225, 18] mm }
-    track "/ch[0]/INF" = { layer = F.Cu, width = 0.15 mm, from = [35.3775, 22] mm, to = [35.3775, 22.7] mm }
-    track "/ch[0]/INF" = { layer = F.Cu, width = 0.15 mm, from = [34.6225, 20] mm, to = [33.7225, 20] mm }
-    track "/ch[0]/INF" = { layer = F.Cu, width = 0.15 mm, from = [35.3775, 22.7] mm, to = [33.7225, 22.7] mm }
-    track "/ch[0]/INF" = { layer = B.Cu, width = 0.15 mm, from = [33.7225, 22.7] mm, to = [33.7225, 20] mm }
-    track "/ch[0]/TIE_C" = { layer = F.Cu, width = 0.15 mm, from = [42.825, 18.05] mm, to = [43.725, 18.05] mm }
-    track "/ch[0]/TIE_C" = { layer = F.Cu, width = 0.15 mm, from = [42.825, 18.7] mm, to = [43.725, 18.7] mm }
-    track "/ch[0]/TIE_C" = { layer = B.Cu, width = 0.15 mm, from = [43.725, 18.05] mm, to = [43.725, 18.7] mm }
-    track "/ch[1]/FBK" = { layer = F.Cu, width = 0.15 mm, from = [51.175, 21.3] mm, to = [48.875, 21.3] mm }
-    track "/ch[1]/FBK" = { layer = F.Cu, width = 0.15 mm, from = [58.6225, 22] mm, to = [58.6225, 22.7] mm }
-    track "/ch[1]/FBK" = { layer = F.Cu, width = 0.15 mm, from = [58.6225, 20] mm, to = [58.6225, 21.2] mm }
-    track "/ch[1]/FBK" = { layer = B.Cu, width = 0.15 mm, from = [48.875, 21.3] mm, to = [48.875, 23.25] mm }
-    track "/ch[1]/FBK" = { layer = F.Cu, width = 0.15 mm, from = [48.875, 23.25] mm, to = [58.6225, 23.25] mm }
-    track "/ch[1]/FBK" = { layer = B.Cu, width = 0.15 mm, from = [58.6225, 23.25] mm, to = [58.6225, 21.2] mm }
-    track "/ch[1]/FBK" = { layer = B.Cu, width = 0.15 mm, from = [58.6225, 21.2] mm, to = [58.6225, 22.7] mm }
-    track "/ch[1]/TIE_B" = { layer = F.Cu, width = 0.15 mm, from = [51.175, 18.7] mm, to = [50.275, 18.7] mm }
-    track "/ch[1]/TIE_B" = { layer = F.Cu, width = 0.15 mm, from = [51.175, 18.05] mm, to = [50.275, 18.05] mm }
-    track "/ch[1]/TIE_B" = { layer = B.Cu, width = 0.15 mm, from = [50.275, 18.7] mm, to = [50.275, 18.05] mm }
-    track "/ch[1]/TIE_D" = { layer = F.Cu, width = 0.15 mm, from = [56.825, 21.3] mm, to = [57.725, 21.3] mm }
-    track "/ch[1]/TIE_D" = { layer = F.Cu, width = 0.15 mm, from = [56.825, 21.95] mm, to = [57.725, 21.95] mm }
-    track "/ch[1]/TIE_D" = { layer = B.Cu, width = 0.15 mm, from = [57.725, 21.3] mm, to = [57.725, 21.95] mm }
-    track ADC1 = { layer = F.Cu, width = 0.15 mm, from = [8.5, 37.5] mm, to = [8, 38] mm }
-    track ADC1 = { layer = F.Cu, width = 0.15 mm, from = [51.175, 21.95] mm, to = [50.275, 21.95] mm }
-    track ADC1 = { layer = F.Cu, width = 0.15 mm, from = [59.3775, 20] mm, to = [60.9775, 20] mm }
-    track ADC1 = { layer = F.Cu, width = 0.15 mm, from = [8, 38] mm, to = [50.275, 38] mm }
-    track ADC1 = { layer = B.Cu, width = 0.15 mm, from = [50.275, 38] mm, to = [50.275, 21.95] mm }
-    track AIN1 = { layer = F.Cu, width = 0.15 mm, from = [48.6225, 22] mm, to = [47.7225, 22] mm }
-    via "+5V" = { at = [16, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [17, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [18, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [19, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [20, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [21, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [22, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [23, 25] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [7, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [8, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [9, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [10, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [11, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [12, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [13, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [14, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [16, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [17, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [18, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [19, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [20, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [21, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [22, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [23, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [7, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [8, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [9, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [10, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [11, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [12, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [13, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [14, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [16, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [17, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [18, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [19, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [95.7225, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [86.7225, 10] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [36.275, 20] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [44.6225, 18.7] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [50.275, 20] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "+5V" = { at = [58.6225, 18.7] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "-5V" = { at = [43.725, 20] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "-5V" = { at = [35.3775, 18.7] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "-5V" = { at = [57.725, 20] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "-5V" = { at = [49.3775, 18.7] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [20, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [21, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [22, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [23, 23] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [7, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [8, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [9, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [10, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [11, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [12, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [13, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [14, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [16, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [17, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [18, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [19, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [20, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [21, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [22, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [23, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [98.9775, 24] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [89.9775, 10] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [35.925, 19.35] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [44.075, 19.35] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [44.075, 20.65] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [46.9775, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [35.3775, 20.7] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [46.9775, 18] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [33.7225, 18] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [49.925, 19.35] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [58.075, 19.35] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [58.075, 20.65] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [60.9775, 22] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [49.3775, 20.7] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [60.9775, 18] mm, size = 0.5 mm, drill = 0.25 mm }
-    via GND = { at = [47.7225, 18] mm, size = 0.5 mm, drill = 0.25 mm }
-    via "/ch[0]/INF" = { at = [35.3775, 22.7] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[0]/INF" = { at = [33.7225, 20] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[0]/INF" = { at = [33.7225, 22.7] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[0]/TIE_C" = { at = [43.725, 18.05] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[0]/TIE_C" = { at = [43.725, 18.7] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/FBK" = { at = [48.875, 21.3] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/FBK" = { at = [58.6225, 22.7] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/FBK" = { at = [58.6225, 21.2] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/FBK" = { at = [48.875, 23.25] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/FBK" = { at = [58.6225, 23.25] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/TIE_B" = { at = [50.275, 18.7] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/TIE_B" = { at = [50.275, 18.05] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/TIE_D" = { at = [57.725, 21.3] mm, size = 0.45 mm, drill = 0.2 mm }
-    via "/ch[1]/TIE_D" = { at = [57.725, 21.95] mm, size = 0.45 mm, drill = 0.2 mm }
-    via ADC1 = { at = [8, 38] mm, size = 0.45 mm, drill = 0.2 mm }
-    via ADC1 = { at = [50.275, 21.95] mm, size = 0.45 mm, drill = 0.2 mm }
-    via ADC1 = { at = [60.9775, 20] mm, size = 0.45 mm, drill = 0.2 mm }
-    via ADC1 = { at = [50.275, 38] mm, size = 0.45 mm, drill = 0.2 mm }
-    via AIN1 = { at = [47.7225, 22] mm, size = 0.45 mm, drill = 0.2 mm }
+    route "+5V" = {
+        tracks = [
+            { layer = F.Cu, width = 0.3 mm, from = [15.5, 25.5] mm, to = [16, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [16.5, 25.5] mm, to = [17, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [17.5, 25.5] mm, to = [18, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [18.5, 25.5] mm, to = [19, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [19.5, 25.5] mm, to = [20, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [20.5, 25.5] mm, to = [21, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [21.5, 25.5] mm, to = [22, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [22.5, 25.5] mm, to = [23, 25] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [7.5, 24.5] mm, to = [7, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [8.5, 24.5] mm, to = [8, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [9.5, 24.5] mm, to = [9, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [10.5, 24.5] mm, to = [10, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [11.5, 24.5] mm, to = [11, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [12.5, 24.5] mm, to = [12, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [13.5, 24.5] mm, to = [13, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [14.5, 24.5] mm, to = [14, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [15.5, 24.5] mm, to = [16, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [16.5, 24.5] mm, to = [17, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [17.5, 24.5] mm, to = [18, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [18.5, 24.5] mm, to = [19, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [19.5, 24.5] mm, to = [20, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [20.5, 24.5] mm, to = [21, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [21.5, 24.5] mm, to = [22, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [22.5, 24.5] mm, to = [23, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [7.5, 23.5] mm, to = [7, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [8.5, 23.5] mm, to = [8, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [9.5, 23.5] mm, to = [9, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [10.5, 23.5] mm, to = [10, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [11.5, 23.5] mm, to = [11, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [12.5, 23.5] mm, to = [12, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [13.5, 23.5] mm, to = [13, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [14.5, 23.5] mm, to = [14, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [15.5, 23.5] mm, to = [16, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [16.5, 23.5] mm, to = [17, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [17.5, 23.5] mm, to = [18, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [18.5, 23.5] mm, to = [19, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [96.6225, 24] mm, to = [95.7225, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [87.6225, 10] mm, to = [86.7225, 10] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [37.175, 20] mm, to = [36.275, 20] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [44.6225, 18] mm, to = [44.6225, 18.7] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [51.175, 20] mm, to = [50.275, 20] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [58.6225, 18] mm, to = [58.6225, 18.7] mm },
+        ]
+        vias = [
+            { at = [16, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [17, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [18, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [19, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [20, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [21, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [22, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [23, 25] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [7, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [8, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [9, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [10, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [11, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [12, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [13, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [14, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [16, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [17, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [18, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [19, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [20, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [21, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [22, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [23, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [7, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [8, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [9, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [10, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [11, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [12, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [13, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [14, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [16, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [17, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [18, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [19, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [95.7225, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [86.7225, 10] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [36.275, 20] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [44.6225, 18.7] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [50.275, 20] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [58.6225, 18.7] mm, size = 0.5 mm, drill = 0.25 mm },
+        ]
+    }
+    route "-5V" = {
+        tracks = [
+            { layer = F.Cu, width = 0.3 mm, from = [42.825, 20] mm, to = [43.725, 20] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [35.3775, 18] mm, to = [35.3775, 18.7] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [56.825, 20] mm, to = [57.725, 20] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [49.3775, 18] mm, to = [49.3775, 18.7] mm },
+        ]
+        vias = [
+            { at = [43.725, 20] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [35.3775, 18.7] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [57.725, 20] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [49.3775, 18.7] mm, size = 0.5 mm, drill = 0.25 mm },
+        ]
+    }
+    route "/ch[0]/INF" = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [35.3775, 22] mm, to = [35.3775, 22.7] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [34.6225, 20] mm, to = [33.7225, 20] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [35.3775, 22.7] mm, to = [33.7225, 22.7] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [33.7225, 22.7] mm, to = [33.7225, 20] mm },
+        ]
+        vias = [
+            { at = [35.3775, 22.7] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [33.7225, 20] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [33.7225, 22.7] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route "/ch[0]/TIE_C" = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [42.825, 18.05] mm, to = [43.725, 18.05] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [42.825, 18.7] mm, to = [43.725, 18.7] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [43.725, 18.05] mm, to = [43.725, 18.7] mm },
+        ]
+        vias = [
+            { at = [43.725, 18.05] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [43.725, 18.7] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route "/ch[1]/FBK" = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [51.175, 21.3] mm, to = [48.875, 21.3] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [58.6225, 22] mm, to = [58.6225, 22.7] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [58.6225, 20] mm, to = [58.6225, 21.2] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [48.875, 21.3] mm, to = [48.875, 23.25] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [48.875, 23.25] mm, to = [58.6225, 23.25] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [58.6225, 23.25] mm, to = [58.6225, 21.2] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [58.6225, 21.2] mm, to = [58.6225, 22.7] mm },
+        ]
+        vias = [
+            { at = [48.875, 21.3] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [58.6225, 22.7] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [58.6225, 21.2] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [48.875, 23.25] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [58.6225, 23.25] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route "/ch[1]/TIE_B" = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [51.175, 18.7] mm, to = [50.275, 18.7] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [51.175, 18.05] mm, to = [50.275, 18.05] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [50.275, 18.7] mm, to = [50.275, 18.05] mm },
+        ]
+        vias = [
+            { at = [50.275, 18.7] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [50.275, 18.05] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route "/ch[1]/TIE_D" = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [56.825, 21.3] mm, to = [57.725, 21.3] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [56.825, 21.95] mm, to = [57.725, 21.95] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [57.725, 21.3] mm, to = [57.725, 21.95] mm },
+        ]
+        vias = [
+            { at = [57.725, 21.3] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [57.725, 21.95] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route ADC1 = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [8.5, 37.5] mm, to = [8, 38] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [51.175, 21.95] mm, to = [50.275, 21.95] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [59.3775, 20] mm, to = [60.9775, 20] mm },
+            { layer = F.Cu, width = 0.15 mm, from = [8, 38] mm, to = [50.275, 38] mm },
+            { layer = B.Cu, width = 0.15 mm, from = [50.275, 38] mm, to = [50.275, 21.95] mm },
+        ]
+        vias = [
+            { at = [8, 38] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [50.275, 21.95] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [60.9775, 20] mm, size = 0.45 mm, drill = 0.2 mm },
+            { at = [50.275, 38] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route AIN1 = {
+        tracks = [
+            { layer = F.Cu, width = 0.15 mm, from = [48.6225, 22] mm, to = [47.7225, 22] mm },
+        ]
+        vias = [
+            { at = [47.7225, 22] mm, size = 0.45 mm, drill = 0.2 mm },
+        ]
+    }
+    route GND = {
+        tracks = [
+            { layer = F.Cu, width = 0.3 mm, from = [19.5, 23.5] mm, to = [20, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [20.5, 23.5] mm, to = [21, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [21.5, 23.5] mm, to = [22, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [22.5, 23.5] mm, to = [23, 23] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [7.5, 22.5] mm, to = [7, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [8.5, 22.5] mm, to = [8, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [9.5, 22.5] mm, to = [9, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [10.5, 22.5] mm, to = [10, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [11.5, 22.5] mm, to = [11, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [12.5, 22.5] mm, to = [12, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [13.5, 22.5] mm, to = [13, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [14.5, 22.5] mm, to = [14, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [15.5, 22.5] mm, to = [16, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [16.5, 22.5] mm, to = [17, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [17.5, 22.5] mm, to = [18, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [18.5, 22.5] mm, to = [19, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [19.5, 22.5] mm, to = [20, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [20.5, 22.5] mm, to = [21, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [21.5, 22.5] mm, to = [22, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [22.5, 22.5] mm, to = [23, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [97.3775, 24] mm, to = [98.9775, 24] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [88.3775, 10] mm, to = [89.9775, 10] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [37.175, 19.35] mm, to = [35.925, 19.35] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [42.825, 19.35] mm, to = [44.075, 19.35] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [42.825, 20.65] mm, to = [44.075, 20.65] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [45.3775, 22] mm, to = [46.9775, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [35.3775, 20] mm, to = [35.3775, 20.7] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [45.3775, 18] mm, to = [46.9775, 18] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [34.6225, 18] mm, to = [33.7225, 18] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [51.175, 19.35] mm, to = [49.925, 19.35] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [56.825, 19.35] mm, to = [58.075, 19.35] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [56.825, 20.65] mm, to = [58.075, 20.65] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [59.3775, 22] mm, to = [60.9775, 22] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [49.3775, 20] mm, to = [49.3775, 20.7] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [59.3775, 18] mm, to = [60.9775, 18] mm },
+            { layer = F.Cu, width = 0.3 mm, from = [48.6225, 18] mm, to = [47.7225, 18] mm },
+        ]
+        vias = [
+            { at = [20, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [21, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [22, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [23, 23] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [7, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [8, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [9, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [10, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [11, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [12, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [13, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [14, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [16, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [17, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [18, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [19, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [20, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [21, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [22, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [23, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [98.9775, 24] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [89.9775, 10] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [35.925, 19.35] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [44.075, 19.35] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [44.075, 20.65] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [46.9775, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [35.3775, 20.7] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [46.9775, 18] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [33.7225, 18] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [49.925, 19.35] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [58.075, 19.35] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [58.075, 20.65] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [60.9775, 22] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [49.3775, 20.7] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [60.9775, 18] mm, size = 0.5 mm, drill = 0.25 mm },
+            { at = [47.7225, 18] mm, size = 0.5 mm, drill = 0.25 mm },
+        ]
+    }
     pour GND = { name = GND, layers = [In1.Cu, In2.Cu], outline = [[1, 1], [106, 1], [106, 48], [1, 48]] mm }
     pour "+5V" = { name = "+5V", layers = [In2.Cu], outline = [[1, 1], [106, 1], [106, 48], [1, 48]] mm, priority = 1 }
     package "BGA-256_16x16_17x17mm_Layout16x16_P1mm_Ball0.5mm_IPCN" = {

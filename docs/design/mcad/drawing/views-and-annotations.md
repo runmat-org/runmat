@@ -50,14 +50,14 @@ import { bracket } from "./bracket.part"
 
 drawing bracket {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = literal, text = "Mounting bracket" } },
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Material", source = { source = property, name = material } },
-            { label = "Scale", source = { source = scale } },
-            { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } },
+            { label = "Title", source = literal(text = "Mounting bracket") },
+            { label = "Part number", source = property(name = part_number) },
+            { label = "Material", source = property(name = material) },
+            { label = "Scale", source = scale() },
+            { label = "Sheet", source = sheet_number() },
+            { label = "Rev", source = revision() },
         ]
     }
 
@@ -86,8 +86,8 @@ drawing bracket {
 
 `format <name> = { size, title_block }` defines a sheet format:
 
-- `size = { size = iso, name = A3 }` for an ISO size, `size = ansi` for an ANSI size, or `custom` dimensions.
-- `title_block` lists fields, each a label and a source: `literal` text, a `property` of the model (`part_number`, `material`, `description`, `drawn_by`), the `revision`, the `sheet_number`, the `sheet_count`, the `scale`, or an `image`: `{ label = "", source = { source = image, file = "logo.svg" } }` draws an SVG logo's outlines in its cell. A property reads the active configuration's value, so each configuration's drawing carries its own part number.
+- `size = iso(name = A3)` for an ISO size, `size = ansi(name = D)` for an ANSI size, or `size = custom(…)` dimensions. A size, a title-block source and the other variants of fields that also hold plain values are always calls, so a source with no settings is written `scale()`.
+- `title_block` lists fields, each a label and a source: `literal` text, a `property` of the model (`part_number`, `material`, `description`, `drawn_by`), the `revision`, the `sheet_number`, the `sheet_count`, the `scale`, or an `image`: `{ label = "", source = image(file = "logo.svg") }` draws an SVG logo's outlines in its cell. A property reads the active configuration's value, so each configuration's drawing carries its own part number.
 - The title block is laid out once (ISO 7200: 180 mm wide with 10 mm rows, a second column once it has more than four fields, and the projection symbol beside it) and drawn the same way on the sheet and in every export.
 
 `sheet <name> { … }` adds a sheet. Its block sets `format`, `scale` and `projection` (`first_angle` or `third_angle`), and holds the sheet's views and tables. A scale is a fraction of whole numbers: `scale = 1/2` draws one unit on the sheet for two of the model, and `scale = 2/1` draws the model twice its size. The sheet's number in the title block is its position in the file: the first sheet is sheet 1.
@@ -113,8 +113,8 @@ import { bracket as bracket_2 } from ".."
 
 drawing bracket_shop {
     format a3 = {
-        size = { size = iso, name = A3 }
-        title_block = [{ label = "Sheet", source = { source = sheet_number } }]
+        size = iso(name = A3)
+        title_block = [{ label = "Sheet", source = sheet_number() }]
     }
 
     sheet s1 {

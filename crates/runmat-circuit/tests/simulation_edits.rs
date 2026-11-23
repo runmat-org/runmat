@@ -112,7 +112,7 @@ fn a_pin_probe_adds_the_current_into_the_pin() {
     let out = edit(&text, "simulate.probe", json!({ "at": "R1.2" })).unwrap();
     assert_eq!(
         line_diff(&text, &out).0,
-        vec!["        probe = [net.IN, \"R1.2\"]".to_string()]
+        vec!["        probe = [net.IN, R1.\"2\"]".to_string()]
     );
     let sim = &parse_circuit(PATH, &out).design.unwrap().simulations["lowpass"];
     assert_eq!(

@@ -2,8 +2,9 @@
 //!
 //! A layout file holds one board: its stackups, outline, rules, nets, placement, copper and
 //! annotations, the packages its footprints use, and the `sync { }` section
-//! ([`super::layout`]). Every item is one statement, and every statement but the stackup and
-//! package blocks is one line, so a board with 10k tracks diffs line by line.
+//! ([`super::layout`]). Every item is one statement, except tracks and vias: a net's copper is
+//! one `route` record, its tracks and vias one per line. Every statement but the stackup,
+//! route and package blocks is one line, so a board with 10k tracks diffs line by line.
 //!
 //! ```text
 //! import { ctl } from "./ctl.circuit"
@@ -28,10 +29,20 @@
 //!     room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]] mm, members = [R1, C1] }
 //!     footprint R1 = { package = R0402, at = [10.5, 20] mm, rotation = 90 deg, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
 //!     fiducial FID1 = { at = [3, 3] mm, diameter = 1 mm, opening = 2 mm }
-//!     track GND = { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm }
-//!     arc SW = { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm }
-//!     track = { layer = B.Cu, width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm }
-//!     via GND = { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm, layers = [F.Cu, In1.Cu] }
+//!     route GND = {
+//!         tracks = [
+//!             { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm },
+//!             { layer = F.Cu, width = 0.25 mm, from = [30, 20] mm, mid = [31, 21] mm, to = [32, 20] mm },
+//!         ]
+//!         vias = [
+//!             { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm, layers = [F.Cu, In1.Cu] },
+//!         ]
+//!     }
+//!     route = {
+//!         tracks = [
+//!             { layer = B.Cu, width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm },
+//!         ]
+//!     }
 //!     pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]] mm, priority = 1 }
 //!     keepout antenna = { outline = [[…]], layers = [F.Cu], tracks = true, vias = true, pours = true }
 //!     text "REV A" = { layer = F.SilkS, at = [90, 5] mm, size = 1 mm, thickness = 0.15 mm }
@@ -52,14 +63,17 @@
 //! - **Lengths** carry their unit and are exact to the nanometre (`0.25 mm`, `50 mil`); a list
 //!   of lengths takes one trailing unit (`[10, 20] mm`). **Angles** carry an angle unit
 //!   (`90 deg`). The printer writes millimetres and degrees.
-//! - **Nets** are named where they are used (`track GND = …`); a statement with no net leaves
-//!   out the name (`track = …`). Every net is declared with `net <name> [: <class>]`.
+//! - **Nets** are named where they are used (`route GND = …`, `pour GND = …`); copper with no
+//!   net is one unnamed `route = { … }`. Every net is declared with `net <name> [: <class>]`,
+//!   and a net has one route. A track with `mid` is an arc through that point.
 //! - **Footprints** name their package; the package is defined once in the file, so a layout
 //!   is self-contained. The link from a footprint to its schematic component lives only in
 //!   `sync { }`.
 //! - A field at its default is left out (`rotation = 0 deg`, `side = top`, `locked = false`).
-//! - **Sites** key each statement (`footprint.R1`, `track[17]`, `net.GND`, `package.R0402`)
-//!   and map to its span, for diagnostics, selection and structured edits ([`ParsedBoard`]).
+//! - **Sites** key each statement (`footprint.R1`, `route.GND`, `net.GND`, `package.R0402`)
+//!   and each track and via of a route (`track[17]`, `arc[2]`, `via[4]`, numbered in source
+//!   order across routes), and map to its span, for diagnostics, selection and structured edits
+//!   ([`ParsedBoard`]).
 //!
 //! The reader assigns item ids in source order; [`canonical`] renumbers a board the same way,
 //! so `parse(print(b)) == canonical(b)` and printing is a fixed point.
@@ -101,13 +115,12 @@ mod repackage;
 pub(crate) use reparse::{item_of, read_window, window_items, window_replaced};
 pub use reparse::{reparse_board, reparse_board_keeping, BoardDelta, BoardItem};
 
-/// The words of item statements: each reads into one board item with its own id.
-const ITEM_WORDS: [&str; 10] = [
+/// The words of item statements: each reads into one board item with its own id, except a
+/// route, which reads into one item per track and via.
+const ITEM_WORDS: [&str; 8] = [
     words::FOOTPRINT,
     words::FIDUCIAL,
-    words::TRACK,
-    words::ARC,
-    words::VIA,
+    words::ROUTE,
     words::POUR,
     words::KEEPOUT,
     words::TEXT,
@@ -139,24 +152,74 @@ pub enum Group {
     Sync,
 }
 
-/// One statement as the printer writes it.
+/// A route's two lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RouteList {
+    Tracks,
+    Vias,
+}
+
+impl RouteList {
+    pub fn key(self) -> &'static str {
+        match self {
+            RouteList::Tracks => words::TRACKS,
+            RouteList::Vias => words::VIAS,
+        }
+    }
+}
+
+/// Where a track or via is written: its net's route (`None` for the net-less route) and list.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RouteKey {
+    pub net: Option<String>,
+    pub list: RouteList,
+}
+
+/// One statement as the printer writes it. A route prints as its tracks and vias, one
+/// [`Printed`] each, with their [`RouteKey`]; [`print_board`] writes the route around them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Printed {
     pub group: Group,
     pub site: String,
-    /// The statement, its first line unindented and the rest indented for a layout block.
+    /// The statement, its first line unindented and the rest indented for a layout block; a
+    /// track or via is its record (`{ … }`).
     pub text: String,
     pub item: Option<ItemId>,
+    pub route: Option<RouteKey>,
 }
 
-/// One statement as the reader found it.
+/// One statement as the reader found it, or one track or via of a route (with its
+/// [`RouteKey`]; the route itself is in [`ParsedBoard::routes`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoardStatement {
     pub group: Group,
     pub site: String,
-    /// The statement without surrounding trivia.
+    /// The statement without surrounding trivia; a track or via: its record, `{` to `}`.
     pub span: Span,
     pub item: Option<ItemId>,
+    pub route: Option<RouteKey>,
+}
+
+/// A route statement as the reader found it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouteStatement {
+    /// The net's name, `None` for the net-less route.
+    pub net: Option<String>,
+    /// `route.<net>`, or `route` for the net-less route.
+    pub site: String,
+    pub span: Span,
+    /// Its lists, in source order.
+    pub lists: Vec<RouteListSpan>,
+}
+
+/// Where a route's list is written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RouteListSpan {
+    pub list: RouteList,
+    /// The entry, `tracks` to `]`.
+    pub entry: Span,
+    /// The list, `[` to `]`.
+    pub items: Span,
 }
 
 /// A parsed `.circuit.layout` file.
@@ -169,8 +232,11 @@ pub struct ParsedBoard {
     pub uses: Vec<UseItem>,
     /// The layout's `circuit = <name>` field: the imported name of the circuit it lays out.
     pub circuit: Option<String>,
-    /// Every statement the reader took, in source order.
+    /// Every statement the reader took, in source order, with each route's tracks and vias in
+    /// place of the route.
     pub statements: Vec<BoardStatement>,
+    /// The route statements, in source order.
+    pub routes: Vec<RouteStatement>,
     /// Site → statement span.
     pub spans: BTreeMap<String, Span>,
     /// Item → its statement's site.

@@ -7,19 +7,19 @@ import { angle_bracket } from "./angle_bracket.part"
 
 drawing angle_bracket {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         standard = asme
         title_block = [
-            { label = "Title", source = { source = property, name = description } },
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Material", source = { source = property, name = material } },
-            { label = "Finish", source = { source = literal, text = "Clear anodize, MIL-A-8625 Type II" } },
-            { label = "Drawn", source = { source = literal, text = "RunMat Design" } },
-            { label = "Checked", source = { source = literal, text = "Engineering" } },
-            { label = "Date", source = { source = literal, text = "2026-11-06" } },
-            { label = "Scale", source = { source = scale } },
-            { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } },
+            { label = "Title", source = property(name = description) },
+            { label = "Part number", source = property(name = part_number) },
+            { label = "Material", source = property(name = material) },
+            { label = "Finish", source = literal(text = "Clear anodize, MIL-A-8625 Type II") },
+            { label = "Drawn", source = literal(text = "RunMat Design") },
+            { label = "Checked", source = literal(text = "Engineering") },
+            { label = "Date", source = literal(text = "2026-11-06") },
+            { label = "Scale", source = scale() },
+            { label = "Sheet", source = sheet_number() },
+            { label = "Rev", source = revision() },
         ]
     }
 

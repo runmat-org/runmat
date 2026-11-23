@@ -37,6 +37,9 @@ impl ValueSyntax for SheetValues<'_> {
     fn wrapped_variant(&self, key: &str, variant: &str) -> bool {
         self.0.wrapped_variant(key, variant)
     }
+    fn call_variant(&self, key: &str) -> bool {
+        self.0.call_variant(key)
+    }
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
         match key {
             AT => Some(lower_position(expr)),

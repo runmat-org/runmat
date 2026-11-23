@@ -150,7 +150,7 @@ fn a_step_needs_an_exploded_view() {
 
 /// A row of three pegs (`pegs`: the seed and two instances) and its mirror image across
 /// y = 0 (`pegs_port`), with an exploded view that names each as a whole.
-const PEGS: &str = "import { block } from \".\"\n\nassembly stack {\n    instance base : block\n    instance peg : block = {\n        placement = offset(translation = [0 mm, 30 mm, 15 mm])\n    }\n    pattern pegs = linear(seeds = [peg], direction = [1, 0, 0], spacing = 30 mm, count = 3)\n    mirror pegs_port = {\n        seeds = [pegs]\n        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }\n        hand = symmetric(point = [10 mm, 10 mm, 0 mm], normal = [0, 1, 0])\n    }\n    exploded open = {\n        steps = [\n            STEPS,\n        ]\n    }\n}\n";
+const PEGS: &str = "import { block } from \".\"\n\nassembly stack {\n    instance base : block\n    instance peg : block = {\n        placement = offset(translation = [0 mm, 30 mm, 15 mm])\n    }\n    pattern pegs = linear(seeds = [peg], direction = [1, 0, 0], spacing = 30 mm, count = 3)\n    mirror pegs_port = {\n        seeds = [pegs]\n        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])\n        hand = symmetric(point = [10 mm, 10 mm, 0 mm], normal = [0, 1, 0])\n    }\n    exploded open = {\n        steps = [\n            STEPS,\n        ]\n    }\n}\n";
 
 const UP: &str = "{ id = up, PICK, motion = translate(direction = { direction = \"vector\", vector = [0, 0, 1] }, distance = 50 mm, spacing = 5 mm) }";
 

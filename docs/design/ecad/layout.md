@@ -4,7 +4,7 @@ keywords: [PCB layout, board file, stackup, rigid flex, footprints, tracks, vias
 ---
 # Board layout
 
-A `.circuit.layout` file is the board for one circuit. Every item is one statement, and every statement but the stackup and package blocks is one line, so a board with ten thousand tracks diffs line by line in review. Every length carries its unit and is exact to the nanometer (`0.25 mm`, `50 mil`, `[10.5, 20] mm`), and every angle carries an angle unit (`90 deg`). The printer writes millimeters and degrees, and an edit keeps a value written in another unit as written.
+A `.circuit.layout` file is the board for one circuit. Each net's copper is one `route` that holds its tracks and vias, one per line. Every other item is one statement, and every statement but the stackup, route and package blocks is one line, so a board with ten thousand tracks diffs line by line in review. Every length carries its unit and is exact to the nanometer (`0.25 mm`, `50 mil`, `[10.5, 20] mm`), and every angle carries an angle unit (`90 deg`). The printer writes millimeters and degrees, and an edit keeps a value written in another unit as written.
 
 ## A board file
 
@@ -86,9 +86,19 @@ net SW
 room ch0 = { outline = [[0, 0], [20, 0], [20, 20], [0, 20]] mm, members = [R1, C1] }
 footprint R1 = { package = R0402, at = [10.5, 20] mm, rotation = 90 deg, side = bottom, locked = true, pads = { "1" = GND, "2" = SW } }
 fiducial FID1 = { at = [3, 3] mm, diameter = 1 mm, opening = 2 mm }
-track GND = { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm }
-arc SW = { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm }
-via GND = { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm }
+route GND = {
+    tracks = [
+        { layer = F.Cu, width = 0.25 mm, from = [10, 20] mm, to = [30, 20] mm },
+    ]
+    vias = [
+        { at = [5, 5] mm, size = 0.6 mm, drill = 0.3 mm },
+    ]
+}
+route SW = {
+    tracks = [
+        { layer = F.Cu, width = 0.25 mm, from = [0, 0] mm, mid = [1, 1] mm, to = [2, 0] mm },
+    ]
+}
 pour GND = { name = gnd, layers = [F.Cu, B.Cu], outline = [[0, 0], [100, 0], [100, 80]] mm, priority = 1 }
 text "REV A" = { layer = F.SilkS, at = [90, 5] mm, size = 1 mm, thickness = 0.15 mm }
 package R0402 = {
@@ -116,8 +126,7 @@ package R0402 = {
 | `room <name> = { outline, members }` | a placement area for a group, such as one channel |
 | `footprint <designator> = { package, at, rotation, side, locked, pads, value, properties }` | a placed component; `pads` maps each pad to its net |
 | `package <name> = { pads, courtyard, silk, fab, body }` | a footprint's package, defined once in the file so the board is self-contained; the same record as a library's `footprint <name> = { … }` |
-| `track`, `arc` | copper segments on a layer, named by net |
-| `via <net> = { at, size, drill, layers }` | a via; `layers` makes it blind or buried |
+| `route <net> = { tracks, vias }` | the net's copper, one route per net: `tracks` is a list of `{ layer, width, from, to }` segments, and a track with `mid` is an arc through that point; `vias` is a list of `{ at, size, drill, layers }`, where `layers` makes a via blind or buried. Copper with no net goes in one `route = { … }`. |
 | `pour <net> = { name, layers, outline, priority }` | a copper zone, filled around everything else |
 | `keepout <name> = { outline, layers, tracks, vias, pours }` | an area that forbids what it lists |
 | `fiducial`, `text`, `graphic`, `dimension` | fiducials, silkscreen and fabrication-layer text, lines and dimensions |

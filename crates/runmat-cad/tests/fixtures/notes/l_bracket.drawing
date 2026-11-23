@@ -5,13 +5,13 @@ import { l_bracket } from "./l_bracket.part"
 
 drawing l_bracket {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = property, name = description } },
-            { label = "Material", source = { source = property, name = material } },
-            { label = "Scale", source = { source = scale } },
-            { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } },
+            { label = "Title", source = property(name = description) },
+            { label = "Material", source = property(name = material) },
+            { label = "Scale", source = scale() },
+            { label = "Sheet", source = sheet_number() },
+            { label = "Rev", source = revision() },
         ]
     }
 

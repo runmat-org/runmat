@@ -34,7 +34,7 @@ assembly section {
         stack = [[{ name = skin }], [{ name = stringer }]]
         exceptions = [
             {
-                at = { at = station, station = 74.4 mm, chain = lap0, row = r0 }
+                at = station(station = 74.4 mm, chain = lap0, row = r0)
                 action = oversize(delta = 0.4 mm)
             },
         ]

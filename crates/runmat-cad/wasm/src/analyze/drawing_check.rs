@@ -766,7 +766,7 @@ mod tests {
         let after: String = annotations.iter().map(|l| format!("{l}\n")).collect();
         let body = inside;
         format!(
-            "drawing bracket {{\n    format a3 = {{\n        size = {{ size = iso, name = A3 }}\n        title_block = [\n            {{ label = \"Title\", source = {{ source = literal, text = \"Bracket\" }} }},\n            {{ label = \"Part number\", source = {{ source = property, name = part_number }} }},\n            {{ label = \"Material\", source = {{ source = property, name = material }} }},\n        ]\n    }}\n\n    sheet s1 {{\n        format = a3\n        scale = {scale}\n        projection = third_angle\n{body}    }}\n{after}}}\n"
+            "drawing bracket {{\n    format a3 = {{\n        size = iso(name = A3)\n        title_block = [\n            {{ label = \"Title\", source = literal(text = \"Bracket\") }},\n            {{ label = \"Part number\", source = property(name = part_number) }},\n            {{ label = \"Material\", source = property(name = material) }},\n        ]\n    }}\n\n    sheet s1 {{\n        format = a3\n        scale = {scale}\n        projection = third_angle\n{body}    }}\n{after}}}\n"
         )
     }
 
@@ -912,7 +912,7 @@ mod tests {
 
     #[test]
     fn title_block_rules_need_a_title_and_a_number() {
-        let text = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)\n    }\n}\n";
+        let text = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = iso(name = A3), title_block = [{ label = \"Material\", source = literal(text = \"Steel\") }] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view front = standard(orientation = front, model = bracket, at = [100, 100] mm, display = visible_lines)\n    }\n}\n";
         let found = check(text);
         assert!(
             found.iter().any(|f| f.message.contains("no Title field")),

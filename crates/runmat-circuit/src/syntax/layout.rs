@@ -71,6 +71,11 @@ pub mod words {
     pub const NET: &str = "net";
     pub const ROOM: &str = "room";
     pub const FIDUCIAL: &str = "fiducial";
+    /// `route GND = { tracks = [ … ], vias = [ … ] }`: a net's copper.
+    pub const ROUTE: &str = "route";
+    /// A route's lists, and the site words of their elements (`track[3]`, `arc[0]`, `via[7]`).
+    pub const TRACKS: &str = "tracks";
+    pub const VIAS: &str = "vias";
     pub const TRACK: &str = "track";
     pub const ARC: &str = "arc";
     pub const VIA: &str = "via";
@@ -104,9 +109,7 @@ pub mod words {
         NET,
         ROOM,
         FIDUCIAL,
-        TRACK,
-        ARC,
-        VIA,
+        ROUTE,
         POUR,
         KEEPOUT,
         TEXT,

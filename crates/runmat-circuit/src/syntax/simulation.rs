@@ -3,7 +3,7 @@
 //! Statements: `sheet = <sheet>`, `source <name> = { … }`, `model <part> = { … }`,
 //! `tolerance <name> = { match = "R*", value = 1 % }`, `analysis <name> = op | dc { … } |
 //! ac { … } | tran { … } | monte_carlo { … } | noise { … } | temperature { … }`,
-//! `probe = [net.A, "R1.2", …]`, `measure <name> = { of = <analysis>, <kind> = net.X | "R1.2", … }`
+//! `probe = [net.A, net."+5V", R1."2", …]`, `measure <name> = { of = <analysis>, <kind> = net.X | R1."2", … }`
 //! and `option <name> = <value>`.
 //! Printing is in [`super::simulation_print`].
 
@@ -66,16 +66,37 @@ fn word(v: &Val) -> Read<String> {
     }
 }
 
-/// `net.X` or `"net.+5V"` → the net's name.
+/// `net.X` or `net."+5V"` → the net's name.
 fn net(v: &Val) -> Read<String> {
     let w = word(v)?;
-    w.strip_prefix("net.")
+    let n = w
+        .strip_prefix("net.")
         .map(str::to_string)
-        .ok_or_else(|| diagnostic(v.span, format!("expected a net (`net.{w}`)")))
+        .ok_or_else(|| diagnostic(v.span, format!("expected a net (`net.{w}`)")))?;
+    if matches!(v.v, V::Str(_)) {
+        return Err(text_refused(v, &super::simulation_print::net_ref(&n)));
+    }
+    Ok(n)
+}
+
+/// The error for a net or pin written as text: the reference to write.
+fn text_refused(v: &Val, reference: &str) -> runmat_language::FeaSyntaxDiagnostic {
+    diagnostic(
+        v.span,
+        format!("a net or pin is a reference, not text: write `{reference}`"),
+    )
 }
 
 /// `net.X` (its voltage) or `<component>.<pin>` (the current into the pin).
 fn probe(v: &Val) -> Read<SimProbe> {
+    let p = probe_named(v)?;
+    if matches!(v.v, V::Str(_)) {
+        return Err(text_refused(v, &super::simulation_print::probe_ref(&p)));
+    }
+    Ok(p)
+}
+
+fn probe_named(v: &Val) -> Read<SimProbe> {
     let w = word(v)?;
     if let Some(n) = w.strip_prefix("net.") {
         return Ok(SimProbe::Net(n.to_string()));

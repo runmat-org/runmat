@@ -535,8 +535,8 @@ fn a_folder_dependency_resolves_to_the_file_declaring_the_symbol() {
 
 drawing sheet {
     format a3 = {
-        size = { size = iso, name = A3 }
-        title_block = [{ label = Sheet, source = { source = sheet_number } }]
+        size = iso(name = A3)
+        title_block = [{ label = Sheet, source = sheet_number() }]
     }
 
     sheet s1 {

@@ -59,10 +59,10 @@ const GA: &str = r#"import { airliner } from ".."
 
 drawing airliner {
     format a2 = {
-        size = { size = iso, name = A2 }
+        size = iso(name = A2)
         title_block = [
-            { label = "Title", source = { source = literal, text = "General arrangement" } },
-            { label = "Scale", source = { source = scale } },
+            { label = "Title", source = literal(text = "General arrangement") },
+            { label = "Scale", source = scale() },
         ]
     }
 

@@ -893,7 +893,7 @@ fn assembly_view_annotations_name_their_occurrences_through_text() {
     let text = r#"import { house } from "./house.assembly"
 
 drawing plans {
-    format d = { size = { size = ansi, name = D }, title_block = [], units = ft_in }
+    format d = { size = ansi(name = D), title_block = [], units = ft_in }
 
     sheet s1 {
         format = d

@@ -11,7 +11,9 @@
 //! The change reads whole instead when it reaches outside package blocks, adds, removes or
 //! renames a package, moves text ahead of a rule, or doesn't read cleanly.
 
-use super::reparse::{apply_window, changed_range, put_item, statement_window, take_item, Window};
+use super::reparse::{
+    apply_window, changed_range, put_item, route_range, statement_window, take_item, Window,
+};
 use super::*;
 use runmat_language::ast::Statement;
 use std::collections::BTreeSet;
@@ -26,12 +28,15 @@ pub(crate) struct PackageChange {
 fn reader(path: &str) -> Reader<'_> {
     Reader {
         path,
+        // Footprints and packages read no route.
+        source: "",
         out: ParsedBoard {
             board: None,
             name: None,
             uses: Vec::new(),
             circuit: None,
             statements: Vec::new(),
+            routes: Vec::new(),
             spans: BTreeMap::new(),
             sites: BTreeMap::new(),
             block: None,
@@ -73,7 +78,11 @@ pub(crate) fn read_packages(
     let block = old.block?;
     let (p, old_end, new_end) = changed_range(old_src, new);
     let statements = &old.statements;
-    let (start, end, first, last) = statement_window(old_src, statements, p, old_end);
+    let (start, end, first, last) = statement_window(old_src, statements, &old.routes, p, old_end);
+    let (route_first, route_last) = route_range(&old.routes, start, end);
+    if route_first != route_last {
+        return None;
+    }
     if first >= last || start <= block.start || end >= block.end.saturating_sub(1) {
         return None;
     }
@@ -122,6 +131,7 @@ pub(crate) fn read_packages(
                 end: span.end + start - wrapper,
             },
             item: None,
+            route: None,
         });
         packages.push((key, package));
     }
@@ -163,6 +173,9 @@ pub(crate) fn read_packages(
             delta,
             statements: window_statements,
             items: Vec::new(),
+            route_first,
+            route_last,
+            routes: Vec::new(),
         },
         packages,
         footprints,

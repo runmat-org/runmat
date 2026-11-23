@@ -6,7 +6,8 @@
 //! (rules, fills, DRC) updates from the [`BoardDelta`] alone.
 //!
 //! The patch covers item statements (footprints, fiducials, copper, vias, pours, keepouts,
-//! texts, graphics, dimensions) and package blocks: a changed package re-reads only the
+//! texts, graphics, dimensions, and routes with their tracks and vias) and package blocks: a
+//! change inside a route re-reads that route, and a changed package re-reads only the
 //! footprints that use it ([`super::repackage`]). A change that touches anything else
 //! (stackups, nets, rules, the sync section, the file head), renames or duplicates a footprint
 //! or package, or doesn't read cleanly falls back to a whole read, and [`BoardDelta::whole`]
@@ -44,6 +45,10 @@ pub(crate) struct Window {
     /// The re-read statements, at new-source offsets, with their items.
     pub(super) statements: Vec<BoardStatement>,
     pub(super) items: Vec<BoardItem>,
+    /// Old route indices `route_first..route_last` the window replaces, and the re-read routes.
+    pub(super) route_first: usize,
+    pub(super) route_last: usize,
+    pub(super) routes: Vec<RouteStatement>,
 }
 
 /// One item read from a window.
@@ -217,6 +222,14 @@ pub(super) fn changed_range(old: &str, new: &str) -> (usize, usize, usize) {
     (p, old_end, new_end)
 }
 
+/// The routes overlapping `start..end`: indices `first..last`.
+pub(super) fn route_range(routes: &[RouteStatement], start: usize, end: usize) -> (usize, usize) {
+    (
+        routes.partition_point(|r| r.span.end <= start),
+        routes.partition_point(|r| r.span.start < end),
+    )
+}
+
 fn line_start(s: &str, at: usize) -> usize {
     s[..at].rfind('\n').map_or(0, |i| i + 1)
 }
@@ -226,11 +239,12 @@ fn line_end(s: &str, at: usize) -> usize {
 }
 
 /// The statements a change at `p..old_end` of `old_src` overlaps, on whole lines, grown until no
-/// statement crosses the window's edges: `(start, end, first, last)`, the byte range and the
-/// statement indices `first..last`.
+/// statement or route crosses the window's edges: `(start, end, first, last)`, the byte range
+/// and the statement indices `first..last`. A window that touches a route holds all of it.
 pub(super) fn statement_window(
     old_src: &str,
     statements: &[BoardStatement],
+    routes: &[RouteStatement],
     p: usize,
     old_end: usize,
 ) -> (usize, usize, usize, usize) {
@@ -243,6 +257,11 @@ pub(super) fn statement_window(
         if first < last {
             s2 = s2.min(line_start(old_src, statements[first].span.start));
             e2 = e2.max(line_end(old_src, statements[last - 1].span.end));
+        }
+        let (r1, r2) = route_range(routes, start, end);
+        if r1 < r2 {
+            s2 = s2.min(line_start(old_src, routes[r1].span.start));
+            e2 = e2.max(line_end(old_src, routes[r2 - 1].span.end));
         }
         if (s2, e2) == (start, end) {
             return (start, end, first, last);
@@ -263,7 +282,8 @@ pub(crate) fn read_window(
     let block = old.block?;
     let (p, old_end, new_end) = changed_range(old_src, new);
     let statements = &old.statements;
-    let (start, end, first, last) = statement_window(old_src, statements, p, old_end);
+    let (start, end, first, last) = statement_window(old_src, statements, &old.routes, p, old_end);
+    let (route_first, route_last) = route_range(&old.routes, start, end);
     if start <= block.start || end >= block.end.saturating_sub(1) {
         return None;
     }
@@ -318,12 +338,14 @@ pub(crate) fn read_window(
     };
     let mut reader = Reader {
         path,
+        source: &wrapped,
         out: ParsedBoard {
             board: None,
             name: None,
             uses: Vec::new(),
             circuit: None,
             statements: Vec::new(),
+            routes: Vec::new(),
             spans: BTreeMap::new(),
             sites: BTreeMap::new(),
             block: None,
@@ -340,20 +362,49 @@ pub(crate) fn read_window(
         }
         heads.push((h, shift(statement.span())));
     }
+    // A net keeps one route: a route the window writes can't be one outside it.
+    let mut routed: BTreeSet<Option<String>> = old.routes[..route_first]
+        .iter()
+        .chain(&old.routes[route_last..])
+        .map(|r| r.net.clone())
+        .collect();
+    for (h, _) in heads.iter().filter(|(h, _)| h.word == words::ROUTE) {
+        if !routed.insert(h.name.as_ref().map(|(n, _)| n.clone())) {
+            return None;
+        }
+    }
     let group_of = |w: &str| match w {
         words::FOOTPRINT => Group::Footprint,
         words::FIDUCIAL => Group::Fiducial,
-        words::TRACK | words::ARC => Group::Copper,
-        words::VIA => Group::Via,
         words::POUR => Group::Pour,
         words::KEEPOUT => Group::Keepout,
         words::TEXT => Group::Text,
         words::GRAPHIC => Group::Graphic,
         _ => Group::Dimension,
     };
-    // A statement whose text is unchanged keeps its id; the rest keep theirs in order when
-    // the window holds the same kinds of statement, else they take new ids.
-    let new_text = |at: Span| &new[at.start..at.end];
+    // The window's items as written, in source order: a statement's, or a route's tracks and
+    // vias, with their kinds.
+    let mut units: Vec<(Group, Span)> = Vec::new();
+    let mut counts = Vec::with_capacity(heads.len());
+    for (h, at) in &heads {
+        if h.word == words::ROUTE {
+            let elements = route_values(h.value.as_ref()?);
+            counts.push(elements.len());
+            for (list, e) in elements {
+                let group = match list {
+                    RouteList::Tracks => Group::Copper,
+                    RouteList::Vias => Group::Via,
+                };
+                units.push((group, shift(trim_span(&wrapped, e.span))));
+            }
+        } else {
+            counts.push(1);
+            units.push((group_of(&h.word), *at));
+        }
+    }
+    // An item whose text is unchanged keeps its id; the rest keep theirs in order when the
+    // window holds the same kinds of item, else they take new ids.
+    let new_text = |at: Span| new.get(at.start..at.end);
     let mut by_text: HashMap<&str, std::collections::VecDeque<usize>> = HashMap::new();
     for (k, s) in statements[first..last].iter().enumerate() {
         by_text
@@ -361,30 +412,48 @@ pub(crate) fn read_window(
             .or_default()
             .push_back(k);
     }
-    let mut reuse: Vec<Option<usize>> = heads
+    let mut reuse: Vec<Option<usize>> = units
         .iter()
-        .map(|(_, at)| by_text.get_mut(new_text(*at)).and_then(|q| q.pop_front()))
+        .map(|(_, at)| {
+            new_text(*at)
+                .and_then(|t| by_text.get_mut(t))
+                .and_then(|q| q.pop_front())
+        })
         .collect();
     let taken: BTreeSet<usize> = reuse.iter().flatten().copied().collect();
     let rest_old: Vec<usize> = (0..last - first).filter(|k| !taken.contains(k)).collect();
-    let rest_new: Vec<usize> = (0..heads.len()).filter(|k| reuse[*k].is_none()).collect();
+    let rest_new: Vec<usize> = (0..units.len()).filter(|k| reuse[*k].is_none()).collect();
     if rest_old.len() == rest_new.len()
         && rest_old
             .iter()
             .zip(&rest_new)
-            .all(|(o, n)| statements[first + o].group == group_of(&heads[*n].0.word))
+            .all(|(o, n)| statements[first + o].group == units[*n].0)
     {
         for (o, n) in rest_old.iter().zip(&rest_new) {
             reuse[*n] = Some(*o);
         }
     }
+    let reuse_ids: Vec<Option<ItemId>> = reuse
+        .iter()
+        .map(|r| r.and_then(|o| statements[first + o].item))
+        .collect();
     let mut scratch = Board::new("", Polygon::default(), board.stackup.clone());
     scratch.next_id = board.next_id;
-    let mut ids = Vec::with_capacity(heads.len());
-    for (k, (h, at)) in heads.iter().enumerate() {
-        let id = reuse[k].and_then(|o| statements[first + o].item);
-        let id = reader.read_item(&mut scratch, &ctx, h, *at, id)?;
-        ids.push(id);
+    let mut ids = Vec::with_capacity(units.len());
+    let mut k = 0;
+    let to_file = |s: Span| shift(s);
+    for ((h, at), n) in heads.iter().zip(&counts) {
+        if h.word == words::ROUTE {
+            let read =
+                reader.read_route(&mut scratch, &ctx, h, *at, &to_file, &reuse_ids[k..k + n])?;
+            if read.len() != *n {
+                return None;
+            }
+            ids.extend(read);
+        } else {
+            ids.push(reader.read_item(&mut scratch, &ctx, h, *at, reuse_ids[k])?);
+        }
+        k += n;
     }
     if !reader.out.diagnostics.is_empty() {
         return None;
@@ -424,6 +493,8 @@ pub(crate) fn read_window(
     if statements_out.len() != ids.len() {
         return None;
     }
+    let mut routes = reader.out.routes;
+    routes.sort_by_key(|r| r.span.start);
     Some(Window {
         first,
         last,
@@ -432,6 +503,9 @@ pub(crate) fn read_window(
         delta,
         statements: statements_out,
         items: out_items,
+        route_first,
+        route_last,
+        routes,
     })
 }
 
@@ -494,6 +568,26 @@ pub(super) fn apply_window(parsed: &mut ParsedBoard, w: Window) -> BoardDelta {
         b.end = (b.end as isize + w.delta) as usize;
     }
     let _ = (w.old_start, w.old_end);
+    // Routes: the window's replace the old; the ones after move.
+    let old_routes: Vec<RouteStatement> = parsed
+        .routes
+        .splice(w.route_first..w.route_last, w.routes.iter().cloned())
+        .collect();
+    for r in &old_routes {
+        if parsed.spans.get(&r.site) == Some(&r.span) {
+            parsed.spans.remove(&r.site);
+        }
+    }
+    for (k, r) in parsed.routes[w.route_first..].iter_mut().enumerate() {
+        if k >= w.routes.len() {
+            shift(&mut r.span);
+            for l in &mut r.lists {
+                shift(&mut l.entry);
+                shift(&mut l.items);
+            }
+        }
+        parsed.spans.insert(r.site.clone(), r.span);
+    }
     // Sites. Named sites are the statement's own; indexed ones count statements of a word in
     // source order, so they renumber when the window's count of a word changed.
     let count = |list: &[BoardStatement]| {

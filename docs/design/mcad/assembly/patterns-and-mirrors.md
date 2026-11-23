@@ -51,7 +51,7 @@ assembly frame {
     pattern spokes = circular(seeds = [spoke], axis_point = [0 mm, 100 mm, 0 mm], axis = [0, 0, 1], count = 8, angle = 360 deg)
     mirror ribs_far = {
         seeds = [ribs]
-        plane = { plane = explicit, point = [0 mm, 50 mm, 0 mm], normal = [0, 1, 0] }
+        plane = explicit(point = [0 mm, 50 mm, 0 mm], normal = [0, 1, 0])
         hand = symmetric(point = [0 mm, 50 mm, 0 mm], normal = [0, 1, 0])
     }
 
@@ -78,7 +78,7 @@ assembly frame {
 
 `mirror <name> = { seeds = […], plane = …, hand = … }` reflects occurrences about a plane:
 
-- `plane = { plane = explicit, point = […], normal = […] }` gives the plane.
+- `plane = explicit(point = […], normal = […])` gives the plane.
 - `hand = symmetric(point, normal)` places the seed's own design reflected, for a part that is its own mirror image about that plane (in the part's own coordinates).
 - `hand = opposite(source, configuration, point, normal)` places the opposite-hand design: `source = { definition = { kind = part, name = <design> } }` names it by the local name its import gives, `configuration` selects the member that is the seed's mirror image about the plane `point`, `normal` (in the part's own coordinates), and the BOM lists both part numbers. A part with a left- and a right-hand version usually carries the other hand as a configuration with its own part number:
 
@@ -87,7 +87,7 @@ import { rib } from "./rib.part"
 
 mirror ribs_port = {
     seeds = [rib]
-    plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
+    plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
     hand = opposite(source = { definition = { kind = part, name = rib } }, configuration = { select = named, name = port }, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
 }
 ```
@@ -132,7 +132,7 @@ fasteners lap0 = {
     stack = [[{ name = skin }], [{ name = stringer }]]
     exceptions = [
         {
-            at = { at = station, station = 74.4 mm, chain = lap0, row = r0 }
+            at = station(station = 74.4 mm, chain = lap0, row = r0)
             action = oversize(delta = 0.4 mm)
         },
     ]

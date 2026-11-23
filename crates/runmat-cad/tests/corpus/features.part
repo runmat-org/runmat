@@ -282,10 +282,7 @@ part features {
     feature pat_2 = pattern(
         features = [pocket],
         layout = curve(
-            curve = {
-                curve = edge
-                edge = edges_between(feature.body.face.end, feature.body.face.side(s1.l1))
-            },
+            curve = edge(edge = edges_between(feature.body.face.end, feature.body.face.side(s1.l1))),
             count = 3,
             spacing = 30 mm,
         ),

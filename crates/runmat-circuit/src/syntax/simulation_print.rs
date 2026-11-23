@@ -88,15 +88,10 @@ pub fn as_written(v: f64, unit: &str) -> f64 {
         .unwrap_or(v)
 }
 
+/// A net as a reference: `net.OUT`, `net."+5V"`.
 pub fn net_ref(n: &str) -> String {
-    let t = format!("net.{n}");
-    if n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && n.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-    {
-        t
-    } else {
-        quote(&t)
-    }
+    crate::syntax::forms::endpoint_reference(&crate::ir::Endpoint::Net(n.to_string()))
+        .unwrap_or_else(|| format!("net.{}", quote(n)))
 }
 
 fn pins(p: &[String]) -> String {
@@ -327,12 +322,18 @@ pub fn analysis_line(sim: &SimulationDef, k: &str, a: &SimAnalysis) -> String {
     }
 }
 
-/// A probe as a section writes it: `net.X`, or a pin quoted as the `connect` lists write them
-/// (`"RS.1"`, `"U.IN+"`).
+/// A probe as a section writes it: a reference to a net or a pin, with the segments that
+/// are not names quoted as `connect` writes them (`net."+5V"`, `RS."1"`, `U."IN+"`).
 pub fn probe_ref(p: &SimProbe) -> String {
     match p {
         SimProbe::Net(n) => net_ref(n),
-        SimProbe::Pin { .. } => quote(&p.name()),
+        SimProbe::Pin { component, pin } => {
+            crate::syntax::forms::endpoint_reference(&crate::ir::Endpoint::Pin {
+                component: component.clone(),
+                pin: pin.clone(),
+            })
+            .unwrap_or_else(|| quote(&p.name()))
+        }
     }
 }
 

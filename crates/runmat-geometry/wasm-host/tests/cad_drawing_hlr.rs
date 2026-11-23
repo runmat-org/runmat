@@ -17,7 +17,7 @@ const DRAWING: &str = r#"import { lug } from "."
 
 drawing lug_views {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = []
     }
 

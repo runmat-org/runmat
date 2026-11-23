@@ -553,10 +553,7 @@ fn a_custom_sheet_lays_out_at_its_own_width_and_height() {
         ("width = 500 mm, height = 350 mm", [500.0, 350.0]),
         ("width = 17 in, height = 11 in", [431.8, 279.4]),
     ] {
-        let drawing = DRAWING.replace(
-            "size = { size = iso, name = A3 }",
-            &format!("size = {{ size = custom, {size} }}"),
-        );
+        let drawing = DRAWING.replace("size = iso(name = A3)", &format!("size = custom({size})"));
         assert_ne!(drawing, DRAWING);
         let files: Files = [
             ("/p/bracket.part".to_owned(), PART.to_owned()),
@@ -607,7 +604,7 @@ const RING: &str = "part ring {\n    sketch s on origin.xy {\n        ol1 = line
 
 /// The ring drawing with its note's arguments after the text.
 pub(super) fn ring_drawing_with(note_args: &str) -> Value {
-    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/2\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines)\n    }}\n\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
+    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = iso(name = A3), title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/2\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines)\n    }}\n\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
     compile_ring(&drawing)
 }
 
@@ -659,7 +656,7 @@ fn a_leadered_note_placed_by_hand_keeps_its_leader() {
 #[test]
 fn a_full_size_view_reads_full_size_in_inches_and_feet_and_inches() {
     let scale_lines = |units: &str| {
-        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines, title = \"RING\")\n    }}\n}}\n");
+        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = iso(name = A3), units = {units}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = 1/1\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150] mm, display = visible_lines, title = \"RING\")\n    }}\n}}\n");
         let layout = sheet(&compile_ring(&drawing), "s1").to_string();
         (
             layout.contains("\"FULL SIZE\""),

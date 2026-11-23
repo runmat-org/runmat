@@ -48,14 +48,14 @@ import { motor_plate } from "./motor_plate.part"
 
 drawing motor_plate {
     format a3 = {
-        size = { size = iso, name = A3 }
+        size = iso(name = A3)
         title_block = [
-            { label = "Title", source = { source = literal, text = "Motor plate" } },
-            { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Material", source = { source = property, name = material } },
-            { label = "Scale", source = { source = scale } },
-            { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } },
+            { label = "Title", source = literal(text = "Motor plate") },
+            { label = "Part number", source = property(name = part_number) },
+            { label = "Material", source = property(name = material) },
+            { label = "Scale", source = scale() },
+            { label = "Sheet", source = sheet_number() },
+            { label = "Rev", source = revision() },
         ]
     }
 
@@ -91,7 +91,7 @@ drawing motor_plate {
 }
 ```
 
-The title block's projection symbol shows the sheet's `third_angle` projection. A field can also hold a logo, `{ label = "", source = { source = image, file = "logo.svg" } }`, drawn from the SVG's outlines in the sheet and every export.
+The title block's projection symbol shows the sheet's `third_angle` projection. A field can also hold a logo, `{ label = "", source = image(file = "logo.svg") }`, drawn from the SVG's outlines in the sheet and every export.
 
 ## 3. Views
 
@@ -111,8 +111,8 @@ import { motor_plate as motor_plate_2 } from ".."
 
 drawing motor_plate_shop {
     format a3 = {
-        size = { size = iso, name = A3 }
-        title_block = [{ label = "Sheet", source = { source = sheet_number } }]
+        size = iso(name = A3)
+        title_block = [{ label = "Sheet", source = sheet_number() }]
     }
 
     sheet s1 {

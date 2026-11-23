@@ -56,6 +56,19 @@ pub fn wrapped_variant(key: &str, variant: &str) -> bool {
     WRAPPED_VARIANTS.contains(&(key, variant))
 }
 
+/// Fields that hold tagged values (tag key = the field's name) in some models and plain
+/// values in others: a sheet format's `size = iso(name = A3)` and a fastener's `size = "M6"`, a
+/// title-block cell's `source = property(name = material)` and a mirror's `source` design, an
+/// occurrence point's `at = station(…)` and a point's `at = [x, y]`. Their variants are always
+/// calls, one with no fields included (`source = scale()`), so a bare word stays a word.
+const CALL_VARIANT_FIELDS: &[&str] = &[
+    "plane", "at", "select", "size", "source", "datum", "tag", "instance", "curve",
+];
+
+pub fn call_variant(key: &str) -> bool {
+    CALL_VARIANT_FIELDS.contains(&key)
+}
+
 /// Fields of one entry kind's arguments that hold tagged values under another key.
 const SCOPED_TAG_FIELDS: &[(&str, &str, &str)] = &[
     ("extrude", "from", "from"),

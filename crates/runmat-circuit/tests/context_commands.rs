@@ -148,7 +148,7 @@ fn delete_takes_board_items_and_rooms_off_the_layout() {
     let track = *board.tracks.keys().next().expect("a track");
     let tracks = |text: &str| {
         text.lines()
-            .filter(|l| l.trim_start().starts_with("track "))
+            .filter(|l| l.trim_start().starts_with("{ layer = "))
             .count()
     };
     let (next, summary) = applied(

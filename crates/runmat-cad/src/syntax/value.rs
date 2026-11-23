@@ -98,6 +98,10 @@ impl ValueSyntax for CadValues {
         super::forms::wrapped_variant(key, variant)
     }
 
+    fn call_variant(&self, key: &str) -> bool {
+        super::forms::call_variant(key)
+    }
+
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
         if key == MATERIAL_FIELD {
             return lower_material(expr);
@@ -148,6 +152,9 @@ impl ValueSyntax for DocumentValues<'_> {
     }
     fn wrapped_variant(&self, key: &str, variant: &str) -> bool {
         CadValues.wrapped_variant(key, variant)
+    }
+    fn call_variant(&self, key: &str) -> bool {
+        CadValues.call_variant(key)
     }
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
         CadValues.lower_keyed(key, expr)

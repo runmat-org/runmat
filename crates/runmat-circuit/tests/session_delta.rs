@@ -80,14 +80,14 @@ fn recompiles_send_what_changed_since_the_projection_a_client_holds() {
     });
     files.insert(LAYOUT.into(), moved);
     recompile(&mut session, &files, false);
-    let wider = change_line(&files[LAYOUT], "track", |l| {
+    let wider = change_line(&files[LAYOUT], "{ layer = ", |l| {
         let w = l.find("width = ").unwrap() + "width = ".len();
         let end = w + l[w..].find([',', ' ', '}']).unwrap();
         format!("{}0.333{}", &l[..w], &l[end..])
     });
     files.insert(LAYOUT.into(), wider);
     recompile(&mut session, &files, false);
-    let without_via = change_line(&files[LAYOUT], "via", |_| String::new());
+    let without_via = change_line(&files[LAYOUT], "{ at = ", |_| String::new());
     files.insert(LAYOUT.into(), without_via);
     recompile(&mut session, &files, false);
 

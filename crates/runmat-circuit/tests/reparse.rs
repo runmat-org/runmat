@@ -111,26 +111,26 @@ fn check(old: &str, new: &str, expect_whole: bool) {
 fn item_changes_re_read_in_place() {
     let old = source();
     // Change a track's width.
-    let (s, e) = line(&old, "track", 3);
+    let (s, e) = line(&old, "{ layer", 3);
     let l = &old[s..e];
     let w = l.find("width = ").unwrap() + "width = ".len();
     let w_end = w + l[w..].find(',').unwrap();
     let changed = format!("{}0.333 mm{}", &l[..w], &l[w_end..]);
     let new = format!("{}{}{}", &old[..s], changed, &old[e..]);
     check(&old, &new, false);
-    // Insert a track before another one.
-    let (s, _) = line(&old, "track", 5);
+    // Insert a track before another one of its route.
+    let (s, _) = line(&old, "{ layer", 5);
     let new = format!(
-        "{}    track = {{ layer = \"F.Cu\", width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm }}\n{}",
+        "{}            {{ layer = \"F.Cu\", width = 0.2 mm, from = [1, 1] mm, to = [2, 2] mm }},\n{}",
         &old[..s],
         &old[s..]
     );
     check(&old, &new, false);
     // Delete a via and a track.
-    let (s, e) = line(&old, "via", 1);
+    let (s, e) = line(&old, "{ at", 1);
     let new = format!("{}{}", &old[..s], &old[e..]);
     check(&old, &new, false);
-    let (s, e) = line(&new, "track", 0);
+    let (s, e) = line(&new, "{ layer", 0);
     let newer = format!("{}{}", &new[..s], &new[e..]);
     check(&new, &newer, false);
     // Move a footprint.
@@ -142,6 +142,24 @@ fn item_changes_re_read_in_place() {
 }
 
 #[test]
+fn a_route_statement_re_reads_as_a_whole() {
+    let old = source();
+    // A second route for a net that has one reads whole and reports it.
+    let (s, _) = line(&old, "route ", 1);
+    let new = format!(
+        "{}    route GND = {{\n        vias = [\n            {{ at = [1, 1] mm, size = 0.6 mm, drill = 0.3 mm }},\n        ]\n    }}\n{}",
+        &old[..s],
+        &old[s..]
+    );
+    check(&old, &new, true);
+    // Removing a route's last via list re-reads the route in place.
+    let at = old.find("        vias = [\n").expect("a via list");
+    let end = at + old[at..].find("        ]\n").unwrap() + "        ]\n".len();
+    let new = format!("{}{}", &old[..at], &old[end..]);
+    check(&old, &new, false);
+}
+
+#[test]
 fn other_changes_read_whole() {
     let old = source();
     // A net declaration is outside item statements.
@@ -149,7 +167,7 @@ fn other_changes_read_whole() {
     let new = format!("{}    net EXTRA_NET\n{}", &old[..s], &old[s..]);
     check(&old, &new, true);
     // An error reads whole and reports it.
-    let (s, e) = line(&old, "track", 0);
+    let (s, e) = line(&old, "{ layer", 0);
     let broken = old[s..e].replacen("width = ", "width = ]", 1);
     let new = format!("{}{}{}", &old[..s], broken, &old[e..]);
     check(&old, &new, true);

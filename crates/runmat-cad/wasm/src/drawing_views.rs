@@ -322,7 +322,7 @@ mod tests {
         let text = r#"import { bracket } from "."
 
 drawing bracket {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
+    format a3 = { size = iso(name = A3), title_block = [] }
 
     sheet s1 {
         format = a3
@@ -414,7 +414,7 @@ drawing bracket {
         let text = r#"import { bracket } from "."
 
 drawing bracket {
-    format a3 = { size = { size = iso, name = A3 }, title_block = [] }
+    format a3 = { size = iso(name = A3), title_block = [] }
 
     sheet s1 {
         format = a3

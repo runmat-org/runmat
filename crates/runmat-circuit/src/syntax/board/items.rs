@@ -103,15 +103,15 @@ impl Ctx<'_> {
         Ok(fp)
     }
 
-    pub(super) fn track(&self, id: ItemId, word: &'static str, h: &Head) -> Read<Track> {
-        let net = self.head_net(h)?;
-        let mut f = Fields::of(need_value(h)?, word)?;
+    /// A route's track: a segment, or an arc through `mid`.
+    pub(super) fn track(&self, id: ItemId, net: Option<NetId>, v: &Val) -> Read<Track> {
+        let mut f = Fields::of(v, "track")?;
         let layer = self.layers.copper(f.need("layer")?)?;
         let width = len(f.need("width")?)?;
-        let geom = if word == words::ARC {
+        let geom = if let Some(mid) = f.get("mid") {
             TrackGeom::Arc {
                 start: point(f.need("from")?)?,
-                mid: point(f.need("mid")?)?,
+                mid: point(mid)?,
                 end: point(f.need("to")?)?,
             }
         } else {
@@ -132,9 +132,15 @@ impl Ctx<'_> {
         Ok(t)
     }
 
-    pub(super) fn via(&self, id: ItemId, h: &Head, copper: CopperIndex) -> Read<Via> {
-        let net = self.head_net(h)?;
-        let mut f = Fields::of(need_value(h)?, "via")?;
+    /// A route's via.
+    pub(super) fn via(
+        &self,
+        id: ItemId,
+        net: Option<NetId>,
+        v: &Val,
+        copper: CopperIndex,
+    ) -> Read<Via> {
+        let mut f = Fields::of(v, "via")?;
         let (from, to) = match f.get("layers") {
             None => (0, copper.saturating_sub(1)),
             Some(v) => match list(v)? {

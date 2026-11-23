@@ -8,7 +8,7 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
-const SKELETON: &str = "part house_skeleton {\n    feature building = frame(frame = at, origin = point(0 in, 0 in, 0 in), z = origin.z, x = origin.x)\n    feature top_of_slab = plane.offset(base = origin.xy, distance = 0 in)\n    export building = datum(datum = { datum = feature, feature = building })\n}\n";
+const SKELETON: &str = "part house_skeleton {\n    feature building = frame(frame = at, origin = point(0 in, 0 in, 0 in), z = origin.z, x = origin.x)\n    feature top_of_slab = plane.offset(base = origin.xy, distance = 0 in)\n    export building = datum(datum = feature(feature = building))\n}\n";
 
 const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
 

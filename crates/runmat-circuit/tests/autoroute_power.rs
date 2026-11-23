@@ -24,12 +24,17 @@ fn esc_without_centre_vias(net: &str) -> (Files, usize) {
             std::fs::read_to_string(dir.join(name)).unwrap(),
         );
     }
-    let prefix = format!("via {net} = {{ at = [");
+    let head = format!("route {net} = {{");
     let text = files[LAYOUT].clone();
+    let mut in_route = false;
     let kept: Vec<&str> = text
         .lines()
         .filter(|l| {
-            let Some(rest) = l.trim_start().strip_prefix(&prefix) else {
+            let l = l.trim_start();
+            if l.starts_with("route ") {
+                in_route = l == head;
+            }
+            let Some(rest) = l.strip_prefix("{ at = [").filter(|_| in_route) else {
                 return true;
             };
             let x: f64 = rest.split(',').next().unwrap().trim().parse().unwrap();

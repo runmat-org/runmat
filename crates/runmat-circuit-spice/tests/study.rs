@@ -10,8 +10,8 @@ pub const SECTION: &str = r#"
     simulation front_end {
         sheet = channel
         source VIN = { p = net.IN, ac = 1 V, pulse = { from = 0.25 V, to = 1.75 V, delay = 2 us, rise = 10 ns } }
-        source V5 = { p = "net.+5V", dc = 5 V }
-        source V3 = { p = "net.+3V3", dc = 3.3 V }
+        source V5 = { p = net."+5V", dc = 5 V }
+        source V3 = { p = net."+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
         model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
         tolerance resistors = { match = "R*", value = 1 % }
@@ -249,14 +249,14 @@ fn a_pin_probe_reads_the_current_into_the_pin() {
     // current into RS.2 is its negative.
     let text = daq_with_section().replace(
         "probe = [net.IN, net.INF, net.AMP, net.AIN]",
-        "probe = [net.IN, net.INF, \"RS.1\", \"RS.2\"]",
+        "probe = [net.IN, net.INF, RS.\"1\", RS.\"2\"]",
     );
     let parsed = parse_circuit("/p/daq.circuit", &text);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let design = parsed.design.unwrap();
     assert!(print_circuit(&design)
         .unwrap()
-        .contains("probe = [net.IN, net.INF, \"RS.1\", \"RS.2\"]"));
+        .contains("probe = [net.IN, net.INF, RS.\"1\", RS.\"2\"]"));
     let s = study::run(&design, &standard_pool(), "front_end", &|_| None, None).unwrap();
     let labels: Vec<String> = s.probes.iter().map(|(p, _)| p.label()).collect();
     assert_eq!(labels, ["V(IN)", "V(INF)", "I(RS.1)", "I(RS.2)"]);
@@ -309,7 +309,7 @@ fn a_pin_probe_matches_the_pin_by_name_or_pad_number() {
     // and KCL holds at AMP: the current out of U.OUT enters RF.2 and RO.1.
     let text = daq_with_section().replace(
         "probe = [net.IN, net.INF, net.AMP, net.AIN]",
-        "probe = [\"U.OUT\", \"U.1\", \"RF.2\", \"RO.1\", \"U.IN+\"]",
+        "probe = [U.OUT, U.\"1\", RF.\"2\", RO.\"1\", U.\"IN+\"]",
     );
     let design = parse_circuit("/p/daq.circuit", &text).design.unwrap();
     let s = study::run(&design, &standard_pool(), "front_end", &|_| None, None).unwrap();

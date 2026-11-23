@@ -22,8 +22,8 @@ const SHEET: &str = r#"import { plate } from "."
 
 drawing sheet {
     format a3 = {
-        size = { size = iso, name = A3 }
-        title_block = [{ label = Sheet, source = { source = sheet_number } }]
+        size = iso(name = A3)
+        title_block = [{ label = Sheet, source = sheet_number() }]
     }
 
     sheet s1 {

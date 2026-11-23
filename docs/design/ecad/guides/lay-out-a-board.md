@@ -107,12 +107,25 @@ Route draws tracks for a net on a copper layer, and a via joins the net's copper
 net GND : power
 net "+3V3" : power
 net SDA
-track "+3V3" = { layer = F.Cu, width = 0.4 mm, from = [7, 7.5] mm, to = [11, 7.5] mm }
-track SDA = { layer = F.Cu, width = 0.2 mm, from = [3, 9] mm, to = [11.4, 9] mm }
-via GND = { at = [13, 5] mm, size = 0.6 mm, drill = 0.3 mm }
+route "+3V3" = {
+    tracks = [
+        { layer = F.Cu, width = 0.4 mm, from = [7, 7.5] mm, to = [11, 7.5] mm },
+    ]
+}
+route SDA = {
+    tracks = [
+        { layer = F.Cu, width = 0.2 mm, from = [3, 9] mm, to = [11.4, 9] mm },
+    ]
+}
+route GND = {
+    vias = [
+        { at = [13, 5] mm, size = 0.6 mm, drill = 0.3 mm },
+    ]
+}
 pour GND = { name = gnd_bottom, layers = [B.Cu], outline = [[0.5, 0.5], [19.5, 0.5], [19.5, 14.5], [0.5, 14.5]] mm, priority = 1 }
 ```
 
+- Each net's copper is one `route <net>` record: its `tracks` and `vias`, one per line. Route adds tracks to the net's route.
 - Route net routes one net.
 - Diff pair routes a pair declared with `diff_pair` in the circuit. Pick either net of the pair. Each net needs one pad at each end. The two tracks leave their pads, merge to the gap you give, and run together at that gap around the board's copper, on the top layer unless you name another. The summary gives each net's length and the skew between them.
 - Select a net to read its routed length in Properties. A net of a declared pair also shows the other net and the pair's skew. DRC checks each declared pair's gap, its uncoupled length and its skew.

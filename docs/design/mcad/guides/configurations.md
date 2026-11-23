@@ -88,7 +88,7 @@ assembly pair {
     instance right : angle_bracket
     mirror left_side = {
         seeds = [right]
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [1, 0, 0] }
+        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [1, 0, 0])
         hand = opposite(source = { definition = { kind = part, name = angle_bracket } }, configuration = { select = named, name = left }, point = [30 mm, 0 mm, 0 mm], normal = [1, 0, 0])
     }
 }

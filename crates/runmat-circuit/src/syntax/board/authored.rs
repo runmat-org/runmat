@@ -29,11 +29,15 @@ pub enum Step<'a> {
     Index(usize),
 }
 
-/// `text` read as one layout statement: its value and the offset of `text` in the wrapper the
-/// reader saw.
+/// `text` read as one layout statement, or as a route's track or via (`{ … }`): its value
+/// and the offset of `text` in the wrapper the reader saw.
 fn statement_value(text: &str) -> Option<(Val, usize)> {
-    const OPEN: &str = "layout probe {\n    ";
-    let wrapped = format!("{OPEN}{text}\n}}\n");
+    let open = if text.starts_with('{') {
+        "layout probe {\n    element = "
+    } else {
+        "layout probe {\n    "
+    };
+    let wrapped = format!("{open}{text}\n}}\n");
     let syntax = parse_source(Dialect::CircuitLayout, &wrapped);
     if !syntax.diagnostics.is_empty() {
         return None;
@@ -47,7 +51,7 @@ fn statement_value(text: &str) -> Option<(Val, usize)> {
             _ => None,
         })?;
     let value = head(&statement).ok()??.value?;
-    Some((value, OPEN.len()))
+    Some((value, open.len()))
 }
 
 /// Whether the written value `old` reads as the printed value `new`.
@@ -310,32 +314,28 @@ mod tests {
 
     #[test]
     fn a_rewritten_statement_keeps_the_values_that_did_not_change() {
-        let written =
-            "track GND = { layer = F.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [30, 20] mm }";
-        let printed =
-            "track GND = { layer = B.Cu, width = 0.3048 mm, from = [2.54, 20] mm, to = [31, 20] mm }";
+        let written = "{ layer = F.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [30, 20] mm }";
+        let printed = "{ layer = B.Cu, width = 0.3048 mm, from = [2.54, 20] mm, to = [31, 20] mm }";
         assert_eq!(
             keep_written(written, printed),
-            "track GND = { layer = B.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [31, 20] mm }"
+            "{ layer = B.Cu, width = 12 mil, from = [0.1 in, 20 mm], to = [31, 20] mm }"
         );
     }
 
     #[test]
     fn a_list_in_another_trailing_unit_keeps_each_number_with_its_unit() {
-        let written = "via GND = { at = [0.2, 0.3] in, size = 0.6 mm, drill = 0.3 mm }";
-        let printed = "via GND = { at = [5.08, 8] mm, size = 0.6 mm, drill = 0.3 mm }";
+        let written = "{ at = [0.2, 0.3] in, size = 0.6 mm, drill = 0.3 mm }";
+        let printed = "{ at = [5.08, 8] mm, size = 0.6 mm, drill = 0.3 mm }";
         assert_eq!(
             keep_written(written, printed),
-            "via GND = { at = [0.2 in, 8 mm], size = 0.6 mm, drill = 0.3 mm }"
+            "{ at = [0.2 in, 8 mm], size = 0.6 mm, drill = 0.3 mm }"
         );
     }
 
     #[test]
     fn a_changed_value_takes_the_printed_text() {
-        let written =
-            "track GND = { layer = F.Cu, width = 12 mil, from = [0, 0] mm, to = [1, 0] mm }";
-        let printed =
-            "track GND = { layer = F.Cu, width = 0.5 mm, from = [0, 0] mm, to = [1, 0] mm }";
+        let written = "{ layer = F.Cu, width = 12 mil, from = [0, 0] mm, to = [1, 0] mm }";
+        let printed = "{ layer = F.Cu, width = 0.5 mm, from = [0, 0] mm, to = [1, 0] mm }";
         assert_eq!(keep_written(written, printed), printed);
     }
 
@@ -349,14 +349,14 @@ mod tests {
 
     #[test]
     fn a_literal_is_written_where_the_step_points() {
-        let text = "via GND = { at = [5, 5] mm, size = 0.6 mm, drill = 0.3048 mm }";
+        let text = "{ at = [5, 5] mm, size = 0.6 mm, drill = 0.3048 mm }";
         assert_eq!(
             write_literal(text, &[Step::Key("drill")], "12 mil").as_deref(),
-            Some("via GND = { at = [5, 5] mm, size = 0.6 mm, drill = 12 mil }")
+            Some("{ at = [5, 5] mm, size = 0.6 mm, drill = 12 mil }")
         );
         assert_eq!(
             write_literal(text, &[Step::Key("at"), Step::Index(1)], "0.2 in").as_deref(),
-            Some("via GND = { at = [5 mm, 0.2 in], size = 0.6 mm, drill = 0.3048 mm }")
+            Some("{ at = [5 mm, 0.2 in], size = 0.6 mm, drill = 0.3048 mm }")
         );
         assert_eq!(write_literal(text, &[Step::Key("width")], "1 mm"), None);
     }

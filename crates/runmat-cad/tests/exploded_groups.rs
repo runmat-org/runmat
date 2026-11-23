@@ -10,7 +10,7 @@ assembly rig {
     pattern clips = linear(seeds = [clip], direction = [0, 1, 0], spacing = 750 mm, count = 4)
     mirror clips_port = {
         seeds = [clips]
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
+        plane = explicit(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
         hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
     }
     exploded open = {
