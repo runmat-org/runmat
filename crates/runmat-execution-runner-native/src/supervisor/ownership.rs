@@ -10,16 +10,29 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 
 mod script;
 pub(crate) use script::DurableScriptWorkerGrant;
+#[cfg(target_os = "linux")]
+mod shared_roots;
+#[cfg(target_os = "linux")]
+pub use shared_roots::DurableSelectedSharedRoots;
 
 /// Construction requires the original persisted assignment and its kernel lock.
 /// This guard is neither cloneable nor serializable. Hold it through publication
 /// of the original terminal report; PID metadata is only a display hint.
 pub struct DurableAttemptLease {
     request: AttemptRequest,
-    graph_hook_capture: Option<Digest>,
+    graph_hook_capture: GraphHookCapture,
     directory: PathBuf,
     job_id: Option<runmat_execution::JobId>,
+    #[cfg(target_os = "linux")]
+    shared_root_transfer_selected: std::sync::OnceLock<()>,
+    #[cfg(target_os = "linux")]
+    received_driver_shared_roots: Option<crate::shared_root_transfer::ReceivedDriverSharedRoots>,
     _guard: ExclusiveFileLock,
+}
+
+enum GraphHookCapture {
+    Unbound,
+    Verified(Option<Digest>),
 }
 
 impl std::fmt::Debug for DurableAttemptLease {
@@ -104,9 +117,13 @@ impl DurableAttemptLease {
         };
         Ok(Self {
             request: request.clone(),
-            graph_hook_capture: None,
+            graph_hook_capture: GraphHookCapture::Unbound,
             directory: directory.to_path_buf(),
             job_id: None,
+            #[cfg(target_os = "linux")]
+            shared_root_transfer_selected: std::sync::OnceLock::new(),
+            #[cfg(target_os = "linux")]
+            received_driver_shared_roots: None,
             _guard: guard,
         })
     }
@@ -115,7 +132,12 @@ impl DurableAttemptLease {
         mut self,
         hooks: Option<&super::ExplicitGraphTaskHooks>,
     ) -> NativeExecutionResult<Self> {
-        self.graph_hook_capture = graph_hook_identity(hooks)?;
+        if !matches!(self.graph_hook_capture, GraphHookCapture::Unbound) || self.job_id.is_none() {
+            return Err(NativeExecutionError::Protocol(
+                "Graph attachments require a single capture of the original durable job".into(),
+            ));
+        }
+        self.graph_hook_capture = GraphHookCapture::Verified(graph_hook_identity(hooks)?);
         Ok(self)
     }
 
@@ -123,7 +145,12 @@ impl DurableAttemptLease {
         &self,
         hooks: Option<&super::ExplicitGraphTaskHooks>,
     ) -> NativeExecutionResult<()> {
-        if self.graph_hook_capture != graph_hook_identity(hooks)? {
+        let GraphHookCapture::Verified(original) = &self.graph_hook_capture else {
+            return Err(NativeExecutionError::Protocol(
+                "durable Graph attempt has no original attachment capture".into(),
+            ));
+        };
+        if original != &graph_hook_identity(hooks)? {
             return Err(NativeExecutionError::Protocol(
                 "durable Graph hook files differ from the original retained request".into(),
             ));

@@ -6,7 +6,7 @@
 //! of a job attachment root.
 use super::{RuntimeContext, RuntimeContextState};
 use runmat_execution::{cancellation::CancellationToken, JobId, ProgramExecutionAssignment};
-use runmat_filesystem::InvocationFilesystem;
+use runmat_filesystem::{is_portable_relative, InvocationFilesystem};
 use std::{
     collections::BTreeMap,
     io,
@@ -41,7 +41,7 @@ impl WorkerAttachmentInvocation {
         }
         Ok(Self { assignment, job })
     }
-    fn matches(&self, runtime: &RuntimeContext) -> bool {
+    pub(super) fn matches(&self, runtime: &RuntimeContext) -> bool {
         self.assignment.as_ref() == runtime.state().execution_assignment.borrow().as_ref()
             && self.job == runtime.execution_job()
     }
@@ -64,6 +64,13 @@ pub trait RuntimeWorkerAttachmentRoot: std::fmt::Debug {
     fn root(&self) -> &Path;
     fn top_level_entries(&self) -> &[WorkerAttachedFile];
 
+    /// Exact direct-child hook name certified by the private manifest
+    /// stager, including its explicitly selected parent. Descendants are
+    /// never searched. This reports an identity, not a readable pathname.
+    fn direct_folder_hook_name(&self, _kind: WorkerTaskHook) -> Option<&str> {
+        None
+    }
+
     /// Isolated durable Scripts may only read the files in this host-issued
     /// attempt root. Implementations must bind the exact staged inventory and
     /// refuse acquisition/read after the private lease or cancellation ends.
@@ -82,8 +89,9 @@ pub trait RuntimeWorkerAttachmentRoot: std::fmt::Debug {
 #[derive(Debug)]
 pub struct CapturedWorkerAttachments {
     invocation: WorkerAttachmentInvocation,
-    root: Rc<dyn RuntimeWorkerAttachmentRoot>,
+    root: Option<Rc<dyn RuntimeWorkerAttachmentRoot>>,
     task_hooks: BTreeMap<WorkerTaskHook, CapturedTaskHookSource>,
+    complete_graph_hook_inventory: bool,
 }
 
 impl CapturedWorkerAttachments {
@@ -92,6 +100,7 @@ impl CapturedWorkerAttachments {
     pub fn is_script_data_for(&self, assignment: &ProgramExecutionAssignment, job: JobId) -> bool {
         self.invocation.assignment.as_ref() == Some(assignment)
             && self.invocation.job == Some(job)
+            && self.root.is_some()
             && self.task_hooks.is_empty()
     }
 
@@ -117,14 +126,7 @@ impl CapturedWorkerAttachments {
         let mut metadata_bytes = root.root().as_os_str().len();
         for entry in root.top_level_entries() {
             let name = &entry.logical_name;
-            if name.is_empty()
-                || name.len() > 4096
-                || name.contains(['\\', '\0', ':'])
-                || name.starts_with('/')
-                || name
-                    .split('/')
-                    .any(|part| part.is_empty() || matches!(part, "." | ".."))
-            {
+            if !is_portable_relative(name) {
                 return Err(
                     "attachment logical name must be a normalized portable relative path".into(),
                 );
@@ -156,16 +158,22 @@ impl CapturedWorkerAttachments {
         drop(destinations);
         Ok(Self {
             invocation,
-            root,
+            root: Some(root),
             task_hooks: BTreeMap::new(),
+            complete_graph_hook_inventory: false,
         })
     }
 
     pub(crate) fn root(&self) -> &Path {
-        self.root.root()
+        self.root
+            .as_ref()
+            .expect("selected attachment folder")
+            .root()
     }
     pub(crate) fn entries(&self) -> &[WorkerAttachedFile] {
-        self.root.top_level_entries()
+        self.root
+            .as_ref()
+            .map_or(&[], |root| root.top_level_entries())
     }
 }
 
@@ -252,9 +260,12 @@ impl RuntimeContext {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
-        let filesystem = attachments
+        let root = attachments
             .root
-            .script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone());
+            .as_ref()
+            .ok_or_else(|| invalid("selected Script attachments have no staged root".into()))?;
+        let filesystem =
+            root.script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone());
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
@@ -284,6 +295,11 @@ impl RuntimeContext {
             .map(|owner| owner.filesystem.clone())
     }
     pub(crate) fn worker_attachments(&self) -> Option<Rc<CapturedWorkerAttachments>> {
+        self.worker_attachment_inventory()
+            .filter(|receipt| receipt.root.is_some())
+    }
+
+    pub(super) fn worker_attachment_inventory(&self) -> Option<Rc<CapturedWorkerAttachments>> {
         self.state()
             .worker_attachments
             .borrow()

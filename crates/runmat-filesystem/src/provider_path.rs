@@ -90,6 +90,18 @@ pub(crate) fn provider_identity(provider: &Arc<dyn FsProvider>) -> Weak<dyn Send
     Arc::downgrade(provider) as Weak<dyn Send + Sync>
 }
 
+pub(crate) const MAX_PORTABLE_RELATIVE_BYTES: usize = 4096;
+
+/// Validate the portable spelling used by selected relative file grants.
+/// Each component is nonempty; paths cannot contain a prefix or traversal.
+pub fn is_portable_relative(name: &str) -> bool {
+    name.len() <= MAX_PORTABLE_RELATIVE_BYTES
+        && !name.contains(['\\', '\0', ':'])
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && !matches!(part, "." | ".."))
+}
+
 /// Resolve virtual path components from `/`, rejecting traversal above it.
 pub fn normalize_virtual_path(path: &Path) -> io::Result<PathBuf> {
     let mut normalized = PathBuf::from("/");

@@ -51,6 +51,22 @@ impl LocalSupervisorClient {
         Ok(Self::new(LocalSupervisorConfig::for_current_executable()?))
     }
 
+    /// The ordinary host client. When the resolved profile carries the V15
+    /// Script worker capability, it also admits Script workspace jobs through
+    /// the same supervisor; other profiles keep function jobs only.
+    pub(crate) fn for_current_executable_admitting_scripts() -> NativeExecutionResult<Self> {
+        let config = LocalSupervisorConfig::for_current_executable()?;
+        if config
+            .execution
+            .worker_capabilities
+            .contains(&runmat_execution::resource::Capability::GraphScriptWorkspaceV15)
+        {
+            Self::for_selected_script_profile(config)
+        } else {
+            Ok(Self::new(config))
+        }
+    }
+
     pub(crate) fn for_selected_script_profile(
         config: LocalSupervisorConfig,
     ) -> NativeExecutionResult<Self> {

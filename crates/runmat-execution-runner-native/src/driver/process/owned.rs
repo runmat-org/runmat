@@ -12,6 +12,12 @@ pub(crate) struct ProcessOwner<'a> {
 pub(crate) trait OwnedProcessControl:
     crate::process_output::OutputDrainControl + Send + Sync
 {
+    #[cfg(target_os = "linux")]
+    fn shared_root_transfer(
+        &self,
+    ) -> Option<&crate::shared_root_transfer::AuthorizedSharedRootTransfer<'_>> {
+        None
+    }
     fn pool_attachments(&self) -> Option<&crate::pool_attachments::PoolAttachmentSnapshot> {
         None
     }
@@ -353,6 +359,34 @@ pub(super) async fn run_process(
             .map_err(TransferFailure::Infrastructure)?;
     }
     let request = &retained_request.request;
+    #[cfg(target_os = "linux")]
+    let shared_roots = completion.shared_root_transfer();
+    #[cfg(target_os = "linux")]
+    let selected_root_ticket = match request {
+        WorkerLaunchRequest::StagedGraph(graph) => {
+            graph.staged_graph_v10.shared_root_ticket.as_deref()
+        }
+        _ => None,
+    };
+    #[cfg(target_os = "linux")]
+    if selected_root_ticket != shared_roots.map(|grant| &grant.ticket) {
+        return Err(TransferFailure::Infrastructure(
+            "staged shared directory ticket lacks its original descriptor transfer".into(),
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if shared_roots.is_some() {
+        let own_executable = std::env::current_exe()
+            .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
+        let worker = runmat_process_host::HiddenMode::ExecutionWorker.marker();
+        if driver.config.executable != own_executable
+            || driver.config.worker_arguments.as_slice() != [worker]
+        {
+            return Err(TransferFailure::Infrastructure(
+                "shared directory transfer requires the paired RunMat worker executable".into(),
+            ));
+        }
+    }
     let requires_scratch =
         matches!(request, WorkerLaunchRequest::StagedGraph(_)) || pool_attachments.is_some();
     let _fea_proxy_close = fea_proxy
@@ -531,6 +565,8 @@ pub(super) async fn run_process(
         }
         Err(error) => return Err(TransferFailure::Infrastructure(error.to_string())),
     };
+    #[cfg(target_os = "linux")]
+    let selected_child_pid = child.id();
     let mut child = match graph_scratch {
         Some(scratch) => match RetirementBoundChild::new(child, GraphScratchLease(scratch)) {
             Ok(bound) => AttemptChild::Graph(bound),
@@ -630,6 +666,17 @@ pub(super) async fn run_process(
     if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
+    #[cfg(target_os = "linux")]
+    let descriptor_child = if shared_roots.is_some() {
+        let pid = selected_child_pid.ok_or_else(|| TransferFailure::Infrastructure(
+            "private directory transfer lacks its original child process identity".into(),
+        ))?;
+        control.check_exact_linux_child(pid)
+            .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
+        Some(pid)
+    } else {
+        None
+    };
     let mut reader = BufReader::new(MeteredIo::new(control.reader, meters.received.clone()));
     let mut writer = MeteredIo::new(control.writer, meters.sent.clone());
     let limits = FrameLimits {
@@ -642,6 +689,27 @@ pub(super) async fn run_process(
             tokio::select! {
                 result = &mut write => {
                     result.map_err(|error| deferred_exchange.record(error))?;
+                    break;
+                }
+                _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                    if completion.is_cancelled() {
+                        return Err(TransferFailure::Cancelled);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(grant) = shared_roots {
+        if completion.is_cancelled() {
+            return Err(TransferFailure::Cancelled);
+        }
+        let delivery = grant.send(&mut writer, descriptor_child.expect("verified selected recipient"));
+        tokio::pin!(delivery);
+        loop {
+            tokio::select! {
+                result = &mut delivery => {
+                    result.map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
                     break;
                 }
                 _ = tokio::time::sleep(Duration::from_millis(10)) => {

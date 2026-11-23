@@ -129,10 +129,71 @@ function succeeds and its outputs pass validation. Both receive the same
 task that the function sees through `getCurrentTask()`.
 
 Pass a text scalar, string vector, or cell vector of text paths. Use project
-paths with `/` separators. An empty vector attaches no hooks. The native
-retained function worker accepts up to one file for each hook. This option
-currently does not attach arbitrary files, search `AdditionalPaths`, or run
-hooks for a script, a remote job, or a failed or cancelled function.
+paths with `/` separators. Attach a hook file directly or attach the folder
+that contains it. Only immediate children of a listed folder are hook
+candidates; deeper descendants are copied as data. RunMat rejects multiple
+candidates for the same hook. A same-named file elsewhere in the project
+snapshot does not become a hook. RunMat does not run task hooks for script
+jobs or remote jobs, and it skips finish when the function fails or is
+cancelled.
+
+[MATLAB R2026a](https://www.mathworks.com/help/releases/R2026a/parallel-computing/share-code-with-the-workers.html)
+looks for each task hook in `AttachedFiles`, then `AdditionalPaths`, then
+the worker installation. Ordinary RunMat jobs select hooks from
+`AttachedFiles`. The other tiers require worker host capabilities:
+
+- `AdditionalPaths` needs ordered directory roots from the selected worker
+  filesystem. The host must bind those read-only grants to the submitted
+  job and install the same scoped view before startup, the task
+  body, and finish. The task body must also see the roots when it resolves
+  relative code and data. A project snapshot or client search path alone
+  does not give the worker this authority.
+- Installation hooks need an explicit, trusted worker installation source.
+  RunMat does not search host installation paths for hook files.
+
+The native retained Graph worker checks the complete attached manifest at
+each hook phase. A missing hook in that validated manifest ends the current
+attached-only search. A missing, partial, or wrong-attempt receipt cannot
+establish absence. The worker passes the selected hook's original source to
+the compiler; it does not reopen its staged destination.
+For a retained local Graph job without attachments, the worker verifies the
+original durable job and exact staged attempt before recording the first
+tier as empty. This decision has no filesystem root and does not grant
+`getAttachedFilesFolder` access.
+
+A trusted Linux embedding host can capture pre-opened directories under
+the live local supervisor profile. The durable Graph request can record
+the selected grant IDs in order without storing their filesystem paths.
+Adoption checks the same live issuer, request, job and immutable attempt.
+Restarting the host does not reconstruct grants from the record.
+Kernel-confined reads on a `nodev` mount reject symlinks and nested mounts;
+the provider never reopens a root by name. Only a certified miss advances
+the search. Other native platforms do not yet have this backend.
+
+On Linux, the selected supervisor delivers the original descriptors to
+the assigned detached Graph driver with a private, one-shot startup
+exchange. The driver verifies the retained job and attempt before it
+accepts release, then relays the same ticket and descriptors to its exact
+worker without renewing the deadline. Both hops check the original
+process peers and ordered directory identities. Received descriptors
+are close-on-exec. A lost release acknowledgement stays uncertain until
+the existing attempt lease and completion records resolve it.
+
+The selected hook loader can capture `taskStartup.m` or `taskFinish.m`
+directly from an approved directory after a certified `AttachedFiles`
+miss. The detached Linux Graph worker binds the received handles to the
+original job, assignment, and cancellation scope and retains them until
+the hook phases end. With the existing unrestricted compiler policy,
+it compiles and runs the captured bytes without looking up the file again.
+It does not install the directories on the task's search path or give the
+shared-directory hook ordinary filesystem access. The source loader can
+charge the opened handle and the exact UTF-8 source buffer under a managed
+Runtime, but finite worker hook compilation remains unsupported.
+
+`AdditionalPaths` remains disabled in stock execution. General relative
+`.m` calls and data lookup still need to use the selected worker provider.
+Retaining `fopen` handles also requires per-session accounting. A directory
+name in task input does not grant access.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and

@@ -9,6 +9,8 @@ use crate::process_provider::ProcessControl;
 struct GraphControl<'a> {
     original: &'a dyn ProcessControl,
     authority: &'a GraphAttemptAuthority,
+    #[cfg(target_os = "linux")]
+    shared_roots: Option<&'a crate::shared_root_transfer::AuthorizedSharedRootTransfer<'a>>,
 }
 impl crate::process_output::OutputDrainControl for GraphControl<'_> {
     fn raw_output_changed(&self) {
@@ -24,6 +26,12 @@ impl crate::process_output::OutputDrainControl for GraphControl<'_> {
     }
 }
 impl OwnedProcessControl for GraphControl<'_> {
+    #[cfg(target_os = "linux")]
+    fn shared_root_transfer(
+        &self,
+    ) -> Option<&crate::shared_root_transfer::AuthorizedSharedRootTransfer<'_>> {
+        self.shared_roots
+    }
     fn control_allocation_owner(
         &self,
     ) -> Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner> {
@@ -90,6 +98,9 @@ pub(crate) async fn execute_attempt(
     attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
     control: &dyn ProcessControl,
     script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
+    #[cfg(target_os = "linux")] shared_roots: Option<
+        &crate::shared_root_transfer::AuthorizedSharedRootTransfer<'_>,
+    >,
 ) -> LocalAttemptObservation {
     let mut evidence = ProcessAttemptEvidence::new();
     let quarantine = Quarantine::default();
@@ -97,7 +108,7 @@ pub(crate) async fn execute_attempt(
         // No staging or child ownership exists for this attempt yet.
         Err(TransferFailure::Cancelled)
     } else {
-        match prepare(
+        match prepare_graph(
             provider,
             request,
             original,
@@ -105,6 +116,8 @@ pub(crate) async fn execute_attempt(
             job_id,
             attached_task_hooks,
             script_grant,
+            #[cfg(target_os = "linux")]
+            shared_roots,
         ) {
             Ok((launch, authority)) => {
                 let owner = ProcessOwner {
@@ -117,6 +130,8 @@ pub(crate) async fn execute_attempt(
                 let scoped = GraphControl {
                     original: control,
                     authority: &authority,
+                    #[cfg(target_os = "linux")]
+                    shared_roots,
                 };
                 owned::run_process(&owner, launch, &scoped, &mut evidence).await
             }
@@ -139,7 +154,31 @@ pub(crate) async fn execute_attempt(
     evidence.finish(request, result)
 }
 
+#[cfg(test)]
 pub(crate) fn prepare(
+    provider: &crate::process_provider::NativeProcessProvider<'_>,
+    request: &AttemptRequest,
+    original: &runmat_execution_runner::TaskSubmission,
+    graph: runmat_execution_artifact::GraphExecutionRequest,
+    job_id: runmat_execution::JobId,
+    attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
+    script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
+) -> Result<(WorkerLaunchRequest, GraphAttemptAuthority), TransferFailure> {
+    prepare_graph(
+        provider,
+        request,
+        original,
+        graph,
+        job_id,
+        attached_task_hooks,
+        script_grant,
+        #[cfg(target_os = "linux")]
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_graph(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,
     original: &runmat_execution_runner::TaskSubmission,
@@ -147,6 +186,9 @@ pub(crate) fn prepare(
     job_id: runmat_execution::JobId,
     attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
     script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
+    #[cfg(target_os = "linux")] shared_roots: Option<
+        &crate::shared_root_transfer::AuthorizedSharedRootTransfer<'_>,
+    >,
 ) -> Result<(WorkerLaunchRequest, GraphAttemptAuthority), TransferFailure> {
     let invalid = |error: String| TransferFailure::Infrastructure(error);
     request
@@ -198,6 +240,21 @@ pub(crate) fn prepare(
     // request and holds the exact attempt lease. Include it in the existing
     // Graph artifact before hashing; it is never a child-supplied job hint.
     graph.job_id = Some(job_id);
+    #[cfg(target_os = "linux")]
+    let shared_root_transfer = shared_roots
+        .map(|grant| {
+            if script_grant.is_some() {
+                return Err(invalid(
+                    "shared directory transfer is not a Script workspace grant".into(),
+                ));
+            }
+            grant
+                .ticket
+                .check_attempt(job_id, &native_graph_assignment(request))
+                .and_then(|()| grant.ticket.fingerprint())
+                .map_err(|error| invalid(error.to_string()))
+        })
+        .transpose()?;
     let admitted = graph
         .into_validated()
         .map_err(|error| invalid(error.to_string()))?;
@@ -214,6 +271,8 @@ pub(crate) fn prepare(
             &crate::protocol::BorrowedStoredGraph {
                 request: graph,
                 attached_task_hooks: attached_task_hooks.as_ref(),
+                #[cfg(target_os = "linux")]
+                shared_root_transfer,
             },
             runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
         )
@@ -245,7 +304,37 @@ pub(crate) fn prepare(
             .response_authority()
             .map_err(|error| invalid(error.to_string()))?,
     };
-    let assignment = runmat_execution::ProgramExecutionAssignment {
+    let launch = staged_graph_launch(
+        request,
+        &authority,
+        native_graph_assignment(request),
+        request
+            .task
+            .console
+            .map(|controls| crate::console_source_subgrant(&request.task.resources, controls))
+            .transpose()
+            .map_err(|error| invalid(error.to_string()))?,
+    )?;
+    #[cfg(target_os = "linux")]
+    let launch = match (launch, shared_roots) {
+        (WorkerLaunchRequest::StagedGraph(mut launch), Some(grant)) => {
+            launch.staged_graph_v10.shared_root_ticket = Some(Box::new(grant.ticket.clone()));
+            WorkerLaunchRequest::StagedGraph(launch)
+        }
+        (other, None) => other,
+        (_, Some(_)) => {
+            return Err(invalid(
+                "shared directories require a staged Graph launch".into(),
+            ))
+        }
+    };
+    Ok((launch, authority))
+}
+
+pub(crate) fn native_graph_assignment(
+    request: &AttemptRequest,
+) -> runmat_execution::ProgramExecutionAssignment {
+    runmat_execution::ProgramExecutionAssignment {
         scope_id: request.scope_id,
         pool_id: request.task.pool_id,
         task_id: request.task_id,
@@ -253,19 +342,5 @@ pub(crate) fn prepare(
         worker_id: request.worker_id,
         backend: runmat_execution::PoolBackend::LocalProcesses,
         resources: request.resource_assignment.clone(),
-    };
-    Ok((
-        staged_graph_launch(
-            request,
-            &authority,
-            assignment,
-            request
-                .task
-                .console
-                .map(|controls| crate::console_source_subgrant(&request.task.resources, controls))
-                .transpose()
-                .map_err(|error| invalid(error.to_string()))?,
-        )?,
-        authority,
-    ))
+    }
 }

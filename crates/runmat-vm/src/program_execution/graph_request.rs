@@ -374,6 +374,7 @@ pub async fn execute_graph_request(request: GraphExecutionRequest) -> ProgramExe
     let runtime = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
         runmat_runtime::execution::RuntimeExecutionService::new(),
     ));
+    runtime.initialize_computational_thread_policy();
     let workspace_owner = runmat_runtime::workspace::BaseWorkspaceOwner::new();
     let workspace_service = std::rc::Rc::new(runmat_runtime::workspace::BaseWorkspaceService::new(
         workspace_owner.clone(),

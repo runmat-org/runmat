@@ -351,6 +351,12 @@ mod tests {
             let selected = runtime
                 .select_attached_task_hook(WorkerTaskHook::Startup)
                 .unwrap();
+            assert!(
+                runtime
+                    .resolve_certified_attached_task_hook(WorkerTaskHook::Finish)
+                    .is_err(),
+                "this receipt has a positive hook but did not certify its directory contents"
+            );
             std::fs::write(path.join(startup), "mutated destination").unwrap();
             assert_eq!(
                 selected.source(&runtime).unwrap().text.as_ref(),

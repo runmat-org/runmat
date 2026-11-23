@@ -22,13 +22,13 @@ pub(super) async fn submit(
     ) {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedProfile",
-            "selected Script jobs require an explicitly admitted local service",
+            "Script and expression jobs run on the local cluster; remote Script jobs are not available in this release",
         ));
     }
     if !context.runtime.execution().supports_script_jobs() {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
-            "batch Script requires an execution service with selected Script admission",
+            "this host has no local job service that runs Script or expression jobs",
         ));
     }
     runmat_runtime::context::host_allocation::require_unbounded_workspace(

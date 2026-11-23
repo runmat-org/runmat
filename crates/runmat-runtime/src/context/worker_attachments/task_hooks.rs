@@ -20,8 +20,8 @@ impl WorkerTaskHook {
     }
 }
 
-/// One explicit top-level attachment and the exact text retained by its
-/// trusted capture host. The digest comes from that capture, not a path lookup.
+/// One hook on the explicitly attached path and the exact text retained by
+/// its trusted capture host. The digest comes from capture, not path lookup.
 #[derive(Clone)]
 pub struct CapturedTaskHookSource {
     pub kind: WorkerTaskHook,
@@ -42,12 +42,70 @@ impl std::fmt::Debug for CapturedTaskHookSource {
 }
 
 impl CapturedWorkerAttachments {
+    /// Only the host opening the exact verified durable Graph artifact may
+    /// publish this root-free decision. It proves no files were selected; it
+    /// cannot authorize a filesystem or an attachment folder projection.
+    #[doc(hidden)]
+    pub fn from_certified_empty_graph_hook_inventory(
+        assignment: ProgramExecutionAssignment,
+        job: JobId,
+    ) -> Result<Self, String> {
+        if assignment.backend != runmat_execution::PoolBackend::LocalProcesses {
+            return Err("empty attached hook inventory requires an assigned local job".into());
+        }
+        Ok(Self {
+            invocation: WorkerAttachmentInvocation::new(Some(assignment), Some(job))?,
+            root: None,
+            task_hooks: BTreeMap::new(),
+            complete_graph_hook_inventory: true,
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn is_certified_empty_graph_hook_inventory_for(
+        &self,
+        assignment: Option<&ProgramExecutionAssignment>,
+        job: Option<JobId>,
+    ) -> bool {
+        self.root.is_none()
+            && self.complete_graph_hook_inventory
+            && self.invocation.assignment.as_ref() == assignment
+            && self.invocation.job == job
+    }
+
+    /// The durable Graph stager has checked its entire immutable attachment
+    /// manifest, including eligible directory descendants, and supplied every
+    /// permitted hook with its original bytes. Only that host can certify an
+    /// absent hook in this tier. A partial or data-only receipt cannot.
+    #[doc(hidden)]
+    pub fn from_certified_graph_hook_inventory(
+        invocation: WorkerAttachmentInvocation,
+        root: Rc<dyn RuntimeWorkerAttachmentRoot>,
+        sources: Vec<CapturedTaskHookSource>,
+    ) -> Result<Self, String> {
+        if !invocation.assignment.as_ref().is_some_and(|assignment| {
+            assignment.backend == runmat_execution::PoolBackend::LocalProcesses
+        }) {
+            return Err(
+                "the complete attached hook inventory requires an assigned local job".into(),
+            );
+        }
+        let mut receipt = Self::from_host_root_with_task_hooks(invocation, root, sources)?;
+        for kind in [WorkerTaskHook::Startup, WorkerTaskHook::Finish] {
+            let has_candidate = receipt.attached_hook_name(kind)?.is_some();
+            if has_candidate != receipt.task_hooks.contains_key(&kind) {
+                return Err("the complete attached hook inventory omits a candidate".into());
+            }
+        }
+        receipt.complete_graph_hook_inventory = true;
+        Ok(receipt)
+    }
+
     /// Add explicitly captured hook code to the same attachment receipt that
     /// owns staged data. Only the trusted host that captured the immutable job
     /// attachment manifest can provide this code. The host must resolve the
-    /// full attached tier, including eligible directory contents, before
-    /// naming a winner. This receipt admits explicit top-level files only
-    /// and never reopens a destination to complete that search.
+    /// full attached tier before naming a winner. This receipt never reopens
+    /// a staged file or directory to complete that search.
     pub fn from_host_root_with_task_hooks(
         invocation: WorkerAttachmentInvocation,
         root: Rc<dyn RuntimeWorkerAttachmentRoot>,
@@ -67,15 +125,7 @@ impl CapturedWorkerAttachments {
                 .checked_add(source.text.len())
                 .filter(|bytes| *bytes <= MAX_WORKER_ATTACHMENT_METADATA_BYTES)
                 .ok_or("captured task hook source bytes exceed the host-view bound")?;
-            let mut candidates = receipt
-                .entries()
-                .iter()
-                .filter(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
-            if candidates
-                .next()
-                .is_none_or(|entry| entry.logical_name != source.logical_name)
-                || candidates.next().is_some()
-            {
+            if receipt.attached_hook_name(kind)? != Some(source.logical_name.as_str()) {
                 return Err("task hook source must match one explicit captured attachment".into());
             }
             if source.content_digest != Digest::sha256(source.text.as_bytes()) {
@@ -86,6 +136,38 @@ impl CapturedWorkerAttachments {
             }
         }
         Ok(receipt)
+    }
+
+    fn attached_hook_name(&self, kind: WorkerTaskHook) -> Result<Option<&str>, String> {
+        let mut listed = self
+            .entries()
+            .iter()
+            .filter(|entry| entry.logical_name.rsplit('/').next() == Some(kind.file_name()));
+        let file = listed.next().map(|entry| entry.logical_name.as_str());
+        let from_folder = self
+            .root
+            .as_ref()
+            .and_then(|root| root.direct_folder_hook_name(kind));
+        if listed.next().is_some() || (file.is_some() && from_folder.is_some()) {
+            return Err("the attached hook role has more than one candidate".into());
+        }
+        if let Some(child) = from_folder {
+            let (parent, basename) = child
+                .rsplit_once('/')
+                .ok_or("a folder hook must name its attached parent")?;
+            if !is_portable_relative(child)
+                || basename != kind.file_name()
+                || !self
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.logical_name == parent)
+            {
+                return Err(
+                    "the captured hook is not a direct child of a listed attachment".into(),
+                );
+            }
+        }
+        Ok(file.or(from_folder))
     }
 }
 
@@ -100,6 +182,10 @@ pub struct SelectedAttachedTaskHook {
 }
 
 impl SelectedAttachedTaskHook {
+    pub fn kind(&self) -> WorkerTaskHook {
+        self.kind
+    }
+
     pub fn source<'a>(
         &'a self,
         runtime: &RuntimeContext,
@@ -120,6 +206,27 @@ impl SelectedAttachedTaskHook {
 }
 
 impl RuntimeContext {
+    /// Search the first worker hook tier in the exact matching durable Graph
+    /// attempt. `Ok(None)` is a certified miss in that one manifest; no
+    /// receipt, a foreign attempt, or a partial inventory remains an error.
+    #[doc(hidden)]
+    pub fn resolve_certified_attached_task_hook(
+        &self,
+        kind: WorkerTaskHook,
+    ) -> Result<Option<SelectedAttachedTaskHook>, String> {
+        if self.is_cancelled() {
+            return Err("the selected attached hook inventory is cancelled".into());
+        }
+        let receipt = self
+            .worker_attachment_inventory()
+            .filter(|receipt| receipt.complete_graph_hook_inventory)
+            .ok_or("no complete attached hook inventory for this worker attempt")?;
+        Ok(receipt
+            .task_hooks
+            .contains_key(&kind)
+            .then(|| self.bind_attached_task_hook(receipt, kind)))
+    }
+
     /// Select the positively authenticated AttachedFiles tier. Neither an
     /// absent receipt nor absent captured code proves a hook does not exist:
     /// directory attachments, AdditionalPaths and installation defaults need
@@ -132,11 +239,19 @@ impl RuntimeContext {
             .worker_attachments()
             .filter(|receipt| receipt.task_hooks.contains_key(&kind))
             .ok_or("no authorized captured attachment for the selected task hook")?;
-        Ok(SelectedAttachedTaskHook {
+        Ok(self.bind_attached_task_hook(receipt, kind))
+    }
+
+    fn bind_attached_task_hook(
+        &self,
+        receipt: Rc<CapturedWorkerAttachments>,
+        kind: WorkerTaskHook,
+    ) -> SelectedAttachedTaskHook {
+        SelectedAttachedTaskHook {
             receipt,
             kind,
             session: self.session_lease(),
             cancellation: self.cancellation(),
-        })
+        }
     }
 }

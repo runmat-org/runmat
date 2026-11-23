@@ -178,6 +178,39 @@ async fn roundtrip(
     )
     .await;
 
+    execute(
+        &mut session,
+        "graph_worker_numerical_threads.m",
+        r#"supported=true;
+try
+    clientBefore=maxNumCompThreads(4294967295);
+catch err
+    assert(strcmp(err.identifier,'RunMat:maxNumCompThreads:UnsupportedBackend'));
+    supported=false;
+end
+if supported
+one=parfeval(pool,@workerThreadPolicy,1); first=fetchOutputs(one);
+two=parfeval(pool,@workerThreadPolicy,1); second=fetchOutputs(two);
+assert(first>0 && first<4294967295 && first==second);
+assert(maxNumCompThreads()==4294967295);
+assert(maxNumCompThreads('automatic')==4294967295);
+assert(maxNumCompThreads()==clientBefore);
+end
+function baseline=workerThreadPolicy()
+assert(~isempty(getCurrentTask()));
+baseline=maxNumCompThreads();
+limit=1+double(baseline==1);
+assert(maxNumCompThreads(limit)==baseline);
+assert(maxNumCompThreads()==limit);
+A=[1 2;0 3]; B=eye(2); [V,D]=eig(A,B);
+assert(norm(A*V-B*V*D)<1e-8);
+assert(maxNumCompThreads('automatic')==limit);
+assert(maxNumCompThreads()==baseline);
+maxNumCompThreads(limit);
+end"#,
+    )
+    .await;
+
     parallel_numerical_callbacks_use_real_selected_workers(&mut session).await;
     parallel_pattern_callbacks_use_real_selected_workers(&mut session).await;
 

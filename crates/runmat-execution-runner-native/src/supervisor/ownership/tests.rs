@@ -85,6 +85,16 @@ fn kernel_attempt_lease_is_exclusive_original_bound_and_keeps_its_inode() {
         .unwrap()
     };
     let original_hook = hook("function taskStartup(task), disp(task.ID); end");
+    let unbound = DurableAttemptLease::acquire_for_job(&directory, &request, job).unwrap();
+    assert!(unbound.validate_graph_hook_capture(None).is_err());
+    let empty = unbound.with_original_graph_hook_capture(None).unwrap();
+    assert!(empty.validate_graph_hook_capture(None).is_ok());
+    assert!(empty
+        .validate_graph_hook_capture(Some(&original_hook))
+        .is_err());
+    assert!(empty
+        .with_original_graph_hook_capture(Some(&original_hook))
+        .is_err());
     let lease = DurableAttemptLease::acquire_for_job(&directory, &request, job)
         .unwrap()
         .with_original_graph_hook_capture(Some(&original_hook))

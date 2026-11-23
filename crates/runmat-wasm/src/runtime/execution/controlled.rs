@@ -96,6 +96,7 @@ pub(crate) async fn execute(
         task_turn,
     ));
     let runtime = RuntimeContext::with_cancellation(execution, cancellation);
+    runtime.initialize_computational_thread_policy();
     runtime.enable_worker_invocation_resources();
     let retired = runtime.worker_invocation_retirement_check();
     let workspace = runmat_runtime::workspace::BaseWorkspaceOwner::new();

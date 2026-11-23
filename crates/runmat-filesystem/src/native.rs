@@ -18,6 +18,8 @@ use url::Url;
 
 mod atomic_create;
 mod atomic_replace;
+#[cfg(target_os = "linux")]
+pub(crate) mod confined_read;
 pub(crate) mod directory_sync;
 mod private_directory;
 pub(crate) mod rename;

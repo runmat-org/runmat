@@ -30,28 +30,65 @@ impl FsBoundedInput {
     }
 
     pub fn new_with_lease(
-        mut handle: Box<dyn FileHandle>,
+        handle: Box<dyn FileHandle>,
         opened_metadata: FsMetadata,
         lease: FsResourceLeaseHandle,
     ) -> io::Result<Self> {
+        Self::new_checked(handle, opened_metadata, lease, false)
+    }
+
+    /// The native confined provider accounts for the single boxed File. Its
+    /// admission errors cannot allocate an additional diagnostic on that path.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn new_managed_native_file(
+        file: std::fs::File,
+        opened_metadata: FsMetadata,
+        lease: Arc<dyn FsResourceLease>,
+    ) -> io::Result<Self> {
+        Self::new_checked(
+            Box::new(file),
+            opened_metadata,
+            FsResourceLeaseHandle::Owned(lease),
+            true,
+        )
+    }
+
+    fn new_checked(
+        mut handle: Box<dyn FileHandle>,
+        opened_metadata: FsMetadata,
+        lease: FsResourceLeaseHandle,
+        fixed_error: bool,
+    ) -> io::Result<Self> {
+        let error = |kind: io::ErrorKind, detail: &'static str| {
+            if fixed_error {
+                io::Error::from(kind)
+            } else {
+                io::Error::new(kind, detail)
+            }
+        };
         let contract = lease.lease().contract();
         if !opened_metadata.is_file()
             || contract.opened_input_handle != Some(FsFilePayloadContract::CallerOwnedBuffer)
             || !lease.lease().is_valid()
         {
-            return Err(io::Error::new(
+            return Err(error(
                 io::ErrorKind::Unsupported,
                 "opened source has no valid direct-read resource authority",
             ));
         }
         let opened_at = handle.seek(SeekFrom::Start(0))?;
         if opened_at != 0 {
-            return Err(io::Error::new(
+            return Err(error(
                 io::ErrorKind::InvalidData,
                 "opened source did not seek to its reported start",
             ));
         }
-        check_lease(lease.lease(), contract)?;
+        if !lease.lease().is_valid() || lease.lease().contract() != contract {
+            return Err(error(
+                io::ErrorKind::PermissionDenied,
+                "opened source resource authority was revoked",
+            ));
+        }
         Ok(Self {
             handle,
             opened_metadata,
@@ -71,6 +108,14 @@ impl FsBoundedInput {
 
     pub fn is_valid(&self) -> bool {
         self.lease.lease().is_valid() && self.lease.lease().contract() == self.contract
+    }
+
+    /// Verify that an already-opened source retained the very same owned
+    /// lease selected by the caller. A matching provider revision alone does
+    /// not prove that two grants cover the same directory.
+    pub fn uses_owned_resource_lease(&self, selected: &Arc<dyn FsResourceLease>) -> bool {
+        matches!(&self.lease, FsResourceLeaseHandle::Owned(opened) if Arc::ptr_eq(opened, selected))
+            && self.is_valid()
     }
 
     pub async fn metadata_async(&self) -> io::Result<FsMetadata> {
