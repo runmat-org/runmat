@@ -57,6 +57,9 @@ impl FeaDocumentAnalysis {
                     module.as_str(),
                 );
             }
+            if let Some(markdown) = self.module_material_hover(&module, &symbol.name) {
+                return markdown;
+            }
             return format!(
                 "**{}**\n\nTyped {} declaration. {origin}",
                 symbol_label(&symbol),
@@ -93,6 +96,46 @@ impl FeaDocumentAnalysis {
         format!(
             "**`{lexeme}`**\n\nFEA identifier. Names are resolved and type-checked within their declaration scope."
         )
+    }
+
+    /// A material imported from a `.module`: its doc comment, its properties with `extends`
+    /// applied, and the module that declares it.
+    fn module_material_hover(
+        &self,
+        module: &runmat_language::semantic::LogicalSourcePath,
+        name: &str,
+    ) -> Option<String> {
+        if !self.program.bound.graph.shared.contains_key(module) {
+            return None;
+        }
+        let files = self.program.bound.graph.shared_files();
+        let material = runmat_language::shared::resolve::material(&files, module.as_str(), name);
+        let mut out = format!("**material.{name}**\n\n");
+        match material {
+            Ok(material) => {
+                if let Some(doc) = &material.doc {
+                    out.push_str(doc);
+                    out.push_str("\n\n");
+                }
+                let lines = material.summary_lines();
+                if !lines.is_empty() {
+                    out.push_str(&lines.join("\n"));
+                    out.push_str("\n\n");
+                }
+                if material.chain.len() > 1 {
+                    out.push_str(&format!(
+                        "Extends `{}`. ",
+                        material.chain[1..].join("` → `")
+                    ));
+                }
+            }
+            Err(message) => {
+                out.push_str(&message);
+                out.push_str("\n\n");
+            }
+        }
+        out.push_str(&format!("Declared in `{}`.", module.as_str()));
+        Some(out)
     }
 
     fn assignment_value_type_at(&self, offset: usize) -> Option<&FeaType> {
@@ -201,6 +244,11 @@ fn declared_name_role(syntax: &FeaSyntaxModule, span: Span) -> Option<String> {
                     format!(
                         "RunMat MCAD {} imported from `{}`. A geometry reads it with `design = <name>`.",
                         design_kind_word(&import.source),
+                        import.source
+                    )
+                } else if import.imports_modules() {
+                    format!(
+                        "Material imported from `{}`. A model reads it as `material.<name>`.",
                         import.source
                     )
                 } else {

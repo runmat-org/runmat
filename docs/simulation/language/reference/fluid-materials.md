@@ -5,13 +5,13 @@ doc_type: language-reference
 ---
 # Incompressible fluid materials
 
-A fluid material declares its law in the `fluid` block. A constant-viscosity
-Newtonian fluid:
+A fluid material declares its law in its `fluid` record. Materials are declared in a `.module`
+file that the study imports. A constant-viscosity Newtonian fluid:
 
-```fea
-material water {
+```module file=fluids.module
+material water = {
     mass_density = 1000 kg/m^3
-    fluid {
+    fluid = {
         law = incompressible_newtonian
         dynamic_viscosity = 0.001 Pa*s
     }
@@ -26,7 +26,9 @@ missing fluid physics.
 
 Fluid material assignments use explicitly declared `cell` regions:
 
-```fea
+```fea fragment
+import { water } from "./fluids.module"
+
 region volume : cell { select result; expect exactly_one }
 // Inside the model:
 assign material.water to geometry.channel.region.volume
@@ -57,10 +59,10 @@ gradient:
 
 Blood as a Carreau fluid:
 
-```fea
-material blood {
+```module file=fluids.module
+material blood = {
     mass_density = 1060 kg/m^3
-    fluid {
+    fluid = {
         law = carreau
         zero_shear_viscosity = 0.056 Pa*s
         infinite_shear_viscosity = 0.00345 Pa*s
@@ -92,9 +94,9 @@ across the zone boundary. Uniform flow through a zone of length $L$ loses
 $\Delta p = \left(\mu U/K + \tfrac12\rho C_2 U^2\right)L$. The sink is implicit in the momentum
 equation and part of the solver's momentum-balance acceptance.
 
-```fea
-material pleated_media {
-    porous {
+```module file=fluids.module
+material pleated_media = {
+    porous = {
         law = darcy_forchheimer
         permeability = 2e-11 m^2
         inertial_coefficient = 1.5e5 m^-1

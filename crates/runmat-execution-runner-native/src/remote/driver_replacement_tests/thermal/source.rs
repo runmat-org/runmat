@@ -30,6 +30,20 @@ impl Case {
             })
     }
 
+    /// The study's `materials.module`: the example's steel, Rayleigh-damped for the harmonic
+    /// branches.
+    pub(super) fn materials(self) -> String {
+        let mut materials = MATERIALS.to_owned();
+        if matches!(
+            self.branch,
+            Branch::DirectHarmonic | Branch::ModalReducedHarmonic
+        ) {
+            assert!(materials.contains(UNDAMPED_THERMAL));
+            materials = materials.replace(UNDAMPED_THERMAL, DAMPED_THERMAL);
+        }
+        materials
+    }
+
     pub(super) fn source(self) -> String {
         let mut source = SOURCE.to_owned();
         if self.order == ElementOrder::Tet10 {
@@ -51,10 +65,6 @@ impl Case {
             self.branch,
             Branch::DirectHarmonic | Branch::ModalReducedHarmonic
         ) {
-            source = source.replace(
-                "    thermal {\n        reference_temperature",
-                DAMPED_THERMAL,
-            );
             // Probe only the response. The thermal and preload steps explicitly select no
             // mechanical load cases; the temperature state still drives preload compression.
             source = source.replace("    constraint hot {", PROBE);
@@ -79,11 +89,16 @@ const STOP: &str = r#"    constraint expansion_stop {
         }
     }
     constraint hot {"#;
-const DAMPED_THERMAL: &str = r#"    rayleigh_damping {
+/// The example's materials, which its study imports.
+pub(super) const MATERIALS_FILE: &str = "thermal-prestress.materials.module";
+const MATERIALS: &str =
+    include_str!("../../../../../../docs/simulation/examples/thermal-prestress.materials.module");
+const UNDAMPED_THERMAL: &str = "    thermal = {\n        reference_temperature";
+const DAMPED_THERMAL: &str = r#"    rayleigh_damping = {
         mass_coefficient = 0.2 Hz
         stiffness_coefficient = 200 us
     }
-    thermal {
+    thermal = {
         reference_temperature"#;
 const PROBE: &str = r#"    load transverse_probe {
         force on geometry.part.region.hot = [0, 1, 1] N

@@ -2850,13 +2850,15 @@
       "title": "Plastic law written as an identifier (`law = j2_isotropic_linear_hardening`), like fluid and porous laws",
       "kind": "language",
       "area": "language",
-      "status": "pending",
+      "status": "release",
+      "landed_in": "0.7.4",
       "acceptance": "`plastic { law = j2_isotropic_linear_hardening }` checks; one form for every material `law` member.",
       "owner": "q-check-parity",
       "gaps": [
         "DOC-Q2-2"
       ],
       "witness": [
+        "runmat-analysis-language test pending_constructs::bare_plastic_law_identifier_checks_clean: a material in a `.module` writes `plastic = { law = j2_isotropic_linear_hardening, … }` and checks clean; the property registry takes the law as a word (0.7.4 materials in `.module`)",
         "q-docs-2 claims, runmat-qdocs1-60daf3650d (runmat-build-mac:~/runs/q-docs-2/out/check-fail-bare-plastic-law.fea.log): material plastic law must be the explicit string",
         "runmat check claims/fail-bare-plastic-law.fea"
       ],

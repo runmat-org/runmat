@@ -1,5 +1,7 @@
 // Engineering physics belongs in the importing study.
 
+import { steel } from "./modal-random-response.materials.module"
+
 geometry bracket {
     file = "./geometry/box.brep"
     units = m
@@ -13,14 +15,6 @@ mesh bracket on geometry.bracket {
         order = linear
         target_size = 2 m
         maximum_deviation = 0.1 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 

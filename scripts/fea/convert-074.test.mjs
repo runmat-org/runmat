@@ -4,7 +4,8 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { convertFeaSource, convertFile, convertMarkdown, convertRust, declaredDesign, RULES } from './convert-074.mjs';
+import { execFileSync } from 'node:child_process';
+import { convertFeaSource, convertFile, convertMarkdown, convertRust, declaredDesign, extractMaterials, materialLibraryModule, materialRecord, RULES } from './convert-074.mjs';
 
 test('`none` settings take their named words', () => {
   const { text, rules } = convertFeaSource([
@@ -150,7 +151,7 @@ test('Rust literals convert: plain, raw and format strings', () => {
 });
 
 test('every rule is listed', () => {
-  assert.deepEqual(RULES.map(([name]) => name), ['imports', 'design_imports', 'none_words']);
+  assert.deepEqual(RULES.map(([name]) => name), ['imports', 'design_imports', 'none_words', 'materials']);
 });
 
 test('a part or assembly `file =` becomes an import and `design =`; `units` goes', () => {
@@ -242,4 +243,125 @@ test('`file =` outside a geometry, in Markdown and in Rust literals', () => {
   assert.equal(lines[1], 'let s = "import { plate } from \\"../p/plate.part\\"\\n\\ngeometry plate {\\n    design = plate\\n}\\n";');
   const page = convertMarkdown('```fea fragment\ngeometry bracket {\n    file = "./bracket.part"\n}\n```\n');
   assert.equal(page, '```fea fragment\nimport { bracket } from "./bracket.part"\n\ngeometry bracket {\n    design = bracket\n}\n```\n');
+});
+
+test('a material becomes a `.module` record', () => {
+  assert.equal(materialRecord([
+    '// S355 plate',
+    'material s355 {',
+    '    name = "S355 (EN 10025-2)"',
+    '    mass_density = 7850 kg/m^3',
+    '    elastic { youngs_modulus = 210 GPa; poisson_ratio = 0.3 }',
+    '    plastic {',
+    '        law = "j2_isotropic_linear_hardening"',
+    '        yield_stress = 355 MPa;',
+    '    }',
+    '}',
+  ].join('\n')), [
+    '// S355 plate',
+    '/// S355 (EN 10025-2)',
+    'material s355 = {',
+    '    mass_density = 7850 kg/m^3',
+    '    elastic = { youngs_modulus = 210 GPa, poisson_ratio = 0.3 }',
+    '    plastic = {',
+    '        law = j2_isotropic_linear_hardening',
+    '        yield_stress = 355 MPa',
+    '    }',
+    '}',
+  ].join('\n'));
+  // Strings keep their braces and semicolons; a `///` comment wins over `name`.
+  assert.equal(
+    materialRecord('/// Oak\nmaterial oak { name = "x"; source = "a { b; c }" }'),
+    '/// Oak\nmaterial oak = { name = "x", source = "a { b; c }" }',
+  );
+});
+
+test('a study\'s materials move to a module it imports', () => {
+  const study = [
+    '// Bracket study.',
+    'import { pulse } from "./pulse.m"',
+    '',
+    'geometry g { file = "./g.step"; units = mm }',
+    '',
+    '/// Steel',
+    'material steel { mass_density = 7850 kg/m^3 }',
+    '',
+    'material cad from geometry.g.cad_material("Steel") { use mass_density; on_conflict = reject }',
+    '',
+    'material air {',
+    '    acoustic { speed_of_sound = 343 m/s; damping_ratio = 0 }',
+    '}',
+    '',
+    'model m { assign material.steel to geometry.g.region.body }',
+    '',
+  ].join('\n');
+  const moved = extractMaterials(study, './materials.module');
+  assert.deepEqual(moved.names, ['steel', 'air']);
+  assert.equal(moved.study, [
+    '// Bracket study.',
+    'import { pulse } from "./pulse.m"',
+    'import { steel, air } from "./materials.module"',
+    '',
+    'geometry g { file = "./g.step"; units = mm }',
+    '',
+    'material cad from geometry.g.cad_material("Steel") { use mass_density; on_conflict = reject }',
+    '',
+    'model m { assign material.steel to geometry.g.region.body }',
+    '',
+  ].join('\n'));
+  assert.equal(moved.module, [
+    '/// Steel',
+    'material steel = { mass_density = 7850 kg/m^3 }',
+    '',
+    'material air = {',
+    '    acoustic = { speed_of_sound = 343 m/s, damping_ratio = 0 }',
+    '}',
+    '',
+  ].join('\n'));
+  // With no imports, the import follows the file's leading comment.
+  assert.equal(
+    extractMaterials('// Header.\n\nmaterial a { mass_density = 1 kg/m^3 }\n\nmodel m {}\n', './materials.module').study,
+    '// Header.\n\nimport { a } from "./materials.module"\n\nmodel m {}\n',
+  );
+  assert.equal(extractMaterials('model m {}\n', './materials.module'), null);
+});
+
+test('a material library becomes a `.module` and its importers name it', () => {
+  assert.equal(
+    materialLibraryModule('import { base } from "./base.fea"\nmaterial steel {\n    elastic { youngs_modulus = 200 GPa }\n}\n'),
+    'import { base } from "./base.module"\nmaterial steel = {\n    elastic = { youngs_modulus = 200 GPa }\n}\n',
+  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-074-materials-'));
+  try {
+    fs.mkdirSync(path.join(root, 'lib'));
+    fs.mkdirSync(path.join(root, 'two'));
+    fs.writeFileSync(path.join(root, 'lib/aluminum.fea'), 'material aluminum {\n    mass_density = 2700 kg/m^3\n}\n');
+    fs.writeFileSync(path.join(root, 'study.fea'), 'import { aluminum } from "./lib/aluminum.fea"\n\nmaterial steel { mass_density = 7850 kg/m^3 }\n\nmodel m {}\n');
+    fs.writeFileSync(path.join(root, 'two/a.fea'), 'model mx {}\nmaterial x { mass_density = 1 kg/m^3 }\n');
+    fs.writeFileSync(path.join(root, 'two/b.fea'), 'geometry g {}\nmaterial y { mass_density = 2 kg/m^3 }\n');
+    const script = path.join(path.dirname(new URL(import.meta.url).pathname), 'convert-074.mjs');
+    const check = () => {
+      try {
+        execFileSync('node', [script, '--check', root], { stdio: 'pipe' });
+        return 0;
+      } catch (error) {
+        return error.status;
+      }
+    };
+    assert.equal(check(), 1);
+    execFileSync('node', [script, root], { stdio: 'pipe' });
+    assert.equal(check(), 0);
+    assert.ok(!fs.existsSync(path.join(root, 'lib/aluminum.fea')));
+    assert.equal(fs.readFileSync(path.join(root, 'lib/aluminum.module'), 'utf8'), 'material aluminum = {\n    mass_density = 2700 kg/m^3\n}\n');
+    assert.equal(
+      fs.readFileSync(path.join(root, 'study.fea'), 'utf8'),
+      'import { aluminum } from "./lib/aluminum.module"\nimport { steel } from "./materials.module"\n\nmodel m {}\n',
+    );
+    assert.equal(fs.readFileSync(path.join(root, 'materials.module'), 'utf8'), 'material steel = { mass_density = 7850 kg/m^3 }\n');
+    // Two studies with materials in one folder: each module is named after its study.
+    assert.ok(fs.existsSync(path.join(root, 'two/a.materials.module')));
+    assert.ok(fs.existsSync(path.join(root, 'two/b.materials.module')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

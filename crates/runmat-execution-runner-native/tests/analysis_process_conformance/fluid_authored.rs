@@ -14,7 +14,12 @@ use runmat_execution_runner_native::{
 };
 use runmat_runtime::analysis::FeaRootSelector;
 
+const MATERIALS: &str = r#"material liquid = { mass_density = 1 kg/m^3, fluid = { law = incompressible_newtonian, dynamic_viscosity = 1 Pa*s } }
+"#;
+
 const SOURCE: &str = r#"
+import { liquid } from "./materials.module"
+
 geometry part {
  file = "./box.brep"; units = m
  region bulk : cell { select result; expect exactly_one }
@@ -26,7 +31,6 @@ geometry part {
  region wall6 : face { select persistent_id "FACE_6_ID"; expect exactly_one }
 }
 mesh volume on geometry.part { tetrahedra { order = linear; target_size = 1.5 m; maximum_deviation = 0.02 m } }
-material liquid { mass_density = 1 kg/m^3; fluid { law = incompressible_newtonian; dynamic_viscosity = 1 Pa*s } }
 model flow {
  assign material.liquid to geometry.part.region.bulk
  constraint lid { fluid.BOUNDARY { target = geometry.part.region.lid; BOUNDARY_VALUE } }
@@ -101,6 +105,7 @@ pub(super) async fn run() {
                 &face.analysis_selection_id().unwrap(),
             );
         }
+        std::fs::write(directory.path().join("materials.module"), MATERIALS).unwrap();
         std::fs::write(&path, source).unwrap();
         let mut session = runmat_core::RunMatSession::with_options(false, false).unwrap();
         let checked = session.load_and_check_fea_source_path(&path).await.unwrap();

@@ -68,7 +68,7 @@
     },
     {
       "name": "support.type.property-name.fea",
-      "match": "(?<![\\w])(?:modulus_temperature_coefficient|resistive_heating_coefficient|isotropic_hardening_modulus|transverse_shear_modulus_13|transverse_shear_modulus_23|infinite_shear_viscosity|in_plane_shear_modulus|expansion_coefficient|reference_temperature|relative_permeability|relative_permittivity|stiffness_coefficient|inertial_coefficient|longitudinal_modulus|zero_shear_viscosity|major_poisson_ratio|transition_exponent|minimum_shear_rate|orthotropic_lamina|transverse_modulus|dynamic_viscosity|plastic_viscosity|mass_coefficient|rayleigh_damping|relaxation_time|regularization|speed_of_sound|youngs_modulus|damping_ratio|poisson_ratio|specific_heat|time_constant|conductivity|mass_density|permeability|yield_stress|consistency|power_index|electrical|rate_index|acoustic|porosity|elastic|plastic|thermal|porous|fluid|name|law)(?![\\w])"
+      "match": "(?<![\\w])(?:modulus_temperature_coefficient|resistive_heating_coefficient|isotropic_hardening_modulus|transverse_shear_modulus_13|transverse_shear_modulus_23|infinite_shear_viscosity|in_plane_shear_modulus|expansion_coefficient|reference_temperature|relative_permeability|relative_permittivity|stiffness_coefficient|inertial_coefficient|longitudinal_modulus|zero_shear_viscosity|major_poisson_ratio|transition_exponent|minimum_shear_rate|orthotropic_lamina|transverse_modulus|dynamic_viscosity|plastic_viscosity|mass_coefficient|rayleigh_damping|relaxation_time|regularization|speed_of_sound|youngs_modulus|damping_ratio|poisson_ratio|specific_heat|time_constant|conductivity|mass_density|permeability|yield_stress|consistency|power_index|electrical|rate_index|acoustic|porosity|elastic|plastic|thermal|porous|fluid|law)(?![\\w])"
     },
     {
       "name": "support.type.fea",
@@ -386,7 +386,6 @@
           "mass_density",
           "minimum_shear_rate",
           "modulus_temperature_coefficient",
-          "name",
           "orthotropic_lamina",
           "permeability",
           "plastic",

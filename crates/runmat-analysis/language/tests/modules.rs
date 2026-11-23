@@ -14,12 +14,12 @@ fn compiler_loads_transitive_modules_and_binds_explicit_symbols() {
         .with_function("project/pulse.m", "pulse", Vec::new(), Vec::new())
         .with_module(
             "project/models/bracket.fea",
-            "import { steel } from \"../materials/steel.fea\"\nmodel bracket {\n}\n",
+            "import { steel } from \"../materials/steel.module\"\nmodel bracket {\n}\n",
             2,
         )
         .with_module(
-            "project/materials/steel.fea",
-            "material steel {\nname = \"steel\"\n}\n",
+            "project/materials/steel.module",
+            "/// steel\nmaterial steel = {}\n",
             3,
         );
     let root = source_module(
@@ -35,8 +35,18 @@ fn compiler_loads_transitive_modules_and_binds_explicit_symbols() {
     });
 
     assert!(program.is_valid(), "{:#?}", program.diagnostics);
-    assert_eq!(program.graph.modules.len(), 3);
-    assert_eq!(program.graph.edges.len(), 2);
+    // Two `.fea` modules and one `.module`, which the graph reads as a shared file.
+    assert_eq!(program.graph.modules.len(), 2);
+    assert_eq!(program.graph.edges.len(), 1);
+    assert_eq!(
+        program
+            .graph
+            .shared
+            .keys()
+            .map(|p| p.as_str())
+            .collect::<Vec<_>>(),
+        ["project/materials/steel.module"]
+    );
     assert_eq!(program.graph.catalog_fingerprint, [7; 32]);
     let root_symbols = &program.symbols[&LogicalSourcePath::new("project/main.fea").unwrap()];
     assert!(root_symbols.contains_key(&FeaSymbolKey {
@@ -161,10 +171,10 @@ fn compiler_reports_cycles_duplicates_and_missing_exports() {
             "import { a } from \"./a.fea\"\nmodel b {\n}\n",
             3,
         )
-        .with_module("project/materials.fea", "material aluminum {\n}\n", 4);
+        .with_module("project/materials.module", "material aluminum = {}\n", 4);
     let root = source_module(
         "project/main.fea",
-        "import { a } from \"./a.fea\"\nimport { steel } from \"./materials.fea\"\nmaterial steel {\n}\nmaterial steel {\n}\n",
+        "import { a } from \"./a.fea\"\nimport { c } from \"./b.fea\"\nimport { steel } from \"./materials.module\"\nmodel d {\n}\nmodel d {\n}\n",
         1,
     );
     let program = FeaCompiler::new(&host).check_bindings(CheckRequest {
@@ -183,6 +193,7 @@ fn compiler_reports_cycles_duplicates_and_missing_exports() {
         .collect::<Vec<_>>();
     assert!(codes.contains(&"fea.module.import_cycle"));
     assert!(codes.contains(&"fea.binding.missing_export"));
+    assert!(codes.contains(&"fea.binding.module_import"));
     assert!(codes.contains(&"fea.binding.duplicate_symbol"));
     assert!(!program.is_valid());
 }

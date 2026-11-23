@@ -147,10 +147,12 @@ geometry beam {
 
 A linear static analysis needs only the elastic constants E and ν. The density is unused here; it serves gravity loads and modal studies of the same part.
 
-```fea source=cantilever-static.fea
-material steel {
+The material is declared in `cantilever-static.materials.module`, beside the study, and the study imports it with `import { steel } from "./cantilever-static.materials.module"`:
+
+```module file=cantilever-static.materials.module
+material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }

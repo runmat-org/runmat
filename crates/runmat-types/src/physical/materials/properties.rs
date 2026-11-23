@@ -59,9 +59,11 @@ const FLUID_LAWS: &[&str] = &[
     "incompressible_newtonian",
     "power_law",
     "carreau",
+    "carreau_yasuda",
     "cross",
     "herschel_bulkley",
     "bingham",
+    "casson",
 ];
 const POROUS_LAWS: &[&str] = &["darcy", "darcy_forchheimer"];
 const PLASTIC_LAWS: &[&str] = &["j2_isotropic_linear_hardening"];
@@ -195,8 +197,8 @@ pub const MATERIAL_PROPERTIES: &[MaterialProperty] = &[
     p(
         PO,
         "inertial_coefficient",
-        Number,
-        "Forchheimer inertial coefficient",
+        Quantity(PhysicalDimension::new([-1, 0, 0, 0, 0, 0, 0, 0])),
+        "Forchheimer inertial coefficient, per length",
     ),
     p(PO, "porosity", Number, "pore volume fraction"),
     p(F, "law", Word(FLUID_LAWS), "viscosity law"),
@@ -265,8 +267,8 @@ pub const MATERIAL_PROPERTIES: &[MaterialProperty] = &[
     p(
         F,
         "regularization",
-        Quantity(PhysicalDimension::FREQUENCY),
-        "regularization shear rate",
+        Quantity(PhysicalDimension::TIME),
+        "Papanastasiou regularization time of a yield-stress law",
     ),
     p(
         EL,

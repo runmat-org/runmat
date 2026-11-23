@@ -286,16 +286,16 @@ mod tests {
     };
     use tower_lsp::LanguageServer;
 
-    const STEEL: &str = "material steel {\n    mass_density = 7850 kg/m^3\n    elastic {\n        youngs_modulus = 200 GPa\n        poisson_ratio = 0.3\n    }\n}\n";
+    const STEEL: &str = "material steel = {\n    mass_density = 7850 kg/m^3\n    elastic = {\n        youngs_modulus = 200 GPa\n        poisson_ratio = 0.3\n    }\n}\n";
 
-    /// `project/materials.fea`, `outside.fea` above the project, and `project/simulation/`.
+    /// `project/materials.module`, `outside.module` above the project, and `project/simulation/`.
     fn project_layout() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let temporary = tempfile::tempdir().unwrap();
         let project = temporary.path().join("project");
         let simulation = project.join("simulation");
         std::fs::create_dir_all(&simulation).unwrap();
-        std::fs::write(project.join("materials.fea"), STEEL).unwrap();
-        std::fs::write(temporary.path().join("outside.fea"), STEEL).unwrap();
+        std::fs::write(project.join("materials.module"), STEEL).unwrap();
+        std::fs::write(temporary.path().join("outside.module"), STEEL).unwrap();
         (temporary, project, simulation)
     }
 
@@ -358,13 +358,13 @@ mod tests {
                 let inside = open_study(
                     server,
                     &simulation.join("inside.fea"),
-                    "import { steel } from \"../materials.fea\"\n",
+                    "import { steel } from \"../materials.module\"\n",
                 )
                 .await;
                 let above = open_study(
                     server,
                     &simulation.join("above.fea"),
-                    "import { steel } from \"../../outside.fea\"\n",
+                    "import { steel } from \"../../outside.module\"\n",
                 )
                 .await;
                 assert!(!import_refused(server, &inside).await);
@@ -385,7 +385,7 @@ mod tests {
                 let study = open_study(
                     server,
                     &simulation.join("study.fea"),
-                    "import { steel } from \"../materials.fea\"\n",
+                    "import { steel } from \"../materials.module\"\n",
                 )
                 .await;
                 assert!(import_refused(server, &study).await);

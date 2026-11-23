@@ -15,9 +15,10 @@ impl FeaImportName {
     }
 }
 
-/// `import { a, b as c } from "<path>"`. A `.m` path imports RunMat functions, and a `.part` or
-/// `.assembly` path imports the RunMat MCAD design that file declares. Any other path imports
-/// every top-level declaration of each name in that `.fea` file.
+/// `import { a, b as c } from "<path>"`. A `.m` path imports RunMat functions, a `.part` or
+/// `.assembly` path imports the RunMat MCAD design that file declares, and a `.module` path
+/// imports the materials that module exports. Any other path imports every top-level
+/// declaration of each name in that `.fea` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeaImport {
     pub names: Vec<FeaImportName>,
@@ -37,10 +38,20 @@ impl FeaImport {
         is_design_source(&self.source)
     }
 
-    /// Whether the import names `.fea` declarations: neither functions nor a design.
-    pub fn imports_declarations(&self) -> bool {
-        !self.imports_functions() && !self.imports_designs()
+    /// Whether the import names materials a `.module` file exports, which its path decides.
+    pub fn imports_modules(&self) -> bool {
+        is_module_source(&self.source)
     }
+
+    /// Whether the import names `.fea` declarations: not functions, a design or a module.
+    pub fn imports_declarations(&self) -> bool {
+        !self.imports_functions() && !self.imports_designs() && !self.imports_modules()
+    }
+}
+
+/// Whether a path names a `.module` file, whose materials a study imports.
+pub fn is_module_source(path: &str) -> bool {
+    crate::Dialect::for_path(path) == Some(crate::Dialect::Module)
 }
 
 /// Whether an import path names a RunMat function file (`.m`).

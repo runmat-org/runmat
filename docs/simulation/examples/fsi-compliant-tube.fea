@@ -2,6 +2,9 @@
 // widens by C p (Lame thick-walled cylinder in plane strain), so the pressure gradient
 // -8 mu Q / (pi r^4) eases along the tube. Integrating gives the coupled inlet pressure
 // p_in = ((a^5 + 5 C K L)^(1/5) - a) / C with K = 8 mu Q / pi, against the rigid 8 mu U L / a^2.
+
+import { glycerol, gel } from "./fsi-compliant-tube.materials.module"
+
 geometry tube {
     file = "./geometry/compliant-tube.step"
     units = m
@@ -20,22 +23,6 @@ mesh tube on geometry.tube {
         order = linear
         target_size = 0.0025 m
         maximum_deviation = 0.0002 m
-    }
-}
-
-material glycerol {
-    mass_density = 1000 kg/m^3
-    fluid {
-        law = incompressible_newtonian
-        dynamic_viscosity = 1 Pa*s
-    }
-}
-
-material gel {
-    mass_density = 1100 kg/m^3
-    elastic {
-        youngs_modulus = 15 kPa
-        poisson_ratio = 0.45
     }
 }
 

@@ -1,30 +1,30 @@
 ---
-description: How .fea files act as modules: declaring several studies in one file, importing named declarations, RunMat functions or MCAD designs, explicit composition and source identity.
-keywords: [.fea modules, imports, RunMat function import, declarations, source identity, composition]
+description: How .fea files act as modules: declaring several studies in one file, importing named declarations, materials from .module files, RunMat functions or MCAD designs, explicit composition and source identity.
+keywords: [.fea modules, imports, material import, .module, RunMat function import, declarations, source identity, composition]
 doc_type: language-reference
 ---
 # Files, modules and imports
 
-Each `.fea` file is a module. A module may declare several geometries, meshes, materials, models,
-studies, sweeps, and execution policies. There is no one-study-per-file rule and no file-wide
-include.
+Each `.fea` file is a module. A module may declare several geometries, meshes, models, studies,
+sweeps, and execution policies. Materials live in `.module` files, which a study imports from.
+There is no one-study-per-file rule and no file-wide include.
 
 ## Declarations and names
 
 A top-level declaration has a kind, a name, and a body:
 
-```fea
-material aluminum_6061 {
-    mass_density = 2700 kg/m^3
-    elastic {
-        youngs_modulus = 68.9 GPa
-        poisson_ratio = 0.33
+```fea fragment
+mesh bracket on geometry.bracket {
+    tetrahedra {
+        order = quadratic
+        target_size = 5 mm
+        maximum_deviation = 0.1 mm
     }
 }
 ```
 
-Namespaces are explicit in references. `material.aluminum_6061` cannot be confused with a model or
-geometry that happens to use the same local name. Nested declarations use their owning namespace,
+Namespaces are explicit in references. `mesh.bracket` cannot be confused with the geometry
+`geometry.bracket` it meshes, or with a model that happens to use the same local name. Nested declarations use their owning namespace,
 such as `geometry.bracket.region.mounting_face` or `model.bracket.constraint.fixed_support`.
 
 Names are identities, not display labels. Rename a declaration through the language server so its
@@ -36,12 +36,12 @@ An import lists the names it takes from another file:
 
 ```fea
 import { bracket } from "./geometry/bracket.fea"
-import { aluminum, steel } from "./materials/library.fea"
+import { aluminum, steel } from "./materials/library.module"
 import { mounting as base_mounting } from "./models/mounting.fea"
 ```
 
-An imported name brings in every top-level declaration of that name in the file, each in its own
-namespace. If `bracket.fea` declares both `geometry bracket` and `mesh bracket`, the first line
+From a `.fea` file, an imported name brings in every top-level declaration of that name in the
+file, each in its own namespace. If `bracket.fea` declares both `geometry bracket` and `mesh bracket`, the first line
 above makes `geometry.bracket` and `mesh.bracket` available. References keep the namespace, as they
 do for local declarations: `material.aluminum`, `model.base_mounting`.
 
@@ -60,6 +60,41 @@ revision was frozen.
 0.7.2 files named a kind on each import, as in `import material aluminum from "./aluminum.fea"`.
 That form is an error in 0.7.4, and the message gives the import to write in its place. The
 [0.7.4 converter](./converting-to-074) rewrites these lines.
+
+## Import materials from a module
+
+A study's materials are declared in a `.module` file and imported by name:
+
+```module file=materials.module
+/// Aluminum 6061-T6, rolled plate
+material aluminum_6061 = {
+    mass_density = 2700 kg/m^3
+    elastic = { youngs_modulus = 68.9 GPa, poisson_ratio = 0.33 }
+}
+```
+
+```fea fragment
+import { aluminum_6061 } from "./materials.module"
+
+model bracket {
+    assign material.aluminum_6061 to geometry.part.region.body
+}
+```
+
+A `.module` path imports materials. The study names each one `material.<name>`, as it would a
+local declaration, and `name as alias` gives it a local name. A module exports every declaration
+not written `private`, and the names it passes on with `export { … } from "…"`. A material written
+`extends = <other>` takes the other material's properties and replaces the ones it writes; the
+other material is one the same module declares or imports. The check reports a name the module
+does not export, a `private` material, a name that is not a material (an `input` or a `profile`)
+and an `extends` cycle at the import. A property the module writes with the wrong dimension is
+reported in the module. Parts, assemblies and circuits read the same `.module` files, so a material
+declared once has the same properties in a design and in a study.
+
+A `material` declaration in a `.fea` file is an error in 0.7.4, and the message gives the module
+form to write. A material read from the study's CAD file, `material x from
+geometry.g.cad_material("…") { … }`, stays in the study, because it names the study's geometry.
+The [0.7.4 converter](./converting-to-074#materials) moves materials into `.module` files.
 
 ## Import a RunMat function
 
@@ -134,5 +169,6 @@ does not define precedence.
 ## Source identity
 
 The compiler records each logical module path, source digest, declaration span, imported symbol,
-and resolved dependency. Workers receive the resulting typed contracts and content-addressed
+and resolved dependency. The digests include each `.module` the study imports materials from and
+each module or part read to resolve them, so a change to a material changes the study's identity. Workers receive the resulting typed contracts and content-addressed
 artifacts; they do not receive source text and do not resolve imports again.

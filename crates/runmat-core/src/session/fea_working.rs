@@ -89,7 +89,7 @@ smaller project."
                 }
                 if !matches!(
                     path.extension().and_then(|value| value.to_str()),
-                    Some("fea" | "m")
+                    Some("fea" | "module" | "m")
                 ) && self
                     .project_handoff
                     .as_ref()
@@ -127,9 +127,9 @@ smaller project."
                 std::path::Path::new(overlay.path.as_str())
                     .extension()
                     .and_then(|value| value.to_str()),
-                Some("fea" | "m")
+                Some("fea" | "module" | "m")
             ) {
-                return Err("working editor overlays must be FEA or MATLAB sources".into());
+                return Err("working editor overlays must be FEA, module or MATLAB sources".into());
             }
             if !seen.insert(overlay.path.clone()) {
                 return Err("duplicate working editor overlay".into());

@@ -36,6 +36,11 @@ impl FeaDocumentAnalysis {
         if key.kind == FeaSymbolKind::Design {
             return None;
         }
+        // A material imported from a `.module` is declared there; the module's own editor
+        // renames it, with every file that imports it.
+        if self.program.bound.graph.shared.contains_key(&target_module) {
+            return None;
+        }
         Some(FeaRenameTarget {
             definition_uri: self.logical_uri(&target_module)?,
             key,

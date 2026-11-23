@@ -1,0 +1,7 @@
+material oil = {
+    mass_density = 1000 kg/m^3
+    fluid = {
+        law = incompressible_newtonian
+        dynamic_viscosity = 1 Pa*s
+    }
+}

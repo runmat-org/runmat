@@ -1,0 +1,15 @@
+material air = {
+    mass_density = 1.2 kg/m^3
+    acoustic = {
+        speed_of_sound = 343 m/s
+        damping_ratio = 0.0
+    }
+}
+
+material dense_gas = {
+    mass_density = 2.4 kg/m^3
+    acoustic = {
+        speed_of_sound = 686 m/s
+        damping_ratio = 0.0
+    }
+}

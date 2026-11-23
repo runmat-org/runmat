@@ -10,7 +10,22 @@ pub struct TestHost {
     pub profiles: BTreeMap<String, ExecutionProfileFacts>,
 }
 
+/// A `materials.module` with the steel most studies assign.
+#[allow(dead_code)]
+pub const STEEL: &str = "material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }
+}
+";
+
 impl TestHost {
+    /// `project/materials.module` holding `text`, which a study imports with
+    /// `import { … } from "./materials.module"`.
+    #[allow(dead_code)]
+    pub fn with_materials(self, text: &str) -> Self {
+        self.with_module("project/materials.module", text, 0x4d)
+    }
+
     pub fn with_module(mut self, path: &str, source: &str, digest: u8) -> Self {
         self.modules
             .insert(path.to_string(), source_module(path, source, digest));

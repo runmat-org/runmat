@@ -8,7 +8,7 @@ import { hash, verifyArtifact, inventory, writeManifest } from "./manifest.mjs";
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "runmat-docs-export-test-"));
     const source = resolve(import.meta.dirname, "../..");
-    for (const file of ["docs/catalog.json", "docs/simulation/manual.json", "docs/simulation/ledger.json", "docs/simulation/examples/catalog.json", "docs/simulation/guides/linear-static.md", "docs/simulation/validation/methodology.md", "docs/simulation/validation/structural.md", "docs/simulation/examples/structural-static.fea", "docs/simulation/examples/geometry/two-box-assembly.step"]) {
+    for (const file of ["docs/catalog.json", "docs/simulation/manual.json", "docs/simulation/ledger.json", "docs/simulation/examples/catalog.json", "docs/simulation/guides/linear-static.md", "docs/simulation/validation/methodology.md", "docs/simulation/validation/structural.md", "docs/simulation/examples/structural-static.fea", "docs/simulation/examples/structural-static.materials.module", "docs/simulation/examples/geometry/two-box-assembly.step"]) {
         mkdirSync(join(root, file, ".."), { recursive: true });
         cpSync(join(source, file), join(root, file));
     }
@@ -43,7 +43,7 @@ test("repeat exports preserve exact manifests and complete deterministic example
         const canonical = JSON.parse(readFileSync(options.builtinDocumentationPath)).builtins;
         assert.deepEqual(references.map(file => JSON.parse(readFileSync(join(options.output, file.path)))), canonical);
         const catalog = JSON.parse(readFileSync(join(options.output, "examples/catalog.json")));
-        assert.deepEqual(catalog.examples[0].files.map(file => file.path), ["structural-static.fea", "geometry/two-box-assembly.step"]);
+        assert.deepEqual(catalog.examples[0].files.map(file => file.path), ["structural-static.fea", "structural-static.materials.module", "geometry/two-box-assembly.step"]);
         const example = catalog.examples[0];
         assert.equal(hash(JSON.stringify(example.package_identity)), example.digest);
         assert.equal(example.package_identity.entry, example.entry);

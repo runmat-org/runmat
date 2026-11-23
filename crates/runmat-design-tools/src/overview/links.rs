@@ -53,6 +53,20 @@ pub fn study_geometry_files(study_path: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The `.module` files a study imports materials from, resolved against the study's folder.
+pub fn study_module_files(study_path: &str, text: &str) -> Vec<String> {
+    runmat_language::parse_fea(text)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            FeaModuleItem::Import(import) if import.imports_modules() => {
+                Some(workspace_path::resolve_path(study_path, &import.source))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// A study's syntax standing and the studies it declares.
 fn study_status(text: &str) -> (String, Level) {
     let module = runmat_language::parse_fea(text);
@@ -113,6 +127,7 @@ fn user_relation(other: &str) -> Option<Relation> {
 fn uses(other: &str, text: &str, path: &str, files: &Files) -> bool {
     if is_study(other) {
         study_geometry_files(other, text).iter().any(|p| p == path)
+            || study_module_files(other, text).iter().any(|p| p == path)
     } else {
         dependency_files(other, text, files)
             .iter()
@@ -258,6 +273,11 @@ mod tests {
         assert_eq!(
             study_geometry_files("/studies/load.fea", text),
             ["/parts/bracket.part"]
+        );
+        let text = "import { oak } from \"../shop/woods.module\"\n";
+        assert_eq!(
+            study_module_files("/studies/load.fea", text),
+            ["/shop/woods.module"]
         );
         let (status, level) = study_status("study s { }\n");
         assert_eq!(level, Level::Ok, "{status}");

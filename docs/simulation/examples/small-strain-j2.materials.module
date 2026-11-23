@@ -1,0 +1,5 @@
+material solid = {
+ mass_density = 1 kg/m^3
+ elastic = { youngs_modulus = 1000 Pa, poisson_ratio = 0.25 }
+ plastic = { law = j2_isotropic_linear_hardening, yield_stress = 5 Pa, isotropic_hardening_modulus = 30 Pa }
+}

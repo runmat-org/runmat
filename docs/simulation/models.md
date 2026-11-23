@@ -107,14 +107,14 @@ RunMat integrates the linear section law analytically through the thickness. The
 
 ### Orthotropic lamina materials
 
-Each composite ply references a material with either isotropic elasticity or the complete orthotropic lamina law:
+Each composite ply references a material with either isotropic elasticity or the complete orthotropic lamina law. The material is declared in a `.module` file, and the study imports it with `import { carbon_epoxy } from "./materials.module"`:
 
-```fea
-material carbon_epoxy {
-    name = "Unidirectional carbon/epoxy"
+```module file=materials.module
+/// Unidirectional carbon/epoxy
+material carbon_epoxy = {
     mass_density = 1600 kg/m^3
 
-    orthotropic_lamina {
+    orthotropic_lamina = {
         longitudinal_modulus = 135 GPa
         transverse_modulus = 10 GPa
         major_poisson_ratio = 0.30
@@ -123,14 +123,14 @@ material carbon_epoxy {
         transverse_shear_modulus_23 = 3.8 GPa
     }
 
-    rayleigh_damping {
+    rayleigh_damping = {
         mass_coefficient = 0.2 Hz
         stiffness_coefficient = 20 us
     }
 }
 ```
 
-Axes 1 and 2 are the ply material axes. The `13` and `23` moduli are transverse-shear properties for first-order shear-deformation shells; this block is not a three-dimensional orthotropic-solid law. Positive moduli and positive-definite reciprocal Poisson compliance are checked before property projection. Density is required because every assembled structural operator carries an explicit mass operator, even when a particular static procedure will not use it.
+Axes 1 and 2 are the ply material axes. The `13` and `23` moduli are transverse-shear properties for first-order shear-deformation shells; this group is not a three-dimensional orthotropic-solid law. Positive moduli and positive-definite reciprocal Poisson compliance are checked before property projection. Density is required because every assembled structural operator carries an explicit mass operator, even when a particular static procedure will not use it.
 
 ### Composite layups
 

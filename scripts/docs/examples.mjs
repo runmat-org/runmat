@@ -39,7 +39,7 @@ export function collectExamples(source, output, validate, requirements, snapshot
             }
         }
         const snapshot_digest = example.snapshot ? snapshotIdentity(snapshotsRoot, example.id) : undefined;
-        const source_excerpts = sourceExcerpts(files.find(file => file.path === example.entry).content, example.source_sections);
+        const source_excerpts = sourceExcerpts(files.find(file => file.path === example.entry).content, example.source_sections, Object.fromEntries(files.map(file => [file.path, file.content])));
         const package_identity = { ...example, snapshot_digest, files: files.map(({ content, ...metadata }) => metadata) };
         const digest = hash(JSON.stringify(package_identity));
         const packagePath = `examples/${example.id}/${digest}`;

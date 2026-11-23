@@ -38,6 +38,12 @@ impl FeaDocumentAnalysis {
                 range,
             });
         }
+        if let Some(range) = self.shared_declaration_range(&target_module, &target.name) {
+            return Some(Location {
+                uri: self.logical_uri(&target_module)?,
+                range,
+            });
+        }
         let target_symbol = self
             .program
             .bound
@@ -202,6 +208,23 @@ impl FeaDocumentAnalysis {
         let physical_path =
             runmat_runtime::analysis::physical_source_path(&self.source_root, path).ok()?;
         crate::core::workspace::path_to_uri(&physical_path)
+    }
+
+    /// The range of `name` where `.module` file `path` declares it (a material a study
+    /// imports), else the file's start; `None` when `path` is not a module the study reads.
+    pub(super) fn shared_declaration_range(
+        &self,
+        path: &LogicalSourcePath,
+        name: &str,
+    ) -> Option<Range> {
+        let file = self.program.bound.graph.shared.get(path)?;
+        let text = String::from_utf8_lossy(&file.source);
+        Some(
+            runmat_language::shared::read_module(&text)
+                .declaration(name)
+                .map(|declaration| span_range(&text, declaration.name_span))
+                .unwrap_or_default(),
+        )
     }
 
     fn logical_span(&self, path: &LogicalSourcePath, span: Span) -> Option<Range> {

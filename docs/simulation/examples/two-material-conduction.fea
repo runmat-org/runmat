@@ -5,6 +5,9 @@
 // Series resistance check (L = 10 mm per block): q = 50 K / (L/400 + L/45) = 202,247 W/m^2 and the
 // interface sits at 300 K + q L / 45 = 344.94 K. Linear tetrahedra reproduce this piecewise-linear
 // field exactly when the interface is conformal.
+
+import { copper, steel } from "./two-material-conduction.materials.module"
+
 geometry stack {
     file = "./geometry/stacked-blocks.step"
     units = mm
@@ -20,28 +23,6 @@ mesh stack on geometry.stack {
         order = linear
         target_size = 5 mm
         maximum_deviation = 0.1 mm
-    }
-}
-
-material copper {
-    mass_density = 8960 kg/m^3
-    thermal {
-        reference_temperature = 300 K
-        modulus_temperature_coefficient = 0 K^-1
-        expansion_coefficient = 0.0000165 K^-1
-        conductivity = 400 W/m/K
-        specific_heat = 385 J/kg/K
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    thermal {
-        reference_temperature = 300 K
-        modulus_temperature_coefficient = 0 K^-1
-        expansion_coefficient = 0.000012 K^-1
-        conductivity = 45 W/m/K
-        specific_heat = 500 J/kg/K
     }
 }
 

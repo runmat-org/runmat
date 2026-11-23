@@ -3,6 +3,16 @@ pub mod support;
 use runmat_analysis_language::*;
 use support::{source_module, TestHost};
 
+const MATERIALS: &str = "material steel = { mass_density = 7850 kg/m^3 }
+material aluminum = { mass_density = 2700 kg/m^3 }
+material carbon = { mass_density = 1600 kg/m^3 }
+";
+
+/// A host holding `project/materials.module`.
+fn materials_host() -> TestHost {
+    TestHost::default().with_module("project/materials.module", MATERIALS, 9)
+}
+
 // witness: FEA-AUTHORING-LANGUAGE-002/model_composition @
 //   shared_infrastructure/mesh_independent/source_check; coverage: partial;
 //   boundary: Included models and material assignments retain their qualified source modules across
@@ -22,15 +32,14 @@ geometry part {
 }
 "#;
     let library_module = r#"
-material steel {
-    mass_density = 7850 kg/m^3
-}
 model mounting {
 }
 "#;
+    let materials = "material steel = {\n    mass_density = 7850 kg/m^3\n}\n";
     let source = r#"
 import { part } from "./geometry.fea"
-import { steel, mounting } from "./library.fea"
+import { mounting } from "./library.fea"
+import { steel } from "./materials.module"
 
 model bracket {
     include model.mounting
@@ -39,7 +48,8 @@ model bracket {
 "#;
     let host = TestHost::default()
         .with_module("project/geometry.fea", geometry_module, 2)
-        .with_module("project/library.fea", library_module, 3);
+        .with_module("project/library.fea", library_module, 3)
+        .with_module("project/materials.module", materials, 4);
     let program = FeaCompiler::new(&host).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
@@ -61,7 +71,7 @@ model bracket {
     else {
         panic!("expected declared material");
     };
-    assert_eq!(material.module_path, "project/library.fea");
+    assert_eq!(material.module_path, "project/materials.module");
     assert_eq!(material.material_id, "steel");
     let runmat_analysis_core::AuthoredPropertyTarget::Solid(
         runmat_analysis_core::AuthoredRegionSource::Geometry(region),
@@ -115,6 +125,8 @@ model reusable(region body : region<solid>) {
 #[test]
 fn model_composition_rejects_cycles_and_conflicting_assignments() {
     let source = r#"
+import { steel, aluminum } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -125,8 +137,6 @@ geometry part {
         expect exactly_one
     }
 }
-material steel { mass_density = 7850 kg/m^3 }
-material aluminum { mass_density = 2700 kg/m^3 }
 model base {
     assign material.steel to geometry.part.region.body
 }
@@ -141,7 +151,7 @@ model cycle_b {
     include model.cycle_a
 }
 "#;
-    let program = FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    let program = FeaCompiler::new(&materials_host()).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", source, 1),
@@ -167,6 +177,8 @@ model cycle_b {
 #[test]
 fn sections_layups_and_orientations_lower_as_distinct_typed_properties() {
     let source = r#"
+import { aluminum, carbon } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -181,8 +193,6 @@ geometry part {
         expect exactly_one
     }
 }
-material aluminum { mass_density = 2700 kg/m^3 }
-material carbon { mass_density = 1600 kg/m^3 }
 model airframe {
     orientation laminate_axes {
         cartesian {
@@ -226,7 +236,7 @@ model airframe {
     assign orientation.laminate_axes to geometry.part.region.skin
 }
 "#;
-    let program = FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    let program = FeaCompiler::new(&materials_host()).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", source, 1),
@@ -265,6 +275,8 @@ model airframe {
 #[test]
 fn property_roles_and_composite_ownership_fail_closed() {
     let source = r#"
+import { carbon } from "./materials.module"
+
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -275,8 +287,6 @@ geometry part {
         expect exactly_one
     }
 }
-
-material carbon { mass_density = 1600 kg/m^3 }
 model invalid {
     orientation axes {
         global_cartesian {}
@@ -302,7 +312,7 @@ model invalid {
     assign layup.skin_laminate to geometry.part.region.skin
 }
 "#;
-    let program = FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    let program = FeaCompiler::new(&materials_host()).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", source, 1),

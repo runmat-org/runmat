@@ -1,5 +1,7 @@
 // Engineering physics belongs in the importing study.
 
+import { aluminum } from "./heatsink-steady.materials.module"
+
 geometry heatsink {
     file = "./geometry/electronics-heatsink.step"
     units = mm
@@ -12,16 +14,6 @@ mesh heatsink on geometry.heatsink {
         order = linear
         target_size = 10 mm
         maximum_deviation = 0.1 mm
-    }
-}
-material aluminum {
-    mass_density = 2700 kg/m^3
-    thermal {
-        reference_temperature = 298.15 K
-        modulus_temperature_coefficient = 0 K^-1
-        expansion_coefficient = 0.000023 K^-1
-        conductivity = 160 W/m/K
-        specific_heat = 900 J/kg/K
     }
 }
 model cooled_heatsink {

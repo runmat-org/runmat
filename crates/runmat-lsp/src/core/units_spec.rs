@@ -162,19 +162,8 @@ fn check_fea(field: &str, subject: &str, case: &Case, code_prefix: &str) {
     } else {
         "0.1 m"
     };
-    let modulus = if field == "youngs_modulus" {
-        case.value
-    } else {
-        "200 GPa"
-    };
     let source = format!(
-        r#"material steel {{
-    elastic {{
-        youngs_modulus = {modulus}
-        poisson_ratio = 0.3
-    }}
-}}
-geometry part {{
+        r#"geometry part {{
     construct {{
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
         result = feature.body
@@ -227,12 +216,13 @@ fn a_wrong_unit_reads_the_same_in_every_language() {
 }
 
 #[test]
-fn a_length_for_a_force_per_area_reads_the_same_in_part_and_fea() {
+fn a_length_for_a_force_per_area_reads_as_a_unit_error_in_a_part() {
     let case = Case {
         value: "200 mm",
         expected: "Pa",
     };
-    check_fea("youngs_modulus", "youngs modulus", &case, "fea.");
+    // A material's properties live in a `.module` from 0.7.4, where the module reader checks
+    // their units; a study has no force-per-area field written this way.
     // A .part property of kind pressure takes the same message.
     let path = "/p/plate.part";
     let text = "part plate {\n    input load : pressure = 200 mm\n}\n";

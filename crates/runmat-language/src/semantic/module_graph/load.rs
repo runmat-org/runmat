@@ -37,6 +37,7 @@ where
     builder.insert_and_visit(ParsedFeaModule::from_source(request.root));
     let resources = builder.load_resources();
     let designs = builder.load_designs();
+    let shared = builder.load_shared();
     FeaModuleGraph {
         root,
         source_root: request.source_root,
@@ -45,6 +46,7 @@ where
         edges: builder.edges,
         resources,
         designs,
+        shared,
         diagnostics: builder.diagnostics,
     }
 }
@@ -169,6 +171,89 @@ where
             }
         }
         designs
+    }
+
+    /// Load the `.module` files the modules import materials from, and the modules and parts
+    /// those files read in turn. A file a study imports that cannot be read is reported at the
+    /// import; a file further down is reported by the resolver at the material that needs it.
+    fn load_shared(&mut self) -> BTreeMap<LogicalSourcePath, crate::SourceModule> {
+        let mut shared = BTreeMap::new();
+        let mut queue = Vec::new();
+        for (path, module) in &self.modules {
+            let Some(syntax) = &module.syntax else {
+                continue;
+            };
+            for item in &syntax.items {
+                if let FeaModuleItem::Import(import) = item {
+                    if import.imports_modules() {
+                        let location = FeaDiagnosticLocation {
+                            path: path.clone(),
+                            span: import.span,
+                        };
+                        queue.push((path.clone(), import.source.clone(), Some(location)));
+                    }
+                }
+            }
+        }
+        queue.reverse();
+        while let Some((referrer, relative, location)) = queue.pop() {
+            let target = match resolve_logical_path(&self.source_root, &referrer, &relative) {
+                Ok(target) => target,
+                Err(error) => {
+                    if let Some(location) = location {
+                        self.diagnostics.push(FeaDiagnostic::error(
+                            "fea.module.invalid_path",
+                            format!("cannot resolve `{relative}`: {error}"),
+                            FeaDiagnosticPhase::ModuleGraph,
+                            Some(location),
+                        ));
+                    }
+                    continue;
+                }
+            };
+            if shared.contains_key(&target) {
+                continue;
+            }
+            match self.host.load(&ModuleRequest {
+                referrer: Some(referrer.clone()),
+                logical_path: target.clone(),
+            }) {
+                Ok(source) if source.logical_path == target => {
+                    let (reads, diagnostics) = super::shared::read_shared(&target, &source);
+                    self.diagnostics.extend(diagnostics);
+                    for from in reads.into_iter().rev() {
+                        queue.push((target.clone(), from, None));
+                    }
+                    shared.insert(target, source);
+                }
+                Ok(source) => {
+                    if let Some(location) = location {
+                        self.diagnostics.push(FeaDiagnostic::error(
+                            "fea.module.identity_mismatch",
+                            format!(
+                                "module source returned `{}` for requested `{target}`",
+                                source.logical_path
+                            ),
+                            FeaDiagnosticPhase::ModuleGraph,
+                            Some(location),
+                        ));
+                    }
+                }
+                Err(error) => {
+                    if let Some(location) = location {
+                        let mut diagnostic = FeaDiagnostic::error(
+                            error.code,
+                            error.message,
+                            FeaDiagnosticPhase::ModuleGraph,
+                            Some(location),
+                        );
+                        diagnostic.availability = error.availability;
+                        self.diagnostics.push(diagnostic);
+                    }
+                }
+            }
+        }
+        shared
     }
 
     fn insert_and_visit(&mut self, module: ParsedFeaModule) {

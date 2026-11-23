@@ -1,3 +1,5 @@
+import { steel } from "./square-plate.materials.module"
+
 geometry plate {
     file = "./geometry/square-plate.step"
     units = mm
@@ -12,14 +14,6 @@ mesh plate on geometry.plate {
     triangles {
         target_size = 25 mm
         maximum_deviation = 0.1 mm
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 

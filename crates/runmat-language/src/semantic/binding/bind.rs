@@ -34,6 +34,11 @@ where
                 kind: declaration_kind(declaration.kind),
                 name: declaration.name.text.clone(),
             };
+            if declaration.kind == FeaDeclarationKind::Material
+                && declaration.material_source.is_none()
+            {
+                diagnostics.push(material_declaration_error(path, &declaration.name));
+            }
             insert_symbol(
                 &mut symbols,
                 &mut diagnostics,
@@ -88,6 +93,18 @@ where
                         &mut symbols,
                         &mut diagnostics,
                     );
+                } else if import.imports_modules() {
+                    if graph.shared.contains_key(&target_path) {
+                        bind_module(
+                            &graph,
+                            &path,
+                            &target_path,
+                            import,
+                            imported,
+                            &mut symbols,
+                            &mut diagnostics,
+                        );
+                    }
                 } else if graph.modules.contains_key(&target_path) {
                     bind_declarations(
                         &path,
@@ -330,6 +347,100 @@ fn bind_design(
             },
         },
     );
+}
+
+/// One name of a `.module` import: the material the module exports under that name, followed
+/// through re-exports by the shared resolver, bound under the local name and pointing at the
+/// module that declares it.
+fn bind_module(
+    graph: &FeaModuleGraph,
+    path: &LogicalSourcePath,
+    target_path: &LogicalSourcePath,
+    import: &FeaImport,
+    imported: &FeaImportName,
+    symbols: &mut BTreeMap<LogicalSourcePath, BTreeMap<FeaSymbolKey, BoundFeaSymbol>>,
+    diagnostics: &mut Vec<FeaDiagnostic>,
+) {
+    let files = graph.shared_files();
+    let name = &imported.name.text;
+    let mut error = |code: &str, message: String| {
+        diagnostics.push(FeaDiagnostic::error(
+            code,
+            message,
+            FeaDiagnosticPhase::Binding,
+            Some(location(path, imported.name.span)),
+        ));
+    };
+    let found = match crate::shared::resolve::exported(&files, target_path.as_str(), name) {
+        Ok(found) => found,
+        Err(message) => {
+            error("fea.binding.module_import", message);
+            return;
+        }
+    };
+    if found.kind() != Some(crate::shared::SharedKind::Material) {
+        let what = match found.kind() {
+            Some(kind) => format!(
+                "{} {}",
+                if kind.word().starts_with(['a', 'e', 'i', 'o', 'u']) {
+                    "an"
+                } else {
+                    "a"
+                },
+                kind.word()
+            ),
+            None => "a circuit library entry".to_string(),
+        };
+        error(
+            "fea.binding.module_kind",
+            format!(
+                "`{name}` in `{}` is {what}, not a material: a study imports materials from a `.module`",
+                import.source
+            ),
+        );
+        return;
+    }
+    let Ok(target_module) = LogicalSourcePath::new(found.file.clone()) else {
+        return;
+    };
+    let local = imported.local();
+    insert_symbol(
+        symbols,
+        diagnostics,
+        BoundFeaSymbol {
+            key: FeaSymbolKey {
+                kind: FeaSymbolKind::Material,
+                name: local.text.clone(),
+            },
+            module: path.clone(),
+            span: local.span,
+            origin: FeaSymbolOrigin::Import {
+                target_module,
+                target: FeaSymbolKey {
+                    kind: FeaSymbolKind::Material,
+                    name: found.name,
+                },
+            },
+        },
+    );
+}
+
+/// A material written in a `.fea` file. Materials live in `.module` files from 0.7.4; only a
+/// material read from the study's CAD file (`material x from geometry.g.cad_material(…)`)
+/// stays in the study, because it names the study's geometry.
+fn material_declaration_error(
+    path: &LogicalSourcePath,
+    declared: &crate::FeaName,
+) -> FeaDiagnostic {
+    let name = &declared.text;
+    FeaDiagnostic::error(
+        "fea.binding.material_declaration",
+        format!(
+            "a study imports its materials: move `material {name}` to a `.module` file, written `material {name} = {{ … }}`, and import it with `import {{ {name} }} from \"./materials.module\"`"
+        ),
+        FeaDiagnosticPhase::Binding,
+        Some(location(path, declared.span)),
+    )
 }
 
 /// `part` or `assembly`, by the design file's extension.

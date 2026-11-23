@@ -1,6 +1,7 @@
 import { aluminum } from "./materials/aluminum.fea"
 import { mounting } from "./models/mounting.fea"
 import { makeBracket } from "./makeBracket.m"
+import { steel } from "./materials.module"
 
 geometry imported_bracket {
     file = "./geometry/bracket.step"
@@ -78,16 +79,6 @@ mesh bracket_mesh on geometry.imported_bracket {
         order = quadratic
         target_size = 5 mm
         maximum_deviation = 0.05 mm
-    }
-}
-
-material steel {
-    name = "Structural steel"
-    mass_density = 7850 kg/m^3
-
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.30
     }
 }
 

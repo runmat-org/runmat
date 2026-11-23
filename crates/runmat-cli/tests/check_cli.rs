@@ -660,6 +660,11 @@ fn named_response_spectrum_generator_materializes_before_the_solve() {
     )
     .unwrap();
     let source = repository.join("docs/simulation/examples/modal-response-spectrum.fea");
+    fs::copy(
+        repository.join("docs/simulation/examples/modal-response-spectrum.materials.module"),
+        temp.path().join("modal-response-spectrum.materials.module"),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("geometry")).unwrap();
     fs::copy(
         repository.join("crates/runmat-geometry/io/tests/fixtures/box.brep"),
@@ -761,6 +766,11 @@ fn fea_check_and_run_materialize_a_named_project_signal_generator() {
     )
     .unwrap();
     let fixture = repository.join("docs/simulation/examples/structural-transient.fea");
+    fs::copy(
+        repository.join("docs/simulation/examples/structural-transient.materials.module"),
+        temp.path().join("structural-transient.materials.module"),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("geometry")).unwrap();
     fs::copy(
         repository.join("crates/runmat-geometry/io/tests/fixtures/box.brep"),
@@ -1175,6 +1185,12 @@ fn fea_check_prints_located_diagnostics_like_m_files() {
     .replace("\r\n", "\n")
     .replace('\n', "\r\n");
     fs::write(temp.path().join("cantilever.fea"), &source).unwrap();
+    fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/home_study_check/materials.module"),
+        temp.path().join("materials.module"),
+    )
+    .unwrap();
 
     let output = runmat_with_env(
         &temp,
@@ -1192,9 +1208,9 @@ fn fea_check_prints_located_diagnostics_like_m_files() {
         String::from_utf8_lossy(&strip_ansi(&output.stdout)),
         concat!(
             "error[fea.semantic.model]: traction needs a unit of force per area such as Pa; N measures force\n",
-            " --> cantilever.fea:28:48\n",
+            " --> cantilever.fea:22:48\n",
             "   |\n",
-            "28 | traction on geometry.beam.region.tip = [0, 0, -100000] N\n",
+            "22 | traction on geometry.beam.region.tip = [0, 0, -100000] N\n",
             "   |                                        ^^^^^^^^^^^^^^^^^ expected Pa\n",
             "checked cantilever.fea: 1 error(s), 0 warning(s)\n",
         ),
@@ -1501,7 +1517,9 @@ fn check_rejects_an_observation_its_family_does_not_declare() {
     let temp = TempDir::new().unwrap();
     let study = |hole_edge: &str| {
         format!(
-            r#"geometry bar {{
+            r#"import {{ copper }} from "./copper.module"
+
+geometry bar {{
     file = "./geometry/cantilever.step"
     units = mm
     region body : solid {{ select name "Beam"; expect exactly_one }}
@@ -1514,16 +1532,6 @@ mesh bar on geometry.bar {{
         order = linear
         target_size = 1 m
         maximum_deviation = 0.001 m
-    }}
-}}
-
-material copper {{
-    electrical {{
-        reference_temperature = 20 degC
-        conductivity = 58000000 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 1
-        relative_permeability = 1
     }}
 }}
 
@@ -1550,6 +1558,20 @@ study bar_resistance {{
 "#
         )
     };
+    fs::write(
+        repository_fixture(&temp).join("docs/simulation/examples/copper.module"),
+        "material copper = {
+    electrical = {
+        reference_temperature = 20 degC
+        conductivity = 58000000 A/V/m
+        resistive_heating_coefficient = 0 K^-1
+        relative_permittivity = 1
+        relative_permeability = 1
+    }
+}
+",
+    )
+    .unwrap();
     let declared = check_variant(&temp, "conduction-element-density.fea", &study("element"));
     assert_eq!(declared["status"], "valid", "{declared}");
     let undeclared = check_variant(&temp, "conduction-node-density.fea", &study("node"));

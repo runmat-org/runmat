@@ -16,7 +16,6 @@ pub const CHT_BUOYANCY: &str = "cht.buoyancy";
 pub const LUBRICATION_FAMILY: &str = "lubrication.family";
 pub const SIGNAL_TABULATED_FILE: &str = "signal.tabulated-file";
 pub const SIGNAL_HARMONIC_NONCONSTANT_VALUE: &str = "signal.harmonic-nonconstant-value";
-pub const PLASTIC_LAW_IDENTIFIER: &str = "language.plastic-law-identifier";
 pub const OUTPUT_MODE_LOCATION: &str = "output.mode-location";
 
 /// ` [pending:<id>]`, appended to a diagnostic message.
@@ -103,14 +102,6 @@ pub fn procedure_member(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Planned material members: `species` blocks in a material.
-pub fn material_member(name: &str) -> Option<&'static str> {
-    match name {
-        "species" => Some(FLUID_SPECIES_TRANSPORT),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     /// The ids this crate reports; each must be a pending row of docs/simulation/ledger.json
@@ -132,7 +123,6 @@ mod tests {
             super::LUBRICATION_FAMILY,
             super::SIGNAL_TABULATED_FILE,
             super::SIGNAL_HARMONIC_NONCONSTANT_VALUE,
-            super::PLASTIC_LAW_IDENTIFIER,
             super::OUTPUT_MODE_LOCATION,
         ];
         let ledger = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

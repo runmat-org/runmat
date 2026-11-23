@@ -223,7 +223,47 @@ impl FeaDocumentAnalysis {
                     })
                 })
             })
+            .chain(self.module_material_symbols(query))
             .collect()
+    }
+
+    /// The materials of the `.module` files the study reads, as `material.<name>` symbols at
+    /// their declarations.
+    fn module_material_symbols(&self, query: Option<&str>) -> Vec<SymbolInformation> {
+        use runmat_language::shared::SharedKind;
+        let mut out = Vec::new();
+        for (path, file) in &self.program.bound.graph.shared {
+            if runmat_language::Dialect::for_path(path.as_str())
+                != Some(runmat_language::Dialect::Module)
+            {
+                continue;
+            }
+            let Some(uri) = self.logical_uri(path) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&file.source);
+            for declaration in runmat_language::shared::read_module(&text).declarations {
+                if declaration.kind != SharedKind::Material {
+                    continue;
+                }
+                let name = format!("material.{}", declaration.name);
+                if query.is_some_and(|query| !name.to_ascii_lowercase().contains(query)) {
+                    continue;
+                }
+                if let Ok(symbol) = serde_json::from_value(serde_json::json!({
+                    "name": name,
+                    "kind": symbol_kind(FeaSymbolKind::Material),
+                    "location": {
+                        "uri": uri.clone(),
+                        "range": span_range(&text, declaration.name_span),
+                    },
+                    "containerName": serde_json::Value::Null,
+                })) {
+                    out.push(symbol);
+                }
+            }
+        }
+        out
     }
 
     pub fn completion_items(&self) -> Vec<CompletionItem> {
@@ -245,6 +285,7 @@ impl FeaDocumentAnalysis {
             }),
             ..CompletionItem::default()
         }));
+        items.extend(self.module_material_items());
         if let Some(symbols) = self.program.bound.symbols.get(&self.root) {
             items.extend(symbols.keys().map(|symbol| CompletionItem {
                 label: symbol_label(symbol),
@@ -252,6 +293,50 @@ impl FeaDocumentAnalysis {
                 kind: Some(completion_kind(symbol.kind)),
                 ..CompletionItem::default()
             }));
+        }
+        items
+    }
+
+    /// The materials each `.module` this study imports from exports, for the names inside the
+    /// import's braces.
+    fn module_material_items(&self) -> Vec<CompletionItem> {
+        use runmat_language::shared::{resolve, SharedKind};
+        let graph = &self.program.bound.graph;
+        let files = graph.shared_files();
+        let Some(syntax) = self.syntax() else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        for item in &syntax.items {
+            let FeaModuleItem::Import(import) = item else {
+                continue;
+            };
+            if !import.imports_modules() {
+                continue;
+            }
+            let Ok(path) = runmat_language::resolve_logical_path(
+                &graph.source_root,
+                &self.root,
+                &import.source,
+            ) else {
+                continue;
+            };
+            let Some(file) = graph.shared.get(&path) else {
+                continue;
+            };
+            let text = String::from_utf8_lossy(&file.source);
+            for name in runmat_language::shared::read_module(&text).exported_names() {
+                let is_material = resolve::exported(&files, path.as_str(), &name)
+                    .is_ok_and(|found| found.kind() == Some(SharedKind::Material));
+                if is_material {
+                    items.push(CompletionItem {
+                        label: name,
+                        detail: Some(format!("material from {}", import.source)),
+                        kind: Some(CompletionItemKind::STRUCT),
+                        ..CompletionItem::default()
+                    });
+                }
+            }
         }
         items
     }

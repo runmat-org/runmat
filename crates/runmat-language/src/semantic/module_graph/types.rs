@@ -37,6 +37,10 @@ pub struct FeaModuleGraph {
     /// declare and stay out of [`Self::source_digests`]: a design's geometry reaches the run
     /// identity through its inspected geometry, as any geometry file's does.
     pub designs: BTreeMap<LogicalSourcePath, super::FeaDesignSource>,
+    /// The `.module` files the modules import materials from, by logical path, with the modules
+    /// and parts those read in turn (their imports, re-exports and `extends` targets). Unlike
+    /// designs, they enter [`Self::source_digests`]: a material's values are study source.
+    pub shared: BTreeMap<LogicalSourcePath, SourceModule>,
     pub diagnostics: Vec<FeaDiagnostic>,
 }
 
@@ -73,7 +77,29 @@ impl FeaModuleGraph {
             }
         }
         paths.extend(self.designs.keys().cloned());
+        for (module_path, module) in &self.modules {
+            for import in module.syntax.iter().flat_map(|syntax| syntax.items.iter()) {
+                if let FeaModuleItem::Import(import) = import {
+                    if import.imports_modules() {
+                        paths.insert(resolve_logical_path(
+                            &self.source_root,
+                            module_path,
+                            &import.source,
+                        )?);
+                    }
+                }
+            }
+        }
+        paths.extend(self.shared.keys().cloned());
         Ok(paths)
+    }
+
+    /// The shared files as the resolver reads them.
+    pub fn shared_files(&self) -> super::SharedFiles<'_> {
+        super::SharedFiles {
+            source_root: &self.source_root,
+            files: &self.shared,
+        }
     }
     pub fn is_valid(&self) -> bool {
         !self.diagnostics.iter().any(|diagnostic| {
@@ -90,6 +116,11 @@ impl FeaModuleGraph {
                 self.resources
                     .iter()
                     .map(|(path, resource)| (path.clone(), resource.source_digest)),
+            )
+            .chain(
+                self.shared
+                    .iter()
+                    .map(|(path, shared)| (path.clone(), shared.source_digest)),
             )
             .collect()
     }

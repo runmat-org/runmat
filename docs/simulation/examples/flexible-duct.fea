@@ -1,5 +1,8 @@
 // Hero study of /physics/fluid-structure: water in a 20 x 20 mm square passage, 0.2 m long,
 // inside a 3 mm rubber wall mounted at both ends.
+
+import { water, rubber } from "./flexible-duct.materials.module"
+
 geometry duct {
     file = "./geometry/flexible-duct.step"
     units = m
@@ -18,22 +21,6 @@ mesh duct on geometry.duct {
         order = linear
         target_size = 0.004 m
         maximum_deviation = 0.0004 m
-    }
-}
-
-material water {
-    mass_density = 998 kg/m^3
-    fluid {
-        law = incompressible_newtonian
-        dynamic_viscosity = 0.001 Pa*s
-    }
-}
-
-material rubber {
-    mass_density = 1100 kg/m^3
-    elastic {
-        youngs_modulus = 5 MPa
-        poisson_ratio = 0.45
     }
 }
 

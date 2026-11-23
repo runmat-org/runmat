@@ -39,6 +39,11 @@ fn run(policy: Option<(u32, u32)>) -> ResultIdentity {
             STUDY.replace("study box_static {\n", "study box_static {\n    execution = execution.local\n")
         ),
     };
+    fs::write(
+        project.path().join("materials.module"),
+        include_str!("fixtures/materials.module"),
+    )
+    .unwrap();
     fs::write(project.path().join("study.fea"), source).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_runmat"));
     command

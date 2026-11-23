@@ -1,6 +1,9 @@
 // The eddy-current field of a steel spur gear by a single-turn copper coil, at three frequencies.
 // The harmonic analysis solves the eddy-current field in the gear and the coil at 3, 10 and 30 kHz
 // (one case per frequency) and publishes the current density of each case.
+
+import { steel_4140, copper, air } from "./em-induction-gear-harmonic.materials.module"
+
 geometry cell {
     file = "./geometry/em/induction-gear.step"
     units = mm
@@ -18,39 +21,6 @@ mesh cell on geometry.cell {
         order = linear
         target_size = 8 mm
         maximum_deviation = 0.5 mm
-    }
-}
-
-material steel_4140 {
-    mass_density = 7850 kg/m^3
-    electrical {
-        reference_temperature = 293.15 K
-        conductivity = 4.6e6 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 1
-        relative_permeability = 100
-    }
-}
-
-material copper {
-    mass_density = 8960 kg/m^3
-    electrical {
-        reference_temperature = 293.15 K
-        conductivity = 5.8e7 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 1
-        relative_permeability = 1
-    }
-}
-
-material air {
-    mass_density = 1.2 kg/m^3
-    electrical {
-        reference_temperature = 293.15 K
-        conductivity = 0 A/V/m
-        resistive_heating_coefficient = 0 K^-1
-        relative_permittivity = 1
-        relative_permeability = 1
     }
 }
 

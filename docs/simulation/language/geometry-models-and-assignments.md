@@ -148,17 +148,17 @@ The controls are target size, maximum surface deviation, grading ratio, cells ac
 
 ## Define materials
 
-A material is a set of typed property blocks. An analysis step uses the blocks it needs: a static structural step needs `elastic`, a modal or transient step also needs `mass_density`, a heat-transfer step needs `thermal`.
+A material is a record of typed property groups, declared in a `.module` file and imported by the study (`import { aluminum } from "./materials.module"`). An analysis step uses the groups it needs: a static structural step needs `elastic`, a modal or transient step also needs `mass_density`, a heat-transfer step needs `thermal`.
 
-```fea fragment
-material aluminum {
-    name = "Aluminum 6061-T6"
+```module file=materials.module
+/// Aluminum 6061-T6
+material aluminum = {
     mass_density = 2700 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 68.9 GPa
         poisson_ratio = 0.33
     }
-    thermal {
+    thermal = {
         conductivity = 167 W/m/K
         specific_heat = 896 J/kg/K
         expansion_coefficient = 23.6e-6 K^-1
@@ -168,7 +168,7 @@ material aluminum {
 }
 ```
 
-Blocks exist for isotropic elastic, orthotropic lamina, J2 plastic, thermal, electrical (conductivity, permittivity and permeability), acoustic, fluid and porous behavior, and for Rayleigh damping. The full member list is in the [declaration reference](./reference/declarations.md#material). A step that needs a block the assigned material lacks is a check error.
+Groups exist for isotropic elastic, orthotropic lamina, J2 plastic, thermal, electrical (conductivity, permittivity and permeability), acoustic, fluid and porous behavior, and for Rayleigh damping. The full member list is in the [declaration reference](./reference/declarations.md#material). A step that needs a group the assigned material lacks is a check error. [Files, modules and imports](./files-modules-and-imports.md#import-materials-from-a-module) covers `extends`, `private` and re-exported materials.
 
 ## Assign materials, sections and orientations
 
@@ -220,10 +220,10 @@ A shell face takes three assignments: material, section and orientation.
 
 A composite face takes a layup and an orientation. Each ply names its own material, so the face takes no separate material assignment.
 
-```fea fragment
-material carbon_epoxy {
+```module file=materials.module
+material carbon_epoxy = {
     mass_density = 1600 kg/m^3
-    orthotropic_lamina {
+    orthotropic_lamina = {
         longitudinal_modulus = 135 GPa
         transverse_modulus = 10 GPa
         major_poisson_ratio = 0.30
@@ -232,6 +232,10 @@ material carbon_epoxy {
         transverse_shear_modulus_23 = 3.8 GPa
     }
 }
+```
+
+```fea fragment
+import { carbon_epoxy } from "./materials.module"
 
 model panel {
     orientation fibers {

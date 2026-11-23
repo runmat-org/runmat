@@ -190,6 +190,8 @@ model unknown_member {
 }
 
 const FIGURE_GEOMETRY: &str = r#"
+import { steel } from "./materials.module"
+
 geometry beam {
     construct {
         feature body = box(width = 1 m, depth = 0.1 m, height = 0.1 m)
@@ -211,13 +213,6 @@ mesh beam on geometry.beam {
         maximum_deviation = 0.01 m
     }
 }
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
-    }
-}
 "#;
 
 const FIGURE_STUDY: &str = r#"
@@ -237,7 +232,7 @@ fn figure_source(traction: &str) -> String {
 }
 
 fn check_figure(source: &str) -> CheckedFeaProgram {
-    FeaCompiler::new(&TestHost::default()).check(CheckRequest {
+    FeaCompiler::new(&TestHost::default().with_materials(support::STEEL)).check(CheckRequest {
         modules: ModuleGraphRequest {
             source_root: LogicalSourcePath::new("project").unwrap(),
             root: source_module("project/main.fea", source, 1),

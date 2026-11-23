@@ -17,27 +17,27 @@ use tower_lsp::lsp_types::{
 };
 use tower_lsp::LanguageServer;
 
-const STEEL: &str = r#"material steel {
+const STEEL: &str = r#"material steel = {
     mass_density = 7850 kg/m^3
-    elastic {
+    elastic = {
         youngs_modulus = 200 GPa
         poisson_ratio = 0.3
     }
 }
 "#;
 
-/// `/cloud/project/materials.fea`, a part under `/cloud/project/mechanical/`, and
-/// `/cloud/outside.fea`, above the project.
+/// `/cloud/project/materials.module`, a part under `/cloud/project/mechanical/`, and
+/// `/cloud/outside.module`, above the project.
 fn cloud_files() -> Arc<MemoryFsProvider> {
     let provider = MemoryFsProvider::new();
     provider
-        .write_project_path("/cloud/project/materials.fea", STEEL.as_bytes())
+        .write_project_path("/cloud/project/materials.module", STEEL.as_bytes())
         .unwrap();
     provider
-        .write_project_path("/cloud/outside.fea", STEEL.as_bytes())
+        .write_project_path("/cloud/outside.module", STEEL.as_bytes())
         .unwrap();
     provider
-        .write_project_path("/materials.fea", STEEL.as_bytes())
+        .write_project_path("/materials.module", STEEL.as_bytes())
         .unwrap();
     provider
         .write_project_path(
@@ -80,13 +80,13 @@ fn steel_source(analysis: &FeaDocumentAnalysis) -> Option<String> {
         .workspace_symbols(Some("steel"))
         .into_iter()
         .map(|symbol| symbol.location.uri.path().to_string())
-        .find(|path| path.ends_with("materials.fea"))
+        .find(|path| path.ends_with("materials.module"))
 }
 
 #[test]
 fn a_cloud_study_reads_up_to_its_project_root() {
     with_cloud_files(|| {
-        let source = "import { steel } from \"../materials.fea\"\n";
+        let source = "import { steel } from \"../materials.module\"\n";
         let analysis = check(
             source,
             "/cloud/project/simulation/bracket.fea",
@@ -99,7 +99,7 @@ fn a_cloud_study_reads_up_to_its_project_root() {
         );
         assert_eq!(
             steel_source(&analysis).as_deref(),
-            Some("/cloud/project/materials.fea")
+            Some("/cloud/project/materials.module")
         );
     });
 }
@@ -107,7 +107,7 @@ fn a_cloud_study_reads_up_to_its_project_root() {
 #[test]
 fn a_cloud_study_cannot_read_above_its_project_root() {
     with_cloud_files(|| {
-        let source = "import { steel } from \"../../outside.fea\"\n";
+        let source = "import { steel } from \"../../outside.module\"\n";
         let analysis = check(
             source,
             "/cloud/project/simulation/bracket.fea",
@@ -125,16 +125,19 @@ fn a_cloud_study_cannot_read_above_its_project_root() {
 #[test]
 fn without_roots_a_cloud_study_resolves_from_the_provider_root() {
     with_cloud_files(|| {
-        let source = "import { steel } from \"../materials.fea\"\n";
+        let source = "import { steel } from \"../materials.module\"\n";
         let analysis = check(source, "/simulation/bracket.fea", &[]);
         assert!(
             !refused(&analysis, source),
             "{:#?}",
             analysis.diagnostics(source)
         );
-        assert_eq!(steel_source(&analysis).as_deref(), Some("/materials.fea"));
+        assert_eq!(
+            steel_source(&analysis).as_deref(),
+            Some("/materials.module")
+        );
 
-        let source = "import { steel } from \"../../materials.fea\"\n";
+        let source = "import { steel } from \"../../materials.module\"\n";
         let analysis = check(source, "/simulation/bracket.fea", &[]);
         assert!(
             refused(&analysis, source),
@@ -214,7 +217,7 @@ fn the_native_server_reads_a_cloud_study_through_the_provider() {
                                 .unwrap(),
                             language_id: "runmat-fea".into(),
                             version: 1,
-                            text: "import { steel } from \"../materials.fea\"\n".into(),
+                            text: "import { steel } from \"../materials.module\"\n".into(),
                         },
                     })
                     .await;
@@ -229,7 +232,7 @@ fn the_native_server_reads_a_cloud_study_through_the_provider() {
                     .unwrap_or_default();
                 assert!(
                     symbols.iter().any(|symbol| {
-                        symbol.location.uri.as_str() == "file:///cloud/project/materials.fea"
+                        symbol.location.uri.as_str() == "file:///cloud/project/materials.module"
                     }),
                     "{symbols:#?}"
                 );

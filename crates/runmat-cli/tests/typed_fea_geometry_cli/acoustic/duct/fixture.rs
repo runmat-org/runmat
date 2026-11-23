@@ -89,6 +89,7 @@ pub(super) fn prepare(
                 .analysis_selection_id()
                 .unwrap(),
         );
+    fs::write(project.path().join("src/materials.module"), MATERIALS).unwrap();
     fs::write(project.path().join("src/main.fea"), source).unwrap();
     [
         imported.source_face_ids[&0].clone(),
@@ -228,8 +229,18 @@ samples = [
 interpolation = linear
 extrapolation = reject
 "#;
+const MATERIALS: &str = r#"material fluid = {
+    mass_density = 3 kg/m^3
+    acoustic = {
+        speed_of_sound = 2 m/s
+        damping_ratio = 0
+    }
+}
+"#;
+
 const STUDY: &str = r#"
 import { drive } from "./drive.m"
+import { fluid } from "./materials.module"
 geometry part {
     file = "./unit-box.brep"
     units = m
@@ -251,13 +262,6 @@ mesh volume on geometry.part {
         order = ORDER
         target_size = SIZE m
         maximum_deviation = 0.02 m
-    }
-}
-material fluid {
-    mass_density = 3 kg/m^3
-    acoustic {
-        speed_of_sound = 2 m/s
-        damping_ratio = 0
     }
 }
 model duct {

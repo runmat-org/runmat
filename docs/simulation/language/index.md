@@ -34,6 +34,8 @@ The declarations are peers. A study refers to a model by name; the model is not 
 This study fixes one end of a steel cantilever, applies a 100 kPa downward traction to the other end, and solves a linear static step on quadratic tetrahedra (Tet10). It publishes the displacement and von Mises stress fields and the peak tip deflection, and it checks that deflection against a 0.5 mm design limit (L/2,000).
 
 ```fea source=cantilever-static.fea
+import { steel } from "./cantilever-static.materials.module"
+
 geometry beam {
     file = "./geometry/cantilever.step"
     units = mm
@@ -47,14 +49,6 @@ mesh beam on geometry.beam {
         order = quadratic
         target_size = 0.15 m
         maximum_deviation = 0.001 m
-    }
-}
-
-material steel {
-    mass_density = 7850 kg/m^3
-    elastic {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
     }
 }
 
@@ -81,6 +75,18 @@ study cantilever_static {
         value = output.tip_deflection
         maximum = 0.5 mm
         evidence = authored_samples
+    }
+}
+```
+
+The study imports its steel from `cantilever-static.materials.module`, beside it:
+
+```module file=cantilever-static.materials.module
+material steel = {
+    mass_density = 7850 kg/m^3
+    elastic = {
+        youngs_modulus = 200 GPa
+        poisson_ratio = 0.3
     }
 }
 ```
