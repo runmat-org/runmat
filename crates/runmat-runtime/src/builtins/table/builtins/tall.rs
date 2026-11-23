@@ -453,6 +453,32 @@ pub(crate) async fn gather_tall(
                         })
                         .await?
                     }
+                    DeferredTallStep::CountText {
+                        selector,
+                        ignore_case,
+                    } => {
+                        let pattern = extract_selectors.get(*selector).ok_or_else(|| {
+                            error(
+                                "gather",
+                                "RunMat:tall:MissingPlan",
+                                "the count step has no retained pattern",
+                            )
+                        })?;
+                        let mut args = vec![result.value().clone(), pattern.as_ref().clone()];
+                        if *ignore_case {
+                            args.push(Value::from("IgnoreCase"));
+                            args.push(Value::Bool(true));
+                        }
+                        let counting =
+                            crate::call_builtin_async_in_context(runtime, "count", &args);
+                        crate::execution::await_fenced_operation(
+                            runtime,
+                            captured.cancellation_token(),
+                            check,
+                            counting,
+                        )
+                        .await?
+                    }
                     DeferredTallStep::ExtractText(index) => {
                         let selector = extract_selectors.get(*index).ok_or_else(|| {
                             error(
@@ -513,6 +539,92 @@ pub(crate) async fn gather_tall(
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
     Ok(Some(materialized))
+}
+
+/// `istabular` on a tall array returns a tall logical scalar, as other tall
+/// type predicates do (MathWorks: istabular fully supports tall arrays;
+/// isaUnderlying returns a tall logical). The plan's underlying class decides
+/// the value, so the result plan retains no source data and gathering it
+/// reads nothing.
+pub(crate) fn istabular_tall(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+) -> BuiltinResult<Value> {
+    let (runtime, captured) = require_unbounded_session(runtime, "istabular")?;
+    let plan = object.deferred_tall().ok_or_else(|| {
+        error(
+            "istabular",
+            "RunMat:tall:MissingPlan",
+            "the tall value has no deferred execution plan",
+        )
+    })?;
+    let session = runtime.session_lease();
+    if plan.evaluation_in(&session).is_none() {
+        return Err(error(
+            "istabular",
+            "RunMat:tall:WrongSession",
+            "the tall value belongs to a different or ended execution session",
+        ));
+    }
+    let predicate = plan.is_tabular_plan().ok_or_else(|| {
+        error(
+            "istabular",
+            "RunMat:tall:UnsupportedSource",
+            "the tall value's underlying class is not known before evaluation",
+        )
+    })?;
+    captured
+        .check(runtime)
+        .map_err(|source| allocation_error(runtime, "istabular", source))?;
+    publish_plan(runtime, &captured, predicate)
+}
+
+/// `count` on a tall string or cellstr array returns a tall double array of
+/// per-element counts (MathWorks: count fully supports tall arrays). The
+/// pattern is retained in the plan and evaluated by the ordinary `count`
+/// owner when the result is gathered.
+pub(crate) fn count_tall(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    pattern: Value,
+    ignore_case: bool,
+) -> BuiltinResult<Value> {
+    let (runtime, captured) = require_unbounded_session(runtime, "count")?;
+    let plan = object.deferred_tall().ok_or_else(|| {
+        error(
+            "count",
+            "RunMat:tall:MissingPlan",
+            "the tall value has no deferred execution plan",
+        )
+    })?;
+    let session = runtime.session_lease();
+    if plan.evaluation_in(&session).is_none() {
+        return Err(error(
+            "count",
+            "RunMat:tall:WrongSession",
+            "the tall value belongs to a different or ended execution session",
+        ));
+    }
+    runmat_value::validate_no_transient_sequence(&pattern).map_err(|source| {
+        crate::runtime_error::semantic_error_with_source(
+            "RunMat:count:InvalidArgument",
+            "count: the deferred pattern cannot retain a transient value",
+            source,
+        )
+    })?;
+    let plan = plan
+        .count_text_in(&session, pattern, ignore_case)
+        .ok_or_else(|| {
+            error(
+                "count",
+                "RunMat:tall:UnsupportedSource",
+                "tall count requires retained string or cell text, or a row-wise arrayDatastore over such text",
+            )
+        })?;
+    captured
+        .check(runtime)
+        .map_err(|source| allocation_error(runtime, "count", source))?;
+    publish_plan(runtime, &captured, plan)
 }
 
 pub(crate) fn extract_tall(
@@ -837,6 +949,94 @@ mod tests {
             Some("RunMat:tall:PersistenceUnsupported")
         );
         assert_eq!(resolved.load(Ordering::SeqCst), 0);
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn count_on_tall_text_defers_to_the_ordinary_count_owner() {
+        let owner = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let call = |name: &str, args: &[Value]| {
+            block_on(crate::call_builtin_async_in_context(&owner, name, args))
+                .map(|value| value.value().clone())
+        };
+        let text = Value::StringArray(
+            runmat_value::StringArray::new(vec!["aAa".into(), "b".into(), "aa".into()], vec![3, 1])
+                .unwrap(),
+        );
+        let tall = tall_builtin(Some(owner.clone()), text).unwrap();
+        let counted = call("count", &[tall.clone(), Value::from("a")]).unwrap();
+        let Value::Object(object) = &counted else {
+            panic!("expected a tall result")
+        };
+        assert_eq!(
+            object.deferred_tall().unwrap().underlying_class(),
+            Some(standard::DOUBLE)
+        );
+        let Value::Tensor(gathered) = call("gather", &[counted]).unwrap() else {
+            panic!("expected counts")
+        };
+        assert_eq!(gathered.shape(), &[3, 1]);
+        assert_eq!(gathered.as_f64_slice().unwrap(), &[2.0, 0.0, 2.0]);
+        let ignored = call(
+            "count",
+            &[
+                tall.clone(),
+                Value::from("a"),
+                Value::from("IgnoreCase"),
+                Value::Bool(true),
+            ],
+        )
+        .unwrap();
+        let Value::Tensor(gathered) = call("gather", &[ignored]).unwrap() else {
+            panic!("expected counts")
+        };
+        assert_eq!(gathered.as_f64_slice().unwrap(), &[3.0, 0.0, 2.0]);
+        let numbers = tall_builtin(
+            Some(owner.clone()),
+            Value::Tensor(runmat_value::Tensor::new(vec![1.0], vec![1, 1]).unwrap()),
+        )
+        .unwrap();
+        assert_eq!(
+            call("count", &[numbers, Value::from("a")])
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:tall:UnsupportedSource")
+        );
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn istabular_returns_a_tall_logical_that_gathers_from_the_class() {
+        let owner = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        let call = |runtime: &RuntimeContext, name: &str, args: &[Value]| {
+            block_on(crate::call_builtin_async_in_context(runtime, name, args))
+                .map(|value| value.value().clone())
+        };
+        let column = Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap());
+        let table =
+            crate::builtins::table::table_from_columns(vec!["x".to_owned()], vec![column.clone()])
+                .unwrap();
+        for (source, expected) in [(table, true), (column, false)] {
+            let tall = tall_builtin(Some(owner.clone()), source).unwrap();
+            let predicate = call(&owner, "istabular", std::slice::from_ref(&tall)).unwrap();
+            let Value::Object(object) = &predicate else {
+                panic!("expected a tall logical")
+            };
+            assert!(object.is_class(standard::TALL));
+            assert_eq!(
+                object.deferred_tall().unwrap().underlying_class(),
+                Some(standard::LOGICAL)
+            );
+            assert_eq!(
+                call(&owner, "gather", &[predicate]).unwrap(),
+                Value::Bool(expected)
+            );
+            assert_eq!(
+                call(&other, "istabular", &[tall]).unwrap_err().identifier(),
+                Some("RunMat:tall:WrongSession")
+            );
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

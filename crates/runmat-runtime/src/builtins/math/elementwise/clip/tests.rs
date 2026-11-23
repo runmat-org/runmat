@@ -1168,20 +1168,41 @@ fn finite_clip_uses_the_documented_composed_decimal_selector() {
             assert_eq!(value.materialize_f64(), [0., 5.]);
         }
     }
+    // A general regular expression compiles through the shared regex owner,
+    // funded by the finite session, and matches whole variable names.
     let general = make_general(&runtime);
     let options = [Value::from("DataVariables"), general.value().clone()];
-    let error = block_on(crate::builtins::table::clip_tabular(
+    let live_before = ledger.snapshot().live_reserved_bytes;
+    let result = block_on(crate::builtins::table::clip_tabular(
         Some(&runtime),
         &input_table,
         &Value::Num(0.),
         &Value::Num(5.),
         crate::call::FunctionArgumentView::from_slice(&options),
     ))
-    .expect_err("a general regex still needs unrestricted compilation");
-    assert_eq!(
-        error.identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence")
-    );
+    .expect("a general regex compiles in the finite session");
+    {
+        let Value::Object(table) = result.value() else {
+            panic!("table")
+        };
+        let columns = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        for name in names {
+            let Some(Value::Tensor(column)) = columns.fields.get(name) else {
+                panic!("numeric column {name}")
+            };
+            let selected = matches!(name, "Var1" | "Var12");
+            assert_eq!(
+                column.materialize_f64(),
+                if selected { [0., 5.] } else { [-1., 9.] },
+                "{name}"
+            );
+        }
+    }
+    drop(result);
+    // The compiled expression's scratch peak retires with the call.
+    assert_eq!(ledger.snapshot().live_reserved_bytes, live_before);
     drop(options);
     drop(general);
     drop(no_newline);
@@ -2398,4 +2419,49 @@ fn zoned_clip_refuses_a_new_ledger_after_its_planes_are_admitted() {
     drop(call);
     assert_eq!(provider.original.snapshot().live_reserved_bytes, 0);
     assert_eq!(provider.other.snapshot().live_reserved_bytes, 0);
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn resident_input_returns_to_its_provider_with_clipped_values() {
+    use crate::builtins::common::{gpu_helpers, test_support};
+    test_support::with_test_provider(|provider| {
+        let source = Tensor::new(vec![-3.0, 0.5, f64::NAN, 7.0], vec![2, 2]).unwrap();
+        let handle = gpu_helpers::upload_tensor(provider, &source).expect("upload");
+        let device_id = handle.device_id();
+        let result = block_on(evaluate(
+            None,
+            &Value::GpuTensor(handle.clone()),
+            &Value::Num(0.0),
+            &Value::Num(2.0),
+        ))
+        .expect("resident clip");
+        let Value::GpuTensor(output) = result.value() else {
+            panic!("resident output")
+        };
+        assert_eq!(output.device_id(), device_id);
+        let gathered = test_support::gather(result.value().clone()).expect("gather");
+        assert_eq!(gathered.shape(), &[2, 2]);
+        let values = gathered.materialize_f64();
+        assert_eq!(values[0], 0.0);
+        assert_eq!(values[1], 0.5);
+        assert!(values[2].is_nan());
+        assert_eq!(values[3], 2.0);
+
+        // Resident bounds clip a host input on the host.
+        let bounds = Tensor::new(vec![1.0, 1.0], vec![1, 2]).unwrap();
+        let bounds = gpu_helpers::upload_tensor(provider, &bounds).expect("upload bounds");
+        let host = Tensor::new(vec![0.0, 3.0], vec![1, 2]).unwrap();
+        let result = block_on(evaluate(
+            None,
+            &Value::Tensor(host),
+            &Value::GpuTensor(bounds),
+            &Value::Num(f64::INFINITY),
+        ))
+        .expect("resident bounds");
+        let Value::Tensor(result) = result.value() else {
+            panic!("host output for host input")
+        };
+        assert_eq!(result.materialize_f64(), [1.0, 3.0]);
+    });
 }

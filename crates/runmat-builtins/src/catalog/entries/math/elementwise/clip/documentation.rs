@@ -45,7 +45,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Numeric, temporal and categorical host execution admits broadcast metadata and exact final output storage before selection. Tabular replacement borrows variable names and bound dictionaries and uses exact field replacement, including mixed-type one-row table bounds. Name, index, logical and vartype selections use an admitted bitmap. Predicate selections use exact argument slots and the existing selected-callable admission path. The scan checks cancellation and resource authority at bounded work intervals. An empty selection preserves the original table record and metadata without allocating a replacement record.",
                 "ReplaceValues=false also supports finite managed host execution. Only operated columns occupy its admitted append batch while the table owner constructs exact appended names, variable storage and metadata. Original columns, row names and timetable row times remain unchanged.",
-                "Finite sessions can match whole variable names using literal patterns, patterns with one contiguous decimal run, and regex patterns containing only nonempty literal alternatives, such as regexpPattern(\"Height|Width\"). Regex grouping, escapes and quantifiers require unrestricted workspace. Sparse X and provider-resident inputs are not supported.",
+                "Pattern selectors match whole variable names in every session. Literal patterns, patterns with one contiguous decimal run and regex patterns made only of literal alternatives match without compiling a regular expression. Other patterns, such as regexpPattern(\"(Height|Width)_\\d+\") or \"Var\"+lettersPattern, compile once per call. In a finite-memory session the compiled expression's memory is charged to the session for the duration of the call; a pattern whose automata exceed the session's remaining memory reports RunMat:DataVariables:AllocationFailed.",
+                "X can be a GPU-resident array. RunMat clips the values on the host and returns the result to the same device with the class of X. If only a bound is resident, the result stays on the host. Sparse and complex X are not supported: the MathWorks reference lists only full real numeric, logical, categorical, datetime, duration, table and timetable inputs.",
             ],
         },
     ],
@@ -89,7 +90,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 location: "crates/runmat-runtime/src/builtins/table/object/clip.rs",
             },
         ],
-        notes: &["General finite regex selection remains unfinished at the shared regex owner. The Japanese official reference is labeled R2026a and documents one-row table bounds; current English R2026b per-element/timetable bounds are not imported. NaN-bound, temporal, categorical text-bound, mixed-class and append-name collision edge cases require reference qualification."],
+        notes: &["Reviewed against the MathWorks R2026a clip reference (jp.mathworks.com/help/matlab/ref/clip.html, labeled R2026a): syntaxes, input classes, array and one-row table bound forms, DataVariables forms (names, pattern, indices, logical vector, predicate, vartype) and ReplaceValues are implemented. The reference documents one-row table bounds for tabular input; the later English page's same-size table bounds are not part of R2026a. The reference does not list sparse or complex X, NaN bounds, or GPU arrays; RunMat rejects sparse and complex X and NaN (missing) bounds, and clips resident arrays on the host."],
     },
     ..crate::TIMES_CATALOG_ENTRY.documentation
 };

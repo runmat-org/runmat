@@ -22,22 +22,17 @@ impl DecimalRun<'_> {
 
     pub(super) fn append_regex(self, output: &mut String) {
         output.push_str(&regex::escape(self.prefix));
-        self.append_quantifier(output);
+        self.append_quantifier(output)
+            .expect("write count to string");
         output.push_str(&regex::escape(self.suffix));
     }
 
-    pub(super) fn append_quantifier(self, output: &mut String) {
+    pub(super) fn append_quantifier<W: Write + ?Sized>(self, output: &mut W) -> std::fmt::Result {
         match self.maximum {
-            Some(maximum) if maximum == self.minimum => {
-                write!(output, "\\d{{{maximum}}}").expect("write count to string");
-            }
-            Some(maximum) => {
-                write!(output, "\\d{{{},{maximum}}}", self.minimum).expect("write count to string");
-            }
-            None if self.minimum == 1 => output.push_str(r"\d+"),
-            None => {
-                write!(output, "\\d{{{},}}", self.minimum).expect("write count to string");
-            }
+            Some(maximum) if maximum == self.minimum => write!(output, "\\d{{{maximum}}}"),
+            Some(maximum) => write!(output, "\\d{{{},{maximum}}}", self.minimum),
+            None if self.minimum == 1 => output.write_str(r"\d+"),
+            None => write!(output, "\\d{{{},}}", self.minimum),
         }
     }
 }

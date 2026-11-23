@@ -92,7 +92,14 @@ async fn extract_patterns(
 ) -> BuiltinResult<Value> {
     if matches!(&*matcher, Matcher::Literal(_)) {
         literal::extract(text, matcher, cell_output, runtime, work).await
-    } else if matches!(&*matcher, Matcher::Alternatives(_)) {
+    } else if matches!(&*matcher, Matcher::Alternatives(_))
+        || work
+            .captured_host_allocation()?
+            .is_some_and(|owner| owner.is_managed())
+    {
+        // A finite workspace assembles every non-literal matcher, including
+        // the shared regex owner's compiled expressions, in two passes on
+        // the original bounded allocation owner.
         let runtime =
             runtime.ok_or_else(|| invalid("selected match assembly requires a runtime"))?;
         alternatives::extract(text, matcher, cell_output, runtime, work).await

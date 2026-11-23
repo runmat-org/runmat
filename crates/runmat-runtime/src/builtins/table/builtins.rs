@@ -11,7 +11,7 @@ mod selectors;
 pub(crate) mod tall;
 mod timetable;
 
-pub(crate) use tall::{extract_tall, gather_tall, unary_tall};
+pub(crate) use tall::{count_tall, extract_tall, gather_tall, unary_tall};
 #[allow(unused_imports)]
 pub(crate) use {
     analytics::*, constructors::*, conversions::*, indexing::*, io::*, predicates::*, selectors::*,

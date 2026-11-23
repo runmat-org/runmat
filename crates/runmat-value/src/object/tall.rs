@@ -13,6 +13,12 @@ pub enum DeferredTallStep {
     RowSuffix(usize),
     Unary(DeferredTallUnary),
     ExtractText(usize),
+    /// Count pattern occurrences per element. The index names the retained
+    /// pattern in the plan's selector list (shared with ExtractText).
+    CountText {
+        selector: usize,
+        ignore_case: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,23 +231,22 @@ impl DeferredTallPlan {
     }
 
     pub fn underlying_class(&self) -> Option<StaticClassIdentity> {
-        let class = if self.projected_logical.is_some() {
+        let mut class = if self.projected_logical.is_some() {
             standard::LOGICAL
         } else {
             self.source_class?
         };
-        if class == standard::LOGICAL
-            && self
-                .steps
-                .iter()
-                .any(|step| matches!(step, DeferredTallStep::Unary(_)))
-        {
-            Some(standard::DOUBLE)
-        } else if class == standard::CHAR && !self.extract_selectors.is_empty() {
-            Some(standard::CELL)
-        } else {
-            Some(class)
+        for step in &self.steps {
+            class = match step {
+                DeferredTallStep::RowSuffix(_) => class,
+                DeferredTallStep::Unary(_) if class == standard::LOGICAL => standard::DOUBLE,
+                DeferredTallStep::Unary(_) => class,
+                DeferredTallStep::ExtractText(_) if class == standard::CHAR => standard::CELL,
+                DeferredTallStep::ExtractText(_) => class,
+                DeferredTallStep::CountText { .. } => standard::DOUBLE,
+            };
         }
+        Some(class)
     }
 
     pub fn row_suffix_in(&self, session: &Weak<()>, count: usize) -> Option<Self> {
@@ -319,6 +324,42 @@ impl DeferredTallPlan {
         let mut extract_selectors = self.extract_selectors.clone();
         steps.push(DeferredTallStep::ExtractText(extract_selectors.len()));
         extract_selectors.push(Rc::new(selector));
+        Some(Self {
+            session: self.session.clone(),
+            source: self.source.clone(),
+            source_class: self.source_class,
+            projected_logical: None,
+            steps,
+            extract_selectors,
+        })
+    }
+
+    /// Defer `count` over retained string or cell text, including a row-wise
+    /// arrayDatastore over such text. The result is a tall double array of
+    /// the same size as the text.
+    pub fn count_text_in(
+        &self,
+        session: &Weak<()>,
+        pattern: Value,
+        ignore_case: bool,
+    ) -> Option<Self> {
+        let supported = matches!(
+            &self.source,
+            Source::InMemory(_) | Source::WholeRowArrayDatastore { .. }
+        ) && matches!(
+            self.underlying_class(),
+            Some(standard::STRING | standard::CELL)
+        );
+        if !self.belongs_to(session) || self.projected_logical.is_some() || !supported {
+            return None;
+        }
+        let mut steps = self.steps.clone();
+        let mut extract_selectors = self.extract_selectors.clone();
+        steps.push(DeferredTallStep::CountText {
+            selector: extract_selectors.len(),
+            ignore_case,
+        });
+        extract_selectors.push(Rc::new(pattern));
         Some(Self {
             session: self.session.clone(),
             source: self.source.clone(),

@@ -4,15 +4,23 @@ use runmat_macros::runtime_builtin;
 #[runtime_builtin(
     name = "istabular",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::table::builtins"
 )]
-pub(crate) async fn istabular_builtin(value: Value) -> BuiltinResult<Value> {
+pub(crate) async fn istabular_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &runmat_builtins::ISTABULAR_DESCRIPTOR,
         &runmat_builtins::ISTABULAR_TOO_MANY_OUTPUTS,
         "istabular",
     )?;
-    ensure_resident_predicate(&value, "istabular")?;
+    if let Value::Object(object) = &value {
+        if object.is_class(runmat_types::standard::TALL) {
+            return super::tall::istabular_tall(runtime.as_ref(), object);
+        }
+    }
     Ok(Value::Bool(is_table_value(&value)))
 }
 
@@ -102,7 +110,7 @@ mod tests {
         ] {
             let value = Value::Int(integer);
             assert_eq!(
-                block_on(istabular_builtin(value.clone())).unwrap(),
+                block_on(istabular_builtin(None, value.clone())).unwrap(),
                 Value::Bool(false)
             );
             assert_eq!(

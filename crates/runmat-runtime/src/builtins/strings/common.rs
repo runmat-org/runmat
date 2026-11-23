@@ -1,4 +1,5 @@
 //! Shared helpers for string builtins.
+pub(crate) mod admitted_regex;
 mod borrowed_output;
 mod case_output;
 mod text_input;

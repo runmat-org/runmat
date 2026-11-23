@@ -46,10 +46,10 @@ impl RegexpOptions {
     /// particular, a trailing free-spacing comment cannot consume a wrapper
     /// delimiter or a later operand. The existing regex parser also owns
     /// inline option scoping, Unicode classes and capture syntax.
-    pub(super) fn append(
+    pub(super) fn append<W: Write + ?Sized>(
         self,
         expression: &str,
-        output: &mut String,
+        output: &mut W,
         builtin: &str,
         consumer_ignore_case: bool,
     ) -> BuiltinResult<()> {
@@ -74,8 +74,8 @@ impl RegexpOptions {
             .map_err(|cause| invalid(cause.to_string()))?;
         // The normalized program's options are already lowered. Scope its
         // textual projection so unrelated operand flags cannot reinterpret it.
-        write!(output, "(?-imsxU:{hir})").expect("write to string");
-        Ok(())
+        write!(output, "(?-imsxU:{hir})")
+            .map_err(|_| invalid("expression text exceeds its admitted length".to_owned()))
     }
 
     pub(super) fn finite_whole_dot_all(self) -> Option<bool> {

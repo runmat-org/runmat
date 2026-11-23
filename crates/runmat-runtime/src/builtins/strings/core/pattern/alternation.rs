@@ -1,13 +1,11 @@
 //! Ordered alternatives over the existing Pattern source and output owners.
 
 use super::source::whole::{is_literal_alternation, WholePatternWork};
-use super::{
-    append_fragment, composition_operand, invalid_composition, Operand, PatternPublication,
-};
-use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use super::{append_arm, composition_operand, invalid_composition, Operand, PatternPublication};
+use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_types::standard::PATTERN;
-use runmat_value::{Utf8Text, Value};
+use runmat_value::Value;
 
 const ALTERNATION: &str = "pattern.or";
 
@@ -55,16 +53,14 @@ pub(super) async fn alternate(
             })?
         }
         _ => {
-            require_unbounded_workspace(
-                runtime,
-                ALTERNATION,
-                "general pattern alternation requires an unbounded regex workspace",
-            )?;
-            let mut expression = String::new();
-            append_arm(&publication, &mut expression, left)?;
-            expression.push('|');
-            append_arm(&publication, &mut expression, right)?;
-            Utf8Text::new(expression)
+            return super::publish_regex(&publication, |expression| {
+                append_arm(&publication, expression, &left, ALTERNATION)?;
+                expression
+                    .write_str("|")
+                    .map_err(|_| invalid_composition(ALTERNATION))?;
+                append_arm(&publication, expression, &right, ALTERNATION)
+            })?
+            .with_owned(Ok);
         }
     };
     publication.single("Regex", result)?.with_owned(Ok)
@@ -119,24 +115,4 @@ impl<'a> LiteralArms<'a> {
         }
         Ok(())
     }
-}
-
-fn append_arm(
-    publication: &PatternPublication<'_>,
-    expression: &mut String,
-    operand: Operand<'_>,
-) -> BuiltinResult<()> {
-    expression.push_str("(?:");
-    match operand {
-        Operand::Literal(text) => append_fragment(publication, expression, text.as_str(), true)?,
-        Operand::Regex(regex) => append_fragment(publication, expression, regex, false)?,
-        Operand::Regexp(regex, options) => options.append(regex, expression, ALTERNATION, false)?,
-        Operand::Decimal(run) => {
-            append_fragment(publication, expression, run.prefix, true)?;
-            run.append_quantifier(expression);
-            append_fragment(publication, expression, run.suffix, true)?;
-        }
-    }
-    expression.push(')');
-    Ok(())
 }

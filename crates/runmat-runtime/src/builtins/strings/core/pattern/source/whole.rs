@@ -1,8 +1,12 @@
 //! Allocation-free whole-name matching over existing Pattern sources.
 
 use super::{DecimalRun, PatternSource};
+use crate::builtins::strings::common::admitted_regex::{AdmittedRegex, RegexAdmission};
 use crate::builtins::strings::core::classification::is_decimal_digit;
-use crate::context::{host_allocation::require_unbounded_workspace, RuntimeContext};
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, HostAllocationPolicy, HostAllocationReceipt,
+};
+use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
 use crate::BuiltinResult;
 use std::ops::ControlFlow::{self, Break, Continue};
@@ -77,7 +81,7 @@ pub(crate) struct WholePattern<'a>(WholeMatcher<'a>);
 
 enum WholeMatcher<'a> {
     Borrowed(FiniteWholePattern<'a>),
-    Compiled(regex::Regex),
+    Compiled(Box<AdmittedRegex>),
 }
 
 enum WholeKind<'a> {
@@ -88,9 +92,10 @@ enum WholeKind<'a> {
 }
 
 impl<'a> PatternSource<'a> {
-    /// Both paths use the caller's original scope. Only an ordinary
-    /// workspace may fund regex compilation and its search cache.
-    pub(crate) async fn whole_in_unbounded_workspace(
+    /// Match borrowed finite forms without compiling. Other expressions go
+    /// through the shared regex owner; in a finite workspace the caller's
+    /// session funds the compiled automata for the matcher's lifetime.
+    pub(crate) async fn whole(
         self,
         caller: &'static str,
         work: &mut WholePatternWork<'_, impl Fn() -> BuiltinResult<()>>,
@@ -99,22 +104,36 @@ impl<'a> PatternSource<'a> {
             return Ok(WholePattern(WholeMatcher::Borrowed(pattern)));
         }
         work.checkpoint(0).await?;
-        require_unbounded_workspace(
-            work.runtime,
-            caller,
-            "pattern compilation has no exact finite workspace owner",
+        let runtime = work.runtime;
+        let allocation = |cause| {
+            let mut error = host_allocation_runtime_error(
+                runtime,
+                &format!("RunMat:{caller}:AllocationFailed"),
+                format!("{caller}: could not admit whole-name pattern compilation"),
+                cause,
+            );
+            error.gpu_gather_retry = crate::GpuGatherRetry::Never;
+            error
+        };
+        let managed = HostAllocationReceipt::policy(runtime).map_err(allocation)?
+            == HostAllocationPolicy::Managed;
+        let admission = RegexAdmission::begin(
+            self.text_bytes() + 8,
+            managed,
+            |plan| HostAllocationReceipt::admit(runtime, plan).map_err(allocation),
+            allocation,
         )?;
         let mut expression = String::from(r"\A(?:");
         self.append_regex(&mut expression, caller, false)?;
         expression.push_str(r")\z");
-        let pattern = regex::Regex::new(&expression).map_err(|cause| {
+        let pattern = admission.compile(&expression, false, |cause| {
             crate::builtins::strings::core::compat::compat_error(
                 caller,
                 format!("{caller}: invalid whole-name pattern: {cause}"),
             )
-        });
+        })?;
         work.checkpoint(0).await?;
-        Ok(WholePattern(WholeMatcher::Compiled(pattern?)))
+        Ok(WholePattern(WholeMatcher::Compiled(Box::new(pattern))))
     }
 
     /// Borrow a source that can be matched without compiling a regex. Other
@@ -151,7 +170,7 @@ impl WholePattern<'_> {
             WholeMatcher::Borrowed(pattern) => pattern.matches(text, work).await?,
             WholeMatcher::Compiled(regex) => {
                 work.checkpoint(0).await?;
-                regex.is_match(text)
+                regex.regex().is_match(text)
             }
         };
         work.checkpoint(1).await?;

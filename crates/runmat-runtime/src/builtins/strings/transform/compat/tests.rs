@@ -1430,12 +1430,16 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
         }
     }
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    assert!(block(extract_builtin(
+    // A general regex compiles through the shared regex owner in the finite
+    // session; its scratch peak retires with the call.
+    let any = block(extract_builtin(
         Some(runtime),
         Value::from("."),
-        crate::builtins::strings::core::compat::pattern_object(".")
+        crate::builtins::strings::core::compat::pattern_object("."),
     ))
-    .is_err());
+    .expect("finite general regex extraction");
+    assert!(matches!(&any, Value::String(text) if text.as_str() == Some(".")));
+    drop(any);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     let text_only = HostAllocationPlan::retained_exact_output_bytes(
         Utf8Text::requested_bytes_for_capacity(1).unwrap() as u64,

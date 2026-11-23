@@ -1,6 +1,7 @@
 //! Class-preserving clipping; host selection uses canonical exact comparisons.
 mod allocation;
 mod numeric;
+mod resident;
 mod temporal;
 #[cfg(test)]
 mod tests;
@@ -95,6 +96,9 @@ pub(crate) async fn evaluate(
         {
             return temporal::evaluate(runtime, x, lower, upper).await;
         }
+    }
+    if resident::has_resident_operand([x, lower, upper]) {
+        return resident::evaluate(runtime, x, lower, upper).await;
     }
     let authority = ClipAllocation::capture(runtime)?;
     let value = numeric::evaluate_captured(&authority, x, lower, upper).await?;

@@ -108,7 +108,7 @@ pub const CLIP_CATALOG_ENTRY:BuiltinCatalogEntry=BuiltinCatalogEntry{
     provenance:BuiltinCatalogProvenance::new(file!(),module_path!()),identity:BuiltinCatalogIdentity{name:"clip"},descriptor:&CLIP_DESCRIPTOR,
     documentation: documentation::DOCUMENTATION,
     contract:BuiltinContractDeclaration{maturity:BuiltinContractMaturity::Incomplete,inference_rule:BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),..crate::TIMES_CATALOG_ENTRY.contract},
-    placement:BuiltinPlacementContract{preparation:BuiltinOperandPreparation::RuntimeOwned,accelerator:BuiltinAcceleratorPolicy::Forbidden,residency:BuiltinResidencyPolicy::Host,fusion:BuiltinFusionPolicy::Boundary,distributed:BuiltinDistributedPolicy::Unsupported,..crate::TIMES_CATALOG_ENTRY.placement},
+    placement:BuiltinPlacementContract{preparation:BuiltinOperandPreparation::RuntimeOwned,accelerator:BuiltinAcceleratorPolicy::Forbidden,residency:BuiltinResidencyPolicy::PreserveInputs,fusion:BuiltinFusionPolicy::Boundary,distributed:BuiltinDistributedPolicy::Unsupported,..crate::TIMES_CATALOG_ENTRY.placement},
     extensions:&[],integer_audit:None,
     integer_capabilities:&[BuiltinIntegerCapabilityDescriptor{form:"C = clip(X,lower,upper)",inputs:&[
         BuiltinIntegerInputCapability{name:"X",classes:&ALL_INTEGER_CLASSES,availability:BuiltinIntegerInputAvailability::Documented,scalar_double:BuiltinIntegerScalarDoubleRule::Allowed,notes:"Clipping preserves all native integer classes and exact 64-bit ordering."},

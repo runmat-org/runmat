@@ -17,7 +17,10 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
         },
         BuiltinDocumentationSection {
             heading: "Tall arrays",
-            paragraphs: &["RunMat checks the class of the value you pass. To check the materialized contents of a tall value `T`, use `istabular(gather(T))` when the result fits in memory. Passing a datastore tests the datastore's own class."],
+            paragraphs: &[
+                "For a tall array `T`, `tf = istabular(T)` returns a tall logical scalar, as MATLAB's tall type predicates do. `gather(tf)` returns true when `T` is a tall table or timetable and false otherwise. RunMat decides the value from the tall plan's underlying class, so neither call reads the source data. A tall value whose underlying class is unknown before evaluation, or that belongs to another session, reports an error. Tall arrays are unavailable in finite-memory sessions.",
+                "Passing a datastore tests the datastore's own class.",
+            ],
         },
     ],
     examples: &[BuiltinExample {
@@ -40,7 +43,7 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Resident input and runtime output arity", location: "crates/runmat-runtime/src/builtins/table/builtins/predicates.rs" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Browser table and timetable predicates", location: "crates/runmat-wasm/tests/symptom_browser_regressions.rs" },
         ],
-        notes: &[],
+        notes: &["Reviewed against the MathWorks istabular reference (www.mathworks.com/help/matlab/ref/istabular.html; introduced R2021b): one syntax, logical scalar output, true only for tables and timetables, and full tall-array support. The tall result type follows the MathWorks isaUnderlying reference, which returns a tall logical."],
     },
     status: Some(BuiltinDocumentationStatus::Partial),
     ..ISTABLE_DOCUMENTATION
