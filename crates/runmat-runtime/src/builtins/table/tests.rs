@@ -2909,7 +2909,7 @@ fn table_conversion_builtins_round_trip_arrays_cells_and_structs() {
         Value::Bool(true)
     ));
     assert_eq!(
-        block_on(istabular_builtin(table.clone())).unwrap(),
+        block_on(istabular_builtin(None, table.clone())).unwrap(),
         Value::Bool(true)
     );
     let array = block_on(table2array_builtin(table.clone())).unwrap();
@@ -3617,7 +3617,7 @@ fn timetable_conversion_predicates_and_head_work() {
         Value::Bool(true)
     ));
     assert_eq!(
-        block_on(istabular_builtin(timetable.clone())).unwrap(),
+        block_on(istabular_builtin(None, timetable.clone())).unwrap(),
         Value::Bool(true)
     );
     let first_two = block_on(head_builtin(
