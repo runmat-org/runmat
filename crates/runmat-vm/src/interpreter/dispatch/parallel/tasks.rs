@@ -528,6 +528,19 @@ fn resolved_feval_descriptor(
             "parallel evaluation expects a named, anonymous, or captured function handle or a scalar function name",
         ));
     }
+    // A name that selects no compiled definition or builtin is undefined, as
+    // it is for feval. Local and nested functions are reachable only through a
+    // handle created in their file (MATLAB feval documentation).
+    if let runmat_runtime::call::descriptor::CallableTarget::Resolved { identity, .. } =
+        &descriptor.target
+    {
+        if let runmat_hir::CallableIdentity::DynamicName(name) = identity.as_identity() {
+            return Err(crate::interpreter::errors::mex(
+                "UndefinedFunction",
+                &format!("Undefined function: {}", name.0),
+            ));
+        }
+    }
     Ok(descriptor)
 }
 

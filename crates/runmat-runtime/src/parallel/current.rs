@@ -43,9 +43,10 @@ pub fn cluster(context: &RuntimeContext) -> crate::BuiltinResult<Value> {
         return Ok(empty_double());
     };
     match assignment.backend {
-        PoolBackend::Serial | PoolBackend::LocalProcesses => {
-            Ok(super::cluster::local_for_scope(assignment.scope_id))
-        }
+        PoolBackend::Serial | PoolBackend::LocalProcesses => Ok(super::cluster::local_for_scope(
+            assignment.scope_id,
+            context.execution().local_cluster_capacity(),
+        )),
         PoolBackend::BrowserWorkers | PoolBackend::Remote => Err(cluster_authority_unavailable()),
     }
 }

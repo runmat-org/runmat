@@ -85,6 +85,32 @@ fn local_vault_digest_binds_code_and_companion_revisions_without_portable_export
 }
 
 #[test]
+fn preferred_local_function_keeps_its_own_label() {
+    let mut session = crate::RunMatSession::with_options(false, false).unwrap();
+    let unit = futures::executor::block_on(session.compile_executable_unit(
+        crate::ExecutableSource::new(
+            "local-entrypoint@1",
+            "outer.m",
+            "function y=outer()\ny=1;\nend\nfunction y=selected(x)\ny=x+2;\nend\n",
+        ),
+        None,
+    ))
+    .unwrap();
+    let selected = unit.native_function_id("selected").unwrap();
+    assert_eq!(unit.functions().resolve_name("selected"), None);
+    let super::super::portable_entrypoint::PortableEntrypoint::Callable {
+        name,
+        compiled_function,
+        ..
+    } = super::super::portable_entrypoint::resolve(&unit, Some("selected")).unwrap()
+    else {
+        panic!("selected local function")
+    };
+    assert_eq!(name, "selected");
+    assert_eq!(compiled_function, selected);
+}
+
+#[test]
 fn preferred_source_name_uses_only_registry_alias_of_selected_body() {
     let mut session = crate::RunMatSession::with_options(false, false).unwrap();
     let mut unit = futures::executor::block_on(session.compile_executable_unit(

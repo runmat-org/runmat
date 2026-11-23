@@ -127,6 +127,7 @@ impl ObjectDescriptor {
 #[serde(deny_unknown_fields)]
 pub struct LogicalObject {
     pub descriptor: ObjectDescriptor,
+    #[serde(with = "runmat_execution::wire_bytes")]
     pub bytes: Vec<u8>,
 }
 

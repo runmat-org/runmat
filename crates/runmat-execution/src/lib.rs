@@ -23,6 +23,7 @@ pub mod security;
 pub mod state;
 pub mod task;
 pub mod value;
+pub mod wire_bytes;
 
 pub use collective::{
     CollectiveInvocation, CollectiveMessageTag, CollectiveRequest, CollectiveResponse,

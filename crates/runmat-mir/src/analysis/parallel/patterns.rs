@@ -106,6 +106,14 @@ fn statement_preserves_slice_pattern(
     access: &mut Option<runmat_types::ParallelSliceAccess>,
     writes: &mut usize,
 ) -> bool {
+    // A statement that neither reads nor writes the candidate cannot change
+    // how it is sliced. Without this, any unrelated comma-list capture
+    // (`strcmp(c.P, "x")`) or displayed result in the loop body rejected
+    // every sliced output of the loop.
+    let (uses, definitions) = super::super::regions::statement_uses_defs(statement);
+    if !uses.contains(&context.local) && !definitions.contains(&context.local) {
+        return true;
+    }
     match &statement.kind {
         MirStmtKind::PrepareFixedAssignment(_) | MirStmtKind::PreparedAssign { .. } => false,
         MirStmtKind::Assign { place, value } => {

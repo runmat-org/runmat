@@ -45,6 +45,7 @@ pub struct ExecutableOptionalSection {
     pub name: String,
     pub schema_version: u16,
     pub requirement: SectionRequirement,
+    #[serde(with = "crate::wire_bytes")]
     pub payload: Vec<u8>,
     pub payload_digest: Digest,
 }

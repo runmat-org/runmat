@@ -86,16 +86,80 @@ pub fn local(
         }
     }
     require_local_jobs(context)?;
-    Ok(local_for_scope(context.execution().scope_id()))
+    Ok(local_for_scope(
+        context.execution().scope_id(),
+        context.execution().local_cluster_capacity(),
+    ))
 }
 
 /// Project a scheduler-owned local association without granting submission
 /// privileges. `job_target` still checks the invoking service and scope.
-pub(super) fn local_for_scope(scope: runmat_execution::ExecutionScopeId) -> Value {
+/// The properties follow the MathWorks parallel.Cluster reference; capacity
+/// comes from the issuing execution service.
+pub(super) fn local_for_scope(
+    scope: runmat_execution::ExecutionScopeId,
+    capacity: Option<crate::execution::LocalClusterCapacity>,
+) -> Value {
     let mut cluster = UnboundedObjectBuilder::new(CLUSTER_CLASS.to_string());
     cluster.insert("Profile".into(), Value::string("Processes"));
+    cluster.insert("Type".into(), Value::string("local"));
+    cluster.insert("Modified".into(), Value::Bool(false));
+    cluster.insert("Host".into(), Value::string(host_name()));
+    cluster.insert(
+        "OperatingSystem".into(),
+        Value::string(operating_system_name()),
+    );
+    cluster.insert("RequiresOnlineLicensing".into(), Value::Bool(false));
+    cluster.insert("LicenseNumber".into(), Value::string(""));
+    cluster.insert("UserData".into(), empty_double());
+    if let Some(capacity) = capacity {
+        cluster.insert(
+            "NumWorkers".into(),
+            Value::Num(f64::from(capacity.num_workers)),
+        );
+        cluster.insert(
+            "PreferredPoolNumWorkers".into(),
+            Value::Num(f64::from(capacity.num_workers)),
+        );
+        cluster.insert(
+            "NumThreads".into(),
+            Value::Num(f64::from(capacity.num_threads)),
+        );
+        cluster.insert(
+            "JobStorageLocation".into(),
+            Value::string(capacity.job_storage_location.unwrap_or_default()),
+        );
+    }
     cluster.insert(SCOPE.into(), Value::string(scope.to_string()));
     Value::Object(cluster.finish())
+}
+
+fn empty_double() -> Value {
+    empty(vec![0, 0])
+}
+
+fn empty(shape: Vec<usize>) -> Value {
+    Value::Tensor(runmat_value::Tensor::new(Vec::new(), shape).expect("empty shape is valid"))
+}
+
+fn host_name() -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let name = gethostname::gethostname();
+        if !name.is_empty() {
+            return name.to_string_lossy().into_owned();
+        }
+    }
+    "localhost".into()
+}
+
+/// MATLAB reports `unix`, `windows` or `mixed`; macOS and Linux are `unix`.
+fn operating_system_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "unix"
+    }
 }
 
 pub fn is_cluster(value: &Value) -> bool {

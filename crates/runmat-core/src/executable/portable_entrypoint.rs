@@ -320,6 +320,11 @@ fn function_entrypoint(
         // Text never selects another body: this reverse lookup runs only after
         // MIR selection and admits an exact registered alias of that coordinate.
         alias
+    } else if !body.publishes_global_name() && body.display_name == name {
+        // File-local functions publish no global name (they stay in their
+        // source module). MIR already selected this exact body by its
+        // coordinate, so its own display name is the product label.
+        &body.display_name
     } else {
         return Err("executable entrypoint has no exact admitted registry name".into());
     };

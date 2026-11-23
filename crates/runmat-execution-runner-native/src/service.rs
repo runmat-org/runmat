@@ -135,6 +135,8 @@ pub struct NativeExecutionService {
     staged_test_plugin_waves: bool,
     selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
+    /// Durable job store root of the supervisor this service submits to.
+    job_storage_location: Option<std::path::PathBuf>,
     selected_parquet_worker: bool,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
@@ -298,6 +300,12 @@ impl NativeExecutionService {
         // host admits them when its own worker profile carries the V15 Script
         // capability; the durable bridge then issues the same admission for
         // the resolved supervisor profile.
+        let job_storage_location = match &client {
+            Some(client) => Some(client.paths().root.clone()),
+            None => crate::supervisor::SupervisorPaths::platform_default()
+                .ok()
+                .map(|paths| paths.root),
+        };
         let selected_script_jobs = client.is_some()
             || config
                 .worker_capabilities
@@ -316,6 +324,7 @@ impl NativeExecutionService {
             staged_test_plugin_waves: false,
             selected_script_project: None,
             local_job_resources,
+            job_storage_location,
             selected_parquet_worker: false,
             remote_jobs: None,
             state: Mutex::new(State {
@@ -1347,6 +1356,22 @@ impl RuntimeExecutionServices for NativeExecutionService {
             idempotency_key: None,
             retention_millis: 24 * 60 * 60 * 1000,
             resources: self.local_job_resources.clone(),
+        })
+    }
+
+    fn local_cluster_capacity(&self) -> Option<runmat_runtime::execution::LocalClusterCapacity> {
+        Some(runmat_runtime::execution::LocalClusterCapacity {
+            num_workers: self.driver.max_workers(),
+            // A worker's automatic thread policy follows its CPU grant.
+            num_threads: self
+                .local_job_resources
+                .cpu_millicores
+                .div_ceil(1000)
+                .max(1),
+            job_storage_location: self
+                .job_storage_location
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
         })
     }
 
