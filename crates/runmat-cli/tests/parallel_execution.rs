@@ -218,7 +218,8 @@ fprintf('BATCH_SCRIPT_OK\n');
     assert!(
         output.status.success() && stdout.contains("BATCH_SCRIPT_OK"),
         "batch Script jobs failed. stdout: {stdout} stderr: {stderr}"
-    );    // The client handler receives client messages only; a worker's
+    );
+    // The client handler receives client messages only; a worker's
     // scheduler messages stay in that worker, as in MATLAB.
     assert!(stdout.contains("CLIENT_SCHEDULER_7"), "stdout: {stdout}");
     assert!(!stdout.contains("WORKER_SCHEDULER_8"), "stdout: {stdout}");

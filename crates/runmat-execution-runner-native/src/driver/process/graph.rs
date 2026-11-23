@@ -177,6 +177,7 @@ pub(crate) fn prepare(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare_graph(
     provider: &crate::process_provider::NativeProcessProvider<'_>,
     request: &AttemptRequest,

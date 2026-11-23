@@ -34,6 +34,9 @@ pub fn current_process_memory_limit() -> ProcessHostResult<Option<u64>> {
             return Err(std::io::Error::last_os_error().into());
         }
         let limit = unsafe { limit.assume_init() }.rlim_cur;
+        // The cast is the identity on 64-bit Linux; rlim_t is narrower on
+        // some 32-bit targets. The return precedes the other cfg blocks.
+        #[allow(clippy::needless_return, clippy::unnecessary_cast)]
         return Ok((limit != libc::RLIM_INFINITY).then_some(limit as u64));
     }
     #[cfg(windows)]

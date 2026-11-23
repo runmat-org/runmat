@@ -1497,6 +1497,7 @@ impl ConfinedRootsFixture {
 
 /// Exercise profile issuance, exact durable readback and actual Linux opens.
 #[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
 async fn verify_confined_shared_reads(
     fixture: &ConfinedRootsFixture,
     supervisor: &LocalSupervisor,

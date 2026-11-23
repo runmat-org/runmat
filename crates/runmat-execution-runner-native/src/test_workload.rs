@@ -454,6 +454,7 @@ pub(crate) async fn execute_host_graph_request(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     request: GraphExecutionRequest,
     attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
@@ -479,6 +480,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn execute_host_selected_graph_request(
     request: GraphExecutionRequest,
     attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
