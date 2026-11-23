@@ -122,8 +122,6 @@ struct State {
     cancelling_graphs: Vec<FutureId>,
     tasks: HashMap<TaskId, TaskRecord>,
     durable_jobs: HashMap<runmat_execution::JobId, Rc<DurableJobReceipt>>,
-    /// Submission order of `durable_jobs`, for the cluster's Jobs list.
-    durable_job_order: Vec<runmat_execution::JobId>,
     pool_generation: u64,
     pool_open: bool,
     pool_attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
@@ -337,7 +335,6 @@ impl NativeExecutionService {
                 cancelling_graphs: Vec::new(),
                 tasks: HashMap::new(),
                 durable_jobs: HashMap::new(),
-                durable_job_order: Vec::new(),
                 pool_generation: 1,
                 pool_open: false,
                 pool_attachments: None,
@@ -1366,22 +1363,16 @@ impl RuntimeExecutionServices for NativeExecutionService {
         Some(runmat_runtime::execution::LocalClusterCapacity {
             num_workers: self.driver.max_workers(),
             // A worker's automatic thread policy follows its CPU grant.
-            num_threads: self.local_job_resources.cpu_millicores.div_ceil(1000).max(1),
+            num_threads: self
+                .local_job_resources
+                .cpu_millicores
+                .div_ceil(1000)
+                .max(1),
             job_storage_location: self
                 .job_storage_location
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
         })
-    }
-
-    fn local_cluster_jobs(&self) -> Vec<runmat_execution::JobHandle> {
-        let state = self.state.lock().expect("native service poisoned");
-        state
-            .durable_job_order
-            .iter()
-            .filter_map(|id| state.durable_jobs.get(id))
-            .map(|receipt| receipt.handle.clone())
-            .collect()
     }
 
     fn inspect_job(

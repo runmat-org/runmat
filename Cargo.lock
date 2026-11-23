@@ -9313,6 +9313,7 @@ dependencies = [
  "faer 0.24.4",
  "flate2",
  "futures",
+ "gethostname",
  "getrandom 0.2.17",
  "glam",
  "glob",

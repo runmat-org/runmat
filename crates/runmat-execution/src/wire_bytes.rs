@@ -153,10 +153,9 @@ mod tests {
     fn noncanonical_base64_is_rejected() {
         // "AQI=" and "AQJ=" decode to the same bytes under lenient decoders;
         // only the canonical spelling is accepted.
-        let error = serde_json::from_str::<Payload>(
-            "{\"unit\":\"AQJ=\",\"retained\":[],\"archives\":[]}",
-        )
-        .unwrap_err();
+        let error =
+            serde_json::from_str::<Payload>("{\"unit\":\"AQJ=\",\"retained\":[],\"archives\":[]}")
+                .unwrap_err();
         assert!(error.to_string().contains("base64"), "{error}");
         assert!(serde_json::from_str::<Payload>(
             "{\"unit\":[1,2],\"retained\":[],\"archives\":[]}"

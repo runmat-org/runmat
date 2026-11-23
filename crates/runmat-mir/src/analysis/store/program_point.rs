@@ -172,17 +172,13 @@ pub(crate) mod wire {
                     .into_iter()
                     .map(|(function, local, assignment, fact)| {
                         let fact = match fact {
-                            Some(index) => Some(
-                                table
-                                    .facts
-                                    .get(index as usize)
-                                    .cloned()
-                                    .ok_or_else(|| {
-                                        serde::de::Error::custom(
-                                            "program-point fact index is out of range",
-                                        )
-                                    })?,
-                            ),
+                            Some(index) => {
+                                Some(table.facts.get(index as usize).cloned().ok_or_else(|| {
+                                    serde::de::Error::custom(
+                                        "program-point fact index is out of range",
+                                    )
+                                })?)
+                            }
                             None => None,
                         };
                         Ok(ProgramLocalFact {

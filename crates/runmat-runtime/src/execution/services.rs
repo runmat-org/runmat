@@ -549,10 +549,6 @@ pub trait RuntimeExecutionServices {
     fn local_cluster_capacity(&self) -> Option<LocalClusterCapacity> {
         None
     }
-    /// Jobs this session submitted to the local cluster, in submission order.
-    fn local_cluster_jobs(&self) -> Vec<JobHandle> {
-        Vec::new()
-    }
     fn inspect_job(
         &self,
         _job: &runmat_value::SharedJobHandle,

@@ -51,10 +51,8 @@ assert(strcmp(c.Type,'local') && ~c.Modified && ~c.RequiresOnlineLicensing);
 assert(c.NumWorkers >= 1 && c.NumThreads >= 1 && c.PreferredPoolNumWorkers == c.NumWorkers);
 assert(any(strcmp(c.OperatingSystem,{'unix','windows'})) && strlength(c.Host) > 0);
 assert(strlength(c.JobStorageLocation) > 0 && isempty(c.UserData));
-assert(isempty(c.Jobs));
 j = batch(c,@plus,1,{2,3});
 wait(j);
-assert(strcmp(c.Jobs.ID,j.ID) && strcmp(c.Jobs.State,'finished'));
 assert(strcmp(j.State,'finished'));
 wait(j,'finished'); assert(wait(j,'finished',0));
 for invalid_timeout = [-1 0.5 Inf]
@@ -126,7 +124,6 @@ end
 assert(caught);
 cancel(j); wait(j); assert(strcmp(j.State,'finished'));
 assert(wait(j,'finished',0));
-assert(numel(parcluster('Processes').Jobs) > 2);
 assert(isempty(gcp('nocreate')));
 fprintf('BATCH_LIFECYCLE_OK\n');
 
@@ -287,10 +284,10 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
         ),
         ("batch('',1,{});", "RunMat:InvalidParallelCallable"),
         ("batch('@plus',1,{2,3});", "RunMat:InvalidParallelCallable"),
-        ("batch('x = 1',1,{});", "RunMat:SpawnContractUnavailable"),
+        ("batch('x = 1',1,{});", "RunMat:UndefinedFunction"),
         (
             "batch('not_a_selected_batch_function',1,{});",
-            "RunMat:SpawnContractUnavailable",
+            "RunMat:UndefinedFunction",
         ),
         (
             "parcluster('Processes',2);",

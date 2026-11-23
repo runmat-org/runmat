@@ -7,8 +7,6 @@ use runmat_value::{CellArray, UnboundedObjectBuilder, Value};
 const CLUSTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.cluster.Local");
 const SCOPE: &str = "__runmat_execution_scope";
-const JOB_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("parallel.job.CJSIndependentJob");
 const REMOTE_CLUSTER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.cluster.Generic");
 const REMOTE_TARGET: &str = "__runmat_remote_cluster_selection";
@@ -97,8 +95,7 @@ pub fn local(
 /// Project a scheduler-owned local association without granting submission
 /// privileges. `job_target` still checks the invoking service and scope.
 /// The properties follow the MathWorks parallel.Cluster reference; capacity
-/// comes from the issuing execution service. `Jobs` is read live through
-/// [`load_member`].
+/// comes from the issuing execution service.
 pub(super) fn local_for_scope(
     scope: runmat_execution::ExecutionScopeId,
     capacity: Option<crate::execution::LocalClusterCapacity>,
@@ -163,38 +160,6 @@ fn operating_system_name() -> &'static str {
     } else {
         "unix"
     }
-}
-
-/// Read a live local cluster property. `Jobs` lists the jobs this session
-/// submitted to the cluster, in submission order.
-pub(super) fn load_member(
-    context: &RuntimeContext,
-    value: &Value,
-    property: &str,
-) -> Option<BuiltinResult<Value>> {
-    let Value::Object(object) = value else {
-        return None;
-    };
-    if !object.class_name().is(CLUSTER_CLASS) || !property.eq_ignore_ascii_case("Jobs") {
-        return None;
-    }
-    if object.properties().get(SCOPE)
-        != Some(&Value::string(context.execution().scope_id().to_string()))
-    {
-        return Some(Ok(empty(vec![0, 1])));
-    }
-    let jobs = context.execution().local_cluster_jobs();
-    Some(match jobs.len() {
-        0 => Ok(empty(vec![0, 1])),
-        1 => Ok(Value::Job(jobs.into_iter().next().expect("one job").into())),
-        count => runmat_value::ObjectArray::new(
-            JOB_CLASS.to_string(),
-            jobs.into_iter().map(|job| Value::Job(job.into())).collect(),
-            vec![count, 1],
-        )
-        .map(Value::ObjectArray)
-        .map_err(|cause| error("RunMat:parcluster:JobsUnavailable", cause)),
-    })
 }
 
 pub fn is_cluster(value: &Value) -> bool {

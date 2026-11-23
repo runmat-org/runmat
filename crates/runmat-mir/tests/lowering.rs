@@ -4867,5 +4867,9 @@ fn analysis_store_wire_form_interns_program_point_facts() {
     let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let facts = wire["program_points"]["facts"].as_array().unwrap();
     let locals: usize = store.program_points.iter().map(|p| p.locals.len()).sum();
-    assert!(!facts.is_empty() && facts.len() < locals, "{} facts for {locals} locals", facts.len());
+    assert!(
+        !facts.is_empty() && facts.len() < locals,
+        "{} facts for {locals} locals",
+        facts.len()
+    );
 }

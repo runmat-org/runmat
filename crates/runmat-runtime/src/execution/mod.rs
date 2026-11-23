@@ -97,8 +97,7 @@ pub use services::{
     DeferredGraphCapture, DeferredGraphProgram, DeferredGraphSnapshot, DeferredInvocation,
     DeferredProgram, DeferredSelectedCodeCapture, DurableJobOptions, GraphResultReceipt,
     HistoricalJobState, LocalClusterCapacity, RestoredCallableGraph, RootedNamedWorkspace,
-    RuntimeExecutionService,
-    RuntimeExecutionServices, SelectedScriptSubmission, SpmdExecutionMode, SpmdGangCall,
-    SpmdGangResults, SpmdRankResult, TaskRetention,
+    RuntimeExecutionService, RuntimeExecutionServices, SelectedScriptSubmission, SpmdExecutionMode,
+    SpmdGangCall, SpmdGangResults, SpmdRankResult, TaskRetention,
 };
 pub use storable::validate_storable_value;
