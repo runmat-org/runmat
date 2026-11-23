@@ -1,8 +1,8 @@
 //! Allocation-free whole-name matching over existing Pattern sources.
 
 use super::{DecimalRun, PatternSource};
-use crate::builtins::strings::core::classification::is_decimal_digit;
 use crate::builtins::strings::common::admitted_regex::{AdmittedRegex, RegexAdmission};
+use crate::builtins::strings::core::classification::is_decimal_digit;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationPolicy, HostAllocationReceipt,
 };

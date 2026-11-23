@@ -73,15 +73,17 @@ impl<'a> PatternPublication<'a> {
 
     /// Admit transient parse scratch for lowering one typed operand of
     /// `source_bytes`. The receipt must live until the lowering finishes.
-    pub(super) fn scratch(&self, source_bytes: usize) -> BuiltinResult<Option<HostAllocationReceipt>> {
+    pub(super) fn scratch(
+        &self,
+        source_bytes: usize,
+    ) -> BuiltinResult<Option<HostAllocationReceipt>> {
         let (Some(runtime), Some(captured)) = (self.runtime, &self.captured) else {
             return Ok(None);
         };
         let fail = |cause| allocation(self.runtime, cause);
-        let bytes = crate::builtins::strings::common::admitted_regex::parse_scratch_bytes(
-            source_bytes,
-        )
-        .map_err(fail)?;
+        let bytes =
+            crate::builtins::strings::common::admitted_regex::parse_scratch_bytes(source_bytes)
+                .map_err(fail)?;
         captured
             .admit(runtime, HostAllocationPlan::new(bytes, 0).map_err(fail)?)
             .map_err(fail)

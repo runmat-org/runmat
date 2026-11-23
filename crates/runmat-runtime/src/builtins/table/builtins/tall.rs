@@ -469,7 +469,8 @@ pub(crate) async fn gather_tall(
                             args.push(Value::from("IgnoreCase"));
                             args.push(Value::Bool(true));
                         }
-                        let counting = crate::call_builtin_async_in_context(runtime, "count", &args);
+                        let counting =
+                            crate::call_builtin_async_in_context(runtime, "count", &args);
                         crate::execution::await_fenced_operation(
                             runtime,
                             captured.cancellation_token(),
@@ -959,11 +960,8 @@ mod tests {
                 .map(|value| value.value().clone())
         };
         let text = Value::StringArray(
-            runmat_value::StringArray::new(
-                vec!["aAa".into(), "b".into(), "aa".into()],
-                vec![3, 1],
-            )
-            .unwrap(),
+            runmat_value::StringArray::new(vec!["aAa".into(), "b".into(), "aa".into()], vec![3, 1])
+                .unwrap(),
         );
         let tall = tall_builtin(Some(owner.clone()), text).unwrap();
         let counted = call("count", &[tall.clone(), Value::from("a")]).unwrap();
@@ -981,7 +979,12 @@ mod tests {
         assert_eq!(gathered.as_f64_slice().unwrap(), &[2.0, 0.0, 2.0]);
         let ignored = call(
             "count",
-            &[tall.clone(), Value::from("a"), Value::from("IgnoreCase"), Value::Bool(true)],
+            &[
+                tall.clone(),
+                Value::from("a"),
+                Value::from("IgnoreCase"),
+                Value::Bool(true),
+            ],
         )
         .unwrap();
         let Value::Tensor(gathered) = call("gather", &[ignored]).unwrap() else {
@@ -994,7 +997,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            call("count", &[numbers, Value::from("a")]).unwrap_err().identifier(),
+            call("count", &[numbers, Value::from("a")])
+                .unwrap_err()
+                .identifier(),
             Some("RunMat:tall:UnsupportedSource")
         );
     }
@@ -1009,11 +1014,9 @@ mod tests {
                 .map(|value| value.value().clone())
         };
         let column = Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap());
-        let table = crate::builtins::table::table_from_columns(
-            vec!["x".to_owned()],
-            vec![column.clone()],
-        )
-        .unwrap();
+        let table =
+            crate::builtins::table::table_from_columns(vec!["x".to_owned()], vec![column.clone()])
+                .unwrap();
         for (source, expected) in [(table, true), (column, false)] {
             let tall = tall_builtin(Some(owner.clone()), source).unwrap();
             let predicate = call(&owner, "istabular", &[tall.clone()]).unwrap();

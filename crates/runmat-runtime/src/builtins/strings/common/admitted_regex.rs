@@ -8,7 +8,9 @@
 //! the ceiling follows the session's admitted budget. The charge stays held
 //! for as long as the compiled expression lives.
 
-use crate::context::host_allocation::{HostAllocationError, HostAllocationPlan, HostAllocationReceipt};
+use crate::context::host_allocation::{
+    HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+};
 use crate::BuiltinResult;
 use regex::{Regex, RegexBuilder};
 

@@ -14,8 +14,8 @@ use crate::builtins::strings::common::{
 };
 use crate::builtins::strings::core::compat::{compat_error, literal_pattern_in_context};
 use crate::context::RuntimeContext;
-use std::fmt;
 use crate::BuiltinResult;
+use std::fmt;
 
 mod alternation;
 mod decimal;

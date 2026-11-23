@@ -1,9 +1,7 @@
 //! Ordered alternatives over the existing Pattern source and output owners.
 
 use super::source::whole::{is_literal_alternation, WholePatternWork};
-use super::{
-    append_arm, composition_operand, invalid_composition, Operand, PatternPublication,
-};
+use super::{append_arm, composition_operand, invalid_composition, Operand, PatternPublication};
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_types::standard::PATTERN;

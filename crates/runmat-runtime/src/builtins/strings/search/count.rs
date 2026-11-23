@@ -271,7 +271,12 @@ mod tests {
         }
     }
 
-    fn finite(bytes: u64) -> (crate::context::host_effect::ManagedHostEffectLedger, RuntimeContext) {
+    fn finite(
+        bytes: u64,
+    ) -> (
+        crate::context::host_effect::ManagedHostEffectLedger,
+        RuntimeContext,
+    ) {
         let ledger = crate::context::host_effect::ManagedHostEffectLedger::new(bytes);
         let runtime = RuntimeContext::new(std::rc::Rc::new(
             crate::execution::RuntimeExecutionService::new(),
@@ -324,16 +329,16 @@ mod tests {
         let digits = call(&runtime, "digitsPattern", &[]).unwrap();
         let composed = block_on(
             crate::object::dispatch::call_rhs_object_operator_method_ordered_in_context(
-                &runtime,
-                letters,
-                digits,
-                "plus",
+                &runtime, letters, digits, "plus",
             ),
         )
         .expect("finite Pattern composition");
-        let Value::Tensor(counted) =
-            call(&runtime, "count", &[subjects.clone(), composed.value().clone()]).unwrap()
-        else {
+        let Value::Tensor(counted) = call(
+            &runtime,
+            "count",
+            &[subjects.clone(), composed.value().clone()],
+        )
+        .unwrap() else {
             panic!("array count")
         };
         assert_eq!(counted.as_f64_slice().unwrap(), &[3.0, 1.0, 0.0]);
@@ -344,14 +349,20 @@ mod tests {
             panic!("one string match")
         };
         assert_eq!(found.as_str(), Some("b22"));
-        let Value::StringArray(found) =
-            call(&runtime, "extract", &[Value::from("x9y q1"), composed.value().clone()])
-                .unwrap()
-        else {
+        let Value::StringArray(found) = call(
+            &runtime,
+            "extract",
+            &[Value::from("x9y q1"), composed.value().clone()],
+        )
+        .unwrap() else {
             panic!("string matches")
         };
         assert_eq!(
-            found.data().iter().map(|text| text.as_str()).collect::<Vec<_>>(),
+            found
+                .data()
+                .iter()
+                .map(|text| text.as_str())
+                .collect::<Vec<_>>(),
             [Some("x9"), Some("q1")]
         );
     }

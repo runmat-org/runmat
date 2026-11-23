@@ -5,15 +5,19 @@ use crate::builtins::strings::core::compat::{
     pattern_regex_funded, pattern_source, pattern_text_bytes, PatternSource,
 };
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, CapturedHostAllocation,
-    HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
 use crate::{BuiltinResult, GpuGatherRetry, RuntimeError};
 use runmat_value::Value;
 
-use super::{admitted_regex::{AdmittedRegex, RegexAdmission}, text_input::scalar_text_input_with_owner, TextInput};
+use super::{
+    admitted_regex::{AdmittedRegex, RegexAdmission},
+    text_input::scalar_text_input_with_owner,
+    TextInput,
+};
 
 mod alternatives;
 mod folded;
