@@ -4,7 +4,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FeaSyntaxDiagnosticKind {
     Lexical,
-    ExpectedImportKind,
+    /// A 0.7.2 import with a kind word (`import material aluminum from …`); the message gives
+    /// the list form to write.
+    ImportKindWord,
+    /// `function.<name>`: an imported RunMat function is named without a prefix.
+    FunctionPrefix,
     ExpectedIdentifier,
     ExpectedString,
     ExpectedToken,
@@ -49,7 +53,8 @@ impl FeaSyntaxDiagnosticKind {
     pub fn code(self) -> &'static str {
         match self {
             Self::Lexical => "lang.syntax.lexical",
-            Self::ExpectedImportKind => "lang.syntax.expected_import_kind",
+            Self::ImportKindWord => "lang.syntax.import_kind_word",
+            Self::FunctionPrefix => "lang.syntax.function_prefix",
             Self::ExpectedIdentifier => "lang.syntax.expected_identifier",
             Self::ExpectedString => "lang.syntax.expected_string",
             Self::ExpectedToken => "lang.syntax.expected_token",

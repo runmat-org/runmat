@@ -259,9 +259,7 @@ study response {{
 fn study_preserves_the_defining_module_of_imported_declarations() {
     let library = format!("{PART_AND_MESH}\nmodel structure {{\n}}\n");
     let source = r#"
-import geometry part from "./library.fea"
-import mesh part from "./library.fea"
-import model structure from "./library.fea"
+import { part, structure } from "./library.fea"
 
 study response {
     geometry = geometry.part

@@ -10,7 +10,7 @@ fn path(value: &str) -> LogicalSourcePath {
 }
 fn setup() -> Arc<MemoryFsProvider> {
     let provider = Arc::new(MemoryFsProvider::with_current_dir("/project"));
-    provider.write_project_path("/project/main.fea", b"import model supports from \"./supports.fea\"\nmodel assembly { include model.supports }\n").unwrap();
+    provider.write_project_path("/project/main.fea", b"import { supports } from \"./supports.fea\"\nmodel assembly { include model.supports }\n").unwrap();
     provider
         .write_project_path("/project/supports.fea", b"model supports {}\n")
         .unwrap();
@@ -25,7 +25,7 @@ fn checked_refactor_is_staged_privately_then_published_as_one_revision() {
         let mut session = RunMatSession::with_options(false, false).unwrap();
         let prepared = block_on(session.prepare_fea_workspace_publication(vec![
             FeaWorkspaceEdit::Rename { from: path("supports.fea"), to: path("shared.fea") },
-            FeaWorkspaceEdit::Write { path: path("main.fea"), bytes: b"import model supports from \"./shared.fea\"\nmodel assembly { include model.supports }\n".to_vec() },
+            FeaWorkspaceEdit::Write { path: path("main.fea"), bytes: b"import { supports } from \"./shared.fea\"\nmodel assembly { include model.supports }\n".to_vec() },
         ])).unwrap();
         assert!(prepared.check().publication_valid);
         assert_eq!(prepared.check().roots.len(), 2);

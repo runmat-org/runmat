@@ -1,25 +1,40 @@
 use super::{FeaBlock, FeaExpression, FeaName, FeaReference, FeaTokenRange};
 use runmat_types::Span;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FeaImportKind {
-    Geometry,
-    Mesh,
-    Material,
-    Model,
-    Study,
-    Sweep,
-    Execution,
-    Function,
+/// One name an `.fea` import brings in: `name` or `name as alias`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeaImportName {
+    pub name: FeaName,
+    pub alias: Option<FeaName>,
 }
 
+impl FeaImportName {
+    /// The name the importing file uses: the alias when there is one.
+    pub fn local(&self) -> &FeaName {
+        self.alias.as_ref().unwrap_or(&self.name)
+    }
+}
+
+/// `import { a, b as c } from "<path>"`. A `.m` path imports RunMat functions; any other
+/// path imports every top-level declaration of each name in that `.fea` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FeaImport {
-    pub kind: FeaImportKind,
-    pub name: FeaName,
+    pub names: Vec<FeaImportName>,
     pub source: String,
     pub source_span: Span,
     pub span: Span,
+}
+
+impl FeaImport {
+    /// Whether the import names RunMat functions, which its `.m` path decides.
+    pub fn imports_functions(&self) -> bool {
+        is_function_source(&self.source)
+    }
+}
+
+/// Whether an import path names a RunMat function file (`.m`).
+pub fn is_function_source(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".m")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

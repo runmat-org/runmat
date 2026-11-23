@@ -164,12 +164,9 @@ fn lower_function_rule(
     let CheckedExpressionKind::Reference(path) = &expression.kind else {
         return None;
     };
-    let [namespace, name] = path.as_slice() else {
+    let [name] = path.as_slice() else {
         return None;
     };
-    if namespace != "function" {
-        return None;
-    }
     let facts = bound
         .functions
         .get(&(declaration.module.clone(), name.clone()))?;

@@ -294,6 +294,11 @@ impl ExpressionParser<'_> {
             });
         }
         self.record(NodeKind::Reference, from);
+        if self.mode == ExpressionMode::Fea {
+            if let Some(diagnostic) = function_prefix_diagnostic(&segments) {
+                self.diagnostics.push(diagnostic);
+            }
+        }
         let span = merge_span(segments[0].span, segments.last().unwrap().span);
         FeaExpression {
             kind: FeaExpressionKind::Reference(FeaReference { segments, span }),
@@ -655,4 +660,21 @@ fn continues_entry(kind: FeaTokenKind) -> bool {
             | FeaTokenKind::LeftBracket
             | FeaTokenKind::LeftBrace
     )
+}
+
+/// `function.<name>`: imported RunMat functions are named without a prefix, so the reference
+/// is an error that names the bare form.
+pub(super) fn function_prefix_diagnostic(segments: &[FeaName]) -> Option<FeaSyntaxDiagnostic> {
+    let [prefix, name, ..] = segments else {
+        return None;
+    };
+    (prefix.text == "function").then(|| FeaSyntaxDiagnostic {
+        code: None,
+        kind: FeaSyntaxDiagnosticKind::FunctionPrefix,
+        span: merge_span(prefix.span, name.span),
+        message: format!(
+            "write `{name}` in place of `function.{name}`: imported functions are named without a prefix",
+            name = name.text
+        ),
+    })
 }

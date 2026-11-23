@@ -207,7 +207,7 @@ fn source_overlay_checks_unsaved_root_without_mutating_the_filesystem() {
     let path = temporary.path().join("main.fea");
     fs::write(&path, "this saved source is intentionally invalid\n").unwrap();
     let source = r#"
-import material steel from "./materials.fea"
+import { steel } from "./materials.fea"
 geometry part {
     construct {
         feature body = box(width = 1 m, depth = 1 m, height = 1 m)
@@ -282,8 +282,8 @@ fn prepared_source_reports_exact_deduplicated_runmat_function_requests() {
     let temporary = tempdir().unwrap();
     let path = temporary.path().join("main.fea");
     fs::write(&path, "this saved source is intentionally invalid\n").unwrap();
-    let source = b"import function impactPulse from \"./signals.m\"\n\
-import function impactPulse from \"./signals.m\"\n";
+    let source = b"import { impactPulse } from \"./signals.m\"\n\
+import { impactPulse } from \"./signals.m\"\n";
 
     let prepared =
         prepare_fea_sources_in_root(temporary.path(), &path, &[(path.clone(), source.to_vec())])
@@ -320,7 +320,7 @@ fn prepared_dependency_closure_keeps_unavailable_import_targets() {
     let temporary = tempdir().unwrap();
     let path = temporary.path().join("main.fea");
     let prepared = prepare_fea_sources_in_root(temporary.path(), &path, &[(
-        path.clone(), b"import model supports from \"./missing.fea\"\nmodel assembly { include model.supports }\n".to_vec(),
+        path.clone(), b"import { supports } from \"./missing.fea\"\nmodel assembly { include model.supports }\n".to_vec(),
     )]).unwrap();
     assert!(prepared
         .source_dependencies()
@@ -343,7 +343,7 @@ fn source_check_status_distinguishes_invalid_and_incomplete_facts() {
     assert_eq!(invalid_report.status, super::FeaCheckStatus::Invalid);
     assert!(!invalid_report.diagnostics.is_empty());
 
-    let source = b"import function impactPulse from \"./signals.m\"\n";
+    let source = b"import { impactPulse } from \"./signals.m\"\n";
     let incomplete =
         prepare_fea_sources_in_root(temporary.path(), &path, &[(path.clone(), source.to_vec())])
             .unwrap()
@@ -521,7 +521,7 @@ fn immutable_snapshot_discovers_modules_and_geometry_before_checking() {
     let root_path = LogicalSourcePath::new("main.fea").unwrap();
     let root = super::FeaSourceSnapshotBuilder::source_module(
         root_path,
-        br#"import material steel from "./materials.fea"
+        br#"import { steel } from "./materials.fea"
 geometry bracket {
     file = "./geometry/box.brep"
     units = m
@@ -593,7 +593,7 @@ fn filesystem_host_confines_imports_to_the_declared_root() {
     let path = source_root.join("main.fea");
     fs::write(
         &path,
-        "import model escaped from \"../outside.fea\"\nmodel local {}\n",
+        "import { escaped } from \"../outside.fea\"\nmodel local {}\n",
     )
     .unwrap();
 

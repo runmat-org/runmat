@@ -18,11 +18,10 @@ pub(super) fn block(statements: &[CheckedFeaStatement]) -> Option<(&str, &[Check
         else {
             return None;
         };
-        function
-            .as_slice()
-            .strip_prefix(&["function".to_string()])
-            .and_then(|tail| tail.first())
-            .map(|function| (function.as_str(), statements.as_slice()))
+        match function.as_slice() {
+            [function] => Some((function.as_str(), statements.as_slice())),
+            _ => None,
+        }
     })
 }
 

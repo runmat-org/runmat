@@ -1081,13 +1081,13 @@ mod tests {
         let inside = "file:///cloud/project/simulation/inside.fea";
         open_document(
             inside.to_string(),
-            "import material steel from \"../materials.fea\"\n".to_string(),
+            "import { steel } from \"../materials.fea\"\n".to_string(),
         )
         .await;
         let above = "file:///cloud/project/simulation/above.fea";
         open_document(
             above.to_string(),
-            "import material steel from \"../../outside.fea\"\n".to_string(),
+            "import { steel } from \"../../outside.fea\"\n".to_string(),
         )
         .await;
         assert!(!import_refused(inside));
@@ -1098,7 +1098,7 @@ mod tests {
             .expect("clear workspace roots");
         change_document(
             above.to_string(),
-            "import material steel from \"../../outside.fea\"\n".to_string(),
+            "import { steel } from \"../../outside.fea\"\n".to_string(),
         )
         .await;
         assert!(!import_refused(above));
