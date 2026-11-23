@@ -360,9 +360,35 @@ impl RemoteFsProvider {
         Ok(metadata)
     }
 
+    /// Reads every page of a directory listing. The Server returns at most one
+    /// page per request and names the next one in `x-next-cursor`.
     fn fetch_dir(&self, path: &str) -> io::Result<Vec<DirEntryResponse>> {
-        let text = self.send_text("GET", "/fs/dir", &[("path", path.to_string())], None, None)?;
-        serde_json::from_str(&text).map_err(map_serde_err)
+        let mut entries = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut query = vec![("path", path.to_string())];
+            if let Some(cursor) = &cursor {
+                query.push(("cursor", cursor.clone()));
+            }
+            let url = self.endpoint("/fs/dir", &query)?;
+            let xhr = self.prepare_xhr("GET", &url, XmlHttpRequestResponseType::Text)?;
+            self.apply_headers(&xhr, None)?;
+            self.dispatch(&xhr, None)?;
+            let text = self.read_text(&xhr, "GET", &url)?;
+            let next = xhr
+                .get_response_header("x-next-cursor")
+                .map_err(|err| map_js_error("XmlHttpRequest::get_response_header", err))?
+                .filter(|value| !value.is_empty());
+            let page: Vec<DirEntryResponse> = serde_json::from_str(&text).map_err(map_serde_err)?;
+            if next.is_some() && (page.is_empty() || next == cursor) {
+                return Err(io::Error::other("directory listing did not advance"));
+            }
+            entries.extend(page);
+            match next {
+                Some(next) => cursor = Some(next),
+                None => return Ok(entries),
+            }
+        }
     }
 
     fn fetch_canonical_path(&self, path: &str) -> io::Result<String> {

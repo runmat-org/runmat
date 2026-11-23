@@ -6,6 +6,27 @@ import { MAX_WORKSPACE_HOST_PART_BYTES } from "../generated/fea-workspace-contra
 import type { RunMatWorkspaceScratchBacking } from "./provider-types.js";
 const revision = new Array(32).fill(1);
 afterEach(() => vi.unstubAllGlobals());
+describe("remote directory listing", () => {
+  it("follows every page of a directory listing", async () => {
+    const json = (body: unknown, cursor?: string) => new Response(JSON.stringify(body), {
+      headers: { "content-type": "application/json", ...(cursor ? { "x-next-cursor": cursor } : {}) },
+    });
+    const entry = (name: string) => ({ path: `/src/${name}`, fileName: name, fileType: "file" });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json([entry("a.m"), entry("b.m")], "c1"))
+      .mockResolvedValueOnce(json([entry("c.m")]));
+    vi.stubGlobal("fetch", fetch);
+    const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project", authToken: "token" });
+    expect((await provider.readDir("/src")).map(item => item.fileName)).toEqual(["a.m", "b.m", "c.m"]);
+    expect(new URL(fetch.mock.calls[1]![0]).searchParams.get("cursor")).toBe("c1");
+  });
+  it("rejects a listing that repeats its cursor", async () => {
+    const page = () => new Response("[]", { headers: { "content-type": "application/json", "x-next-cursor": "same" } });
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => page()));
+    const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project", authToken: "token" });
+    await expect(provider.readDir("/src")).rejects.toThrow("did not advance");
+  });
+});
 describe("remote workspace transport", () => {
   it("reads pinned versions without forwarding project credentials to signed storage", async () => {
     const fetch = vi.fn()

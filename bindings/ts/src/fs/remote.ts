@@ -198,7 +198,7 @@ export function createRemoteFsProvider(options: RemoteFsProviderOptions): RunMat
     },
 
     async readDir(path) {
-      const payload = await client.getJson<DirEntryPayload[]>("/fs/dir", { path: normalizePath(path) });
+      const payload = await client.getPagedJson<DirEntryPayload>("/fs/dir", { path: normalizePath(path) });
       return payload.map(mapDirEntry);
     },
 
@@ -347,6 +347,24 @@ class RemoteHttpClient {
   async getJson<T>(route: string, query: Record<string, string>): Promise<T> {
     const response = await this.send("GET", route, query);
     return (await response.json()) as T;
+  }
+
+  /** Reads every page of a Server listing. Each response holds one page and
+   * names the next one in `x-next-cursor`; the last page has no cursor. */
+  async getPagedJson<T>(route: string, query: Record<string, string>): Promise<T[]> {
+    const items: T[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const response = await this.send("GET", route, cursor === undefined ? query : { ...query, cursor });
+      const page = (await response.json()) as T[];
+      const next = response.headers.get("x-next-cursor") || undefined;
+      if (next !== undefined && (page.length === 0 || next === cursor)) {
+        throw new Error("Directory listing did not advance");
+      }
+      items.push(...page);
+      if (next === undefined) return items;
+      cursor = next;
+    }
   }
 
   private async downloadRange(url: string, offset: number, length: number): Promise<Uint8Array> {

@@ -32,6 +32,8 @@ use uuid::Uuid;
 pub use workspace_streaming::{NativeWorkspaceAuth, NativeWorkspaceCredential};
 
 const MANIFEST_HASH: &str = "manifest:v1";
+/// Response header naming the next page of a Server directory listing.
+const DIR_NEXT_CURSOR_HEADER: &str = "x-next-cursor";
 const SHARD_PREFIX: &str = "/.runmat/shards";
 
 static USER_AGENT: Lazy<String> = Lazy::new(|| {
@@ -542,8 +544,34 @@ impl RemoteInner {
         self.get_json("/fs/metadata", &[("path", path.to_string())])
     }
 
+    /// Reads every page of a directory listing. The Server returns at most one
+    /// page per request and names the next one in `x-next-cursor`.
     fn fetch_dir(&self, path: &str) -> io::Result<Vec<DirEntryResponse>> {
-        self.get_json("/fs/dir", &[("path", path.to_string())])
+        let mut entries = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let mut query = vec![("path", path.to_string())];
+            if let Some(cursor) = &cursor {
+                query.push(("cursor", cursor.clone()));
+            }
+            let resp =
+                handle_error(self.send_with_retry(reqwest::Method::GET, "/fs/dir", &query)?)?;
+            let next = resp
+                .headers()
+                .get(DIR_NEXT_CURSOR_HEADER)
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned);
+            let page: Vec<DirEntryResponse> = resp.json().map_err(map_http_err)?;
+            if next.is_some() && (page.is_empty() || next == cursor) {
+                return Err(io::Error::other("directory listing did not advance"));
+            }
+            entries.extend(page);
+            match next {
+                Some(next) => cursor = Some(next),
+                None => return Ok(entries),
+            }
+        }
     }
 
     fn canonicalize_path(&self, path: &str) -> io::Result<String> {
@@ -2018,6 +2046,7 @@ mod tests {
     #[derive(Deserialize)]
     struct PathParams {
         path: String,
+        cursor: Option<String>,
         offset: Option<u64>,
         length: Option<usize>,
         truncate: Option<String>,
@@ -2063,10 +2092,14 @@ mod tests {
         })))
     }
 
+    /// Pages like the Server: at most `DIR_PAGE` entries in path order, with
+    /// the last path as the `x-next-cursor` when more remain.
     async fn dir_handler(
         State(harness): State<Harness>,
         Query(params): Query<PathParams>,
-    ) -> Result<Json<Vec<serde_json::Value>>, StatusCode> {
+    ) -> Result<axum::response::Response, StatusCode> {
+        use axum::response::IntoResponse;
+        const DIR_PAGE: usize = 2;
         let mut entries = Vec::new();
         for entry in
             std::fs::read_dir(harness.resolve(&params.path)).map_err(|_| StatusCode::NOT_FOUND)?
@@ -2088,7 +2121,24 @@ mod tests {
                 "fileType": kind
             }));
         }
-        Ok(Json(entries))
+        entries.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+        if let Some(cursor) = &params.cursor {
+            entries.retain(|entry| {
+                entry["path"]
+                    .as_str()
+                    .is_some_and(|path| path > cursor.as_str())
+            });
+        }
+        let more = entries.len() > DIR_PAGE;
+        entries.truncate(DIR_PAGE);
+        let mut response = Json(entries.clone()).into_response();
+        if more {
+            let last = entries.last().and_then(|entry| entry["path"].as_str()).unwrap_or_default();
+            response
+                .headers_mut()
+                .insert("x-next-cursor", last.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?);
+        }
+        Ok(response)
     }
 
     async fn canonicalize_handler(
@@ -2631,6 +2681,30 @@ mod tests {
         assert_eq!(data, read_back);
         executor::block_on(provider.remove_file(Path::new("/reports/data.bin"))).expect("remove");
         assert!(!harness.resolve("/reports/data.bin").exists());
+    }
+
+    #[test]
+    fn directory_listings_follow_every_page() {
+        let (base, harness, _rt) = spawn_server();
+        let provider = RemoteFsProvider::new(RemoteFsConfig {
+            base_url: base,
+            auth_token: None,
+            timeout: Duration::from_secs(30),
+            ..RemoteFsConfig::default()
+        })
+        .expect("provider");
+        let dir = harness.resolve("/many");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        for index in 0..5 {
+            std::fs::write(dir.join(format!("f{index}.m")), b"x").expect("seed");
+        }
+        let mut names = executor::block_on(provider.read_dir(Path::new("/many")))
+            .expect("list")
+            .into_iter()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        names.sort();
+        assert_eq!(names, ["f0.m", "f1.m", "f2.m", "f3.m", "f4.m"]);
     }
 
     #[test]
