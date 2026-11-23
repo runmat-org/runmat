@@ -313,7 +313,7 @@ impl NodeSet {
     /// `mtfind('Kind', K)`: the selected nodes whose kind is K, or one of the
     /// kinds in a cell array K.
     fn mtfind(&self, args: &[Value]) -> BuiltinResult<NodeSet> {
-        if args.is_empty() || args.len() % 2 != 0 {
+        if args.is_empty() || !args.len().is_multiple_of(2) {
             return Err(invalid("mtfind: expected criterion name and value pairs"));
         }
         let mut selected = self.selected.clone();
