@@ -168,11 +168,12 @@ default = ["plot-core"]
 plot-core = ["dep:runmat-plot"]
 
 # GUI plotting support
-gui = ["plot-core", "runmat-plot/gui", "runmat-plot/static"]
+gui = ["plot-core", "app-ui", "runmat-plot/gui", "runmat-plot/static"]
 
 # WebGPU plotting and selected app overlays (used by wasm builds)
 plot-web = [
     "plot-core",
+    "app-ui",
     "runmat-plot/web",
     "runmat-plot/egui-overlay",
     "runmat-plot/static",
@@ -192,8 +193,12 @@ blas-only = ["blas", "accelerate-src", "openblas-src"]
 # Internal testing utilities (class registry seeders)
 test-classes = []
 
-# Internal selected-graphics qualification; never enable in release assets.
-menu-qualification = ["plot-core"]
+# App controls, layouts and menus on the native and browser presenters.
+# `gui` and `plot-web` enable it; it compiles nothing on its own.
+app-ui = ["plot-core"]
+# Internal selected-graphics qualification hooks (Grid scroll probes and the
+# staged Browser editor opener); never enable in release assets.
+menu-qualification = ["app-ui"]
 # Compile the scoped Portfolio constructor and read-method qualification path.
 # No stock class, catalog entry, solver, or host service is installed.
 portfolio-qualification = []

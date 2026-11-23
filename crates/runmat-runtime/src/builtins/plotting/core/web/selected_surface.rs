@@ -204,7 +204,7 @@ impl WebSurfacePresentationPort {
     #[cfg(all(
         target_arch = "wasm32",
         feature = "plot-web",
-        feature = "menu-qualification"
+        feature = "app-ui"
     ))]
     pub(crate) fn presented_grid_components_in_view(
         &self,
@@ -228,7 +228,7 @@ impl WebSurfacePresentationPort {
     #[cfg(all(
         target_arch = "wasm32",
         feature = "plot-web",
-        any(test, feature = "menu-qualification")
+        any(test, feature = "app-ui")
     ))]
     pub fn context_popup_readback(
         &self,
@@ -304,7 +304,7 @@ impl WebSurfacePresentationPort {
     #[cfg(all(
         target_arch = "wasm32",
         feature = "plot-web",
-        feature = "menu-qualification"
+        feature = "app-ui"
     ))]
     pub(crate) fn present_grid_scroll(
         &self,

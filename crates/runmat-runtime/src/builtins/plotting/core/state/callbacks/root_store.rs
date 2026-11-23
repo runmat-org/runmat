@@ -62,7 +62,7 @@ impl GraphicsRootStore {
         }
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(crate) fn get_mut(&mut self, slot: &u64) -> Option<&mut GraphicsValueRoot> {
         match &mut self.backing {
             Backing::Ordinary(roots) => roots.get_mut(slot),

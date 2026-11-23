@@ -46,7 +46,7 @@ pub async fn findobj_builtin_async(
         }
     }
     let request = FindRequest::parse(args)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if request.expr.is_exact_menu_type()? {
         if let Some(runtime) = crate::context::legacy::active() {
             request.expr.validate_app_predicates()?;
@@ -71,7 +71,7 @@ pub async fn findobj_builtin_async(
             .map_err(super::coordinate_admission::terminal);
         }
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let [raw] = request.roots.as_slice() {
         if request.expr.validate_app_predicates().is_ok() {
             if let (Some(runtime), Ok(PlotHandle::Figure(figure))) = (
@@ -187,7 +187,7 @@ fn find_app_subtree(
                 matches!(
                     selection.receiver().kind(),
                     GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::Figure { .. }
-                ) || (cfg!(any(test, feature = "menu-qualification"))
+                ) || (cfg!(any(test, feature = "app-ui"))
                     && selection.receiver().kind() == GraphicsReceiverKind::Menu)
             })
             .ok_or_else(|| {
@@ -195,9 +195,9 @@ fn find_app_subtree(
             })?;
         let (max_depth, expr) = parse_search_tail(controls)?;
         expr.validate_app_predicates()?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         let menus_only = expr.is_exact_menu_type()?;
-        #[cfg(not(any(test, feature = "menu-qualification")))]
+        #[cfg(not(any(test, feature = "app-ui")))]
         let menus_only = false;
         state::app_control::find_subtree(
             &runtime,
@@ -319,7 +319,7 @@ enum Expr {
 }
 
 impl Expr {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     fn is_exact_menu_type(&self) -> crate::BuiltinResult<bool> {
         match self {
             Self::Equals(name, value) if name.eq_ignore_ascii_case("type") => {

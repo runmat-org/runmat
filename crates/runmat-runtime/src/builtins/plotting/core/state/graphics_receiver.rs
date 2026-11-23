@@ -79,7 +79,7 @@ pub(super) fn issue_graphics_receiver(
     issue_with(&NEXT_RECEIVER_GENERATION, kind)
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn issue_menu_receiver(
     figure: FigureHandle,
 ) -> Result<
@@ -359,12 +359,12 @@ pub(super) fn graphics_receiver_object_in_context(
             return Ok(None);
         };
         let value = match receiver.kind() {
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             GraphicsReceiverKind::Figure { figure } => registry
                 .figures
                 .get(&FigureHandle::from(figure))
                 .and_then(|state| state.figure_value.clone()),
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             GraphicsReceiverKind::AppControl { figure, slot } => registry
                 .figures
                 .get(&FigureHandle::from(figure))
@@ -1211,7 +1211,7 @@ mod tests {
                 .shares_lease(new_menu_bar.revision()));
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             let before_app_mount = {
@@ -1226,7 +1226,7 @@ mod tests {
                 .unwrap();
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             {
@@ -1852,7 +1852,7 @@ mod tests {
                 ]
             };
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 feature = "gui",
                 not(target_arch = "wasm32")
             ))]
@@ -1862,7 +1862,7 @@ mod tests {
                 ))
             };
             #[cfg(not(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 feature = "gui",
                 not(target_arch = "wasm32")
             )))]
@@ -1873,22 +1873,22 @@ mod tests {
                 ))
             };
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 feature = "gui",
                 not(target_arch = "wasm32")
             ))]
             {
                 for name in ["uimenu", "uicontextmenu", "uilabel"] {
-                    assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
-                    assert!(runtime.selected_graphics_language_binding(name).is_none());
+                    assert!(!crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
+                    assert!(!runtime.admits_app_controls(name));
                 }
                 host.select_menu_owner(&runtime);
                 let foreign = foreign
                     .clone()
                     .with_service_ports(runtime.service_ports().clone());
                 for name in ["uimenu", "uicontextmenu", "uilabel"] {
-                    assert!(foreign.selected_graphics_language_binding(name).is_none());
-                    assert!(runtime.selected_graphics_language_binding(name).is_some());
+                    assert!(!foreign.admits_app_controls(name));
+                    assert!(runtime.admits_app_controls(name));
                 }
                 let before = select(app.value()).scene_snapshot_entry().unwrap();
                 assert!(futures::executor::block_on(
@@ -3735,7 +3735,7 @@ mod tests {
                     ["drawnow_start", "drawnow_end", "busy_action_incoming"]
                 );
 
-                #[cfg(feature = "menu-qualification")]
+                #[cfg(feature = "app-ui")]
                 let check_lifecycle_yield = |before, interruptible, [first, second]: [_; 2]| {
                     assert_eq!(first, Ok(GraphicsCallbackResult::Completed));
                     if interruptible {
@@ -3761,7 +3761,7 @@ mod tests {
                     }
                 };
 
-                #[cfg(feature = "menu-qualification")]
+                #[cfg(feature = "app-ui")]
                 for (constructor, callback, interruptible) in [
                     ("uigridlayout", "grid_selected_drawnow", Some(false)),
                     ("uigridlayout", "grid_selected_drawnow", Some(true)),
@@ -3811,7 +3811,7 @@ mod tests {
                     );
                     close_figure(Some(control_figure)).unwrap();
                 }
-                #[cfg(feature = "menu-qualification")]
+                #[cfg(feature = "app-ui")]
                 for (constructor, callback, interruptible, close_parent) in [
                     ("uigridlayout", "grid_delete_drawnow", Some(false), false),
                     ("uigridlayout", "grid_delete_drawnow", Some(true), false),

@@ -24,7 +24,7 @@ use std::task::Poll;
 use std::time::Instant;
 
 mod operation;
-#[cfg(feature = "menu-qualification")]
+#[cfg(feature = "app-ui")]
 mod user_close;
 pub(super) mod window_placement;
 
@@ -39,7 +39,7 @@ pub(super) struct OwnedWindow {
     // A hint to avoid resubmitting a frame. The OS owner still verifies the
     // window, presented scene, and live Runtime lease before placement.
     last_presented_scene: Option<GraphicsSceneLease>,
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     close_binding: Option<user_close::CloseBinding>,
 }
 
@@ -206,7 +206,7 @@ impl NativeGraphicsAttachment {
         let selection = runtime
             .graphics_callback_mutation()
             .and_then(|scope| scope.live_selection());
-        #[cfg(feature = "menu-qualification")]
+        #[cfg(feature = "app-ui")]
         let selection = selection.or_else(|| {
             runtime
                 .foreground_graphics_lifecycle()?
@@ -522,7 +522,7 @@ impl Inner {
 }
 
 impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     fn context_popup_readback(
         &self,
         runtime: &super::RuntimeContext,
@@ -603,14 +603,14 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         }))
     }
 
-    #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self, runtime: &super::RuntimeContext) -> bool {
+    #[cfg(feature = "app-ui")]
+    fn admits_app_controls(&self, runtime: &super::RuntimeContext) -> bool {
         self.0.ensure_available().is_ok()
             && self.is_selected_by(runtime)
             && self.0.owns_selected_callback_queue(runtime)
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn mounts_explicit_app_figures(&self) -> bool {
         // This installed explicit host owns the first frame. Let its
         // admission report closure/budget errors; never fall back to an
@@ -625,12 +625,12 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         !self.0.opener.is_closed()
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn supports_app_grid_scroll(&self, runtime: &super::RuntimeContext) -> bool {
-        self.admits_staged_menu_qualification(runtime) && !self.0.opener.is_closed()
+        self.admits_app_controls(runtime) && !self.0.opener.is_closed()
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn prepare_grid_scroll<'a>(
         &'a self,
         runtime: &'a super::RuntimeContext,
@@ -946,7 +946,7 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         })
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn presented_grid_components_in_view(
         &self,
         runtime: &super::RuntimeContext,

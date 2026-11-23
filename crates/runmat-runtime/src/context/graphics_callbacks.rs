@@ -57,7 +57,7 @@ pub use workspace_handoff::GraphicsCallbackWorkspaceHandoff;
 #[path = "graphics_callbacks/suspension.rs"]
 mod suspension;
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32"),
@@ -66,7 +66,7 @@ mod suspension;
 #[path = "graphics_callbacks/foreground.rs"]
 mod foreground;
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32"),
@@ -105,7 +105,7 @@ enum AppInput {
     Gesture(Arc<AppControlGesture>),
     #[cfg(all(
         feature = "gui",
-        feature = "menu-qualification",
+        feature = "app-ui",
         not(target_arch = "wasm32")
     ))]
     NativeClose(Arc<runmat_plot::gui::frame_command::NativeFigureCloseRequest>),
@@ -142,7 +142,7 @@ impl AppInput {
             (Self::Editor { .. }, _) => false,
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             (Self::NativeClose(request), GraphicsCallbackRolePayload::NativeFigureClose { .. }) => {
@@ -150,7 +150,7 @@ impl AppInput {
             }
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             (Self::NativeClose(_), _) => false,
@@ -162,7 +162,7 @@ impl AppInput {
             Self::Gesture(gesture) => gesture.is_live(),
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             Self::NativeClose(request) => request.is_live(),
@@ -183,7 +183,7 @@ impl AppInput {
             Self::Gesture(gesture) => gesture.is_live(),
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             Self::NativeClose(request) => request.is_live(),
@@ -204,7 +204,7 @@ impl AppInput {
             Self::Gesture(gesture) => gesture.is_live(),
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             Self::NativeClose(request) => request.is_live(),
@@ -217,7 +217,7 @@ impl AppInput {
             Self::Gesture(gesture) => gesture.is_live(),
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             Self::NativeClose(request) => request.begin_dispatch(),
@@ -233,7 +233,7 @@ impl AppInput {
         }
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     fn opening_editor(&self) -> Option<AppEditorReceipt> {
         match self {
             Self::Gesture(gesture) => gesture.opening_editor().cloned(),
@@ -241,7 +241,7 @@ impl AppInput {
         }
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     fn opening_popup(&self) -> Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto> {
         match self {
             Self::Gesture(gesture) => gesture.opening_veto().cloned(),
@@ -466,7 +466,7 @@ impl GraphicsCallbackIngress {
 
     #[cfg(all(
         feature = "gui",
-        feature = "menu-qualification",
+        feature = "app-ui",
         not(target_arch = "wasm32")
     ))]
     pub(crate) fn request_native_figure_close(
@@ -721,7 +721,7 @@ impl GraphicsCallbackIngress {
             AppInput::Editor { .. } => true,
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             AppInput::NativeClose(_) => {
@@ -961,7 +961,7 @@ struct ActiveCallback {
 enum CallbackFrameSource {
     Host(Arc<Envelope>),
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -975,7 +975,7 @@ impl ActiveCallback {
         match &self.source {
             CallbackFrameSource::Host(envelope) => Some(envelope),
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32"),
@@ -998,7 +998,7 @@ impl ActiveCallback {
                         .as_ref()
                         .is_some_and(GraphicsCallbackMutationScope::is_suspended)
             }
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             CallbackFrameSource::Foreground(lifecycle) => lifecycle.is_suspended(),
         }
     }
@@ -1273,7 +1273,7 @@ impl RuntimeGraphicsCallbackQueue {
             GraphicsReceiverKind::Figure { figure } if !kind.requires_bound_scene() => figure,
             #[cfg(all(
                 feature = "gui",
-                feature = "menu-qualification",
+                feature = "app-ui",
                 not(target_arch = "wasm32")
             ))]
             GraphicsReceiverKind::Figure { figure }
@@ -1336,7 +1336,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     #[cfg(all(
         feature = "gui",
-        feature = "menu-qualification",
+        feature = "app-ui",
         not(target_arch = "wasm32")
     ))]
     pub(crate) fn register_native_figure_close(
@@ -1740,7 +1740,7 @@ impl RuntimeGraphicsCallbackQueue {
         };
         #[cfg(all(
             feature = "gui",
-            feature = "menu-qualification",
+            feature = "app-ui",
             not(target_arch = "wasm32")
         ))]
         if envelope.event.kind == GraphicsCallbackKind::NativeFigureClose {
@@ -1932,12 +1932,12 @@ impl RuntimeGraphicsCallbackQueue {
                     payload.figure_and_scene().1.clone(),
                     #[cfg(feature = "plot-core")]
                     can_close_own_figure.then(|| Arc::clone(&claim)),
-                    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+                    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
                     envelope
                         .app_input
                         .as_ref()
                         .and_then(AppInput::opening_editor),
-                    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+                    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
                     if event.kind == GraphicsCallbackKind::ContextMenuOpening {
                         envelope
                             .app_input

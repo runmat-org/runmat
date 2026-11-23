@@ -295,7 +295,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     fn foreground_or_drain_in_progress(&self) -> bool {
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),

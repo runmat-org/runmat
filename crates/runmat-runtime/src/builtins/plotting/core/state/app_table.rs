@@ -112,7 +112,7 @@ impl Drop for TablePublication<'_> {
 
 pub(crate) fn accepts_parent_kind(kind: GraphicsReceiverKind) -> bool {
     matches!(kind, GraphicsReceiverKind::Figure { .. })
-        || (cfg!(any(test, feature = "menu-qualification"))
+        || (cfg!(any(test, feature = "app-ui"))
             && matches!(kind, GraphicsReceiverKind::AppControl { .. }))
 }
 
@@ -387,7 +387,7 @@ pub(super) async fn assign_grid_axes(
         if !FigureOwner::ptr_eq(&source, &state.figure.snapshot()) {
             return Err(fail("table scene changed before placement"));
         }
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if !app_control::lifecycle::admits_live_control_mutation(state, placement.parent_slot) {
             return Err(fail("table parent has been reserved for deletion"));
         }

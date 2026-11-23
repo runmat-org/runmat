@@ -106,7 +106,7 @@ impl LifecycleAction {
         selected = selected.with_service_ports(services);
         let work = CoordinateWork::admit(Some(runtime), self.name)?;
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -118,7 +118,7 @@ impl LifecycleAction {
             self.name == "DeleteFcn",
         );
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -133,7 +133,7 @@ impl LifecycleAction {
             })
             .filter(|_| foreground_policy.is_some());
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -148,7 +148,7 @@ impl LifecycleAction {
             ));
         }
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -165,7 +165,7 @@ impl LifecycleAction {
             })
             .transpose()?;
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -176,7 +176,7 @@ impl LifecycleAction {
         }
         let check = || {
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32"),

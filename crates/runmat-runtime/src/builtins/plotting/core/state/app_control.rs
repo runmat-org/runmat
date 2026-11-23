@@ -43,15 +43,15 @@ pub use wait::AppControlWaitRequest;
 mod fresh_passive;
 #[path = "app_control/label_text.rs"]
 mod label_text;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn bounded_ui_display_text(value: &Value, name: &'static str) -> BuiltinResult<String> {
     label_text::display(value, name)
 }
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn parse_ui_switch(value: &Value, name: &'static str) -> BuiltinResult<bool> {
     language::on_off(value, name)
 }
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) use language::parse_color as parse_ui_color;
 #[path = "app_control/edit_field.rs"]
 mod edit_field;
@@ -61,12 +61,13 @@ mod edit_field;
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
-#[cfg(feature = "menu-qualification")]
+#[cfg(feature = "app-ui")]
 pub(super) use language::create_button as qualify_press_target;
-pub(crate) use language::selected_language_binding;
 pub(crate) use language::set;
+#[cfg(any(test, feature = "app-ui"))]
+pub(crate) use language::{create_public_control, host_unavailable, PUBLIC_CONTROL_CONSTRUCTORS};
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32"),
@@ -75,7 +76,7 @@ pub(crate) use language::set;
 pub(crate) use lifecycle::foreground_lifecycle_policy;
 // Direct fixture helpers for builds without the selected product bindings.
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -90,7 +91,7 @@ use language::{
 #[cfg(any(
     test,
     all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -100,7 +101,7 @@ use language::{
 pub(super) use language::{create_grid_layout, create_label};
 #[path = "app_control/activation.rs"]
 mod activation;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) use activation::present_context_opening_successor;
 #[cfg(test)]
 use activation::request_activation;
@@ -162,7 +163,7 @@ pub(crate) fn project_grid_viewports(
     GridViewportScene::new(scene.receiver().clone(), scene.scene().clone(), bindings)
 }
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -174,9 +175,9 @@ pub(super) mod grid_scroll;
 mod reparent;
 #[path = "app_control/discovery.rs"]
 mod discovery;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) use discovery::publish_retained_graphics_handles;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) use discovery::{find_menu_roots, select_menu_figure_alias};
 pub(crate) use discovery::{
     find_subtree, read_axes_children, read_figure_children, SubtreeTraversal,
@@ -187,7 +188,7 @@ pub(crate) use clear::{clear_selected_figure, AppClearMode};
 #[cfg(test)]
 use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 #[path = "app_control/lifecycle.rs"]
 pub(super) mod lifecycle;
 
@@ -213,7 +214,7 @@ pub(super) struct Entry {
     // Language properties belong to the control. Scene frames contain only
     // the projections needed to paint it.
     properties: ControlProperties,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     deletion: lifecycle::Deletion,
     #[cfg(any(
         test,
@@ -244,13 +245,13 @@ struct ControlProperties {
     user_data: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     lifecycle: lifecycle::Properties,
 }
 
 impl ControlProperties {
     fn has_replacement(&self) -> bool {
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if self.lifecycle.has_replacement() {
             return true;
         }
@@ -282,7 +283,7 @@ impl ControlProperties {
             edit_field: self
                 .edit_field
                 .and_then(|state| current.edit_field.replace(state)),
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             lifecycle: self.lifecycle.replace_present(&mut current.lifecycle),
         }
     }
@@ -552,7 +553,7 @@ fn select_control_parent_for_class(
         SelectedAppFigure::capture_child_parent_for_class(selection, runtime, kind, class, name)
     };
     if let Some(parent) = super::super::properties::select_graphics_property(parent, name)? {
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if matches!(
             parent.receiver().kind(),
             GraphicsReceiverKind::AppControl { .. }
@@ -597,7 +598,7 @@ struct PreparedControl {
     #[cfg(any(
         test,
         all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
@@ -657,7 +658,7 @@ fn prepare_control_entry(
             action: None,
             editor_draft: None,
             properties,
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             deletion: lifecycle::Deletion::default(),
             #[cfg(any(
                 test,
@@ -686,7 +687,7 @@ async fn create_with_action(
         #[cfg(any(
             test,
             all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
@@ -699,7 +700,7 @@ async fn create_with_action(
     #[cfg(any(
         test,
         all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
@@ -751,7 +752,7 @@ async fn create_with_action(
         #[cfg(any(
             test,
             all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
@@ -909,7 +910,7 @@ pub(crate) fn read(
     if name.is_some_and(|name| name.eq_ignore_ascii_case("children")) {
         return discovery::read_children(runtime, &work, selection, builtin);
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let Some(name) = name {
         if let Some(value) = lifecycle::read(runtime, selection, name, builtin)? {
             work.check()?;
@@ -1398,7 +1399,7 @@ fn commit_control_update<T>(
         .validate(&guard)
         .map_err(|error| map_figure_error(name, error))?;
     let slot = owned_slot(runtime, selection, state, name)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if !lifecycle::admits_live_control_mutation(state, slot) {
         return Err(failure(name, "control is being deleted"));
     }
@@ -1471,7 +1472,7 @@ pub(crate) async fn try_delete(
     .flatten();
     match kind {
         Some(GraphicsReceiverKind::AppControl { .. }) => {}
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         Some(GraphicsReceiverKind::Figure { .. }) => {
             return lifecycle::try_delete_retained_figure(runtime, value, NAME).await;
         }
@@ -1490,7 +1491,7 @@ pub(crate) async fn try_delete(
             .validate(&registry)
             .map_err(|error| map_figure_error(NAME, error))?;
         let slot = owned_slot(runtime, &selection, state, NAME)?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if state.app_controls[&slot].deletion != lifecycle::Deletion::Live {
             return Ok(true);
         }
@@ -1498,7 +1499,7 @@ pub(crate) async fn try_delete(
     };
     let (frames, slots) = remove_subtree(source.app_control_frames(), slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let (selection, source, slots, service, candidate, mut cleanup, callback_error) = {
         let Some(actions) = lifecycle::reserve(runtime, &selection, &source, &slots, NAME)? else {
             return Ok(true);
@@ -1568,7 +1569,7 @@ pub(crate) async fn try_delete(
             ),
         )
     };
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let _ = cleanup.receiver.take();
     release_entries(runtime, retired);
     drop(retired_tables);
@@ -1584,7 +1585,7 @@ pub(crate) async fn try_delete(
     work.check()?;
     let _ = correction.parent.take();
     notify_current(&scene);
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let Some(cause) = callback_error {
         return Err(cause);
     }

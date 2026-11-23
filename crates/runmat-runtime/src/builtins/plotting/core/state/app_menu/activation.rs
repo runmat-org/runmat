@@ -2,25 +2,25 @@
 
 use super::*;
 use crate::context::{GraphicsCallbackIngress, GraphicsCallbackKind, GraphicsCallbackRolePayload};
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 use crate::context::{
     GraphicsCallbackResult, GraphicsSelectedBoundCallbackResponder, RuntimeGraphicsCallbackQueue,
     SessionSourceEvaluation,
 };
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 use crate::execution::RootedValue;
 use runmat_value::ContextInteractionCoordinates;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 use std::rc::Rc;
 
 const NAME: &str = "MenuSelectedFcn";
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 const OPENING_NAME: &str = "ContextMenuOpeningFcn";
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 use callbacks::lifecycle::body_present;
 
 pub(super) struct MenuCallback {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(super) token: callbacks::PlotCallableToken,
     pub(super) ingress: GraphicsCallbackIngress,
     #[cfg(any(
@@ -95,7 +95,7 @@ async fn test_set_callback(
     .await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn callback_property(role: Role) -> (&'static str, GraphicsCallbackKind) {
     match role {
         Role::Item => (NAME, GraphicsCallbackKind::MenuSelected),
@@ -103,7 +103,7 @@ pub(super) fn callback_property(role: Role) -> (&'static str, GraphicsCallbackKi
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) struct PreparedAction {
     queue: RuntimeGraphicsCallbackQueue,
     selected: RuntimeContext,
@@ -113,7 +113,7 @@ pub(super) struct PreparedAction {
     command_source: bool,
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 impl PreparedAction {
     pub(super) fn install<T>(
         self,
@@ -179,7 +179,7 @@ impl PreparedAction {
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn prepare_callback(
     runtime: &RuntimeContext,
     value: &Value,
@@ -320,7 +320,7 @@ fn component_opening_coordinates(
     .then_some(point)
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn component_opening_hit(
     payload: &GraphicsCallbackRolePayload,
 ) -> Option<(&GraphicsReceiverRef, ContextInteractionCoordinates)> {
@@ -356,7 +356,7 @@ fn is_ordinary_graphics_target(target: Option<&GraphicsReceiverRef>) -> bool {
     })
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn ordinary_context_source(payload: &GraphicsCallbackRolePayload) -> bool {
     if is_ordinary_graphics_target(context_target(payload)) {
         return true;
@@ -377,7 +377,7 @@ fn ordinary_context_source(payload: &GraphicsCallbackRolePayload) -> bool {
         })
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 async fn invoke_callable(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -388,7 +388,7 @@ async fn invoke_callable(
     callbacks::lifecycle::invoke_callable(runtime, work, menu, callable, name).await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 async fn invoke_callable_with_event(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -407,7 +407,7 @@ async fn invoke_callable_with_event(
         .await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn component_opening_event(
     runtime: &RuntimeContext,
     source: &Value,
@@ -444,7 +444,7 @@ fn component_opening_event(
     RootedValue::in_context(Value::Object(event.finish()), runtime)
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn replace_slot(
     state: &mut FigureState,
     receiver: &GraphicsReceiverRef,

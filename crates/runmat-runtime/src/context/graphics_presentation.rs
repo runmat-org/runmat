@@ -38,7 +38,7 @@ pub type RuntimeContextPopupCompletion<'a> = Pin<
 >;
 
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -193,8 +193,8 @@ pub trait RuntimeGraphicsFlushOperation:
 /// Drop retires pending work where possible; callers first use `abandon` to
 /// atomically determine whether cancellation or host dispatch won.
 pub trait RuntimeGraphicsPresentationService {
-    #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self, _runtime: &super::RuntimeContext) -> bool {
+    #[cfg(feature = "app-ui")]
+    fn admits_app_controls(&self, _runtime: &super::RuntimeContext) -> bool {
         false
     }
 
@@ -321,7 +321,7 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// Read the published pixels of an exact ContextMenu on this viewport.
     /// `None` means there is no acknowledged frame, not that the menu is off.
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     fn context_popup_readback(
         &self,
         _runtime: &super::RuntimeContext,
@@ -370,7 +370,7 @@ pub trait RuntimeGraphicsPresentationService {
     }
 
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -398,14 +398,14 @@ pub trait RuntimeGraphicsPresentationService {
 
     /// Whether the selected host can give a painted Grid first refusal
     /// of actual wheel input before it reaches chart navigation.
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     #[doc(hidden)]
     fn supports_app_grid_scroll(&self, _runtime: &super::RuntimeContext) -> bool {
         false
     }
 
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -784,12 +784,27 @@ impl super::RuntimeContext {
         name: &str,
     ) -> Option<crate::builtin::RuntimeBuiltinBinding> {
         #[cfg(feature = "menu-qualification")]
-        if let Some(binding) =
-            crate::builtins::plotting::state::app_menu::selected_qualification_binding(self, name)
         {
-            return Some(binding);
+            crate::builtins::plotting::state::app_menu::selected_qualification_binding(self, name)
         }
-        crate::builtins::plotting::state::app_control::selected_language_binding(self, name)
+        #[cfg(not(feature = "menu-qualification"))]
+        {
+            let _ = name;
+            None
+        }
+    }
+
+    /// Whether this session's selected presenter hosts app controls: the
+    /// presenter belongs to this runtime, owns its callback queue, and the
+    /// invocation is neither cancelled nor running on an assigned worker.
+    #[cfg(feature = "app-ui")]
+    pub(crate) fn admits_app_controls(&self, name: &'static str) -> bool {
+        self.execution_assignment().is_none()
+            && !self.is_cancelled()
+            && self
+                .service_ports()
+                .require_fresh_app_figure_presentation(name)
+                .is_ok_and(|presenter| presenter.admits_app_controls(self))
     }
 }
 

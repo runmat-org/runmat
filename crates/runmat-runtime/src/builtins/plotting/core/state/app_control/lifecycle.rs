@@ -10,7 +10,7 @@ pub(super) struct Properties {
     pub(super) create: Option<LifecycleAction>,
     pub(super) delete: Option<LifecycleAction>,
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -22,7 +22,7 @@ pub(super) struct Properties {
 impl Properties {
     pub(super) fn has_replacement(&self) -> bool {
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -43,7 +43,7 @@ impl Properties {
                 .delete
                 .and_then(|action| current.delete.replace(action)),
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32"),
@@ -93,7 +93,7 @@ pub(super) fn source_labels(kind: AppControlKind) -> Option<(&'static str, &'sta
 }
 
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32"),
@@ -173,7 +173,7 @@ pub(super) fn read(
     let delete = key.eq_ignore_ascii_case("DeleteFcn");
     let being_deleted = key.eq_ignore_ascii_case("BeingDeleted");
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),

@@ -21,9 +21,9 @@ struct Inner {
     live: Cell<bool>,
     #[cfg(feature = "plot-core")]
     suspended: Cell<bool>,
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     opening_editor: Option<runmat_plot::plots::app_geometry::AppEditorReceipt>,
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     opening_popup: Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto>,
 }
 
@@ -84,9 +84,9 @@ impl GraphicsCallbackMutationScope {
         receiver: GraphicsReceiverRef,
         scene: GraphicsSceneLease,
         #[cfg(feature = "plot-core")] close_claim: Option<Arc<CallbackClaim>>,
-        #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+        #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
         opening_editor: Option<runmat_plot::plots::app_geometry::AppEditorReceipt>,
-        #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+        #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
         opening_popup: Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto>,
     ) -> (Self, MutationInvocation) {
         let scope = Self(Rc::new(Inner {
@@ -99,16 +99,16 @@ impl GraphicsCallbackMutationScope {
             live: Cell::new(true),
             #[cfg(feature = "plot-core")]
             suspended: Cell::new(false),
-            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
             opening_editor,
-            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
             opening_popup,
         }));
         let invocation = MutationInvocation(scope.clone());
         (scope, invocation)
     }
 
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn opening_editor(
         &self,
     ) -> Option<&runmat_plot::plots::app_geometry::AppEditorReceipt> {
@@ -117,7 +117,7 @@ impl GraphicsCallbackMutationScope {
             .flatten()
     }
 
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn suppress_opening_popup(&self, menu: &GraphicsReceiverRef) -> bool {
         self.0.live.get()
             && !self.0.retired.get()

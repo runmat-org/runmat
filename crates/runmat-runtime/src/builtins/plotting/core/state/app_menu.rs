@@ -9,7 +9,7 @@ use runmat_types::standard::{UI_CONTEXT_MENU, UI_MENU};
 use runmat_value::Value;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))] // Constructors stay gated with the staged presenter work.
+#[cfg_attr(not(any(test, feature = "app-ui")), allow(dead_code))]
 pub(super) enum Role {
     Item,
     Context,
@@ -70,15 +70,15 @@ pub(super) struct Entry {
     pub(super) role: Role,
     receiver: GraphicsReceiverRef,
     slot: u32,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     lifetime: runmat_value::GraphicsMenuReceiverOwner,
     pub(super) value: callbacks::GraphicsValueToken,
     parent: GraphicsReceiverRef,
     fields: Fields,
     properties: UserProperties,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     deleting: bool,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     deletion_reserved: bool,
     #[cfg(any(
         test,
@@ -90,11 +90,11 @@ pub(super) struct Entry {
 
 impl Entry {
     fn accepts_input(&self) -> bool {
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         {
             !self.deletion_reserved
         }
-        #[cfg(not(any(test, feature = "menu-qualification")))]
+        #[cfg(not(any(test, feature = "app-ui")))]
         {
             true
         }
@@ -105,9 +105,9 @@ impl Entry {
 struct UserProperties {
     tooltip: Option<callbacks::GraphicsValueToken>,
     user_data: Option<callbacks::GraphicsValueToken>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     create: Option<lifecycle::LifecycleAction>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     delete: Option<lifecycle::LifecycleAction>,
 }
 
@@ -116,9 +116,9 @@ pub(super) struct MenuTree {
     /// Per-parent paint order lives here. Parents and children retain their
     /// exact leases even when their relative storage positions change.
     entries: Vec<Entry>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     edit_generation: Option<Arc<std::sync::atomic::AtomicBool>>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     closing: bool,
     #[cfg(any(
         test,
@@ -170,12 +170,12 @@ enum LinePickability {
 }
 
 impl MenuTree {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(super) fn has_entries(&self) -> bool {
         !self.entries.is_empty()
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(super) fn bump_edit_generation(&mut self) {
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -194,7 +194,7 @@ impl MenuTree {
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 impl Entry {
     pub(super) fn discoverable(
         &self,
@@ -224,10 +224,10 @@ impl Entry {
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) struct MenuDiscoveryGeneration(Option<Arc<std::sync::atomic::AtomicBool>>);
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 impl MenuTree {
     pub(super) fn discovery_generation(&self) -> MenuDiscoveryGeneration {
         MenuDiscoveryGeneration(self.edit_generation())
@@ -413,9 +413,9 @@ pub(crate) fn read(
     let work = CoordinateWork::admit(Some(runtime), name)?;
     let _scope = runtime.enter();
     let Some(property) = property else {
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         return read_properties(runtime, &work, selection, name);
-        #[cfg(not(any(test, feature = "menu-qualification")))]
+        #[cfg(not(any(test, feature = "app-ui")))]
         return Err(error(name, "expected one selected menu property"));
     };
     let property = property.to_ascii_lowercase();
@@ -425,11 +425,11 @@ pub(crate) fn read(
         .app_menus
         .entry(selection.receiver())
         .ok_or_else(|| error(name, "menu has retired"))?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if property == "beingdeleted" {
         return Ok(Value::Bool(entry.deleting));
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if property == "visible" && entry.role == Role::Context {
         use runmat_plot::plots::app_geometry::ContextPopupReadback;
         drop(guard);
@@ -441,13 +441,13 @@ pub(crate) fn read(
             posted,
         ))));
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if property == "position" && entry.role == Role::Item {
         let position = state.app_menus.item_position(entry);
         work.check()?;
         return Ok(Value::Num(position as f64));
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if matches!(property.as_str(), "contextmenu" | "uicontextmenu") && entry.role == Role::Item {
         drop(guard);
         work.check()?;
@@ -458,7 +458,7 @@ pub(crate) fn read(
         .map(Value::ObjectArray)
         .map_err(|message| crate::builtins::plotting::plotting_error(name, message));
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if matches!(property.as_str(), "createfcn" | "deletefcn") {
         let callback = if property == "createfcn" {
             &entry.properties.create
@@ -494,7 +494,7 @@ pub(crate) fn read(
             None => Ok(Value::Tensor(Tensor::zeros(vec![0, 0]))),
         };
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if property == "children" {
         let children = construction::visible_children(&guard, state, runtime, selection, true)
             .rev()
@@ -505,7 +505,7 @@ pub(crate) fn read(
             runtime, &work, selection, children, name,
         );
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if (matches!(property.as_str(), "menuselectedfcn" | "callback") && entry.role == Role::Item)
         || (matches!(property.as_str(), "contextmenuopeningfcn" | "callback")
             && entry.role == Role::Context)
@@ -579,7 +579,7 @@ pub(crate) fn read(
     Ok(Value::CharArray(runmat_value::CharArray::new_row(&text)))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn read_properties(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -676,7 +676,7 @@ pub(super) fn owned_figure<'a>(
 
 #[cfg(all(
     feature = "gui",
-    feature = "menu-qualification",
+    feature = "app-ui",
     not(target_arch = "wasm32")
 ))]
 pub(crate) fn owns_native_figure_close(
@@ -689,7 +689,7 @@ pub(crate) fn owns_native_figure_close(
 
 #[cfg(all(
     feature = "gui",
-    feature = "menu-qualification",
+    feature = "app-ui",
     not(target_arch = "wasm32")
 ))]
 pub(crate) fn native_figure_close_selected(
@@ -730,10 +730,28 @@ pub(super) use activation::{
     capture_bar_selection, capture_context_item, capture_context_opening,
     capture_context_opening_at, capture_context_selection, set_on_opening, set_on_select,
 };
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 #[path = "app_menu/construction.rs"]
 mod construction;
-#[cfg(any(test, feature = "menu-qualification"))]
+
+/// Public `uimenu` and `uicontextmenu` constructors on the selected presenter.
+#[cfg(any(test, feature = "app-ui"))]
+pub(crate) async fn create_public_menu(
+    runtime: &RuntimeContext,
+    args: crate::call::FunctionArgumentView<'_>,
+    name: &'static str,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    if !runtime.admits_app_controls(name) {
+        return Err(super::app_control::host_unavailable(name));
+    }
+    let role = match name {
+        "uimenu" => Role::Item,
+        "uicontextmenu" => Role::Context,
+        _ => return Err(error(name, "is not a menu constructor")),
+    };
+    construction::construct(runtime, role, args).await
+}
+#[cfg(any(test, feature = "app-ui"))]
 #[path = "app_menu/lifecycle.rs"]
 mod lifecycle;
 #[cfg(any(
@@ -746,7 +764,7 @@ mod context;
 #[cfg(feature = "menu-qualification")]
 #[path = "app_menu/qualification.rs"]
 mod qualification;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) use context::dispatch_explicit_context_open;
 #[cfg(any(
     test,
@@ -775,15 +793,15 @@ pub(crate) use qualification::selected_qualification_binding;
 ))]
 #[path = "app_menu/projection.rs"]
 mod projection;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) use construction::close_owned_figure_with_callbacks;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) use construction::set;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) use construction::ClearMenuPlan;
 #[cfg(test)]
 pub(super) use construction::{child_receivers_in_paint_order, construct};
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) use construction::{close_owned_figure_menus, try_delete};
 #[cfg(test)]
 pub(super) use context::axes_context_recipient;
@@ -796,7 +814,7 @@ pub(super) use context::{attach_context, project_context, selected_context};
 #[cfg(any(
     test,
     all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -804,7 +822,7 @@ pub(super) use context::{attach_context, project_context, selected_context};
     )
 ))]
 pub(super) use context::{prepare_control_attachment, resolve_control_attachment};
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) use context::{
     read_attachment_property, read_axes_context_property, read_line_context_property,
     set_attachment_property, set_axes_context_property, set_line_context_property,

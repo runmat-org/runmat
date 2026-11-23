@@ -294,7 +294,7 @@ impl RuntimeContext {
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
             {
                 let selected_callback = self.graphics_callback_mutation().is_some();
-                #[cfg(feature = "menu-qualification")]
+                #[cfg(feature = "app-ui")]
                 let selected_callback =
                     selected_callback || self.foreground_graphics_lifecycle().is_some();
                 if selected_callback {

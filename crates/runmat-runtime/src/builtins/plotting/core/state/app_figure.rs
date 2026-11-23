@@ -43,7 +43,7 @@ impl SelectedAppFigure {
         let state = selection
             .validate(&guard)
             .map_err(|source| super::map_figure_error(builtin, source))?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         require_open_parent(state, builtin)?;
         if state.figure.kind() != FigureKind::Ui
             || state.figure.geometry_source().is_some()
@@ -113,9 +113,9 @@ impl SelectedAppFigure {
         let state = selection
             .validate(&guard)
             .map_err(|source| super::map_figure_error(builtin, source))?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         require_open_parent(state, builtin)?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if let Some((owner, _, _)) = child {
             if state
                 .figure_value
@@ -199,9 +199,9 @@ impl SelectedAppFigure {
                 FigureError::StalePlotSnapshot => parent_changed(builtin),
                 source => super::map_figure_error(builtin, source),
             })?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         require_open_parent(state, builtin)?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if self.parent_slot.is_some_and(|slot| {
             !super::app_control::lifecycle::admits_live_control_mutation(state, slot)
         }) {
@@ -216,7 +216,7 @@ impl SelectedAppFigure {
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn require_open_parent(state: &super::FigureState, builtin: &'static str) -> BuiltinResult<()> {
     if state.app_menus.is_closing() {
         return Err(super::super::plotting_error(

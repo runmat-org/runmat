@@ -1057,7 +1057,7 @@ pub(in super::super) struct Host {
     first_app_frames: Cell<usize>,
     pending_frame: Rc<Cell<bool>>,
     mount_explicit: Cell<bool>,
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     menu_owner: Cell<Option<RuntimeContextLocalId>>,
     #[cfg(any(
         all(feature = "gui", not(target_arch = "wasm32")),
@@ -1076,7 +1076,7 @@ pub(in super::super) struct Host {
 
 impl Host {
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         feature = "gui",
         not(target_arch = "wasm32")
     ))]
@@ -1085,7 +1085,7 @@ impl Host {
     }
 
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         feature = "gui",
         not(target_arch = "wasm32")
     ))]
@@ -1193,8 +1193,8 @@ impl Drop for SurfaceReservation {
 }
 
 impl RuntimeGraphicsPresentationService for Host {
-    #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self, runtime: &RuntimeContext) -> bool {
+    #[cfg(feature = "app-ui")]
+    fn admits_app_controls(&self, runtime: &RuntimeContext) -> bool {
         self.menu_owner.get() == Some(runtime.local_identity())
     }
 
@@ -3728,7 +3728,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(graphics_receiver_valid(selected(parent.value()).receiver()));
 
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             feature = "gui",
             not(target_arch = "wasm32")
         ))]
@@ -3740,13 +3740,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 "uitabgroup",
                 "uitab",
             ] {
-                assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
-                assert!(runtime.selected_graphics_language_binding(name).is_none());
+                assert!(!crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
+                assert!(!runtime.admits_app_controls(name));
             }
             host.select_menu_owner(&runtime);
-            assert!(runtime
-                .selected_graphics_language_binding("uigridlayout")
-                .is_some());
+            assert!(runtime.admits_app_controls("uigridlayout"));
             let before = host.presented_scene_count();
             assert!(futures::executor::block_on(
                 crate::call_builtin_async_with_outputs_in_context(
@@ -3768,7 +3766,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             }
         };
         #[cfg(not(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             feature = "gui",
             not(target_arch = "wasm32")
         )))]
@@ -4137,7 +4135,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             ))
             .is_err());
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 feature = "gui",
                 not(target_arch = "wasm32")
             ))]
@@ -4693,7 +4691,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .is_some_and(|retired| retired.shares_lease(&figure_receiver)));
 
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             feature = "gui",
             not(target_arch = "wasm32")
         ))]

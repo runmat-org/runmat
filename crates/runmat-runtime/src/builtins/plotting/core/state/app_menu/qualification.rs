@@ -85,7 +85,7 @@ fn admits(runtime: &RuntimeContext, name: &'static str) -> bool {
         && runtime
             .service_ports()
             .require_fresh_app_figure_presentation(name)
-            .is_ok_and(|presenter| presenter.admits_staged_menu_qualification(runtime))
+            .is_ok_and(|presenter| presenter.admits_app_controls(runtime))
 }
 
 pub(crate) fn selected_qualification_binding(

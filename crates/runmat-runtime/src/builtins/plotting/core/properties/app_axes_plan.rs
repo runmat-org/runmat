@@ -177,16 +177,21 @@ fn require_parent(
         selection.receiver().kind(),
         runmat_value::GraphicsReceiverKind::AppControl { .. }
     ) {
-        if let Some(runtime) = runtime.filter(|runtime| {
-            cfg!(test)
-                || runtime
-                    .selected_graphics_language_binding("uigridlayout")
-                    .is_some()
-        }) {
+        if let Some(runtime) = runtime.filter(|runtime| cfg!(test) || admits_grid_child(runtime)) {
             return SelectedAppFigure::capture_grid_child(selection, runtime, builtin);
         }
     }
     SelectedAppFigure::capture(selection, builtin)
+}
+
+#[cfg(feature = "app-ui")]
+fn admits_grid_child(runtime: &crate::context::RuntimeContext) -> bool {
+    runtime.admits_app_controls("uiaxes")
+}
+
+#[cfg(not(feature = "app-ui"))]
+fn admits_grid_child(_runtime: &crate::context::RuntimeContext) -> bool {
+    false
 }
 
 fn parse_switch(value: &Value, name: &str, builtin: &'static str) -> BuiltinResult<bool> {

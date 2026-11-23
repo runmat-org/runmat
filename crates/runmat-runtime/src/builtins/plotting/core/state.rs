@@ -574,7 +574,7 @@ struct FigureState {
     scene_lease: GraphicsSceneLease,
     figure_receiver: Option<GraphicsReceiverRef>,
     figure_receiver_owner: Option<runmat_value::GraphicsReceiverOwner>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     figure_value: Option<callbacks::GraphicsValueToken>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     observed_native_position: Option<[f64; 4]>,
@@ -607,9 +607,9 @@ struct FigureState {
 
 impl FigureState {
     fn has_menu_discovery(&self) -> bool {
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         return self.app_menus.has_entries();
-        #[cfg(not(any(test, feature = "menu-qualification")))]
+        #[cfg(not(any(test, feature = "app-ui")))]
         false
     }
 
@@ -691,7 +691,7 @@ impl FigureState {
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
             figure_receiver,
             figure_receiver_owner,
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             figure_value: None,
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
             observed_native_position: None,
@@ -727,7 +727,7 @@ impl FigureState {
             .zip(self.figure_receiver_owner.take())
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     fn retain_app_figure_value(
         &mut self,
         runtime: &crate::context::RuntimeContext,
@@ -1834,7 +1834,7 @@ pub(crate) fn clear_figure_with_builtin(
     builtin: &'static str,
     target: Option<FigureHandle>,
 ) -> BuiltinResult<FigureHandle> {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     {
         let guard = registry();
         if guard
@@ -4528,11 +4528,11 @@ pub(crate) fn create_app_figure(
     tag: String,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let runtime = crate::context::legacy::active();
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let runtime = runtime.as_ref();
-    #[cfg(not(any(test, feature = "menu-qualification")))]
+    #[cfg(not(any(test, feature = "app-ui")))]
     let runtime = None;
     publish_app_figure(initial, tag, None, runtime, "uifigure", check)
 }
@@ -4563,7 +4563,7 @@ fn publish_app_figure(
     let mut state = FigureState::new_unowned(handle, Some((receiver.clone(), owner)), initial);
     state.control_owner = FigureState::active_control_owner();
     state.tag = tag;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let Some(runtime) = runtime {
         retirement.arm();
         state.retain_app_figure_value(runtime, axes.is_none().then(|| rooted.value()), builtin)?;
@@ -5041,7 +5041,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             state.take_figure_receiver(),
             FigureState::blank(state.figure.kind()),
         );
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         {
             successor.figure_value = state.figure_value.take();
         }

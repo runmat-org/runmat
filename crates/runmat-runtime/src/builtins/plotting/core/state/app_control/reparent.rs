@@ -120,7 +120,7 @@ pub(super) async fn selected(
                         "control subtree contains a retired or foreign receiver",
                     ));
                 }
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 if !lifecycle::admits_live_control_mutation(state, frame.slot) {
                     return Err(failure(name, "cannot move a subtree reserved for deletion"));
                 }
