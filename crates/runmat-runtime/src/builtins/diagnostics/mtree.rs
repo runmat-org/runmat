@@ -559,12 +559,14 @@ async fn mtree_subsref(
                         let value = RootedValue::in_optional_context(value?, runtime.as_ref())?;
                         (value, 1)
                     }
-                    None => return Err(error(
-                        "MATLAB:noSuchMethodOrField",
-                        format!(
+                    None => {
+                        return Err(error(
+                            "MATLAB:noSuchMethodOrField",
+                            format!(
                             "Unrecognized method, property, or field '{name}' for class 'mtree'."
                         ),
-                    )),
+                        ))
+                    }
                 },
             }
         }
