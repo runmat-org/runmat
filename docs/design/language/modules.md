@@ -103,7 +103,39 @@ assembly fixture {
 
 ## Modules and `private`
 
-A `.module` file holds declarations other files import, and nothing else: no geometry, circuits or studies. Today a module holds circuit library entries (`footprint`, `symbol` and `part`); see [Footprints](/docs/ecad/footprints#libraries). A module exports every top-level declaration, and an importer names the ones it uses: `import { "LDO-3V3", sot23 } from "../library/parts.module"`.
+A `.module` file holds declarations other files import, and nothing else: no geometry, circuits or studies. A module may hold:
+
+| Declaration | Example |
+|---|---|
+| Material | `material oak = { mass_density = 700 kg/m^3, elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 } }` |
+| Input or constant | `input wall_t : length = 3 mm` |
+| Feature definition | `feature_def boss { input h : length = 5 mm … }` |
+| Weldment profile | `profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }` |
+| Gauge or bend table | `table steel_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.519 mm }] }` |
+| Design or drafting rule | `rule min_wall : minimum_thickness = { value = 1.5 mm }` |
+| Circuit library entry | `footprint`, `symbol` and `part`; see [Footprints](/docs/ecad/footprints#libraries) |
+
+A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A module may import other modules and pass names on with `export { s235 } from "./steel.module"`; an importer of the first module can then import `s235` from it.
+
+### Materials
+
+```module
+/// White oak, air dry
+material oak = {
+    mass_density = 700 kg/m^3
+    elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 }
+    thermal = { conductivity = 0.17 W/m/K, specific_heat = 1700 J/kg/K }
+    color = "#a0703c"
+    source = "Wood Handbook, FPL-GTR-282, Table 5-3a"
+}
+material oak_dry = { extends = oak, mass_density = 650 kg/m^3 }
+```
+
+- **Fields:** `mass_density`, the groups `elastic`, `orthotropic_lamina`, `rayleigh_damping`, `thermal`, `acoustic`, `porous`, `fluid`, `electrical` and `plastic`, and `extends`, `color` and `source`. The property names and groups are the `.fea` material block's. Each property has the dimension the property registry gives it, so `mass_density = 7 GPa` is an error.
+- **`extends = oak`** copies `oak`, then applies this material's fields. A field inside a group replaces one property: `oak_dry` above keeps `oak`'s elastic and thermal properties. `extends` names a material of the same module or one the module imports. A cycle is an error that names the chain.
+- **No defaults.** A material holds what it writes and what it extends. A part's mass needs `mass_density`; a part whose material has none reports its mass as unknown, *material `foam` (lib/shop.module) has no `mass_density`*.
+- **Using a material:** a part imports it and names it on an output, `import { oak } from "//lib/shop.module"`, then `output top = { body = feature.body.body, material = material.oak }`. The material's `mass_density` sets the part's mass. A part passes on the materials it imports, so a study or an assembly that imports `oak` from the part gets the same material.
+- **In the editor,** hovering `material.oak` shows the material's properties, its `extends` chain and its `///` comment, and go to definition opens the declaration in the module. Completion inside a material offers its fields, or a group's properties inside a group record.
 
 `private` before a declaration keeps it out of the file's interface:
 

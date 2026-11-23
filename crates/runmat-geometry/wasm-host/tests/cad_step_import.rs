@@ -260,7 +260,7 @@ const TILTED_STUDY: &str = r#"import { tilted } from "."
 
 assembly study {
     instance arm : tilted = {
-        configuration = { select = inputs, values = { depth = 12 mm, tilt = -20 deg } }
+        inputs = { depth = 12 mm, tilt = -20 deg }
     }
 }
 "#;

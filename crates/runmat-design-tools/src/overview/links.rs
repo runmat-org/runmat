@@ -121,7 +121,7 @@ fn user_relation(other: &str) -> Option<Relation> {
         DesignKind::Layout => Some(Relation::Board),
         DesignKind::Drawing => Some(Relation::Drawing),
         DesignKind::Assembly => Some(Relation::Assembly),
-        DesignKind::Part | DesignKind::Circuit => None,
+        DesignKind::Part | DesignKind::Circuit | DesignKind::Module => None,
     }
 }
 

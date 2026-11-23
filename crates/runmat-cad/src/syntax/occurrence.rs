@@ -169,6 +169,16 @@ fn print_rest(
             if !is_identifier(key) {
                 return None;
             }
+            let inputs = (key == "configuration"
+                && value.get("select").and_then(Json::as_str) == Some("inputs"))
+            .then(|| value.get("values"))
+            .flatten()
+            .filter(|_| matches!(value, Json::Object(o) if o.len() == 2));
+            if let Some(values) = inputs {
+                let text = print_field("values", values, hook, None, 1);
+                out.push_str(&format!("{INDENT}inputs = {text}\n"));
+                continue;
+            }
             let text = if key == "overrides" {
                 // Overrides have no other form: a model whose overrides cannot be written
                 // as a record has no text.
@@ -690,10 +700,40 @@ pub fn lower(
                     spans.push(("overrides".into(), item.span()));
                     continue;
                 }
-                if key == "source" || key == "name" || fields.iter().any(|(k, _)| *k == key) {
-                    return Err(error(at, format!("`{key}` cannot be set here")));
-                }
-                let lowered = lower_field(&key, &item, hook, None, &key, &mut spans)?;
+                // `inputs = { side = 34 mm }`: input values on the instance, the model's
+                // `configuration = { select = inputs, values = { … } }`.
+                let (key, lowered) = if key == "inputs" {
+                    if fields.iter().any(|(k, _)| k == "configuration") {
+                        return Err(error(
+                            at,
+                            "an instance sets `inputs = { … }` or `configuration = …`, not both; a named configuration with other values is an override",
+                        ));
+                    }
+                    let Expr::Record(_) = &item else {
+                        return Err(error(at, "expected `inputs = { <name> = <value>, … }`"));
+                    };
+                    let values = lower_field(
+                        "values",
+                        &item,
+                        hook,
+                        None,
+                        "configuration.values",
+                        &mut spans,
+                    )?;
+                    (
+                        "configuration".to_string(),
+                        Json::Object(vec![
+                            ("select".into(), Json::String("inputs".into())),
+                            ("values".into(), values),
+                        ]),
+                    )
+                } else {
+                    if key == "source" || key == "name" || fields.iter().any(|(k, _)| *k == key) {
+                        return Err(error(at, format!("`{key}` cannot be set here")));
+                    }
+                    let lowered = lower_field(&key, &item, hook, None, &key, &mut spans)?;
+                    (key, lowered)
+                };
                 written.push((key.clone(), lowered.clone(), item.span()));
                 fields.push((key, lowered));
             }

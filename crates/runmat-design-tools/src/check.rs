@@ -132,6 +132,31 @@ pub fn check(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError
         DesignKind::Circuit | DesignKind::Layout => {
             check_circuit(&input.path, text, files, &mut out)
         }
+        DesignKind::Module => {
+            check_circuit(&input.path, text, files, &mut out);
+            let locator = Locator::new(text);
+            for d in crate::module::diagnostics(&input.path, text, files) {
+                out.diagnostics.push(DesignDiagnostic {
+                    id: None,
+                    severity: "error".into(),
+                    code: Some(d.stable_code().to_string()),
+                    message: d.message.clone(),
+                    cause: "root".into(),
+                    root: None,
+                    subject: None,
+                    failed_features: Vec::new(),
+                    range: Some(locator.range_utf16(&input.path, d.span.start, d.span.end)),
+                    repairs: Vec::new(),
+                });
+            }
+            let module = runmat_language::shared::read_module(text);
+            for kind in runmat_language::shared::SharedKind::ALL {
+                let n = module.declarations.iter().filter(|d| d.kind == *kind).count();
+                if n > 0 {
+                    out.counts.insert(format!("{} declarations", kind.word()), n);
+                }
+            }
+        }
     }
     out.errors = out
         .diagnostics

@@ -322,6 +322,25 @@ pub fn part_density(output: &PartOutput) -> Result<(f64, DensitySource), String>
     }
 }
 
+/// [`part_density`] where `declared` holds the densities of the module materials the part's
+/// file imports, keyed by `material.<name>`. A declared material gives its `mass_density` or
+/// the reason it has none; the name table is read only for materials no module declares.
+pub fn part_density_in(
+    output: &PartOutput,
+    declared: &std::collections::BTreeMap<String, Result<f64, String>>,
+) -> Result<(f64, DensitySource), String> {
+    let stated = output
+        .properties
+        .iter()
+        .any(|p| p.name.as_str() == "density");
+    match output.material.as_ref().and_then(|m| declared.get(m.as_str())) {
+        Some(from_module) if !stated => from_module
+            .clone()
+            .map(|d| (d, DensitySource::Material)),
+        _ => part_density(output),
+    }
+}
+
 /// Why a part with `material` (or none) has no density.
 pub fn no_density_reason(material: Option<&str>) -> String {
     match material {

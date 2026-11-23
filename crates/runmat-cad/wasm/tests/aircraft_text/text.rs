@@ -307,11 +307,11 @@ pub fn sided(v: f64) -> String {
     }
 }
 
-/// `configuration = { select = inputs, values = { k = v, … } }`.
+/// `inputs = { k = v, … }`.
 pub fn inputs(values: &[(&str, String)]) -> String {
     let v: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
     format!(
-        "configuration = {{ select = inputs, values = {{ {} }} }}",
+        "inputs = {{ {} }}",
         v.join(", ")
     )
 }

@@ -228,7 +228,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
     // right centring mark at mid-height.
     let pin = "part pin {\n    input radius : length = 2 mm\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = input.radius)\n    }\n    feature body = extrude(profile = sketch.s, distance = 4 mm)\n    output pin = { body = feature.body.body }\n}\n";
     let uses: String = (1..=10)
-        .map(|k| format!("    instance p{k} : pin = {{\n        configuration = {{ select = inputs, values = {{ radius = {k} mm }} }}\n        placement = offset(translation = [{} mm, 0 mm, 0 mm])\n    }}\n", 30 * k))
+        .map(|k| format!("    instance p{k} : pin = {{\n        inputs = {{ radius = {k} mm }}\n        placement = offset(translation = [{} mm, 0 mm, 0 mm])\n    }}\n", 30 * k))
         .collect();
     let rig = format!("import {{ pin }} from \"./pin.part\"\n\nassembly rig {{\n{uses}}}\n");
     let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a4 = { size = iso(name = A4), title_block = [] }\n\n    sheet s1 {\n        format = a4\n        scale = 1/5\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [70, 120] mm, display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n}\n";
@@ -301,7 +301,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
 
 #[test]
 fn a_parts_list_groups_one_part_number_and_fills_its_description() {
-    let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n    instance c : bracket = {\n        configuration = { select = inputs, values = { width = 90 mm } }\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n    instance d : bracket = {\n        configuration = { select = inputs, values = { width = 70 mm } }\n        placement = offset(translation = [100 mm, 100 mm, 0 mm])\n    }\n}\n";
+    let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n    instance c : bracket = {\n        inputs = { width = 90 mm }\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n    instance d : bracket = {\n        inputs = { width = 70 mm }\n        placement = offset(translation = [100 mm, 100 mm, 0 mm])\n    }\n}\n";
     let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = iso(name = A3), title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = 1/5\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150] mm, display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n\n    annotation b1 = balloon(occurrence = [{ name = c }], table = parts, view = iso)\n}\n";
     let files: Files = [
         ("/p/bracket.part".to_owned(), BRACKET.to_owned()),

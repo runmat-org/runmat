@@ -30,6 +30,7 @@ use runmat_language::{parse_source, Dialect};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod file_form;
+pub mod shared;
 mod written;
 pub use file_form::relative;
 use written::from_text;
@@ -142,6 +143,9 @@ pub struct ModuleScope {
     pub declared: BTreeMap<String, Vec<(String, String)>>,
     /// Folder-to-folder edges from occurrence `use` lines, for the cycle check.
     occurrence_edges: BTreeMap<String, BTreeSet<String>>,
+    /// The texts of the `.module` files, which hold the materials and other shared
+    /// declarations files import ([`shared`]).
+    pub module_texts: BTreeMap<String, String>,
 }
 
 impl ModuleScope {
@@ -178,6 +182,10 @@ impl ModuleScope {
                     }
                 }
                 continue;
+            }
+            if path.ends_with(".module") {
+                s.row(&folder);
+                s.module_texts.insert(path.to_string(), text.to_string());
             }
             if kind_of_file(path).is_none() {
                 continue;

@@ -40,6 +40,7 @@ pub mod formats;
 pub mod inspect;
 pub mod kernel;
 mod locate;
+pub mod module;
 pub mod overview;
 #[cfg(feature = "render")]
 pub mod render;
@@ -66,16 +67,20 @@ pub enum DesignKind {
     Drawing,
     Circuit,
     Layout,
+    /// A `.module`: shared declarations (materials, inputs, feature definitions, profiles,
+    /// tables, rules) and circuit library entries other files import.
+    Module,
 }
 
 impl DesignKind {
-    /// The kind of `path` by its extension. A `.module` holds circuit library entries today, so
-    /// the circuit tools read and check it.
+    /// The kind of `path` by its extension.
     pub fn of(path: &str) -> Option<Self> {
         let lower = path.to_ascii_lowercase();
         if lower.ends_with(".circuit.layout") {
             Some(Self::Layout)
-        } else if lower.ends_with(".circuit") || lower.ends_with(".module") {
+        } else if lower.ends_with(".module") {
+            Some(Self::Module)
+        } else if lower.ends_with(".circuit") {
             Some(Self::Circuit)
         } else if lower.ends_with(".part") {
             Some(Self::Part)
@@ -114,6 +119,7 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
         Some(DesignKind::Circuit | DesignKind::Layout) => {
             runmat_circuit::runtime::dependencies(path, text)
         }
+        Some(DesignKind::Module) => module::dependencies(path, text),
         None => Vec::new(),
     }
 }
@@ -130,6 +136,10 @@ pub fn dependency_files(path: &str, text: &str, files: &Files) -> Vec<String> {
         Some(DesignKind::Circuit | DesignKind::Layout) => {
             runmat_circuit::runtime::dependency_files(path, text, files)
         }
+        Some(DesignKind::Module) => module::dependencies(path, text)
+            .into_iter()
+            .filter(|p| files.contains_key(p))
+            .collect(),
     }
 }
 

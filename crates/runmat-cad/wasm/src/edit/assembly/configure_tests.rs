@@ -110,7 +110,7 @@ fn a_configured_component_reads_its_inputs_in_display_units() {
 fn an_input_written_in_inches_reads_as_written_in_properties() {
     let text = RIG.replace(
         "instance arm : arm\n",
-        "instance arm : arm = {\n        configuration = { select = inputs, values = { length = 3.5 in } }\n    }\n",
+        "instance arm : arm = {\n        inputs = { length = 3.5 in }\n    }\n",
     );
     let (index, _, problems) =
         compile_assembly(PATH, &text, &files()).unwrap_or_else(|d| panic!("{d:?}"));

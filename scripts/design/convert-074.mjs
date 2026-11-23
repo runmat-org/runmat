@@ -39,6 +39,7 @@ export const RULES = [
   ['circuit_imports', 'A circuit\'s or board\'s `use` lines become imports: `use circuit io` becomes `import { io } from "./io.circuit"`, `use sheet buck from "./power" as reg` becomes `import { buck as reg } from "./power"`, a library file `use "lib/parts.circuit"` becomes an import of the entries the file names (`import { "LDO-3V3", sot23 } from "lib/parts.circuit"`), and a folder `use "lib/conn" as conn` becomes `import * as conn from "lib/conn"`.'],
   ['imports', 'A design another file holds comes in through an import at the top of the file: `use part arm from "./parts/arm.part" as a { … }` becomes `import { arm } from "./parts/arm.part"` and `instance a : arm = { … }`, with `override <target> { … }` blocks gathered into `overrides = { <target> = { … } }` and `input.x = v` written `inputs = { x = v }`. A file-level `use material aluminum from "./materials"` becomes `import { aluminum } from "./materials"`, `use "./lib" as lib` becomes `import * as lib from "./lib"`, a drawing\'s `model = { part = arm, from = "./arm.part" }` becomes `model = arm`, an interface frame\'s `part = skeleton, from = "…"` becomes `part = skeleton`, and a fastener `family = { kind = part, name = hi_lok, from = "…" }` becomes `family = hi_lok`. A design in the same folder or a package is imported from its file.'],
   ['module', 'A library `.circuit` (footprints, symbols and parts, no circuit) becomes a `.module` file of the same name, and the imports that name it name the `.module`: `import { "LDO-3V3" } from "lib/parts.circuit"` becomes `import { "LDO-3V3" } from "lib/parts.module"`.'],
+  ['materials', 'A `.fea` file that holds only `material` declarations becomes a `.module` of the same name, each material written as a record (`material copper { thermal { … } }` becomes `material copper = { thermal = { … } }`), and the imports that name the `.fea` file name the `.module`. A `.fea` file that also holds studies, meshes or geometry is left to the `.fea` converter.'],
   ['layout_circuit', 'A layout names the circuit it lays out: after `import { io } from "./io.circuit"`, the layout block starts with `circuit = io`.'],
   ['sheets', 'A drawing sheet is a scope that holds its views and tables: `sheet "1" = { format = a3, scale = [1, 2] }` and each `view` or `table` that says `sheet = "1"` become `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`, without the `sheet` arguments. A sheet named by a number takes the name `s<number>`; its number in the title block is its position.'],
   ['sheet_units', 'A drawing\'s sheet positions carry their unit and its scales are fractions: `at = [100, 80]` becomes `at = [100, 80] mm`, and `scale = [1, 2]` becomes `scale = 1/2`.'],
@@ -49,6 +50,7 @@ export const RULES = [
   ['field_wiring', 'A part wired in the field says so in place of a package: `package = none` becomes `wiring = field`.'],
   ['no_hole', 'A footprint pad that goes through the board with no hole says so by name: `drill = none` becomes `drill = no_hole`.'],
   ['configuration_inputs', 'A configuration\'s input values go in its `inputs` record, apart from its own settings: `configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }` becomes `configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }`, and an assembly configuration\'s `overrides = { … }` becomes `inputs = { … }`.'],
+  ['instance_inputs', 'An instance sets input values with `inputs = { … }`, the form a configuration uses: `configuration = { select = inputs, values = { side = 34 mm } }` on an instance becomes `inputs = { side = 34 mm }`.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -584,6 +586,9 @@ const SINGLE_RULES = {
   routes: { dialects: ['circuit.layout'], apply: (text) => routesRule(text) },
   call_variants: { dialects: ['part', 'assembly', 'drawing'], apply: (text) => callVariantsRule(text) },
   probe_pins: { dialects: ['circuit'], apply: (text) => probePinsRule(text) },
+  // A file-level rule: `main` renames `.fea` material libraries and rewrites their importers.
+  materials: { dialects: [], apply: (text) => text },
+  instance_inputs: { dialects: ['assembly'], apply: (text) => instanceInputsRule(text) },
   configuration_inputs: { dialects: ['part', 'assembly'], apply: (text, dialect) => configurationInputsRule(text, dialect) },
   field_wiring: { dialects: ['circuit', 'module'], apply: (text) => fieldWiringRule(text) },
   no_hole: { dialects: ['circuit', 'module'], apply: (text) => noHoleRule(text) },
@@ -665,6 +670,11 @@ export function convertDesignSource(text, dialect, file = null) {
     const configured = configurationInputsRule(out, dialect);
     if (configured !== out) converter.note('configuration_inputs');
     out = configured;
+  }
+  if (dialect === 'assembly') {
+    const instances = instanceInputsRule(out);
+    if (instances !== out) converter.note('instance_inputs');
+    out = instances;
   }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     const called = callVariantsRule(out);
@@ -1300,6 +1310,41 @@ function printedRecord(entries, indent, shift = '') {
  * `description`, `properties`) stay where they are. An assembly configuration's `overrides`
  * record is renamed `inputs`.
  */
+/** Rule `instance_inputs`: an instance's `configuration = { select = inputs, values = { … } }`
+ * becomes `inputs = { … }`, on one line or over several. */
+export function instanceInputsRule(text) {
+  let out = text.replace(/\bconfiguration = \{ select = inputs, values = (\{[^{}]*\}) \}/g, 'inputs = $1');
+  const lines = out.split('\n');
+  const result = [];
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^(\s*)configuration = \{\s*$/.exec(lines[i]);
+    const oneValues = open && /^\s*select = inputs\s*$/.test(lines[i + 1] ?? '') ? /^\s*values = (\{.*\})\s*$/.exec(lines[i + 2] ?? '') : null;
+    if (oneValues && new RegExp(`^${open[1]}\\}\\s*$`).test(lines[i + 3] ?? '')) {
+      result.push(`${open[1]}inputs = ${oneValues[1]}`);
+      i += 3;
+      continue;
+    }
+    if (open && /^\s*select = inputs\s*$/.test(lines[i + 1] ?? '') && /^\s*values = \{\s*$/.test(lines[i + 2] ?? '')) {
+      const indent = open[1];
+      const inner = /^(\s*)/.exec(lines[i + 2])[1];
+      let j = i + 3;
+      const body = [];
+      while (j < lines.length && !new RegExp(`^${inner}\\}\\s*$`).test(lines[j])) body.push(lines[j++]);
+      // lines[j] closes `values`; the next line closes `configuration`.
+      if (j + 1 < lines.length && new RegExp(`^${indent}\\}\\s*$`).test(lines[j + 1])) {
+        result.push(`${indent}inputs = {`);
+        const shift = inner.length - indent.length;
+        for (const line of body) result.push(line.startsWith(' '.repeat(shift)) ? line.slice(shift) : line);
+        result.push(`${indent}}`);
+        i = j + 1;
+        continue;
+      }
+    }
+    result.push(lines[i]);
+  }
+  return result.join('\n');
+}
+
 export function configurationInputsRule(text, dialect) {
   for (;;) {
     const t = tokenize(text);
@@ -1940,6 +1985,45 @@ export function convertFile(file, text, report) {
   return text;
 }
 
+/** Whether a `.fea` source holds only `material` declarations (and imports): a material
+ * library that rule `materials` turns into a `.module`. */
+export function isMaterialLibrary(text) {
+  let depth = 0;
+  let materials = 0;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (depth === 0 && line) {
+      if (/^material\s+[A-Za-z_][A-Za-z0-9_]*\s*\{/.test(line)) materials++;
+      else if (!/^import\b/.test(line) && line !== '}') return false;
+    }
+    for (const c of line) {
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+    }
+  }
+  return materials > 0;
+}
+
+/** Rule `materials`: a `.fea` material library's text as a `.module`: each `material x {` and
+ * each group `thermal {` opens a record with `=`. */
+export function materialsRule(text) {
+  if (!isMaterialLibrary(text)) return text;
+  return text
+    .split('\n')
+    .map((line) => line.replace(/^(\s*)(material\s+[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*$/, '$1$2 = {'))
+    .join('\n')
+    .replace(/(from\s+")([^"]+)\.fea"/g, '$1$2.module"');
+}
+
+/** Rule `materials` for importers: `from "x.fea"` names `x.module` when `x.fea` is (or was) a
+ * material library among `libraries` (absolute paths without extension). */
+export function materialImportsRule(text, file, libraries) {
+  return text.replace(/(from\s+")([^"]+)\.fea"/g, (whole, head, stem) => {
+    const target = path.resolve(path.dirname(file), stem);
+    return libraries.has(target) ? `${head}${stem}.module"` : whole;
+  });
+}
+
 function walk(target, files) {
   const stat = fs.statSync(target);
   if (stat.isDirectory()) {
@@ -1972,6 +2056,30 @@ function main(argv) {
       changed++;
       if (check) console.log(`would convert ${file}`);
       else fs.writeFileSync(file, converted);
+    }
+  }
+  // Rule `materials`: `.fea` material libraries become `.module` files, and the imports that
+  // name them (in `.fea` and design files) name the `.module`.
+  if (!onlyRule || onlyRule === 'materials') {
+    const libraries = new Set();
+    for (const file of files) {
+      if (!file.endsWith('.fea')) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      if (isMaterialLibrary(text)) libraries.add(file.replace(/\.fea$/, ''));
+    }
+    for (const file of files) {
+      if (!/\.(fea|part|assembly|module)$/.test(file) || !fs.existsSync(file)) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      const library = libraries.has(file.replace(/\.fea$/, '')) && file.endsWith('.fea');
+      const converted = materialImportsRule(library ? materialsRule(text) : text, file, libraries);
+      const target = library ? file.replace(/\.fea$/, '.module') : file;
+      if (converted === text && target === file) continue;
+      changed++;
+      if (check) console.log(`would convert ${file}${target !== file ? ` to ${target}` : ''}`);
+      else {
+        fs.writeFileSync(target, converted);
+        if (target !== file) fs.unlinkSync(file);
+      }
     }
   }
   // Rule `module`: library `.circuit` files become `.module` files (their importers were

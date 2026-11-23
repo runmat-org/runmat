@@ -172,7 +172,7 @@ pub fn insert_occurrence(
     if !values.is_empty() {
         let list: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
         block.push_str(&format!(
-            "        configuration = {{ select = inputs, values = {{ {} }} }}\n",
+            "        inputs = {{ {} }}\n",
             list.join(", ")
         ));
     }

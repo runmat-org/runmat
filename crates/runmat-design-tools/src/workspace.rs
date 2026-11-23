@@ -15,6 +15,7 @@ pub const DESIGN_EXTENSIONS: &[&str] = &[
     ".circuit",
     ".circuit.layout",
     ".circuit.lock",
+    ".module",
     ".step",
     ".stp",
     ".lib",

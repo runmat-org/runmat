@@ -120,7 +120,7 @@ fn part_pass(path: &str, text: &str) -> Value {
         .map(|f| f.triangles.len() / 3)
         .sum();
     let level_triangles: Vec<usize> = levels.iter().map(|l| l.triangles.len() / 3).collect();
-    let mass = runmat_cad_wasm::mass::part_mass(path, text, None).ok();
+    let mass = runmat_cad_wasm::mass::part_mass(path, text, &Default::default(), None).ok();
     json!({
         "path": path,
         "regen_ms": regen_ms,

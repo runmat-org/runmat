@@ -15,6 +15,7 @@ pub mod lexical;
 pub mod m_calls;
 pub mod projection;
 pub mod semantic;
+pub mod shared;
 pub mod tree;
 
 mod diagnostic;

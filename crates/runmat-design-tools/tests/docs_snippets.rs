@@ -277,6 +277,12 @@ fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String>
             if out.is_empty() && parsed.design.is_none() {
                 out.push("no circuit model".into());
             }
+            if block.language == "module" {
+                out.extend(messages(
+                    &runmat_language::shared::read_module(&source).diagnostics,
+                ));
+                out.dedup();
+            }
             out
         }
         _ => {

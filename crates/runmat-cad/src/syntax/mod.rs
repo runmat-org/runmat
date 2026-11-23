@@ -319,6 +319,8 @@ pub struct Parsed<T> {
     pub diagnostics: Vec<FeaSyntaxDiagnostic>,
     /// The engine's output, for edits and projections.
     pub syntax: DocumentSyntax,
+    /// The materials the file imports from modules, by local name (`material.<name>`).
+    pub materials: std::collections::BTreeMap<String, runmat_language::shared::material::Material>,
 }
 
 impl<T> Parsed<T> {
@@ -411,6 +413,18 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
             ));
         }
     }
+    let mut materials = Default::default();
+    if diagnostics.is_empty() {
+        let (found, errors) = crate::modules::shared::imported_materials(path, &syntax.uses, scope);
+        materials = found;
+        for (index, message) in errors {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                "cad.import.invalid",
+                syntax.uses[index].span,
+                message,
+            ));
+        }
+    }
     let document = if diagnostics.is_empty() {
         match syntax.json.decode::<T>() {
             Ok(document) => Some(document),
@@ -445,6 +459,7 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         spans,
         diagnostics,
         syntax,
+        materials,
     }
 }
 

@@ -60,7 +60,7 @@ assembly stage {
     instance base : base
     instance table : turntable = {
         fixed = false
-        configuration = { select = inputs, values = { radius = 40 mm } }
+        inputs = { radius = 40 mm }
         placement = offset(translation = [50 mm, 50 mm, 8 mm])
     }
     instance post : standoff = {

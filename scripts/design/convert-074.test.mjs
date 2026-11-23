@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -387,4 +387,27 @@ test('no_hole: drill = none becomes drill = no_hole', () => {
   assert.equal(noHoleRule(text), expected);
   assert.equal(noHoleRule(expected), expected);
   assert.equal(convertDesignSource('footprint f = {\n    pads = [{ number = "1", layers = through, drill = none }]\n}\n', 'module').text.includes('drill = no_hole'), true);
+});
+
+test('materials: a .fea material library becomes a .module of material records', () => {
+  const fea = 'material copper {\n    mass_density = 8960 kg/m^3\n    thermal {\n        conductivity = 400 W/m/K\n        specific_heat = 385 J/kg/K\n    }\n}\n';
+  assert.equal(isMaterialLibrary(fea), true);
+  assert.equal(materialsRule(fea), 'material copper = {\n    mass_density = 8960 kg/m^3\n    thermal = {\n        conductivity = 400 W/m/K\n        specific_heat = 385 J/kg/K\n    }\n}\n');
+  const study = 'material copper {\n    mass_density = 1 kg/m^3\n}\nstudy s {\n}\n';
+  assert.equal(isMaterialLibrary(study), false);
+  assert.equal(materialsRule(study), study);
+  const libraries = new Set(['/w/materials/copper']);
+  assert.equal(
+    materialImportsRule('import { copper } from "./materials/copper.fea"\nimport { beam } from "./beam.fea"\n', '/w/study.fea', libraries),
+    'import { copper } from "./materials/copper.module"\nimport { beam } from "./beam.fea"\n',
+  );
+});
+
+test('instance_inputs: an instance sets inputs = { … }', () => {
+  const one = 'assembly a {\n    instance l : arm = {\n        configuration = { select = inputs, values = { side = 34 mm } }\n    }\n}\n';
+  assert.equal(instanceInputsRule(one), 'assembly a {\n    instance l : arm = {\n        inputs = { side = 34 mm }\n    }\n}\n');
+  const many = 'assembly a {\n    instance l : arm = {\n        configuration = {\n            select = inputs\n            values = {\n                side = 34 mm\n                depth = 2 mm\n            }\n        }\n        fixed = true\n    }\n}\n';
+  assert.equal(instanceInputsRule(many), 'assembly a {\n    instance l : arm = {\n        inputs = {\n            side = 34 mm\n            depth = 2 mm\n        }\n        fixed = true\n    }\n}\n');
+  assert.equal(instanceInputsRule(instanceInputsRule(many)), instanceInputsRule(many));
+  assert.equal(instanceInputsRule('        configuration = {\n            select = inputs\n            values = { a = 1 mm }\n        }\n'), '        inputs = { a = 1 mm }\n');
 });

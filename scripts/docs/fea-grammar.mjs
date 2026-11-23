@@ -250,8 +250,10 @@ export const DESIGN_DIALECTS = [
     { dialect: "Drawing", name: "drawing", extension: "drawing", statements: { source: CAD_SYNTAX, from: /^pub const DRAWING: DocumentGrammar/m, to: /^};/m, pattern: /named\("([a-z_]+)"/g } },
     { dialect: "Circuit", name: "circuit", extension: "circuit", statements: { source: "crates/runmat-circuit/src/syntax/mod.rs", from: /^pub mod words \{/m, to: /pub const ALL/, pattern: /: &str = "([a-z_]+)"/g }, operations: CIRCUIT_SIMULATION_OPERATIONS, clauses: CIRCUIT_MEASURE_FIELDS, units: CIRCUIT_UNITS, quoted: CIRCUIT_QUOTED },
     { dialect: "CircuitLayout", name: "circuit-layout", extension: "circuit.layout", statements: { source: "crates/runmat-circuit/src/syntax/layout.rs", from: /^pub mod words \{/m, to: /pub const ALL/, pattern: /: &str = "([a-z_]+)"/g }, units: CIRCUIT_UNITS },
-    // A module's file-level words are its value declarations (`footprint lcc18 = { … }`).
-    { dialect: "Module", name: "module", extension: "module", declarations: { source: DIALECT_SOURCE, from: /^pub const MODULE_DECLARATIONS/m, to: /;/, pattern: /"([a-z_]+)"/g }, units: CIRCUIT_UNITS, quoted: CIRCUIT_QUOTED },
+    // A module's file-level words are its value and block declarations (`footprint lcc18 = { … }`,
+    // `material oak = { … }`, `feature_def boss { … }`); its statements are the material fields
+    // and groups of the property registry.
+    { dialect: "Module", name: "module", extension: "module", declarations: [{ source: DIALECT_SOURCE, from: /^pub const MODULE_DECLARATIONS/m, to: /;/, pattern: /"([a-z_]+)"/g }, { source: DIALECT_SOURCE, from: /^pub const MODULE_BLOCK_DECLARATIONS/m, to: /;/, pattern: /"([a-z_]+)"/g }], units: CIRCUIT_UNITS, quoted: CIRCUIT_QUOTED },
 ];
 
 const snakeCase = name => name.replace(/[A-Z]/g, (letter, index) => (index ? "_" : "") + letter.toLowerCase());

@@ -64,7 +64,7 @@ pub fn study_checks(
     let mass = if assembly {
         assembly_mass(path, text, files, configuration)?
     } else {
-        part_mass(path, text, configuration)?
+        part_mass(path, text, files, configuration)?
     };
     let mut checks = Vec::new();
     for part in mass.parts.iter().filter(|p| p.mass.is_none()) {

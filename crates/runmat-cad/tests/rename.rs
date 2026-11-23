@@ -237,10 +237,10 @@ const SUB: &str = r#"import { bracket, spacer } from "."
 
 assembly sub {
     instance left : bracket = {
-        configuration = { select = inputs, values = { width = 30 mm } }
+        inputs = { width = 30 mm }
     }
     instance gap : spacer = {
-        configuration = { select = inputs, values = { width = 6 mm } }
+        inputs = { width = 6 mm }
     }
 }
 "#;

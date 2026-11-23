@@ -48,6 +48,12 @@ fn design_files_are_formatted() {
             roots.push(examples);
         }
     }
+    // More corpus roots (the private repo's Desktop fixtures), separated by `:`.
+    for extra in std::env::var("RUNMAT_FMT_ROOTS").unwrap_or_default().split(':') {
+        if let Ok(extra) = std::fs::canonicalize(extra) {
+            roots.push(extra);
+        }
+    }
     let write = std::env::var("RUNMAT_FMT_WRITE").is_ok_and(|v| v == "1");
     let mut workspaces: BTreeMap<PathBuf, Files> = BTreeMap::new();
     let (mut checked, mut skipped) = (0usize, Vec::new());

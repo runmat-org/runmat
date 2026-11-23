@@ -77,7 +77,7 @@ assembly base {
         placement = offset(translation = [10 mm, 10 mm, 6 mm])
     }
     instance tab : tab = {
-        configuration = { select = inputs, values = { width = 30 mm } }
+        inputs = { width = 30 mm }
         placement = offset(translation = [40 mm, 20 mm, 6 mm])
     }
 }

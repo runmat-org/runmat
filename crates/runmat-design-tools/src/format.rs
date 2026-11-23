@@ -94,6 +94,7 @@ fn printed(path: &str, text: &str, files: &Files) -> Result<String, FormatError>
                 _ => Err(errors(text, &parsed.diagnostics)),
             }
         }
+        DesignKind::Module => crate::module::print(path, text).map_err(|d| errors(text, &d)),
         DesignKind::Layout => {
             let parsed = runmat_circuit::syntax::board::parse_board(path, text);
             match parsed.board {

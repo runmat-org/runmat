@@ -77,7 +77,7 @@ assembly frame {
         placement = offset(translation = [0 mm, 50 mm, 0 mm])
     }
     instance custom : angle_bracket = {
-        configuration = { select = inputs, values = { length = 75 mm } }
+        inputs = { length = 75 mm }
         placement = offset(translation = [0 mm, 100 mm, 0 mm])
     }
 }

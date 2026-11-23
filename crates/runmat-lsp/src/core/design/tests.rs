@@ -671,3 +671,49 @@ fn package_none_offers_the_field_wiring_rewrite() {
         analysis.diagnostics()
     );
 }
+
+#[test]
+fn a_module_material_hovers_completes_and_goes_to_its_declaration() {
+    let module = "/// White oak, air dry\nmaterial oak = {\n    mass_density = 700 kg/m^3\n    elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 }\n}\nmaterial oak_dry = { extends = oak, mass_density = 650 kg/m^3 }\n";
+    let part = "import { oak_dry } from \"./lib/shop.module\"\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 1 mm)\n    output plate = { body = feature.body.body, material = material.oak_dry }\n}\n";
+    let files = DesignFiles::from([
+        ("/p/lib/shop.module".to_string(), module.to_string()),
+        ("/p/plate.part".to_string(), part.to_string()),
+    ]);
+    let analysis = analyze("/p/plate.part", part, &files);
+    let hover = hover_text(&analysis, at(part, "material.oak_dry", 0, 12));
+    assert!(hover.contains("extends oak"), "{hover}");
+    assert!(hover.contains("`mass_density` = 650 kg/m^3"), "{hover}");
+    assert!(hover.contains("`elastic.youngs_modulus` = 11 GPa"), "{hover}");
+    assert!(hover.contains("White oak"), "{hover}");
+    let target = analysis
+        .definition(&at(part, "material.oak_dry", 0, 12))
+        .expect("a definition");
+    assert_eq!(target.uri.path(), "/p/lib/shop.module");
+    assert_eq!(target.range.start.line, 5);
+    let on_import = hover_text(&analysis, at(part, "oak_dry", 0, 2));
+    assert!(on_import.contains("650 kg/m^3"), "{on_import}");
+
+    let module_analysis = analyze("/p/lib/shop.module", module, &files);
+    assert!(
+        module_analysis.problems.is_empty(),
+        "{:?}",
+        module_analysis.problems.iter().map(|p| &p.message).collect::<Vec<_>>()
+    );
+    let top = module_analysis.completion_items(&at(module, "mass_density = 700", 0, 0));
+    assert!(labels(&top).contains(&"thermal"), "{:?}", labels(&top));
+    let inner = module_analysis.completion_items(&at(module, "youngs_modulus", 0, 0));
+    assert!(labels(&inner).contains(&"poisson_ratio"), "{:?}", labels(&inner));
+    assert!(!labels(&inner).contains(&"mass_density"), "{:?}", labels(&inner));
+
+    let bad = module.replace("mass_density = 700", "density = 700");
+    let bad_analysis = analyze("/p/lib/shop.module", &bad, &files);
+    assert!(
+        bad_analysis
+            .problems
+            .iter()
+            .any(|p| p.code.as_deref() == Some("lang.module.material.unknown_field")),
+        "{:?}",
+        bad_analysis.problems.iter().map(|p| &p.message).collect::<Vec<_>>()
+    );
+}

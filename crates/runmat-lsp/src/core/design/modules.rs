@@ -25,6 +25,8 @@ pub struct Resolved {
     pub from: Option<String>,
     /// The declaration's name in `file`, when its text is at hand.
     pub at: Option<lsp_types::Range>,
+    /// What a module declaration holds, as Markdown lines for hover (a material's properties).
+    pub detail: Vec<String>,
 }
 
 impl Resolved {
@@ -121,6 +123,60 @@ fn declaration_at(text: &str, kind: &str, name: &str) -> Option<(usize, usize)> 
     None
 }
 
+/// A name imported from a `.module`: the shared declaration it names, with a material's
+/// properties (its `extends` chain applied) for hover.
+fn shared_declaration(
+    scope: &runmat_cad::modules::ModuleScope,
+    path: &str,
+    i: &Imported,
+) -> Option<Resolved> {
+    use runmat_language::shared::{resolve, SharedKind};
+    let item = runmat_language::document::UseItem {
+        symbol: Some((String::new(), i.name.clone())),
+        from: i.from.clone(),
+        alias: None,
+        revision: None,
+        span: Span::default(),
+    };
+    let found = resolve::import_target(scope, path, &item)?.ok()?;
+    let module_text = scope.module_texts.get(&found.file);
+    let decl = found.decl.as_ref();
+    let at = module_text.zip(decl).map(|(t, d)| {
+        lsp_types::Range::new(
+            offset_to_position(t, d.name_span.start),
+            offset_to_position(t, d.name_span.end),
+        )
+    });
+    let mut detail = Vec::new();
+    if let Some(d) = decl {
+        if d.kind == SharedKind::Material {
+            if let Ok(m) = resolve::material(scope, &found.file, &found.name) {
+                // Its own `///` comment, else the one of the material it extends.
+                if let Some(doc) = &m.doc {
+                    detail.push(doc.clone());
+                }
+                if m.chain.len() > 1 {
+                    detail.push(format!("extends {}", m.chain[1..].join(" → ")));
+                }
+                detail.extend(m.summary_lines());
+            }
+        } else {
+            if let Some(doc) = &d.doc {
+                detail.push(doc.clone());
+            }
+            detail.push(runmat_language::shared::print_declaration(d));
+        }
+    }
+    Some(Resolved {
+        kind: decl.map_or("entry", |d| d.kind.word()).to_string(),
+        name: found.name,
+        file: found.file,
+        from: Some(i.from.clone()),
+        at,
+        detail,
+    })
+}
+
 /// Each `use` symbol of the table that names a design by symbol, resolved.
 pub fn resolve_uses(
     syntax: &SourceSyntax,
@@ -136,6 +192,10 @@ pub fn resolve_uses(
             continue;
         };
         let scope = scope.get_or_insert_with(|| super::compile::module_scope(path, text, files));
+        if let Some(found) = shared_declaration(scope, path, &i) {
+            out.insert(index, found);
+            continue;
+        }
         let from = Some(i.from.as_str());
         let kind = match i.kind.as_str() {
             "" => match scope.kind_of(path, &i.name, from) {
@@ -160,6 +220,7 @@ pub fn resolve_uses(
                     file,
                     from: Some(i.from),
                     at,
+                    detail: Vec::new(),
                 },
             );
         }
@@ -195,6 +256,7 @@ pub fn resolve_uses(
                     file,
                     from,
                     at,
+                    detail: Vec::new(),
                 },
             );
         }

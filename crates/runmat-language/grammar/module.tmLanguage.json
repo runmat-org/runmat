@@ -41,7 +41,7 @@
     },
     {
       "name": "keyword.control.module",
-      "match": "(?<![\\w])(?:footprint|constrain|property|private|symbol|assign|export|runmat|solved|check|input|part|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:feature_def|footprint|constrain|material|property|profile|private|symbol|assign|export|runmat|solved|input|table|check|part|rule|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "keyword.other.module",
@@ -74,17 +74,22 @@
           "check",
           "constrain",
           "export",
+          "feature_def",
           "footprint",
           "input",
           "let",
           "link",
+          "material",
           "part",
           "private",
+          "profile",
           "property",
+          "rule",
           "runmat",
           "solved",
           "std",
           "symbol",
+          "table",
           "use",
           "when"
         ]

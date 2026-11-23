@@ -143,6 +143,18 @@ impl DesignDocumentAnalysis {
             let (more, compiled) = compile(dialect, &path, text, files, values, &symbols);
             problems.extend(more);
             projection = compiled;
+            if dialect == Dialect::Module {
+                problems.extend(
+                    runmat_design_tools::module::diagnostics(&path, text, files)
+                        .into_iter()
+                        .map(|d| Problem {
+                            span: d.span,
+                            severity: DiagnosticSeverity::ERROR,
+                            code: Some(d.stable_code().to_string()),
+                            message: d.message,
+                        }),
+                );
+            }
         }
         DesignDocumentAnalysis {
             dialect,
@@ -411,6 +423,11 @@ impl DesignDocumentAnalysis {
         if let Some(location) = self.use_target(offset) {
             return Some(location);
         }
+        if let Some((r, _)) = self.material_reference(offset) {
+            let mut uri = self.uri.clone();
+            uri.set_path(&r.file);
+            return Some(Location::new(uri, r.at.unwrap_or_default()));
+        }
         // A design named by symbol (anywhere on its `use` line): its declaration, in whichever
         // file of its folder holds it.
         let on_use = self.uses.iter().find(|(i, _)| {
@@ -434,6 +451,30 @@ impl DesignDocumentAnalysis {
             }
         }
         Some(Location::new(self.uri.clone(), self.range(s.name_span)))
+    }
+
+    /// A `material.<name>` reference under the cursor whose name a module import gives: the
+    /// material it resolved to and the name's byte range.
+    fn material_reference(&self, offset: usize) -> Option<(&modules::Resolved, (usize, usize))> {
+        let source = self.source();
+        let is_word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+        let bytes = source.as_bytes();
+        let mut start = offset.min(bytes.len());
+        while start > 0 && is_word(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut end = offset.min(bytes.len());
+        while end < bytes.len() && is_word(bytes[end]) {
+            end += 1;
+        }
+        if start == end || !source[..start].ends_with("material.") {
+            return None;
+        }
+        let name = &source[start..end];
+        let (_, r) = self.uses.iter().find(|(i, r)| {
+            r.kind == "material" && self.symbols.symbols[**i].name == name
+        })?;
+        Some((r, (start, end)))
     }
 
     /// A `use … from "<path>"` string under the cursor: the file it names.
@@ -559,6 +600,20 @@ impl DesignDocumentAnalysis {
             }
             text
         };
+        if let Some((r, (start, end))) = self.material_reference(offset) {
+            let mut text = format!("```{}\nmaterial {}\n```\n\n{}", fence(self.dialect), r.name, r.origin());
+            if !r.detail.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&r.detail.join("\n"));
+            }
+            return Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: text,
+                }),
+                range: Some(self.range(Span { start, end })),
+            });
+        }
         let Some((symbol, span)) = self.symbol_at(position) else {
             let (text, (start, end)) = self.word_hover(offset)?;
             return Some(Hover {
@@ -593,6 +648,9 @@ impl DesignDocumentAnalysis {
         }
         if let Some(r) = self.uses.get(&symbol) {
             facts.insert(0, r.origin());
+            if !r.detail.is_empty() {
+                facts.insert(1, r.detail.join("\n"));
+            }
         }
         if !facts.is_empty() {
             text.push_str("\n\n");
@@ -891,6 +949,11 @@ impl DesignDocumentAnalysis {
         }
         if let Some(items) = self.call_completions(offset, before) {
             return items;
+        }
+        if self.dialect == Dialect::Module && assigned_field(before).is_none() {
+            if let Some(items) = material_completions(source, offset) {
+                return items;
+            }
         }
         let scope = self.symbols.scope_at(offset);
         if let Some(path) = dotted_prefix(before) {
@@ -1386,4 +1449,69 @@ fn component_type_slot(before: &str) -> bool {
         return false;
     };
     !name.trim().is_empty() && !name.contains('=') && !ty.contains('=')
+}
+
+/// Inside a module's `material … = { … }`: its fields and groups, or inside a group record the
+/// group's properties, from the property registry.
+fn material_completions(source: &str, offset: usize) -> Option<Vec<CompletionItem>> {
+    use runmat_types::physical::materials::properties::{
+        group_properties, MATERIAL_FIELDS, MATERIAL_GROUPS,
+    };
+    let module = runmat_language::shared::read_module(source);
+    let decl = module.declarations.iter().find(|d| {
+        d.kind == runmat_language::shared::SharedKind::Material
+            && d.span.start <= offset
+            && offset <= d.span.end
+    })?;
+    // The record keys open at the cursor: `material oak = {` opens "", `elastic = {` its group.
+    let mut open: Vec<String> = Vec::new();
+    let text = source.get(decl.span.start..offset)?;
+    let mut last_key = String::new();
+    let mut word = String::new();
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '_' {
+            word.push(c);
+            continue;
+        }
+        if !word.is_empty() {
+            last_key = std::mem::take(&mut word);
+        }
+        match c {
+            '{' => open.push(std::mem::take(&mut last_key)),
+            '}' => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    let item = |label: &str, detail: &str, kind| CompletionItem {
+        label: label.to_string(),
+        detail: Some(detail.to_string()),
+        kind: Some(kind),
+        ..CompletionItem::default()
+    };
+    match open.as_slice() {
+        [_] => {
+            let mut items: Vec<CompletionItem> = group_properties(None)
+                .map(|p| item(p.name, p.summary, CompletionItemKind::PROPERTY))
+                .collect();
+            items.extend(
+                MATERIAL_GROUPS
+                    .iter()
+                    .map(|(g, d)| item(g, d, CompletionItemKind::MODULE)),
+            );
+            items.extend(
+                MATERIAL_FIELDS
+                    .iter()
+                    .map(|(f, d)| item(f, d, CompletionItemKind::FIELD)),
+            );
+            Some(items)
+        }
+        [_, group] => Some(
+            group_properties(Some(group.as_str()))
+                .map(|p| item(p.name, p.summary, CompletionItemKind::PROPERTY))
+                .collect(),
+        ),
+        _ => None,
+    }
 }

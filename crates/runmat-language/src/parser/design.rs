@@ -42,7 +42,7 @@ impl FeaParser {
                                 message: format!(
                                     "`{word}` does not start a {} declaration; expected {}",
                                     dialect.spec().label.to_lowercase(),
-                                    quoted_list(file_words(dialect))
+                                    quoted_list(&file_words(dialect))
                                 ),
                             });
                         }
@@ -113,7 +113,7 @@ impl FeaParser {
                             span: self.token(start).span,
                             message: format!(
                                 "expected `import` or a declaration ({})",
-                                quoted_list(file_words(dialect))
+                                quoted_list(&file_words(dialect))
                             ),
                         });
                         if let Some(range) = range {
@@ -930,13 +930,19 @@ fn is_name_token_at(parser: &FeaParser, index: usize) -> bool {
 }
 
 /// The words that start a file-level declaration in `dialect`: its block declarations, else
-/// its value declarations (a module's `footprint`, `symbol` and `part`).
-fn file_words(dialect: Dialect) -> &'static [&'static str] {
+/// its value declarations; a module takes both (`feature_def`, `material`, `footprint`, …).
+fn file_words(dialect: Dialect) -> Vec<&'static str> {
     let spec = dialect.spec();
-    if spec.declarations.is_empty() {
+    if dialect == Dialect::Module {
         spec.value_declarations
+            .iter()
+            .chain(spec.declarations)
+            .copied()
+            .collect()
+    } else if spec.declarations.is_empty() {
+        spec.value_declarations.to_vec()
     } else {
-        spec.declarations
+        spec.declarations.to_vec()
     }
 }
 

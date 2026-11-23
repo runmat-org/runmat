@@ -127,7 +127,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     const BLOCK: &str = "part block {\n    input width : length = 20 mm\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = l1.end, end = [input.width, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output block = { body = feature.box.body }\n}\n";
-    const RIG: &str = "import { block } from \".\"\n\nassembly rig {\n    instance plain : block\n    instance wide : block = {\n        configuration = { select = inputs, values = { width = 40 mm } }\n        placement = offset(translation = [0 mm, 50 mm, 0 mm])\n    }\n}\n";
+    const RIG: &str = "import { block } from \".\"\n\nassembly rig {\n    instance plain : block\n    instance wide : block = {\n        inputs = { width = 40 mm }\n        placement = offset(translation = [0 mm, 50 mm, 0 mm])\n    }\n}\n";
 
     fn compile(block: &str, known: &BTreeSet<String>) -> Value {
         let files: Files = [

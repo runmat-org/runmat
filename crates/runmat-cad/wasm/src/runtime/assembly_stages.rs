@@ -87,7 +87,7 @@ mod tests {
         format!("part {name} {{\n    input width : length = {width_mm} mm\n    sketch s on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = l1.end, end = [input.width, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output {name} = {{ body = feature.box.body }}\n}}\n")
     }
 
-    const RIG: &str = "import { a, b } from \".\"\n\nassembly rig {\n    instance a : a\n    instance b : b = {\n        placement = offset(translation = [0 mm, 50 mm, 0 mm])\n    }\n    instance wide : b = {\n        configuration = { select = inputs, values = { width = 40 mm } }\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
+    const RIG: &str = "import { a, b } from \".\"\n\nassembly rig {\n    instance a : a\n    instance b : b = {\n        placement = offset(translation = [0 mm, 50 mm, 0 mm])\n    }\n    instance wide : b = {\n        inputs = { width = 40 mm }\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
     const PARTS: &str = r#"{"assembly":{"stage":"parts"}}"#;
 
     fn files() -> Files {

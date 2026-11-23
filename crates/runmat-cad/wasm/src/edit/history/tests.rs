@@ -74,7 +74,7 @@ fn input_and_region_renames_follow_into_assemblies_and_studies() {
         "\n}\n",
         "\n    output plate = { body = feature.body.body }\n}\n",
     );
-    let assembly = "import { plate } from \".\"\n\nassembly frame {\n    instance left : plate = {\n        configuration = { select = inputs, values = { width = 30 mm } }\n    }\n}\n";
+    let assembly = "import { plate } from \".\"\n\nassembly frame {\n    instance left : plate = {\n        inputs = { width = 30 mm }\n    }\n}\n";
     let study = "geometry plate {\n    file = \"../p/plate.part\"\n    units = mm\n    region deck : face { select name \"top\"; expect exactly_one }\n}\n";
     let files: Files = [
         ("/p/frame.assembly".to_owned(), assembly.to_owned()),

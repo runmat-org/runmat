@@ -176,9 +176,24 @@ pub struct DialectSpec {
 
 const DESIGN_FORMS: &[GenericForm] = GenericForm::ALL;
 
-/// What a `.module` declares today: circuit library entries (`footprint lcc18 = { … }`,
-/// `symbol buffer = { … }`, `part "LDO-3V3" = { … }`).
-pub const MODULE_DECLARATIONS: &[&str] = &["footprint", "symbol", "part"];
+/// The value declarations a `.module` holds: circuit library entries (`footprint lcc18 = { … }`,
+/// `symbol buffer = { … }`, `part "LDO-3V3" = { … }`) and the shared declarations of 0.7.4
+/// language §3.1 (`material oak = { … }`, `input wall_t : length = 3 mm`,
+/// `profile rect_20 : rect_tube = { … }`, `table steel_gauges : gauge = { … }`,
+/// `rule min_wall : minimum_thickness = { … }`).
+pub const MODULE_DECLARATIONS: &[&str] = &[
+    "footprint",
+    "symbol",
+    "part",
+    "material",
+    "input",
+    "profile",
+    "table",
+    "rule",
+];
+
+/// The block declarations a `.module` holds: `feature_def boss { … }`.
+pub const MODULE_BLOCK_DECLARATIONS: &[&str] = &["feature_def"];
 
 pub const DIALECTS: &[DialectSpec] = &[
     DialectSpec {
@@ -248,7 +263,7 @@ pub const DIALECTS: &[DialectSpec] = &[
         dialect: Dialect::Module,
         extension: "module",
         label: "Module",
-        declarations: &[],
+        declarations: MODULE_BLOCK_DECLARATIONS,
         value_declarations: MODULE_DECLARATIONS,
         forms: &[GenericForm::Publish],
         fea_statements: false,
