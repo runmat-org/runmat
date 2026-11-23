@@ -310,8 +310,5 @@ pub fn sided(v: f64) -> String {
 /// `inputs = { k = v, … }`.
 pub fn inputs(values: &[(&str, String)]) -> String {
     let v: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
-    format!(
-        "inputs = {{ {} }}",
-        v.join(", ")
-    )
+    format!("inputs = {{ {} }}", v.join(", "))
 }

@@ -877,7 +877,9 @@ pub fn analyze(
         "evaluate.deviation" if !assembly => {
             deviation::deviation(path, text, configuration, &request.values)
         }
-        "evaluate.cost" if !assembly => cost::cost(path, text, files, configuration, &request.values),
+        "evaluate.cost" if !assembly => {
+            cost::cost(path, text, files, configuration, &request.values)
+        }
         "evaluate.dfm" if !assembly => dfm::dfm(path, text, files, configuration, &request.values),
         "drawing.check" if path.ends_with(".drawing") => {
             drawing_check::analysis(path, text, files, &request.values)

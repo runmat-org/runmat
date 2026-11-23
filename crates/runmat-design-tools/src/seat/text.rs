@@ -171,10 +171,7 @@ pub fn insert_occurrence(
     );
     if !values.is_empty() {
         let list: Vec<String> = values.iter().map(|(k, v)| format!("{k} = {v}")).collect();
-        block.push_str(&format!(
-            "        inputs = {{ {} }}\n",
-            list.join(", ")
-        ));
+        block.push_str(&format!("        inputs = {{ {} }}\n", list.join(", ")));
     }
     block.push_str("    }\n");
     let at = closing(text);
@@ -384,7 +381,7 @@ mod tests {
             &[("bore".into(), "10.2 mm".into())],
         );
         assert!(inserted.contains("import { block } from \"./block.part\"\nimport { clamp } from \"./mech/clamp.part\"\n\nassembly a"), "{inserted}");
-        assert!(inserted.contains("instance clamp_fl : clamp = {\n        fixed = false\n        configuration = { select = inputs, values = { bore = 10.2 mm } }\n    }\n}\n"), "{inserted}");
+        assert!(inserted.contains("instance clamp_fl : clamp = {\n        fixed = false\n        inputs = { bore = 10.2 mm }\n    }\n}\n"), "{inserted}");
         assert_eq!(relative("/d/x", "/d/y/z"), "../y/z");
         assert_eq!(relative("/d/x", "/d"), "..");
         assert_eq!(

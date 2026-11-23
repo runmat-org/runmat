@@ -333,10 +333,12 @@ pub fn part_density_in(
         .properties
         .iter()
         .any(|p| p.name.as_str() == "density");
-    match output.material.as_ref().and_then(|m| declared.get(m.as_str())) {
-        Some(from_module) if !stated => from_module
-            .clone()
-            .map(|d| (d, DensitySource::Material)),
+    match output
+        .material
+        .as_ref()
+        .and_then(|m| declared.get(m.as_str()))
+    {
+        Some(from_module) if !stated => from_module.clone().map(|d| (d, DensitySource::Material)),
         _ => part_density(output),
     }
 }

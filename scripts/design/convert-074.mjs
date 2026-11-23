@@ -1313,7 +1313,9 @@ function printedRecord(entries, indent, shift = '') {
 /** Rule `instance_inputs`: an instance's `configuration = { select = inputs, values = { … } }`
  * becomes `inputs = { … }`, on one line or over several. */
 export function instanceInputsRule(text) {
-  let out = text.replace(/\bconfiguration = \{ select = inputs, values = (\{[^{}]*\}) \}/g, 'inputs = $1');
+  // Only an instance field: a line of its own (a mirror's `hand = opposite(…, configuration = …)`
+  // keeps its configuration).
+  let out = text.replace(/^(\s*)configuration = \{ select = inputs, values = (\{[^{}]*\}) \}[ \t]*$/gm, '$1inputs = $2');
   const lines = out.split('\n');
   const result = [];
   for (let i = 0; i < lines.length; i++) {

@@ -409,5 +409,7 @@ test('instance_inputs: an instance sets inputs = { … }', () => {
   const many = 'assembly a {\n    instance l : arm = {\n        configuration = {\n            select = inputs\n            values = {\n                side = 34 mm\n                depth = 2 mm\n            }\n        }\n        fixed = true\n    }\n}\n';
   assert.equal(instanceInputsRule(many), 'assembly a {\n    instance l : arm = {\n        inputs = {\n            side = 34 mm\n            depth = 2 mm\n        }\n        fixed = true\n    }\n}\n');
   assert.equal(instanceInputsRule(instanceInputsRule(many)), instanceInputsRule(many));
+  const hand = '        hand = opposite(source = { definition = { kind = part, name = s } }, configuration = { select = inputs, values = { side = -1 } }, point = [0 mm, 0 mm, 0 mm])\n';
+  assert.equal(instanceInputsRule(hand), hand);
   assert.equal(instanceInputsRule('        configuration = {\n            select = inputs\n            values = { a = 1 mm }\n        }\n'), '        inputs = { a = 1 mm }\n');
 });

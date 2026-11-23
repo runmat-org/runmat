@@ -92,50 +92,215 @@ const PL: Option<&str> = Some("plastic");
 
 /// Every material property.
 pub const MATERIAL_PROPERTIES: &[MaterialProperty] = &[
-    p(None, "mass_density", Quantity(PhysicalDimension::DENSITY), "mass per unit volume"),
-    p(E, "youngs_modulus", Quantity(PhysicalDimension::PRESSURE), "Young's modulus"),
+    p(
+        None,
+        "mass_density",
+        Quantity(PhysicalDimension::DENSITY),
+        "mass per unit volume",
+    ),
+    p(
+        E,
+        "youngs_modulus",
+        Quantity(PhysicalDimension::PRESSURE),
+        "Young's modulus",
+    ),
     p(E, "poisson_ratio", Number, "Poisson's ratio"),
-    p(O, "longitudinal_modulus", Quantity(PhysicalDimension::PRESSURE), "modulus along the fibres"),
-    p(O, "transverse_modulus", Quantity(PhysicalDimension::PRESSURE), "modulus across the fibres"),
+    p(
+        O,
+        "longitudinal_modulus",
+        Quantity(PhysicalDimension::PRESSURE),
+        "modulus along the fibres",
+    ),
+    p(
+        O,
+        "transverse_modulus",
+        Quantity(PhysicalDimension::PRESSURE),
+        "modulus across the fibres",
+    ),
     p(O, "major_poisson_ratio", Number, "major Poisson's ratio"),
-    p(O, "in_plane_shear_modulus", Quantity(PhysicalDimension::PRESSURE), "in-plane shear modulus"),
-    p(O, "transverse_shear_modulus_13", Quantity(PhysicalDimension::PRESSURE), "transverse shear modulus G13"),
-    p(O, "transverse_shear_modulus_23", Quantity(PhysicalDimension::PRESSURE), "transverse shear modulus G23"),
-    p(R, "mass_coefficient", Quantity(PhysicalDimension::FREQUENCY), "mass-proportional coefficient"),
-    p(R, "stiffness_coefficient", Quantity(PhysicalDimension::TIME), "stiffness-proportional coefficient"),
-    p(T, "reference_temperature", Quantity(PhysicalDimension::TEMPERATURE), "the temperature the properties are given at"),
-    p(T, "modulus_temperature_coefficient", Quantity(PhysicalDimension::new([0, 0, 0, 0, -1, 0, 0, 0])), "relative change of Young's modulus per kelvin"),
-    p(T, "conductivity", Quantity(PhysicalDimension::THERMAL_CONDUCTIVITY), "thermal conductivity"),
-    p(T, "specific_heat", Quantity(PhysicalDimension::SPECIFIC_HEAT), "specific heat capacity"),
-    p(T, "expansion_coefficient", Quantity(PhysicalDimension::new([0, 0, 0, 0, -1, 0, 0, 0])), "linear thermal expansion coefficient"),
-    p(A, "speed_of_sound", Quantity(PhysicalDimension::VELOCITY), "speed of sound"),
+    p(
+        O,
+        "in_plane_shear_modulus",
+        Quantity(PhysicalDimension::PRESSURE),
+        "in-plane shear modulus",
+    ),
+    p(
+        O,
+        "transverse_shear_modulus_13",
+        Quantity(PhysicalDimension::PRESSURE),
+        "transverse shear modulus G13",
+    ),
+    p(
+        O,
+        "transverse_shear_modulus_23",
+        Quantity(PhysicalDimension::PRESSURE),
+        "transverse shear modulus G23",
+    ),
+    p(
+        R,
+        "mass_coefficient",
+        Quantity(PhysicalDimension::FREQUENCY),
+        "mass-proportional coefficient",
+    ),
+    p(
+        R,
+        "stiffness_coefficient",
+        Quantity(PhysicalDimension::TIME),
+        "stiffness-proportional coefficient",
+    ),
+    p(
+        T,
+        "reference_temperature",
+        Quantity(PhysicalDimension::TEMPERATURE),
+        "the temperature the properties are given at",
+    ),
+    p(
+        T,
+        "modulus_temperature_coefficient",
+        Quantity(PhysicalDimension::new([0, 0, 0, 0, -1, 0, 0, 0])),
+        "relative change of Young's modulus per kelvin",
+    ),
+    p(
+        T,
+        "conductivity",
+        Quantity(PhysicalDimension::THERMAL_CONDUCTIVITY),
+        "thermal conductivity",
+    ),
+    p(
+        T,
+        "specific_heat",
+        Quantity(PhysicalDimension::SPECIFIC_HEAT),
+        "specific heat capacity",
+    ),
+    p(
+        T,
+        "expansion_coefficient",
+        Quantity(PhysicalDimension::new([0, 0, 0, 0, -1, 0, 0, 0])),
+        "linear thermal expansion coefficient",
+    ),
+    p(
+        A,
+        "speed_of_sound",
+        Quantity(PhysicalDimension::VELOCITY),
+        "speed of sound",
+    ),
     p(A, "damping_ratio", Number, "acoustic damping ratio"),
     p(PO, "law", Word(POROUS_LAWS), "porous flow law"),
-    p(PO, "permeability", Quantity(PhysicalDimension::AREA), "intrinsic permeability"),
-    p(PO, "inertial_coefficient", Number, "Forchheimer inertial coefficient"),
+    p(
+        PO,
+        "permeability",
+        Quantity(PhysicalDimension::AREA),
+        "intrinsic permeability",
+    ),
+    p(
+        PO,
+        "inertial_coefficient",
+        Number,
+        "Forchheimer inertial coefficient",
+    ),
     p(PO, "porosity", Number, "pore volume fraction"),
     p(F, "law", Word(FLUID_LAWS), "viscosity law"),
-    p(F, "dynamic_viscosity", Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])), "dynamic viscosity"),
-    p(F, "consistency", Number, "power-law consistency, SI units (Pa*s^n)"),
+    p(
+        F,
+        "dynamic_viscosity",
+        Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])),
+        "dynamic viscosity",
+    ),
+    p(
+        F,
+        "consistency",
+        Number,
+        "power-law consistency, SI units (Pa*s^n)",
+    ),
     p(F, "power_index", Number, "power-law index"),
-    p(F, "minimum_shear_rate", Quantity(PhysicalDimension::FREQUENCY), "lowest shear rate the law is evaluated at"),
-    p(F, "zero_shear_viscosity", Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])), "viscosity at zero shear rate"),
-    p(F, "infinite_shear_viscosity", Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])), "viscosity at infinite shear rate"),
-    p(F, "relaxation_time", Quantity(PhysicalDimension::TIME), "relaxation time"),
-    p(F, "transition_exponent", Number, "Carreau transition exponent"),
-    p(F, "time_constant", Quantity(PhysicalDimension::TIME), "Cross time constant"),
+    p(
+        F,
+        "minimum_shear_rate",
+        Quantity(PhysicalDimension::FREQUENCY),
+        "lowest shear rate the law is evaluated at",
+    ),
+    p(
+        F,
+        "zero_shear_viscosity",
+        Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])),
+        "viscosity at zero shear rate",
+    ),
+    p(
+        F,
+        "infinite_shear_viscosity",
+        Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])),
+        "viscosity at infinite shear rate",
+    ),
+    p(
+        F,
+        "relaxation_time",
+        Quantity(PhysicalDimension::TIME),
+        "relaxation time",
+    ),
+    p(
+        F,
+        "transition_exponent",
+        Number,
+        "Carreau transition exponent",
+    ),
+    p(
+        F,
+        "time_constant",
+        Quantity(PhysicalDimension::TIME),
+        "Cross time constant",
+    ),
     p(F, "rate_index", Number, "Cross rate index"),
-    p(F, "yield_stress", Quantity(PhysicalDimension::PRESSURE), "yield stress of a viscoplastic fluid"),
-    p(F, "plastic_viscosity", Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])), "plastic viscosity"),
-    p(F, "regularization", Quantity(PhysicalDimension::FREQUENCY), "regularization shear rate"),
-    p(EL, "reference_temperature", Quantity(PhysicalDimension::TEMPERATURE), "the temperature the conductivity is given at"),
-    p(EL, "conductivity", Quantity(PhysicalDimension::ELECTRICAL_CONDUCTIVITY), "electrical conductivity"),
-    p(EL, "resistive_heating_coefficient", Quantity(PhysicalDimension::new([0, 0, 0, 0, -1, 0, 0, 0])), "relative change of resistivity per kelvin"),
+    p(
+        F,
+        "yield_stress",
+        Quantity(PhysicalDimension::PRESSURE),
+        "yield stress of a viscoplastic fluid",
+    ),
+    p(
+        F,
+        "plastic_viscosity",
+        Quantity(PhysicalDimension::new([-1, 1, -1, 0, 0, 0, 0, 0])),
+        "plastic viscosity",
+    ),
+    p(
+        F,
+        "regularization",
+        Quantity(PhysicalDimension::FREQUENCY),
+        "regularization shear rate",
+    ),
+    p(
+        EL,
+        "reference_temperature",
+        Quantity(PhysicalDimension::TEMPERATURE),
+        "the temperature the conductivity is given at",
+    ),
+    p(
+        EL,
+        "conductivity",
+        Quantity(PhysicalDimension::ELECTRICAL_CONDUCTIVITY),
+        "electrical conductivity",
+    ),
+    p(
+        EL,
+        "resistive_heating_coefficient",
+        Quantity(PhysicalDimension::new([0, 0, 0, 0, -1, 0, 0, 0])),
+        "relative change of resistivity per kelvin",
+    ),
     p(EL, "relative_permittivity", Number, "relative permittivity"),
     p(EL, "relative_permeability", Number, "relative permeability"),
     p(PL, "law", Word(PLASTIC_LAWS), "plasticity law"),
-    p(PL, "yield_stress", Quantity(PhysicalDimension::PRESSURE), "initial yield stress"),
-    p(PL, "isotropic_hardening_modulus", Quantity(PhysicalDimension::PRESSURE), "linear isotropic hardening modulus"),
+    p(
+        PL,
+        "yield_stress",
+        Quantity(PhysicalDimension::PRESSURE),
+        "initial yield stress",
+    ),
+    p(
+        PL,
+        "isotropic_hardening_modulus",
+        Quantity(PhysicalDimension::PRESSURE),
+        "linear isotropic hardening modulus",
+    ),
 ];
 
 /// The property `name` in `group` (`None` for top level).
@@ -151,7 +316,9 @@ pub fn is_material_group(name: &str) -> bool {
 }
 
 /// The properties of `group` (`None`: the top-level ones).
-pub fn group_properties(group: Option<&str>) -> impl Iterator<Item = &'static MaterialProperty> + '_ {
+pub fn group_properties(
+    group: Option<&str>,
+) -> impl Iterator<Item = &'static MaterialProperty> + '_ {
     MATERIAL_PROPERTIES.iter().filter(move |p| p.group == group)
 }
 
@@ -166,7 +333,11 @@ mod tests {
             if let Some(group) = property.group {
                 assert!(is_material_group(group), "{group}");
             }
-            assert!(seen.insert((property.group, property.name)), "{}", property.name);
+            assert!(
+                seen.insert((property.group, property.name)),
+                "{}",
+                property.name
+            );
         }
         assert!(material_property(Some("elastic"), "youngs_modulus").is_some());
         assert!(material_property(None, "youngs_modulus").is_none());

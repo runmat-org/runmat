@@ -471,9 +471,10 @@ impl DesignDocumentAnalysis {
             return None;
         }
         let name = &source[start..end];
-        let (_, r) = self.uses.iter().find(|(i, r)| {
-            r.kind == "material" && self.symbols.symbols[**i].name == name
-        })?;
+        let (_, r) = self
+            .uses
+            .iter()
+            .find(|(i, r)| r.kind == "material" && self.symbols.symbols[**i].name == name)?;
         Some((r, (start, end)))
     }
 
@@ -601,7 +602,12 @@ impl DesignDocumentAnalysis {
             text
         };
         if let Some((r, (start, end))) = self.material_reference(offset) {
-            let mut text = format!("```{}\nmaterial {}\n```\n\n{}", fence(self.dialect), r.name, r.origin());
+            let mut text = format!(
+                "```{}\nmaterial {}\n```\n\n{}",
+                fence(self.dialect),
+                r.name,
+                r.origin()
+            );
             if !r.detail.is_empty() {
                 text.push_str("\n\n");
                 text.push_str(&r.detail.join("\n"));

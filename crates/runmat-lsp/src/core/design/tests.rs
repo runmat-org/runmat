@@ -684,7 +684,10 @@ fn a_module_material_hovers_completes_and_goes_to_its_declaration() {
     let hover = hover_text(&analysis, at(part, "material.oak_dry", 0, 12));
     assert!(hover.contains("extends oak"), "{hover}");
     assert!(hover.contains("`mass_density` = 650 kg/m^3"), "{hover}");
-    assert!(hover.contains("`elastic.youngs_modulus` = 11 GPa"), "{hover}");
+    assert!(
+        hover.contains("`elastic.youngs_modulus` = 11 GPa"),
+        "{hover}"
+    );
     assert!(hover.contains("White oak"), "{hover}");
     let target = analysis
         .definition(&at(part, "material.oak_dry", 0, 12))
@@ -698,13 +701,25 @@ fn a_module_material_hovers_completes_and_goes_to_its_declaration() {
     assert!(
         module_analysis.problems.is_empty(),
         "{:?}",
-        module_analysis.problems.iter().map(|p| &p.message).collect::<Vec<_>>()
+        module_analysis
+            .problems
+            .iter()
+            .map(|p| &p.message)
+            .collect::<Vec<_>>()
     );
     let top = module_analysis.completion_items(&at(module, "mass_density = 700", 0, 0));
     assert!(labels(&top).contains(&"thermal"), "{:?}", labels(&top));
     let inner = module_analysis.completion_items(&at(module, "youngs_modulus", 0, 0));
-    assert!(labels(&inner).contains(&"poisson_ratio"), "{:?}", labels(&inner));
-    assert!(!labels(&inner).contains(&"mass_density"), "{:?}", labels(&inner));
+    assert!(
+        labels(&inner).contains(&"poisson_ratio"),
+        "{:?}",
+        labels(&inner)
+    );
+    assert!(
+        !labels(&inner).contains(&"mass_density"),
+        "{:?}",
+        labels(&inner)
+    );
 
     let bad = module.replace("mass_density = 700", "density = 700");
     let bad_analysis = analyze("/p/lib/shop.module", &bad, &files);
@@ -714,6 +729,10 @@ fn a_module_material_hovers_completes_and_goes_to_its_declaration() {
             .iter()
             .any(|p| p.code.as_deref() == Some("lang.module.material.unknown_field")),
         "{:?}",
-        bad_analysis.problems.iter().map(|p| &p.message).collect::<Vec<_>>()
+        bad_analysis
+            .problems
+            .iter()
+            .map(|p| &p.message)
+            .collect::<Vec<_>>()
     );
 }

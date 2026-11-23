@@ -285,12 +285,12 @@ fn an_input_rename_reaches_assemblies_that_set_it() {
     // The occurrence's own values follow; the spacer's input of the same name stays.
     let sub = follow("/p/sub.assembly", SUB).expect("sub sets the bracket's width");
     assert!(
-        sub.source.contains("values = { span = 30 mm }"),
+        sub.source.contains("inputs = { span = 30 mm }"),
         "{}",
         sub.source
     );
     assert!(
-        sub.source.contains("values = { width = 6 mm }"),
+        sub.source.contains("inputs = { width = 6 mm }"),
         "{}",
         sub.source
     );

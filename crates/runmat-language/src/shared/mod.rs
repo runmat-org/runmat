@@ -103,7 +103,10 @@ impl SharedKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SharedValue {
     /// A plain number (`0.35`, `-2`).
-    Number { text: String, value: f64 },
+    Number {
+        text: String,
+        value: f64,
+    },
     /// A number with a unit (`700 kg/m^3`).
     Quantity {
         text: String,
@@ -207,7 +210,9 @@ impl ModuleFile {
     /// Whether `name` is part of the module's interface: a public shared declaration, a
     /// public library entry or a re-export.
     pub fn exports(&self, name: &str) -> bool {
-        self.declarations.iter().any(|d| d.name == name && !d.private)
+        self.declarations
+            .iter()
+            .any(|d| d.name == name && !d.private)
             || self
                 .library_entries
                 .iter()
@@ -217,7 +222,9 @@ impl ModuleFile {
 
     /// Whether `name` is declared here but written `private`.
     pub fn is_private(&self, name: &str) -> bool {
-        self.declarations.iter().any(|d| d.name == name && d.private)
+        self.declarations
+            .iter()
+            .any(|d| d.name == name && d.private)
             || self
                 .library_entries
                 .iter()
@@ -436,7 +443,9 @@ fn check_shape(decl: &SharedDecl, diagnostics: &mut Vec<FeaSyntaxDiagnostic>) {
                 _ => diagnostics.push(diagnostic(
                     "lang.module.shape",
                     decl.name_span,
-                    format!("material `{name}` is a record: `material {name} = {{ mass_density = … }}`"),
+                    format!(
+                        "material `{name}` is a record: `material {name} = {{ mass_density = … }}`"
+                    ),
                 )),
             }
         }
@@ -460,7 +469,9 @@ fn check_shape(decl: &SharedDecl, diagnostics: &mut Vec<FeaSyntaxDiagnostic>) {
         }
         SharedKind::Profile | SharedKind::Table | SharedKind::Rule => {
             let example = match decl.kind {
-                SharedKind::Profile => "rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }",
+                SharedKind::Profile => {
+                    "rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }"
+                }
                 SharedKind::Table => "gauge = { rows = [ … ] }",
                 _ => "minimum_thickness = { value = 1.5 mm }",
             };

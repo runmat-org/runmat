@@ -90,7 +90,7 @@ fn input_and_region_renames_follow_into_assemblies_and_studies() {
     assert_eq!(out["summary"], "Renamed width to span and in 1 assembly");
     assert_eq!(out["files"][1]["path"], "/p/frame.assembly");
     let text = out["files"][1]["text"].as_str().unwrap();
-    assert!(text.contains("values = { span = 30 mm }"), "{text}");
+    assert!(text.contains("inputs = { span = 30 mm }"), "{text}");
     let out = run(
         &part,
         &files,

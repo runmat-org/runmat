@@ -37,7 +37,11 @@ fn files() -> BTreeMap<String, String> {
 fn a_module_reads_every_shared_kind() {
     let module = read_module(SHOP);
     assert!(module.diagnostics.is_empty(), "{:?}", module.diagnostics);
-    let kinds: Vec<_> = module.declarations.iter().map(|d| (d.kind, d.name.as_str())).collect();
+    let kinds: Vec<_> = module
+        .declarations
+        .iter()
+        .map(|d| (d.kind, d.name.as_str()))
+        .collect();
     assert_eq!(
         kinds,
         [
@@ -55,7 +59,10 @@ fn a_module_reads_every_shared_kind() {
     let oak = module.declaration("oak").unwrap();
     assert_eq!(oak.doc.as_deref(), Some("White oak, air dry"));
     assert!(module.declaration("scrap").unwrap().private);
-    assert_eq!(module.declaration("rect_20").unwrap().type_text.as_deref(), Some("rect_tube"));
+    assert_eq!(
+        module.declaration("rect_20").unwrap().type_text.as_deref(),
+        Some("rect_tube")
+    );
     assert!(module.exports("structural") && module.exports("oak") && !module.exports("scrap"));
 }
 
@@ -64,12 +71,24 @@ fn shared_declarations_print_back_to_the_same_declarations() {
     let module = read_module(SHOP);
     let printed = print_module_declarations(&module.declarations);
     assert!(printed.contains("material oak = {\n    mass_density = 700 kg/m^3\n    elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 }\n"), "{printed}");
-    assert!(printed.contains("private material scrap = { mass_density = 1 kg/m^3 }"), "{printed}");
-    assert!(printed.contains("feature_def boss {\n    input h : length = 5 mm\n}"), "{printed}");
+    assert!(
+        printed.contains("private material scrap = { mass_density = 1 kg/m^3 }"),
+        "{printed}"
+    );
+    assert!(
+        printed.contains("feature_def boss {\n    input h : length = 5 mm\n}"),
+        "{printed}"
+    );
     let again = read_module(&printed);
-    assert!(again.diagnostics.is_empty(), "{:?}\n{printed}", again.diagnostics);
+    assert!(
+        again.diagnostics.is_empty(),
+        "{:?}\n{printed}",
+        again.diagnostics
+    );
     let strip = |d: &[SharedDecl]| -> Vec<(SharedKind, String, Option<SharedValue>, bool)> {
-        d.iter().map(|d| (d.kind, d.name.clone(), d.value.clone(), d.private)).collect()
+        d.iter()
+            .map(|d| (d.kind, d.name.clone(), d.value.clone(), d.private))
+            .collect()
     };
     assert_eq!(strip(&again.declarations), strip(&module.declarations));
     assert_eq!(print_module_declarations(&again.declarations), printed);
@@ -86,14 +105,36 @@ fn a_material_is_checked_against_the_property_registry() {
 }
 "##;
     let module = read_module(bad);
-    let messages: Vec<_> = module.diagnostics.iter().map(|d| (d.stable_code(), d.message.as_str())).collect();
+    let messages: Vec<_> = module
+        .diagnostics
+        .iter()
+        .map(|d| (d.stable_code(), d.message.as_str()))
+        .collect();
     assert_eq!(messages.len(), 5, "{messages:#?}");
-    assert!(messages[0].1.contains("has no field `density`"), "{messages:#?}");
-    assert!(messages[1].1.starts_with("`mass_density` is mass per unit volume"), "{messages:#?}");
-    assert!(messages[2].1.contains("`elastic` has no property `poisson`"), "{messages:#?}");
-    assert!(messages[3].1.contains("`fluid.law` is one of"), "{messages:#?}");
+    assert!(
+        messages[0].1.contains("has no field `density`"),
+        "{messages:#?}"
+    );
+    assert!(
+        messages[1]
+            .1
+            .starts_with("`mass_density` is mass per unit volume"),
+        "{messages:#?}"
+    );
+    assert!(
+        messages[2]
+            .1
+            .contains("`elastic` has no property `poisson`"),
+        "{messages:#?}"
+    );
+    assert!(
+        messages[3].1.contains("`fluid.law` is one of"),
+        "{messages:#?}"
+    );
     assert!(messages[4].1.contains("sRGB"), "{messages:#?}");
-    assert!(messages.iter().all(|(c, _)| c.starts_with("lang.module.material.")));
+    assert!(messages
+        .iter()
+        .all(|(c, _)| c.starts_with("lang.module.material.")));
 }
 
 #[test]
@@ -102,13 +143,19 @@ fn extends_copies_then_overrides_one_property_and_reaches_imports() {
     let dry = material(&files, "/w/lib/shop.module", "oak_dry").unwrap();
     assert_eq!(dry.chain, ["oak_dry", "oak"]);
     assert_eq!(dry.quantity(None, "mass_density").unwrap(), 650.0);
-    assert_eq!(dry.quantity(Some("elastic"), "youngs_modulus").unwrap(), 11e9);
+    assert_eq!(
+        dry.quantity(Some("elastic"), "youngs_modulus").unwrap(),
+        11e9
+    );
     assert_eq!(dry.quantity(Some("elastic"), "poisson_ratio").unwrap(), 0.3);
     assert_eq!(dry.color(), Some("#a0703c"));
     let frame = material(&files, "/w/lib/shop.module", "frame").unwrap();
     assert_eq!(frame.quantity(None, "mass_density").unwrap(), 7850.0);
     let missing = frame.quantity(Some("thermal"), "conductivity").unwrap_err();
-    assert_eq!(missing, "material `frame` (/w/lib/shop.module) has no `thermal.conductivity`");
+    assert_eq!(
+        missing,
+        "material `frame` (/w/lib/shop.module) has no `thermal.conductivity`"
+    );
 }
 
 #[test]
@@ -125,7 +172,10 @@ fn a_cycle_of_extends_is_refused() {
 fn imports_name_public_declarations_and_re_exports() {
     let files = files();
     let found = exported(&files, "/w/lib/shop.module", "structural").unwrap();
-    assert_eq!((found.file.as_str(), found.name.as_str()), ("/w/lib/steel.module", "s235"));
+    assert_eq!(
+        (found.file.as_str(), found.name.as_str()),
+        ("/w/lib/steel.module", "s235")
+    );
     let private = exported(&files, "/w/lib/shop.module", "scrap").unwrap_err();
     assert!(private.contains("private"), "{private}");
     let part = r#"import { oak as wood, scrap, nothing } from "./lib/shop.module""#;
@@ -162,5 +212,8 @@ fn a_study_reads_the_materials_a_part_imports() {
     }];
     let (materials, errors) = imported_materials(&files, "/w/study.fea", &items);
     assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(materials["oak"].quantity(None, "mass_density").unwrap(), 700.0);
+    assert_eq!(
+        materials["oak"].quantity(None, "mass_density").unwrap(),
+        700.0
+    );
 }

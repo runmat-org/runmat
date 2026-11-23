@@ -151,9 +151,14 @@ pub fn check(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError
             }
             let module = runmat_language::shared::read_module(text);
             for kind in runmat_language::shared::SharedKind::ALL {
-                let n = module.declarations.iter().filter(|d| d.kind == *kind).count();
+                let n = module
+                    .declarations
+                    .iter()
+                    .filter(|d| d.kind == *kind)
+                    .count();
                 if n > 0 {
-                    out.counts.insert(format!("{} declarations", kind.word()), n);
+                    out.counts
+                        .insert(format!("{} declarations", kind.word()), n);
                 }
             }
         }

@@ -92,10 +92,18 @@ pub fn print(path: &str, text: &str) -> Result<String, Vec<FeaSyntaxDiagnostic>>
             Some(design) if parsed.diagnostics.is_empty() => design,
             _ => return Err(parsed.diagnostics),
         };
-        let printed = runmat_circuit::syntax::print_circuit(&design)
-            .map_err(|e| vec![FeaSyntaxDiagnostic::coded("lang.module.print", Default::default(), e.0)])?;
+        let printed = runmat_circuit::syntax::print_circuit(&design).map_err(|e| {
+            vec![FeaSyntaxDiagnostic::coded(
+                "lang.module.print",
+                Default::default(),
+                e.0,
+            )]
+        })?;
         // The circuit printer writes the module's imports too; they are printed above.
-        for line in printed.lines().skip_while(|l| l.starts_with("import ") || l.is_empty()) {
+        for line in printed
+            .lines()
+            .skip_while(|l| l.starts_with("import ") || l.is_empty())
+        {
             out.push_str(line);
             out.push('\n');
         }
@@ -125,7 +133,9 @@ mod tests {
         files.insert("/w/shop.module".into(), SHOP.into());
         let formatted = crate::format::format_design("/w/shop.module", SHOP, &files).unwrap();
         assert!(
-            formatted.contains("// Woods.\n/// White oak\nmaterial oak = {\n    mass_density = 700 kg/m^3\n"),
+            formatted.contains(
+                "// Woods.\n/// White oak\nmaterial oak = {\n    mass_density = 700 kg/m^3\n"
+            ),
             "{formatted}"
         );
         assert!(formatted.contains("private material scrap = { mass_density = 1 kg/m^3 }"));

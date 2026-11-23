@@ -71,7 +71,10 @@ fn exported_in(
     let key = format!("{file}#{name}");
     if seen.contains(&key) {
         seen.push(key);
-        return Err(format!("re-exports go round in a cycle: {}", seen.join(" → ")));
+        return Err(format!(
+            "re-exports go round in a cycle: {}",
+            seen.join(" → ")
+        ));
     }
     seen.push(key);
     let module = read(files, file)?;
@@ -107,7 +110,11 @@ fn exported_in(
         let target = files
             .locate(file, &item.from)
             .ok_or_else(|| format!("`{}` names no file", item.from))?;
-        let declared = item.symbol.as_ref().map(|(_, n)| n.as_str()).unwrap_or(name);
+        let declared = item
+            .symbol
+            .as_ref()
+            .map(|(_, n)| n.as_str())
+            .unwrap_or(name);
         return exported_in(files, &target, declared, seen);
     }
     Err(format!("`{file}` declares no `{name}`"))
@@ -168,7 +175,10 @@ fn material_in(
     let key = format!("{file}#{name}");
     if chain.contains(&key) {
         chain.push(key);
-        return Err(format!("`extends` goes round in a cycle: {}", chain.join(" → ")));
+        return Err(format!(
+            "`extends` goes round in a cycle: {}",
+            chain.join(" → ")
+        ));
     }
     chain.push(key);
     let module = read(files, file)?;
@@ -177,7 +187,11 @@ fn material_in(
         Some(d) => {
             return Err(format!(
                 "`{name}` in `{file}` is {} `{}`, not a material",
-                if d.kind.word().starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" },
+                if d.kind.word().starts_with(['a', 'e', 'i', 'o', 'u']) {
+                    "an"
+                } else {
+                    "a"
+                },
                 d.kind.word()
             ))
         }
@@ -198,9 +212,10 @@ fn material_in(
         }
     };
     let base = match material::extends(&decl) {
-        Some(base) => Some(material_in(files, file, base, chain).map_err(|e| {
-            format!("material `{name}` extends `{base}`: {e}")
-        })?),
+        Some(base) => Some(
+            material_in(files, file, base, chain)
+                .map_err(|e| format!("material `{name}` extends `{base}`: {e}"))?,
+        ),
         None => None,
     };
     Ok(material::applied(&decl, file, base.as_ref()))

@@ -92,16 +92,21 @@ impl Material {
 
 /// The material `decl` with `base` (its `extends` target, already applied) under it.
 pub fn applied(decl: &SharedDecl, file: &str, base: Option<&Material>) -> Material {
-    let mut fields: Vec<(String, SharedValue)> =
-        base.map(|b| b.fields.clone()).unwrap_or_default();
-    let written = decl.value.as_ref().and_then(SharedValue::as_record).unwrap_or(&[]);
+    let mut fields: Vec<(String, SharedValue)> = base.map(|b| b.fields.clone()).unwrap_or_default();
+    let written = decl
+        .value
+        .as_ref()
+        .and_then(SharedValue::as_record)
+        .unwrap_or(&[]);
     for (key, value) in written {
         if key == "extends" {
             continue;
         }
         match (fields.iter_mut().find(|(k, _)| k == key), value) {
             // An override inside a group replaces one property.
-            (Some((_, SharedValue::Record(old))), SharedValue::Record(new)) if is_material_group(key) => {
+            (Some((_, SharedValue::Record(old))), SharedValue::Record(new))
+                if is_material_group(key) =>
+            {
                 for (k, v) in new {
                     match old.iter_mut().find(|(ok, _)| ok == k) {
                         Some(slot) => slot.1 = v.clone(),
@@ -120,7 +125,10 @@ pub fn applied(decl: &SharedDecl, file: &str, base: Option<&Material>) -> Materi
     Material {
         name: decl.name.clone(),
         file: file.to_string(),
-        doc: decl.doc.clone().or_else(|| base.and_then(|b| b.doc.clone())),
+        doc: decl
+            .doc
+            .clone()
+            .or_else(|| base.and_then(|b| b.doc.clone())),
         fields,
         chain,
     }
@@ -132,7 +140,9 @@ pub fn extends(decl: &SharedDecl) -> Option<&str> {
 }
 
 fn names(list: impl Iterator<Item = &'static str>) -> String {
-    list.map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+    list.map(|n| format!("`{n}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Checks one material's fields.
@@ -240,7 +250,10 @@ fn property(
         diagnostics.push(diagnostic(
             "lang.module.material.unknown_field",
             span,
-            format!("`{group}` has no property `{name}`; it takes {}", names(known)),
+            format!(
+                "`{group}` has no property `{name}`; it takes {}",
+                names(known)
+            ),
         ));
         return;
     };
@@ -259,7 +272,9 @@ fn property(
                     "{}; `{unit}` measures something else",
                     entry.summary
                 ))),
-                Err(e) => diagnostics.push(wrong(&format!("written with an unknown unit `{unit}`: {e}"))),
+                Err(e) => diagnostics.push(wrong(&format!(
+                    "written with an unknown unit `{unit}`: {e}"
+                ))),
             }
         }
         (PropertyValueKind::Quantity(_), _) => {
@@ -271,10 +286,7 @@ fn property(
         }
         (PropertyValueKind::Word(words), v) => {
             if !v.as_word().is_some_and(|w| words.contains(&w)) {
-                diagnostics.push(wrong(&format!(
-                    "one of {}",
-                    names(words.iter().copied())
-                )))
+                diagnostics.push(wrong(&format!("one of {}", names(words.iter().copied()))))
             }
         }
     }

@@ -33,14 +33,19 @@ pub fn imported_materials(
     let known: Vec<UseItem> = uses
         .iter()
         .map(|u| {
-            let held = ModuleFiles::locate(scope, path, &u.from)
-                .is_some_and(|f| scope.module_texts.contains_key(&f) || {
+            let held = ModuleFiles::locate(scope, path, &u.from).is_some_and(|f| {
+                scope.module_texts.contains_key(&f) || {
                     // A folder the workspace indexes but no such module in it: report it.
-                    scope.scope.folders.contains_key(folder_of(&f)) && !scope.module_texts.is_empty()
-                });
+                    scope.scope.folders.contains_key(folder_of(&f))
+                        && !scope.module_texts.is_empty()
+                }
+            });
             if u.from.ends_with(".module") && !held {
                 // Not checked: the module is outside what this read holds.
-                UseItem { symbol: None, ..u.clone() }
+                UseItem {
+                    symbol: None,
+                    ..u.clone()
+                }
             } else {
                 u.clone()
             }
@@ -54,6 +59,11 @@ pub fn imported_materials(
 pub fn densities(materials: &BTreeMap<String, Material>) -> BTreeMap<String, Result<f64, String>> {
     materials
         .iter()
-        .map(|(local, m)| (format!("material.{local}"), m.quantity(None, "mass_density")))
+        .map(|(local, m)| {
+            (
+                format!("material.{local}"),
+                m.quantity(None, "mass_density"),
+            )
+        })
         .collect()
 }

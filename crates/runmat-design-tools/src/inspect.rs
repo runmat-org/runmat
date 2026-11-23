@@ -175,7 +175,9 @@ fn inspect_files(input: &InspectInput, files: &Files) -> Result<InspectOutput, T
         DesignKind::Part => part(&mut s, &input.path, text)?,
         DesignKind::Assembly => assembly(&mut s, &input.path, text, files)?,
         DesignKind::Drawing => drawing(&mut s, &input.path, text, files),
-        DesignKind::Circuit | DesignKind::Layout | DesignKind::Module => circuit(&mut s, &input.path, text, files)?,
+        DesignKind::Circuit | DesignKind::Layout | DesignKind::Module => {
+            circuit(&mut s, &input.path, text, files)?
+        }
     }
     Ok(s.out)
 }

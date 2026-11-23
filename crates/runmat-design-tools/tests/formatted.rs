@@ -49,7 +49,10 @@ fn design_files_are_formatted() {
         }
     }
     // More corpus roots (the private repo's Desktop fixtures), separated by `:`.
-    for extra in std::env::var("RUNMAT_FMT_ROOTS").unwrap_or_default().split(':') {
+    for extra in std::env::var("RUNMAT_FMT_ROOTS")
+        .unwrap_or_default()
+        .split(':')
+    {
         if let Ok(extra) = std::fs::canonicalize(extra) {
             roots.push(extra);
         }

@@ -440,7 +440,12 @@ pub fn fill_part_masses(
                 };
                 let configured = document.in_configuration(node.configuration.name.as_ref());
                 let (result, kernel) = regenerate_configured(document, &node.configuration);
-                let Ok(found) = integrate(&configured, &result, kernel.as_ref(), &declared(&file, files)) else {
+                let Ok(found) = integrate(
+                    &configured,
+                    &result,
+                    kernel.as_ref(),
+                    &declared(&file, files),
+                ) else {
                     continue;
                 };
                 if let Some(k) = content {
@@ -530,7 +535,12 @@ pub fn assembly_mass(
             };
             let configured = document.in_configuration(node.configuration.name.as_ref());
             let (result, kernel) = regenerate_configured(document, &node.configuration);
-            let found = integrate(&configured, &result, kernel.as_ref(), &declared(&file, files));
+            let found = integrate(
+                &configured,
+                &result,
+                kernel.as_ref(),
+                &declared(&file, files),
+            );
             if let (Some(k), Ok(part)) = (content, &found) {
                 kept::put(k, part.clone());
             }
@@ -619,12 +629,12 @@ mod tests {
         let one = report.total.clone().expect("the module gives a density");
         assert!((one.mass - 0.078).abs() < 1e-6, "{one:?}");
         // A module material without `mass_density` has no mass: the name table is not read.
-        let foam = text
-            .replace("{ steel }", "{ foam as steel }");
+        let foam = text.replace("{ steel }", "{ foam as steel }");
         let report = part_mass("/p/block.part", &foam, &files, None).unwrap();
         assert_eq!(report.total, None);
         assert!(
-            report.problems[0].contains("material `foam` (/p/lib/shop.module) has no `mass_density`"),
+            report.problems[0]
+                .contains("material `foam` (/p/lib/shop.module) has no `mass_density`"),
             "{:?}",
             report.problems
         );
@@ -638,8 +648,11 @@ mod tests {
             &scope,
         );
         assert!(
-            parsed.diagnostics.iter().any(|d| d.message.contains("`scrap` is private")
-                && d.stable_code() == "cad.import.invalid"),
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("`scrap` is private")
+                    && d.stable_code() == "cad.import.invalid"),
             "{:?}",
             parsed.diagnostics
         );
