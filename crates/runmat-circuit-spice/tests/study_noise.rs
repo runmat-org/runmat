@@ -57,8 +57,8 @@ fn the_section_prints_back_and_reads_to_the_same_design() {
     let d = design();
     let text = print_circuit(&d).unwrap();
     for line in [
-        "analysis hiss = noise { output = net.OUT, input = VIN, from = 1 Hz, to = 10 GHz, points = 50 }",
-        "analysis hot = temperature { of = hiss, values = [-40 degC, 27 degC, 85 degC] }",
+        "analysis hiss : noise = { output = net.OUT, input = VIN, from = 1 Hz, to = 10 GHz, points = 50 }",
+        "analysis hot : temperature = { of = hiss, values = [-40 degC, 27 degC, 85 degC] }",
         "measure ipk = { of = step, max = C1.\"1\", spec = { min = 900 uA, max = 1.1 mA } }",
         "measure density = { of = hiss, noise_density = net.OUT, at = 100 Hz, spec = { max = 5 nV } }",
     ] {
@@ -254,9 +254,9 @@ fn a_noise_run_stopped_at_its_grant_reports_what_it_spent() {
     // Only the noise analysis, with a grant too small for its operating point: the study
     // stops, and the operations the stopped run spent still count.
     let text = RC
-        .replace("        analysis step = tran { stop = 8 us, step = 10 ns }\n", "")
-        .replace("        analysis hot = temperature { of = hiss, values = [-40 degC, 27 degC, 85 degC] }\n", "")
-        .replace("        analysis warm = temperature { of = step, values = [0 degC, 50 degC] }\n", "")
+        .replace("        analysis step : tran = { stop = 8 us, step = 10 ns }\n", "")
+        .replace("        analysis hot : temperature = { of = hiss, values = [-40 degC, 27 degC, 85 degC] }\n", "")
+        .replace("        analysis warm : temperature = { of = step, values = [0 degC, 50 degC] }\n", "")
         .replace("        measure en_hot = { of = hot, output_noise = net.OUT }\n", "")
         .replace("        measure ipk = { of = step, max = C1.\"1\", spec = { min = 900 uA, max = 1.1 mA } }\n", "")
         .replace("        measure ipk_warm = { of = warm, max = C1.\"1\" }\n", "");

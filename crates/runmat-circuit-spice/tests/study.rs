@@ -13,12 +13,12 @@ pub const SECTION: &str = r#"
         source V5 = { p = net."+5V", dc = 5 V }
         source V3 = { p = net."+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
-        model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
+        spice_model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 5 % }
-        analysis step = tran { stop = 20 us, step = 10 ns }
-        analysis response = ac { from = 100 Hz, to = 100 MHz, points = 100 }
-        analysis spread = monte_carlo { of = response, runs = 400, seed = 7 }
+        analysis step : tran = { stop = 20 us, step = 10 ns }
+        analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 100 }
+        analysis spread : monte_carlo = { of = response, runs = 400, seed = 7 }
         probe = [net.IN, net.INF, net.AMP, net.AIN]
         measure gain = { of = response, gain = net.AIN, at = 1 kHz }
         measure f3db = { of = response, bandwidth = net.AIN }
@@ -61,8 +61,8 @@ fn section_reads_and_prints_back() {
     let printed = print_circuit(&design).unwrap();
     // Values print with their units, as an engineer writes them.
     for line in [
-        "analysis step = tran { stop = 20 us, step = 10 ns }",
-        "analysis response = ac { from = 100 Hz, to = 100 MHz, points = 100 }",
+        "analysis step : tran = { stop = 20 us, step = 10 ns }",
+        "analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 100 }",
         "tolerance capacitors = { match = \"C*\", value = 5 % }",
         "source VR = { p = net.VREF, dc = 4.096 V }",
         "pulse = { from = 250 mV, to = 1.75 V, delay = 2 us, rise = 10 ns, fall = 10 ns }",
@@ -91,8 +91,8 @@ fn section_reads_and_prints_back() {
 #[test]
 fn errors_name_the_statement() {
     let bad = daq_with_section().replace(
-        "analysis step = tran { stop = 20 us, step = 10 ns }",
-        "analysis step = transient { stop = 20 us }",
+        "analysis step : tran = { stop = 20 us, step = 10 ns }",
+        "analysis step : transient = { stop = 20 us }",
     );
     let parsed = parse_circuit("/p/daq.circuit", &bad);
     assert!(
