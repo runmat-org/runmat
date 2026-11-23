@@ -6,7 +6,7 @@ use crate::{
     AnalysisOperationCatalog, FeaDiagnostic, FeaDiagnosticLocation, FeaDiagnosticPhase,
     FeaModuleSource, FeaRelatedDiagnostic, LogicalSourcePath, ModuleRequest, SourceAvailability,
 };
-use crate::{FeaImportKind, FeaModuleItem, FeaSyntaxDiagnostic};
+use crate::{FeaModuleItem, FeaSyntaxDiagnostic};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn build_module_graph<H>(host: &H, request: ModuleGraphRequest) -> FeaModuleGraph
@@ -147,7 +147,7 @@ where
                     .items
                     .iter()
                     .filter_map(|item| match item {
-                        FeaModuleItem::Import(import) if import.kind != FeaImportKind::Function => {
+                        FeaModuleItem::Import(import) if !import.imports_functions() => {
                             Some(import.clone())
                         }
                         _ => None,
@@ -175,8 +175,11 @@ where
             self.edges.push(FeaModuleEdge {
                 source: path.clone(),
                 target: target.clone(),
-                kind: import.kind,
-                symbol: import.name.text.clone(),
+                names: import
+                    .names
+                    .iter()
+                    .map(|imported| imported.name.text.clone())
+                    .collect(),
                 span: import.span,
             });
             if let Some(cycle_start) = self

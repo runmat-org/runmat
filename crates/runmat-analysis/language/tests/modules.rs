@@ -14,7 +14,7 @@ fn compiler_loads_transitive_modules_and_binds_explicit_symbols() {
         .with_function("project/pulse.m", "pulse", Vec::new(), Vec::new())
         .with_module(
             "project/models/bracket.fea",
-            "import material steel from \"../materials/steel.fea\"\nmodel bracket {\n}\n",
+            "import { steel } from \"../materials/steel.fea\"\nmodel bracket {\n}\n",
             2,
         )
         .with_module(
@@ -24,7 +24,7 @@ fn compiler_loads_transitive_modules_and_binds_explicit_symbols() {
         );
     let root = source_module(
         "project/main.fea",
-        "import model bracket from \"./models/bracket.fea\"\nimport function pulse from \"./pulse.m\"\nstudy main {\nmodel = model.bracket\n}\n",
+        "import { bracket } from \"./models/bracket.fea\"\nimport { pulse } from \"./pulse.m\"\nstudy main {\nmodel = model.bracket\n}\n",
         1,
     );
     let program = FeaCompiler::new(&host).check_bindings(CheckRequest {
@@ -58,6 +58,92 @@ fn compiler_loads_transitive_modules_and_binds_explicit_symbols() {
     assert_eq!(program.symbol_uses[0].target.name, "bracket");
 }
 
+#[test]
+fn one_imported_name_binds_every_declaration_of_that_name_under_its_alias() {
+    let host = TestHost::default()
+        .with_function("project/pulse.m", "pulse", Vec::new(), Vec::new())
+        .with_module(
+            "project/library.fea",
+            "geometry bracket {\n}\nmesh bracket on geometry.bracket {\n}\nmodel mounting {\n}\n",
+            2,
+        );
+    let root = source_module(
+        "project/main.fea",
+        "import { bracket as part, mounting } from \"./library.fea\"\nimport { pulse as drive } from \"./pulse.m\"\nmodel main {\n    include model.mounting\n}\nstudy s {\n    mesh = mesh.part\n    load = drive\n}\n",
+        1,
+    );
+    let program = FeaCompiler::new(&host).check_bindings(CheckRequest {
+        modules: ModuleGraphRequest {
+            source_root: LogicalSourcePath::new("project").unwrap(),
+            root,
+        },
+    });
+    assert!(program.is_valid(), "{:#?}", program.diagnostics);
+    let main = LogicalSourcePath::new("project/main.fea").unwrap();
+    let mut keys = program.symbols[&main]
+        .keys()
+        .map(|key| (key.kind, key.name.as_str()))
+        .collect::<Vec<_>>();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            (FeaSymbolKind::Geometry, "part"),
+            (FeaSymbolKind::Mesh, "part"),
+            (FeaSymbolKind::Model, "main"),
+            (FeaSymbolKind::Model, "mounting"),
+            (FeaSymbolKind::Study, "s"),
+            (FeaSymbolKind::Function, "drive"),
+        ]
+    );
+    assert_eq!(
+        program.functions[&(main.clone(), "drive".to_string())]
+            .symbol
+            .as_str(),
+        "pulse"
+    );
+    let uses = program
+        .symbol_uses
+        .iter()
+        .filter(|usage| usage.module == main)
+        .map(|usage| (usage.target.kind, usage.target.name.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        uses,
+        [
+            (FeaSymbolKind::Model, "mounting"),
+            (FeaSymbolKind::Mesh, "bracket"),
+            (FeaSymbolKind::Function, "pulse"),
+        ]
+    );
+}
+
+#[test]
+fn importing_a_name_the_file_does_not_declare_is_an_error() {
+    let host = TestHost::default().with_module("project/library.fea", "model mounting {\n}\n", 2);
+    let root = source_module(
+        "project/main.fea",
+        "import { bracket } from \"./library.fea\"\n",
+        1,
+    );
+    let program = FeaCompiler::new(&host).check_bindings(CheckRequest {
+        modules: ModuleGraphRequest {
+            source_root: LogicalSourcePath::new("project").unwrap(),
+            root,
+        },
+    });
+    let messages = program
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "fea.binding.missing_export")
+        .map(|diagnostic| diagnostic.message.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        messages,
+        ["module `project/library.fea` does not declare `bracket`"]
+    );
+}
+
 // witness: FEA-AUTHORING-COMPOSITION-001/explicit_imports @
 //   shared_infrastructure/mesh_independent/source_check;
 //   boundary: Mock-host binding diagnostics identify cyclic imports, duplicate symbols and missing
@@ -67,18 +153,18 @@ fn compiler_reports_cycles_duplicates_and_missing_exports() {
     let host = TestHost::default()
         .with_module(
             "project/a.fea",
-            "import model b from \"./b.fea\"\nmodel a {\n}\n",
+            "import { b } from \"./b.fea\"\nmodel a {\n}\n",
             2,
         )
         .with_module(
             "project/b.fea",
-            "import model a from \"./a.fea\"\nmodel b {\n}\n",
+            "import { a } from \"./a.fea\"\nmodel b {\n}\n",
             3,
         )
         .with_module("project/materials.fea", "material aluminum {\n}\n", 4);
     let root = source_module(
         "project/main.fea",
-        "import model a from \"./a.fea\"\nimport material steel from \"./materials.fea\"\nmaterial steel {\n}\nmaterial steel {\n}\n",
+        "import { a } from \"./a.fea\"\nimport { steel } from \"./materials.fea\"\nmaterial steel {\n}\nmaterial steel {\n}\n",
         1,
     );
     let program = FeaCompiler::new(&host).check_bindings(CheckRequest {
@@ -110,7 +196,7 @@ fn compiler_rejects_imports_outside_the_declared_source_root() {
     let host = TestHost::default();
     let root = source_module(
         "project/main.fea",
-        "import material steel from \"../steel.fea\"\n",
+        "import { steel } from \"../steel.fea\"\n",
         1,
     );
     let program = FeaCompiler::new(&host).check_bindings(CheckRequest {

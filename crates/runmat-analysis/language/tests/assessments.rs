@@ -94,11 +94,8 @@ fn imported_assessment_requires_a_complete_logical_record() {
     use runmat_types::{OperationParameter, OperationParameterArity, OperationTypePattern};
     use std::collections::BTreeMap;
     let source = format!(
-        "import function verify from \"./verify.m\"\n{}",
-        BASE.replace(
-            "maximum = 1 mm",
-            "function = function.verify\n parameters = [1 mm]"
-        )
+        "import {{ verify }} from \"./verify.m\"\n{}",
+        BASE.replace("maximum = 1 mm", "function = verify\n parameters = [1 mm]")
     );
     let complete = OperationTypePattern::Record(BTreeMap::from([
         ("evaluated".into(), OperationTypePattern::LogicalScalar),

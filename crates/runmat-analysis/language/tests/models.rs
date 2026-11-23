@@ -29,9 +29,8 @@ model mounting {
 }
 "#;
     let source = r#"
-import geometry part from "./geometry.fea"
-import material steel from "./library.fea"
-import model mounting from "./library.fea"
+import { part } from "./geometry.fea"
+import { steel, mounting } from "./library.fea"
 
 model bracket {
     include model.mounting

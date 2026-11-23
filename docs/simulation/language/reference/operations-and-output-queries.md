@@ -109,12 +109,12 @@ canonical SI units: `1 mm` is passed as `0.001`, for example. A function assessm
 cannot also declare `minimum` or `maximum`.
 
 ```fea
-import function within_limit from "./within_limit.m"
+import { within_limit } from "./within_limit.m"
 
 // Inside a study, after declaring output.peak:
 assessment deflection {
     value = output.peak
-    function = function.within_limit
+    function = within_limit
     parameters = [1 mm]
     evidence = authored_samples
 }

@@ -1,4 +1,4 @@
-import function verify_peak from "./verify_peak.m"
+import { verify_peak } from "./verify_peak.m"
 geometry bracket {
     file = "./geometry/box.brep"
     units = m
@@ -63,7 +63,7 @@ study structural_harmonic {
     }
     assessment custom_deflection {
         value = output.peak
-        function = function.verify_peak
+        function = verify_peak
         parameters = [1 mm]
         evidence = authored_samples
     }

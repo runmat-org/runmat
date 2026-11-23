@@ -7,7 +7,7 @@ use lsp_types::{
     Range, SemanticToken, SemanticTokens, SymbolInformation, TextEdit, Url,
 };
 use runmat_analysis_language::CheckedFeaProgram;
-use runmat_language::semantic::{FeaDiagnosticSeverity, LogicalSourcePath};
+use runmat_language::semantic::{FeaDiagnosticSeverity, FeaSymbolKind, LogicalSourcePath};
 use runmat_lexer::fea::FeaToken;
 #[cfg(target_arch = "wasm32")]
 use runmat_parser::fea::parse_fea;
@@ -140,23 +140,49 @@ impl FeaDocumentAnalysis {
             .items
             .iter()
             .filter_map(|item| match item {
-                FeaModuleItem::Import(import) => Some(make_document_symbol(
-                    import.name.text.clone(),
-                    Some(format!("imported {}", import_kind_name(import.kind))),
-                    symbol_kind(import_kind_symbol(import.kind)),
-                    span_range(source, import.span),
-                    span_range(source, import.name.span),
-                )),
-                FeaModuleItem::Declaration(declaration) => Some(make_document_symbol(
+                FeaModuleItem::Import(import) => Some(
+                    import
+                        .names
+                        .iter()
+                        .map(|imported| {
+                            let local = imported.local();
+                            let kind = self.imported_kind(local.span);
+                            make_document_symbol(
+                                local.text.clone(),
+                                Some(format!("imported from {}", import.source)),
+                                symbol_kind(kind.unwrap_or(FeaSymbolKind::Model)),
+                                span_range(source, import.span),
+                                span_range(source, local.span),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+                FeaModuleItem::Declaration(declaration) => Some(vec![make_document_symbol(
                     declaration.name.text.clone(),
                     Some(declaration_kind_name(declaration.kind).to_string()),
                     symbol_kind(declaration_kind_symbol(declaration.kind)),
                     span_range(source, declaration.span),
                     span_range(source, declaration.name.span),
-                )),
+                )]),
                 FeaModuleItem::Error(_) => None,
             })
+            .flatten()
             .collect()
+    }
+
+    /// The kind an imported name binds in this module, from what the import resolved to: the
+    /// one kind it binds, or `None` when it binds several or none.
+    fn imported_kind(&self, local: Span) -> Option<FeaSymbolKind> {
+        let mut kinds = self
+            .program
+            .bound
+            .symbols
+            .get(&self.root)?
+            .values()
+            .filter(|symbol| symbol.span == local)
+            .map(|symbol| symbol.key.kind);
+        let kind = kinds.next()?;
+        kinds.next().is_none().then_some(kind)
     }
 
     pub fn workspace_symbols(&self, query: Option<&str>) -> Vec<SymbolInformation> {
@@ -221,7 +247,7 @@ impl FeaDocumentAnalysis {
         }));
         if let Some(symbols) = self.program.bound.symbols.get(&self.root) {
             items.extend(symbols.keys().map(|symbol| CompletionItem {
-                label: format!("{}.{}", symbol_kind_name(symbol.kind), symbol.name),
+                label: symbol_label(symbol),
                 detail: Some(format!("{} {}", symbol_kind_name(symbol.kind), symbol.name)),
                 kind: Some(completion_kind(symbol.kind)),
                 ..CompletionItem::default()

@@ -1,5 +1,5 @@
 use super::{parse_fea, FeaSyntaxDiagnostic};
-use crate::lexical::{FeaToken, FeaTokenKind, FeaTokenStream, FeaTriviaKind};
+use crate::lexical::{FeaKeyword, FeaToken, FeaTokenKind, FeaTokenStream, FeaTriviaKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeaFormatOptions {
@@ -264,9 +264,14 @@ impl<'a> Formatter<'a> {
 
     fn left_brace(&mut self, token: FeaToken) {
         self.flush_pending_inside_delimiter();
-        let record = self.statement_has_relation;
+        // `import { a, b as c } from …` lists names on one line, as a record does.
+        let record = self.statement_has_relation
+            || self.previous == Some(FeaTokenKind::Keyword(FeaKeyword::Import));
         if record {
             self.space_if_needed(token.kind);
+            if self.previous == Some(FeaTokenKind::Keyword(FeaKeyword::Import)) {
+                self.output.push(' ');
+            }
             self.write_indent();
             self.output.push('{');
             self.output.push(' ');
@@ -318,7 +323,7 @@ impl<'a> Formatter<'a> {
         let needs_space = (is_word(previous) && is_word(current))
             || (matches!(
                 previous,
-                FeaTokenKind::RightParen | FeaTokenKind::RightBracket
+                FeaTokenKind::RightParen | FeaTokenKind::RightBracket | FeaTokenKind::RightBrace
             ) && is_word(current))
             || (is_word(previous) && current == FeaTokenKind::LeftBracket);
         if needs_space && !self.line_start && !self.output.ends_with(' ') {

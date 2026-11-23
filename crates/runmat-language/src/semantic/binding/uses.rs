@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    FeaBlock, FeaCallArgument, FeaExpression, FeaExpressionKind, FeaModuleItem, FeaReference,
-    FeaStatementKind,
+    FeaBlock, FeaCallArgument, FeaExpression, FeaExpressionKind, FeaModuleItem, FeaName,
+    FeaReference, FeaStatementKind,
 };
 
 use crate::{
@@ -93,7 +93,7 @@ impl UseCollector<'_> {
                 FeaStatementKind::SourceParameterUpdate { target, value }
                 | FeaStatementKind::Requirement { target, value }
                 | FeaStatementKind::Assignment { target, value, .. } => {
-                    self.reference(target);
+                    self.namespaced(target);
                     self.expression(value);
                 }
                 FeaStatementKind::Use(reference) => self.reference(reference),
@@ -150,7 +150,27 @@ impl UseCollector<'_> {
         }
     }
 
+    /// A reference to a declaration (`material.aluminum`) or, by its bare name, to an imported
+    /// function (`impactPulse`).
     fn reference(&mut self, reference: &FeaReference) {
+        if let [name, ..] = reference.segments.as_slice() {
+            let key = FeaSymbolKey {
+                kind: FeaSymbolKind::Function,
+                name: name.text.clone(),
+            };
+            let symbols = self.symbols;
+            if let Some(symbol) = symbols
+                .get(self.module)
+                .and_then(|symbols| symbols.get(&key))
+            {
+                return self.push(symbol, name);
+            }
+        }
+        self.namespaced(reference);
+    }
+
+    /// A reference to a declaration by its namespace: `material.aluminum`.
+    fn namespaced(&mut self, reference: &FeaReference) {
         let [namespace, name, ..] = reference.segments.as_slice() else {
             return;
         };
@@ -161,13 +181,17 @@ impl UseCollector<'_> {
             kind,
             name: name.text.clone(),
         };
-        let Some(symbol) = self
-            .symbols
+        let symbols = self.symbols;
+        let Some(symbol) = symbols
             .get(self.module)
             .and_then(|symbols| symbols.get(&key))
         else {
             return;
         };
+        self.push(symbol, name);
+    }
+
+    fn push(&mut self, symbol: &BoundFeaSymbol, name: &FeaName) {
         let (target_module, target) = match &symbol.origin {
             FeaSymbolOrigin::Local => (symbol.module.clone(), symbol.key.clone()),
             FeaSymbolOrigin::Import {
@@ -209,7 +233,6 @@ fn symbol_kind(namespace: &str) -> Option<FeaSymbolKind> {
         FeaSymbolKind::Sweep,
         FeaSymbolKind::Execution,
         FeaSymbolKind::Table,
-        FeaSymbolKind::Function,
     ]
     .into_iter()
     .find(|kind| kind.namespace() == namespace)

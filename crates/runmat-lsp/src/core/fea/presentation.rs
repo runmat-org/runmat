@@ -1,6 +1,6 @@
 use lsp_types::{CompletionItemKind, Range, SymbolKind};
-use runmat_language::semantic::FeaSymbolKind;
-use runmat_parser::fea::{FeaDeclarationKind, FeaImportKind};
+use runmat_language::semantic::{FeaSymbolKey, FeaSymbolKind};
+use runmat_parser::fea::FeaDeclarationKind;
 use runmat_types::{OperationParameter, OperationParameterArity, OperationTypePattern, Span};
 
 use super::super::position::offset_to_position;
@@ -123,23 +123,16 @@ pub(super) const fn declaration_kind_symbol(kind: FeaDeclarationKind) -> FeaSymb
     }
 }
 
-pub(super) const fn import_kind_symbol(kind: FeaImportKind) -> FeaSymbolKind {
-    match kind {
-        FeaImportKind::Geometry => FeaSymbolKind::Geometry,
-        FeaImportKind::Mesh => FeaSymbolKind::Mesh,
-        FeaImportKind::Material => FeaSymbolKind::Material,
-        FeaImportKind::Model => FeaSymbolKind::Model,
-        FeaImportKind::Study => FeaSymbolKind::Study,
-        FeaImportKind::Sweep => FeaSymbolKind::Sweep,
-        FeaImportKind::Execution => FeaSymbolKind::Execution,
-        FeaImportKind::Function => FeaSymbolKind::Function,
-    }
-}
-
 pub(super) const fn declaration_kind_name(kind: FeaDeclarationKind) -> &'static str {
     symbol_kind_name(declaration_kind_symbol(kind))
 }
 
-pub(super) const fn import_kind_name(kind: FeaImportKind) -> &'static str {
-    symbol_kind_name(import_kind_symbol(kind))
+/// How a source names a symbol: `geometry.bracket` for a declaration, the bare name for an
+/// imported function.
+pub(super) fn symbol_label(key: &FeaSymbolKey) -> String {
+    if key.kind == FeaSymbolKind::Function {
+        key.name.clone()
+    } else {
+        format!("{}.{}", symbol_kind_name(key.kind), key.name)
+    }
 }

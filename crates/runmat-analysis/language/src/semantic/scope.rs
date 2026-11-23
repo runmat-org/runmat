@@ -25,13 +25,16 @@ pub(super) fn extend_module_scope(
 ) {
     if let Some(symbols) = bound.symbols.get(path) {
         for symbol in symbols.values() {
-            scope.insert_reference(
-                [
+            // An imported function is named bare (`impactPulse`); declarations by namespace.
+            let path = if symbol.key.kind == FeaSymbolKind::Function {
+                vec![symbol.key.name.clone()]
+            } else {
+                vec![
                     symbol.key.kind.namespace().to_string(),
                     symbol.key.name.clone(),
-                ],
-                FeaType::Declaration(symbol.key.kind),
-            );
+                ]
+            };
+            scope.insert_reference(path, FeaType::Declaration(symbol.key.kind));
             if symbol.key.kind == FeaSymbolKind::Geometry {
                 let FeaSymbolOrigin::Import {
                     target_module,
@@ -70,7 +73,7 @@ pub(super) fn extend_module_scope(
     for ((module, name), facts) in &bound.functions {
         if module == path {
             scope.insert_function(
-                ["function".to_string(), name.clone()],
+                [name.clone()],
                 FunctionSignature {
                     inputs: facts.inputs.clone(),
                     outputs: facts.outputs.clone(),

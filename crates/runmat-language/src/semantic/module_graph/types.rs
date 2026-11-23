@@ -2,7 +2,7 @@ use crate::{
     resolve_logical_path, FeaDiagnostic, FunctionRequest, LogicalPathError, LogicalSourcePath,
     SourceDigest, SourceIdentityError, SourceModule, SourceSymbol,
 };
-use crate::{FeaImportKind, FeaModuleItem, FeaSyntaxModule};
+use crate::{FeaModuleItem, FeaSyntaxModule};
 use runmat_types::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,8 +17,8 @@ pub struct ParsedFeaModule {
 pub struct FeaModuleEdge {
     pub source: LogicalSourcePath,
     pub target: LogicalSourcePath,
-    pub kind: FeaImportKind,
-    pub symbol: String,
+    /// The names the import takes from the target.
+    pub names: Vec<String>,
     pub span: Span,
 }
 
@@ -108,15 +108,17 @@ impl FeaModuleGraph {
                         let FeaModuleItem::Import(import) = item else {
                             return None;
                         };
-                        (import.kind == FeaImportKind::Function).then_some((module_path, import))
+                        import.imports_functions().then_some((module_path, import))
                     })
                 })
             })
-            .map(|(module_path, import)| {
-                Ok((
-                    resolve_logical_path(&self.source_root, module_path, &import.source)?,
-                    SourceSymbol::new(import.name.text.clone())?,
-                ))
+            .flat_map(|(module_path, import)| {
+                import.names.iter().map(move |imported| {
+                    Ok((
+                        resolve_logical_path(&self.source_root, module_path, &import.source)?,
+                        SourceSymbol::new(imported.name.text.clone())?,
+                    ))
+                })
             })
             .collect::<Result<std::collections::BTreeSet<_>, FunctionRequestError>>()
             .map(|requests| {

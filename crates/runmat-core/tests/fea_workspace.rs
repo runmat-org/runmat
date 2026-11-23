@@ -9,7 +9,7 @@ fn path(value: &str) -> LogicalSourcePath {
 }
 fn snapshot() -> FeaWorkspaceCapture {
     FeaWorkspaceCapture { files:vec![
-        FeaWorkspaceFile { path:path("main.fea"), version:"working:1".into(), bytes:b"import model supports from \"./supports.fea\"\nmodel assembly { include model.supports }\n".to_vec() },
+        FeaWorkspaceFile { path:path("main.fea"), version:"working:1".into(), bytes:b"import { supports } from \"./supports.fea\"\nmodel assembly { include model.supports }\n".to_vec() },
         FeaWorkspaceFile { path:path("supports.fea"), version:"working:2".into(), bytes:b"model supports {}\n".to_vec() },
     ] }
 }
@@ -23,7 +23,7 @@ fn candidate_checks_a_complete_module_move_without_changing_the_real_project() {
     let result = futures::executor::block_on(session.check_fea_workspace(FeaWorkspaceCheckRequest {
         snapshot:snapshot(), dependencies:vec![], edits:vec![
             FeaWorkspaceEdit::Rename { from:path("supports.fea"), to:path("shared.fea") },
-            FeaWorkspaceEdit::Write { path:path("main.fea"), bytes:b"import model supports from \"./shared.fea\"\nmodel assembly { include model.supports }\n".to_vec() },
+            FeaWorkspaceEdit::Write { path:path("main.fea"), bytes:b"import { supports } from \"./shared.fea\"\nmodel assembly { include model.supports }\n".to_vec() },
         ],
     })).unwrap();
     assert!(result.publication_valid, "{:?}", result.roots);
@@ -115,7 +115,7 @@ fn function_source_changes_check_all_importing_consumers() {
         capture.files.push(FeaWorkspaceFile {
             path: path(&format!("{name}.fea")),
             version: format!("base:{name}"),
-            bytes: b"import function pulse from \"./signals.m\"\n".to_vec(),
+            bytes: b"import { pulse } from \"./signals.m\"\n".to_vec(),
         });
     }
     capture.files.push(FeaWorkspaceFile {

@@ -1,5 +1,5 @@
 use crate::lexical::{FeaKeyword, FeaTokenKind};
-use crate::syntax::{FeaDeclarationKind, FeaExpressionKind, FeaImportKind, FeaName};
+use crate::syntax::{FeaDeclarationKind, FeaExpressionKind, FeaName};
 use runmat_types::Span;
 
 pub(super) enum BlockMemberEnd {
@@ -22,18 +22,22 @@ pub(super) fn declaration_kind(keyword: FeaKeyword) -> Option<FeaDeclarationKind
     })
 }
 
-pub(super) fn import_kind(kind: FeaTokenKind) -> Option<FeaImportKind> {
-    Some(match kind {
-        FeaTokenKind::Keyword(FeaKeyword::Geometry) => FeaImportKind::Geometry,
-        FeaTokenKind::Keyword(FeaKeyword::Mesh) => FeaImportKind::Mesh,
-        FeaTokenKind::Keyword(FeaKeyword::Material) => FeaImportKind::Material,
-        FeaTokenKind::Keyword(FeaKeyword::Model) => FeaImportKind::Model,
-        FeaTokenKind::Keyword(FeaKeyword::Study) => FeaImportKind::Study,
-        FeaTokenKind::Keyword(FeaKeyword::Sweep) => FeaImportKind::Sweep,
-        FeaTokenKind::Keyword(FeaKeyword::Execution) => FeaImportKind::Execution,
-        FeaTokenKind::Keyword(FeaKeyword::Function) => FeaImportKind::Function,
-        _ => return None,
-    })
+/// The kind words of the 0.7.2 `.fea` import (`import material aluminum from …`), which
+/// 0.7.4 reports with the list form to write.
+pub(super) fn is_import_kind_word(kind: FeaTokenKind) -> bool {
+    matches!(
+        kind,
+        FeaTokenKind::Keyword(
+            FeaKeyword::Geometry
+                | FeaKeyword::Mesh
+                | FeaKeyword::Material
+                | FeaKeyword::Model
+                | FeaKeyword::Study
+                | FeaKeyword::Sweep
+                | FeaKeyword::Execution
+                | FeaKeyword::Function
+        )
+    )
 }
 
 pub(super) fn is_name_token(kind: FeaTokenKind) -> bool {
