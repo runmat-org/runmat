@@ -45,7 +45,7 @@
     },
     {
       "name": "constant.language.assembly",
-      "match": "(?<![\\w])(?:false|none|true)(?![\\w])"
+      "match": "(?<![\\w])(?:false|true)(?![\\w])"
     },
     {
       "name": "variable.other.assignment.assembly",
@@ -126,7 +126,6 @@
         "scope": "constant.language.assembly",
         "words": [
           "false",
-          "none",
           "true"
         ]
       }

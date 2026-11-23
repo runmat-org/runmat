@@ -9,6 +9,7 @@ pub mod position;
 pub mod project;
 pub mod semantic;
 pub mod semantic_tokens;
+pub mod suggestion_fixes;
 pub mod unit_fixes;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod units_spec;

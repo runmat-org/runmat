@@ -15,8 +15,8 @@ const PLATE: &str = r#"part plate {
     }
     feature body = extrude(profile = sketch.s, distance = 10 mm)
     output plate = { body = feature.body.body, part_number = "PL-80" }
-    configuration wide = { width = 120 mm }
-    configuration narrow = { width = 40 mm }
+    configuration wide = { inputs = { width = 120 mm } }
+    configuration narrow = { inputs = { width = 40 mm } }
 }
 "#;
 
@@ -41,7 +41,7 @@ assembly stack {
         placement = offset(translation = [0 mm, 0 mm, input.gap])
         configuration = { select = named, name = wide }
     }
-    configuration tall = { overrides = { gap = 30 mm } }
+    configuration tall = { inputs = { gap = 30 mm } }
     configuration single = { suppress = ["upper"] }
 }
 "#;

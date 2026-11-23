@@ -49,7 +49,7 @@
     },
     {
       "name": "constant.language.part",
-      "match": "(?<![\\w])(?:false|none|true)(?![\\w])"
+      "match": "(?<![\\w])(?:false|true)(?![\\w])"
     },
     {
       "name": "variable.other.assignment.part",
@@ -196,7 +196,6 @@
         "scope": "constant.language.part",
         "words": [
           "false",
-          "none",
           "true"
         ]
       }

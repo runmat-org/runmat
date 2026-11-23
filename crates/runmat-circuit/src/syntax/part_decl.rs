@@ -22,9 +22,10 @@
 //! `footprint` declaration in the file or a library it uses (`package = gps_lcc18`), or a
 //! `.kicad_mod` file read in place for interop. `symbol` names a `symbol` declaration the part
 //! draws with; `body` is an MCAD `.part` or a STEP file over the footprint's 3D body; `nc`
-//! lists pads the part leaves without a pin. `package = none` declares a part with no footprint,
-//! such as a receptacle or a breaker wired in the field: its pins take no pads, and it appears
-//! on schematics, in netlists and in the BOM, but no board places it.
+//! lists pads the part leaves without a pin. `wiring = field` in place of `package` declares a
+//! part with no footprint, such as a receptacle or a breaker wired in the field: its pins take
+//! no pads, and it appears on schematics, in netlists and in the BOM, but no board places it.
+//! A part with neither `package` nor `wiring = field` is an error.
 
 use super::printer::{list, name, names, record, PrintError};
 use super::*;
@@ -91,20 +92,28 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
             "description" => part.description = text_of(value, span)?,
             "category" => part.category = text_of(value, span)?,
             "prefix" => part.prefix = text_of(value, span)?,
-            "package" => match value {
-                Expr::Reference(r) if r.segments().len() == 1 && r.segments()[0] == crate::library::catalog::NO_PACKAGE => {
-                    part.package = crate::library::catalog::NO_PACKAGE.into()
+            "package" => {
+                if crate::library::catalog::has_no_package(&part) {
+                    return Err(diagnostic(value.span(), format!("part `{}` is wired in the field (`wiring = field`) and takes no `package`", part.mpn)));
                 }
-                Expr::Reference(r) if r.segments().len() == 1 => part.footprint = Some(r.segments().remove(0)),
-                other => {
-                    let text = text_of(other, span)?;
-                    part.package = if text == crate::library::catalog::NO_PACKAGE {
-                        text
-                    } else {
-                        crate::library::footprint::canonical(&text)
+                match value {
+                    Expr::Reference(r) if r.segments() == ["none"] => {
+                        return Err(diagnostic(r.span(), format!("part `{}`: a part wired in the field writes `wiring = field` in place of `package = none`", part.mpn)))
                     }
+                    Expr::Reference(r) if r.segments().len() == 1 => part.footprint = Some(r.segments().remove(0)),
+                    other => part.package = crate::library::footprint::canonical(&text_of(other, span)?),
                 }
-            },
+            }
+            "wiring" => {
+                let word = text_of(value.clone(), span)?;
+                if word != crate::library::catalog::FIELD_WIRING {
+                    return Err(diagnostic(value.span(), format!("`wiring = {word}`: a part's `wiring` is `field`, for a part wired in the field with no footprint")));
+                }
+                if !part.package.is_empty() || part.footprint.is_some() {
+                    return Err(diagnostic(value.span(), format!("part `{}` has a `package` and takes no `wiring = field`", part.mpn)));
+                }
+                part.package = crate::library::catalog::NO_PACKAGE.into();
+            }
             "symbol" => part.symbol = Some(text_of(value, span)?),
             "body" => part.body = Some(text_of(value, span)?),
             "nc" => part.nc = words_of(Some(value), span)?,
@@ -124,7 +133,7 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
             other => {
                 return Err(diagnostic(
                     value.span(),
-                    format!("a part has no `{other}`; it takes manufacturer, description, category, prefix, package, symbol, body, datasheet, params, pins, nc and spice"),
+                    format!("a part has no `{other}`; it takes manufacturer, description, category, prefix, package or wiring, symbol, body, datasheet, params, pins, nc and spice"),
                 ))
             }
         }
@@ -132,7 +141,7 @@ pub(super) fn read(mpn: String, expr: Option<Expr>, span: Span) -> Read<PartReco
     if part.package.is_empty() && part.footprint.is_none() {
         return Err(diagnostic(
             span,
-            format!("part `{}` needs its `package`: a footprint, or `package = none` for a part wired in the field", part.mpn),
+            format!("part `{}` needs its `package`: a footprint, or `wiring = field` for a part wired in the field", part.mpn),
         ));
     }
     crate::library::catalog::check(&part).map_err(|m| diagnostic(span, m))?;
@@ -154,9 +163,10 @@ pub fn print(part: &PartRecord) -> Result<String, PrintError> {
     }
     match &part.footprint {
         Some(f) => entries.push(("package".into(), name(f))),
-        None if crate::library::catalog::has_no_package(part) => {
-            entries.push(("package".into(), crate::library::catalog::NO_PACKAGE.into()))
-        }
+        None if crate::library::catalog::has_no_package(part) => entries.push((
+            "wiring".into(),
+            crate::library::catalog::FIELD_WIRING.into(),
+        )),
         None => entries.push((
             "package".into(),
             quote(&crate::library::footprint::canonical(&part.package)),

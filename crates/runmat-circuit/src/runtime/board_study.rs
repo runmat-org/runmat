@@ -487,7 +487,7 @@ fn warpage(id: &str, source: &PcbFeaSource, layout: &str) -> String {
     let _ = writeln!(o, "geometry {id} {{");
     let _ = writeln!(o, "    pcb = \"./{layout}\"");
     let _ = writeln!(o, "    body = board");
-    let _ = writeln!(o, "    components = none");
+    let _ = writeln!(o, "    components = []");
     region(&mut o, "board", "face", &source.region, "exactly_one");
     let _ = writeln!(o, "}}\n");
     mesh(&mut o, id, "triangles", mesh_size(source));

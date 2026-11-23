@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { configurationInputsRule, fieldWiringRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -360,4 +360,23 @@ test('a simulation names its nets and pins by reference', () => {
   const expected = 'circuit c {\n    simulation sim {\n        model q = { file = "models.lib" }\n        source v1 = { p = net."+5V", n = net.GND, dc = 5 V }\n        probe = [net.VBAT, net."+5V", L1."1", U.A.OUT, U."IN+"]\n        measure ripple = { of = startup, peak_to_peak = net."+5V", from = 1 ms }\n        tolerance r = { match = "R*", value = 1 % }\n    }\n}\n';
   assert.equal(probePinsRule(text), expected);
   assert.equal(probePinsRule(expected), expected);
+});
+
+test('field_wiring: package = none becomes wiring = field', () => {
+  const text = 'part "BRK-20A" = {\n    manufacturer = "Sample"\n    package = none\n    symbol = breaker\n}\npart "X" = { package = "none", pins = [] }\npart "Y" = { package = nonexistent }\n';
+  const expected = 'part "BRK-20A" = {\n    manufacturer = "Sample"\n    wiring = field\n    symbol = breaker\n}\npart "X" = { wiring = field, pins = [] }\npart "Y" = { package = nonexistent }\n';
+  assert.equal(fieldWiringRule(text), expected);
+  assert.equal(fieldWiringRule(expected), expected);
+});
+
+test('configuration_inputs: input values go in the inputs record', () => {
+  const part = 'part p {\n    configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }\n    configuration plain = { suppress = [feature.round] }\n    configuration empty = {}\n}\n';
+  const expected = 'part p {\n    configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }\n    configuration plain = { suppress = [feature.round] }\n    configuration empty = {}\n}\n';
+  assert.equal(configurationInputsRule(part, 'part'), expected);
+  assert.equal(configurationInputsRule(expected, 'part'), expected);
+  const long = 'part p {\n    configuration wall = {\n        length = 6.1 m\n        height = 2.4 m\n        openings = [\n            1,\n        ]\n        description = "Wall A"\n    }\n}\n';
+  const longExpected = 'part p {\n    configuration wall = {\n        inputs = {\n            length = 6.1 m\n            height = 2.4 m\n            openings = [\n                1,\n            ]\n        }\n        description = "Wall A"\n    }\n}\n';
+  assert.equal(configurationInputsRule(long, 'part'), longExpected);
+  const assembly = 'assembly a {\n    configuration tall = { overrides = { gap = 30 mm }, suppress = [spare] }\n}\n';
+  assert.equal(configurationInputsRule(assembly, 'assembly'), 'assembly a {\n    configuration tall = { inputs = { gap = 30 mm }, suppress = [spare] }\n}\n');
 });

@@ -48,7 +48,7 @@ fn input_values(
         return Ok(BTreeMap::new());
     }
     let source =
-        format!("assembly values {{\n    configuration c = {{ overrides = {{ {values} }} }}\n}}\n");
+        format!("assembly values {{\n    configuration c = {{ inputs = {{ {values} }} }}\n}}\n");
     let parsed = parse_assembly("/values.assembly", &source);
     let read = parsed
         .document

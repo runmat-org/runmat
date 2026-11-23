@@ -71,6 +71,17 @@ When the installed RunMat doesn't meet that requirement, the project reports it 
 
 Comments start with `//` and run to the end of the line. Blank lines and indentation carry no meaning; the formatter writes four spaces per level.
 
+A doc comment starts with `///` and documents the statement on the next line. Consecutive `///` lines form one comment. The editor shows it when you hover over the name or a reference to it, beside the name in completion, and in the outline:
+
+```part
+part bracket {
+    /// The width across the flange, set by the mounting rail.
+    input width : length = 80 mm
+}
+```
+
+A blank line or a plain `//` line between a doc comment and its statement detaches the comment, and it then documents nothing.
+
 ## Statements
 
 A file holds one declaration (`part`, `assembly`, `drawing`, `circuit` or `layout`) with a block of statements. Most statements have one of three shapes:

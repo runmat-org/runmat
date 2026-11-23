@@ -46,6 +46,8 @@ export const RULES = [
   ['call_variants', 'A field that holds a variant in some records and a plain value in others writes the variant as a call, one with no fields included: `size = { size = iso, name = A3 }` becomes `size = iso(name = A3)`, `source = { source = scale }` becomes `source = scale()`, and `plane = { plane = explicit, … }`, `datum = { datum = feature, … }`, `at = { at = station, … }`, `select`, `tag`, `instance` and `curve` the same way.'],
   ['probe_pins', 'A simulation names its nets and pins by reference: `probe = ["net.+5V", "L1.1"]` becomes `probe = [net."+5V", L1."1"]`, and a measure, source or noise output written as text (`max = "RO.2"`) becomes a reference (`max = RO."2"`).'],
   ['routes', 'A layout writes each net\'s copper as one route: the `track`, `arc` and `via` statements of net `GND` become `route GND = { tracks = [ … ] vias = [ … ] }`, one track or via per line, and an arc is a track with `mid`. Copper with no net goes in one `route = { … }`. Routes follow the order the nets are declared in, the net-less route last.'],
+  ['field_wiring', 'A part wired in the field says so in place of a package: `package = none` becomes `wiring = field`.'],
+  ['configuration_inputs', 'A configuration\'s input values go in its `inputs` record, apart from its own settings: `configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }` becomes `configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }`, and an assembly configuration\'s `overrides = { … }` becomes `inputs = { … }`.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -581,6 +583,8 @@ const SINGLE_RULES = {
   routes: { dialects: ['circuit.layout'], apply: (text) => routesRule(text) },
   call_variants: { dialects: ['part', 'assembly', 'drawing'], apply: (text) => callVariantsRule(text) },
   probe_pins: { dialects: ['circuit'], apply: (text) => probePinsRule(text) },
+  configuration_inputs: { dialects: ['part', 'assembly'], apply: (text, dialect) => configurationInputsRule(text, dialect) },
+  field_wiring: { dialects: ['circuit', 'module'], apply: (text) => fieldWiringRule(text) },
 };
 
 /** The one rule `--only` names, or null for all of them. */
@@ -623,6 +627,11 @@ export function convertDesignSource(text, dialect, file = null) {
     if (modules !== imported) converter.note('module');
     out = modules;
   }
+  if (dialect === 'circuit' || dialect === 'module') {
+    const wired = fieldWiringRule(out);
+    if (wired !== out) converter.note('field_wiring');
+    out = wired;
+  }
   if (dialect === 'circuit') {
     const pins = probePinsRule(out);
     if (pins !== out) converter.note('probe_pins');
@@ -646,6 +655,11 @@ export function convertDesignSource(text, dialect, file = null) {
     const units = sheetUnitsRule(scoped);
     if (units !== scoped) converter.note('sheet_units');
     out = units;
+  }
+  if (dialect === 'part' || dialect === 'assembly') {
+    const configured = configurationInputsRule(out, dialect);
+    if (configured !== out) converter.note('configuration_inputs');
+    out = configured;
   }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     const called = callVariantsRule(out);
@@ -1259,6 +1273,71 @@ function simReference(raw) {
   if (head === 'net') return `net.${bare(rest) ? rest : JSON.stringify(rest)}`;
   if (['port', 'bus', 'harness', 'instance'].includes(head)) return null;
   return `${head}.${rest.split('.').every(bare) ? rest : JSON.stringify(rest)}`;
+}
+
+/** The keys a part configuration keeps for itself; every other key is an input's value. */
+const CONFIGURATION_KEYS = new Set(['inputs', 'suppress', 'features', 'part_number', 'description', 'properties']);
+
+/**
+ * `{ a, b }` on one line when it fits at `indent`, else one entry per line. `shift` indents
+ * an entry's own continuation lines further (entries moved one record deeper).
+ */
+function printedRecord(entries, indent, shift = '') {
+  const inline = `{ ${entries.join(', ')} }`;
+  if (!inline.includes('\n') && indent.length + inline.length <= 92) return inline;
+  const inner = `${indent}    `;
+  return `{\n${entries.map((entry) => `${inner}${entry.replace(/\n/g, `\n${shift}`)}`).join('\n')}\n${indent}}`;
+}
+
+/**
+ * Rule `configuration_inputs`: a part configuration's input values move into its `inputs`
+ * record, written first, and the reserved keys (`suppress`, `features`, `part_number`,
+ * `description`, `properties`) stay where they are. An assembly configuration's `overrides`
+ * record is renamed `inputs`.
+ */
+export function configurationInputsRule(text, dialect) {
+  for (;;) {
+    const t = tokenize(text);
+    let edit = null;
+    for (let i = 0; i < t.length && !edit; i++) {
+      if (t[i].kind !== 'ident' || t[i].text !== 'configuration') continue;
+      const before = prevSignificant(t, i - 1);
+      if (before >= 0 && !(t[before].kind === 'punct' && t[before].text === '{') && !t.slice(before + 1, i).some((x) => x.kind === 'nl')) continue;
+      const name = nextSignificant(t, i + 1);
+      if (!(t[name]?.kind === 'ident' || t[name]?.kind === 'string')) continue;
+      const eq = nextSignificant(t, name + 1);
+      if (!(t[eq]?.kind === 'punct' && t[eq].text === '=')) continue;
+      const open = nextSignificant(t, eq + 1);
+      if (!(t[open]?.kind === 'punct' && t[open].text === '{')) continue;
+      const close = closing(t, open);
+      if (close < 0) continue;
+      const items = splitItems(t, open, close, true).map((item) => entryParts(t, item));
+      if (items.some((item) => item === null)) continue;
+      const slice = (a, b) => text.slice(t[a].start, t[b - 1].end);
+      if (dialect === 'assembly') {
+        const overrides = items.find((item) => item.key === 'overrides');
+        if (overrides) edit = [t[overrides.keyIndex].start, t[overrides.keyIndex].end, 'inputs'];
+        continue;
+      }
+      const inputs = items.filter((item) => !CONFIGURATION_KEYS.has(item.key));
+      if (!inputs.length || items.some((item) => item.key === 'inputs')) continue;
+      const indent = lineIndent(t, i);
+      const inputText = printedRecord(inputs.map((item) => `${slice(item.keyIndex, item.valueEnd)}`), `${indent}    `, '    ');
+      const rest = items.filter((item) => CONFIGURATION_KEYS.has(item.key)).map((item) => slice(item.keyIndex, item.valueEnd));
+      const record = printedRecord([`inputs = ${inputText}`, ...rest], indent);
+      edit = [t[open].start, t[close].end, record];
+    }
+    if (!edit) return text;
+    text = text.slice(0, edit[0]) + edit[2] + text.slice(edit[1]);
+  }
+}
+
+/**
+ * Rule `field_wiring`: a part with no footprint writes `wiring = field` in place of
+ * `package = none` (decision 24a: design files have no `none`).
+ */
+export function fieldWiringRule(text) {
+  return text.replace(/\bpackage(\s*)=(\s*)(?:none|"none")(?![\w"])/g, 'wiring$1=$2field');
 }
 
 /**

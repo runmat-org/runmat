@@ -109,6 +109,8 @@ pub struct DesignDocumentAnalysis {
     uses: std::collections::BTreeMap<usize, modules::Resolved>,
     /// The files the host supplied: the folders this file can name designs in.
     files: DesignFiles,
+    /// The `///` doc comments and the statements they document.
+    docs: Vec<runmat_language::doc_comment::DocComment>,
 }
 
 impl DesignDocumentAnalysis {
@@ -151,7 +153,29 @@ impl DesignDocumentAnalysis {
             projection,
             uses,
             files: files.clone(),
+            docs: runmat_language::doc_comment::doc_comments(text),
         }
+    }
+
+    /// The `///` doc comment written above symbol `symbol`'s statement (a modifier such as
+    /// `private` or `export` may start the statement's line).
+    fn doc_of(&self, symbol: usize) -> Option<&str> {
+        let start = self.symbols.symbols[symbol].span.start;
+        let source = self.source();
+        self.docs
+            .iter()
+            .find(|doc| {
+                doc.target <= start
+                    && source
+                        .get(doc.target..start)
+                        .is_some_and(|between| !between.contains('\n'))
+            })
+            .map(|doc| doc.text.as_str())
+    }
+
+    /// The first line of a symbol's doc comment, for the outline and completion details.
+    fn doc_summary(&self, symbol: usize) -> Option<&str> {
+        self.doc_of(symbol).and_then(|doc| doc.lines().next())
     }
 
     #[cfg_attr(not(feature = "wasm"), allow(dead_code))] // the browser server's exports
@@ -217,9 +241,19 @@ impl DesignDocumentAnalysis {
             .collect()
     }
 
-    /// Quick fixes for the problems in `range`: units of the expected kind for a wrong unit.
+    /// Quick fixes for the problems in `range`: units of the expected kind for a wrong unit,
+    /// the replacement a message states, and the nearest name a message suggests.
     pub fn code_actions(&self, range: Range) -> Vec<lsp_types::CodeActionOrCommand> {
-        super::unit_fixes::unit_code_actions(&self.uri, self.source(), &self.diagnostics(), range)
+        let diagnostics = self.diagnostics();
+        let mut actions =
+            super::unit_fixes::unit_code_actions(&self.uri, self.source(), &diagnostics, range);
+        actions.extend(super::suggestion_fixes::suggestion_code_actions(
+            &self.uri,
+            self.source(),
+            &diagnostics,
+            range,
+        ));
+        actions
     }
 
     /// Tokens with the grammar's classes, before any compile: the first paint.
@@ -291,7 +325,10 @@ impl DesignDocumentAnalysis {
                     #[allow(deprecated)]
                     DocumentSymbol {
                         name: s.name.clone(),
-                        detail: Some(s.kind.clone()),
+                        detail: Some(match analysis.doc_summary(i) {
+                            Some(doc) => format!("{} · {doc}", s.kind),
+                            None => s.kind.clone(),
+                        }),
                         kind: symbol_kind(&s.kind),
                         tags: None,
                         deprecated: None,
@@ -541,6 +578,10 @@ impl DesignDocumentAnalysis {
             head.to_string()
         };
         let mut text = format!("```{}\n{}\n```", fence(self.dialect), head);
+        if let Some(doc) = self.doc_of(symbol) {
+            text.push_str("\n\n");
+            text.push_str(doc);
+        }
         let mut facts = self.facts(symbol);
         if self.dialect == Dialect::Circuit && s.kind == "component" {
             facts.extend(self.computed_facts(symbol));
@@ -888,7 +929,7 @@ impl DesignDocumentAnalysis {
             self.dialect,
             Dialect::Circuit | Dialect::CircuitLayout | Dialect::Module
         );
-        for s in &self.symbols.symbols {
+        for (index, s) in self.symbols.symbols.iter().enumerate() {
             let label = if circuit {
                 s.name.clone()
             } else {
@@ -904,6 +945,12 @@ impl DesignDocumentAnalysis {
                 label,
                 detail: Some(s.kind.clone()),
                 kind: Some(completion_kind(&s.kind)),
+                documentation: self.doc_of(index).map(|doc| {
+                    lsp_types::Documentation::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: doc.to_string(),
+                    })
+                }),
                 ..CompletionItem::default()
             });
         }
@@ -933,6 +980,12 @@ impl DesignDocumentAnalysis {
                         label: s.name.clone(),
                         detail: Some(s.kind.clone()),
                         kind: Some(completion_kind(&s.kind)),
+                        documentation: self.doc_of(i).map(|doc| {
+                            lsp_types::Documentation::MarkupContent(MarkupContent {
+                                kind: MarkupKind::Markdown,
+                                value: doc.to_string(),
+                            })
+                        }),
                         ..CompletionItem::default()
                     }
                 })

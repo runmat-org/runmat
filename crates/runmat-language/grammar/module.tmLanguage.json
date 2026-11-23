@@ -49,7 +49,7 @@
     },
     {
       "name": "constant.language.module",
-      "match": "(?<![\\w])(?:false|none|true)(?![\\w])"
+      "match": "(?<![\\w])(?:false|true)(?![\\w])"
     },
     {
       "name": "variable.other.assignment.module",
@@ -107,7 +107,6 @@
         "scope": "constant.language.module",
         "words": [
           "false",
-          "none",
           "true"
         ]
       }

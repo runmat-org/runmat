@@ -916,7 +916,8 @@ pub struct AssemblyPublish {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AssemblyConfiguration {
     pub name: ConfigurationName,
-    #[serde(default)]
+    /// The inputs' values in this configuration, written `inputs = { … }`.
+    #[serde(default, rename = "inputs")]
     pub overrides: BTreeMap<InputName, ValueExpr>,
     #[serde(default)]
     pub suppress: BTreeSet<String>,

@@ -302,7 +302,6 @@ pub fn lower_expr(
             match segments.as_slice() {
                 [word] if word == "true" => Ok(Json::Bool(true)),
                 [word] if word == "false" => Ok(Json::Bool(false)),
-                [word] if word == "none" => Ok(Json::Null),
                 [word] => Ok(Json::String(word.clone())),
                 _ => Err(LowerError::new(
                     expr.span(),
@@ -597,8 +596,9 @@ pub fn format_f64(value: f64) -> String {
     format!("{value}")
 }
 
-/// Words that read back as something other than a string.
-const NOT_BARE: &[&str] = &["true", "false", "none", "as", "volatile"];
+/// Words that read back as something other than a string. Design files have no `none` or
+/// `null` literal (decision 24): an absent value is a field left out, so `none` is a plain word.
+const NOT_BARE: &[&str] = &["true", "false", "as", "volatile"];
 
 /// Whether `text` lexes as one word (an identifier or keyword), so it can be printed without
 /// quotes and reads back as the same string.
@@ -663,7 +663,9 @@ pub fn print_json(value: &Json, hook: &dyn ValueSyntax, depth: usize) -> String 
         return text;
     }
     match value {
-        Json::Null => "none".into(),
+        // Absent: records and calls leave a null entry out ([`print_record`],
+        // [`print_arguments`]); a null anywhere else has no design spelling.
+        Json::Null => "{}".into(),
         Json::Bool(value) => value.to_string(),
         Json::Number(number) => number_text(number),
         Json::String(text) if is_bare_word(text) => text.clone(),
@@ -694,11 +696,15 @@ pub fn print_json(value: &Json, hook: &dyn ValueSyntax, depth: usize) -> String 
 
 /// Prints record entries as `{ key = value, … }` (or one entry per line when long).
 pub fn print_record(entries: &[(String, Json)], hook: &dyn ValueSyntax, depth: usize) -> String {
+    let entries: Vec<&(String, Json)> = entries
+        .iter()
+        .filter(|(_, value)| *value != Json::Null)
+        .collect();
     if entries.is_empty() {
         return "{}".into();
     }
     let printed: Vec<String> = entries
-        .iter()
+        .into_iter()
         .enumerate()
         .map(|(index, (key, value))| {
             let text = match value {
@@ -838,6 +844,7 @@ pub fn print_arguments(
 ) -> String {
     let printed: Vec<String> = entries
         .iter()
+        .filter(|(_, value)| *value != Json::Null)
         .map(|(key, value)| {
             format!(
                 "{} = {}",
@@ -898,7 +905,6 @@ mod tests {
             "keyword": "material",
             "flag": true,
             "off": false,
-            "nothing": null,
             "count": 3,
             "negative": -4,
             "big": 18446744073709551615u64,
@@ -914,6 +920,20 @@ mod tests {
         let back = lower_text(&text);
         assert_eq!(back.to_value(), value, "{text}");
         assert_eq!(back, json, "{text}");
+    }
+
+    #[test]
+    fn a_null_entry_is_left_out_and_none_is_a_plain_word() {
+        // Design files have no `none` literal (decision 24): an absent value is a field left
+        // out, and `none` reads as the word "none".
+        let value = serde_json::json!({ "kept": 1, "nothing": null, "word": "none" });
+        let json: Json = serde_json::from_value(value).unwrap();
+        let text = print_json(&json, &PlainData, 1);
+        assert_eq!(text, "{ kept = 1, word = none }");
+        assert_eq!(
+            lower_text(&text).to_value(),
+            serde_json::json!({ "kept": 1, "word": "none" })
+        );
     }
 
     #[test]

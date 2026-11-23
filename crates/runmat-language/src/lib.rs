@@ -6,6 +6,7 @@
 
 pub mod ast;
 pub mod dialect;
+pub mod doc_comment;
 pub mod document;
 pub mod edit;
 pub mod json;

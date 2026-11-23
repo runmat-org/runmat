@@ -45,7 +45,7 @@
     },
     {
       "name": "constant.language.circuit-layout",
-      "match": "(?<![\\w])(?:false|none|true)(?![\\w])"
+      "match": "(?<![\\w])(?:false|true)(?![\\w])"
     },
     {
       "name": "variable.other.assignment.circuit-layout",
@@ -141,7 +141,6 @@
         "scope": "constant.language.circuit-layout",
         "words": [
           "false",
-          "none",
           "true"
         ]
       }

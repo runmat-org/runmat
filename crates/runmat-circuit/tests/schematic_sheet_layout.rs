@@ -27,7 +27,7 @@ part "BKR-20A" = {
     manufacturer = "Sample Catalog",
     description = "Breaker, 1 pole, 20 A",
     category = breaker,
-    package = none,
+    wiring = field,
     symbol = breaker,
     pins = [
         { name = LINE, type = passive },
@@ -39,7 +39,7 @@ part "METER" = {
     manufacturer = "Sample Catalog",
     description = "Meter",
     category = meter,
-    package = none,
+    wiring = field,
     symbol = meter,
     pins = [
         { name = IN, type = passive },
@@ -51,7 +51,7 @@ part "RCPT" = {
     manufacturer = "Sample Catalog",
     description = "Receptacle",
     category = receptacle,
-    package = none,
+    wiring = field,
     pins = [
         { name = HOT, type = passive },
         { name = NEU, type = passive }

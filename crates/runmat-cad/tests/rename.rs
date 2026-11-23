@@ -23,7 +23,7 @@ const PLATE: &str = r#"part plate {
     feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1 mm)
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
     export deck = region(region = top)
-    configuration short = { width = 30 mm, suppress = [feature.round] }
+    configuration short = { inputs = { width = 30 mm }, suppress = [feature.round] }
     rollback_after = round
 }
 "#;

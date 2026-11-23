@@ -37,7 +37,7 @@ part bracket {
     location bore_to_edge = { from = feature.body.face.side(s1.l4), to = feature.mount.face.wall(a), distance = 15 mm ± 0.1 mm }
     finish seat = { on = [feature.body.face.start], ra = 1.6 um }
 
-    configuration long = { width = 120 mm, part_number = "BR-120" }
+    configuration long = { inputs = { width = 120 mm }, part_number = "BR-120" }
     configuration plain = { suppress = [feature.round], part_number = "BR-100-P" }
     configuration thick = { features = { body = { distance = 12 mm } }, part_number = "BR-100-T" }
 

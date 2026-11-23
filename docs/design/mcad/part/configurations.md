@@ -23,7 +23,7 @@ part bracket {
 
     output bracket = { body = feature.body.body, part_number = "BR-100" }
 
-    configuration long = { width = 120 mm, part_number = "BR-120", description = "Long bracket" }
+    configuration long = { inputs = { width = 120 mm }, part_number = "BR-120", description = "Long bracket" }
     configuration plain = { suppress = [feature.round], part_number = "BR-100-P" }
     configuration thick = { features = { body = { distance = 12 mm } }, part_number = "BR-100-T" }
 }
@@ -33,7 +33,7 @@ part bracket {
 
 | Field | Sets |
 |---|---|
-| `<input> = <value>` | An input's value: `width = 120 mm`. |
+| `inputs = { <input> = <value>, … }` | Inputs' values: `inputs = { width = 120 mm }`. An input written beside the other fields is an error that shows this form. |
 | `suppress = [feature.<name>, …]` | Features left out of the history in this configuration. |
 | `features = { <feature> = { <parameter> = <value> } }` | A feature's own parameters: `features = { body = { distance = 12 mm } }`. |
 | `features = { <feature> = { suppressed = false } }` | Brings back a feature the part writes with `suppressed = true`, so a member of the family can add a feature the default leaves out. |

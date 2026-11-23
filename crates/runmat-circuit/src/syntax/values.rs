@@ -539,7 +539,6 @@ pub(crate) fn key_text(text: &str) -> String {
 const RESERVED: &[&str] = &[
     "true",
     "false",
-    "none",
     "as",
     "volatile",
     "on",

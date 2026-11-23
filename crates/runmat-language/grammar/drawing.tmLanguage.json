@@ -45,7 +45,7 @@
     },
     {
       "name": "constant.language.drawing",
-      "match": "(?<![\\w])(?:false|none|true)(?![\\w])"
+      "match": "(?<![\\w])(?:false|true)(?![\\w])"
     },
     {
       "name": "variable.other.assignment.drawing",
@@ -111,7 +111,6 @@
         "scope": "constant.language.drawing",
         "words": [
           "false",
-          "none",
           "true"
         ]
       }

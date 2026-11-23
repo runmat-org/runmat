@@ -149,8 +149,9 @@ pub const STD_HEADER_WORD: &str = "std";
 /// Words that start a value statement in every design dialect.
 pub const VALUE_WORDS: &[&str] = &["let", "input", "property"];
 
-/// Reserved spellings in design values.
-pub const VALUE_LITERALS: &[&str] = &["true", "false", "none"];
+/// Reserved spellings in design values. There is no `none` or `null`: an absent value is a
+/// field left out (decision 24).
+pub const VALUE_LITERALS: &[&str] = &["true", "false"];
 
 /// Words that open a clause in a block header (`sketch profile on plane.base { … }`).
 pub const CLAUSE_WORDS: &[&str] = &["on", "of", "from", "over", "at", "in", "to", "as", "for"];

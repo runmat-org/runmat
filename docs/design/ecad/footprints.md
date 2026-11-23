@@ -203,14 +203,14 @@ A pin's `at` is the end that wires connect to, and `dir` is the way the pin runs
 
 ## Parts with no footprint
 
-A device wired in the field, such as a breaker, a receptacle or a light fixture, has no land pattern. Declare it with `package = none`. Its pins take no pads, it shows on schematics, in netlists and in the BOM, and ERC checks its connections; a board has nothing to place for it. A circuit made only of such parts is schematic only and needs no `.circuit.layout`:
+A device wired in the field, such as a breaker, a receptacle or a light fixture, has no land pattern. Declare it with `wiring = field` in place of `package`. Its pins take no pads, it shows on schematics, in netlists and in the BOM, and ERC checks its connections; a board has nothing to place for it. A circuit made only of such parts is schematic only and needs no `.circuit.layout`. A part with neither `package` nor `wiring = field` is an error, so a part with a forgotten footprint does not compile:
 
 ```circuit fragment
 part "RCPT-20A-TR" = {
     manufacturer = "Sample Catalog"
     description = "Duplex receptacle, NEMA 5-20R, tamper resistant"
     category = receptacle
-    package = none
+    wiring = field
     pins = [
         { name = HOT, type = passive },
         { name = NEU, type = passive },

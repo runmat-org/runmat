@@ -57,7 +57,7 @@
     },
     {
       "name": "constant.language.circuit",
-      "match": "(?<![\\w])(?:false|none|true)(?![\\w])"
+      "match": "(?<![\\w])(?:false|true)(?![\\w])"
     },
     {
       "name": "variable.other.assignment.circuit",
@@ -183,7 +183,6 @@
         "scope": "constant.language.circuit",
         "words": [
           "false",
-          "none",
           "true"
         ]
       }

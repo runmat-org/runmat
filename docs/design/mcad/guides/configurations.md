@@ -37,10 +37,18 @@ part angle_bracket {
 
     output angle_bracket = { body = feature.body.body, part_number = "AB-060", description = "Angle bracket, 60 mm" }
 
-    configuration long = { length = 90 mm, part_number = "AB-090", description = "Angle bracket, 90 mm" }
+    configuration long = {
+        inputs = { length = 90 mm }
+        part_number = "AB-090"
+        description = "Angle bracket, 90 mm"
+    }
     configuration thick = { features = { body = { distance = 6 mm } }, part_number = "AB-060-T", description = "Angle bracket, 6 mm plate" }
     configuration plain = { suppress = [feature.rib], part_number = "AB-060-P", description = "Angle bracket, no rib" }
-    configuration left = { bolt_at = 48 mm, part_number = "AB-060-L", description = "Angle bracket, left hand" }
+    configuration left = {
+        inputs = { bolt_at = 48 mm }
+        part_number = "AB-060-L"
+        description = "Angle bracket, left hand"
+    }
 }
 ```
 
@@ -122,7 +130,7 @@ assembly rack {
         placement = offset(translation = [0 mm, 150 mm, 0 mm])
     }
 
-    configuration wide = { overrides = { spacing = 90 mm }, suppress = [spare] }
+    configuration wide = { inputs = { spacing = 90 mm }, suppress = [spare] }
     display_state no_spare = { hidden = [spare] }
 }
 ```

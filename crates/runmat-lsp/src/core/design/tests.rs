@@ -615,3 +615,53 @@ fn a_direct_edit_the_test_kernel_cant_make_is_not_reported_as_an_error() {
         "{diagnostics:#?}"
     );
 }
+
+#[test]
+fn a_doc_comment_shows_in_the_hover_completion_and_outline() {
+    let text = BRACKET.replacen(
+        "    input width",
+        "    /// The bracket's width across the flange.\n    /// Set by the mounting rail.\n    input width",
+        1,
+    );
+    let analysis = analyze("/p/bracket.part", &text, &DesignFiles::new());
+    let hover = hover_text(&analysis, at(&text, "input.width", 0, 7));
+    assert!(
+        hover.contains("The bracket's width across the flange.\nSet by the mounting rail."),
+        "{hover}"
+    );
+    let items = analysis.completion_items(&at(&text, "input.width", 0, "input.".len()));
+    let width = items
+        .iter()
+        .find(|item| item.label == "width")
+        .unwrap_or_else(|| panic!("{:?}", labels(&items)));
+    assert!(
+        format!("{:?}", width.documentation).contains("Set by the mounting rail."),
+        "{:?}",
+        width.documentation
+    );
+    let outline = format!("{:?}", analysis.document_symbols());
+    assert!(
+        outline.contains("input · The bracket's width across the flange."),
+        "{outline}"
+    );
+}
+
+#[test]
+fn package_none_offers_the_field_wiring_rewrite() {
+    let text = "part \"RCPT-20A\" = {\n    manufacturer = \"Sample Catalog\"\n    package = none\n    pins = [{ name = HOT, type = passive }]\n}\n";
+    let analysis = analyze("/p/devices.module", text, &DesignFiles::new());
+    let at = at(text, "none", 0, 0);
+    let actions = analysis.code_actions(Range::new(at, at));
+    let titles: Vec<String> = actions
+        .iter()
+        .filter_map(|a| match a {
+            lsp_types::CodeActionOrCommand::CodeAction(a) => Some(a.title.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        titles.iter().any(|t| t == "Write wiring = field"),
+        "{titles:?} {:?}",
+        analysis.diagnostics()
+    );
+}

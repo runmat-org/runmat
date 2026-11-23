@@ -1,14 +1,15 @@
 //! Configurations: named variants of one part, held in the same file.
 //!
 //! ```text
-//! configuration long = { width = 120 mm }
+//! configuration long = { inputs = { width = 120 mm } }
 //! configuration analysis = { suppress = [feature.round, feature.h] }
-//! configuration small = { width = 60 mm, features = { h = { diameter = 3 mm } } }
+//! configuration small = { inputs = { width = 60 mm }, features = { h = { diameter = 3 mm } } }
 //! ```
 //!
-//! A configuration's record holds three kinds of entry:
+//! A configuration's record holds these entries:
 //!
-//! - `<input> = <value>`: the input's value in this configuration (an input override).
+//! - `inputs = { <input> = <value>, … }`: the inputs' values in this configuration (input
+//!   overrides). An input written beside the other entries is an error that shows this form.
 //! - `suppress = [feature.<id>, …]`: features left out of this configuration only.
 //! - `features = { <id> = { <field> = <value>, … } }`: a feature's own parameters in this
 //!   configuration, written as the fields of its definition (`extent = { distance = 12 mm }`
@@ -31,9 +32,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The record keys a configuration reserves; every other key is an input override.
+/// The record keys a configuration reserves; input overrides go in `inputs`.
 pub const RESERVED: &[&str] = &[
     "name",
+    "inputs",
     "suppress",
     "features",
     "part_number",
@@ -72,8 +74,8 @@ impl Serialize for Configuration {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("name", &self.name)?;
-        for (input, value) in &self.overrides {
-            map.serialize_entry(input.as_str(), value)?;
+        if !self.overrides.is_empty() {
+            map.serialize_entry("inputs", &self.overrides)?;
         }
         if !self.suppress.is_empty() {
             let list: Vec<ValueExpr> = self.suppress.iter().map(feature_reference).collect();
@@ -165,11 +167,23 @@ impl<'de> Deserialize<'de> for Configuration {
                         out.properties.insert(name, value);
                     }
                 }
-                input => {
-                    let value = ValueExpr::deserialize(value).map_err(|e| {
-                        D::Error::custom(format!("the value of input `{input}`: {e}"))
-                    })?;
-                    out.overrides.insert(InputName::new(input), value);
+                "inputs" => {
+                    let Value::Object(inputs) = value else {
+                        return Err(D::Error::custom(
+                            "`inputs` is a record of input values: `inputs = { width = 120 mm }`",
+                        ));
+                    };
+                    for (input, value) in inputs {
+                        let value = ValueExpr::deserialize(value).map_err(|e| {
+                            D::Error::custom(format!("the value of input `{input}`: {e}"))
+                        })?;
+                        out.overrides.insert(InputName::new(input), value);
+                    }
+                }
+                other => {
+                    return Err(D::Error::custom(format!(
+                        "a configuration has no `{other}`; an input's value goes in `inputs = {{ {other} = … }}`, beside `suppress`, `features`, `part_number`, `description` and `properties`"
+                    )))
                 }
             }
         }
@@ -376,7 +390,7 @@ mod tests {
     fn the_record_holds_inputs_suppressions_and_feature_parameters() {
         let c: Configuration = serde_json::from_value(json!({
             "name": "small",
-            "width": { "form": "quantity", "value": 60.0, "unit": "mm" },
+            "inputs": { "width": { "form": "quantity", "value": 60.0, "unit": "mm" } },
             "suppress": [{ "form": "reference", "path": ["feature", "round"] }],
             "features": { "h": { "diameter": { "form": "quantity", "value": 3.0, "unit": "mm" } } }
         }))
@@ -422,7 +436,7 @@ mod tests {
     fn a_configuration_carries_its_own_part_number_and_properties() {
         let c: Configuration = serde_json::from_value(json!({
             "name": "port",
-            "side": -1.0,
+            "inputs": { "side": -1.0 },
             "part_number": "FUS-WS-034",
             "description": "Windshield pane, left",
             "properties": { "finish": "clear coat" }
@@ -438,6 +452,16 @@ mod tests {
         assert_eq!(written["properties"]["finish"], "clear coat");
         let back: Configuration = serde_json::from_value(written).unwrap();
         assert_eq!(back, c);
+    }
+
+    #[test]
+    fn an_input_outside_inputs_is_an_error_that_shows_the_record() {
+        let flat = serde_json::from_value::<Configuration>(json!({ "name": "a", "width": 1.0 }));
+        let message = flat.unwrap_err().to_string();
+        assert!(
+            message.contains("an input's value goes in `inputs = { width = … }`"),
+            "{message}"
+        );
     }
 
     #[test]

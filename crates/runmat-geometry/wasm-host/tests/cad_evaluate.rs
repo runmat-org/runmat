@@ -11,7 +11,7 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
-const BLOCK: &str = "part block {\n    input length : length = 100 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.length, 0 mm])\n        l2 = line(start = [input.length, 0 mm], end = [input.length, 20 mm])\n        l3 = line(start = [input.length, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, part_number = \"BK-100\", material = material.aluminum_6061 }\n    configuration long = { length = 200 mm, part_number = \"BK-200\" }\n}\n";
+const BLOCK: &str = "part block {\n    input length : length = 100 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.length, 0 mm])\n        l2 = line(start = [input.length, 0 mm], end = [input.length, 20 mm])\n        l3 = line(start = [input.length, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, part_number = \"BK-100\", material = material.aluminum_6061 }\n    configuration long = { inputs = { length = 200 mm }, part_number = \"BK-200\" }\n}\n";
 
 #[test]
 fn a_block_weighs_its_volume_at_its_materials_density_in_each_configuration() {

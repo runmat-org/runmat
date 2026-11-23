@@ -70,7 +70,7 @@ part bracket {
 
     assign material.steel to feature.body.body
 
-    configuration long = { width = 120 mm, suppress = [feature.round_missing] }
+    configuration long = { inputs = { width = 120 mm }, suppress = [feature.round_missing] }
 
     link verifies feature.body to "checks/mass.fea#check.mass_budget"
 

@@ -64,6 +64,14 @@ The check reports *`body` ran but no longer makes `body.side(l9)`* as a root cau
 
 A circuit check reports ERC findings (unconnected pins, outputs driven together, missing power flags), and a board check adds DRC findings, unrouted connections and schematic changes the board has not taken yet. See [Rules and checks](/docs/ecad/circuit/rules-and-checks).
 
+## Quick fixes in the editor
+
+Where a fix is mechanical, the editor offers it on the underlined text, and every design file type offers the same fixes:
+
+- **Units.** A value whose unit measures the wrong quantity offers the same number in each unit the field takes.
+- **Replacements.** A message that says what to write in place of what is written offers that rewrite on the same line. For example, `package = none` reports that a part wired in the field writes `wiring = field` in place of `package = none`, and the fix rewrites the line.
+- **Nearest names.** A misspelled field or name whose message lists the names it takes, or asks *did you mean `width`?*, offers the closest name when it differs by a few letters.
+
 ## Checking from the command line
 
 `runmat check` checks a circuit or a board, prints each finding, and exits with status 1 when the file has an error, so a CI job or a coding agent can gate on it:
