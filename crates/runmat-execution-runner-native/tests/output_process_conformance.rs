@@ -480,16 +480,6 @@ async fn witness() {
                 std::env::consts::OS
             )),
         );
-        if requested == 1 {
-            verify_explicit_hook_attachment(
-                &client,
-                &config,
-                &durable_original,
-                &request,
-                &evidence.task.submission,
-            )
-            .await;
-        }
         request
             .validate_response(
                 &cold
@@ -511,6 +501,19 @@ async fn witness() {
             panic!("late cancellation changed durable accepted completion");
         };
         assert_eq!(retained, result);
+        // The hook checks run several worker jobs. Run them after the
+        // original job's retained completion is read, because that job keeps
+        // only the minimum retention window.
+        if requested == 1 {
+            verify_explicit_hook_attachment(
+                &client,
+                &config,
+                &durable_original,
+                &request,
+                &evidence.task.submission,
+            )
+            .await;
+        }
     }
     durable_poll::verify(&service, &config).await;
     live_prefix::verify(&service, &config, namespace.root()).await;
