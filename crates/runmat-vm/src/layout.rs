@@ -183,26 +183,9 @@ pub enum LayoutError {
     FunctionRemapCollision(FunctionId),
 }
 
+/// Derive the VM layout and check every ordered input declaration against
+/// its exact HIR owner and MIR body. Named-only functions keep the ordinary ABI.
 pub fn derive_layout(
-    hir: &HirAssembly,
-    mir: &MirAssembly,
-) -> Result<VmAssemblyLayout, LayoutError> {
-    mir.verify_legacy_function_inputs()
-        .map_err(LayoutError::OrderedInputLayout)?;
-    if let Some(function) = hir
-        .functions
-        .iter()
-        .find(|function| function.abi.ordered_inputs.is_some())
-    {
-        return Err(LayoutError::OrderedInputLayout(format!(
-            "HIR function {:?} requires ordered executable input support",
-            function.id
-        )));
-    }
-    derive_checked_layout(hir, mir)
-}
-
-pub(crate) fn derive_layout_selected_ordered_inputs(
     hir: &HirAssembly,
     mir: &MirAssembly,
 ) -> Result<VmAssemblyLayout, LayoutError> {

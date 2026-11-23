@@ -36,9 +36,9 @@ pub use bytecode::compile::{
     FrozenTestSuperclassInitialization,
 };
 pub use bytecode::{
-    compile, compile_selected_ordered_function_registry, compile_selected_ordered_inputs,
-    compile_semantic_function_registry, compile_semantic_function_registry_with_analysis,
-    compile_with_analysis, validate_compiled_parallel_contracts,
+    compile, compile_function_registry_with_layout, compile_semantic_function_registry,
+    compile_semantic_function_registry_with_analysis, compile_with_analysis,
+    validate_compiled_parallel_contracts,
 };
 
 /// Retain typed class declarations in a product without a callable or script

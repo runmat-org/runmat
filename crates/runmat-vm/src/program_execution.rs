@@ -32,7 +32,6 @@ mod request_future;
 mod semantic_identity;
 #[path = "program_execution/unit_admission.rs"]
 mod unit_admission;
-pub(crate) use unit_admission::admit_selected_compiler_unit;
 #[cfg(test)]
 pub(crate) use unit_admission::ordered_input_fixture;
 #[path = "program_execution/unit_sources.rs"]
@@ -982,9 +981,8 @@ async fn execute_parallel_region_values(
         .await
 }
 
-fn executable_wire_revision_with_ordered_inputs(
+fn executable_wire_revision(
     revisions: &runmat_execution::ExecutableComponentRevisions,
-    stage_ordered_inputs: bool,
 ) -> Result<crate::InstructionWireRevision, String> {
     let supported = revisions.analysis_schema
         == runmat_mir::analysis::ANALYSIS_STORE_SCHEMA_VERSION
@@ -997,16 +995,9 @@ fn executable_wire_revision_with_ordered_inputs(
         {
             return Ok(instruction);
         }
-        if stage_ordered_inputs {
-            if let Some(instruction) =
-                crate::InstructionWireRevision::staged_ordered_executable(revisions)
-            {
-                return Ok(instruction);
-            }
-        }
     }
     Err(format!(
-            "worker rejected stale executable component revisions: MIR actual {} expected {}; analysis actual {} expected {}; bytecode actual {} expected {}; VM layout actual {} expected {}; function registry actual {} expected {}; source map actual {} expected 2; contract actual {} expected {}; catalog actual {} expected {}. Supported bytecode/function-registry pairs are 27/19, 28/20, 33/25, 34/26 and 35/27. Rebuild the program with this RunMat version",
+            "worker rejected stale executable component revisions: MIR actual {} expected {}; analysis actual {} expected {}; bytecode actual {} expected {}; VM layout actual {} expected {}; function registry actual {} expected {}; source map actual {} expected 2; contract actual {} expected {}; catalog actual {} expected {}. Supported bytecode/function-registry pairs are 27/19, 28/20, 33/25, 34/26, 35/27 and 36/28. Rebuild the program with this RunMat version",
             revisions.mir_schema,
             runmat_mir::MIR_SCHEMA_VERSION,
             revisions.analysis_schema,

@@ -111,20 +111,19 @@ pub fn lower_executable(input: NativeLoweringInput<'_>) -> NativeCodegenResult<N
             "manifest analysis schema does not match the supplied AnalysisStore",
         ));
     }
-    if input.manifest.revisions.mir_schema != runmat_mir::MIR_SCHEMA_VERSION {
-        return Err(NativeCodegenError::new(
-            "native.lowering.mir_schema",
-            format!(
-                "Native IR received MIR schema {}; expected {}. Rebuild the program with this RunMat version",
-                input.manifest.revisions.mir_schema,
-                runmat_mir::MIR_SCHEMA_VERSION
-            ),
-        ));
-    }
-    input
-        .mir
-        .verify_legacy_function_inputs()
-        .map_err(|error| NativeCodegenError::new("native.lowering.mir_schema", error))?;
+    let mir_schema = input.manifest.revisions.mir_schema;
+    let verified = if mir_schema == runmat_mir::MIR_SCHEMA_VERSION {
+        input.mir.verify_legacy_function_inputs()
+    } else if mir_schema == runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION {
+        input.mir.verify_retained_ordered_function_inputs()
+    } else {
+        Err(format!(
+            "Native IR received MIR schema {mir_schema}; expected {} or {}. Rebuild the program with this RunMat version",
+            runmat_mir::MIR_SCHEMA_VERSION,
+            runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION,
+        ))
+    };
+    verified.map_err(|error| NativeCodegenError::new("native.lowering.mir_schema", error))?;
     let analysis_component = analysis::verify_analysis_component(input.analysis, input.manifest)?;
     let analysis = analysis::project_analysis(input.analysis, input.mir)?;
     super::requirements::validate_requirements(input.mir, input.manifest)?;
@@ -278,7 +277,7 @@ pub fn verify_against_mir(
     mir: &runmat_mir::MirAssembly,
     binding_names: Option<&std::collections::BTreeMap<runmat_types::BindingId, String>>,
 ) -> NativeCodegenResult<()> {
-    mir.verify_legacy_function_inputs()
+    mir.verify_retained_ordered_function_inputs()
         .map_err(|error| NativeCodegenError::new("native.ir.mir_schema", error))?;
     if assembly.class_declarations != super::super_constructor::lower(mir)? {
         return Err(NativeCodegenError::new(

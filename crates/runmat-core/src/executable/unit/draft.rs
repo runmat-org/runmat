@@ -126,7 +126,6 @@ impl ExecutableUnitDraft {
             layout: Rc::new(layout),
             functions,
             portable_selection: None,
-            selected_ordered_compiler_output: false,
             direct_code_cache: Default::default(),
             original_dependencies: Default::default(),
             imported_contract: None,

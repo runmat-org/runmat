@@ -259,13 +259,7 @@ impl SelectedBuildFile {
         };
         let source = &executable.source().text;
         let parser_options = ParserOptions::new(compatibility);
-        let parser_profile = if executable.is_selected_ordered_compiler_output() {
-            runmat_static_analysis::frontend::FrontendProfile::selected_ordered_inputs()
-                .parse_profile(parser_options)
-        } else {
-            parser_options.into()
-        };
-        let (parsed, help) = parse_with_function_help_profile(source, parser_profile)
+        let (parsed, help) = parse_with_function_help_profile(source, parser_options.into())
             .map_err(|e| format!("cannot read selected build-file declarations: {e}"))?;
         let parsed_functions = parsed
             .body

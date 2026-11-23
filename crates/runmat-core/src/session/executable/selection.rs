@@ -17,14 +17,6 @@ type SelectedInvocation<'a> =
     Result<RuntimeContinuationFuture<'a, RootedValueSequence>, RuntimeError>;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn ordered_compiler_requires_interpreter() -> RuntimeError {
-    runmat_runtime::build_runtime_error(
-        "the staged ordered compiler requires interpreter execution",
-    )
-    .with_identifier("RunMat:ExecutableBackend")
-    .build()
-}
-
 pub(super) struct FunctionStopSelection<'a> {
     pub(super) admitted: Box<runmat_vm::AdmittedExecutableUnit>,
     pub(super) source_owner: &'a runmat_runtime::source_context::SelectedProgramSourceOwner,
@@ -185,13 +177,6 @@ impl RunMatSession {
         requested_outputs: usize,
         #[cfg(not(target_arch = "wasm32"))] backend: crate::ExecutableBackendPolicy,
     ) -> SelectedInvocation<'a> {
-        if context.unit.is_selected_ordered_compiler_output() {
-            #[cfg(not(target_arch = "wasm32"))]
-            if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
-                return Err(ordered_compiler_requires_interpreter());
-            }
-            return self.construct_interpreted_entrypoint(context, requested_outputs);
-        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Native entrypoints do not expose workspace assignments as
@@ -254,13 +239,6 @@ impl RunMatSession {
                     Some(self.source_evaluator.dynamic_admission_port()),
                 ),
             );
-        }
-        if context.unit.is_selected_ordered_compiler_output() {
-            #[cfg(not(target_arch = "wasm32"))]
-            if backend == crate::ExecutableBackendPolicy::ForcedGenericNative {
-                return Err(ordered_compiler_requires_interpreter());
-            }
-            return self.construct_interpreted_procedure(context, target);
         }
         if self.program_service.is_authoring_build_file(context.unit) {
             return self.construct_interpreted_procedure(context, target);

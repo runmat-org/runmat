@@ -59,3 +59,7 @@ pub use terminator::*;
 /// Version 22 uses the selected method catalog for function-syntax statements.
 /// Version 23 combines those statements with dotted calls and superclass lists.
 pub const MIR_SCHEMA_VERSION: u16 = 24;
+
+/// MIR schema for executable units whose bodies retain ignored `~` input
+/// declarations. Units without them keep [`MIR_SCHEMA_VERSION`].
+pub const ORDERED_INPUT_MIR_SCHEMA_VERSION: u16 = 25;

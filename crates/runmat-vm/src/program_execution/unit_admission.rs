@@ -639,19 +639,6 @@ impl std::error::Error for ExecutableUnitAdmissionError {
 pub fn admit_executable_unit(
     bytes: &[u8],
 ) -> Result<AdmittedExecutableUnit, ExecutableUnitAdmissionError> {
-    admit_executable_unit_with_ordered_inputs(bytes, false)
-}
-
-pub(crate) fn admit_selected_compiler_unit(
-    bytes: &[u8],
-) -> Result<AdmittedExecutableUnit, ExecutableUnitAdmissionError> {
-    admit_executable_unit_with_ordered_inputs(bytes, true)
-}
-
-fn admit_executable_unit_with_ordered_inputs(
-    bytes: &[u8],
-    stage_ordered_inputs: bool,
-) -> Result<AdmittedExecutableUnit, ExecutableUnitAdmissionError> {
     let admission = ExecutableUnitEnvelope::admission(bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidHeader)?;
     admission
@@ -659,7 +646,7 @@ fn admit_executable_unit_with_ordered_inputs(
         .program
         .validate_current_compiler()
         .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
-    super::executable_wire_revision_with_ordered_inputs(&admission.revisions, stage_ordered_inputs)
+    super::executable_wire_revision(&admission.revisions)
         .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let envelope = ExecutableUnitEnvelope::from_canonical_bytes(bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
@@ -672,11 +659,8 @@ fn admit_executable_unit_with_ordered_inputs(
         .manifest
         .validate_for(&supported_sections)
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
-    let wire_revision = super::executable_wire_revision_with_ordered_inputs(
-        &envelope.manifest.revisions,
-        stage_ordered_inputs,
-    )
-    .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
+    let wire_revision = super::executable_wire_revision(&envelope.manifest.revisions)
+        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let mir_payload = envelope
         .component(ExecutableComponentKind::Mir)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;

@@ -22,8 +22,6 @@ use test_source_authority::{CapturedTestSourceAuthority, TestSourceSelection};
 
 enum ExecutableComposition<'a> {
     Default,
-    #[cfg(test)]
-    SelectedOrdered,
     Test(&'a CapturedTestSourceAuthority<'a>),
     Snapshot(
         &'a runmat_package::FrozenProjectHandoff,
@@ -1154,19 +1152,6 @@ impl RunMatSession {
         .await
     }
 
-    #[cfg(test)]
-    pub(super) async fn compile_selected_ordered_executable_unit(
-        &mut self,
-        source: crate::ExecutableSource,
-    ) -> Result<crate::ExecutableUnit, RunError> {
-        self.compile_executable_unit_inner(
-            Cow::Owned(source),
-            None,
-            ExecutableComposition::SelectedOrdered,
-        )
-        .await
-    }
-
     /// Compile one selected test source from its frozen run, while retaining
     /// the installed project's independent dependency/source authority.
     pub async fn compile_test_executable_unit(
@@ -1327,18 +1312,10 @@ impl RunMatSession {
         program_revision: Option<runmat_execution::ProgramRevision>,
         composition: ExecutableComposition<'_>,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
-        #[cfg(test)]
-        let selected_ordered = matches!(&composition, ExecutableComposition::SelectedOrdered);
-        let frontend = match &composition {
-            #[cfg(test)]
-            ExecutableComposition::SelectedOrdered => FrontendProfile::selected_ordered_inputs(),
-            _ => FrontendProfile::default(),
-        };
+        let frontend = FrontendProfile::default();
         let parse_profile = frontend.parse_profile(ParserOptions::new(self.compat_mode));
         let (test_authority, captured_snapshot, retained_primary) = match composition {
             ExecutableComposition::Default => (None, None, false),
-            #[cfg(test)]
-            ExecutableComposition::SelectedOrdered => (None, None, false),
             ExecutableComposition::Test(authority) => (Some(authority), None, false),
             ExecutableComposition::Snapshot(handoff, captured) => {
                 (None, Some((handoff, captured)), false)
@@ -1581,20 +1558,6 @@ impl RunMatSession {
                 .collect();
         }
         let sealed = draft.seal();
-        #[cfg(test)]
-        let sealed = if selected_ordered {
-            sealed
-                .with_selected_ordered_compiler_output()
-                .map_err(|error| {
-                    RunError::Runtime(
-                        build_runtime_error(error)
-                            .with_identifier("RunMat:ExecutableProduct")
-                            .build(),
-                    )
-                })?
-        } else {
-            sealed
-        };
         let unit = self
             .program_service
             .bind_original_dependencies(sealed)
@@ -2680,12 +2643,8 @@ mod source_discovery_tests {
             path.to_str().unwrap(),
             text,
         );
-        assert!(
-            futures::executor::block_on(session.compile_executable_unit(&source, None,)).is_err()
-        );
-        let unit =
-            futures::executor::block_on(session.compile_selected_ordered_executable_unit(source))
-                .expect("compile through the selected Core frontend");
+        let unit = futures::executor::block_on(session.compile_executable_unit(&source, None))
+            .expect("compile ignored inputs through the default Core frontend");
         let primary = unit.primary_source_id().unwrap();
         for (name, fixed, named, source_is_primary) in
             [("observeTask", 1, 0, true), ("helper", 2, 1, false)]

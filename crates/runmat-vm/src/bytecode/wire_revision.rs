@@ -12,18 +12,19 @@ pub enum InstructionWireRevision {
     // The unpublished free-only checkpoint and its dotted successor share
     // one authored-argument wire. Older stock pairs cannot carry either.
     AuthoredArguments,
-    /// Reserved compiler-product pairing. Public matching and the standalone
-    /// bytecode codecs do not admit this revision.
+    /// Executable units whose functions carry ignored `~` input positions.
+    /// The standalone bytecode codecs do not carry this revision.
     OrderedInputs,
 }
 
 impl InstructionWireRevision {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Legacy,
         Self::DisplayFacts,
         Self::AutomaticStatement,
         Self::DirectSuperclasses,
         Self::AuthoredArguments,
+        Self::OrderedInputs,
     ];
 
     /// Choose the paired wire for fresh compiler output. Imported artifacts
@@ -76,16 +77,14 @@ impl InstructionWireRevision {
         (revisions.mir_schema == mir && revisions.vm_layout_schema == layout).then_some(instruction)
     }
 
-    pub(crate) fn staged_ordered_executable(
-        revisions: &runmat_execution::ExecutableComponentRevisions,
-    ) -> Option<Self> {
-        let revision = Self::OrderedInputs;
-        let (mir, layout) = revision.executable_layout_schemas();
-        (revisions.mir_schema == mir
-            && revisions.vm_layout_schema == layout
-            && revisions.bytecode_schema == revision.bytecode_schema()
-            && revisions.function_registry_schema == revision.function_registry_schema())
-        .then_some(revision)
+    /// Select the ordered-input pair when any compiled body carries ignored
+    /// `~` positions. That pair is a superset of every earlier instruction wire.
+    pub fn with_ordered_inputs(self, has_ordered_inputs: bool) -> Self {
+        if has_ordered_inputs {
+            Self::OrderedInputs
+        } else {
+            self
+        }
     }
 
     /// The MIR and frame-layout component revisions that accompany this pair.
@@ -97,7 +96,7 @@ impl InstructionWireRevision {
             | Self::AutomaticStatement
             | Self::DirectSuperclasses
             | Self::AuthoredArguments => (24, 5),
-            Self::OrderedInputs => (25, 6),
+            Self::OrderedInputs => (runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION, 6),
         }
     }
 

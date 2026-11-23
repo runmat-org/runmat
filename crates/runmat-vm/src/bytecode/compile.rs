@@ -50,7 +50,7 @@ pub fn compile(
     entrypoint: EntrypointId,
 ) -> Result<Bytecode, CompileError> {
     let analysis = runmat_mir::analysis::analyze_assembly(mir);
-    compile_with_bound_analysis(hir, mir, entrypoint, &analysis, false)
+    compile_with_bound_analysis(hir, mir, entrypoint, &analysis)
 }
 
 /// Compile bytecode while binding the authoritative whole-function semantic
@@ -61,18 +61,7 @@ pub fn compile_with_analysis(
     entrypoint: EntrypointId,
     analysis: &runmat_mir::analysis::AnalysisStore,
 ) -> Result<Bytecode, CompileError> {
-    compile_with_bound_analysis(hir, mir, entrypoint, analysis, false)
-}
-
-/// Build a selected script together with its ordered function declarations.
-/// A marked function is never flattened into an ordinary workspace entry.
-pub fn compile_selected_ordered_inputs(
-    hir: &HirAssembly,
-    mir: &MirAssembly,
-    entrypoint: EntrypointId,
-    analysis: &runmat_mir::analysis::AnalysisStore,
-) -> Result<Bytecode, CompileError> {
-    compile_with_bound_analysis(hir, mir, entrypoint, analysis, true)
+    compile_with_bound_analysis(hir, mir, entrypoint, analysis)
 }
 
 fn compile_with_bound_analysis(
@@ -80,7 +69,6 @@ fn compile_with_bound_analysis(
     mir: &MirAssembly,
     entrypoint: EntrypointId,
     analysis: &runmat_mir::analysis::AnalysisStore,
-    ordered_inputs: bool,
 ) -> Result<Bytecode, CompileError> {
     // Retain the typed context failure before layout's broader structural
     // validation formats its diagnostic as text.
@@ -92,12 +80,8 @@ fn compile_with_bound_analysis(
     }
     #[cfg(feature = "native-accel")]
     let stage_analysis = crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis);
-    let layout = if ordered_inputs {
-        crate::layout::derive_layout_selected_ordered_inputs(hir, mir)
-    } else {
-        derive_layout(hir, mir)
-    }
-    .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
+    let layout = derive_layout(hir, mir)
+        .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
     if layout
         .entrypoints
         .get(&entrypoint)
@@ -127,6 +111,11 @@ fn compile_with_bound_analysis(
                 .values()
                 .flat_map(|function| &function.instructions),
         ),
+    )
+    .with_ordered_inputs(
+        bound_functions
+            .values()
+            .any(|function| function.ordered_inputs.is_some()),
     );
     function_registry.artifact_revision = artifact_revision;
     #[cfg(feature = "native-accel")]
@@ -857,16 +846,15 @@ pub fn compile_frozen_test_semantic_function_registry_with_analysis(
     )
 }
 
-/// Retain selected semantic functions and the exact layout needed by their
-/// owning compiler. These are in-memory results, not a wire-format opt-in.
-pub fn compile_selected_ordered_function_registry(
+/// Compile semantic functions together with the exact layout that checked
+/// their ordered input declarations.
+pub fn compile_function_registry_with_layout(
     hir: &HirAssembly,
     mir: &MirAssembly,
     analysis: &runmat_mir::analysis::AnalysisStore,
 ) -> Result<(FunctionRegistry, crate::layout::VmAssemblyLayout), CompileError> {
-    let layout = crate::layout::derive_layout_selected_ordered_inputs(hir, mir).map_err(|err| {
-        CompileError::new(format!("failed to derive selected VM layout: {err:?}"))
-    })?;
+    let layout = derive_layout(hir, mir)
+        .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
     let functions = compile_semantic_functions(
         hir,
         mir,

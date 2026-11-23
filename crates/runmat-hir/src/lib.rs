@@ -38,7 +38,7 @@ pub use hir::{
     RUN_BUILTIN_NAME, SPAWN_EXTENSION_NAME, TEST_CLASS_REGISTRATION_BUILTIN_NAME,
 };
 pub use ids::{BindingId, ClassId, EntrypointId, ExprId, FunctionId, ModuleId, SourceId, StmtId};
-pub use lowering::{lower, lower_selected_ordered_inputs};
+pub use lowering::lower;
 pub use lowering_context::{
     FunctionOutputArity, LoweringContext, ScriptVaultCallPolicy, WorkspaceBindingView,
 };

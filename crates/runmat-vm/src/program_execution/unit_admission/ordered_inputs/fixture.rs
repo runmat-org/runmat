@@ -13,7 +13,7 @@ pub(crate) const SOURCE_PATH: &str = "selected.m";
 pub(crate) fn admit(
     bytes: &[u8],
 ) -> Result<super::super::AdmittedExecutableUnit, super::super::ExecutableUnitAdmissionError> {
-    super::super::admit_selected_compiler_unit(bytes)
+    super::super::admit_executable_unit(bytes)
 }
 
 pub(crate) fn json(value: &impl serde::Serialize) -> Vec<u8> {

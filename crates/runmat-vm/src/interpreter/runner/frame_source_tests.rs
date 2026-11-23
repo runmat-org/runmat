@@ -212,8 +212,7 @@ end
             .abi
             .ordered_inputs = abi.ordered_inputs.clone();
     }
-    let selected_mir =
-        runmat_mir::lowering::lower_assembly_selected_ordered_inputs(&hir.assembly).unwrap();
+    let selected_mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
     let selected_analysis = runmat_mir::analysis::analyze_assembly(&selected_mir);
     assert!(crate::compile_semantic_function_registry_with_analysis(
         &hir.assembly,
@@ -221,7 +220,7 @@ end
         &selected_analysis,
     )
     .is_err());
-    let (mut live_registry, _) = crate::compile_selected_ordered_function_registry(
+    let (mut live_registry, _) = crate::compile_function_registry_with_layout(
         &hir.assembly,
         &selected_mir,
         &selected_analysis,
@@ -277,8 +276,7 @@ end
         .unwrap();
     let staged_product = std::sync::Arc::<[u8]>::from(staged_bytes.clone());
     assert!(crate::SelectedExecutableCode::admit(staged_product.clone()).is_err());
-    let selected_product =
-        crate::SelectedExecutableCode::admit_selected_compiler(staged_product).unwrap();
+    let selected_product = crate::SelectedExecutableCode::admit(staged_product).unwrap();
     assert!(selected_product.body_digest(unselected).is_some());
 
     // The full declaration/analysis/layout components are retained for this
@@ -286,10 +284,9 @@ end
     let mut selected_registry = registry.clone();
     assert!(selected_registry.remove(variadic).is_some());
     let selected_only = fixture.envelope(&mir, &selected_registry, OrderedInputs);
-    let code = crate::SelectedExecutableCode::admit_selected_compiler(
-        selected_only.canonical_bytes().unwrap().into(),
-    )
-    .unwrap();
+    let code =
+        crate::SelectedExecutableCode::admit(selected_only.canonical_bytes().unwrap().into())
+            .unwrap();
     assert!(code.body_digest(origin).is_some());
     assert!(code.body_digest(unselected).is_none());
 
@@ -298,10 +295,8 @@ end
         .manifest
         .regions
         .push(fixture::claim_region(unselected.function));
-    let error = crate::SelectedExecutableCode::admit_selected_compiler(
-        claimed.canonical_bytes().unwrap().into(),
-    )
-    .unwrap_err();
+    let error = crate::SelectedExecutableCode::admit(claimed.canonical_bytes().unwrap().into())
+        .unwrap_err();
     assert!(
         error.contains("absent from the executable registry"),
         "{error}"
@@ -318,10 +313,8 @@ end
         ..fixture
     }
     .envelope(&mir, &selected_registry, OrderedInputs);
-    let error = crate::SelectedExecutableCode::admit_selected_compiler(
-        damaged.canonical_bytes().unwrap().into(),
-    )
-    .unwrap_err();
+    let error = crate::SelectedExecutableCode::admit(damaged.canonical_bytes().unwrap().into())
+        .unwrap_err();
     assert!(error.contains("VM binding slot"), "{error}");
 
     let staged = fixture::admit(&staged_bytes).unwrap();

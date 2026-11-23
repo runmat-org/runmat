@@ -65,28 +65,24 @@ fn compile_script(text: &str, profile: FrontendProfile) -> ExecutableUnit {
     .unwrap()
 }
 
+fn tuple(envelope: &runmat_execution::ExecutableUnitEnvelope) -> (u16, u16, u16, u16) {
+    let revisions = &envelope.manifest.revisions;
+    (
+        revisions.mir_schema,
+        revisions.vm_layout_schema,
+        revisions.bytecode_schema,
+        revisions.function_registry_schema,
+    )
+}
+
 #[test]
-fn staged_ordered_encoder_keeps_diagnostic_mir_without_widening_registry() {
+fn portable_encoder_selects_ordered_inputs_for_ignored_input_bodies() {
     let unit = compile_script(
         "x = 1;\nfunction y = named(a)\ny = a;\nend\nfunction y = skipped(~, a)\ny = a;\nend\n",
-        FrontendProfile::selected_ordered_inputs(),
+        FrontendProfile::default(),
     );
     let current = unit.compiled_current_body_ids().unwrap();
     let primary = Some(unit.primary_source_id().unwrap());
-    assert!(!unit.is_selected_ordered_compiler_output());
-    assert!(unit
-        .staged_ordered_portable_primary_source_envelope(
-            &current,
-            primary,
-            InteropManifest::empty()
-        )
-        .is_err());
-    let unit = unit.with_selected_ordered_compiler_output().unwrap();
-    let error = unit
-        .portable_primary_source_envelope(&current, primary, InteropManifest::empty())
-        .unwrap_err();
-    assert!(error.contains("requires ordered executable input support"));
-    assert!(unit.portable_envelope().is_err());
     let marked = *current
         .iter()
         .find(|id| unit.mir().bodies[id].abi.ordered_inputs.is_some())
@@ -94,27 +90,26 @@ fn staged_ordered_encoder_keeps_diagnostic_mir_without_widening_registry() {
     let mut subset = current.clone();
     assert!(subset.remove(&marked));
     assert!(!subset.is_empty());
-    let stage = |selected| {
-        unit.staged_ordered_portable_primary_source_envelope_with_static_imports(
-            selected,
-            primary,
-            InteropManifest::empty(),
-            Vec::new(),
-        )
-        .unwrap()
-    };
     for selected in [&current, &subset] {
-        let answer = stage(selected);
+        let answer = unit
+            .portable_primary_source_envelope_with_static_imports(
+                selected,
+                primary,
+                InteropManifest::empty(),
+                Vec::new(),
+            )
+            .unwrap();
         answer.validate().unwrap();
-        let revisions = &answer.manifest.revisions;
+        let ordered = runmat_vm::InstructionWireRevision::OrderedInputs;
+        let (mir, layout) = ordered.executable_layout_schemas();
         assert_eq!(
+            tuple(&answer),
             (
-                revisions.mir_schema,
-                revisions.vm_layout_schema,
-                revisions.bytecode_schema,
-                revisions.function_registry_schema
-            ),
-            (19, 6, 29, 21)
+                mir,
+                layout,
+                ordered.bytecode_schema(),
+                ordered.function_registry_schema()
+            )
         );
         let mir = answer.component(ExecutableComponentKind::Mir).unwrap();
         assert_eq!(mir.bytes, canonical_json(unit.mir()).unwrap());
@@ -129,45 +124,41 @@ fn staged_ordered_encoder_keeps_diagnostic_mir_without_widening_registry() {
             &registry.functions.keys().copied().collect::<HashSet<_>>(),
             selected
         );
-        assert_eq!(
-            registry.functions.contains_key(&marked),
-            selected.contains(&marked)
-        );
-        assert!(registry
-            .functions
-            .values()
-            .all(|body| body.ordered_inputs.is_none()));
+        runmat_vm::SelectedExecutableCode::admit(answer.canonical_bytes().unwrap().into())
+            .expect("the ordered wire is admitted by ordinary executable admission");
     }
+    unit.portable_envelope().unwrap();
     subset.insert(FunctionId(usize::MAX));
     assert!(unit
-        .staged_ordered_portable_primary_source_envelope(&subset, primary, InteropManifest::empty())
+        .portable_primary_source_envelope(&subset, primary, InteropManifest::empty())
         .is_err());
 }
 
 #[test]
-fn selected_encoder_preserves_named_component_bytes() {
-    let text = "x = 1;\nfunction y = named(a)\ny = a;\nend\n";
-    let encode = |unit: &ExecutableUnit| {
-        unit.portable_primary_source_envelope(
-            &unit.compiled_current_body_ids().unwrap(),
-            Some(unit.primary_source_id().unwrap()),
-            InteropManifest::empty(),
-        )
-        .unwrap()
-        .canonical_bytes()
-        .unwrap()
-    };
-    let ordinary = compile_script(text, FrontendProfile::default());
-    let unit = compile_script(text, FrontendProfile::selected_ordered_inputs())
-        .with_selected_ordered_compiler_output()
-        .unwrap();
-    let staged = unit
-        .staged_ordered_portable_primary_source_envelope(
+fn named_only_sources_keep_their_existing_wire() {
+    let unit = compile_script(
+        "x = 1;\nfunction y = named(a)\ny = a;\nend\n",
+        FrontendProfile::default(),
+    );
+    let envelope = unit
+        .portable_primary_source_envelope(
             &unit.compiled_current_body_ids().unwrap(),
             Some(unit.primary_source_id().unwrap()),
             InteropManifest::empty(),
         )
         .unwrap();
-    assert_eq!(staged.canonical_bytes().unwrap(), encode(&unit));
-    assert_eq!(encode(&unit), encode(&ordinary));
+    assert_eq!(
+        (
+            envelope.manifest.revisions.mir_schema,
+            envelope.manifest.revisions.vm_layout_schema
+        ),
+        (
+            runmat_mir::MIR_SCHEMA_VERSION,
+            runmat_vm::VM_LAYOUT_SCHEMA_VERSION
+        )
+    );
+    assert_ne!(
+        envelope.manifest.revisions.bytecode_schema,
+        runmat_vm::InstructionWireRevision::OrderedInputs.bytecode_schema()
+    );
 }

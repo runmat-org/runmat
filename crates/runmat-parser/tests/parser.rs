@@ -1249,11 +1249,9 @@ fn parse_function_definition_with_arguments_block() {
         parse_with_function_help_profile, parse_with_profile, ParseProfile, ParserOptions,
     };
 
-    let selected = ParseProfile::selected_ordered_inputs(ParserOptions::default());
+    let selected = ParseProfile::from(ParserOptions::default());
     let task = "function archiveTask(~)\n% Archive the project.\nend";
-    let blocked = parse(task).unwrap_err();
-    assert_eq!(blocked.position, task.find('~').unwrap());
-    assert!(blocked.message.contains("ignored function inputs"));
+    assert!(parse(task).is_ok());
     let (program, help) = parse_with_function_help_profile(task, selected).unwrap();
     let Stmt::Function { inputs, span, .. } = &program.body[0] else {
         panic!("expected selected task declaration")
@@ -1270,12 +1268,11 @@ fn parse_function_definition_with_arguments_block() {
     );
 
     let ignored = "function y = typed(~, x, ~)\narguments\n~\nx\n~\nend\ny = x;\nend";
-    let blocked =
-        runmat_parser::parse_with_function_help(ignored, runmat_parser::ParserOptions::default())
-            .unwrap_err();
-    assert_eq!(blocked.position, ignored.find('~').unwrap());
-    assert_eq!(blocked.found_token.as_deref(), Some("~"));
-    assert!(blocked.message.contains("ignored function inputs"));
+    assert!(runmat_parser::parse_with_function_help(
+        ignored,
+        runmat_parser::ParserOptions::default()
+    )
+    .is_ok());
     let program = parse_with_profile(ignored, selected).unwrap();
     let Stmt::Function { inputs, .. } = &program.body[0] else {
         panic!("expected selected input block")

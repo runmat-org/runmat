@@ -36,69 +36,34 @@ impl Default for FrontendCompilerHooks {
             lower_hir: runmat_hir::lower,
             lower_mir: runmat_mir::lowering::lower_assembly,
             compile_script: runmat_vm::compile_with_analysis,
-            compile_functions: compile_legacy_functions,
+            compile_functions,
         }
     }
 }
 
-fn compile_legacy_functions(
+fn compile_functions(
     hir: &HirAssembly,
     mir: &MirAssembly,
     analysis: &AnalysisStore,
 ) -> Result<FrontendFunctionInventory, CompileError> {
-    let functions =
-        runmat_vm::compile_semantic_function_registry_with_analysis(hir, mir, analysis)?;
-    Ok(FrontendFunctionInventory {
-        registry: FunctionRegistry::new(functions),
-        layout: None,
-    })
-}
-
-fn compile_ordered_functions(
-    hir: &HirAssembly,
-    mir: &MirAssembly,
-    analysis: &AnalysisStore,
-) -> Result<FrontendFunctionInventory, CompileError> {
-    let (registry, layout) =
-        runmat_vm::compile_selected_ordered_function_registry(hir, mir, analysis)?;
+    let (registry, layout) = runmat_vm::compile_function_registry_with_layout(hir, mir, analysis)?;
     Ok(FrontendFunctionInventory {
         registry,
         layout: Some(layout),
     })
 }
 
-/// Shared parser and compiler selection for one frontend operation. Selecting
-/// syntax here neither admits a portable executable nor changes the default
-/// compiler for another caller.
+/// Shared parser and compiler stages for one frontend operation. Every
+/// profile preserves ignored `~` input positions through execution.
 #[derive(Clone, Copy, Default)]
 pub struct FrontendProfile {
-    ordered_inputs: bool,
     pub(super) hooks: FrontendCompilerHooks,
 }
 
 impl FrontendProfile {
-    /// Use the checked ordered HIR, MIR and VM stages together.
-    /// Named-only source keeps the ordinary ABI; selecting this profile
-    /// does not enable portable transport or change the default frontend.
-    pub fn selected_ordered_inputs() -> Self {
-        Self {
-            ordered_inputs: true,
-            hooks: FrontendCompilerHooks {
-                lower_hir: runmat_hir::lower_selected_ordered_inputs,
-                lower_mir: runmat_mir::lowering::lower_assembly_selected_ordered_inputs,
-                compile_script: runmat_vm::compile_selected_ordered_inputs,
-                compile_functions: compile_ordered_functions,
-            },
-        }
-    }
-
-    /// Select the same syntax when the caller parses primary or companion
-    /// sources separately, or reads help from that exact authored source.
+    /// Parse primary or companion sources with the same syntax the
+    /// compiler stages accept, including help read from that source.
     pub fn parse_profile(self, options: ParserOptions) -> ParseProfile {
-        if self.ordered_inputs {
-            ParseProfile::selected_ordered_inputs(options)
-        } else {
-            options.into()
-        }
+        options.into()
     }
 }

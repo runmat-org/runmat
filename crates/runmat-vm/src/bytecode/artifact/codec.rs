@@ -67,7 +67,9 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
                 ..
             },
         ) => {
-            let revision = InstructionWireRevision::from_bytecode(actual).ok_or(error)?;
+            let revision = InstructionWireRevision::from_bytecode(actual)
+                .filter(|revision| *revision != InstructionWireRevision::OrderedInputs)
+                .ok_or(error)?;
             let body = decode_envelope(
                 bytes,
                 InterpreterPayloadForm::ScriptV2,
@@ -185,7 +187,9 @@ pub fn decode_interpreter_program_v2(
                 ..
             },
         ) => {
-            let revision = InstructionWireRevision::from_bytecode(actual).ok_or(error)?;
+            let revision = InstructionWireRevision::from_bytecode(actual)
+                .filter(|revision| *revision != InstructionWireRevision::OrderedInputs)
+                .ok_or(error)?;
             let body = decode_envelope(
                 bytes,
                 InterpreterPayloadForm::ProgramV2,

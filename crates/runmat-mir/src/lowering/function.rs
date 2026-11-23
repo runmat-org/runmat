@@ -6,33 +6,9 @@ use std::collections::HashSet;
 
 use super::{control_flow::ControlFlowBuilder, expr::lower_simple_operand, MirLoweringContext};
 
+/// Lower HIR and check every ordered input against its exact MIR
+/// declaration and named parameter locals.
 pub fn lower_assembly(hir: &HirAssembly) -> Result<MirAssembly, HirError> {
-    lower_assembly_with_inputs(hir, false)
-}
-
-/// Lower the selected compiler profile and check every ordered input
-/// against its exact MIR declaration and named parameter locals.
-pub fn lower_assembly_selected_ordered_inputs(hir: &HirAssembly) -> Result<MirAssembly, HirError> {
-    lower_assembly_with_inputs(hir, true)
-}
-
-fn lower_assembly_with_inputs(
-    hir: &HirAssembly,
-    stage_ordered_inputs: bool,
-) -> Result<MirAssembly, HirError> {
-    if !stage_ordered_inputs {
-        if let Some(function) = hir
-            .functions
-            .iter()
-            .find(|function| function.abi.ordered_inputs.is_some())
-        {
-            return Err(
-                HirError::new("ordered inputs require ordered executable input support")
-                    .with_identifier("RunMat:FunctionInputLayoutUnsupported")
-                    .with_span(function.span),
-            );
-        }
-    }
     for (owner, binding) in &hir.statement_result_bindings {
         let function = hir
             .functions
@@ -142,11 +118,9 @@ fn lower_assembly_with_inputs(
         );
     }
     super::lexical_captures::propagate(hir, &mut assembly)?;
-    if stage_ordered_inputs {
-        assembly
-            .verify_retained_ordered_function_inputs()
-            .map_err(HirError::new)?;
-    }
+    assembly
+        .verify_retained_ordered_function_inputs()
+        .map_err(HirError::new)?;
     Ok(assembly)
 }
 
@@ -174,11 +148,7 @@ mod tests {
         )
         .unwrap();
         function.abi.ordered_inputs = OrderedFunctionInputs::from_layout(&layout);
-        assert_eq!(
-            lower_assembly(&hir).unwrap_err().identifier.as_deref(),
-            Some("RunMat:FunctionInputLayoutUnsupported")
-        );
-        let mir = lower_assembly_with_inputs(&hir, true).unwrap();
+        let mir = lower_assembly(&hir).unwrap();
         let projected = mir.retained_ordered_function_inputs(id).unwrap().unwrap();
         assert_eq!(projected.body().function, id);
         assert_eq!(projected.targets().fixed()[0], FunctionInputTarget::Ignore);

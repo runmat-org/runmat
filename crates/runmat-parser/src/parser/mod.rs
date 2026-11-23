@@ -9,10 +9,7 @@ mod stmt;
 
 use runmat_lexer::Token;
 
-use crate::{
-    options::FunctionInputSyntax, ParseProfile, ParserOptions, Program, ScriptSection, Span, Stmt,
-    SyntaxError,
-};
+use crate::{ParseProfile, ParserOptions, Program, ScriptSection, Span, Stmt, SyntaxError};
 use function_help::FunctionHelpCollector;
 pub use function_help::FunctionHelpLine;
 
@@ -29,7 +26,6 @@ struct Parser {
     pos: usize,
     input: String,
     options: ParserOptions,
-    function_input_syntax: FunctionInputSyntax,
     at_matrix_element_boundary: bool,
     current_classdef_name: Option<String>,
     direct_instance_method: bool,
@@ -163,7 +159,6 @@ fn prepare_parser(
         pos: 0,
         input: input.to_string(),
         options: profile.options,
-        function_input_syntax: profile.function_inputs,
         at_matrix_element_boundary: false,
         current_classdef_name: None,
         direct_instance_method: false,

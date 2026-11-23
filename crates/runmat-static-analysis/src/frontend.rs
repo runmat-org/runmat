@@ -766,7 +766,6 @@ mod tests {
     #[test]
     fn function_only_and_empty_compiler_products_keep_explicit_primary_source() {
         let primary = runmat_types::ProgramSourceId(7);
-        let profile = FrontendProfile::selected_ordered_inputs();
         for source in ["function y = helper(); y = 1; end", "% empty source"] {
             let ast = runmat_parser::parse(source).unwrap();
             let sources = vec![primary; ast.body.len()];
@@ -792,26 +791,7 @@ mod tests {
                     Some(runmat_vm::BytecodeSourceRef::Program(primary))
                 );
             }
-            assert!(bytecode.layout.is_none());
-            let selected = analyze_source_with_catalog_profile(
-                source,
-                CompatMode::Matlab,
-                &LoweringContext::empty()
-                    .with_primary_source(primary)
-                    .with_top_level_sources(&sources),
-                None,
-                profile,
-            );
-            let product = selected.bytecode.expect("selected function-only bytecode");
-            assert!(product.layout.is_some());
-            assert_eq!(product.source_id, bytecode.source_id);
-            let encode = |registry: &runmat_vm::FunctionRegistry| {
-                serde_json::to_value(registry).expect("portable function registry")
-            };
-            assert_eq!(
-                encode(&product.function_registry),
-                encode(&bytecode.function_registry),
-            );
+            assert!(bytecode.layout.is_some());
         }
         let source_less = analyze("function y = helper(); y = 1; end")
             .bytecode
@@ -820,21 +800,14 @@ mod tests {
     }
 
     #[test]
-    fn selected_ignored_syntax_reaches_the_owning_compiler_without_a_legacy_product() {
+    fn ignored_syntax_reaches_the_default_compiler_with_ordered_inputs() {
         let source = "function y = task(~, x, ~)\ny = x + nargin;\nend";
-        let legacy = analyze(source);
-        assert_eq!(
-            legacy.parse_failure.unwrap().position,
-            source.find('~').unwrap()
-        );
-        assert!(legacy.bytecode.is_none());
-
         let selected = analyze_source_with_catalog_profile(
             source,
             CompatMode::Matlab,
             &LoweringContext::empty(),
             None,
-            FrontendProfile::selected_ordered_inputs(),
+            FrontendProfile::default(),
         );
         assert!(selected.parse_failure.is_none());
         assert!(selected.lowering_failure.is_none());
@@ -917,7 +890,7 @@ mod tests {
 
     #[test]
     fn script_entry_and_companion_body_keep_distinct_admitted_sources() {
-        let profile = FrontendProfile::selected_ordered_inputs();
+        let profile = FrontendProfile::default();
         let ast = runmat_parser::parse_with_profile(
             "value = companion('ignored', 2); function y = companion(~, x); y = x; end",
             profile.parse_profile(ParserOptions::default()),

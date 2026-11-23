@@ -461,19 +461,6 @@ impl SelectedGraphPrimary {
         fields(cached = self.canonical.get().is_some())
     )]
     pub(in crate::session) fn canonical_v3(&self) -> Result<Arc<[u8]>, String> {
-        if self
-            .unit
-            .as_ref()
-            .is_some_and(|unit| unit.is_selected_ordered_compiler_output())
-        {
-            return Err("ordered compiler products are not admitted for transport".into());
-        }
-        self.canonical_local_compiler_v3()
-    }
-
-    /// Local selected code uses the same graph and ownership evidence as an
-    /// ordinary product, without enrolling this compiler profile for transport.
-    pub(in crate::session) fn canonical_local_compiler_v3(&self) -> Result<Arc<[u8]>, String> {
         self.canonical
             .get_or_init(|| {
                 let unit = self
@@ -485,21 +472,12 @@ impl SelectedGraphPrimary {
                     .iter()
                     .map(|target| target.import)
                     .collect();
-                let envelope = if unit.is_selected_ordered_compiler_output() {
-                    unit.staged_ordered_portable_primary_source_envelope_with_static_imports(
-                        &self.current_functions,
-                        self.primary_source,
-                        self.interop.clone(),
-                        imports,
-                    )?
-                } else {
-                    unit.portable_primary_source_envelope_with_static_imports(
-                        &self.current_functions,
-                        self.primary_source,
-                        self.interop.clone(),
-                        imports,
-                    )?
-                };
+                let envelope = unit.portable_primary_source_envelope_with_static_imports(
+                    &self.current_functions,
+                    self.primary_source,
+                    self.interop.clone(),
+                    imports,
+                )?;
                 envelope
                     .canonical_bytes()
                     .map(Arc::<[u8]>::from)

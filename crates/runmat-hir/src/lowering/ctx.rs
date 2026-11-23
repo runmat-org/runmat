@@ -95,7 +95,6 @@ struct LoweringCtx {
     runmat_extensions_enabled: bool,
     top_level_await_enabled: bool,
     script_vault_entry: Option<FunctionId>,
-    stage_ordered_inputs: bool,
     function_names: HashMap<String, FunctionId>,
     module_function_names: HashMap<ModuleId, HashMap<String, FunctionId>>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
@@ -130,25 +129,7 @@ struct LowerFunctionSpec<'a> {
 }
 
 pub fn lower(prog: &AstProgram, context: &LoweringContext<'_>) -> Result<LoweringResult, HirError> {
-    lower_program(prog, context, false)
-}
-
-/// Lower selected input declarations for an owning compiler profile.
-/// The ordinary lowerer continues to refuse ordered inputs.
-pub fn lower_selected_ordered_inputs(
-    prog: &AstProgram,
-    context: &LoweringContext<'_>,
-) -> Result<LoweringResult, HirError> {
-    lower_program(prog, context, true)
-}
-
-fn lower_program(
-    prog: &AstProgram,
-    context: &LoweringContext<'_>,
-    ordered_inputs: bool,
-) -> Result<LoweringResult, HirError> {
-    let (assembly, hir_index) = LoweringCtx::lower_program(prog, context, ordered_inputs)?;
-
+    let (assembly, hir_index) = LoweringCtx::lower_program(prog, context)?;
     Ok(LoweringResult {
         assembly,
         hir_index,
@@ -273,7 +254,6 @@ impl LoweringCtx {
     fn lower_program(
         prog: &AstProgram,
         context: &LoweringContext<'_>,
-        stage_ordered_inputs: bool,
     ) -> Result<(HirAssembly, HirIndex), HirError> {
         if !context.top_level_sources.is_empty()
             && context.top_level_sources.len() != prog.body.len()
@@ -334,7 +314,6 @@ impl LoweringCtx {
             runmat_extensions_enabled: context.runmat_extensions_enabled,
             top_level_await_enabled: context.top_level_await_enabled,
             script_vault_entry: None,
-            stage_ordered_inputs,
             function_names: HashMap::new(),
             module_function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
@@ -1324,7 +1303,7 @@ impl LoweringCtx {
                         bindings: param_ids,
                         varargin,
                         ordered,
-                    } = function_inputs.into_abi(ctx.stage_ordered_inputs)?;
+                    } = function_inputs.into_abi()?;
                     let mut output_ids = Vec::new();
                     for output in outputs {
                         output_ids.push(ctx.lookup_binding(output).unwrap_or_else(|| {

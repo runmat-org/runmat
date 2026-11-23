@@ -7,7 +7,8 @@ use runmat_types::{
 };
 use std::collections::HashSet;
 
-/// Source-lowered input layout. Published HIR still uses only Legacy.
+/// Source-lowered input layout. Named-only sources keep the legacy list;
+/// sources with ignored positions publish the ordered layout.
 pub(super) enum LoweredFunctionInputs {
     Legacy {
         params: Vec<BindingId>,
@@ -15,7 +16,6 @@ pub(super) enum LoweredFunctionInputs {
     },
     Ordered {
         layout: FunctionInputLayout<BindingId>,
-        first_ignored: Span,
     },
 }
 
@@ -65,10 +65,7 @@ impl LoweredFunctionInputs {
         if let Some(first_ignored) = first_ignored {
             let layout = FunctionInputLayout::checked(function, fixed, minimum_fixed, varargin)
                 .map_err(|error| HirError::new(error.to_string()).with_span(first_ignored))?;
-            return Ok(Self::Ordered {
-                layout,
-                first_ignored,
-            });
+            return Ok(Self::Ordered { layout });
         }
         // Keep existing named-only declaration lists exactly as authored.
         // In legacy products the list includes the separately identified
@@ -86,14 +83,14 @@ impl LoweredFunctionInputs {
         Ok(Self::Legacy { params, varargin })
     }
 
-    pub(super) fn into_abi(self, stage_ordered_inputs: bool) -> Result<LoweredInputAbi, HirError> {
+    pub(super) fn into_abi(self) -> Result<LoweredInputAbi, HirError> {
         match self {
             Self::Legacy { params, varargin } => Ok(LoweredInputAbi {
                 bindings: params,
                 varargin,
                 ordered: None,
             }),
-            Self::Ordered { layout, .. } if stage_ordered_inputs => Ok(LoweredInputAbi {
+            Self::Ordered { layout } => Ok(LoweredInputAbi {
                 bindings: layout
                     .bound_positions()
                     .map(|(_, binding)| binding)
@@ -102,15 +99,6 @@ impl LoweredFunctionInputs {
                 varargin: layout.varargin(),
                 ordered: OrderedFunctionInputs::from_layout(&layout),
             }),
-            Self::Ordered {
-                layout,
-                first_ignored,
-            } => Err(HirError::new(format!(
-                "{} ordered input positions require ordered executable input support",
-                layout.fixed().len(),
-            ))
-            .with_identifier("RunMat:FunctionInputLayoutUnsupported")
-            .with_span(first_ignored)),
         }
     }
 }
@@ -215,7 +203,6 @@ mod tests {
         let Stmt::Function { inputs, .. } = &mut ast.body[0] else {
             panic!("function declaration");
         };
-        let first_ignored = inputs.signature[0].span();
         for index in [0, 2] {
             inputs.signature[index] =
                 FunctionInputDeclaration::Ignored(inputs.signature[index].span());
@@ -273,16 +260,9 @@ mod tests {
         assert_eq!(resolved.minimum_fixed(), 0);
         assert_eq!(resolved.varargin(), Some(BindingId(6)));
 
-        let error = crate::lower(&ast, &crate::LoweringContext::empty()).unwrap_err();
-        assert_eq!(
-            error.identifier.as_deref(),
-            Some("RunMat:FunctionInputLayoutUnsupported")
-        );
-        assert_eq!(error.span, Some(first_ignored));
-
-        let (assembly, _) =
-            super::super::LoweringCtx::lower_program(&ast, &crate::LoweringContext::empty(), true)
-                .unwrap();
+        let assembly = crate::lower(&ast, &crate::LoweringContext::empty())
+            .unwrap()
+            .assembly;
         let function = assembly.functions.iter().find(|f| f.name.0 == "f").unwrap();
         let layout = function
             .abi
