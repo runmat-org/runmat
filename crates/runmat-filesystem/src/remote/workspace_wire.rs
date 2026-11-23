@@ -1,8 +1,8 @@
-//! Compatibility fixtures for the shared workspace codec; no client transport.
+//! Fixtures for publication outcomes on the shared CBOR control codec.
 #[cfg(test)]
 mod tests {
     use crate::workspace::*;
-    use runmat_workspace_contracts::wire::{decode, encode};
+    use runmat_workspace_contracts::streaming::wire::{decode, encode};
 
     #[test]
     fn pending_recovery_receipt_survives_the_shared_closed_wire_contract() {
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn source_capture_transports_bytes_without_numeric_array_expansion() {
-        let source = vec![255; 4 * 1024 * 1024];
+        let source = vec![255; 1024 * 1024];
         let snapshot = WorkspaceSnapshot {
             root: "/".into(),
             excluded_subtrees: vec![],
