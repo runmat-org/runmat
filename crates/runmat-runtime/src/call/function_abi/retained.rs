@@ -172,11 +172,7 @@ async fn prepare_inputs(
         }
         FixedBuilder::Exact(builder)
     } else {
-        FixedBuilder::Ordinary(
-            (0..fixed_input_count)
-                .map(bound_value)
-                .collect(),
-        )
+        FixedBuilder::Ordinary((0..fixed_input_count).map(bound_value).collect())
     };
     for spec in specs {
         checkpoint(runtime, &receipt.as_ref())?;

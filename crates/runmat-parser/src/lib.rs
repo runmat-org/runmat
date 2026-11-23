@@ -10,12 +10,9 @@ mod span;
 pub use ast::{
     Attr, BinOp, ClassMember, ClassNamedDecl, ClassParentSyntax, ClassPropertyDecl, Expr,
     FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
-    FunctionArgumentsBlockKind, LValue, MultiAssignTarget, Program, ScriptSection, SpmdHeader,
-    Stmt, UnOp,
-    FunctionArgumentBlock,
-    FunctionArgumentDeclaration,
-    FunctionInputDeclaration,
-    FunctionInputDeclarations,
+    FunctionArgumentBlock, FunctionArgumentDeclaration, FunctionArgumentsBlockKind,
+    FunctionInputDeclaration, FunctionInputDeclarations, LValue, MultiAssignTarget, Program,
+    ScriptSection, SpmdHeader, Stmt, UnOp,
 };
 pub use error::SyntaxError;
 pub use options::{CompatMode, ParseProfile, ParserOptions};

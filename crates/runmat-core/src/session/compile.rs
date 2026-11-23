@@ -2045,29 +2045,30 @@ impl RunMatSession {
             } else {
                 None
             };
-            let frontend = runmat_static_analysis::frontend::analyze_program_with_profile_and_initializers(
-                &ast,
-                &LoweringContext::new(&workspace_bindings)
-                    .with_bound_functions(&function_names)
-                    .with_function_output_arities(&function_output_arities)
-                    .with_function_modifiers(&function_modifiers)
-                    .with_known_project_symbols(&known_project_symbols)
-                    .with_project_symbol_aliases(&project_symbol_aliases)
-                    .with_top_level_sources(&source_table.statement_sources)
-                    .with_primary_source(primary_source)
-                    .with_script_vault_calls(script_vault_calls)
-                    .with_selected_bare_calls(selected_grid_call.as_slice())
-                    .with_repl_submission(repl_submission)
-                    .with_private_functions(
-                        &private_companion_function_owners,
-                        &private_companion_function_aliases,
-                    )
-                    .with_runmat_extensions_enabled(self.compat_mode.allows_runmat_extensions())
-                    .with_top_level_await_enabled(self.top_level_await_enabled),
-                source_catalog.as_ref(),
-                frontend,
-                &frozen_initializers,
-            );
+            let frontend =
+                runmat_static_analysis::frontend::analyze_program_with_profile_and_initializers(
+                    &ast,
+                    &LoweringContext::new(&workspace_bindings)
+                        .with_bound_functions(&function_names)
+                        .with_function_output_arities(&function_output_arities)
+                        .with_function_modifiers(&function_modifiers)
+                        .with_known_project_symbols(&known_project_symbols)
+                        .with_project_symbol_aliases(&project_symbol_aliases)
+                        .with_top_level_sources(&source_table.statement_sources)
+                        .with_primary_source(primary_source)
+                        .with_script_vault_calls(script_vault_calls)
+                        .with_selected_bare_calls(selected_grid_call.as_slice())
+                        .with_repl_submission(repl_submission)
+                        .with_private_functions(
+                            &private_companion_function_owners,
+                            &private_companion_function_aliases,
+                        )
+                        .with_runmat_extensions_enabled(self.compat_mode.allows_runmat_extensions())
+                        .with_top_level_await_enabled(self.top_level_await_enabled),
+                    source_catalog.as_ref(),
+                    frontend,
+                    &frozen_initializers,
+                );
             if let Some(error) = frontend.lowering_failure {
                 return Err(error.into());
             }
