@@ -38,7 +38,7 @@ model launch_bracket {
         modal_combination = cqc
         directional_combination = srss
         minimum_cumulative_mass_ratio = 0.9
-        truncation_correction = none
+        truncation_correction = off
         rigid_response = disabled
     }
 }

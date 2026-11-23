@@ -469,6 +469,22 @@ study response {{
         runmat_analysis_core::ModalStaticCorrection::None
     );
 
+    let off = check(&study("", "static_correction = off"));
+    assert!(off.is_valid(), "{:#?}", off.diagnostics);
+    assert_eq!(
+        off.studies.values().next().unwrap().sequence.steps[1].modal_static_correction(),
+        runmat_analysis_core::ModalStaticCorrection::None
+    );
+    let old = check(&study("", "static_correction = none"));
+    assert!(!old.is_valid());
+    assert!(
+        old.diagnostics.iter().any(|diagnostic| diagnostic
+            .message
+            .contains("writes `static_correction = off` in place of `static_correction = none`")),
+        "{:#?}",
+        old.diagnostics
+    );
+
     for (modal, harmonic) in [
         ("residual_vectors = [[0, 0, 0]]", ""),
         ("residual_vectors = [[0, 0, 1], [0, 0, 2]]", ""),

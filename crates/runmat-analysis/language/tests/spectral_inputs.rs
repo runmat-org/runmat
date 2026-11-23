@@ -74,6 +74,45 @@ model launch_environment {
 }
 
 #[test]
+fn truncation_correction_off_is_the_word_and_none_names_it() {
+    let spectrum = |correction: &str| {
+        format!(
+            r#"
+model launch_environment {{
+    response_spectrum launch_x {{
+        frequencies = [5, 10, 20] Hz
+        ordinates = [2, 4, 1] g
+        damping_ratio = 0.05
+        response = pseudo_acceleration
+        direction = [1, 0, 0]
+        truncation_correction = {correction}
+    }}
+}}
+"#
+        )
+    };
+    let program = check(&spectrum("off"));
+    assert!(program.is_valid(), "{:#?}", program.diagnostics);
+    assert!(matches!(
+        program.models.values().next().unwrap().response_spectra[0]
+            .truncation
+            .correction,
+        ModalTruncationCorrection::None
+    ));
+    let old = check(&spectrum("none"));
+    assert!(!old.is_valid());
+    assert!(
+        old.diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains(
+                "writes `truncation_correction = off` in place of `truncation_correction = none`"
+            )),
+        "{:#?}",
+        old.diagnostics
+    );
+}
+
+#[test]
 fn random_excitation_retains_correlated_complex_cross_spectra() {
     let program = check(
         r#"

@@ -138,6 +138,7 @@ Language pages:
 - [Execution, parallel work and distributed work](./execution-parallel-and-distributed.md)
 - [RunMat function integration](./runmat-function-integration.md)
 - [Diagnostics and tooling](./diagnostics-and-tooling.md)
+- [Converting studies to 0.7.4](./converting-to-074.md)
 
 Reference:
 
