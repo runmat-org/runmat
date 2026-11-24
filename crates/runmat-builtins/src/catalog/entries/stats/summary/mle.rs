@@ -34,7 +34,8 @@ const INTERVAL: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Optional,
     default: None,
-    description: "2-by-k double array of lower and upper confidence limits for the fitted parameters.",
+    description:
+        "2-by-k double array of lower and upper confidence limits for the fitted parameters.",
 };
 const SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
     BuiltinSignatureDescriptor {
