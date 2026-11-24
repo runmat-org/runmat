@@ -16,7 +16,6 @@ use super::{runtime_error, ProcedureCall, RunError, RunMatSession};
 type SelectedInvocation<'a> =
     Result<RuntimeContinuationFuture<'a, RootedValueSequence>, RuntimeError>;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct FunctionStopSelection<'a> {
     pub(super) admitted: Box<runmat_vm::AdmittedExecutableUnit>,
     pub(super) source_owner: &'a runmat_runtime::source_context::SelectedProgramSourceOwner,
