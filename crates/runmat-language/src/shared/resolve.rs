@@ -252,6 +252,9 @@ pub fn imported_materials(
     (out, errors)
 }
 
+/// Imports that name nothing a module exports, as `(index in imports, message)`.
+pub type ImportErrors = Vec<(usize, String)>;
+
 /// The declarations of `kind` that `imports` name, by local name, with the module that
 /// declares each; and each import that names nothing a module exports, as
 /// `(index in imports, message)`. Imports of other kinds are skipped.
@@ -260,7 +263,7 @@ pub fn imported_of_kind(
     importer: &str,
     imports: &[UseItem],
     kind: SharedKind,
-) -> (Vec<(String, Found)>, Vec<(usize, String)>) {
+) -> (Vec<(String, Found)>, ImportErrors) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
     for (index, item) in imports.iter().enumerate() {

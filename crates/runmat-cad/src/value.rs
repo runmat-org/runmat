@@ -164,32 +164,26 @@ impl<'de> Deserialize<'de> for ValueExpr {
         if let Some(number) = value.as_f64().filter(|_| value.is_number()) {
             return Ok(ValueExpr::Number { value: number });
         }
-        // A bare name where a value belongs (`distance = wall_t`) lowers as a plain string: it
-        // reads a let, as it does inside an expression, which is how an imported input is read.
-        // Any other word says what to write instead of the deserializer's "expected
-        // internally tagged enum".
+        // A bare word where a value belongs (`distance = thickness`) lowers as a plain string;
+        // say what to write instead of the deserializer's "expected internally tagged enum".
         if let Some(word) = value.as_str() {
-            if is_value_name(word) {
-                return Ok(ValueExpr::Let {
-                    name: LetName::new(word),
-                });
-            }
             return Err(serde::de::Error::custom(bare_word_message(word)));
         }
         ValueExprForm::deserialize(value).map_err(serde::de::Error::custom)
     }
 }
 
-fn is_value_name(word: &str) -> bool {
-    !word.is_empty()
-        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && !word.starts_with(|c: char| c.is_ascii_digit())
-}
-
-/// What a word where a value belongs should have been: a quantity with its unit, an input
-/// (`input.<name>`) or a let (`let.<name>`).
+/// What a bare word where a value belongs should have been: an input (`input.<name>`) or a let
+/// (`let.<name>`), or a quantity with its unit.
 fn bare_word_message(word: &str) -> String {
-    format!("`{word}` is not a value here: write a number with its unit (`5 mm`), `input.<name>` or `let.<name>`")
+    let is_name = !word.is_empty()
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !word.starts_with(|c: char| c.is_ascii_digit());
+    if is_name {
+        format!("`{word}` is not a value here: write `input.{word}` for an input or `let.{word}` for a let")
+    } else {
+        format!("`{word}` is not a value here: write a number with its unit (`5 mm`), `input.<name>` or `let.<name>`")
+    }
 }
 
 /// The target of a [`ValueExpr::Published`] read: a publish name in another file, live or

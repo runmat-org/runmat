@@ -22,7 +22,7 @@ fn parse(shop: &str, text: &str) -> runmat_cad::syntax::Parsed<PartDocument> {
 
 #[test]
 fn an_imported_input_is_a_checked_constant_of_the_part() {
-    let text = part("    input width : length = 40 mm\n    let rim = wall_t * 2\n    let edge : length = let.wall_t + input.width\n    let spare : length = wall_t\n");
+    let text = part("    input width : length = 40 mm\n    let rim = wall_t * 2\n    let edge : length = let.wall_t + input.width\n    let spare : length = let.wall_t\n");
     let parsed = parse(SHOP, &text);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let doc = parsed.document.unwrap();

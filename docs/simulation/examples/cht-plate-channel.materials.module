@@ -1,9 +1,6 @@
 material coolant = {
     mass_density = 1000 kg/m^3
-    fluid = {
-        law = incompressible_newtonian
-        dynamic_viscosity = 0.01 Pa*s
-    }
+    fluid = { law = incompressible_newtonian, dynamic_viscosity = 0.01 Pa*s }
     thermal = {
         reference_temperature = 293.15 K
         modulus_temperature_coefficient = 0 K^-1

@@ -1,7 +1,4 @@
 material benchmark_fluid = {
     mass_density = 1 kg/m^3
-    fluid = {
-        law = incompressible_newtonian
-        dynamic_viscosity = 0.01 Pa*s
-    }
+    fluid = { law = incompressible_newtonian, dynamic_viscosity = 0.01 Pa*s }
 }

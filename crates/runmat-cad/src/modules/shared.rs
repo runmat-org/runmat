@@ -82,7 +82,7 @@ pub fn imported_constants(
     path: &str,
     uses: &[UseItem],
     scope: &ModuleScope,
-) -> (Vec<(String, Json)>, Vec<(usize, String)>) {
+) -> (Vec<(String, Json)>, resolve::ImportErrors) {
     let uses = held(path, uses, scope);
     let (found, _) = resolve::imported_of_kind(scope, path, &uses, SharedKind::Input);
     let mut out = Vec::new();
@@ -142,7 +142,7 @@ pub fn imported_profiles(
     path: &str,
     uses: &[UseItem],
     scope: &ModuleScope,
-) -> (Vec<(String, Json)>, Vec<(usize, String)>) {
+) -> (Vec<(String, Json)>, resolve::ImportErrors) {
     let uses = held(path, uses, scope);
     let (found, _) = resolve::imported_of_kind(scope, path, &uses, SharedKind::Profile);
     let mut out = Vec::new();

@@ -1,9 +1,6 @@
 material steel = {
     mass_density = 7850 kg/m^3
-    elastic = {
-        youngs_modulus = 200 GPa
-        poisson_ratio = 0.3
-    }
+    elastic = { youngs_modulus = 200 GPa, poisson_ratio = 0.3 }
     thermal = {
         reference_temperature = 293.15 K
         modulus_temperature_coefficient = 0 K^-1

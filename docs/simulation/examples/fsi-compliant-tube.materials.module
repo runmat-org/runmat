@@ -1,15 +1,9 @@
 material glycerol = {
     mass_density = 1000 kg/m^3
-    fluid = {
-        law = incompressible_newtonian
-        dynamic_viscosity = 1 Pa*s
-    }
+    fluid = { law = incompressible_newtonian, dynamic_viscosity = 1 Pa*s }
 }
 
 material gel = {
     mass_density = 1100 kg/m^3
-    elastic = {
-        youngs_modulus = 15 kPa
-        poisson_ratio = 0.45
-    }
+    elastic = { youngs_modulus = 15 kPa, poisson_ratio = 0.45 }
 }

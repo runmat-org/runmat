@@ -1,9 +1,6 @@
 material water = {
     mass_density = 997 kg/m^3
-    fluid = {
-        law = incompressible_newtonian
-        dynamic_viscosity = 0.00089 Pa*s
-    }
+    fluid = { law = incompressible_newtonian, dynamic_viscosity = 0.00089 Pa*s }
     thermal = {
         reference_temperature = 293.15 K
         modulus_temperature_coefficient = 0 K^-1

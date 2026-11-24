@@ -146,7 +146,7 @@ input wall_t : length = 3 mm
 profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }
 ```
 
-```part fragment
+```
 import { wall_t, rect_20 } from "//lib/shop.module"
 
 part stand {
@@ -158,7 +158,7 @@ part stand {
 }
 ```
 
-- **Inputs:** an imported input is read by its name, `wall_t` or `let.wall_t`. Its value is checked against its declared kind where the module declares it, so `input wall_t : length = 3 kg` fails as a unit mismatch. It needs a number or a quantity as its value. A file that also declares an input or let of the same name gets an error on the import line.
+- **Inputs:** an imported input reads like a let: `wall_t` inside an expression, or `let.wall_t`. Its value is checked against its declared kind where the module declares it, so `input wall_t : length = 3 kg` fails as a unit mismatch. It needs a number or a quantity as its value. A file that also declares an input or let of the same name gets an error on the import line.
 - **Profiles:** a member group's `profile = rect_20` takes the imported profile's family and sizes; the part is the same as one that writes `profile = rect_tube(width = 20 mm, height = 20 mm, wall = 1.5 mm)`. Printing the part writes `profile = rect_20` back.
 - Imported feature definitions and tables are read and checked in the module, but parts don't use them yet.
 
