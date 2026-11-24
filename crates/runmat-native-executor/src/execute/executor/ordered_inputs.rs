@@ -13,6 +13,21 @@ impl NativeExecutor {
         functions: &[NativeFunction],
         canonical_mir: &runmat_mir::MirAssembly,
     ) -> NativeExecutorResult<BTreeMap<FunctionId, Arc<NativeOrderedFunctionInputs>>> {
+        let ordered = Self::project_ordered_mir(functions, canonical_mir)?;
+        if ordered.is_empty() {
+            return Err(NativeExecutorError::Executable(
+                "selected native compiler product has no ordered MIR declarations".into(),
+            ));
+        }
+        Ok(ordered)
+    }
+
+    /// Project every ignored `~` input declaration of the exact canonical MIR
+    /// onto its Native function. Named-only products project to an empty map.
+    fn project_ordered_mir(
+        functions: &[NativeFunction],
+        canonical_mir: &runmat_mir::MirAssembly,
+    ) -> NativeExecutorResult<BTreeMap<FunctionId, Arc<NativeOrderedFunctionInputs>>> {
         if functions.len() != canonical_mir.bodies.len()
             || functions.len() != canonical_mir.functions.len()
         {
@@ -28,12 +43,32 @@ impl NativeExecutor {
                 ordered.insert(function.id, Arc::new(projection));
             }
         }
-        if ordered.is_empty() {
+        Ok(ordered)
+    }
+
+    /// Admit the ignored `~` input positions of an in-process compiler
+    /// product from the exact canonical MIR it was lowered from. Functions
+    /// with ordered inputs then bind callers by original position. Such a
+    /// product keeps the ordered entry contract: rooted entry only, and no
+    /// OSR or deoptimization transfer. Named-only products are unchanged.
+    pub fn admit_ordered_inputs(
+        mut self,
+        canonical_mir: &runmat_mir::MirAssembly,
+    ) -> NativeExecutorResult<Self> {
+        if !canonical_mir
+            .bodies
+            .values()
+            .any(|body| body.abi.ordered_inputs.is_some())
+        {
+            return Ok(self);
+        }
+        if !self.ordered_inputs.is_empty() {
             return Err(NativeExecutorError::Executable(
-                "selected native compiler product has no ordered MIR declarations".into(),
+                "native ordered inputs were admitted twice".into(),
             ));
         }
-        Ok(ordered)
+        self.ordered_inputs = Self::project_ordered_mir(self.functions.as_slice(), canonical_mir)?;
+        Ok(self)
     }
 
     pub(super) fn require_ordered_rooted_entry(
@@ -48,11 +83,10 @@ impl NativeExecutor {
                 "ordered native inputs do not belong to the selected program revision".into(),
             ));
         }
-        if osr
-            || workspace
-            || deoptimization.target != crate::deopt::ResumeTarget::GenericNative
-            || deoptimization.inject.is_some()
-        {
+        // The deoptimization target may name the interpreter: an ordered
+        // frame refuses every transfer at the exit itself, so the request
+        // fails closed rather than resuming a frame with different slots.
+        if osr || workspace || deoptimization.inject.is_some() {
             return Err(NativeExecutorError::Executable(
                 "ordered native entry does not admit workspace, OSR or interpreter transfers"
                     .into(),

@@ -40,9 +40,9 @@ pub const FUNCTION_REGISTRY_SCHEMA_VERSION: u16 =
     InstructionWireRevision::AutomaticStatement.function_registry_schema();
 
 pub use artifact::{
-    decode_interpreter_program_v2, decode_interpreter_script_v2, encode_interpreter_program_v2,
-    encode_interpreter_script_v2, InterpreterPayloadError, InterpreterPayloadForm,
-    InterpreterRevisionField,
+    decode_executable_program_capture, decode_interpreter_program_v2, decode_interpreter_script_v2,
+    encode_executable_program_capture, encode_interpreter_program_v2, encode_interpreter_script_v2,
+    InterpreterPayloadError, InterpreterPayloadForm, InterpreterRevisionField,
 };
 pub use compile::{
     compile, compile_function_registry_with_layout, compile_semantic_function_registry,

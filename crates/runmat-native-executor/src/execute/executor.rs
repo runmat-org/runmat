@@ -219,7 +219,7 @@ impl NativeExecutor {
             return Err(NativeExecutorError::Cancelled);
         }
         self.require_runtime_services(&runtime)?;
-        if self.is_transient_ordered() {
+        if self.ordered_inputs.contains_key(&function) {
             self.require_ordered_rooted_entry(
                 &runtime,
                 &deoptimization,
@@ -819,7 +819,9 @@ impl NativeExecutor {
         if request.runtime.is_cancelled() {
             return Err(NativeExecutorError::Cancelled);
         }
-        if self.is_transient_ordered() && request.inputs.legacy_arguments().is_some() {
+        if self.ordered_inputs.contains_key(&request.function)
+            && request.inputs.legacy_arguments().is_some()
+        {
             return Err(NativeExecutorError::Executable(
                 "selected ordered native code requires rooted entry".into(),
             ));
@@ -922,8 +924,9 @@ impl NativeExecutor {
             osr_target,
             _admission_roots,
         } = prepared;
+        // Frame construction marks only a function with ordered inputs; its
+        // frame refuses deoptimization and OSR transfers on its own.
         let (mut state, argument_refs) = HostState::new(input)?;
-        state.transient_ordered_product = self.is_transient_ordered();
         state.liveness = Some(self.liveness.clone());
         let resume = runmat_runtime::native::NativeResumeState {
             function: state.function.portable_id.0,

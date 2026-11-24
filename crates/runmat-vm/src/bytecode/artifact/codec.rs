@@ -113,7 +113,60 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
 pub fn encode_interpreter_program_v2(
     registry: &FunctionRegistry,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
-    if registry.artifact_revision == InstructionWireRevision::OrderedInputs {
+    encode_program_v2(registry, false)
+}
+
+/// Encode the function registry captured from an executable unit for native
+/// execution. The unit's admitted component revisions select the wire: a unit
+/// with ignored `~` inputs (the ordered-input tuple) keeps its checked input
+/// declarations, and every other unit encodes exactly as a standalone program.
+pub fn encode_executable_program_capture(
+    registry: &FunctionRegistry,
+    revisions: &runmat_execution::ExecutableComponentRevisions,
+) -> Result<Vec<u8>, InterpreterPayloadError> {
+    let revision = admitted_capture_revision(revisions)?;
+    if registry.artifact_revision != revision {
+        return Err(invalid(
+            InterpreterPayloadForm::ProgramV2,
+            "captured program differs from its executable unit's instruction wire",
+        ));
+    }
+    encode_program_v2(registry, revision == InstructionWireRevision::OrderedInputs)
+}
+
+/// Decode a program captured by [`encode_executable_program_capture`] against
+/// the same executable unit's component revisions.
+pub fn decode_executable_program_capture(
+    bytes: &[u8],
+    revisions: &runmat_execution::ExecutableComponentRevisions,
+) -> Result<FunctionRegistry, InterpreterPayloadError> {
+    let revision = admitted_capture_revision(revisions)?;
+    let registry = decode_program_v2(bytes, revision == InstructionWireRevision::OrderedInputs)?;
+    if registry.artifact_revision != revision {
+        return Err(invalid(
+            InterpreterPayloadForm::ProgramV2,
+            "captured program differs from its executable unit's instruction wire",
+        ));
+    }
+    Ok(registry)
+}
+
+fn admitted_capture_revision(
+    revisions: &runmat_execution::ExecutableComponentRevisions,
+) -> Result<InstructionWireRevision, InterpreterPayloadError> {
+    InstructionWireRevision::from_executable_revisions(revisions).ok_or_else(|| {
+        invalid(
+            InterpreterPayloadForm::ProgramV2,
+            "executable unit has no admitted instruction wire for its program capture",
+        )
+    })
+}
+
+fn encode_program_v2(
+    registry: &FunctionRegistry,
+    admit_ordered: bool,
+) -> Result<Vec<u8>, InterpreterPayloadError> {
+    if !admit_ordered && registry.artifact_revision == InstructionWireRevision::OrderedInputs {
         return Err(invalid(
             InterpreterPayloadForm::ProgramV2,
             "ordered inputs require the enclosing compiler product",
@@ -161,6 +214,13 @@ pub fn encode_interpreter_program_v2(
 pub fn decode_interpreter_program_v2(
     bytes: &[u8],
 ) -> Result<FunctionRegistry, InterpreterPayloadError> {
+    decode_program_v2(bytes, false)
+}
+
+fn decode_program_v2(
+    bytes: &[u8],
+    admit_ordered: bool,
+) -> Result<FunctionRegistry, InterpreterPayloadError> {
     let decoded = decode_envelope(
         bytes,
         InterpreterPayloadForm::ProgramV2,
@@ -188,7 +248,9 @@ pub fn decode_interpreter_program_v2(
             },
         ) => {
             let revision = InstructionWireRevision::from_bytecode(actual)
-                .filter(|revision| *revision != InstructionWireRevision::OrderedInputs)
+                .filter(|revision| {
+                    admit_ordered || *revision != InstructionWireRevision::OrderedInputs
+                })
                 .ok_or(error)?;
             let body = decode_envelope(
                 bytes,
