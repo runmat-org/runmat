@@ -138,45 +138,54 @@ pub(crate) mod wasm {
             renderer.set_theme_config(theme.borrow().clone());
         });
         let (previous, wake) = SURFACES.with(|slot| {
-            let previous = slot.borrow_mut().insert(
-                surface_id,
-                SurfaceEntry {
-                    lifetime: std::rc::Rc::new(()),
-                    binding: std::rc::Rc::new(WebSurfaceBinding::default()),
-                    fresh_reservation: std::rc::Weak::new(),
-                    renderer,
-                    bound_target: None,
-                    last_revision: None,
-                    geometry_presentation: GeometryScenePresentation::default(),
-                    geometry_pick_index: None,
-                },
-            );
+            let previous = slot
+                .try_borrow_mut()
+                .map_err(|_| surface_owner_busy())?
+                .insert(
+                    surface_id,
+                    SurfaceEntry {
+                        lifetime: std::rc::Rc::new(()),
+                        binding: std::rc::Rc::new(WebSurfaceBinding::default()),
+                        fresh_reservation: std::rc::Weak::new(),
+                        renderer,
+                        bound_target: None,
+                        last_revision: None,
+                        geometry_presentation: GeometryScenePresentation::default(),
+                        geometry_pick_index: None,
+                    },
+                );
             let wake = previous.as_ref().and_then(|entry| entry.binding.retire());
-            (previous, wake)
-        });
+            Ok::<_, RuntimeError>((previous, wake))
+        })?;
         drop(previous);
         drop(wake);
-        SURFACES.with(|slot| {
-            let keys: Vec<u32> = slot.borrow().keys().copied().collect();
-            debug!(
-                "plot-web: installed surface surface_id={surface_id} (active_surfaces={keys:?})"
-            );
-        });
+        debug!(
+            "plot-web: installed surface surface_id={surface_id} (active_surfaces={:?})",
+            active_surface_ids()
+        );
         Ok(())
     }
 
     pub(super) fn detach_surface_impl(surface_id: u32) {
-        let (retired, wake) = SURFACES.with(|slot| {
-            let retired = slot.borrow_mut().remove(&surface_id);
+        let Some((retired, wake)) = SURFACES.with(|slot| {
+            let retired = slot.try_borrow_mut().ok()?.remove(&surface_id);
             let wake = retired.as_ref().and_then(|entry| entry.binding.retire());
-            (retired, wake)
-        });
+            Some((retired, wake))
+        }) else {
+            // The owner is mid-render on this thread; the host retries the
+            // detach after the frame instead of tearing the map out from
+            // under the renderer.
+            log::warn!(
+                "plot-web: surface {surface_id} detach refused while the surface owner is busy"
+            );
+            return;
+        };
         drop(retired);
         drop(wake);
-        SURFACES.with(|slot| {
-            let keys: Vec<u32> = slot.borrow().keys().copied().collect();
-            debug!("plot-web: detached surface surface_id={surface_id} (active_surfaces={keys:?})");
-        });
+        debug!(
+            "plot-web: detached surface surface_id={surface_id} (active_surfaces={:?})",
+            active_surface_ids()
+        );
     }
 
     /// Borrow the exact installed lifetime, never extend it beyond its map entry.
@@ -857,7 +866,7 @@ pub(crate) mod wasm {
     pub(super) fn clear_closed_figure_surfaces_impl(handle: u32) -> BuiltinResult<()> {
         let mut retired = Vec::new();
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             for entry in map.values_mut() {
                 if entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)) {
                     entry.replace_binding(None, &mut retired);
@@ -874,7 +883,24 @@ pub(crate) mod wasm {
     }
 
     pub fn web_renderer_ready() -> bool {
-        SURFACES.with(|slot| !slot.borrow().is_empty())
+        // A busy owner has at least the surface it is rendering.
+        SURFACES.with(|slot| slot.try_borrow().map_or(true, |map| !map.is_empty()))
+    }
+
+    fn active_surface_ids() -> Option<Vec<u32>> {
+        SURFACES.with(|slot| {
+            slot.try_borrow()
+                .ok()
+                .map(|map| map.keys().copied().collect())
+        })
+    }
+
+    /// Every surface map borrow is fallible. A synchronous WebGPU call made
+    /// while the map is borrowed can trap (wasm aborts on panic, so the guard
+    /// never drops); later calls then report a busy owner instead of
+    /// panicking a second time.
+    fn surface_owner_busy() -> RuntimeError {
+        web_error("plot surface owner is busy")
     }
 
     pub(super) fn resize_surface_impl(
@@ -884,7 +910,7 @@ pub(crate) mod wasm {
         pixels_per_point: f32,
     ) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -905,7 +931,7 @@ pub(crate) mod wasm {
     pub(super) fn bind_surface_to_figure_impl(surface_id: u32, handle: u32) -> BuiltinResult<()> {
         let mut retired = Vec::new();
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -933,7 +959,7 @@ pub(crate) mod wasm {
             *slot.borrow_mut() = theme.clone();
         });
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             debug!("plot-web: applying theme to {} surfaces", map.len());
             for entry in map.values_mut() {
                 entry.renderer.set_theme_config(theme.clone());
@@ -977,7 +1003,7 @@ pub(crate) mod wasm {
         // "Better" path: only invalidate cached render data if the handle actually changes.
         let mut retired = Vec::new();
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1005,7 +1031,7 @@ pub(crate) mod wasm {
     ) -> BuiltinResult<()> {
         let mut retired = Vec::new();
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1040,7 +1066,7 @@ pub(crate) mod wasm {
         frame: runmat_plot::collaboration::PresenceFrame,
     ) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map
                 .get_mut(&surface_id)
                 .ok_or_else(|| web_error("Plotting surface unavailable"))?;
@@ -1070,7 +1096,7 @@ pub(crate) mod wasm {
         y: f32,
     ) -> BuiltinResult<Option<runmat_plot::collaboration::PointerPosition>> {
         SURFACES.with(|slot| {
-            let map = slot.borrow();
+            let map = slot.try_borrow().map_err(|_| surface_owner_busy())?;
             let entry = map
                 .get(&surface_id)
                 .ok_or_else(|| web_error("Plotting surface unavailable"))?;
@@ -1083,7 +1109,7 @@ pub(crate) mod wasm {
         presentation: GeometryScenePresentation,
     ) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1117,7 +1143,7 @@ pub(crate) mod wasm {
         mode: runmat_plot::GeometryScenePickMode,
     ) -> BuiltinResult<Option<GeometryScenePickResult>> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1155,7 +1181,7 @@ pub(crate) mod wasm {
 
     pub(super) fn present_surface_impl(surface_id: u32) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1203,7 +1229,7 @@ pub(crate) mod wasm {
         event: PlotEvent,
     ) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1232,7 +1258,7 @@ pub(crate) mod wasm {
 
     pub(super) fn fit_surface_extents_impl(surface_id: u32) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1249,7 +1275,7 @@ pub(crate) mod wasm {
 
     pub(super) fn reset_surface_camera_impl(surface_id: u32) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1268,7 +1294,7 @@ pub(crate) mod wasm {
         surface_id: u32,
     ) -> BuiltinResult<PlotSurfaceCameraState> {
         SURFACES.with(|slot| {
-            let map = slot.borrow();
+            let map = slot.try_borrow().map_err(|_| surface_owner_busy())?;
             let entry = map.get(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1285,7 +1311,7 @@ pub(crate) mod wasm {
     ) -> BuiltinResult<()> {
         navigation.validate().map_err(web_error)?;
         SURFACES.with(|slot| {
-            let mut surfaces = slot.borrow_mut();
+            let mut surfaces = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = surfaces
                 .get_mut(&surface_id)
                 .ok_or_else(|| web_error("Plotting surface not registered"))?;
@@ -1310,7 +1336,7 @@ pub(crate) mod wasm {
         surface_id: u32,
     ) -> BuiltinResult<Vec<runmat_plot::core::Antialiasing>> {
         SURFACES.with(|slot| {
-            let surfaces = slot.borrow();
+            let surfaces = slot.try_borrow().map_err(|_| surface_owner_busy())?;
             let entry = surfaces
                 .get(&surface_id)
                 .ok_or_else(|| web_error("Plotting surface not registered"))?;
@@ -1325,7 +1351,7 @@ pub(crate) mod wasm {
         modifiers: runmat_plot::core::interaction::Modifiers,
     ) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut surfaces = slot.borrow_mut();
+            let mut surfaces = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = surfaces
                 .get_mut(&surface_id)
                 .ok_or_else(|| web_error("Plotting surface not registered"))?;
@@ -1345,7 +1371,7 @@ pub(crate) mod wasm {
         expected_target: Option<runmat_plot::collaboration::PresenceTarget>,
     ) -> BuiltinResult<()> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1377,7 +1403,7 @@ pub(crate) mod wasm {
         surface_id: u32,
     ) -> BuiltinResult<Vec<PlotSurfaceHostAction>> {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let mut map = slot.try_borrow_mut().map_err(|_| surface_owner_busy())?;
             let entry = map.get_mut(&surface_id).ok_or_else(|| {
                 web_error(format!(
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
@@ -1398,23 +1424,27 @@ pub(crate) mod wasm {
         // surface. This ensures `drawnow()` / `pause()` can present even if the host hasn't
         // explicitly bound a surface yet.
         let needs_autobind = SURFACES.with(|slot| {
-            let map = slot.borrow();
-            !map.values()
-                .any(|entry| entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)))
-        });
+            let map = slot.try_borrow().map_err(|_| surface_owner_busy())?;
+            Ok::<_, RuntimeError>(
+                !map.values()
+                    .any(|entry| entry.bound_target == Some(BoundSurfaceTarget::Figure(handle))),
+            )
+        })?;
         if needs_autobind {
             let maybe_unbound_surface = SURFACES.with(|slot| {
-                let map = slot.borrow();
-                map.iter()
-                    .filter_map(|(surface_id, entry)| {
-                        if entry.bound_target.is_none() {
-                            Some(*surface_id)
-                        } else {
-                            None
-                        }
-                    })
-                    .min()
-            });
+                let map = slot.try_borrow().map_err(|_| surface_owner_busy())?;
+                Ok::<_, RuntimeError>(
+                    map.iter()
+                        .filter_map(|(surface_id, entry)| {
+                            if entry.bound_target.is_none() {
+                                Some(*surface_id)
+                            } else {
+                                None
+                            }
+                        })
+                        .min(),
+                )
+            })?;
             if let Some(surface_id) = maybe_unbound_surface {
                 // Bind without forcing a full re-prime here; present_surface will set last_revision.
                 let _ = bind_surface_to_figure_impl(surface_id, handle);
@@ -1423,17 +1453,20 @@ pub(crate) mod wasm {
 
         // Render any surfaces that are currently bound to this handle.
         let surface_ids: Vec<u32> = SURFACES.with(|slot| {
-            slot.borrow()
-                .iter()
-                .filter_map(|(surface_id, entry)| {
-                    if entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)) {
-                        Some(*surface_id)
-                    } else {
-                        None
-                    }
-                })
-                .collect()
-        });
+            Ok::<_, RuntimeError>(
+                slot.try_borrow()
+                    .map_err(|_| surface_owner_busy())?
+                    .iter()
+                    .filter_map(|(surface_id, entry)| {
+                        if entry.bound_target == Some(BoundSurfaceTarget::Figure(handle)) {
+                            Some(*surface_id)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+            )
+        })?;
         if surface_ids.is_empty() {
             // No bound surfaces; nothing to do.
             return Ok(());
@@ -1447,7 +1480,12 @@ pub(crate) mod wasm {
 
     pub fn invalidate_surface_revisions() {
         SURFACES.with(|slot| {
-            let mut map = slot.borrow_mut();
+            let Ok(mut map) = slot.try_borrow_mut() else {
+                // Only a frame in progress holds the map; it records its own
+                // revision when it finishes or clears it when it fails.
+                debug!("plot-web: revision invalidation skipped while the surface owner is busy");
+                return;
+            };
             for entry in map.values_mut() {
                 entry.last_revision = None;
             }
