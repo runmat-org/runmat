@@ -35,7 +35,7 @@ fn run(policy: Option<(u32, u32)>) -> ResultIdentity {
     let source = match policy {
         None => STUDY.to_string(),
         Some((workers, threads)) => format!(
-            "execution local {{\n    placement = local\n    resources {{\n        workers = {workers}..{workers}\n        cpu_threads_per_worker = {threads}\n    }}\n}}\n{}",
+            "{}\nexecution local {{\n    placement = local\n    resources {{\n        workers = {workers}..{workers}\n        cpu_threads_per_worker = {threads}\n    }}\n}}\n",
             STUDY.replace("study box_static {\n", "study box_static {\n    execution = execution.local\n")
         ),
     };
