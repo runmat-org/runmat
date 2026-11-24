@@ -1,6 +1,7 @@
 //! Grow arrays without trimming existing elements.
 mod controls;
 mod geometry;
+mod gpu;
 mod containers;
 mod numeric;
 mod structure;
@@ -107,6 +108,9 @@ async fn evaluate_column(
     ) {
         return containers::evaluate(runtime, value, target, options).await;
     }
-    let result = numeric::evaluate(runtime, value, target, options).await?;
+    let result = match value {
+        Value::GpuTensor(handle) => gpu::evaluate(runtime, handle, target, options).await?,
+        _ => numeric::evaluate(runtime, value, target, options).await?,
+    };
     crate::execution::RootedValue::in_optional_context(result, runtime)
 }

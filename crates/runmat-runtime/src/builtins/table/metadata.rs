@@ -5,7 +5,7 @@ pub(crate) const TABLE_VARIABLES_PROPERTY: &str = super::prelude::TABLE_VARIABLE
 
 pub(crate) use super::containers::append_categorical_category;
 pub(crate) use super::containers::clip_categorical;
-pub(crate) use super::containers::extend_regular_duration_row_times;
+pub(crate) use super::containers::extend_regular_row_times;
 pub(crate) use super::containers::restore_categorical_mat;
 pub(crate) use super::containers::{categorical_bin_column, categorical_bin_column_with_shape};
 pub(crate) use super::object::clip_tabular;

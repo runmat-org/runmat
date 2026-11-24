@@ -2548,3 +2548,98 @@ fn managed_cell_and_structure_padding_keep_handles_live_across_collection_turns(
         });
     }
 }
+
+fn gpu_round_trip(provider: &dyn runmat_accelerate_api::AccelProvider, value: &Value) -> Value {
+    let Value::GpuTensor(handle) = value else {
+        panic!("expected a resident result, got {value:?}")
+    };
+    assert!(runmat_accelerate_api::same_provider_instance(
+        runmat_accelerate_api::provider_for_handle(handle).expect("result owner"),
+        provider
+    ));
+    block_on(crate::builtins::common::gpu_helpers::gather_value_async(
+        value,
+    ))
+    .unwrap()
+}
+
+#[test]
+fn gpu_inputs_pad_on_their_device_for_every_pattern_and_side() {
+    crate::builtins::common::test_support::with_test_provider(|provider| {
+        let host = Tensor::new(vec![1., 2., 3., 4., 5., 6.], vec![2, 3]).unwrap();
+        let handle =
+            crate::builtins::common::gpu_helpers::upload_tensor_protecting(provider, &host, &[])
+                .unwrap();
+        for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
+            for side in ["trailing", "leading", "both"] {
+                for fill in [None, Some(Value::Num(-2.5))] {
+                    if fill.is_some() && pattern != "constant" {
+                        continue;
+                    }
+                    let mut options = vec![Value::from("Side"), Value::from(side)];
+                    match &fill {
+                        Some(fill) => options.extend([Value::from("FillValue"), fill.clone()]),
+                        None => options.extend([Value::from("Pattern"), Value::from(pattern)]),
+                    }
+                    let target = Value::Tensor(Tensor::new(vec![4., 6.], vec![1, 2]).unwrap());
+                    let expected = run_container(&Value::Tensor(host.clone()), &target, &options)
+                        .unwrap()
+                        .value()
+                        .clone();
+                    let resident =
+                        run_container(&Value::GpuTensor(handle.clone()), &target, &options)
+                            .unwrap()
+                            .value()
+                            .clone();
+                    assert_eq!(
+                        gpu_round_trip(provider, &resident),
+                        expected,
+                        "{pattern} {side} {fill:?}"
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn gpu_logical_and_empty_inputs_keep_class_and_residency() {
+    crate::builtins::common::test_support::with_test_provider(|provider| {
+        let handle = provider
+            .upload_logical(&runmat_accelerate_api::HostLogicalTensorView {
+                data: &[1, 0, 1],
+                shape: &[1, 3],
+            })
+            .unwrap();
+        let options = [Value::from("FillValue"), Value::Bool(true)];
+        let result = run_container(&Value::GpuTensor(handle), &Value::Num(5.), &options)
+            .unwrap()
+            .value()
+            .clone();
+        let Value::GpuTensor(resident) = &result else {
+            panic!("logical result stays resident")
+        };
+        assert!(runmat_accelerate_api::handle_is_logical(resident));
+        assert_eq!(
+            gpu_round_trip(provider, &result),
+            Value::LogicalArray(
+                runmat_value::LogicalArray::new(vec![1, 0, 1, 1, 1], vec![1, 5]).unwrap()
+            )
+        );
+        let empty = crate::builtins::common::gpu_helpers::upload_tensor_protecting(
+            provider,
+            &Tensor::new(vec![], vec![0, 1]).unwrap(),
+            &[],
+        )
+        .unwrap();
+        let options = [Value::from("FillValue"), Value::Num(7.)];
+        let result = run_container(&Value::GpuTensor(empty), &Value::Num(3.), &options)
+            .unwrap()
+            .value()
+            .clone();
+        assert_eq!(
+            gpu_round_trip(provider, &result),
+            Value::Tensor(Tensor::new(vec![7., 7., 7.], vec![3, 1]).unwrap())
+        );
+    });
+}

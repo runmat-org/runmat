@@ -108,7 +108,7 @@ pub(super) async fn evaluate(
             .get("RowTimes")
             .ok_or_else(|| invalid("timetable RowTimes are missing"))?;
         Some(
-            crate::builtins::table::extend_regular_duration_row_times(
+            crate::builtins::table::extend_regular_row_times(
                 runtime,
                 times,
                 rows,
