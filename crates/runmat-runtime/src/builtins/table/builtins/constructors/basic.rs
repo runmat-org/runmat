@@ -56,7 +56,7 @@ pub(crate) async fn table_builtin(
     }
     let names = options
         .variable_names
-        .unwrap_or_else(|| generated_variable_names(variables.clone().count()));
+        .unwrap_or_else(|| input_variable_names(0, variables.clone().count(), args.len()));
     work.finish(table_from_retained_columns_with_class(
         runtime.as_ref(),
         TABLE_CLASS,

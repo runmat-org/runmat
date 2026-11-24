@@ -126,6 +126,12 @@ pub fn value_dimensions_borrowed(value: &Value) -> Result<ValueDimensions<'_>, R
             if let Some(half) = object.half_array() {
                 return Ok(ValueDimensions::Stored(half.shape()).normalized());
             }
+            // A categorical array's geometry is the geometry of its codes.
+            if object.is_class(runmat_types::standard::CATEGORICAL) {
+                if let Some(Value::Tensor(codes)) = object.properties().get("Codes") {
+                    return Ok(ValueDimensions::Stored(codes.shape()).normalized());
+                }
+            }
             if let Some(zoned) = runmat_value::zoned_datetime::ZonedArray::from_object(object)
                 .map_err(|error| crate::build_runtime_error(error).build())?
             {

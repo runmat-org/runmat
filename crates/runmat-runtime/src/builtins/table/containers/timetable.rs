@@ -2,7 +2,7 @@ use super::*;
 mod padding;
 mod axis;
 pub(crate) use axis::{prepare_duration_summary_axis, DurationSummaryAxis};
-pub(crate) use padding::extend_regular_duration_row_times;
+pub(crate) use padding::extend_regular_row_times;
 
 #[derive(Default)]
 pub(in crate::builtins::table) struct Array2TimetableOptions {
@@ -28,6 +28,8 @@ pub(in crate::builtins::table) struct TimetableConstructorOptions {
     pub(in crate::builtins::table) sample_rate: Option<Value>,
     pub(in crate::builtins::table) time_step: Option<Value>,
     pub(in crate::builtins::table) start_time: Option<Value>,
+    /// Argument position of the first data variable.
+    pub(in crate::builtins::table) first_variable_argument: usize,
 }
 
 pub(in crate::builtins::table) fn parse_table2timetable_options(
@@ -171,6 +173,7 @@ pub(in crate::builtins::table) async fn split_timetable_constructor_args(
     } else {
         0
     };
+    options.first_variable_argument = variable_start;
     let mut cursor = variable_start;
     let variables = args
         .try_map_preserving_roots_async(variable_count, runtime, |_| {

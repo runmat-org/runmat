@@ -4,6 +4,35 @@ pub(super) fn generated_variable_names(count: usize) -> Vec<String> {
     (1..=count).map(|idx| format!("Var{idx}")).collect()
 }
 
+/// MATLAB names each data variable after the workspace variable passed for
+/// it, and gives any other expression VarN, where N is the variable's
+/// position. The active call site must have `total_arguments` arguments, so
+/// a constructor that another builtin calls internally keeps VarN names.
+pub(super) fn input_variable_names(
+    first_argument: usize,
+    count: usize,
+    total_arguments: usize,
+) -> Vec<String> {
+    let from_callsite = crate::callsite::current_callsite()
+        .is_some_and(|callsite| callsite.arg_spans.len() == total_arguments);
+    (0..count)
+        .map(|index| {
+            from_callsite
+                .then(|| crate::callsite::arg_text(first_argument + index))
+                .flatten()
+                .map(|text| text.trim().to_string())
+                .filter(|text| {
+                    let mut chars = text.chars();
+                    chars
+                        .next()
+                        .is_some_and(|first| first.is_ascii_alphabetic())
+                        && chars.all(|ch| ch == '_' || ch.is_ascii_alphanumeric())
+                })
+                .unwrap_or_else(|| format!("Var{}", index + 1))
+        })
+        .collect()
+}
+
 pub(super) fn make_unique_variable_names(names: Vec<String>) -> Vec<String> {
     make_unique_names(
         names
