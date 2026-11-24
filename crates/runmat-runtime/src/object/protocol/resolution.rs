@@ -212,7 +212,10 @@ pub(crate) fn selected_receiver_facts(
                 let facts = selected_receiver_facts(element)?;
                 match (&selected, facts) {
                     (None, facts) => selected = Some(facts),
-                    (Some(Some(previous)), Some(facts)) if Rc::ptr_eq(previous, &facts) => {}
+                    // Each constructor call may publish its own copy of the
+                    // class product's facts; equal facts name the same product.
+                    (Some(Some(previous)), Some(facts))
+                        if Rc::ptr_eq(previous, &facts) || **previous == *facts => {}
                     (Some(None), None) => {}
                     _ => {
                         return Err(semantic_error(

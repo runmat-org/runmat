@@ -2,6 +2,12 @@ use super::*;
 
 pub(super) fn render_json(value: &JsonValue, options: &JsonEncodeOptions) -> String {
     let mut writer = JsonWriter::new(options.pretty_print);
+    // writestruct writes whole doubles with a decimal point ("5.0"), so a
+    // reader keeps them as floating-point values; jsonencode writes "5".
+    writer.whole_float_point = matches!(
+        options.struct_array_layout,
+        StructArrayLayout::StructureFile
+    );
     writer.write_value(value);
     writer.finish()
 }
@@ -10,6 +16,7 @@ struct JsonWriter {
     output: String,
     pretty: bool,
     indent: usize,
+    whole_float_point: bool,
 }
 
 impl JsonWriter {
@@ -18,6 +25,7 @@ impl JsonWriter {
             output: String::new(),
             pretty,
             indent: 0,
+            whole_float_point: false,
         }
     }
 
@@ -52,6 +60,9 @@ impl JsonWriter {
                     self.output.push_str("-Infinity");
                 } else {
                     self.output.push_str(&format_number(*f));
+                    if self.whole_float_point && f.fract() == 0.0 {
+                        self.output.push_str(".0");
+                    }
                 }
             }
             JsonNumber::I64(i) => {

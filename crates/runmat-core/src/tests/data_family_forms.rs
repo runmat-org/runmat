@@ -1,0 +1,186 @@
+//! paddata, writestruct and extract over their documented R2026a forms,
+//! through the full executor.
+use super::*;
+
+fn run_clean(session: &mut RunMatSession, source: &str) {
+    let outcome = execute_text_request(session, source).expect("execute program");
+    assert!(
+        !outcome.has_errors() && outcome.diagnostics.is_empty(),
+        "{source}\n{:?}",
+        outcome.diagnostics
+    );
+}
+
+/// Every example and option on www.mathworks.com/help/matlab/ref/paddata.html.
+#[test]
+fn paddata_documented_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    // Vectors, matrices and N-D arrays; never trims.
+    run_clean(
+        &mut session,
+        r#"assert(isequal(paddata([1; 3; 5; 7], 6), [1; 3; 5; 7; 0; 0]));
+assert(isequal(paddata([2 4 6 8], 6), [2 4 6 8 0 0]));
+A = [1 3 5; 2 4 6; 7 8 10];
+assert(isequal(paddata(A, [4 6]), [A zeros(3, 3); zeros(1, 6)]));
+assert(isequal(paddata(A, 5), [A; zeros(2, 3)]));
+B = paddata(A, 2, Dimension=3);
+assert(isequal(size(B), [3 3 2]) && isequal(B(:, :, 1), A) && all(B(:, :, 2) == 0, 'all'));
+assert(isequal(paddata(A, [2 4], Dimension=[2 1]), [A; zeros(1, 3)]));
+assert(isequal(paddata([1 2 3], 2), [1 2 3]));
+assert(isequal(paddata(A, [1 1]), A));
+x = [1 2 3];
+assert(isequal(paddata(x, 5, FillValue=9), [1 2 3 9 9]));
+assert(isequal(paddata(x, [2 4]), [1 2 3 0; 0 0 0 0]));
+assert(isa(paddata(int8([1 2]), 3), 'int8') && isa(paddata(single(1), [1 2]), 'single'));
+assert(isequal(paddata(true, 3), [true; false; false]));"#,
+    );
+    // Patterns and sides.
+    run_clean(
+        &mut session,
+        r#"assert(isequal(paddata([1; 3; 5; 7], 7, Pattern="edge", Side="leading"), [1; 1; 1; 1; 3; 5; 7]));
+x = [1 2 3];
+assert(isequal(paddata(x, 8, Pattern="circular"), [1 2 3 1 2 3 1 2]));
+assert(isequal(paddata(x, 8, Pattern="flip"), [1 2 3 3 2 1 1 2]));
+assert(isequal(paddata(x, 8, Pattern="reflect"), [1 2 3 2 1 2 3 2]));
+assert(isequal(paddata(x, 5, Pattern="edge"), [1 2 3 3 3]));
+assert(isequal(paddata(x, 5, Pattern="constant"), [1 2 3 0 0]));
+assert(isequal(paddata(x, 5, Pattern="circular", Side="leading"), [2 3 1 2 3]));
+assert(isequal(paddata(x, 5, Pattern="flip", Side="leading"), [2 1 1 2 3]));
+assert(isequal(paddata(x, 5, Pattern="reflect", Side="leading"), [3 2 1 2 3]));
+assert(isequal(paddata(x, 6, Side="both"), [0 1 2 3 0 0]));
+assert(isequal(paddata(x, 7, Side="both", FillValue=-1), [-1 -1 1 2 3 -1 -1]));
+assert(isequal(paddata(x, 6, Side="both", Pattern="edge"), [1 1 2 3 3 3]));
+assert(isequal(paddata([1 2; 3 4], [3 3], Pattern="edge"), [1 2 2; 3 4 4; 3 4 4]));
+try
+    paddata(x, 5, FillValue=1, Pattern="edge");
+    error('expected FillValue and Pattern to conflict');
+catch err
+    assert(startsWith(err.identifier, 'RunMat:paddata:'), err.identifier);
+end"#,
+    );
+    // Text, cells and structures.
+    run_clean(
+        &mut session,
+        r#"s = paddata(["a" "b"], 3);
+assert(isequal(size(s), [1 3]) && s(1) == "a" && ismissing(s(3)));
+c = paddata({1, 'a'}, 3);
+assert(isequal(c, {1, 'a', []}));
+assert(isequal(paddata({1, 2}, 4, Pattern="circular"), {1, 2, 1, 2}));
+st = struct('a', {1, 2});
+t = paddata(st, 3);
+assert(numel(t) == 3 && isempty(t(3).a) && t(2).a == 2);
+t2 = paddata(st, 4, FillValue=struct('a', 7));
+assert(numel(t2) == 4 && t2(3).a == 7 && t2(4).a == 7);
+ch = paddata('ab', 4);
+assert(ischar(ch) && isequal(double(ch), [97 98 0 0]));"#,
+    );
+    // Tables and timetables pad each variable; row names and row times extend.
+    run_clean(
+        &mut session,
+        r#"num = [10; 20; 30]; log = logical([1; 0; 1]); str = ["Text 1"; "Text 2"; "Text 3"];
+TT = timetable(num, log, str, TimeStep=hours(2), VariableNames=["num" "log" "str"]);
+B1 = paddata(TT, 6);
+assert(height(B1) == 6, 'height %d', height(B1));
+assert(isequal(hours(B1.Time), (0:5)' * 2), mat2str(hours(B1.Time)));
+assert(isequal(B1.num, [10; 20; 30; 0; 0; 0]));
+assert(isequal(B1.log, logical([1; 0; 1; 0; 0; 0])) && all(ismissing(B1.str(4:6))));
+B2 = paddata(TT, 6, FillValue={mean(num), 1, ""});
+assert(isequal(B2.num(4:6), [20; 20; 20]));
+assert(all(B2.log(4:6)) && all(B2.str(4:6) == ""));
+T = table([1; 2], {'x'; 'y'}, 'RowNames', {'r1', 'r2'});
+P = paddata(T, 4);
+assert(height(P) == 4 && isequal(P.Var1, [1; 2; 0; 0]) && isequal(P.Var2, {'x'; 'y'; []; []}));
+assert(isequal(cellstr(P.Properties.RowNames), {'r1'; 'r2'; 'Row3'; 'Row4'}));
+Q = paddata(T, 4, Side="both");
+assert(isequal(cellstr(Q.Properties.RowNames), {'Row1'; 'r1'; 'r2'; 'Row4'}));
+E = paddata(table([1; 2]), 4, Pattern="edge");
+assert(isequal(E.Var1, [1; 2; 2; 2]));
+L = paddata(table([1; 2]), 4, Side="leading");
+assert(isequal(L.Var1, [0; 0; 1; 2]));"#,
+    );
+}
+
+/// Forms on www.mathworks.com/help/matlab/ref/string.extract.html.
+#[test]
+fn extract_documented_forms() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        r#"str = ["73 Beacon St., Boston, MA, 02116"; "1640 Riverside Dr., Hill Valley, CA, 92530"; "138 Main St., Cambridge, MA, 02138"];
+n = extract(str, digitsPattern);
+assert(isequal(n, ["73" "02116"; "1640" "92530"; "138" "02138"]));
+z = extract(str, digitsPattern + textBoundary);
+assert(isequal(z, ["02116"; "92530"; "02138"]));
+s = "All's well that ends well";
+assert(extract(s, 1) == "A" && extract(s, strlength(s)) == "l");
+w = extract(s, "well");
+assert(isequal(w, ["well"; "well"]), strjoin(string(size(w))));
+assert(isequal(extract(s, ["well" "All"]), ["All"; "well"; "well"]));
+c = extract('abc 12 de 3', digitsPattern);
+assert(iscell(c) && isequal(c(:), {'12'; '3'}));
+cc = extract({'a1', 'b22'}, digitsPattern);
+assert(iscell(cc) && isequal(cc(:), {'1'; '22'}));
+assert(isequal(extract({'ab', 'cd'}, 2), {'b', 'd'}));
+assert(isequal(extract(["ab" "cde"], [1 3]), ["a" "e"]));
+assert(isequal(extract(s, lettersPattern(4)), ["well"; "that"; "ends"; "well"]));
+assert(isequal(extract(s, {'that', 'ends'}), ["that"; "ends"]));
+e = extract("xyz", digitsPattern);
+assert(isstring(e) && isempty(e));
+"#,
+    );
+}
+
+/// Forms on www.mathworks.com/help/matlab/ref/writestruct.html.
+#[test]
+fn writestruct_documented_forms() {
+    let _serial = cwd_lock();
+    let dir = tempfile::TempDir::new().expect("output folder");
+    let folder = dir.path().to_string_lossy().replace('\'', "''");
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        &format!(
+            r#"d = '{folder}';
+S = struct('Ensemble', struct('Music', 'Jazz', 'Instrument', struct('typeAttribute', 'wind', 'Text', 'Trumpet')));
+writestruct(S, fullfile(d, 'band.xml'));
+x = fileread(fullfile(d, 'band.xml'));
+assert(contains(x, '<struct>') && contains(x, '<Music>Jazz</Music>'), x);
+assert(contains(x, '<Instrument type="wind">') && contains(x, 'Trumpet'), x);
+assert(contains(x, newline + "    <Ensemble>"), x);
+R = readstruct(fullfile(d, 'band.xml'));
+assert(strcmp(R.Ensemble.Music, "Jazz"));
+writestruct(S, fullfile(d, 'band2.xml'), StructNodeName="JazzBand", PrettyPrint=false);
+x = fileread(fullfile(d, 'band2.xml'));
+assert(contains(x, '<JazzBand>') && ~contains(x, newline + "    <"), x);
+U = struct('Instrument', struct('type_att', 'wind'));
+writestruct(U, fullfile(d, 'u1.xml'));
+assert(contains(fileread(fullfile(d, 'u1.xml')), '<type_att>wind</type_att>'));
+writestruct(U, fullfile(d, 'u2.xml'), AttributeSuffix="_att");
+assert(contains(fileread(fullfile(d, 'u2.xml')), '<Instrument type="wind"'));
+N = struct('a', NaN, 'b', "x", 'c', missing);
+writestruct(N, fullfile(d, 'n.xml'));
+assert(contains(fileread(fullfile(d, 'n.xml')), '<a></a>') || contains(fileread(fullfile(d, 'n.xml')), '<a/>'));
+J = struct();
+J.Band.Musicians = [5 NaN Inf];
+J.name = "Trio";
+J.ok = true;
+writestruct(J, fullfile(d, 'j.json'));
+j = fileread(fullfile(d, 'j.json'));
+assert(contains(j, '"name": "Trio"') && contains(j, 'NaN') && contains(j, '5.0'), j);
+writestruct(J, fullfile(d, 'j2.json'), PreserveInfAndNaN=false, PrettyPrint=false);
+j = fileread(fullfile(d, 'j2.json'));
+assert(contains(j, 'null') && ~contains(j, 'NaN') && ~contains(j, 'Inf') && ~contains(j, newline + " "), j);
+writestruct(J, fullfile(d, 'j.txt'), FileType="json", PreserveInfAndNaN=false);
+assert(isequal(jsondecode(fileread(fullfile(d, 'j.txt'))).name, 'Trio'));
+writestruct(struct('v', [1 2; 3 4]), fullfile(d, 'm.json'));
+m = jsondecode(fileread(fullfile(d, 'm.json')));
+assert(isequal(m.v, [1 2; 3 4]));
+try
+    writestruct(S, fullfile(d, 'bad.txt'));
+    error('expected an unknown file type error');
+catch err
+    assert(startsWith(err.identifier, 'RunMat:writestruct:'), err.identifier);
+end"#
+        ),
+    );
+}

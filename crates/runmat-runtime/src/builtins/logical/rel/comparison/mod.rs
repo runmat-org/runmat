@@ -1,3 +1,4 @@
+mod enumeration;
 mod errors;
 mod identity;
 pub(super) use identity::graphics_equal;
@@ -120,6 +121,9 @@ pub(super) fn evaluate_host(
 ) -> crate::BuiltinResult<Value> {
     if let Some(result) = identity::compare(&lhs, &rhs, operator) {
         return Ok(result);
+    }
+    if let Some(result) = enumeration::compare(&lhs, &rhs, operator) {
+        return result;
     }
     if let Some(result) = compare_symbolic(&lhs, &rhs, operator)? {
         return Ok(result);

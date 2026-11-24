@@ -87,17 +87,13 @@ pub(super) async fn evaluate(
                     "nonempty timetable RowNames metadata is not a qualified R2026a row axis",
                 ));
             }
-            if options.side != controls::Side::Trailing {
-                return Err(invalid(
-                    "leading and both-side named-row padding remain unverified",
-                ));
-            }
             Some(
-                crate::builtins::table::append_trailing_default_row_names(
+                crate::builtins::table::extend_default_row_names(
                     runtime,
                     names,
                     rows,
                     target_rows,
+                    options.side.leading_count(target_rows - rows),
                     owner.as_ref(),
                 )
                 .await?,

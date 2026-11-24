@@ -6,7 +6,7 @@ mod indexing;
 mod properties;
 mod rows;
 mod row_names;
-pub(crate) use row_names::append_trailing_default_row_names;
+pub(crate) use row_names::extend_default_row_names;
 mod selectors;
 mod structure;
 mod observations;
