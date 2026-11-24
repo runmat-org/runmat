@@ -109,9 +109,12 @@ pub(super) async fn formatted_display_text_builtin(
         NAME,
         "display rendering and capture require an unbounded workspace",
     )?;
-    if let Some((runtime, authority)) =
-        selected.filter(|_| matches!(&value, Value::Object(_) | Value::HandleObject(_)))
-    {
+    if let Some((runtime, authority)) = selected.filter(|_| {
+        matches!(
+            &value,
+            Value::Object(_) | Value::HandleObject(_) | Value::ObjectArray(_)
+        )
+    }) {
         if let Some(result) = capture_authored_disp(runtime, authority, &value, style, None).await?
         {
             return Ok(result);

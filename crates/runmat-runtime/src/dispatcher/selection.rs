@@ -247,6 +247,16 @@ pub(super) fn select_instance_method(
         Value::ObjectArray(array) if crate::testing::admits_diagnostic_record_array(array) => {
             Some(array.class_name())
         }
+        // An array of objects of one class defined in a class file calls that
+        // class's methods with the whole array as the receiver, as MATLAB does
+        // for disp(items) with items = [C(1), C(2)].
+        Value::ObjectArray(array)
+            if array.builtin_family_for_projection().is_none()
+                && !array.data().is_empty()
+                && crate::object::protocol::selected_receiver_facts(receiver)?.is_some() =>
+        {
+            Some(array.class_name())
+        }
         _ => return Ok(None),
     };
     let method_identity = runmat_types::MethodName::from(method_name);
