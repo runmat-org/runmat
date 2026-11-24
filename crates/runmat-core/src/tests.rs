@@ -76,6 +76,12 @@ mod project_test_services;
 #[path = "tests/runtime_contract_transfers.rs"]
 mod runtime_contract_transfers;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/authored_class_values.rs"]
+mod authored_class_values;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/data_family_forms.rs"]
+mod data_family_forms;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/summary_forms.rs"]
 mod summary_forms;
 #[path = "tests/timers.rs"]
