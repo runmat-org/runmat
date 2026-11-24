@@ -101,6 +101,35 @@ assert(isequal(L.Var1, [0; 0; 1; 2]));"#,
 }
 
 /// Forms on www.mathworks.com/help/matlab/ref/string.extract.html.
+/// Timetable row axes: regular datetime and duration times extend by their
+/// step; irregular times have no step to extend.
+#[test]
+fn paddata_timetable_row_axes() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        r#"t = datetime(2024, 1, 1) + hours((0:2)');
+TT = timetable(t, [1; 2; 3], 'VariableNames', {'x'});
+P = paddata(TT, 5);
+assert(isequal(P.x, [1; 2; 3; 0; 0]));
+assert(all(abs(datenum(P.Properties.RowTimes) - datenum(datetime(2024, 1, 1) + hours((0:4)'))) < 1e-9));
+L = paddata(TT, 5, Side="leading");
+assert(abs(datenum(L.Properties.RowTimes(1)) - datenum(datetime(2023, 12, 31, 22, 0, 0))) < 1e-9);
+assert(isequal(L.x, [0; 0; 1; 2; 3]));
+D = timetable(minutes([5; 10; 15]), [1; 2; 3], 'VariableNames', {'x'});
+B = paddata(D, 6, Side="both", Pattern="edge");
+assert(all(abs(hours(B.Properties.RowTimes - minutes((0:5)' * 5))) < 1e-9));
+assert(isequal(B.x, [1; 1; 2; 3; 3; 3]));
+I = timetable(seconds([0; 1; 3]), [1; 2; 3]);
+try
+    paddata(I, 5);
+    error('expected irregular row times to be refused');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:paddata:InvalidInput'), err.identifier);
+end"#,
+    );
+}
+
 #[test]
 fn extract_documented_forms() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
@@ -182,5 +211,59 @@ catch err
     assert(startsWith(err.identifier, 'RunMat:writestruct:'), err.identifier);
 end"#
         ),
+    );
+}
+
+/// Defects found in round 4: categorical geometry, readstruct file-type
+/// selection by extension, and constructor variable names taken from the
+/// caller's variables.
+#[test]
+fn data_owner_defects_from_round_four() {
+    let _serial = cwd_lock();
+    let dir = tempfile::TempDir::new().expect("output folder");
+    let folder = dir.path().to_string_lossy().replace('\'', "''");
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        &format!(
+            r#"c = categorical(["A"; "B"; "A"]);
+assert(isequal(size(c), [3 1]) && numel(c) == 3);
+assert(isequal(size(categorical({{'x', 'y'}})), [1 2]));
+d = '{folder}';
+fid = fopen(fullfile(d, 'x.json'), 'w');
+fprintf(fid, '{{"a": 1}}');
+fclose(fid);
+try
+    readstruct(fullfile(d, 'x.json'));
+    error('expected the JSON file type to be selected');
+catch err
+    assert(contains(err.message, 'FileType'), err.message);
+end
+t = seconds([1; 2]);
+num = [10; 20];
+flag = [true; false];
+TT = timetable(t, num, flag);
+assert(isequal(string(TT.Properties.VariableNames), ["num" "flag"]), strjoin(string(TT.Properties.VariableNames)));
+T = table(num, flag + 0, 'RowNames', {{'r1', 'r2'}});
+assert(isequal(string(T.Properties.VariableNames), ["num" "Var2"]), strjoin(string(T.Properties.VariableNames)));
+assert(isequal(string(timetable(num, 'RowTimes', t).Properties.VariableNames), "num"));"#
+        ),
+    );
+}
+
+/// Missing string elements yield `<missing>` in every match column.
+#[test]
+fn extract_missing_string_input() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        r#"assert(ismissing(extract(string(missing), digitsPattern)));
+r = extract(["a1b2"; missing; "c3d4"], digitsPattern);
+assert(isequal(size(r), [3 2]));
+assert(isequal(r([1 3], :), ["1" "2"; "3" "4"]) && all(ismissing(r(2, :))));
+m = extract([missing missing], "x");
+assert(isequal(size(m), [1 2]) && all(ismissing(m)));
+p = extract(["ab"; missing], 1);
+assert(p(1) == "a" && ismissing(p(2)));"#,
     );
 }
