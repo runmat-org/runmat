@@ -66,9 +66,14 @@ pub(super) async fn submit(
         .service_ports()
         .require_source_evaluation("batch Script capture")
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
+    let settings = options.settings.resolve(&context.runtime)?;
     let capture = source
         .capture_batch_script(&context.runtime, script, options.workspace)?
         .await?;
+    let capture = match settings {
+        Some(settings) => settings.wrap_script(capture),
+        None => capture,
+    };
     let options = context
         .runtime
         .execution()
@@ -98,7 +103,23 @@ struct ScriptOptions<'a> {
     profile: Option<&'a Value>,
     workspace: Option<&'a Value>,
     attachments: Option<&'a Value>,
+    settings: runmat_runtime::execution::BatchJobSettings,
 }
+
+/// Name-value options a Script job accepts (MATLAB R2026a `batch`).
+const SCRIPT_OPTION_NAMES: [&str; 11] = [
+    "Profile",
+    "Workspace",
+    "AttachedFiles",
+    "AutoAttachFiles",
+    "CurrentFolder",
+    "EnvironmentVariables",
+    "AdditionalPaths",
+    "AutoAddClientPath",
+    "CaptureDiary",
+    "Pool",
+    "SpmdEnabled",
+];
 
 fn script_options(
     values: &[Value],
@@ -111,23 +132,81 @@ fn script_options(
         ));
     }
     let mut options = ScriptOptions::default();
+    let mut seen = std::collections::BTreeSet::new();
     for pair in values.chunks_exact(2) {
-        if batch_option_name(&pair[0], "Profile") && options.profile.is_none() {
-            options.profile = batch_profile_option(pair, explicit_cluster)?;
-        } else if batch_option_name(&pair[0], "Workspace") && options.workspace.is_none() {
-            if !matches!(pair[1], Value::Struct(_)) {
-                return Err(crate::interpreter::errors::mex(
-                    "RunMat:batch:InvalidWorkspace",
-                    "batch Workspace must be a scalar Struct",
-                ));
+        let Some(name) = SCRIPT_OPTION_NAMES
+            .iter()
+            .find(|name| batch_option_name(&pair[0], name))
+        else {
+            return Err(crate::interpreter::errors::mex(
+                "RunMat:batch:UnsupportedSignature",
+                "batch Script accepts Profile, Workspace, AttachedFiles, AutoAttachFiles, CurrentFolder, EnvironmentVariables, AdditionalPaths, AutoAddClientPath, CaptureDiary, Pool and SpmdEnabled",
+            ));
+        };
+        if !seen.insert(*name) {
+            return Err(crate::interpreter::errors::mex(
+                "RunMat:batch:UnsupportedSignature",
+                &format!("batch option {name} is repeated"),
+            ));
+        }
+        let value = &pair[1];
+        match *name {
+            "Profile" => options.profile = batch_profile_option(pair, explicit_cluster)?,
+            "Workspace" => {
+                if !matches!(value, Value::Struct(_)) {
+                    return Err(crate::interpreter::errors::mex(
+                        "RunMat:batch:InvalidWorkspace",
+                        "batch Workspace must be a scalar Struct",
+                    ));
+                }
+                options.workspace = Some(value);
             }
-            options.workspace = Some(&pair[1]);
-        } else if batch_option_name(&pair[0], "AttachedFiles") && options.attachments.is_none() {
-            options.attachments = Some(&pair[1]);
-        } else {
-            return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
-                "batch Script accepts one Workspace, one Profile, and one AttachedFiles option; other or repeated options are unsupported"));
+            "AttachedFiles" => options.attachments = Some(value),
+            "CurrentFolder" => options.settings.set_current_folder(value)?,
+            "EnvironmentVariables" => options.settings.set_environment_variables(value)?,
+            "AdditionalPaths" => options.settings.set_additional_paths(value)?,
+            "AutoAddClientPath" => options.settings.set_auto_add_client_path(value)?,
+            // Local workers read the client's files directly, and the
+            // supervisor keeps every job's console journal for diary(job).
+            "AutoAttachFiles" | "CaptureDiary" => {
+                runmat_runtime::execution::batch_logical_option(value, name)?;
+            }
+            "SpmdEnabled" => {
+                runmat_runtime::execution::batch_logical_option(value, name)?;
+            }
+            "Pool" => batch_pool_option(value)?,
+            _ => unreachable!("option names are listed above"),
         }
     }
     Ok(options)
+}
+
+/// MATLAB `Pool`: a nonnegative integer number of extra workers, or a
+/// [min max] range. A Script job's parfor and spmd run on the job's own
+/// worker; an extra pool for a durable job is not available in this release.
+fn batch_pool_option(value: &Value) -> Result<(), RuntimeError> {
+    let sizes: Vec<f64> = match value {
+        Value::Num(number) => vec![*number],
+        Value::Int(int) => vec![int.to_f64()],
+        Value::Tensor(tensor) if matches!(tensor.len(), 1 | 2) => tensor.materialize_f64(),
+        _ => Vec::new(),
+    };
+    if sizes.is_empty()
+        || sizes
+            .iter()
+            .any(|size| !size.is_finite() || *size < 0.0 || size.fract() != 0.0)
+        || (sizes.len() == 2 && sizes[0] > sizes[1])
+    {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:InvalidPool",
+            "batch Pool must be a nonnegative integer or a [min max] range",
+        ));
+    }
+    if sizes.iter().any(|size| *size > 0.0) {
+        return Err(crate::interpreter::errors::mex(
+            "RunMat:batch:UnsupportedPool",
+            "batch jobs with an extra parallel pool (Pool > 0) are not available in this release",
+        ));
+    }
+    Ok(())
 }

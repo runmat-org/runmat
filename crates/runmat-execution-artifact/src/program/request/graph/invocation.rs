@@ -9,6 +9,10 @@ pub struct GraphInvocationControls {
     pub environment: EnvironmentSnapshot,
     #[serde(deserialize_with = "runmat_execution::console::deserialize_controls")]
     pub console: Option<ConsoleLimits>,
+    /// Absolute working directory a durable batch job starts in. Present
+    /// only for local jobs whose client resolved MATLAB `CurrentFolder`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_folder: Option<String>,
 }
 
 impl GraphInvocationControls {
@@ -24,11 +28,20 @@ impl GraphInvocationControls {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.environment.entries().is_empty() && self.console.is_none()
+        self.environment.entries().is_empty()
+            && self.console.is_none()
+            && self.current_folder.is_none()
     }
 
     pub fn validate(&self) -> ArtifactResult<()> {
         self.environment.validate().map_err(contract_error)?;
+        if let Some(folder) = &self.current_folder {
+            if folder.is_empty() || folder.contains('\0') || folder.len() > 32 * 1024 {
+                return Err(crate::ArtifactError::Invalid(
+                    "invalid captured job CurrentFolder".into(),
+                ));
+            }
+        }
         if let Some(console) = self.console {
             console.validate().map_err(contract_error)?;
         }
@@ -58,6 +71,7 @@ mod tests {
         let controls = GraphInvocationControls {
             environment: environment.clone(),
             console,
+            current_folder: None,
         };
         controls.validate().unwrap();
         assert!(!controls.is_empty());

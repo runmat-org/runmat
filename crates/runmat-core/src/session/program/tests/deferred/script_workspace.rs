@@ -250,6 +250,7 @@ async fn script_workspace_role_refuses_old_schemas_function_products_and_worker_
                 )])
                 .unwrap(),
                 console: None,
+                current_folder: None,
             });
         }
         assert!(old
@@ -450,6 +451,7 @@ async fn script_worker_console_subgrant_requires_original_live_owner_and_limits(
     request.invocation_controls = Some(runmat_execution_artifact::GraphInvocationControls {
         environment: Default::default(),
         console: Some(limits),
+        current_folder: None,
     });
     let (admitted, bundles) = request
         .into_validated()
