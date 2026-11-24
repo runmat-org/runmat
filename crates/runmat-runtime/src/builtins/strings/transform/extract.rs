@@ -13,6 +13,7 @@ use runmat_value::{CellArray, CharArray, NumericScalar, StringArray, StringEleme
 const NAME: &str = "extract";
 mod alternatives;
 mod literal;
+mod missing;
 mod position_cells;
 
 #[runmat_macros::runtime_builtin(
@@ -69,6 +70,9 @@ async fn extract_materialized(
             by_position(subject, &text, selector, runtime).await
         }
         _ => {
+            if let Some(result) = missing::extract(runtime, subject, selector).await? {
+                return Ok(result);
+            }
             let cell_output = matches!(subject, Value::CharArray(_) | Value::Cell(_));
             let mut work = Work::new(NAME, runtime)?;
             let mut matcher = Matcher::new(selector, false, &mut work).await?;

@@ -81,7 +81,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
-            paragraphs: &["Pattern extraction requires nonmissing text and the same number of matches in each element, including across tall batches. A memory-limited host workspace supports ordinary numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions and tall extraction require an unrestricted host workspace. FileDatastore extraction does not compose with other deferred transforms. UniformRead=true, Parquet columns, distributed inputs and tall selectors are unavailable."],
+            paragraphs: &["Pattern extraction requires the same number of matches in each nonmissing element, including across tall batches. A missing string element returns `<missing>` in every match column of its row, and an input whose elements are all missing returns one missing column; this form requires an unrestricted host workspace. A memory-limited host workspace supports ordinary numeric positions, literal text and `digitsPattern`, including arrays of literal and digit patterns. General regular expressions and tall extraction require an unrestricted host workspace. FileDatastore extraction does not compose with other deferred transforms. UniformRead=true, Parquet columns, distributed inputs and tall selectors are unavailable."],
         },
     ],
     examples: &[BuiltinExample {
@@ -90,7 +90,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         program: "initial = extract(\"RunMat\", 1);",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
-        harness: BuiltinExampleHarness::Native,
+        harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
@@ -102,7 +102,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         program: "separators = extract('a:b:c', ':');",
         display_output: None,
         compatibility: BuiltinExampleCompatibility::Matlab,
-        harness: BuiltinExampleHarness::Native,
+        harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
         verification: BuiltinExampleVerification::Assertions {
