@@ -124,7 +124,20 @@ impl Flush {
         }
         drop(removed);
         let mut config = self.owner.window_config.clone();
-        config.title = format!("RunMat Figure {handle}");
+        let figure = &scene.snapshot.figure;
+        // The title bar follows Name and NumberTitle. App content is laid out
+        // in Figure pixels, so an app window opens at the Figure's size.
+        config.title = figure.window_title(Some(handle));
+        if figure.kind() == runmat_plot::plots::figure::FigureKind::Ui
+            || !figure.app_control_frames().is_empty()
+            || figure.app_menu_bar().is_some()
+        {
+            let [_, _, width, height] = figure.position;
+            if width.is_finite() && height.is_finite() && width >= 1.0 && height >= 1.0 {
+                config.width = width.round().min(16384.0) as u32;
+                config.height = height.round().min(16384.0) as u32;
+            }
+        }
         let ticket = self.owner.opener.open(handle, config);
         Ok(Phase::Opening(scene, ticket))
     }

@@ -255,6 +255,9 @@ impl AppEditors {
                 .hint_text(binding.placeholder.as_str())
                 .desired_width(bounds.width())
                 .horizontal_align(align)
+                .background_color(
+                    crate::overlay::app_control::ControlColors::for_visuals(ui.visuals()).field(),
+                )
                 .interactive(interactive);
                 if multiline {
                     egui::ScrollArea::vertical()
