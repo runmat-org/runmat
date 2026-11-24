@@ -75,6 +75,29 @@ fn legacy_dist_weight_geometry_executes_from_scripts() {
         assert(isequal(dist(W,P), [0 5 4; 5 0 3]));
         assert(isequal(dist(P), [0 5 4; 5 0 3; 4 3 0]));
         assert(isequal(dist('size',3,2,struct()), [3 2]));
+        Z = dist(W,P);
+        dw = dist('dw',W,P,Z,struct());
+        assert(iscell(dw) && isequal(size(dw), [1 3]));
+        assert(isequal(dw{1}, [0 0; 0.6 0.8]));
+        assert(isequal(dw{2}, [-0.6 -0.8; 0 0]));
+        assert(isa(dist(single(W),P), 'single'));
+        assert(isequal(dist(single(W),P), single([0 5 4; 5 0 3])));
+        dws = dist('dw',W,single(P),Z,struct());
+        assert(isa(dws{1}, 'single'));
+        threw = false;
+        try
+            dist('dw',W,P,Z(:,1:2),struct());
+        catch err
+            threw = strcmp(err.identifier, 'RunMat:dist:InvalidInput');
+        end
+        assert(threw);
+        threw = false;
+        try
+            dist('name');
+        catch err
+            threw = strcmp(err.identifier, 'RunMat:dist:UnsupportedForm');
+        end
+        assert(threw);
         "#,
     )
     .expect("legacy dist weight, position and size commands");

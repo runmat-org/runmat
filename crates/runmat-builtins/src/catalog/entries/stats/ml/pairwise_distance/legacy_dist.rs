@@ -3,7 +3,7 @@ use crate::*;
 use runmat_types::{
     CallInference, CallRequest, DimensionFact, DynamicReason, EffectKind,
     ExecutionStackRequirement, LiteralValue, NumericClass, NumericDomain, ShapeFact, StorageFact,
-    ValueFact,
+    ValueFact, ValueKindFact,
 };
 
 pub(super) fn extend_entries(values: &mut Vec<&'static BuiltinCatalogEntry>) {
@@ -60,7 +60,7 @@ pub const DIST_INVALID_INPUT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
 pub const DIST_UNSUPPORTED_FORM: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DIST.UNSUPPORTED_FORM",
     identifier: Some("RunMat:dist:UnsupportedForm"),
-    when: "A legacy metadata, derivative, or parameterized computation form is requested.",
+    when: "A legacy metadata or full-derivative command outside the documented forms is requested.",
     message: "dist: this legacy neural-network call form is not supported",
 };
 
@@ -128,6 +128,33 @@ pub const DIST_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 "Double row vector `[S R]`.",
             )],
         },
+        BuiltinSignatureDescriptor {
+            label: "dw = dist('dw',W,P,Z,FP)",
+            inputs: &[
+                param(
+                    "'dw'",
+                    BuiltinParamType::StringScalar,
+                    "Character vector selecting the weight derivative.",
+                ),
+                param("W", BuiltinParamType::NumericArray, "S-by-R weight matrix."),
+                param("P", BuiltinParamType::NumericArray, "R-by-Q input matrix."),
+                param(
+                    "Z",
+                    BuiltinParamType::NumericArray,
+                    "S-by-Q distances from `dist(W,P)`.",
+                ),
+                param(
+                    "FP",
+                    BuiltinParamType::Any,
+                    "Empty scalar structure from `struct()`.",
+                ),
+            ],
+            outputs: &[param(
+                "dw",
+                BuiltinParamType::Any,
+                "1-by-Q cell of S-by-R derivative matrices.",
+            )],
+        },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
@@ -171,10 +198,19 @@ pub const DIST_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 paragraphs: &["Call `dist('size',S,R,struct())` to get the 1-by-2 row vector `[S R]`. Give the layer size `S` and input size `R` as finite, nonnegative whole numbers of class `double`."],
             },
             BuiltinDocumentationSection {
+                heading: "Differentiate with respect to the weights",
+                paragraphs: &[
+                    "Call `dw = dist('dw',W,P,Z,struct())` with `Z = dist(W,P)` to get the derivative of the distances with respect to the weights. `dw` is a 1-by-Q cell array, one element per input column. Element `q` is the S-by-R matrix `(W - P(:,q)') ./ Z(:,q)`: row `i` is the unit vector from input `q` to weight row `i`.",
+                    "Where a weight row equals the input, the distance is zero and the derivative is undefined; `dist` returns 0 in that row, and in any other entry that evaluates to NaN.",
+                ],
+            },
+            BuiltinDocumentationSection {
                 heading: "Supported inputs",
                 paragraphs: &[
-                    "Use real, dense, host double matrices. For `dist(W,P)`, the number of weight columns must equal the number of input rows.",
-                    "The legacy metadata and derivative commands, including `dist('dw',W,P,Z,FP)`, are unsupported.",
+                    "Use real, dense matrices of class `double` or `single`. For `dist(W,P)`, the number of weight columns must equal the number of input rows. `Z` in the derivative form must be S-by-Q.",
+                    "The result is `single` when any matrix input is `single`, and `double` otherwise. Distances are computed in double precision and rounded once to the result class.",
+                    "`FP` is the empty structure `struct()`: `dist` has no function parameters.",
+                    "`dist` will be removed in a future MATLAB release. For new networks, use `dlnetwork` workflows.",
                 ],
             },
         ],
@@ -205,17 +241,17 @@ pub const DIST_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             }],
             verification: &[BuiltinEvidenceReference {
                 kind: BuiltinEvidenceKind::IntegrationTest,
-                label: "Compiled dist weight, position and sizing calls",
+                label: "Compiled dist weight, position, sizing and derivative calls",
                 location: "crates/runmat-vm/tests/stats_ml.rs",
             }],
             notes: &[],
         },
         introduced: None,
-        status: Some(BuiltinDocumentationStatus::Partial),
+        status: Some(BuiltinDocumentationStatus::Deprecated),
     },
     descriptor: &DIST_DESCRIPTOR,
     contract: BuiltinContractDeclaration {
-        maturity: BuiltinContractMaturity::Incomplete,
+        maturity: BuiltinContractMaturity::Complete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
         compatibility: BuiltinCompatibility::Matlab,
         async_behavior: BuiltinAsyncBehavior::NeverSuspends,
@@ -246,7 +282,7 @@ pub const DIST_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     integer_audit: Some(&BuiltinIntegerAuditDescriptor {
         kind: BuiltinIntegerAuditKind::NotApplicable,
         canonical_builtin: None,
-        notes: "The legacy weight matrices and explicit size operands accept only real double values.",
+        notes: "The legacy weight, input, position and distance matrices accept real single or double values; the size operands accept real double values.",
     }),
     suppress_auto_output: false,
 };
@@ -259,21 +295,22 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     let shape = match (command, request.arguments.as_slice()) {
         (Some("size"), [_, _, _, _]) => Some(matrix_shape(Some(1), Some(2))),
+        // The derivative is a cell; its static fact stays dynamic.
+        (Some("dw"), [_, _, _, _, _]) => None,
         (Some(command), _)
             if DistControl::ALL
                 .iter()
                 .any(|form| form.keyword() == command) =>
         {
             diagnostics.push(argument_error(
-                if command == "size" {
-                    DIST_INVALID_INPUT.code
-                } else {
-                    DIST_UNSUPPORTED_FORM.code
+                match command {
+                    "size" | "dw" => DIST_INVALID_INPUT.code,
+                    _ => DIST_UNSUPPORTED_FORM.code,
                 },
-                if command == "size" {
-                    "expected dist('size',S,R,FP)"
-                } else {
-                    DIST_UNSUPPORTED_FORM.message
+                match command {
+                    "size" => "expected dist('size',S,R,FP)",
+                    "dw" => "expected dist('dw',W,P,Z,FP)",
+                    _ => DIST_UNSUPPORTED_FORM.message,
                 },
                 0,
             ));
@@ -295,16 +332,34 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         // A dynamic command need not have a statically known output type.
         _ => None,
     };
-    let fact = shape.map_or_else(
-        || ValueFact::unknown(DynamicReason::Unspecified),
-        |shape| {
-            ValueFact::proven(
-                numeric_kind(NumericClass::Double, NumericDomain::Real),
-                shape,
-                StorageFact::Dense,
-            )
-        },
-    );
+    // Single operands make a single result; anything not known to be single
+    // or double leaves the class to the runtime.
+    let class = if command.is_some() {
+        Some(NumericClass::Double)
+    } else {
+        request
+            .arguments
+            .iter()
+            .try_fold(NumericClass::Double, |class, argument| {
+                match &argument.kind {
+                    ValueKindFact::Numeric(fact) if fact.class == NumericClass::Single => {
+                        Some(NumericClass::Single)
+                    }
+                    ValueKindFact::Numeric(fact) if fact.class == NumericClass::Double => {
+                        Some(class)
+                    }
+                    _ => None,
+                }
+            })
+    };
+    let fact = match (shape, class) {
+        (Some(shape), Some(class)) => ValueFact::proven(
+            numeric_kind(class, NumericDomain::Real),
+            shape,
+            StorageFact::Dense,
+        ),
+        _ => ValueFact::unknown(DynamicReason::Unspecified),
+    };
     finish_fixed(entry, request, fact, diagnostics)
 }
 
