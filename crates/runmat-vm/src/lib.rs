@@ -52,9 +52,10 @@ pub fn compile_class_declarations(
     compiler::core::class_declaration_instructions(hir, mir, source)
 }
 pub use bytecode::{
-    decode_interpreter_program_v2, decode_interpreter_script_v2, encode_interpreter_program_v2,
-    encode_interpreter_script_v2, InstructionWireRevision, InterpreterPayloadError,
-    InterpreterPayloadForm, InterpreterRevisionField,
+    decode_executable_program_capture, decode_interpreter_program_v2, decode_interpreter_script_v2,
+    encode_executable_program_capture, encode_interpreter_program_v2, encode_interpreter_script_v2,
+    InstructionWireRevision, InterpreterPayloadError, InterpreterPayloadForm,
+    InterpreterRevisionField,
 };
 pub use bytecode::{
     rebind_session_source, remap_closed_session_function, remap_decorated_session_definitions,

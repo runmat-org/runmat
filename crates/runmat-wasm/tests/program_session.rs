@@ -243,7 +243,7 @@ async fn browser_ignored_inputs_keep_caller_positions() {
             "r = ignoredInputCallee(ignoredInputCounter(1), 5, ignoredInputCounter(1));\n",
             "r = [r, ignoredInputCounter(0) - before];\nend\n",
             "function r = ignoredInputCallee(~, x, ~)\nnames = who;\n",
-            "bound = numel(names) - nnz(strcmp(names, 'nargin')) - nnz(strcmp(names, 'nargout'));\n",
+            "bound = numel(names);\n",
             "r = [x, nargin, bound, double(any(strcmp(names, 'x')))];\nend\n",
             "function n = ignoredInputCounter(step)\npersistent total\n",
             "if isempty(total)\ntotal = 0;\nend\ntotal = total + step;\nn = total;\nend\n",

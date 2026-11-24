@@ -621,7 +621,7 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
             catch_scopes: Default::default(),
         };
         function.mir_body_digest =
-            runmat_execution::Digest::sha256(&serde_json::to_vec(&(&metadata, &body)).unwrap());
+            runmat_execution::Digest::sha256(serde_json::to_vec(&(&metadata, &body)).unwrap());
         let mut mir = runmat_mir::MirAssembly::default();
         mir.bodies.insert(function.id, body);
         mir.functions.insert(function.id, metadata);
@@ -692,7 +692,7 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
         metadata.argument_validations[0].default_value = Some(default.clone());
         optional_function.argument_validations[0].default_value = Some(default);
         optional_function.mir_body_digest =
-            runmat_execution::Digest::sha256(&serde_json::to_vec(&(metadata, body)).unwrap());
+            runmat_execution::Digest::sha256(serde_json::to_vec(&(metadata, body)).unwrap());
         assert!(admit(&optional, &optional_function).is_ok());
         optional_function.argument_validations[0].default_value =
             Some(FunctionArgDefaultValue::Number(f64::from_bits(nan + 1)));

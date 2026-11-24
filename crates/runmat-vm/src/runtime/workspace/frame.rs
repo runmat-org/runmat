@@ -263,6 +263,7 @@ fn snapshot_frame_entries(frame: &WorkspaceFrame) -> Vec<(String, Value)> {
         .state
         .names
         .iter()
+        .filter(|(_, index)| !frame.implicit_call_count_slots.contains(*index))
         .filter_map(|(name, index)| {
             frame
                 .state

@@ -216,6 +216,11 @@ impl NativeWorkspaceService {
                 }
             }
         }
+        for (slot, name) in self.local_names.iter() {
+            if self.implicit_call_counts.contains(slot) {
+                values.retain(|(listed, _)| listed != name);
+            }
+        }
         Ok(values)
     }
 

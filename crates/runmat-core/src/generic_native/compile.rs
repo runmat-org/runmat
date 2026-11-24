@@ -198,7 +198,9 @@ pub(super) fn compile_prepared(
         prepared.optimization,
         prepared.liveness_admission,
     )
-    .map_err(super::error::from_jit_error)?;
+    .map_err(super::error::from_jit_error)?
+    .admit_ordered_inputs(prepared.native.mir())
+    .map_err(super::error::from_native_executor_error)?;
     Ok(BackgroundCompiledGenericUnit {
         executor,
         entrypoint: prepared.entrypoint,

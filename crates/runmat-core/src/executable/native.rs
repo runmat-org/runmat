@@ -99,8 +99,11 @@ impl NativeCompilationInput {
         {
             return Ok(());
         }
-        let registry = runmat_vm::decode_interpreter_program_v2(&self.program_capture)
-            .map_err(|error| native_product_error(error.to_string()))?;
+        let registry = runmat_vm::decode_executable_program_capture(
+            &self.program_capture,
+            &self.manifest.revisions,
+        )
+        .map_err(|error| native_product_error(error.to_string()))?;
         let function = self.entrypoint.compiled();
         let body = registry.get(function).ok_or_else(|| {
             native_product_error("selected native function is absent from its capture".into())
@@ -118,6 +121,11 @@ impl NativeCompilationInput {
             ));
         }
         Ok(())
+    }
+
+    /// The exact canonical MIR this product lowers from.
+    pub fn mir(&self) -> &runmat_mir::MirAssembly {
+        &self.mir
     }
 
     pub fn program_capture(&self) -> &[u8] {
@@ -188,7 +196,11 @@ impl NativeCompilationInput {
             .collectives
             .retain(|collective| retained_portable.contains(&collective.id.region.0.function));
         let mut registry: runmat_vm::FunctionRegistry =
-            runmat_vm::decode_interpreter_program_v2(&self.program_capture).map_err(|error| {
+            runmat_vm::decode_executable_program_capture(
+                &self.program_capture,
+                &self.manifest.revisions,
+            )
+            .map_err(|error| {
                 native_product_error(format!("failed to decode native program capture: {error}"))
             })?;
         registry
@@ -202,9 +214,12 @@ impl NativeCompilationInput {
             !functions.is_empty()
         });
         self.program_capture =
-            runmat_vm::encode_interpreter_program_v2(&registry).map_err(|error| {
-                native_product_error(format!("failed to encode retained native program: {error}"))
-            })?;
+            runmat_vm::encode_executable_program_capture(&registry, &self.manifest.revisions)
+                .map_err(|error| {
+                    native_product_error(format!(
+                        "failed to encode retained native program: {error}"
+                    ))
+                })?;
         Ok(self)
     }
 
@@ -506,7 +521,18 @@ impl ExecutableUnit {
             portable_function,
         )
         .map_err(|error| native_product_error(error.to_string()))?;
+        // The capture carries the executable unit's admitted instruction wire,
+        // so a unit with ignored `~` inputs keeps its ordered declarations.
         let mut captured_functions = self.functions().clone();
+        captured_functions.artifact_revision =
+            runmat_vm::InstructionWireRevision::from_executable_revisions(
+                &envelope.manifest.revisions,
+            )
+            .ok_or_else(|| {
+                native_product_error(
+                    "native executable unit has no admitted instruction wire".into(),
+                )
+            })?;
         for body in captured_functions.functions.values_mut() {
             if body.binding_origin.is_none() {
                 body.binding_origin = Some(
@@ -518,10 +544,13 @@ impl ExecutableUnit {
                 );
             }
         }
-        let program_capture = runmat_vm::encode_interpreter_program_v2(&captured_functions)
-            .map_err(|error| {
-                native_product_error(format!("failed to capture native program: {error}"))
-            })?;
+        let program_capture = runmat_vm::encode_executable_program_capture(
+            &captured_functions,
+            &envelope.manifest.revisions,
+        )
+        .map_err(|error| {
+            native_product_error(format!("failed to capture native program: {error}"))
+        })?;
         let mut interpreter_resume_points = self
             .vm_layout()
             .functions
