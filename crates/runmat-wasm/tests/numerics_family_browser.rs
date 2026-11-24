@@ -1,0 +1,183 @@
+#![cfg(target_arch = "wasm32")]
+
+//! Browser coverage for the 0.7.3 numerics, statistics and finance family:
+//! every portable catalog example of each closed API runs in the wasm runtime,
+//! plus the call forms, classes and error identifiers the examples do not
+//! exercise.
+
+use runmat_builtins::{
+    builtin_catalog_entry_by_name, BuiltinExampleFixture, BuiltinExampleHarness,
+    BuiltinExampleVerification,
+};
+use serde::Deserialize;
+use wasm_bindgen::JsValue;
+use wasm_bindgen_test::wasm_bindgen_test;
+
+#[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
+mod shared;
+
+wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExecPayload {
+    error: Option<ExecError>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // read through Debug in assertion messages
+struct ExecError {
+    message: String,
+    identifier: Option<String>,
+}
+
+fn init_options() -> JsValue {
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &JsValue::from_str("enableGpu"), &JsValue::FALSE)
+        .expect("disable browser GPU for portable examples");
+    js_sys::Reflect::set(
+        &options,
+        &JsValue::from_str("telemetryConsent"),
+        &JsValue::FALSE,
+    )
+    .expect("disable telemetry for browser qualification");
+    options.into()
+}
+
+fn text_request(name: &str, text: &str) -> JsValue {
+    let source = js_sys::Object::new();
+    for (key, value) in [("kind", "text"), ("name", name), ("text", text)] {
+        js_sys::Reflect::set(&source, &JsValue::from_str(key), &JsValue::from_str(value))
+            .expect("set source field");
+    }
+    let request = js_sys::Object::new();
+    js_sys::Reflect::set(&request, &JsValue::from_str("source"), source.as_ref())
+        .expect("set source request");
+    request.into()
+}
+
+async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -> ExecPayload {
+    serde_wasm_bindgen::from_value(
+        runtime
+            .execute_request_js(text_request(name, program))
+            .await
+            .expect("execute browser program"),
+    )
+    .expect("decode browser execution payload")
+}
+
+const FAMILY: &[&str] = &["dist", "hess", "isapprox"];
+
+#[wasm_bindgen_test(async)]
+async fn portable_numerics_family_catalog_examples_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    for name in FAMILY {
+        let entry = builtin_catalog_entry_by_name(name)
+            .unwrap_or_else(|| panic!("{name} has a catalog entry"));
+        let mut ran = 0usize;
+        for example in entry.documentation.examples {
+            if !matches!(
+                example.harness,
+                BuiltinExampleHarness::Portable | BuiltinExampleHarness::Browser
+            ) || example.fixture != BuiltinExampleFixture::None
+            {
+                continue;
+            }
+            let file = format!("{}_{}.m", name, example.id.replace(['-', '.'], "_"));
+            let program = match example.verification {
+                BuiltinExampleVerification::Succeeds => example.program.to_string(),
+                BuiltinExampleVerification::Assertions { source } => {
+                    format!("{}\n{}\n", example.program, source)
+                }
+                _ => continue,
+            };
+            let payload = execute(&runtime, &file, &program).await;
+            assert!(
+                payload.error.is_none(),
+                "{name} example {} failed: {:?}",
+                example.id,
+                payload.error
+            );
+            ran += 1;
+        }
+        assert!(
+            ran > 0,
+            "{name} has no portable example to run in the browser"
+        );
+    }
+}
+
+const ERROR_CHECK: &str = "function expectError(f, id)\n\
+    threw = false;\n\
+    try\n\
+        f();\n\
+    catch err\n\
+        threw = strcmp(err.identifier, id);\n\
+    end\n\
+    assert(threw, id);\n\
+end\n";
+
+#[wasm_bindgen_test(async)]
+async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let programs: &[(&str, &str)] = &[
+        (
+            "dist_forms.m",
+            "W = [0 0; 3 4];\n\
+             P = [0 3 0; 0 4 4];\n\
+             Z = dist(W, P);\n\
+             assert(isequal(Z, [0 5 4; 5 0 3]));\n\
+             assert(isequal(dist(P), [0 5 4; 5 0 3; 4 3 0]));\n\
+             assert(isequal(dist('size', 3, 2, struct()), [3 2]));\n\
+             dw = dist('dw', W, P, Z, struct());\n\
+             assert(iscell(dw) && isequal(size(dw), [1 3]));\n\
+             assert(isequal(dw{1}, [0 0; 0.6 0.8]) && isequal(dw{2}, [-0.6 -0.8; 0 0]));\n\
+             assert(isa(dist(single(W), P), 'single'));\n\
+             expectError(@() dist('dw', W, P, Z(:, 1:2), struct()), 'RunMat:dist:InvalidInput');\n\
+             expectError(@() dist('name'), 'RunMat:dist:UnsupportedForm');\n\
+             expectError(@() dist(int8(W), P), 'RunMat:dist:InvalidInput');\n",
+        ),
+        (
+            "hess_forms.m",
+            "A = [-149 -50 -154; 537 180 546; -27 -9 -25];\n\
+             [P, H] = hess(A);\n\
+             assert(norm(P*H*P' - A) < 1e-9 && H(3,1) == 0);\n\
+             B = [1 2 3; 1 4 5; 1 1 6];\n\
+             [AA, BB, Q, Z] = hess(A, B);\n\
+             assert(norm(Q*A*Z - AA) < 1e-8 && norm(Q*B*Z - BB) < 1e-8);\n\
+             [AAm, BBm] = hess(single(A), B);\n\
+             assert(isa(AAm, 'single') && isa(BBm, 'single'));\n\
+             Hs = hess(sparse(A));\n\
+             assert(~issparse(Hs) && norm(Hs - hess(A)) < 1e-12);\n\
+             expectError(@() hess(int8(A)), 'RunMat:hess:InvalidInput');\n\
+             expectError(@() hess([1 NaN; 2 3]), 'RunMat:hess:Numerical');\n",
+        ),
+        (
+            "isapprox_forms.m",
+            "assert(isapprox(sin(3/4*pi), 1/sqrt(2)));\n\
+             assert(isequal(isapprox([1 2 3.1 NaN], [0.99 2.01 3.15 NaN], AbsoluteTolerance=0.02), [true true false false]));\n\
+             assert(isequal(isapprox([1; 2], [1, 2 + 1e-12], \"tight\"), [true false; false true]));\n\
+             assert(isapprox(single(0), single(4e-7)) && ~isapprox(0, 4e-7));\n\
+             assert(isapprox(Inf, Inf) && ~isapprox(Inf, -Inf));\n\
+             assert(isequal(isapprox(sparse([0 2]), [0 3]), [true false]));\n\
+             expectError(@() isapprox(1, 1, \"tight\", 'AbsoluteTolerance', 1), 'RunMat:isapprox:InvalidArgument');\n\
+             expectError(@() isapprox(1, 1, 'RelativeTolerance', 1), 'RunMat:isapprox:InvalidArgument');\n\
+             expectError(@() isapprox(int8(1), complex(1, 1)), 'RunMat:isapprox:InvalidArgument');\n",
+        ),
+    ];
+    for (name, program) in programs {
+        let program = format!("{program}\n{ERROR_CHECK}");
+        let payload = execute(&runtime, name, &program).await;
+        assert!(
+            payload.error.is_none(),
+            "{name} failed: {:?}",
+            payload.error
+        );
+    }
+}

@@ -34,13 +34,24 @@ fn coefficient(value: &Value) -> BuiltinResult<(usize, NumericDType)> {
             "hess has no resident provider path; gather explicitly",
         ));
     }
-    if matches!(value, Value::SparseTensor(_)) {
-        return Err(invalid(
-            "hess requires dense storage; convert sparse inputs with full",
-        ));
-    }
     super::coefficient_shape(value)
         .map_err(|_| invalid("hess requires square single or double matrices"))
+}
+
+/// Sparse double operands reduce through their dense values; the Hessenberg
+/// factors of a sparse matrix are dense, so every output is full.
+fn dense(value: Value) -> BuiltinResult<Value> {
+    match value {
+        Value::SparseTensor(sparse) if sparse.is_logical() => {
+            Err(invalid("hess requires square single or double matrices"))
+        }
+        Value::SparseTensor(sparse) if sparse.is_complex() => sparse
+            .to_dense_complex()
+            .map(Value::ComplexTensor)
+            .map_err(invalid),
+        Value::SparseTensor(sparse) => sparse.to_dense().map(Value::Tensor).map_err(invalid),
+        other => Ok(other),
+    }
 }
 
 fn all_entries<T: ComplexField + Copy>(matrix: &Mat<T>, predicate: impl Fn(T) -> bool) -> bool {
@@ -70,7 +81,7 @@ fn ordinary<T: ComplexField + Copy>(
     publishable: impl Fn(T, NumericDType) -> bool,
 ) -> Result<(Mat<T>, Option<Mat<T>>), &'static str> {
     if !all_entries(&matrix, |value| publishable(value, NumericDType::F64)) {
-        return Err("hess currently requires finite floating-point coefficients");
+        return Err("hess requires finite coefficients; A or B contains NaN or Inf");
     }
     let (h, p) = hessenberg::reduce_matrix(matrix, requested >= 2, zero, one)?;
     let output_dtype = if requested == 0 {
@@ -166,6 +177,8 @@ pub(super) async fn hess_builtin(
     if rest.len() > 1 {
         return Err(invalid("hess expects A or a same-order matrix pair A,B"));
     }
+    let a = dense(a)?;
+    let b = rest.first().cloned().map(dense).transpose()?;
     let count = crate::output_count::current_output_count_in(runtime.as_ref());
     let requested = count.unwrap_or(1);
     let pencil = !rest.is_empty();
@@ -176,13 +189,14 @@ pub(super) async fn hess_builtin(
     }
     let (n, mut dtype) = coefficient(&a)?;
     let mut complex = matches!(&a, Value::Complex(..) | Value::ComplexTensor(_));
-    if let Some(b) = rest.first() {
+    if let Some(b) = b.as_ref() {
         let (m, other_dtype) = coefficient(b)?;
         if m != n {
             return Err(invalid("hess matrix dimensions must agree"));
         }
-        if other_dtype == NumericDType::F64 {
-            dtype = NumericDType::F64;
+        // MATLAB combines single and double operands in single precision.
+        if other_dtype == NumericDType::F32 {
+            dtype = NumericDType::F32;
         }
         complex |= matches!(b, Value::Complex(..) | Value::ComplexTensor(_));
     }
@@ -208,7 +222,7 @@ pub(super) async fn hess_builtin(
     if complex {
         let aa =
             super::complex_matrix(&a, n).map_err(|error| invalid(error.message().to_owned()))?;
-        if let Some(b) = rest.first() {
+        if let Some(b) = b.as_ref() {
             let bb =
                 super::complex_matrix(b, n).map_err(|error| invalid(error.message().to_owned()))?;
             let form = work
@@ -257,7 +271,7 @@ pub(super) async fn hess_builtin(
         }
     } else {
         let aa = super::real_matrix(&a, n).map_err(|error| invalid(error.message().to_owned()))?;
-        if let Some(b) = rest.first() {
+        if let Some(b) = b.as_ref() {
             let bb =
                 super::real_matrix(b, n).map_err(|error| invalid(error.message().to_owned()))?;
             let form = work

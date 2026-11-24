@@ -234,5 +234,7 @@ pub(super) fn trigamma(mut x: f64) -> f64 {
     }
     let inv = 1.0 / x;
     let inv2 = inv * inv;
-    result + inv + 0.5 * inv2 + inv2 * inv / 6.0 - inv2 * inv2 * inv / 30.0
+    // Include the inv^7 term used in the Gamma profile slope. Covariance
+    // needs the curvature itself, even when the Newton root has converged.
+    result + inv + 0.5 * inv2 + inv2 * inv * (1.0 / 6.0 - inv2 * (1.0 / 30.0 - inv2 / 42.0))
 }

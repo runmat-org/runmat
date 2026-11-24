@@ -1,4 +1,4 @@
-//! Point estimates and exact intervals through shared distribution numerics.
+//! Point estimates and confidence intervals through shared distribution numerics.
 
 use super::*;
 use crate::builtins::common::arg_tokens::scalar_keyword_of;
@@ -38,17 +38,6 @@ fn mle_builtin(
         frequency,
         alpha,
     } = parse_options(&options)?;
-    if outputs == 2
-        && matches!(
-            family,
-            DistributionKind::Poisson | DistributionKind::Gamma | DistributionKind::Weibull
-        )
-    {
-        return Err(unsupported(format_args!(
-            "{} confidence intervals are not supported yet",
-            family.canonical_name()
-        )));
-    }
     let check_cancelled = || {
         if runtime.as_ref().is_some_and(RuntimeContext::is_cancelled) {
             Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(runtime.as_ref()))
@@ -57,9 +46,14 @@ fn mle_builtin(
         }
     };
     let sample = parse_weighted_sample(data, frequency, MLE, check_cancelled)?;
-    let parameters = fit_parameters(family, &sample, check_cancelled);
+    let fit = if outputs == 2 {
+        fit_with_mle_interval_information(family, &sample, check_cancelled)
+            .map(|(parameters, information)| (parameters, Some(information)))
+    } else {
+        fit_parameters(family, &sample, check_cancelled).map(|parameters| (parameters, None))
+    };
     check_cancelled()?;
-    let parameters = parameters?;
+    let (parameters, information) = fit?;
     if !parameters.iter().all(|parameter| parameter.is_finite()) {
         return Err(MLE.numerical("parameter estimate is outside the finite double range"));
     }
@@ -72,10 +66,11 @@ fn mle_builtin(
             "zero-scale Normal and Lognormal fits are not supported yet",
         ));
     }
-    let confidence = if outputs == 2 {
+    let confidence = if let Some(information) = information {
         Some(confidence_interval(
             family,
             &parameters,
+            information,
             sample.total_weight,
             alpha,
             check_cancelled,
@@ -102,6 +97,7 @@ fn mle_builtin(
 fn confidence_interval(
     family: DistributionKind,
     estimates: &[f64],
+    information: MleIntervalInformation,
     observations: f64,
     alpha: f64,
     poll: impl Fn() -> BuiltinResult<()>,
@@ -130,8 +126,12 @@ fn confidence_interval(
                 .numerical("confidence-interval gamma pivot is outside the double-precision range"))
         }
     };
-    let (data, width) = match (family, estimates) {
-        (DistributionKind::Normal | DistributionKind::Lognormal, &[mu, sigma]) => {
+    let (data, width) = match (family, estimates, information) {
+        (
+            DistributionKind::Normal | DistributionKind::Lognormal,
+            &[mu, sigma],
+            MleIntervalInformation::ContinuousPivot,
+        ) => {
             // For logged observations Lognormal has the same pivots as Normal.
             // The point estimate divides SSE by N; the t and chi-square pivots
             // use N-1 degrees of freedom and the same SSE.
@@ -154,7 +154,7 @@ fn confidence_interval(
             }
             (vec![mu - half, mu + half, lower_scale, upper_scale], 2)
         }
-        (DistributionKind::Exponential, &[mean]) => {
+        (DistributionKind::Exponential, &[mean], MleIntervalInformation::ContinuousPivot) => {
             // Sum(X)/mu follows Gamma(N, 1) for N uncensored observations.
             let upper = gamma(observations, DistributionTail::Upper)?;
             let lower = gamma(observations, DistributionTail::Lower)?;
@@ -165,9 +165,42 @@ fn confidence_interval(
             }
             (vec![lo, hi], 1)
         }
+        (DistributionKind::Poisson, &[_], MleIntervalInformation::PoissonCount(count)) => {
+            // The sum of independent Poisson counts has rate N*lambda.
+            // Invert the exact lower and upper tails via Gamma(S,1) and
+            // Gamma(S+1,1). Use the sum itself instead of rounding N*phat.
+            const INTEGER_LIMIT: f64 = (1_u64 << f64::MANTISSA_DIGITS) as f64;
+            if count >= INTEGER_LIMIT || observations >= INTEGER_LIMIT {
+                return Err(MLE.numerical(
+                    "Poisson confidence intervals require exactly representable aggregate counts",
+                ));
+            }
+            let lo = if count == 0.0 {
+                0.0
+            } else {
+                gamma(count, DistributionTail::Lower)? / observations
+            };
+            let hi = gamma(count + 1.0, DistributionTail::Upper)? / observations;
+            if (count > 0.0 && lo == 0.0) || hi == 0.0 {
+                return Err(MLE.numerical("Poisson confidence bound is below the double range"));
+            }
+            (vec![lo, hi], 1)
+        }
+        (
+            DistributionKind::Gamma | DistributionKind::Weibull,
+            &[first, second],
+            MleIntervalInformation::LogStandardErrors([first_error, second_error]),
+        ) => {
+            poll()?;
+            let critical = -distribution_math::standard_normal_inv(tail);
+            let [first_lo, first_hi] = log_wald_interval(first, first_error, critical)?;
+            let [second_lo, second_hi] = log_wald_interval(second, second_error, critical)?;
+            (vec![first_lo, first_hi, second_lo, second_hi], 2)
+        }
         _ => {
-            return Err(unsupported(
-                "confidence intervals are not supported for this family",
+            return Err(internal_for(
+                "mle",
+                "mle: inconsistent confidence interval information",
             ))
         }
     };
@@ -178,6 +211,27 @@ fn confidence_interval(
     }
     Tensor::new(data, vec![2, width])
         .map_err(|message| internal_for("mle", format!("mle: {message}")))
+}
+
+fn log_wald_interval(estimate: f64, error: f64, critical: f64) -> BuiltinResult<[f64; 2]> {
+    let width = critical * error;
+    if !width.is_finite() || width < 0.0 || error <= 0.0 {
+        return Err(MLE.numerical("confidence-interval information is outside the double range"));
+    }
+    let bound = |delta: f64| {
+        let factor = delta.exp();
+        if factor.is_normal() {
+            estimate * factor
+        } else {
+            // Scale in log space if the factor alone is not representable.
+            (estimate.ln() + delta).exp()
+        }
+    };
+    let bounds = [bound(-width), bound(width)];
+    if bounds[0] <= 0.0 {
+        return Err(MLE.numerical("confidence bound is below the double-precision range"));
+    }
+    Ok(bounds)
 }
 
 fn host_double_vector<'a>(value: &'a Value, role: &str) -> BuiltinResult<&'a [f64]> {

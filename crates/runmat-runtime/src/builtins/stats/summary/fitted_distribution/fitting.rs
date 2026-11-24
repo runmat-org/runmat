@@ -80,8 +80,79 @@ pub(super) fn fit_parameters(
         DistributionKind::Exponential => fit_exponential(sample),
         DistributionKind::Lognormal => fit_lognormal(sample),
         DistributionKind::Gamma => fit_gamma(sample, &poll),
-        DistributionKind::Weibull => fit_weibull(sample, &poll),
-        DistributionKind::Poisson => fit_poisson(sample),
+        DistributionKind::Weibull => Ok(fit_weibull(sample, &poll)?.parameters.to_vec()),
+        DistributionKind::Poisson => Ok(vec![poisson_count(sample, &poll)? / sample.total_weight]),
+    }
+}
+
+pub(super) enum MleIntervalInformation {
+    ContinuousPivot,
+    PoissonCount(f64),
+    LogStandardErrors([f64; 2]),
+}
+
+pub(super) fn fit_with_mle_interval_information(
+    kind: DistributionKind,
+    sample: &WeightedSample,
+    poll: impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<(Vec<f64>, MleIntervalInformation)> {
+    let sqrt_observations = sample.total_weight.sqrt();
+    match kind {
+        DistributionKind::Poisson => {
+            let count = poisson_count(sample, &poll)?;
+            Ok((
+                vec![count / sample.total_weight],
+                MleIntervalInformation::PoissonCount(count),
+            ))
+        }
+        DistributionKind::Gamma => {
+            let estimates = fit_gamma(sample, &poll)?;
+            let shape = estimates[0];
+            // The profile information per observation is trigamma(shape) - 1/shape.
+            // Invert the original information by its Schur complement, then apply
+            // the log-parameter Jacobian. This avoids subtracting nearly equal terms
+            // or forming scale^2 when the sample units are very large or small.
+            let shape_error = shape.recip() / (-gamma_shape_terms(shape, true).1).sqrt();
+            let scale_error = shape.sqrt().recip().hypot(shape_error);
+            Ok((
+                estimates,
+                MleIntervalInformation::LogStandardErrors([
+                    shape_error / sqrt_observations,
+                    scale_error / sqrt_observations,
+                ]),
+            ))
+        }
+        DistributionKind::Weibull => {
+            let fit = fit_weibull(sample, &poll)?;
+            let (centered_mean, centered_variance) =
+                fit.tilted_log_from_scale.ok_or_else(|| {
+                    sample
+                        .purpose
+                        .numerical("Weibull profile information is unavailable")
+                })?;
+            let [_, shape] = fit.parameters;
+            // The curvature in the shape direction after profiling log(scale)
+            // is 1/shape^2 + Var_tilted(log(x/scale)). The off-diagonal original
+            // information depends on the tilted mean, so the log(scale) interval
+            // includes joint shape uncertainty.
+            let inv_shape = shape.recip();
+            let sqrt_profile = inv_shape.hypot(centered_variance.sqrt());
+            let scale_error = 1.0_f64.hypot(centered_mean / sqrt_profile) * inv_shape;
+            let shape_error = inv_shape / sqrt_profile;
+            Ok((
+                fit.parameters.to_vec(),
+                MleIntervalInformation::LogStandardErrors([
+                    scale_error / sqrt_observations,
+                    shape_error / sqrt_observations,
+                ]),
+            ))
+        }
+        DistributionKind::Normal | DistributionKind::Lognormal | DistributionKind::Exponential => {
+            Ok((
+                fit_parameters(kind, sample, poll)?,
+                MleIntervalInformation::ContinuousPivot,
+            ))
+        }
     }
 }
 
@@ -298,10 +369,15 @@ fn gamma_shape_terms(shape: f64, strict: bool) -> (f64, f64) {
     }
 }
 
+struct WeibullFit {
+    parameters: [f64; 2],
+    tilted_log_from_scale: Option<(f64, f64)>,
+}
+
 fn fit_weibull(
     sample: &WeightedSample,
     poll: &impl Fn() -> BuiltinResult<()>,
-) -> BuiltinResult<Vec<f64>> {
+) -> BuiltinResult<WeibullFit> {
     require_range(sample, |value| value > 0.0, "Weibull")?;
     let strict = sample.purpose == FitPurpose::Mle;
     let reference = if strict {
@@ -361,29 +437,34 @@ fn fit_weibull(
         },
         poll,
     )?;
-    let scale = if let Some(reference) = reference {
-        let (mass, _, _) = weibull_relative_moments(&logs, shape, poll)?;
+    let (scale, tilted_log_from_scale) = if let Some(reference) = reference {
+        let (mass, mean, variance) = weibull_relative_moments(&logs, shape, poll)?;
         let log_factor = mass.min(1.0).ln() / shape;
         let factor = log_factor.exp();
-        if factor >= f64::MIN_POSITIVE {
+        let scale = if factor >= f64::MIN_POSITIVE {
             reference * factor
         } else {
             (reference.ln() + log_factor).exp()
-        }
+        };
+        (scale, Some((mean - log_factor, variance)))
     } else {
-        (sample
+        let scale = (sample
             .values
             .iter()
             .zip(sample.weights.iter())
             .map(|(value, weight)| weight * value.powf(shape))
             .sum::<f64>()
             / sample.total_weight)
-            .powf(1.0 / shape)
+            .powf(1.0 / shape);
+        (scale, None)
     };
     if !scale.is_finite() || scale <= 0.0 {
         return Err(sample.purpose.numerical("Weibull scale is invalid"));
     }
-    Ok(vec![scale, shape])
+    Ok(WeibullFit {
+        parameters: [scale, shape],
+        tilted_log_from_scale,
+    })
 }
 
 fn positive_reference(sample: &WeightedSample) -> f64 {
@@ -446,13 +527,23 @@ fn weibull_relative_moments(
     Ok((mass, mean, centered))
 }
 
-pub(super) fn fit_poisson(sample: &WeightedSample) -> BuiltinResult<Vec<f64>> {
-    require_range(
-        sample,
-        |value| value >= 0.0 && value.fract() == 0.0,
-        "Poisson",
-    )?;
-    Ok(vec![weighted_mean(sample)])
+fn poisson_count(
+    sample: &WeightedSample,
+    poll: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<f64> {
+    let mut count = 0.0;
+    for (index, (&value, &weight)) in sample.values.iter().zip(&sample.weights).enumerate() {
+        if index % 4096 == 0 {
+            poll()?;
+        }
+        if value < 0.0 || value.fract() != 0.0 {
+            return Err(sample
+                .purpose
+                .invalid("Poisson distribution data are outside the supported range"));
+        }
+        count += value * weight;
+    }
+    Ok(count)
 }
 
 pub(super) fn require_range(

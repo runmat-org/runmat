@@ -1,4 +1,4 @@
-//! Legacy neural-network weight geometry over dense host double matrices.
+//! Legacy neural-network weight geometry over dense host single and double matrices.
 
 mod output;
 #[cfg(test)]
@@ -11,7 +11,7 @@ use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::{DistControl, DIST_INVALID_INPUT, DIST_UNSUPPORTED_FORM};
-use runmat_value::Value;
+use runmat_value::{NumericDType, Value};
 
 pub(super) fn evaluate(
     runtime: Option<&RuntimeContext>,
@@ -35,13 +35,18 @@ pub(super) fn evaluate(
                     .map(|unit| unit.raw())
                     .eq(control.keyword().bytes().map(u16::from))
         });
-        return match (control, args.len(), args.get(1), args.get(2), args.get(3)) {
-            (Some(DistControl::Size), 4, Some(s), Some(r), Some(fp)) => {
-                weight_size(runtime, s, r, fp)
+        let arg = |index| args.get(index).expect("argument within the counted length");
+        return match (control, args.len()) {
+            (Some(DistControl::Size), 4) => weight_size(runtime, arg(1), arg(2), arg(3)),
+            (Some(DistControl::Size), _) => Err(invalid("expected dist('size',S,R,FP)")),
+            (Some(DistControl::WeightDerivative), 5) => {
+                weight_derivative(runtime, arg(1), arg(2), arg(3), arg(4))
             }
-            (Some(DistControl::Size), ..) => Err(invalid("expected dist('size',S,R,FP)")),
-            (Some(_), ..) => Err(unsupported()),
-            (None, ..) => Err(invalid("unknown legacy neural-network dist command")),
+            (Some(DistControl::WeightDerivative), _) => {
+                Err(invalid("expected dist('dw',W,P,Z,FP)"))
+            }
+            (Some(_), _) => Err(unsupported()),
+            (None, _) => Err(invalid("unknown legacy neural-network dist command")),
         };
     }
     match (args.len(), args.get(1)) {
@@ -49,7 +54,7 @@ pub(super) fn evaluate(
         (2, Some(inputs)) => weights(runtime, first, inputs),
         (3, _) => Err(unsupported()),
         _ => Err(invalid(
-            "expected dist(pos), dist(W,P), or dist('size',S,R,FP)",
+            "expected dist(pos), dist(W,P), dist('size',S,R,FP), or dist('dw',W,P,Z,FP)",
         )),
     }
 }
@@ -82,18 +87,74 @@ pub(super) fn weight_size(
     r: &Value,
     fp: &Value,
 ) -> BuiltinResult<RootedValue> {
+    parameters(fp)?;
+    let dimensions = [dimension(s)?, dimension(r)?];
+    output::matrix(runtime, NumericDType::F64, [1, 2], |index, _| {
+        Ok(dimensions[index])
+    })
+}
+
+/// `dist` has no function parameters, so `FP` is the empty structure the
+/// legacy network objects pass (`struct()`).
+fn parameters(fp: &Value) -> BuiltinResult<()> {
     if !matches!(fp, Value::Struct(params) if params.fields.is_empty()) {
         return Err(invalid(
             "expected an empty scalar function-parameter structure",
         ));
     }
-    let dimensions = [dimension(s)?, dimension(r)?];
-    output::double_matrix(runtime, [1, 2], |index, _| Ok(dimensions[index]))
+    Ok(())
+}
+
+/// `dw = dist('dw',W,P,Z,FP)`: the derivative of `Z = dist(W,P)` with respect
+/// to `W`. Element `q` of the 1-by-Q cell is the S-by-R matrix
+/// `(W - P(:,q)') ./ Z(:,q)`, with the undefined 0/0 entries (a weight row on
+/// top of the input, where `Z` is zero) and other NaN entries set to 0.
+pub(super) fn weight_derivative(
+    runtime: Option<&RuntimeContext>,
+    w: &Value,
+    p: &Value,
+    z: &Value,
+    fp: &Value,
+) -> BuiltinResult<RootedValue> {
+    let weights = Coordinates::new(w, ObservationAxis::Rows)?;
+    let inputs = Coordinates::new(p, ObservationAxis::Columns)?;
+    let distances = Coordinates::new(z, ObservationAxis::Columns)?;
+    parameters(fp)?;
+    if weights.features != inputs.features {
+        return Err(invalid("the coordinate extents of the inputs do not match"));
+    }
+    if distances.features != weights.observations || distances.observations != inputs.observations {
+        return Err(invalid(
+            "Z must be the S-by-Q matrix of distances dist(W,P)",
+        ));
+    }
+    let (s, r) = (weights.observations, weights.features);
+    output::matrix_cell(
+        runtime,
+        result_dtype(&[weights, inputs, distances]),
+        [s, r],
+        inputs.observations,
+        |q, index, _| {
+            let (row, feature) = (index % s, index / s);
+            let value = (weights.coordinate(row, feature) - inputs.coordinate(q, feature))
+                / distances.coordinate(q, row);
+            Ok(if value.is_nan() { 0.0 } else { value })
+        },
+    )
+}
+
+/// MATLAB combines single and double operands in single precision.
+fn result_dtype(operands: &[Coordinates<'_>]) -> NumericDType {
+    if operands.iter().any(|operand| operand.single) {
+        NumericDType::F32
+    } else {
+        NumericDType::F64
+    }
 }
 
 fn dimension(value: &Value) -> BuiltinResult<f64> {
     let layout = Coordinates::new(value, ObservationAxis::Columns)?;
-    let [dimension] = layout.data else {
+    let (Data::F64([dimension]), false) = (layout.data, layout.single) else {
         return Err(invalid("weight dimensions must be scalar double values"));
     };
     if !dimension.is_finite() || *dimension < 0.0 || dimension.fract() != 0.0 {
@@ -114,8 +175,9 @@ fn pairwise(
     if left.features != right.features {
         return Err(invalid("the coordinate extents of the inputs do not match"));
     }
-    output::double_matrix(
+    output::matrix(
         runtime,
+        result_dtype(&[left, right]),
         [left.observations, right.observations],
         |index, check| {
             // Empty output dimensions do not call this initializer. Linear
@@ -138,8 +200,24 @@ enum ObservationAxis {
 }
 
 #[derive(Clone, Copy)]
+enum Data<'a> {
+    F64(&'a [f64]),
+    F32(&'a [f32]),
+}
+
+impl Data<'_> {
+    fn len(self) -> usize {
+        match self {
+            Self::F64(data) => data.len(),
+            Self::F32(data) => data.len(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 struct Coordinates<'a> {
-    data: &'a [f64],
+    data: Data<'a>,
+    single: bool,
     observations: usize,
     features: usize,
     observation_stride: usize,
@@ -149,9 +227,13 @@ struct Coordinates<'a> {
 impl<'a> Coordinates<'a> {
     fn new(value: &'a Value, axis: ObservationAxis) -> BuiltinResult<Self> {
         let (data, rows, columns) = match value {
-            Value::Num(value) => (std::slice::from_ref(value), 1, 1),
+            Value::Num(value) => (Data::F64(std::slice::from_ref(value)), 1, 1),
             Value::Tensor(tensor) if effective_rank(tensor.shape()) <= 2 => {
-                let data = tensor.as_f64_slice().ok_or_else(double_input)?;
+                let data = match tensor.numeric_dtype() {
+                    NumericDType::F64 => Data::F64(tensor.as_f64_slice().ok_or_else(double_input)?),
+                    NumericDType::F32 => Data::F32(tensor.as_f32_slice().ok_or_else(double_input)?),
+                    _ => return Err(double_input()),
+                };
                 let (rows, columns) = match tensor.shape() {
                     [] if data.len() == 1 => (1, 1),
                     [] => (0, 0),
@@ -171,6 +253,7 @@ impl<'a> Coordinates<'a> {
         };
         Ok(Self {
             data,
+            single: matches!(data, Data::F32(_)),
             observations,
             features,
             observation_stride,
@@ -179,7 +262,11 @@ impl<'a> Coordinates<'a> {
     }
 
     fn coordinate(self, observation: usize, feature: usize) -> f64 {
-        self.data[observation * self.observation_stride + feature * self.feature_stride]
+        let index = observation * self.observation_stride + feature * self.feature_stride;
+        match self.data {
+            Data::F64(data) => data[index],
+            Data::F32(data) => f64::from(data[index]),
+        }
     }
 }
 
@@ -210,5 +297,5 @@ fn unsupported() -> RuntimeError {
 }
 
 fn double_input() -> RuntimeError {
-    invalid("expected a dense host double matrix")
+    invalid("expected a real dense single or double matrix")
 }

@@ -18,6 +18,65 @@ fn tensor(value: &RootedValue) -> &Tensor {
     value
 }
 
+fn empty_parameters() -> Value {
+    Value::Struct(StructValue::new())
+}
+
+#[test]
+fn legacy_dist_weight_derivative_is_a_row_cell_of_unit_directions() {
+    // W is 2-by-2 (S=2, R=2); P has Q=2 inputs. The first weight row sits on
+    // the first input, so its derivative row for that input is 0, not NaN.
+    let w = double(vec![0., 3., 0., 4.], &[2, 2]);
+    let p = double(vec![0., 0., 3., 0.], &[2, 2]);
+    let z = weights(None, &w, &p).unwrap();
+    let dw = weight_derivative(None, &w, &p, z.value(), &empty_parameters()).unwrap();
+    let Value::Cell(cell) = dw.value() else {
+        panic!("expected a cell");
+    };
+    assert_eq!(cell.shape(), &[1, 2]);
+    let Value::Tensor(first) = &cell.data()[0] else {
+        panic!("expected a matrix");
+    };
+    assert_eq!(first.shape(), &[2, 2]);
+    // Column-major [dW(1,1) dW(2,1) dW(1,2) dW(2,2)] for input (0,0):
+    // row 1 is undefined (0), row 2 is (3,4)/5.
+    assert_eq!(first.as_f64_slice().unwrap(), &[0., 0.6, 0., 0.8]);
+    let Value::Tensor(second) = &cell.data()[1] else {
+        panic!("expected a matrix");
+    };
+    // Input (3,0): row 1 is (-3,0)/3, row 2 is (0,4)/4.
+    assert_eq!(second.as_f64_slice().unwrap(), &[-1., 0., 0., 1.]);
+}
+
+#[test]
+fn legacy_dist_weight_derivative_checks_its_operands() {
+    let w = double(vec![0., 3., 0., 4.], &[2, 2]);
+    let p = double(vec![0., 0.], &[2, 1]);
+    let wrong_z = double(vec![0., 5., 1.], &[3, 1]);
+    let error = weight_derivative(None, &w, &p, &wrong_z, &empty_parameters()).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:dist:InvalidInput"));
+    let z = weights(None, &w, &p).unwrap();
+    let error = weight_derivative(None, &w, &p, z.value(), &Value::Num(1.)).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:dist:InvalidInput"));
+}
+
+#[test]
+fn legacy_dist_single_operands_make_single_results() {
+    let w = Value::Tensor(Tensor::from_f32(vec![0., 3., 0., 4.], vec![2, 2]).unwrap());
+    let p = double(vec![0., 0.], &[2, 1]);
+    let z = weights(None, &w, &p).unwrap();
+    let z = tensor(&z);
+    assert_eq!(z.numeric_dtype(), runmat_value::NumericDType::F32);
+    assert_eq!(z.as_f32_slice().unwrap(), &[0., 5.]);
+    let pos = Value::Tensor(Tensor::from_f32(vec![0., 0., 3., 4.], vec![2, 2]).unwrap());
+    let d = positions(None, &pos).unwrap();
+    assert_eq!(tensor(&d).as_f32_slice().unwrap(), &[0., 5., 5., 0.]);
+    let integer = Value::Tensor(
+        Tensor::new_with_dtype(vec![1., 2.], vec![2, 1], runmat_value::NumericDType::I32).unwrap(),
+    );
+    assert!(positions(None, &integer).is_err());
+}
+
 #[test]
 fn legacy_dist_reads_weight_rows_and_neuron_columns() {
     // Rectangular W and P distinguish every extent; the raw slices are column-major.
@@ -86,7 +145,7 @@ fn legacy_dist_numeric_kernel_retains_shape_and_stable_euclidean_math() {
         None,
         &Value::Tensor(Tensor::from_f32(vec![1.], vec![1, 1]).unwrap())
     )
-    .is_err());
+    .is_ok());
 }
 
 #[test]
@@ -111,20 +170,10 @@ fn legacy_dist_size_is_a_row_and_does_not_allocate_the_requested_weight_matrix()
 
     for control in DistControl::ALL
         .into_iter()
-        .filter(|control| *control != DistControl::Size)
+        .filter(|control| !matches!(control, DistControl::Size | DistControl::WeightDerivative))
     {
         let command = Value::CharArray(runmat_value::CharArray::new_row(control.keyword()));
-        let values = if control == DistControl::WeightDerivative {
-            vec![
-                command,
-                Value::Num(1.),
-                Value::Num(2.),
-                Value::Num(1.),
-                fp.clone(),
-            ]
-        } else {
-            vec![command]
-        };
+        let values = vec![command];
         let args = crate::call::BuiltinArguments::from_borrowed(&values, None).unwrap();
         let error = evaluate(None, args.view()).unwrap_err();
         assert_eq!(error.identifier(), DIST_UNSUPPORTED_FORM.identifier);
@@ -192,14 +241,19 @@ fn legacy_dist_managed_output_is_retained_and_cancelled_output_is_retired() {
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let runtime = runtime.with_cancellation_token(cancellation.token());
     runtime.set_error_namespace("DistFixture");
-    let error = output::double_matrix(Some(&runtime), [2, 2], |_, checkpoint| {
-        // The final storage has been admitted by the owning builder. Cancel
-        // before any value can escape and verify the reservation retires.
-        assert!(ledger.snapshot().live_reserved_bytes > 0);
-        cancellation.cancel(runmat_execution::CancellationReason::User);
-        checkpoint()?;
-        Ok(0.)
-    })
+    let error = output::matrix(
+        Some(&runtime),
+        runmat_value::NumericDType::F64,
+        [2, 2],
+        |_, checkpoint| {
+            // The final storage has been admitted by the owning builder. Cancel
+            // before any value can escape and verify the reservation retires.
+            assert!(ledger.snapshot().live_reserved_bytes > 0);
+            cancellation.cancel(runmat_execution::CancellationReason::User);
+            checkpoint()?;
+            Ok(0.)
+        },
+    )
     .unwrap_err();
     assert_eq!(error.identifier(), Some("DistFixture:Cancelled"));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
