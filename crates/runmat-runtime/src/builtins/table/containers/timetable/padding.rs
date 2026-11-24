@@ -1,4 +1,4 @@
-//! Extend proven fixed-step duration row times without inferring a calendar axis.
+//! Extend regular duration or datetime row times without inferring a calendar axis.
 use super::*;
 use crate::context::{
     host_allocation::{
@@ -9,7 +9,7 @@ use crate::context::{
 };
 use crate::execution::{CpuCooperationBudget, RootedValue};
 
-pub(crate) async fn extend_regular_duration_row_times(
+pub(crate) async fn extend_regular_row_times(
     runtime: Option<&RuntimeContext>,
     source: &Value,
     rows: usize,
@@ -35,7 +35,7 @@ pub(crate) async fn extend_regular_duration_row_times(
     authority()?;
     if target as u128 > (1_u128 << 53) {
         return Err(invalid_argument(
-            "paddata: duration row-time indices must be exactly representable as double",
+            "paddata: row-time indices must be exactly representable as double",
         ));
     }
     validate_explicit_row_times(source, rows)?;
@@ -43,29 +43,34 @@ pub(crate) async fn extend_regular_duration_row_times(
     let Value::Object(object) = source.value() else {
         unreachable!("validated temporal axis")
     };
-    if !object.is_class(runmat_types::standard::DURATION) || rows < 2 || target <= rows {
-        return Err(invalid_argument("paddata: row-time extension requires at least two regular duration times and a larger target"));
+    let component = if object.is_class(runmat_types::standard::DURATION) {
+        runmat_builtins::DURATION_DAYS_PROPERTY
+    } else if object.is_class(runmat_types::standard::DATETIME)
+        && object
+            .property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
+            .is_some()
+    {
+        runmat_builtins::DATETIME_SERIAL_PROPERTY
+    } else {
+        return Err(invalid_argument(
+            "paddata: row-time extension requires duration or unzoned datetime row times",
+        ));
+    };
+    if rows < 2 || target <= rows {
+        return Err(invalid_argument("paddata: row-time extension requires at least two regular row times and a larger target"));
     }
     if leading > target - rows {
         return Err(invalid_argument("paddata: invalid leading row-time count"));
     }
-    let Some(Value::Tensor(tensor)) = object.property(runmat_builtins::DURATION_DAYS_PROPERTY)
-    else {
+    let Some(Value::Tensor(tensor)) = object.property(component) else {
         return Err(invalid_argument(
-            "paddata: duration axis requires canonical floating host storage",
+            "paddata: row times require canonical floating host storage",
         ));
     };
     let at = |index| crate::builtins::common::tensor::tensor_value_f64(tensor, index);
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
-    let (start, step) = super::axis::exact_affine_duration_axis(
-        runtime,
-        tensor,
-        rows,
-        "paddata",
-        budget.as_mut(),
-        &authority,
-    )
-    .await?;
+    let (start, step) =
+        regular_row_time_axis(runtime, tensor, rows, budget.as_mut(), &authority).await?;
     let tensor =
         write_regular_row_times(runtime, owner, target, budget, "paddata", error, |index| {
             Ok(if index < leading {
@@ -80,17 +85,73 @@ pub(crate) async fn extend_regular_duration_row_times(
             })
         })
         .await?;
-    let component = RootedValue::in_optional_context(Value::Tensor(tensor), runtime)?;
+    let stored = RootedValue::in_optional_context(Value::Tensor(tensor), runtime)?;
     let mut output = object.clone();
     crate::execution::object::replacement::replace_properties(
         runtime,
         &mut output,
-        std::iter::once((runmat_builtins::DURATION_DAYS_PROPERTY, component.value())),
+        std::iter::once((component, stored.value())),
         |_, cause| error(cause),
         invalid_variable,
     )?;
     authority()?;
     RootedValue::in_optional_context(Value::Object(output), runtime)
+}
+
+/// Row times are regular when every time lies on `start + step * index`
+/// within the rounding of the stored serial values: datetime serials and
+/// duration days built from hours or seconds rarely land on exact multiples.
+async fn regular_row_time_axis(
+    runtime: Option<&RuntimeContext>,
+    tensor: &Tensor,
+    rows: usize,
+    mut budget: Option<&mut CpuCooperationBudget>,
+    check: impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<(f64, f64)> {
+    check()?;
+    if tensor.integer_storage().is_some() {
+        return Err(invalid_argument(
+            "paddata: row times require canonical floating host storage",
+        ));
+    }
+    let at = |index| crate::builtins::common::tensor::tensor_value_f64(tensor, index);
+    let start = at(0);
+    let last = at(rows - 1);
+    let step = (last - start) / (rows - 1) as f64;
+    let irregular = || {
+        crate::build_runtime_error(
+            "paddata: row times must be finite, strictly increasing and regular; \
+             irregular timetables have no row-time step to extend",
+        )
+        .with_builtin("paddata")
+        .with_identifier("RunMat:paddata:InvalidInput")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+    };
+    if !start.is_finite() || !last.is_finite() || !step.is_finite() || step <= 0.0 {
+        return Err(irregular());
+    }
+    let mut previous: Option<f64> = None;
+    for index in 0..rows {
+        let time = at(index);
+        let expected = start + step * index as f64;
+        let scale = time.abs().max(start.abs()).max((step * index as f64).abs());
+        if !time.is_finite()
+            || (time - expected).abs() > 64.0 * f64::EPSILON * scale
+            || previous.is_some_and(|time_before| time <= time_before)
+        {
+            return Err(irregular());
+        }
+        previous = Some(time);
+        if let Some(budget) = budget.as_deref_mut() {
+            budget
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+        }
+        check()?;
+    }
+    Ok((start, step))
 }
 
 /// Stage one real, strictly increasing temporal column through the selected

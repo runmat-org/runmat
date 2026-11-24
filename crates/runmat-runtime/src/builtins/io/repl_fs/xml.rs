@@ -197,6 +197,28 @@ async fn readstruct_builtin(
         .map_err(|err| xml_error_with_source(operation, XmlDiagnosticKind::InvalidArgument, err))?;
     let options = ReadStructOptions::parse(args.view().range(1..)?)
         .map_err(|err| xml_error_with_source(operation, XmlDiagnosticKind::InvalidOption, err))?;
+    // Without FileType, a .json extension selects JSON (R2023b and later).
+    // Only the XML reader exists, so the file gets the FileType="json"
+    // refusal instead of being parsed as XML.
+    let explicit_file_type = (1..args.len()).step_by(2).any(|index| {
+        scalar_text(&args[index], "readstruct", "option")
+            .is_ok_and(|name| name.eq_ignore_ascii_case("FileType"))
+    });
+    if !explicit_file_type
+        && value_to_path(&args[0], "readstruct", "filename").is_ok_and(|path| {
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+        })
+    {
+        return Err(xml_error_with_source(
+            operation,
+            XmlDiagnosticKind::InvalidOption,
+            compat_error(
+                "readstruct",
+                "readstruct: a .json file selects FileType \"json\"; only XML FileType is supported",
+            ),
+        ));
+    }
     let source = target
         .resolve(&args[0], operation)
         .map_err(|err| xml_error_with_source(operation, XmlDiagnosticKind::InvalidArgument, err))?;

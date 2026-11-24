@@ -9,8 +9,13 @@ use runmat_builtins::{
     BuiltinExampleVerification,
 };
 use serde::Deserialize;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
+
+#[path = "support/symptom_regressions_shared.rs"]
+#[allow(dead_code)]
+mod shared;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
@@ -73,6 +78,9 @@ const FAMILY: &[&str] = &[
     "struct2array",
     "ratioSentimentScores",
     "summary",
+    "ismember",
+    "paddata",
+    "extract",
 ];
 
 #[wasm_bindgen_test(async)]
@@ -172,6 +180,89 @@ async fn data_family_selector_and_tall_forms_execute_in_browser() {
              r = istabular(tt);\n\
              assert(gather(r));\n\
              assert(~gather(istabular(tall([1;2]))));",
+        ),
+    ];
+    for (name, program) in programs {
+        let payload = execute(&runtime, name, program).await;
+        assert!(
+            payload.error.is_none(),
+            "{name} failed: {:?}",
+            payload.error
+        );
+    }
+}
+
+#[allow(dead_code)] // for class-file fixtures once text requests resolve them
+async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
+    let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
+        .expect("browser filesystem writeFile")
+        .dyn_into()
+        .expect("writeFile is a function");
+    let pending = write
+        .call2(
+            provider,
+            &JsValue::from_str(path),
+            &js_sys::Uint8Array::from(contents.as_bytes()).into(),
+        )
+        .expect("write through the browser filesystem");
+    JsFuture::from(js_sys::Promise::resolve(&pending))
+        .await
+        .expect("browser file saved");
+}
+
+#[wasm_bindgen_test(async)]
+async fn data_family_text_set_padding_structure_and_extraction_forms_execute_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options())
+        .await
+        .expect("initialize browser runtime without GPU");
+    let provider = shared::test_fs_provider();
+    runtime
+        .set_fs_provider(provider.clone())
+        .expect("select the browser filesystem");
+    let programs: &[(&str, &str)] = &[
+        (
+            "ismember_cellstr.m",
+            "assert(isequal(ismember({'a','b','c'}, {'c','a'}), [true false true]));\n\
+             assert(ismember('b', {'a','b'}) && ~ismember('ab', {'a','b'}));\n\
+             [tf, loc] = ismember({'z','b'}, [\"a\" \"b\"]);\n\
+             assert(isequal(tf, [false true]) && isequal(loc, [0 2]));\n\
+             assert(isequal(ismember([\"b\" \"q\"], {'a','b'}), [true false]));\n\
+             try\n    ismember({'a', 1}, {'a'});\n    error('expected a type error');\n\
+             catch err\n    assert(strcmp(err.identifier, 'RunMat:ismember:UnsupportedInputType'), err.identifier);\nend",
+        ),
+        (
+            "paddata_forms.m",
+            "assert(isequal(paddata([1 2 3], 5, Side=\"both\", Pattern=\"edge\"), [1 1 2 3 3]));\n\
+             assert(isequal(paddata([1 2; 3 4], [3 3], FillValue=9), [1 2 9; 3 4 9; 9 9 9]));\n\
+             assert(isequal(paddata(\"ab\", 3), [\"ab\" \"\" \"\"]));\n\
+             T = table([1;2], 'RowNames', {'r1','r2'});\n\
+             P = paddata(T, 3, Side=\"leading\");\n\
+             assert(height(P) == 3 && isequal(P.Var1, [0;1;2]));\n\
+             TT = timetable(datetime(2024, 1, 1) + hours((0:2)'), [1; 2; 3]);\n\
+             Q = paddata(TT, 4);\n\
+             assert(abs(datenum(Q.Properties.RowTimes(4)) - datenum(datetime(2024, 1, 1, 3, 0, 0))) < 1e-9);",
+        ),
+        (
+            "writestruct_roundtrip.m",
+            "S = struct('Ensemble', struct('Music', 'Jazz', 'Instrument', struct('typeAttribute', 'wind', 'Text', 'Trumpet')));\n\
+             writestruct(S, '/band.xml');\n\
+             x = fileread('/band.xml');\n\
+             assert(contains(x, '<Instrument type=\"wind\">') && contains(x, '<Music>Jazz</Music>'), x);\n\
+             R = readstruct('/band.xml');\n\
+             assert(strcmp(R.Ensemble.Music, \"Jazz\"));\n\
+             J = struct('name', \"Trio\", 'v', [5 NaN]);\n\
+             writestruct(J, '/j.json', PrettyPrint=false);\n\
+             j = fileread('/j.json');\n\
+             assert(contains(j, '\"name\":\"Trio\"') && contains(j, 'NaN'), j);",
+        ),
+        (
+            "extract_patterns.m",
+            "assert(isequal(extract(\"abc 12 de 345\", digitsPattern), [\"12\"; \"345\"]));\n\
+             assert(isequal(extract([\"x1\"; \"y2\"], digitsPattern), [\"1\"; \"2\"]));\n\
+             assert(isequal(extract(\"RunMat\", 4), \"M\"));\n\
+             assert(isequal(extract({'a:b'}, \":\"), {':'}));\n\
+             r = extract([\"a1\"; missing], digitsPattern);\n\
+             assert(r(1) == \"1\" && ismissing(r(2)));",
         ),
     ];
     for (name, program) in programs {

@@ -1213,12 +1213,14 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
         pattern.clone()
     ))
     .is_err());
-    assert!(block(extract_builtin(
-        Some(runtime.clone()),
-        Value::String(StringElement::Missing),
-        pattern.clone()
-    ))
-    .is_err());
+    assert!(matches!(
+        block(extract_builtin(
+            Some(runtime.clone()),
+            Value::String(StringElement::Missing),
+            pattern.clone()
+        )),
+        Ok(Value::String(element)) if element.is_missing()
+    ));
     let character = block(extract_builtin(
         Some(runtime.clone()),
         Value::CharArray(CharArray::new_row(".")),

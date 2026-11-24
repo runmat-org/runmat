@@ -79,10 +79,9 @@ pub(crate) async fn timetable_builtin(
         let columns = crate::call::BuiltinArguments::from_borrowed(&columns, runtime.as_ref())?;
         (names, columns, row_names, height)
     } else {
-        let names = options
-            .table
-            .variable_names
-            .unwrap_or_else(|| generated_variable_names(variables.len()));
+        let names = options.table.variable_names.unwrap_or_else(|| {
+            input_variable_names(options.first_variable_argument, variables.len(), args.len())
+        });
         let height = if let Some(first) = variables.first() {
             value_row_count(first)?
         } else {
