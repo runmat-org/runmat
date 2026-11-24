@@ -214,12 +214,14 @@ end
     }
     let selected_mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
     let selected_analysis = runmat_mir::analysis::analyze_assembly(&selected_mir);
-    assert!(crate::compile_semantic_function_registry_with_analysis(
+    // Every compiler entry now preserves the ordered declaration.
+    let semantic = crate::compile_semantic_function_registry_with_analysis(
         &hir.assembly,
         &selected_mir,
         &selected_analysis,
     )
-    .is_err());
+    .unwrap();
+    assert!(semantic[&selected].ordered_inputs.is_some());
     let (mut live_registry, _) = crate::compile_function_registry_with_layout(
         &hir.assembly,
         &selected_mir,
@@ -265,17 +267,13 @@ end
         .envelope(&mir, &registry, OrderedInputs)
         .canonical_bytes()
         .unwrap();
-    assert!(matches!(
-        crate::admit_executable_unit(&staged_bytes),
-        Err(crate::ExecutableUnitAdmissionError::ComponentRevisions(_)),
-    ));
+    crate::admit_executable_unit(&staged_bytes).expect("ordinary admission accepts the ordered wire");
     let unselected = registry
         .get_current(variadic)
         .unwrap()
         .binding_origin
         .unwrap();
     let staged_product = std::sync::Arc::<[u8]>::from(staged_bytes.clone());
-    assert!(crate::SelectedExecutableCode::admit(staged_product.clone()).is_err());
     let selected_product = crate::SelectedExecutableCode::admit(staged_product).unwrap();
     assert!(selected_product.body_digest(unselected).is_some());
 
