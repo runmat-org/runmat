@@ -340,12 +340,12 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&text).unwrap()
         };
         let expected = serde_json::json!([
-            {"Name": "first", "Count": 7},
+            {"Name": "first", "Count": 7.0},
             {"Name": "second", "Count": null},
         ]);
         assert_eq!(
             json(Value::Struct(item("one", 3.0))),
-            serde_json::json!({"Name": "one", "Count": 3})
+            serde_json::json!({"Name": "one", "Count": 3.0})
         );
         for shape in [vec![1, 2], vec![2, 1, 1]] {
             let items = Value::StructArray(
@@ -504,12 +504,15 @@ mod tests {
             "Count".into(),
             Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0, 3.0, 4.0], vec![2, 2]).unwrap()),
         )]));
-        let error = write_value(numeric_matrix, "siblings.xml", vec![]).unwrap_err();
-        assert_eq!(
-            error.identifier(),
-            Some("RunMat:writestruct:ProjectionFailed")
-        );
-        assert_eq!(read("siblings.xml"), siblings);
+        // A matrix field becomes sibling elements in column-major order.
+        write_value(numeric_matrix, "matrix.xml", vec![]).unwrap();
+        let matrix = read("matrix.xml");
+        let counts: Vec<&str> = matrix
+            .split("<Count>")
+            .skip(1)
+            .map(|rest| rest.split("</Count>").next().unwrap())
+            .collect();
+        assert_eq!(counts, ["1", "2", "3", "4"]);
         let before = read("items.xml");
         let nonscalar = Value::StructArray(
             runmat_value::StructArray::new(vec![item("A", 1.0), item("B", 2.0)], vec![1, 2])

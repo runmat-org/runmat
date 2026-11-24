@@ -13,15 +13,15 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Set FileType to 'json' or 'xml' to override the extension. The file uses UTF-8. PrettyPrint defaults to true and indents by four spaces. Set it to false for compact output.",
         ] },
         BuiltinDocumentationSection { heading: "JSON", paragraphs: &[
-            "A scalar structure becomes a JSON object. A row or column structure vector becomes a single list of objects, including when it is stored in a field. Structure matrices use nested arrays. Missing values become null. Set PreserveInfAndNaN to false to write non-finite numbers as null for strict JSON readers. The default preserves NaN, Infinity, and -Infinity as bare literals.",
+            "A scalar structure becomes a JSON object. A row or column structure vector becomes a single list of objects, including when it is stored in a field. Structure matrices use nested arrays. Whole double and single values keep a decimal point, so 5 is written as 5.0; integer classes are written without one. Missing values become null. Set PreserveInfAndNaN to false to write non-finite numbers as null for strict JSON readers. The default preserves NaN, Infinity, and -Infinity as bare literals.",
         ] },
         BuiltinDocumentationSection { heading: "XML", paragraphs: &[
-            "Pass a scalar root structure. Fields become child elements. Nested structure arrays and nonempty row or column vectors of strings, logicals, integers, or real single- or double-precision values produce repeated elements with the field name. Repeated elements preserve order without encoding vector orientation. Integers retain their exact decimal value. Missing text and NaN produce empty content.",
+            "Pass a scalar root structure. Fields become child elements. Nested structure arrays, cell arrays, and nonscalar arrays of strings, logicals, integers, or real single- or double-precision values produce one repeated element per value with the field name, in column-major order. Repeated elements preserve order but not shape, so `readstruct` reads a matrix field back as a vector. An empty array produces an element with empty content. Integers retain their exact decimal value. Missing text and NaN produce empty content.",
             "Set StructNodeName to rename the default struct root. A field such as revisionAttribute becomes a revision attribute. Set AttributeSuffix to use a different suffix. Attribute fields must contain scalar values. Tabs, newlines, and carriage returns in attribute values are written as character references so an XML reader can recover them.",
         ] },
         BuiltinDocumentationSection { heading: "Filesystem and limits", paragraphs: &[
             "Use paths in the filesystem selected for the running session. Direct S3, Azure Blob Storage, and HDFS URLs are unsupported. Serialization uses host memory and requires an unbounded workspace.",
-            "XML does not support nonscalar roots, empty arrays or nonvector shapes of strings, numbers, or logicals, or typed complex, datetime, or duration values.",
+            "XML does not support nonscalar roots or typed complex, datetime, or duration values.",
         ] },
     ],
     examples: &[BuiltinExample {

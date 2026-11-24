@@ -163,6 +163,10 @@ impl StructXmlStyle<'_> {
                 Value::LogicalArray(array) if array.data.len() == 1 => {
                     return Ok((array.data[0] != 0).to_string());
                 }
+                Value::Tensor(tensor) if tensor.len() == 0 => return Ok(String::new()),
+                Value::LogicalArray(array) if array.data.is_empty() => return Ok(String::new()),
+                Value::StringArray(array) if array.data().is_empty() => return Ok(String::new()),
+                Value::Cell(cell) if cell.data().is_empty() => return Ok(String::new()),
                 Value::Tensor(tensor) if tensor.len() == 1 => {
                     return Ok(numeric_xml_text(
                         tensor.numeric_value_at(0).expect("scalar tensor"),
@@ -280,8 +284,8 @@ impl StructXmlStyle<'_> {
                 }
                 Ok(())
             }
-            Value::Cell(cell) => {
-                for value in cell.data() {
+            Value::Cell(cell) if !cell.data().is_empty() => {
+                for value in cell.iter_column_major() {
                     self.write_field(name.as_str(), value, depth, out, cooperation)
                         .await?;
                 }
@@ -314,12 +318,11 @@ impl StructXmlStyle<'_> {
     }
 }
 
-// XML siblings preserve sequence order, but do not describe a matrix or
-// page layout. Only a nonempty nonscalar MATLAB row/column is repeated here.
-fn repeated_xml_vector(len: usize, shape: &[usize]) -> bool {
+// A nonscalar array becomes one sibling element per value in column-major
+// order. XML siblings carry sequence order only, so a matrix or N-D array
+// reads back as a vector of its elements.
+fn repeated_xml_vector(len: usize, _shape: &[usize]) -> bool {
     len > 1
-        && shape.iter().skip(2).all(|&extent| extent == 1)
-        && shape.iter().take(2).any(|&extent| extent == 1)
 }
 
 fn numeric_xml_text(value: NumericScalar) -> String {
