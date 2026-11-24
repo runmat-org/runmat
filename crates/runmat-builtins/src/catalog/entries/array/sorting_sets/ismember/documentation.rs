@@ -80,6 +80,19 @@ const EXAMPLES: &[BuiltinExample] = &[
         },
     },
     BuiltinExample {
+        id: "cell-array-of-character-vectors",
+        title: "Find character vectors in a cell array",
+        program: "A = {'red', 'teal', 'blue'};\nB = {'blue', 'green', 'red'};\n[tf, loc] = ismember(A, B)",
+        display_output: Some("tf =\n  1×3 logical array\n   1   0   1\nloc =\n  1×3 double\n   3   0   1"),
+        compatibility: BuiltinExampleCompatibility::Matlab,
+        harness: BuiltinExampleHarness::Portable,
+        fixture: BuiltinExampleFixture::None,
+        requirements: BuiltinExampleRequirements::NONE,
+        verification: BuiltinExampleVerification::Assertions {
+            source: "assert(isequal(tf,logical([1 0 1])) && isequal(loc,[3 0 1]) && ismember('teal', {'teal'}));",
+        },
+    },
+    BuiltinExample {
         id: "example-6",
         title: "Using `ismember` with `gpuArray` inputs",
         program: "G = gpuArray([1 4 2 4]);\nH = gpuArray([4 5]);\n[tf, loc] = ismember(G, H)",
@@ -117,7 +130,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "Can I use `ismember` with string arrays and character arrays?",
-        answer: "Yes. String arrays, scalar strings, and character arrays are supported. Mixed string/char inputs should be normalised (for example, convert scalars with `string`).",
+        answer: "Yes. String arrays, scalar strings, character arrays and cell arrays of character vectors are supported. When either input is a cell array, or a character vector meets a string, each character vector counts as one text, so `ismember('cat', {'dog' 'cat'})` returns true with location 2. The `rows` option does not accept cell arrays.",
     },
     BuiltinDocumentationFaq {
         question: "How does the `'rows'` option change the output shape?",

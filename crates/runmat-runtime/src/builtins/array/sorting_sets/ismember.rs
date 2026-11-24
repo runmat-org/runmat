@@ -259,6 +259,7 @@ fn ismember_host(
     b: Value,
     opts: &IsMemberOptions,
 ) -> crate::BuiltinResult<IsMemberEvaluation> {
+    let (a, b) = text_set_operands(a, b, opts.rows)?;
     match (a, b) {
         (Value::ComplexTensor(at), Value::ComplexTensor(bt)) => ismember_complex(at, bt, opts.rows),
         (Value::ComplexTensor(at), Value::Complex(re, im)) => {
@@ -309,6 +310,75 @@ fn ismember_host(
                 .map_err(|e| ismember_internal_error(e))?;
             ismember_numeric_tensors(tensor_a, tensor_b, opts)
         }
+    }
+}
+
+/// Text sets: a cell array of character vectors, a string array or a
+/// character vector. When either operand is a cell array, or a character
+/// vector meets a string, both operands become string arrays so membership
+/// compares whole texts. A character vector counts as one text and gives a
+/// scalar result. Cell arrays support element membership only.
+fn text_set_operands(a: Value, b: Value, rows: bool) -> crate::BuiltinResult<(Value, Value)> {
+    let is_cell = |value: &Value| matches!(value, Value::Cell(_));
+    let is_string = |value: &Value| matches!(value, Value::String(_) | Value::StringArray(_));
+    let is_char = |value: &Value| matches!(value, Value::CharArray(_));
+    let text_pair = is_cell(&a)
+        || is_cell(&b)
+        || (is_char(&a) && is_string(&b))
+        || (is_string(&a) && is_char(&b));
+    if !text_pair {
+        return Ok((a, b));
+    }
+    if rows && (is_cell(&a) || is_cell(&b)) {
+        return Err(ismember_error_with(
+            &ISMEMBER_ERROR_UNSUPPORTED_INPUT_TYPE,
+            "ismember: the 'rows' option does not support cell array inputs",
+        ));
+    }
+    Ok((
+        Value::StringArray(text_set(a)?),
+        Value::StringArray(text_set(b)?),
+    ))
+}
+
+fn text_set(value: Value) -> crate::BuiltinResult<StringArray> {
+    let not_text = || {
+        ismember_error_with(
+            &ISMEMBER_ERROR_UNSUPPORTED_INPUT_TYPE,
+            "ismember: text inputs must be cell arrays of character vectors, string arrays or character vectors",
+        )
+    };
+    let character_vector = |chars: &CharArray| -> crate::BuiltinResult<StringElement> {
+        if chars.data().is_empty() {
+            return Ok(StringElement::from(""));
+        }
+        match chars.try_row_string() {
+            Ok(Some(text)) => Ok(StringElement::from(text)),
+            Ok(None) => Err(not_text()),
+            Err(error) => Err(ismember_internal_error(format!("ismember: {error}"))),
+        }
+    };
+    match value {
+        Value::StringArray(strings) => Ok(strings),
+        Value::String(text) => StringArray::from_elements_unbounded(vec![text], vec![1, 1])
+            .map_err(|e| ismember_internal_error(format!("ismember: {e}"))),
+        Value::CharArray(chars) => {
+            let text = character_vector(&chars)?;
+            StringArray::from_elements_unbounded(vec![text], vec![1, 1])
+                .map_err(|e| ismember_internal_error(format!("ismember: {e}")))
+        }
+        Value::Cell(cells) => {
+            let texts = cells
+                .iter_column_major()
+                .map(|element| match element {
+                    Value::CharArray(chars) => character_vector(chars),
+                    _ => Err(not_text()),
+                })
+                .collect::<crate::BuiltinResult<Vec<_>>>()?;
+            StringArray::from_elements_unbounded(texts, cells.shape().to_vec())
+                .map_err(|e| ismember_internal_error(format!("ismember: {e}")))
+        }
+        _ => Err(not_text()),
     }
 }
 
@@ -1479,6 +1549,96 @@ pub(crate) mod tests {
         let eval = ismember_char_rows(a, b).expect("ismember");
         assert_eq!(eval.mask.data, vec![1, 1]);
         assert_eq!(eval.loc.materialize_f64(), vec![1.0, 3.0]);
+    }
+
+    fn cellstr(texts: &[&str], rows: usize, cols: usize) -> Value {
+        let data = texts
+            .iter()
+            .map(|text| Value::CharArray(CharArray::new_row(text)))
+            .collect();
+        Value::Cell(runmat_value::CellArray::new(data, rows, cols).unwrap())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn cell_arrays_of_character_vectors_are_text_sets() {
+        // ismember({'a','q','c'}, {'c','a','a'}) -> [1 0 1], loc [2 0 1]
+        let eval = evaluate_sync(
+            cellstr(&["a", "q", "c"], 1, 3),
+            cellstr(&["c", "a", "a"], 1, 3),
+            &[],
+        )
+        .expect("cellstr membership");
+        assert_eq!(eval.mask.data, vec![1, 0, 1]);
+        assert_eq!(eval.mask.shape, vec![1, 3]);
+        assert_eq!(eval.loc.materialize_f64(), vec![2.0, 0.0, 1.0]);
+
+        // A character vector is one text: ismember('cat', {'dog','cat'}) -> 1, loc 2
+        let eval = evaluate_sync(
+            Value::CharArray(CharArray::new_row("cat")),
+            cellstr(&["dog", "cat"], 1, 2),
+            &[],
+        )
+        .expect("char in cellstr");
+        assert_eq!(eval.mask.data, vec![1]);
+        assert_eq!(eval.loc.materialize_f64(), vec![2.0]);
+
+        // Cell against string array, and string against cell.
+        let strings = StringArray::new(vec!["x".to_string(), "".to_string()], vec![2, 1]).unwrap();
+        let eval = evaluate_sync(
+            cellstr(&["", "x", "y"], 3, 1),
+            Value::StringArray(strings.clone()),
+            &[],
+        )
+        .expect("cellstr in string");
+        assert_eq!(eval.mask.data, vec![1, 1, 0]);
+        assert_eq!(eval.mask.shape, vec![3, 1]);
+        assert_eq!(eval.loc.materialize_f64(), vec![2.0, 1.0, 0.0]);
+        let eval = evaluate_sync(Value::StringArray(strings), cellstr(&["x"], 1, 1), &[])
+            .expect("string in cellstr");
+        assert_eq!(eval.mask.data, vec![1, 0]);
+
+        // A character vector against a string array compares whole texts.
+        let eval = evaluate_sync(
+            Value::CharArray(CharArray::new_row("ab")),
+            Value::String("ab".into()),
+            &[],
+        )
+        .expect("char in string");
+        assert_eq!(eval.mask.data, vec![1]);
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[test]
+    fn cell_text_sets_reject_non_text_cells_and_rows() {
+        let mixed = Value::Cell(
+            runmat_value::CellArray::new(
+                vec![Value::CharArray(CharArray::new_row("a")), Value::Num(1.0)],
+                1,
+                2,
+            )
+            .unwrap(),
+        );
+        let error = evaluate_sync(cellstr(&["a"], 1, 1), mixed, &[]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:ismember:UnsupportedInputType")
+        );
+        let error = evaluate_sync(
+            cellstr(&["a"], 1, 1),
+            cellstr(&["a"], 1, 1),
+            &[Value::from("rows")],
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:ismember:UnsupportedInputType")
+        );
+        let error = evaluate_sync(cellstr(&["a"], 1, 1), Value::Num(1.0), &[]).unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:ismember:UnsupportedInputType")
+        );
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
