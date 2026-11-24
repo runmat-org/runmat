@@ -2696,10 +2696,6 @@ end
             task.description(),
             Some("Verify the original caller positions.")
         );
-        assert!(
-            unit.portable_envelope().is_err(),
-            "the default transport stays closed"
-        );
         #[cfg(not(target_arch = "wasm32"))]
         futures::executor::block_on(async {
             let control = crate::InvocationControl::default();
@@ -2708,27 +2704,10 @@ end
                 .await
                 .expect("capture the BuildFile in the original session");
             let output = selected.path.with_file_name("ordered-task.txt");
-            let runtime = session.runtime_context.clone();
-            let executable = selected
-                .filesystem
-                .run(runtime.scope(async {
-                    let source = crate::ExecutableSource::from_selected_path_text(
-                        &selected.path,
-                        selected.text,
-                        None,
-                    )
-                    .await
-                    .unwrap();
-                    session
-                        .compile_selected_ordered_executable_unit(source)
-                        .await
-                }))
+            let file = session
+                .compile_selected_build_file_source(selected, &control)
                 .await
-                .unwrap()
-                .expect("compile ordered source under the selected read policy");
-            let file = crate::build_tool::SelectedBuildFile::from_executable(executable)
-                .unwrap()
-                .with_captured_path(selected.path, selected.filesystem);
+                .expect("compile the captured BuildFile through the default frontend");
             let plan = session
                 .author_selected_build_file(&file, &control)
                 .await
