@@ -19,7 +19,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "`Y = abs(X)` computes elementwise absolute values for real input and magnitudes for floating complex input while preserving shape. Complex single and double input returns the corresponding real floating class; typed complex integers are rejected.",
         "All eight real integer classes preserve class and shape. Unsigned values are unchanged; signed values are negated; the signed minimum saturates to the corresponding maximum.",
-        "Sparse single and double input retains CSC storage and class. Exact sparse integer storage, logical-to-double input, and character-code input are RunMat compatibility extensions. Strings are unsupported, and duration/table/timetable overloads are not yet implemented.",
+        "Sparse single and double input retains CSC storage and class. Exact sparse integer storage, logical-to-double input, and character-code input are RunMat compatibility extensions. Strings are unsupported. A duration input returns a duration of each element's magnitude in the input's display format. Table and timetable overloads are not yet implemented.",
         "NaN propagates unchanged under IEEE rules.",
     ] },
     BuiltinDocumentationSection { heading: "GPU execution", paragraphs: &[

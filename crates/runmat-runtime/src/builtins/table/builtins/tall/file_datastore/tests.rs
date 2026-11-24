@@ -416,6 +416,8 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
             ("/data/matches-uneven.txt", "e5"),
             ("/data/rows-a.txt", "1 11\n2 12\n3 13\n"),
             ("/data/rows-b.txt", "4 14\n5 15\n"),
+            ("/data/lines-a.txt", "a1 b22\nc3 d44"),
+            ("/data/lines-b.txt", "e5 f66"),
             ("/data/folder/a.txt", "direct file"),
             ("/data/folder/b.log", "different extension"),
             ("/data/folder/sub/c.txt", "nested file"),
@@ -722,5 +724,52 @@ async fn verify_pinned_text_extraction(runtime: &RuntimeContext) -> RootedValue 
         .await
         .unwrap_err();
     assert_eq!(failure.identifier(), Some("RunMat:extract:InvalidArgument"));
+    verify_uniform_text_extraction(runtime).await;
     matches
+}
+
+/// UniformRead=true: the reads concatenate into one text column, and extract
+/// gives one result row per line.
+async fn verify_uniform_text_extraction(runtime: &RuntimeContext) {
+    let paths = Value::StringArray(
+        StringArray::new(vec!["lines-a.txt".into(), "lines-b.txt".into()], vec![2, 1]).unwrap(),
+    );
+    let store = call(
+        runtime,
+        "fileDatastore",
+        &[
+            paths,
+            Value::from("ReadFcn"),
+            Value::function_handle("readlines".into()),
+            Value::from("UniformRead"),
+            Value::Bool(true),
+        ],
+    )
+    .await
+    .unwrap();
+    let source = call(runtime, "tall", &[store.value().clone()])
+        .await
+        .unwrap();
+    let pattern = call(runtime, "digitsPattern", &[]).await.unwrap();
+    for (selector, shape, expected) in [
+        (
+            pattern.value().clone(),
+            [3, 2],
+            &["1", "3", "5", "22", "44", "66"][..],
+        ),
+        (Value::Num(1.0), [3, 1], &["a", "c", "e"][..]),
+    ] {
+        let extracted = call(runtime, "extract", &[source.value().clone(), selector])
+            .await
+            .unwrap();
+        let gathered = call(runtime, "gather", &[extracted.value().clone()])
+            .await
+            .unwrap();
+        let Value::StringArray(text) = gathered.value() else {
+            panic!("uniform extraction returns a string array")
+        };
+        assert_eq!(text.shape(), shape);
+        let values: Vec<_> = text.data().iter().map(|s| s.as_str().unwrap()).collect();
+        assert_eq!(values, expected);
+    }
 }

@@ -91,6 +91,12 @@ async fn evaluate_column(
     target: &Value,
     options: controls::Options<'_>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    // A table variable that is itself a table or timetable pads its rows the
+    // same way as the outer table; boxing breaks the async recursion.
+    if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::TABLE) || object.is_class(runmat_types::standard::TIMETABLE))
+    {
+        return Box::pin(tabular::evaluate(runtime, value, target, options)).await;
+    }
     if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL))
     {
         return categorical::evaluate(runtime, value, target, options).await;

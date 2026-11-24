@@ -57,6 +57,18 @@ fn text_request(name: &str, text: &str) -> JsValue {
     request.into()
 }
 
+fn path_request(path: &str) -> JsValue {
+    let source = js_sys::Object::new();
+    for (key, value) in [("kind", "path"), ("path", path)] {
+        js_sys::Reflect::set(&source, &JsValue::from_str(key), &JsValue::from_str(value))
+            .expect("set source field");
+    }
+    let request = js_sys::Object::new();
+    js_sys::Reflect::set(&request, &JsValue::from_str("source"), source.as_ref())
+        .expect("set source request");
+    request.into()
+}
+
 async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -> ExecPayload {
     serde_wasm_bindgen::from_value(
         runtime
@@ -192,7 +204,6 @@ async fn data_family_selector_and_tall_forms_execute_in_browser() {
     }
 }
 
-#[allow(dead_code)] // for class-file fixtures once text requests resolve them
 async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
     let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
         .expect("browser filesystem writeFile")
@@ -273,4 +284,43 @@ async fn data_family_text_set_padding_structure_and_extraction_forms_execute_in_
             payload.error
         );
     }
+    // Class files resolve from the folder of a path request, as they do for a
+    // script run from a file. A text request has no folder, so it does not
+    // see Level.m (see the lane notes).
+    write_browser_file(
+        &provider,
+        "/enumcase/Level.m",
+        "classdef Level\nenumeration\n    Low, Mid, High\nend\nend\n",
+    )
+    .await;
+    write_browser_file(
+        &provider,
+        "/enumcase/OtherLevel.m",
+        "classdef OtherLevel\nenumeration\n    Low\nend\nend\n",
+    )
+    .await;
+    write_browser_file(
+        &provider,
+        "/enumcase/eq_enum.m",
+        "assert(Level.Low == Level.Low && ~(Level.Low == Level.High));\n\
+         assert(Level.Low ~= Level.High && ne(Level.High, Level.Low));\n\
+         e = [Level.Low, Level.High, Level.Low];\n\
+         assert(isequal(e == Level.Low, [true false true]));\n\
+         assert(Level.Mid == 'Mid' && Level.Mid == \"Mid\" && ~(Level.Mid == \"mid\"));\n\
+         assert(isequal(e == {'Low', 'Low', 'High'}, [true false false]));\n\
+         assert(~(Level.Low == OtherLevel.Low));\n",
+    )
+    .await;
+    let payload: ExecPayload = serde_wasm_bindgen::from_value(
+        runtime
+            .execute_request_js(path_request("/enumcase/eq_enum.m"))
+            .await
+            .expect("execute browser path request"),
+    )
+    .expect("decode browser execution payload");
+    assert!(
+        payload.error.is_none(),
+        "eq_enum.m failed: {:?}",
+        payload.error
+    );
 }

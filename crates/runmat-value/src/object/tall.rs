@@ -55,7 +55,6 @@ enum Source {
         input_generation: Weak<()>,
         locations: Arc<[DeferredFileDatastoreLocation]>,
         builtin_reader: Option<BuiltinId>,
-        uniform: bool,
     },
     ParquetDatastore {
         descriptor: Value,
@@ -183,7 +182,6 @@ impl DeferredTallPlan {
                 input_generation,
                 locations: locations.into(),
                 builtin_reader,
-                uniform,
             },
             source_class: (!uniform).then_some(standard::CELL),
             projected_logical: None,
@@ -298,16 +296,17 @@ impl DeferredTallPlan {
         })
     }
 
-    /// Defer text extraction from retained arrays or a nonuniform file
-    /// datastore. In the latter case each reader result is one cell in a
-    /// column, regardless of the shape returned by the reader.
+    /// Defer text extraction from retained arrays or a file datastore. With
+    /// a nonuniform datastore each reader result is one cell in a column,
+    /// regardless of the shape returned by the reader; with UniformRead=true
+    /// the reads concatenate vertically into one text column first.
     pub fn extract_text_in(&self, session: &Weak<()>, selector: Value) -> Option<Self> {
         let supported = match &self.source {
             Source::InMemory(_) | Source::WholeRowArrayDatastore { .. } => matches!(
                 self.underlying_class(),
                 Some(standard::STRING | standard::CHAR | standard::CELL)
             ),
-            Source::FileDatastore { uniform: false, .. } => self.steps.is_empty(),
+            Source::FileDatastore { .. } => self.steps.is_empty(),
             _ => false,
         };
         if !self.belongs_to(session)
@@ -401,13 +400,13 @@ impl DeferredTallPlan {
                 input_generation,
                 locations,
                 builtin_reader,
-                uniform,
+                ..
             },
             None,
         ) = (&self.source, self.projected_logical)
         {
             let operation = match self.steps.as_slice() {
-                [DeferredTallStep::ExtractText(index)] if !*uniform => {
+                [DeferredTallStep::ExtractText(index)] => {
                     DeferredFileDatastoreOperation::ExtractText(
                         self.extract_selectors.get(*index)?.as_ref(),
                     )

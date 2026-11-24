@@ -659,7 +659,7 @@ pub(crate) fn extract_tall(
         error(
             "extract",
             "RunMat:tall:UnsupportedSource",
-            "tall extraction requires retained host text, a row-wise arrayDatastore over retained text, or an untransformed nonuniform FileDatastore",
+            "tall extraction requires retained host text, a row-wise arrayDatastore over retained text, or an untransformed FileDatastore",
         )
     })?;
     captured

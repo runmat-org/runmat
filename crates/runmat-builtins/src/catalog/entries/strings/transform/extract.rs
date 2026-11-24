@@ -75,7 +75,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Extract text from tall values",
             paragraphs: &[
                 "In an unrestricted session, pass retained host text or a row-wise arrayDatastore with OutputType='same' to tall, then call extract. Use gather to evaluate the result. The datastore's ReadSize sets the row batches; the extracted result keeps the same shape and order regardless of batch size.",
-                "A selected pinned FileDatastore can also supply the input. Use its default UniformRead=false and a ReadFcn that returns one character vector per file, such as @fileread. Call extract directly on the tall datastore. Gather runs the captured reader for each file and returns a cell array in file order. Use a scalar position, a column of positions with one row per file, or a pattern.",
+                "A selected pinned FileDatastore can also supply the input. With the default UniformRead=false, use a ReadFcn that returns one character vector per file, such as @fileread. Call extract directly on the tall datastore. Gather runs the captured reader for each file and returns a cell array in file order. Use a scalar position, a column of positions with one row per file, or a pattern.",
+                "With UniformRead=true, use a ReadFcn that returns a text column, such as @readlines. The reads concatenate vertically into one text column in file order, and extract returns one result row per line, as it does for in-memory text.",
                 "A Pattern array must have first dimension 1. Pass positions and patterns as ordinary arrays.",
             ],
         },

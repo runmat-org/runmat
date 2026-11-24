@@ -45,6 +45,35 @@ pub(super) fn dimensions<'a>(
     Ok(dimensions)
 }
 
+/// The payload properties that hold the elements of an object-backed array,
+/// for the storage form the object uses. Element-wise layout operations
+/// (transpose, reshape) apply the same rearrangement to every one of them.
+pub(crate) fn payload_properties<'d>(
+    object: &ObjectInstance,
+    declaration: &'d ClassArrayShape,
+) -> Result<Vec<&'d MemberName>, RuntimeError> {
+    match declaration {
+        ClassArrayShape::Property { property, .. } => Ok(vec![property]),
+        ClassArrayShape::ConsistentProperties {
+            primary, others, ..
+        } => Ok(std::iter::once(primary).chain(others.iter()).collect()),
+        ClassArrayShape::Alternatives(forms) => {
+            let mut present = forms.iter().filter(|form| has_any_property(object, form));
+            let form = present
+                .next()
+                .filter(|_| present.next().is_none())
+                .ok_or_else(|| {
+                    crate::build_runtime_error(format!(
+                        "{}: expected one declared array payload form",
+                        object.class_name()
+                    ))
+                    .build()
+                })?;
+            payload_properties(object, form)
+        }
+    }
+}
+
 fn has_any_property(object: &ObjectInstance, shape: &ClassArrayShape) -> bool {
     match shape {
         ClassArrayShape::Property { property, .. } => object.property(&property.0).is_some(),

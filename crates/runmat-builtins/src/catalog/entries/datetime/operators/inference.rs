@@ -186,6 +186,23 @@ pub(super) fn double(shape: ShapeFact) -> ValueFact {
         )
     }
 }
+/// `t1 - t2` of two datetimes is the elapsed time between them, a duration.
+fn elapsed_duration(shape: ShapeFact) -> ValueFact {
+    let mut value = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::DURATION.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }),
+        shape,
+        StorageFact::Opaque,
+    );
+    value.residency = ResidencyFact::Host;
+    value
+}
+
 pub(super) fn datetime(shape: ShapeFact) -> ValueFact {
     let serial = ValueFact::proven(
         ValueKindFact::Numeric(NumericFact {
@@ -328,7 +345,7 @@ fn infer(
     let output = if operation.is_comparison() {
         comparison_output(&request.arguments, shape)
     } else if operation == DatetimeBinaryOperation::Minus && rhs == Operand::Datetime {
-        double(shape)
+        elapsed_duration(shape)
     } else if operation == DatetimeBinaryOperation::Minus && rhs == Operand::Unknown {
         unknown_host(shape)
     } else {

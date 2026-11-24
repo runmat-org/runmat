@@ -1692,7 +1692,14 @@ fn datetime_and_duration_interoperate() {
         crate::builtins::common::test_support::builtin_arguments(vec![rhs.clone(), lhs.clone()]),
     ))
     .expect("datetime minus datetime");
-    assert_eq!(delta, Value::Num(1.0));
+    assert!(crate::builtins::duration::is_duration_object(&delta));
+    assert_eq!(
+        crate::builtins::duration::duration_tensor_from_duration_value(&delta)
+            .unwrap()
+            .as_f64_slice()
+            .unwrap(),
+        vec![1.0]
+    );
 
     let duration = crate::builtins::duration::duration_object_from_days_tensor(
         None,

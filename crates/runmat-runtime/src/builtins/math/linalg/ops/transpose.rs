@@ -145,6 +145,25 @@ pub(super) async fn transpose_builtin(
         Value::Int(i) => Ok(Value::Int(i)),
         Value::Bool(b) => Ok(Value::Bool(b)),
         Value::String(s) => Ok(Value::String(s.into())),
+        Value::Object(object) => {
+            if let Some(result) =
+                super::object_transpose::transpose_value_array(NAME, &object, invalid_input)
+            {
+                return result;
+            }
+            let receiver = Value::Object(object);
+            let class_name = crate::object_receiver_class_name(&receiver).ok_or_else(|| {
+                invalid_input("transpose: unsupported object receiver".to_string())
+            })?;
+            crate::dispatch_object_external_member(
+                class_name,
+                NAME,
+                vec![receiver],
+                crate::current_requested_outputs(),
+            )
+            .await
+            .map(|rooted| rooted.into_value_and_lease().0)
+        }
         other => Err(invalid_input(format!(
             "transpose: unsupported input type {other:?}"
         ))),

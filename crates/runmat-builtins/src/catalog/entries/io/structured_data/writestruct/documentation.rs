@@ -20,7 +20,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Set StructNodeName to rename the default struct root. A field such as revisionAttribute becomes a revision attribute. Set AttributeSuffix to use a different suffix. Attribute fields must contain scalar values. Tabs, newlines, and carriage returns in attribute values are written as character references so an XML reader can recover them.",
         ] },
         BuiltinDocumentationSection { heading: "Filesystem and limits", paragraphs: &[
-            "Use paths in the filesystem selected for the running session. Direct S3, Azure Blob Storage, and HDFS URLs are unsupported. Serialization uses host memory and requires an unbounded workspace.",
+            "The filename is a path in the filesystem selected for the running session, or a remote location such as `s3://bucket/path/file.json`, `wasbs://container@account/path/file.xml`, or `hdfs:///path/file.json`. Serialization uses host memory and requires an unbounded workspace.",
             "XML does not support nonscalar roots or typed complex, datetime, or duration values.",
         ] },
     ],

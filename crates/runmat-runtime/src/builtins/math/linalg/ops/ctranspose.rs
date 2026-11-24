@@ -151,6 +151,14 @@ pub(super) async fn ctranspose_builtin(
         Value::String(s) => Ok(Value::String(s.into())),
         Value::Struct(s) => Ok(Value::Struct(s)),
         receiver @ Value::Object(_) | receiver @ Value::HandleObject(_) => {
+            if let Value::Object(object) = &receiver {
+                if let Some(result) =
+                    super::object_transpose::transpose_value_array(NAME, object, invalid_input)
+                {
+                    return crate::execution::RootedValue::new(result?)
+                        .map_err(|error| error.into_runtime_error());
+                }
+            }
             let class_name = crate::object_receiver_class_name(&receiver).ok_or_else(|| {
                 invalid_input("ctranspose: unsupported object receiver".to_string())
             })?;

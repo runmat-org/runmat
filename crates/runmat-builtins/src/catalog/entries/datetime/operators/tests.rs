@@ -103,7 +103,7 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
             (
                 standard::DATETIME,
                 operation != DatetimeBinaryOperation::Plus,
-                operation.is_comparison() || operation == DatetimeBinaryOperation::Minus,
+                operation.is_comparison(),
             ),
             (standard::DURATION, !operation.is_comparison(), false),
             (
@@ -129,6 +129,11 @@ fn operation_specific_rhs_classes_and_actual_double_results_are_proven_without_n
                     let ValueKindFact::Object(object) = &result.outputs[0].kind else {
                         panic!("datetime output")
                     };
+                    if rhs_class == standard::DATETIME {
+                        // Elapsed time between two datetimes is a duration.
+                        assert_eq!(object.runtime_class, Some(standard::DURATION.owned()));
+                        continue;
+                    }
                     assert_eq!(object.runtime_class, Some(standard::DATETIME.owned()));
                     assert_eq!(
                         object.properties[DATETIME_SERIAL_PROPERTY]
