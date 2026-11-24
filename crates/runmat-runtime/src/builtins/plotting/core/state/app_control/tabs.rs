@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn default_group_kind() -> AppControlKind {
     AppControlKind::TabGroup {
         location: runmat_plot::plots::app_control::TabLocation::Top,
@@ -12,6 +13,7 @@ pub(super) fn default_group_kind() -> AppControlKind {
 /// Capture a real parent from the current hierarchy. The reference does not
 /// specify the precedence of several candidate groups; never select one by
 /// HashMap order or use a hidden, foreign, or replay-only group as authority.
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn implicit_parent(
     runtime: &RuntimeContext,
     kind: AppControlKind,

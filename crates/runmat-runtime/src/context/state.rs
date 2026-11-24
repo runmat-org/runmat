@@ -97,6 +97,7 @@ pub struct RuntimeContextState {
     #[cfg(feature = "plot-core")]
     pub(crate) graphics_app_data: Cell<GraphicsAppDataState>,
     #[cfg(feature = "plot-core")]
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     pub(super) app_control_receivers: runmat_value::GraphicsReceiverIssuer,
     /// One host-held inspector panel; the session does not keep it open.
     #[cfg(feature = "plot-core")]

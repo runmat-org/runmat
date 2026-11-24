@@ -69,6 +69,7 @@ impl SelectedAppFigure {
 
     /// The selected control must be the same live container in the original
     /// app Figure and owned by the requesting runtime.
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     pub(super) fn capture_child_parent(
         selection: GraphicsPropertySelection,
         runtime: &crate::context::RuntimeContext,

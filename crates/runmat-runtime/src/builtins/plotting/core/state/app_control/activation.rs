@@ -58,6 +58,7 @@ pub(super) struct PreparedAction {
     source: Option<SessionSourceEvaluation>,
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn prepare(
     runtime: &RuntimeContext,
     kind: AppControlKind,

@@ -215,7 +215,7 @@ pub(in super::super) async fn create_grid_layout(
 /// Public language constructors for the app control family. Each one runs
 /// the shared constructor on the selected presenter and then the control's
 /// `CreateFcn`, so every script-visible control has the same lifecycle.
-#[cfg(test)]
+#[cfg(all(test, feature = "app-ui"))]
 pub(crate) const PUBLIC_CONTROL_CONSTRUCTORS: &[&str] = &[
     "uilabel",
     "uibutton",
@@ -231,7 +231,7 @@ pub(crate) const PUBLIC_CONTROL_CONSTRUCTORS: &[&str] = &[
 
 /// The error every app constructor reports when the session has no
 /// presenter that hosts app controls, such as a headless batch run.
-#[cfg(any(test, feature = "app-ui"))]
+#[cfg(feature = "app-ui")]
 pub(crate) fn host_unavailable(name: &'static str) -> crate::RuntimeError {
     crate::build_runtime_error(format!(
         "{name}: app controls require a native or browser graphics host"
@@ -241,7 +241,7 @@ pub(crate) fn host_unavailable(name: &'static str) -> crate::RuntimeError {
     .build()
 }
 
-#[cfg(any(test, feature = "app-ui"))]
+#[cfg(feature = "app-ui")]
 pub(crate) async fn create_public_control(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -273,6 +273,7 @@ pub(crate) async fn create_public_control(
         .await
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,

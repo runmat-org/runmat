@@ -93,6 +93,7 @@ pub(super) fn display_string(
     }
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn style(
     args: crate::call::FunctionArgumentView<'_>,
     name: &'static str,
@@ -129,6 +130,7 @@ pub(super) fn style(
     Ok(style.unwrap_or(AppControlKind::PushButton))
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn validate_parent(
     parent: &super::SelectedAppFigure,
     name: &'static str,
@@ -152,6 +154,7 @@ pub(super) fn validate_parent(
     }
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn implicit_parent(
     runtime: &super::RuntimeContext,
     kind: AppControlKind,

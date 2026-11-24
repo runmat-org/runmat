@@ -1262,6 +1262,7 @@ impl RuntimeContext {
     }
 
     #[cfg(feature = "plot-core")]
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     pub(crate) fn app_control_receivers(&self) -> &runmat_value::GraphicsReceiverIssuer {
         &self.state.app_control_receivers
     }

@@ -727,7 +727,7 @@ pub(super) use activation::{
 mod construction;
 
 /// Public `uimenu` and `uicontextmenu` constructors on the selected presenter.
-#[cfg(any(test, feature = "app-ui"))]
+#[cfg(feature = "app-ui")]
 pub(crate) async fn create_public_menu(
     runtime: &RuntimeContext,
     args: crate::call::FunctionArgumentView<'_>,

@@ -92,6 +92,7 @@ pub(super) fn issue_menu_receiver(
     ))
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn issue_app_control_receiver(
     issuer: &GraphicsReceiverIssuer,
     handle: FigureHandle,
