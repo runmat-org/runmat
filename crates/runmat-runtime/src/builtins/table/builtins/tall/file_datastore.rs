@@ -311,10 +311,39 @@ pub(super) async fn evaluate(
     };
     let suffix_rows = match operation {
         DeferredFileDatastoreOperation::Rows { suffix_rows } => suffix_rows,
-        DeferredFileDatastoreOperation::ExtractText(selector) => {
-            if selected_read.uniform {
-                return Err(unsupported("gather"));
+        DeferredFileDatastoreOperation::ExtractText(selector) if selected_read.uniform => {
+            // UniformRead=true: the reads concatenate vertically into one
+            // text column, and extract applies to that column as it does to
+            // in-memory text (one result row per text row).
+            let mut rows = Suffix::new(None);
+            while let Some(observation) = batches.next().await? {
+                batches
+                    .authority
+                    .guard(rows.append(runtime, allocation, observation))
+                    .await?;
             }
+            batches.authority.check()?;
+            let text = batches
+                .authority
+                .guard(rows.finish(runtime, allocation))
+                .await?;
+            batches.authority.check()?;
+            let extracted = batches
+                .authority
+                .guard(
+                    crate::builtins::strings::transform::extract::extract_retained_rows(
+                        runtime,
+                        text.value(),
+                        selector,
+                        None,
+                    ),
+                )
+                .await?;
+            let result = RootedValue::in_captured_context(extracted, runtime, allocation)?;
+            batches.authority.check()?;
+            return Ok(result);
+        }
+        DeferredFileDatastoreOperation::ExtractText(selector) => {
             let mut extraction = batches
                 .authority
                 .guard(FileCellExtraction::new(runtime, selector))
