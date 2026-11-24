@@ -1282,6 +1282,33 @@ impl Figure {
         self.axes_metadata(axes_index).is_some()
     }
 
+    /// Whether a host paints the single-axes plot area (and, on the native
+    /// window, the plot toolbar). An app Figure paints it only for a live
+    /// axes. An ordinary Figure that holds only app controls shows no axes
+    /// until a plot or an axes setting creates them, as a MATLAB Figure has
+    /// no axes child until something is plotted.
+    pub fn draws_default_plot_area(&self) -> bool {
+        if self.kind == FigureKind::Ui {
+            return (0..self.axes_count().max(1)).any(|index| self.axes_is_live(index));
+        }
+        if self.app_control_frames.is_empty() && self.ui_tables.is_empty() {
+            return true;
+        }
+        !self.plots.is_empty()
+            || self.axes_count() > 1
+            || self.axes_metadata(0).is_some_and(|axes| {
+                axes.title.is_some()
+                    || axes.subtitle.is_some()
+                    || axes.x_label.is_some()
+                    || axes.y_label.is_some()
+                    || axes.z_label.is_some()
+                    || axes.x_limits.is_some()
+                    || axes.y_limits.is_some()
+                    || axes.z_limits.is_some()
+                    || !axes.world_text_annotations.is_empty()
+            })
+    }
+
     /// Retire a layout slot without rebasing surviving axes. The registry
     /// transaction must retire its child and axes receivers before reuse.
     pub fn retire_axes(&mut self, axes_index: usize) {
@@ -4038,6 +4065,25 @@ mod tests {
     use super::*;
     use crate::plots::line::LineStyle;
     use glam::Vec3;
+
+    #[test]
+    fn ordinary_figure_with_only_app_controls_shows_no_axes_until_plotted() {
+        use crate::plots::app_control::{AppControlFrame, AppControlKind};
+        let mut figure = Figure::new();
+        assert!(figure.draws_default_plot_area());
+        figure
+            .replace_app_control_frames(vec![AppControlFrame::defaults(
+                0,
+                AppControlKind::PushButton,
+            )])
+            .unwrap();
+        assert!(!figure.draws_default_plot_area());
+        let mut titled = figure.clone();
+        titled.set_axes_title(0, "Readings");
+        assert!(titled.draws_default_plot_area());
+        figure.add_line_plot(LinePlot::new(vec![0., 1.], vec![1., 2.]).unwrap());
+        assert!(figure.draws_default_plot_area());
+    }
 
     #[test]
     fn axes_clear_preflight_rejection_preserves_scene_and_prepares_exact_remaps() {

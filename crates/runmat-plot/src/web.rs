@@ -2367,6 +2367,11 @@ impl WebRenderer {
                     .collect();
 
                 let composed_axes = self.plot_renderer.figure_has_app_grid_axes();
+                let draws_plot_area = self
+                    .plot_renderer
+                    .last_figure
+                    .as_ref()
+                    .is_none_or(|figure| figure.draws_default_plot_area());
                 let mut grid_config = self.render_config.clone();
                 grid_config.msaa_samples = requested_samples;
                 let shapes = crate::overlay::ordered_axes::prepare(
@@ -2535,6 +2540,11 @@ impl WebRenderer {
                             &self.render_config,
                         )
                         .map_err(|err| WebRendererError::Render(err.to_string()))?;
+                } else if !draws_plot_area {
+                    // A Figure that shows no axes yet (app controls only)
+                    // renders no plot camera: the cleared Figure color and
+                    // the app overlay are the whole frame.
+                    self.last_axes_viewports_px.clear();
                 } else {
                     let r = axes_plot_rects.first().copied().unwrap_or(rect_points);
                     let rvx = (r.min.x * ppp).round().max(0.0) as u32;
