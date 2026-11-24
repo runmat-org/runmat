@@ -48,6 +48,25 @@ assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pus
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
 drawnow;
 disp('app-controls-native-classic');
+form = uifigure('Name', 'Sensor setup', 'Position', [700 330 420 300]);
+fm = uimenu(form, 'Text', 'File');
+uimenu(fm, 'Text', 'Open...');
+uimenu(fm, 'Text', 'Save');
+hm = uimenu(form, 'Text', 'Help');
+uimenu(hm, 'Text', 'About');
+fg = uigridlayout(form, [5 2], 'RowHeight', {22, 22, 22, 22, '1x'}, 'ColumnWidth', {110, '1x'});
+uilabel(fg, 'Text', 'Sensor name');
+nameField = uieditfield(fg, 'Value', 'Accelerometer A');
+uilabel(fg, 'Text', 'Sample rate (Hz)');
+rateField = uieditfield(fg, 'numeric', 'Value', 1000);
+uilabel(fg, 'Text', 'Filtering');
+filterBox = uicheckbox(fg, 'Text', 'Low-pass at 100 Hz', 'Value', true);
+uilabel(fg, 'Text', '');
+applyButton = uibutton(fg, 'Text', 'Apply');
+assert(isequal(nameField.Parent, fg) && rateField.Value == 1000 && filterBox.Value);
+assert(strcmp(applyButton.Text, 'Apply'));
+drawnow;
+disp('app-controls-native-form');
 if holdSeconds > 0
     pause(holdSeconds);
 end
@@ -60,5 +79,6 @@ if holdSeconds > 0
     pause(holdSeconds);
 end
 close(f2);
+close(form);
 close(fig);
 disp('app-controls-native-ok');
