@@ -164,7 +164,10 @@ pub(super) fn prepare(
         ));
     }
     let script_host = script_ports
-        .map(|ports| ScriptWorkerHost::prepare(&runtime, ports).map(Box::new))
+        .map(|ports| {
+            ScriptWorkerHost::prepare(&runtime, ports, script_local_job(admitted.request()))
+                .map(Box::new)
+        })
         .transpose()
         .map_err(|error| runtime_failure_response(error, &runtime))?;
     let runtime = script_host
@@ -522,3 +525,15 @@ fn finish_result_graph(
 #[cfg(test)]
 #[path = "prepared/tests.rs"]
 mod tests;
+
+/// A durable local batch Script starts in its captured `CurrentFolder` with
+/// the local services of a worker on the client's machine.
+fn script_local_job(
+    request: &runmat_execution_artifact::GraphExecutionRequest,
+) -> Option<(runmat_execution::JobId, &str)> {
+    let folder = request
+        .invocation_controls
+        .as_ref()
+        .and_then(|controls| controls.current_folder.as_deref())?;
+    Some((request.job_id?, folder))
+}

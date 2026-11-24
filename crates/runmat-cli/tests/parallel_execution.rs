@@ -242,6 +242,113 @@ fprintf('BATCH_SCRIPT_OK\n');
     assert!(!stdout.contains("WORKER_SCHEDULER_8"), "stdout: {stdout}");
 }
 
+/// MATLAB R2026a `batch` options that shape the worker's folder,
+/// environment and path, run end to end on local process workers.
+#[test]
+fn batch_script_options_set_worker_folder_environment_and_path() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    for folder in ["work", "extra", "client_lib"] {
+        fs::create_dir_all(root.join(folder)).expect("create folder");
+    }
+    fs::write(root.join("work").join("data.txt"), "41").expect("write data");
+    fs::write(
+        root.join("extra").join("extra_helper.m"),
+        "function y = extra_helper(x)\ny = x + 100;\nend\n",
+    )
+    .expect("write extra helper");
+    fs::write(
+        root.join("client_lib").join("client_helper.m"),
+        "function y = client_helper(x)\ny = x * 10;\nend\n",
+    )
+    .expect("write client helper");
+    let script = root.join("batch_script_options.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+addpath(fullfile('{root}','client_lib'));
+setenv('RM_BATCH_COPIED','copied-value');
+% Default: the worker starts in the client's current folder.
+j = batch('d = pwd; v = getenv(''RM_BATCH_COPIED'');');
+wait(j); r = load(j);
+assert(strcmp(r.d, pwd), r.d);
+assert(strcmp(r.v, 'copied-value'));
+% CurrentFolder (relative to the client folder), file reads and writes,
+% cd inside the job, and the client's folder left unchanged.
+j = batch('d = pwd; t = fileread(''data.txt''); fid = fopen(''out.txt'',''w''); fprintf(fid,''%d'',7); fclose(fid); cd(''..''); after = pwd;', ...
+    'CurrentFolder','work','CaptureDiary',true,'AutoAttachFiles',false,'Pool',0,'SpmdEnabled',true);
+wait(j); r = load(j);
+assert(strcmp(r.d, fullfile('{root}','work')), r.d);
+assert(strcmp(r.t, '41'));
+assert(strcmp(r.after, '{root}'), r.after);
+assert(strcmp(fileread(fullfile('work','out.txt')), '7'));
+assert(strcmp(pwd, '{root}'));
+% EnvironmentVariables: named client variables are copied; setenv in the
+% job does not reach the client.
+j = batch('v = getenv(''RM_BATCH_COPIED''); setenv(''RM_BATCH_WORKER_ONLY'',''1'');', ...
+    'EnvironmentVariables',{{'RM_BATCH_COPIED','RM_BATCH_UNSET_NAME'}});
+wait(j); r = load(j);
+assert(strcmp(r.v, 'copied-value'));
+assert(isempty(getenv('RM_BATCH_WORKER_ONLY')));
+% AdditionalPaths and AutoAddClientPath shape the worker's path.
+j = batch('e = exist(''extra_helper''); c = exist(''client_helper'');', ...
+    'AdditionalPaths',fullfile('{root}','extra'));
+wait(j); r = load(j);
+assert(r.e == 2 && r.c == 2);
+j = batch('e = exist(''extra_helper''); c = exist(''client_helper'');', ...
+    'AdditionalPaths',{{fullfile('{root}','extra')}},'AutoAddClientPath',false);
+wait(j); r = load(j);
+assert(r.e == 2 && r.c == 0);
+caught = '';
+try; jj = batch('x = 1;','CurrentFolder',3); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:InvalidCurrentFolder'), caught);
+caught = '';
+try; jj = batch('x = 1;','EnvironmentVariables',5); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:InvalidEnvironmentVariables'), caught);
+caught = '';
+try; jj = batch('x = 1;','AutoAddClientPath','yes'); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:InvalidAutoAddClientPath'), caught);
+caught = '';
+try; jj = batch('x = 1;','Pool',-1); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:InvalidPool'), caught);
+caught = '';
+try; jj = batch('x = 1;','Pool',2); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:UnsupportedPool'), caught);
+caught = '';
+try; jj = batch('x = 1;','CaptureDiary',2); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:InvalidOption'), caught);
+caught = '';
+try; jj = batch('x = 1;','NoSuchOption',1); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:UnsupportedSignature'), caught);
+% A missing CurrentFolder fails the job on the worker.
+j = batch('x = 1;','CurrentFolder',fullfile('{root}','missing'));
+try; wait(j); catch; end
+caught = '';
+try; load(j); catch err; caught = err.identifier; end
+assert(~isempty(caught));
+fprintf('BATCH_OPTIONS_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write batch options script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_OPTIONS_OK"),
+        "batch options failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 #[test]
 fn batch_rejects_unsupported_forms_before_submitting_work() {
     let workspace = TempDir::new().expect("temporary workspace");

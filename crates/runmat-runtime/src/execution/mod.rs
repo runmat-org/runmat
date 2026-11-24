@@ -1,4 +1,6 @@
 mod blocking_cpu;
+mod batch_settings;
+pub use batch_settings::{batch_logical_option, BatchJobSettings, ResolvedBatchJobSettings};
 mod attached_task_hooks;
 pub use attached_task_hooks::{
     graph_attachment_hook_role, pinned_attachment_paths,

@@ -49,6 +49,7 @@ impl ScriptWorkerHost {
     pub(super) fn prepare(
         parent: &RuntimeContext,
         ports: ScriptWorkerPorts,
+        local_job: Option<(runmat_execution::JobId, &str)>,
     ) -> Result<Self, runmat_runtime::RuntimeError> {
         let ScriptWorkerPorts {
             console,
@@ -58,6 +59,28 @@ impl ScriptWorkerHost {
         let attachments = attachments
             .map(|receipt| runtime.enter_selected_script_attachments(receipt))
             .transpose()?;
+        let runtime = match local_job {
+            #[cfg(not(target_arch = "wasm32"))]
+            Some((job, folder)) => {
+                let services =
+                    runmat_runtime::context::RuntimeSelectedLocalServices::for_local_job(
+                        job,
+                        std::path::PathBuf::from(folder),
+                    )?;
+                let ports = runtime
+                    .service_ports()
+                    .clone()
+                    .with_selected_local_services(services);
+                runtime.with_service_ports(ports)
+            }
+            #[cfg(target_arch = "wasm32")]
+            Some(_) => {
+                return Err(graph_error(
+                    "a local batch job folder is not available in the browser",
+                ))
+            }
+            None => runtime,
+        };
         let owner = BaseWorkspaceOwner::new();
         let projection = Rc::new(BaseWorkspaceProjectionService::new_for_context(
             owner

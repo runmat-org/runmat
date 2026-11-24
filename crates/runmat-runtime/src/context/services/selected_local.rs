@@ -16,7 +16,7 @@ use runmat_filesystem::{
 };
 use runmat_types::EffectKind;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
@@ -37,6 +37,9 @@ pub struct RuntimeSelectedLocalServices {
     product: Digest,
     invocation: Digest,
     issuers: BTreeMap<NativeDeploymentServiceKind, VerifiedNativeServiceIssuer>,
+    /// Admitted local effects. A native product admits exactly its issuer
+    /// kinds; a durable local batch job admits the effects of its worker.
+    effects: BTreeSet<EffectKind>,
     filesystem: Option<InvocationFilesystem>,
     directory: Option<PathBuf>,
     temporary_directory: Option<PathBuf>,
@@ -212,9 +215,17 @@ impl RuntimeSelectedLocalServices {
                 NativeDeploymentProfile::HostedNative => std::env::temp_dir(),
                 NativeDeploymentProfile::DeterministicDeployed => PathBuf::from("/tmp"),
             });
+        let effects = selected
+            .keys()
+            .filter_map(|kind| match kind {
+                NativeDeploymentServiceKind::Effect(effect) => Some(*effect),
+                _ => None,
+            })
+            .collect();
         Ok(Self {
             product: product_identity,
             invocation,
+            effects,
             issuers: selected,
             filesystem,
             directory,
@@ -249,8 +260,58 @@ impl RuntimeSelectedLocalServices {
     }
 
     pub fn has(&self, effect: EffectKind) -> bool {
-        self.issuers
-            .contains_key(&NativeDeploymentServiceKind::Effect(effect))
+        self.effects.contains(&effect)
+    }
+
+    /// Local effects of one durable local batch job (MATLAB workers on the
+    /// client's machine): environment, workspace, randomness and the native
+    /// filesystem, with a working directory owned by this invocation and
+    /// started at the job's `CurrentFolder`. The job's identity never matches
+    /// a native product, so verified native issuers cannot be satisfied by it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn for_local_job(
+        job: runmat_execution::JobId,
+        current_folder: PathBuf,
+    ) -> Result<Self, crate::RuntimeError> {
+        let metadata = std::fs::metadata(&current_folder).map_err(|error| {
+            invalid_folder(&format!(
+                "batch CurrentFolder {} is not available: {error}",
+                current_folder.display()
+            ))
+        })?;
+        if !metadata.is_dir() || !current_folder.is_absolute() {
+            return Err(invalid_folder(&format!(
+                "batch CurrentFolder {} is not an absolute folder",
+                current_folder.display()
+            )));
+        }
+        let invocation = Digest::sha256_parts([
+            b"runmat-local-batch-job-services-v1\0".as_slice(),
+            job.to_string().as_bytes(),
+        ]);
+        let provider = Arc::new(
+            SelectedFsProvider::new(Arc::new(runmat_filesystem::NativeFsProvider), true, true)
+                .map_err(|error| mismatch(&error.to_string()))?,
+        ) as Arc<dyn FsProvider>;
+        let filesystem = InvocationFilesystem::new(provider, current_folder.clone(), true, true)
+            .map_err(|error| mismatch(&error.to_string()))?;
+        Ok(Self {
+            product: invocation,
+            invocation,
+            issuers: BTreeMap::new(),
+            effects: BTreeSet::from([
+                EffectKind::WorkspaceRead,
+                EffectKind::WorkspaceWrite,
+                EffectKind::EnvironmentRead,
+                EffectKind::EnvironmentWrite,
+                EffectKind::FilesystemRead,
+                EffectKind::FilesystemWrite,
+                EffectKind::Randomness,
+            ]),
+            filesystem: Some(filesystem),
+            directory: Some(current_folder),
+            temporary_directory: Some(std::env::temp_dir()),
+        })
     }
 
     pub(crate) fn matches_product_invocation(&self, product: Digest, invocation: Digest) -> bool {
@@ -405,6 +466,13 @@ impl RuntimeServicePorts {
     pub(crate) fn accepts_script_attachment_filesystem(&self) -> bool {
         self.shared.deny_ambient_local && self.shared.selected_local.is_none()
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn invalid_folder(message: &str) -> crate::RuntimeError {
+    crate::build_runtime_error(message)
+        .with_identifier("RunMat:batch:InvalidCurrentFolder")
+        .build()
 }
 
 fn mismatch(message: &str) -> crate::RuntimeError {

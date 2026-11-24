@@ -57,6 +57,7 @@ impl SelectedScriptWorkspaceCapture {
             graph: self.capture,
             environment: self.controls.environment,
             console: self.controls.console,
+            current_folder: self.controls.current_folder,
         })
     }
 
@@ -99,6 +100,7 @@ fn materialize_invocation(
         crate::program_execution::GraphInvocationMaterialization::Script(GraphInvocationControls {
             environment: invocation.environment,
             console: invocation.console,
+            current_folder: invocation.current_folder,
         }),
     )
     .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
@@ -200,6 +202,7 @@ fn finish_script_capture(
             .service_ports()
             .host()
             .and_then(|host| host.console_limits()),
+        current_folder: None,
     };
     controls
         .validate()

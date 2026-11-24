@@ -24,6 +24,8 @@ pub struct CapturedScriptInvocation {
     pub graph: DeferredGraphCapture,
     pub environment: runmat_execution::EnvironmentSnapshot,
     pub console: Option<runmat_execution::console::ConsoleLimits>,
+    /// Absolute folder the job starts in (MATLAB `CurrentFolder`).
+    pub current_folder: Option<String>,
 }
 
 /// Host-local selected producer, consumed exactly once by the selected service.

@@ -176,6 +176,7 @@ pub(crate) fn materialize_graph_capture(
             runmat_execution_artifact::GraphInvocationControls {
                 environment: call.environment.clone(),
                 console: call.console,
+                current_folder: None,
             }
         }
         GraphInvocationMaterialization::Script(controls) => controls,
