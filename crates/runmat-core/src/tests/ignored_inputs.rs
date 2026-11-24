@@ -102,4 +102,3 @@ fn witness(force_native: bool) {
         }
     });
 }
-
