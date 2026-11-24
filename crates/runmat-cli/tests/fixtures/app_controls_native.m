@@ -15,6 +15,8 @@ uibutton(bg, 'Text', 'In group', 'Position', [10 10 120 24]);
 tg = uitabgroup(fig, 'Position', [20 20 360 340]);
 t1 = uitab(tg, 'Title', 'Data');
 t2 = uitab(tg, 'Title', 'Plot');
+t3 = uitab(tg, 'Title', categorical({'High'; 'Low'}));
+assert(strcmp(t3.Title, 'High'));
 g = uigridlayout(t1, [2 2], 'RowHeight', {30, '1x'});
 uilabel(g, 'Text', 'Grid cell');
 uibutton(g, 'Text', 'Grid button');

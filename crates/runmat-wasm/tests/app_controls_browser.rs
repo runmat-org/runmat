@@ -100,11 +100,15 @@ async fn bound_app_figure(
     runtime
         .attach_graphics_surface(surface)
         .expect("select the bound canvas for this session");
-    (canvas, *handle)
+    (canvas, surface)
 }
 
-async fn shot(canvas: &HtmlCanvasElement, name: &str) {
-    wait_for_frames(4).await;
+async fn shot(canvas: &HtmlCanvasElement, surface: u32, name: &str) {
+    wait_for_frames(2).await;
+    // Read the frame this presentation produces, as the plot readback
+    // regressions do: present, then copy after one animation frame.
+    runmat_wasm::present_surface(surface).expect("present the bound app Figure");
+    wait_for_frames(1).await;
     let (colors, url) = read_canvas(canvas);
     web_sys::console::log_1(&format!("RUNMAT_UI_SHOT {name} {url}").into());
     assert!(
@@ -116,7 +120,7 @@ async fn shot(canvas: &HtmlCanvasElement, name: &str) {
 #[wasm_bindgen_test(async)]
 async fn app_controls_construct_update_and_render_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, _) = bound_app_figure(
+    let (canvas, surface) = bound_app_figure(
         &runtime,
         "fig = uifigure('Name', 'Controls', 'Visible', 'off', 'Position', [100 100 640 480]);",
     )
@@ -152,6 +156,10 @@ assert(strcmp(class(tg), 'matlab.ui.container.TabGroup'));
 t1 = uitab(tg, 'Title', 'Data');
 t2 = uitab(tg, 'Title', 'Plot');
 assert(strcmp(class(t1), 'matlab.ui.container.Tab'));
+t3 = uitab(tg, 'Title', categorical({'High'; 'Low'}));
+assert(strcmp(t3.Title, 'High'));
+t3.Title = 'Limits';
+assert(strcmp(t3.Title, 'Limits'));
 assert(isequal(tg.SelectedTab, t1));
 uilabel(t1, 'Text', 'First tab', 'Position', [10 10 120 22]);
 m = uimenu(fig, 'Text', 'File');
@@ -170,7 +178,7 @@ drawnow;
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, "app-controls-browser").await;
+    shot(&canvas, surface, "app-controls-browser").await;
 
     let removed = shared::execute_script_with_runtime(
         &runtime,
@@ -185,13 +193,13 @@ drawnow;
     )
     .await;
     assert!(removed.error.is_none(), "{:?}", removed.error);
-    shot(&canvas, "app-controls-after-delete-browser").await;
+    shot(&canvas, surface, "app-controls-after-delete-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
 async fn grid_layout_places_children_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, _) = bound_app_figure(
+    let (canvas, surface) = bound_app_figure(
         &runtime,
         "fig = uifigure('Name', 'Grid', 'Visible', 'off', 'Position', [100 100 640 480]);",
     )
@@ -213,13 +221,13 @@ drawnow;
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, "uigridlayout-browser").await;
+    shot(&canvas, surface, "uigridlayout-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
 async fn app_form_with_grid_and_menu_renders_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, _) = bound_app_figure(
+    let (canvas, surface) = bound_app_figure(
         &runtime,
         "form = uifigure('Name', 'Sensor setup', 'Visible', 'off', 'Position', [100 100 640 480]);",
     )
@@ -249,13 +257,13 @@ drawnow;
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, "app-form-browser").await;
+    shot(&canvas, surface, "app-form-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
 async fn classic_uicontrols_render_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, _) = bound_app_figure(
+    let (canvas, surface) = bound_app_figure(
         &runtime,
         "f2 = figure('Name', 'Classic controls', 'Visible', 'off', 'Position', [100 100 640 480]);",
     )
@@ -277,7 +285,7 @@ drawnow;
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, "uicontrol-browser").await;
+    shot(&canvas, surface, "uicontrol-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
