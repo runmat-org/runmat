@@ -266,4 +266,58 @@ fn rejects_products_advertising_pre_external_deferred_schemas() {
             "old {kind:?} schema must not silently acquire new deferred semantics"
         );
     }
+
+    // An independently newer MIR or frame-layout version cannot use the
+    // original instruction pair. Match the full tuple before decoding any
+    // function-registry body, even when the submitted registry is malformed.
+    for kind in [Kind::Mir, Kind::VmLayout] {
+        let mut mixed = envelope.clone();
+        let revision = match kind {
+            Kind::Mir => &mut mixed.manifest.revisions.mir_schema,
+            Kind::VmLayout => &mut mixed.manifest.revisions.vm_layout_schema,
+            _ => unreachable!(),
+        };
+        *revision += 1;
+        mixed
+            .manifest
+            .components
+            .iter_mut()
+            .find(|descriptor| descriptor.kind == kind)
+            .unwrap()
+            .schema_version += 1;
+        change(&mut mixed, Kind::FunctionRegistry, |value| {
+            *value = "bad registry".into()
+        });
+        let error = ExecutableUnit::from_portable_envelope(&mixed).unwrap_err();
+        assert!(
+            error.contains(
+                "unsupported executable MIR, frame-layout and instruction revision tuple"
+            ),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn current_mir_product_refuses_retained_ordered_inputs_before_vm_materialization() {
+    let original = original();
+    let function = original.native_function_id("outer").unwrap();
+    let mut marked = original.portable_envelope().unwrap();
+    change(&mut marked, Kind::Mir, |mir| {
+        let abi = &mut mir["bodies"][function.0.to_string()]["abi"];
+        assert!(abi.is_object(), "test must mark an existing MIR body");
+        abi["ordered_inputs"] = serde_json::json!({"ignored":[0], "minimum_fixed":0});
+    });
+    let error = ExecutableUnit::from_portable_envelope(&marked).unwrap_err();
+    assert!(
+        error.contains("requires ordered executable input support"),
+        "{error}"
+    );
+    let canonical = marked.canonical_bytes().unwrap();
+    let error = runmat_vm::admit_executable_unit(&canonical).unwrap_err();
+    assert!(
+        matches!(error, runmat_vm::ExecutableUnitAdmissionError::ComponentRevisions(ref message)
+            if message.contains("requires ordered executable input support")),
+        "{error}"
+    );
 }

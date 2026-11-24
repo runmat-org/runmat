@@ -47,6 +47,7 @@ pub(super) struct HostStateInput {
 pub(super) struct NativeFunctionInputs {
     source: NativeInputSource,
     prepared: Option<runmat_runtime::call::function_abi::PreparedFunctionInputs>,
+    ordered: Option<Arc<runmat_native_codegen::NativeOrderedFunctionInputs>>,
 }
 
 enum NativeInputSource {
@@ -59,6 +60,7 @@ impl NativeFunctionInputs {
         Self {
             source: NativeInputSource::Legacy(arguments),
             prepared: None,
+            ordered: None,
         }
     }
 
@@ -68,7 +70,56 @@ impl NativeFunctionInputs {
         Self {
             source: NativeInputSource::Prepared,
             prepared: Some(prepared),
+            ordered: None,
         }
+    }
+
+    /// Route both rooted entry modes through their own canonical arity.
+    /// Only selected native admission can supply the optional projection.
+    pub(super) async fn prepare_rooted(
+        function: &NativeFunction,
+        layout: Option<Arc<runmat_native_codegen::NativeOrderedFunctionInputs>>,
+        supplied: runmat_runtime::call::BuiltinArguments,
+        runtime: &RuntimeContext,
+    ) -> NativeExecutorResult<Self> {
+        use runmat_runtime::call::function_abi::{
+            prepare_function_inputs_for_targets_rooted, prepare_function_inputs_rooted,
+        };
+        let Some(layout) = layout else {
+            let specs = construction::function_input_specs(function)?;
+            return Ok(Self::prepared(
+                prepare_function_inputs_rooted(
+                    &function.name,
+                    supplied,
+                    function.abi.fixed_inputs.len(),
+                    function.abi.varargin.is_some(),
+                    &specs,
+                    Some(runtime),
+                )
+                .await?,
+            ));
+        };
+        if !layout.matches_function(function) {
+            return Err(NativeExecutorError::Host(
+                "ordered inputs belong to a different native function".into(),
+            ));
+        }
+        let specs = construction::function_input_specs_for_layout(function, Some(&layout))?;
+        let targets = layout.targets();
+        let prepared = prepare_function_inputs_for_targets_rooted(
+            &function.name,
+            supplied,
+            targets.fixed(),
+            targets.minimum_fixed(),
+            targets.varargin().is_some(),
+            &specs,
+            Some(runtime),
+        )
+        .await?;
+        Ok(Self {
+            ordered: Some(layout),
+            ..Self::prepared(prepared)
+        })
     }
 
     pub(super) fn legacy_arguments(&self) -> Option<&[runmat_value::Value]> {
@@ -118,6 +169,7 @@ pub(super) struct HostState {
     pub liveness: Option<
         runmat_execution::resource::ExactShared<runmat_native_codegen::NativeProgramLiveness>,
     >,
+    pub(super) transient_ordered_product: bool,
     pub function: NativeFunction,
     pub functions: Arc<Vec<NativeFunction>>,
     pub runtime: RuntimeContext,
@@ -212,7 +264,6 @@ impl HostState {
 
 mod captures;
 mod construction;
-pub(super) use construction::function_input_specs;
 mod continuation;
 mod control;
 #[path = "contextual_regions.rs"]

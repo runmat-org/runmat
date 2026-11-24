@@ -44,7 +44,6 @@ impl ExecutableUnit {
         });
         Ok(code)
     }
-
     /// A consuming identity/projection change must not poison an unchanged
     /// clone's cache or reuse that clone's differently selected product.
     pub(crate) fn reset_direct_code_cache(&mut self) {

@@ -82,6 +82,16 @@ fn compile_with_bound_analysis(
     let stage_analysis = crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis);
     let layout = derive_layout(hir, mir)
         .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
+    if layout
+        .entrypoints
+        .get(&entrypoint)
+        .and_then(|entry| mir.bodies.get(&entry.target))
+        .is_some_and(|body| body.abi.ordered_inputs.is_some())
+    {
+        return Err(CompileError::new(
+            "ordered function inputs require invocation of the selected function body",
+        ));
+    }
     let mut c = Compiler::new(hir, mir, layout, entrypoint)?;
     c.compile()?;
     let bound_functions = compile_semantic_functions(
@@ -101,6 +111,11 @@ fn compile_with_bound_analysis(
                 .values()
                 .flat_map(|function| &function.instructions),
         ),
+    )
+    .with_ordered_inputs(
+        bound_functions
+            .values()
+            .any(|function| function.ordered_inputs.is_some()),
     );
     function_registry.artifact_revision = artifact_revision;
     #[cfg(feature = "native-accel")]
@@ -831,6 +846,28 @@ pub fn compile_frozen_test_semantic_function_registry_with_analysis(
     )
 }
 
+/// Compile semantic functions together with the exact layout that checked
+/// their ordered input declarations.
+pub fn compile_function_registry_with_layout(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+    analysis: &runmat_mir::analysis::AnalysisStore,
+) -> Result<(FunctionRegistry, crate::layout::VmAssemblyLayout), CompileError> {
+    let layout = derive_layout(hir, mir)
+        .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
+    let functions = compile_semantic_functions(
+        hir,
+        mir,
+        &layout,
+        None,
+        analysis,
+        &[],
+        #[cfg(feature = "native-accel")]
+        crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis),
+    )?;
+    Ok((FunctionRegistry::new(functions), layout))
+}
+
 fn compile_semantic_functions(
     hir: &HirAssembly,
     mir: &MirAssembly,
@@ -900,11 +937,30 @@ fn compile_semantic_functions(
         if Some(function.id) == entry_target {
             continue;
         }
+        let selected_inputs = if mir
+            .bodies
+            .get(&function.id)
+            .is_some_and(|body| body.abi.ordered_inputs.is_some())
+        {
+            Some(
+                mir.retained_ordered_function_inputs(function.id)
+                    .map_err(CompileError::new)?
+                    .ok_or_else(|| {
+                        CompileError::new("selected ordered inputs were not retained")
+                    })?,
+            )
+        } else {
+            None
+        };
         let mut compiler = Compiler::new_for_function(hir, mir, layout.clone(), function.id)?;
         if let Some(initializer) = selected.get(&function.id) {
             compiler.select_frozen_initializer(&initializer.class, &initializer.parent)?;
         }
-        compiler.compile()?;
+        if let Some(checked) = &selected_inputs {
+            compiler.compile_selected_ordered_body(checked)?;
+        } else {
+            compiler.compile()?;
+        }
         crate::bytecode::validate_sequence_register_flow(&compiler.instructions)
             .map_err(CompileError::new)?;
         // Compilation seals statement PCs and resume points into its own
@@ -972,6 +1028,7 @@ fn compile_semantic_functions(
             FunctionBytecode {
                 spawn_contract: runmat_mir::analysis::function_spawn_safety(mir, function.id)
                     .map(super::program::CompilerSpawnContract::issue),
+                ordered_inputs: None,
                 function: function.id,
                 definition_owner: std::sync::Arc::new(
                     runmat_value::FunctionDefinitionOwner::default(),
@@ -1150,15 +1207,11 @@ fn compile_semantic_functions(
                         function_layout
                             .binding_slots
                             .get(&validation.binding)
-                            .map(
-                                |slot| crate::bytecode::program::FunctionArgumentValidation {
-                                    input_slot: slot.0,
-                                    size: validation.size.clone(),
-                                    class_name: validation.class_name.clone(),
-                                    validators: validation.validators.clone(),
-                                    default_value: validation.default_value.clone(),
-                                },
-                            )
+                            .map(|slot| {
+                                crate::bytecode::program::FunctionArgumentValidation::from_mir(
+                                    slot.0, validation,
+                                )
+                            })
                     })
                     .collect(),
                 resume_points,
@@ -1169,6 +1222,15 @@ fn compile_semantic_functions(
                 collective_contracts: Vec::new(),
             },
         );
+        if let Some(selected) = selected_inputs {
+            let body = functions
+                .get_mut(&function.id)
+                .expect("just inserted function");
+            let ordered = function_layout
+                .project_ordered_function_inputs(&selected, body)
+                .map_err(CompileError::new)?;
+            body.ordered_inputs = Some(std::sync::Arc::new(ordered));
+        }
         #[cfg(feature = "native-accel")]
         function_fusion::certify_compiled_function_scaffold(
             functions

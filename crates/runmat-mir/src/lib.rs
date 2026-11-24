@@ -15,6 +15,7 @@ mod call;
 mod diagnostics;
 mod expression_region;
 mod function;
+mod function_inputs;
 mod ids;
 mod indexing;
 mod lexical_environment;
@@ -36,6 +37,7 @@ pub use construct::*;
 pub use diagnostics::*;
 pub use expression_region::*;
 pub use function::*;
+pub use function_inputs::*;
 pub use ids::*;
 pub use indexing::*;
 pub use lexical_environment::*;
@@ -57,3 +59,7 @@ pub use terminator::*;
 /// Version 22 uses the selected method catalog for function-syntax statements.
 /// Version 23 combines those statements with dotted calls and superclass lists.
 pub const MIR_SCHEMA_VERSION: u16 = 24;
+
+/// MIR schema for executable units whose bodies retain ignored `~` input
+/// declarations. Units without them keep [`MIR_SCHEMA_VERSION`].
+pub const ORDERED_INPUT_MIR_SCHEMA_VERSION: u16 = 25;

@@ -4,6 +4,9 @@ use super::ExecutableUnit;
 
 #[path = "portable/parallel.rs"]
 mod parallel;
+#[cfg(test)]
+#[path = "portable/ordered_tests.rs"]
+mod ordered_tests;
 
 pub(super) const SOURCE_MAP_SCHEMA_VERSION: u16 = 2;
 
@@ -31,8 +34,8 @@ impl ExecutableUnit {
         primary: Option<runmat_types::ProgramSourceId>,
         interop: runmat_types::InteropManifest,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        super::SourceProductSelection::classify(self, current, primary)?
-            .envelope(self, current, primary, interop)
+        let selection = super::SourceProductSelection::classify(self, current, primary)?;
+        selection.envelope(self, current, primary, interop)
     }
 
     /// Static imports are owned by this exact executable slice, not copied
@@ -44,22 +47,12 @@ impl ExecutableUnit {
         interop: runmat_types::InteropManifest,
         imports: Vec<runmat_execution::executable::ExecutableStaticImport>,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        let mut envelope = self.portable_primary_source_envelope(current, primary, interop)?;
-        if !imports.is_empty() {
-            envelope.manifest.optional_sections.push(
-                runmat_execution::executable::static_import_section(imports)
-                    .map_err(|error| error.to_string())?,
-            );
-            envelope
-                .manifest
-                .optional_sections
-                .sort_by(|left, right| left.name.cmp(&right.name));
-        }
-        Ok(envelope)
+        with_static_imports(
+            self.portable_primary_source_envelope(current, primary, interop)?,
+            imports,
+        )
     }
 
-    /// Build the complete physical-path-free executable product for package,
-    /// test, browser, remote, native-codegen, and cache consumers.
     pub fn portable_envelope(&self) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
         self.portable_envelope_for(None)
     }
@@ -144,17 +137,6 @@ impl ExecutableUnit {
         })
     }
 
-    pub(crate) fn portable_envelope_for_current_definition_with_interop(
-        &self,
-        current: &std::collections::HashSet<runmat_hir::FunctionId>,
-        primary_source: runmat_types::ProgramSourceId,
-        interop: runmat_types::InteropManifest,
-    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        self.portable_envelope_with_entrypoint(interop, Some(current), |unit| {
-            super::portable_entrypoint::resolve_current_definition(unit, current, primary_source)
-        })
-    }
-
     /// Admit one compiler-proved closure body without making the surrounding
     /// eval script or its sibling definitions executable in this product.
     /// MIR/layout remain compiler provenance; the bytecode component has no
@@ -171,6 +153,7 @@ impl ExecutableUnit {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn portable_script_envelope_with_current_definitions(
         &self,
         interop: runmat_types::InteropManifest,
@@ -198,18 +181,6 @@ impl ExecutableUnit {
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
         self.portable_envelope_with_entrypoint(interop, Some(included), |unit| {
             super::portable_entrypoint::resolve_declaration_source(unit, class, primary_source)
-        })
-    }
-
-    pub(crate) fn portable_constructor_envelope_with_interop(
-        &self,
-        class: &runmat_types::ClassIdentity,
-        primary_source: runmat_types::ProgramSourceId,
-        interop: runmat_types::InteropManifest,
-        included: &std::collections::HashSet<runmat_hir::FunctionId>,
-    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        self.portable_envelope_with_entrypoint(interop, Some(included), |unit| {
-            super::portable_entrypoint::resolve_constructor_source(unit, class, primary_source)
         })
     }
 
@@ -405,8 +376,9 @@ impl ExecutableUnit {
         };
         let interop = runmat_types::InteropManifest::merge([inferred, interop])
             .map_err(|error| format!("{}: {}", error.path, error.message))?;
-        let payloads = self.component_payloads(included, include_script)?;
-        let revisions = self.component_revisions()?;
+        let wire = self.component_instruction_revision();
+        let payloads = self.component_payloads(included, include_script, wire)?;
+        let revisions = self.component_revisions(wire)?;
         let components = component_descriptors(&payloads, &revisions)?;
         let entrypoint = resolve(self)?;
         let (
@@ -550,10 +522,11 @@ impl ExecutableUnit {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn native_product_digest(&self) -> Result<runmat_execution::Digest, String> {
-        let revisions = self.component_revisions()?;
+        let wire = self.component_instruction_revision();
+        let revisions = self.component_revisions(wire)?;
         let selection = self.portable_selection();
         let components = component_descriptors(
-            &self.component_payloads(selection.map(|(current, _)| current), true)?,
+            &self.component_payloads(selection.map(|(current, _)| current), true, wire)?,
             &revisions,
         )?;
         // VM layout, registry and bytecode also own the retained interpreter
@@ -623,7 +596,7 @@ impl ExecutableUnit {
             "runmat-local-script-vault-approval-v1",
             program,
             &self.revision().source_digest,
-            self.component_revisions()?,
+            self.component_revisions(self.component_instruction_revision())?,
             primary,
             source_revisions,
             code,
@@ -683,15 +656,31 @@ impl ExecutableUnit {
         }
     }
 
+    /// Imported products keep their admitted wire. Fresh compiler output
+    /// selects the ordered-input pair whenever a body carries `~` positions.
+    fn component_instruction_revision(&self) -> runmat_vm::InstructionWireRevision {
+        self.imported_contract.as_ref().map_or_else(
+            || self.compiled_instruction_revision(),
+            |contract| contract.instruction_revision,
+        )
+    }
+
     fn component_revisions(
         &self,
+        instruction_revision: runmat_vm::InstructionWireRevision,
     ) -> Result<runmat_execution::ExecutableComponentRevisions, String> {
         let analysis = &self.analysis().revision;
-        let instruction_revision = self
-            .imported_contract
-            .as_ref()
-            .map(|contract| contract.instruction_revision)
-            .unwrap_or_else(|| self.compiled_instruction_revision());
+        let (mir_schema, vm_layout_schema) = instruction_revision.executable_layout_schemas();
+        if self.imported_contract.is_none()
+            && instruction_revision != runmat_vm::InstructionWireRevision::OrderedInputs
+            && (mir_schema, vm_layout_schema)
+                != (
+                    runmat_mir::MIR_SCHEMA_VERSION,
+                    runmat_vm::VM_LAYOUT_SCHEMA_VERSION,
+                )
+        {
+            return Err("the compiler cannot emit this executable component revision tuple".into());
+        }
         Ok(runmat_execution::ExecutableComponentRevisions {
             catalog_schema: u16::try_from(analysis.catalog_schema)
                 .map_err(|_| "builtin catalog schema exceeds the executable schema".to_string())?,
@@ -703,9 +692,9 @@ impl ExecutableUnit {
                 runmat_types::RUNMAT_TYPES_SCHEMA.minor
             )),
             analysis_schema: analysis.schema_version,
-            mir_schema: runmat_mir::MIR_SCHEMA_VERSION,
+            mir_schema,
             bytecode_schema: instruction_revision.bytecode_schema(),
-            vm_layout_schema: runmat_vm::VM_LAYOUT_SCHEMA_VERSION,
+            vm_layout_schema,
             function_registry_schema: instruction_revision.function_registry_schema(),
             source_map_schema: SOURCE_MAP_SCHEMA_VERSION,
             region_schema: runmat_types::REGION_CONTRACT_SCHEMA_VERSION,
@@ -718,9 +707,16 @@ impl ExecutableUnit {
         &self,
         included: Option<&std::collections::HashSet<runmat_hir::FunctionId>>,
         include_script: bool,
+        instruction_revision: runmat_vm::InstructionWireRevision,
     ) -> Result<Vec<runmat_execution::ExecutableComponentPayload>, String> {
         use runmat_execution::{ExecutableComponentKind as Kind, ExecutableComponentPayload};
 
+        let ordered = instruction_revision == runmat_vm::InstructionWireRevision::OrderedInputs;
+        if ordered {
+            self.mir().verify_retained_ordered_function_inputs()?;
+        } else {
+            self.mir().verify_legacy_function_inputs()?;
+        }
         self.source_map().validate_content_revisions()?;
 
         let source_map = PortableSourceMap {
@@ -739,11 +735,9 @@ impl ExecutableUnit {
                 .collect(),
         };
         let (bytecode, functions) = self.project_component_code(included, include_script)?;
-        let instruction_revision = self
-            .imported_contract
-            .as_ref()
-            .map(|contract| contract.instruction_revision)
-            .unwrap_or_else(|| self.compiled_instruction_revision());
+        if ordered {
+            self.check_ordered_component_registry(&functions)?;
+        }
         instruction_revision.validate_bytecode(&bytecode)?;
         instruction_revision.validate_registry(&functions)?;
         [
@@ -759,6 +753,65 @@ impl ExecutableUnit {
             ExecutableComponentPayload::new(kind, bytes).map_err(|error| error.to_string())
         })
         .collect()
+    }
+
+    fn check_ordered_component_registry(
+        &self,
+        functions: &runmat_vm::FunctionRegistry,
+    ) -> Result<(), String> {
+        use runmat_execution::FunctionBindingOrigin;
+        use runmat_types::FunctionInputTarget;
+
+        for (&function, body) in &functions.functions {
+            let origin = FunctionBindingOrigin::from_revision(
+                &self.revision().program_revision,
+                body.portable_function,
+            )
+            .map_err(|error| error.to_string())?;
+            if body.function != function
+                || body.binding_origin != Some(origin)
+                || !self.owns_callable(function)
+            {
+                return Err(
+                    "ordered encoder registry contains a body outside the selected product".into(),
+                );
+            }
+            let mir = self.mir().retained_ordered_function_inputs(function)?;
+            let (checked, mir) = match (&body.ordered_inputs, mir) {
+                (Some(checked), Some(mir)) => (checked.targets(), mir),
+                (None, None) => continue,
+                _ => return Err("ordered encoder registry differs from its retained MIR".into()),
+            };
+            let layout = self
+                .vm_layout()
+                .functions
+                .get(&function)
+                .ok_or("ordered encoder body lost its selected VM layout")?;
+            let selected = mir.targets();
+            let resolve = |local| {
+                layout
+                    .mir_local_slots
+                    .get(&local)
+                    .copied()
+                    .ok_or("ordered encoder input has no selected VM slot")
+            };
+            if checked.fixed().len() != selected.fixed().len()
+                || checked.minimum_fixed() != selected.minimum_fixed()
+                || checked.varargin() != selected.varargin().map(resolve).transpose()?
+            {
+                return Err("ordered encoder body differs from its selected declaration".into());
+            }
+            for (&expected, &actual) in selected.fixed().iter().zip(checked.fixed()) {
+                let expected = match expected {
+                    FunctionInputTarget::Bind(local) => FunctionInputTarget::Bind(resolve(local)?),
+                    FunctionInputTarget::Ignore => FunctionInputTarget::Ignore,
+                };
+                if actual != expected {
+                    return Err("ordered encoder body differs from its selected input slots".into());
+                }
+            }
+        }
+        Ok(())
     }
 
     fn project_component_code(
@@ -831,7 +884,30 @@ impl ExecutableUnit {
                     .flat_map(|function| &function.instructions),
             ),
         )
+        .with_ordered_inputs(
+            self.mir()
+                .bodies
+                .values()
+                .any(|body| body.abi.ordered_inputs.is_some()),
+        )
     }
+}
+
+fn with_static_imports(
+    mut envelope: runmat_execution::ExecutableUnitEnvelope,
+    imports: Vec<runmat_execution::executable::ExecutableStaticImport>,
+) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
+    if !imports.is_empty() {
+        envelope.manifest.optional_sections.push(
+            runmat_execution::executable::static_import_section(imports)
+                .map_err(|error| error.to_string())?,
+        );
+        envelope
+            .manifest
+            .optional_sections
+            .sort_by(|left, right| left.name.cmp(&right.name));
+    }
+    Ok(envelope)
 }
 
 pub(super) fn canonical_json(value: &impl Serialize) -> Result<Vec<u8>, String> {

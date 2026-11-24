@@ -45,7 +45,7 @@ pub(super) fn attach_current_function_origins(
             Some(origin) => origin,
             None => FunctionBindingOrigin::from_revision(revision, function.portable_function)?,
         };
-        function.binding_origin = Some(origin);
+        function.attach_compiler_binding_origin(origin)?;
         function.source_file = function.source_id.and_then(|source_id| {
             let ordinal = source_id.program()?;
             source_map
@@ -57,7 +57,7 @@ pub(super) fn attach_current_function_origins(
         });
         function.private_source_owner = function.source_id.and_then(|id| private_owners.get(id));
         if let Some(body) = published.functions.get_mut(remap.get(id).unwrap_or(id)) {
-            body.binding_origin = Some(origin);
+            body.attach_compiler_binding_origin(origin)?;
             body.source_file = function.source_file.clone();
             body.private_source_owner = function.private_source_owner.clone();
         }

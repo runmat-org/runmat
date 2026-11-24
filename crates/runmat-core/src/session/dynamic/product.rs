@@ -21,7 +21,7 @@ pub(in crate::session) fn attach_dynamic_function_origins(
                 function.portable_function,
             )?,
         };
-        function.binding_origin = Some(origin);
+        function.attach_compiler_binding_origin(origin)?;
         function.source_file = function.source_id.and_then(|source_id| {
             let ordinal = source_id.program()?;
             source_map

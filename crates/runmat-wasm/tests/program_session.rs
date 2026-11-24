@@ -229,3 +229,36 @@ async fn response_only_browser_worker_enforces_original_host_policy() {
         "{message}"
     );
 }
+
+#[wasm_bindgen_test]
+async fn browser_ignored_inputs_keep_caller_positions() {
+    // Same witness as the interpreter and forced-native Core test: both
+    // discarded arguments are evaluated, `nargin` counts them, and the callee
+    // workspace holds only the bound input.
+    let request = original(
+        concat!(
+            "function y = outer(); y = 0; end\n",
+            "function r = ignoredInputWitness()\n",
+            "before = ignoredInputCounter(0);\n",
+            "r = ignoredInputCallee(ignoredInputCounter(1), 5, ignoredInputCounter(1));\n",
+            "r = [r, ignoredInputCounter(0) - before];\nend\n",
+            "function r = ignoredInputCallee(~, x, ~)\nnames = who;\n",
+            "bound = numel(names) - nnz(strcmp(names, 'nargin')) - nnz(strcmp(names, 'nargout'));\n",
+            "r = [x, nargin, bound, double(any(strcmp(names, 'x')))];\nend\n",
+            "function n = ignoredInputCounter(step)\npersistent total\n",
+            "if isempty(total)\ntotal = 0;\nend\ntotal = total + step;\nn = total;\nend\n",
+        ),
+        Some("ignoredInputWitness"),
+        1,
+    )
+    .await;
+    let cold = serde_json::from_slice(&serde_json::to_vec(&request).unwrap()).unwrap();
+    let response = execute(cold).await;
+    response.validate_against(&request).unwrap();
+    assert_eq!(
+        values(response),
+        vec![Value::Tensor(
+            runmat_value::Tensor::new(vec![5.0, 3.0, 1.0, 1.0, 2.0], vec![1, 5]).unwrap()
+        )]
+    );
+}

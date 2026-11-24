@@ -75,20 +75,41 @@ impl SourceProductSelection {
         primary: Option<ProgramSourceId>,
         interop: runmat_types::InteropManifest,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
+        unit.portable_envelope_with_entrypoint(interop, Some(current), |unit| {
+            self.portable_entrypoint(unit, current, primary)
+        })
+    }
+
+    pub(super) fn portable_entrypoint(
+        &self,
+        unit: &ExecutableUnit,
+        current: &HashSet<FunctionId>,
+        primary: Option<ProgramSourceId>,
+    ) -> Result<super::portable_entrypoint::PortableEntrypoint, String> {
+        use super::portable_entrypoint;
         match self {
             Self::Script => {
-                unit.portable_script_envelope_with_current_definitions(interop, current)
+                if current
+                    .iter()
+                    .any(|function| unit.functions().get_current(*function).is_none())
+                {
+                    return Err(
+                        "selected script current definition is absent from its compiled unit"
+                            .into(),
+                    );
+                }
+                portable_entrypoint::script_entrypoint(unit)
             }
             Self::Constructor { class, source } => {
-                unit.portable_constructor_envelope_with_interop(class, *source, interop, current)
+                portable_entrypoint::resolve_constructor_source(unit, class, *source)
             }
             Self::Declaration { class, source } => {
-                unit.portable_declaration_envelope_with_interop(class, *source, interop, current)
+                portable_entrypoint::resolve_declaration_source(unit, class, *source)
             }
-            Self::Definitions => unit.portable_envelope_for_current_definition_with_interop(
+            Self::Definitions => portable_entrypoint::resolve_current_definition(
+                unit,
                 current,
                 primary.ok_or("definition-only executable has no primary source")?,
-                interop,
             ),
         }
     }

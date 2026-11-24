@@ -4,11 +4,12 @@ mod command;
 mod cursor;
 mod expr;
 mod function_help;
+mod function_inputs;
 mod stmt;
 
 use runmat_lexer::Token;
 
-use crate::{ParserOptions, Program, ScriptSection, Span, Stmt, SyntaxError};
+use crate::{ParseProfile, ParserOptions, Program, ScriptSection, Span, Stmt, SyntaxError};
 use function_help::FunctionHelpCollector;
 pub use function_help::FunctionHelpLine;
 
@@ -38,7 +39,12 @@ pub fn parse(input: &str) -> Result<Program, SyntaxError> {
 }
 
 pub fn parse_with_options(input: &str, options: ParserOptions) -> Result<Program, SyntaxError> {
-    parse_with_options_observing_line_comments(input, options, |_, _| {})
+    parse_with_profile(input, options.into())
+}
+
+/// Parse source under the compiler's explicitly selected syntax profile.
+pub fn parse_with_profile(input: &str, profile: ParseProfile) -> Result<Program, SyntaxError> {
+    parse_with_profile_observing_line_comments(input, profile, |_, _| {})
 }
 
 /// Pass genuine lexer line comments to a source tooling consumer during the
@@ -48,7 +54,15 @@ pub fn parse_with_options_observing_line_comments(
     options: ParserOptions,
     observe: impl FnMut(Span, &str),
 ) -> Result<Program, SyntaxError> {
-    parse_recording(input, options, observe, None).map(|(program, _)| program)
+    parse_with_profile_observing_line_comments(input, options.into(), observe)
+}
+
+fn parse_with_profile_observing_line_comments(
+    input: &str,
+    profile: ParseProfile,
+    observe: impl FnMut(Span, &str),
+) -> Result<Program, SyntaxError> {
+    parse_recording(input, profile, observe, None).map(|(program, _)| program)
 }
 
 /// Parse one source and return its function H1 lines in declaration order.
@@ -57,16 +71,40 @@ pub fn parse_with_function_help(
     input: &str,
     options: ParserOptions,
 ) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
-    let (program, help) = parse_recording(input, options, |_, _| {}, Some(Default::default()))?;
+    parse_with_function_help_profile(input, options.into())
+}
+
+/// Read help spans from the same authored syntax used by the selected compiler.
+pub fn parse_with_function_help_profile(
+    input: &str,
+    profile: ParseProfile,
+) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
+    let (program, help) = parse_recording(input, profile, |_, _| {}, Some(Default::default()))?;
     Ok((program, help))
 }
 
 fn parse_recording(
     input: &str,
-    options: ParserOptions,
+    profile: ParseProfile,
+    observe: impl FnMut(Span, &str),
+    function_help: Option<FunctionHelpCollector>,
+) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
+    let mut parser = prepare_parser(input, profile, observe, function_help)?;
+    let program = parser.parse_program()?;
+    let help = parser.function_help.map_or_else(Vec::new, |mut help| {
+        help.lines
+            .sort_unstable_by_key(|line| line.declaration.start);
+        help.lines
+    });
+    Ok((program, help))
+}
+
+fn prepare_parser(
+    input: &str,
+    profile: ParseProfile,
     mut observe: impl FnMut(Span, &str),
     mut function_help: Option<FunctionHelpCollector>,
-) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
+) -> Result<Parser, SyntaxError> {
     use runmat_lexer::tokenize_detailed;
 
     let toks = tokenize_detailed(input);
@@ -116,25 +154,18 @@ fn parse_recording(
         });
     }
 
-    let mut parser = Parser {
+    Ok(Parser {
         tokens,
         pos: 0,
         input: input.to_string(),
-        options,
+        options: profile.options,
         at_matrix_element_boundary: false,
         current_classdef_name: None,
         direct_instance_method: false,
         superclass_constructor_output: None,
         sections,
         function_help,
-    };
-    let program = parser.parse_program()?;
-    let help = parser.function_help.map_or_else(Vec::new, |mut help| {
-        help.lines
-            .sort_unstable_by_key(|line| line.declaration.start);
-        help.lines
-    });
-    Ok((program, help))
+    })
 }
 
 impl Parser {

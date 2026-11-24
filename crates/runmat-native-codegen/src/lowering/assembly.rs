@@ -81,10 +81,7 @@ fn entrypoint_body_digest(
             "selected native entrypoint is absent from canonical MIR",
         )
     })?;
-    let bytes = serde_json::to_vec(&(metadata, body)).map_err(|error| {
-        NativeCodegenError::new("native.lowering.entrypoint_binding", error.to_string())
-    })?;
-    Ok(runmat_execution::Digest::sha256(&bytes))
+    crate::ir::mir_body_digest(metadata, body)
 }
 
 pub fn lower_executable(input: NativeLoweringInput<'_>) -> NativeCodegenResult<NativeAssembly> {
@@ -114,16 +111,19 @@ pub fn lower_executable(input: NativeLoweringInput<'_>) -> NativeCodegenResult<N
             "manifest analysis schema does not match the supplied AnalysisStore",
         ));
     }
-    if input.manifest.revisions.mir_schema != runmat_mir::MIR_SCHEMA_VERSION {
-        return Err(NativeCodegenError::new(
-            "native.lowering.mir_schema",
-            format!(
-                "Native IR received MIR schema {}; expected {}. Rebuild the program with this RunMat version",
-                input.manifest.revisions.mir_schema,
-                runmat_mir::MIR_SCHEMA_VERSION
-            ),
-        ));
-    }
+    let mir_schema = input.manifest.revisions.mir_schema;
+    let verified = if mir_schema == runmat_mir::MIR_SCHEMA_VERSION {
+        input.mir.verify_legacy_function_inputs()
+    } else if mir_schema == runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION {
+        input.mir.verify_retained_ordered_function_inputs()
+    } else {
+        Err(format!(
+            "Native IR received MIR schema {mir_schema}; expected {} or {}. Rebuild the program with this RunMat version",
+            runmat_mir::MIR_SCHEMA_VERSION,
+            runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION,
+        ))
+    };
+    verified.map_err(|error| NativeCodegenError::new("native.lowering.mir_schema", error))?;
     let analysis_component = analysis::verify_analysis_component(input.analysis, input.manifest)?;
     let analysis = analysis::project_analysis(input.analysis, input.mir)?;
     super::requirements::validate_requirements(input.mir, input.manifest)?;
@@ -277,6 +277,8 @@ pub fn verify_against_mir(
     mir: &runmat_mir::MirAssembly,
     binding_names: Option<&std::collections::BTreeMap<runmat_types::BindingId, String>>,
 ) -> NativeCodegenResult<()> {
+    mir.verify_retained_ordered_function_inputs()
+        .map_err(|error| NativeCodegenError::new("native.ir.mir_schema", error))?;
     if assembly.class_declarations != super::super_constructor::lower(mir)? {
         return Err(NativeCodegenError::new(
             "native.ir.mir_class_declarations",
@@ -392,12 +394,29 @@ pub fn verify_against_mir(
             &native.abi,
             function_id,
         )?;
-        if native.argument_validations != expected_validations {
-            return Err(NativeCodegenError::new(
+        let validation_mismatch = || {
+            NativeCodegenError::new(
                 "native.ir.mir_argument_validations",
                 "Native IR argument-validation metadata differs from canonical MIR",
             )
-            .at_function(function_id));
+            .at_function(function_id)
+        };
+        if native.argument_validations.len() != expected_validations.len() {
+            return Err(validation_mismatch());
+        }
+        for (actual, expected) in native.argument_validations.iter().zip(expected_validations) {
+            if !actual
+                .matches_canonical_declaration(
+                    expected.input,
+                    expected.size.as_ref(),
+                    expected.class_name.as_deref(),
+                    &expected.validators,
+                    expected.default_value.as_ref(),
+                )
+                .map_err(|failure| failure.at_function(function_id))?
+            {
+                return Err(validation_mismatch());
+            }
         }
         let expected = super::inventory::expected_sites(native.portable_id, body)?;
         if native.expected_sites != expected {

@@ -160,6 +160,7 @@ fn body(function: FunctionId) -> MirBody {
             varargout: None,
             implicit_nargin: None,
             implicit_nargout: None,
+            ordered_inputs: None,
         },
         locals: Vec::new(),
         blocks: Vec::new(),

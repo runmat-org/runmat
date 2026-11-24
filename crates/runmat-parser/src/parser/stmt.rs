@@ -2,7 +2,7 @@ use runmat_lexer::Token;
 
 use crate::ast::{
     Attr, FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
-    FunctionArgumentsBlockKind,
+    FunctionArgumentBlock, FunctionArgumentsBlockKind, FunctionInputDeclarations,
 };
 use crate::{Expr, Stmt, SyntaxError};
 
@@ -416,32 +416,7 @@ impl Parser {
             let member = self.expect_ident()?;
             name = format!("{name}.{member}");
         }
-        let mut params = Vec::new();
-        if self.consume(&Token::LParen) {
-            if !self.consume(&Token::RParen) {
-                params.push(self.expect_ident()?);
-                while self.consume(&Token::Comma) {
-                    params.push(self.expect_ident()?);
-                }
-                if !self.consume(&Token::RParen) {
-                    return Err(self.error("expected ')'"));
-                }
-            }
-        } else if !matches!(
-            self.peek_token(),
-            Some(Token::Newline | Token::Semicolon | Token::Comma | Token::End)
-        ) {
-            return Err(self.error("expected '(' or end of function signature"));
-        }
-
-        if let Some(idx) = params.iter().position(|p| p == "varargin") {
-            if idx != params.len() - 1 {
-                return Err(self.error("'varargin' must be the last input parameter"));
-            }
-            if params.iter().filter(|p| p.as_str() == "varargin").count() > 1 {
-                return Err(self.error("'varargin' cannot appear more than once"));
-            }
-        }
+        let signature = self.parse_function_inputs()?;
         if let Some(idx) = outputs.iter().position(|o| o == "varargout") {
             if idx != outputs.len() - 1 {
                 return Err(self.error("'varargout' must be the last output parameter"));
@@ -458,12 +433,12 @@ impl Parser {
             || self.consume(&Token::Comma)
             || self.consume(&Token::Newline)
         {}
-        let mut argument_validations = Vec::new();
-        let mut argument_block_kinds = Vec::new();
+        let mut argument_blocks = Vec::new();
         while self.peek_token() == Some(&Token::Arguments) {
             self.pos += 1;
             let attrs = self.parse_optional_attr_list();
-            argument_block_kinds.push(Self::function_arguments_block_kind(&attrs));
+            let kind = Self::function_arguments_block_kind(&attrs);
+            let mut declarations = Vec::new();
             // Parse simple MATLAB function arguments-block declarations.
             while let Some(token) = self.peek_token() {
                 if matches!(token, Token::End) {
@@ -479,14 +454,20 @@ impl Parser {
                 {
                     continue;
                 }
-                argument_validations.push(self.parse_function_argument_validation_decl()?);
+                declarations.push(self.parse_function_argument_declaration(&kind)?);
             }
             while self.consume(&Token::Semicolon)
                 || self.consume(&Token::Comma)
                 || self.consume(&Token::Newline)
             {}
+            argument_blocks.push(FunctionArgumentBlock { kind, declarations });
         }
 
+        let inputs = FunctionInputDeclarations {
+            signature,
+            argument_blocks,
+        };
+        inputs.require_executable_inputs()?;
         // A leading receiver@Superclass(...) is constructor assignment only
         // inside the class's own instance constructor and for its output.
         // Ordinary method statements use the same superclass expression as
@@ -520,10 +501,8 @@ impl Parser {
         self.record_function_help_line(span, function_help);
         Ok(Stmt::Function {
             name,
-            params,
+            inputs,
             outputs,
-            argument_validations,
-            argument_block_kinds,
             body,
             isolated,
             is_async,
@@ -547,7 +526,7 @@ impl Parser {
         }
     }
 
-    fn parse_function_argument_validation_decl(
+    pub(super) fn parse_function_argument_validation_decl(
         &mut self,
     ) -> Result<FunctionArgValidationDecl, SyntaxError> {
         let name = self.expect_ident()?;

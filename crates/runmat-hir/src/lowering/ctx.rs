@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod static_member;
 mod subscript_chain;
+mod function_inputs;
 
 const IDENT_AWAIT_EXTENSION_DISABLED: &str = "RunMat:AwaitExtensionDisabled";
 const IDENT_AWAIT_CONTEXT_INVALID: &str = "RunMat:AwaitContextInvalid";
@@ -117,10 +118,8 @@ struct LoweringCtx {
 struct LowerFunctionSpec<'a> {
     id: FunctionId,
     name: &'a str,
-    params: &'a [String],
+    inputs: &'a runmat_parser::FunctionInputDeclarations,
     outputs: &'a [String],
-    argument_validations: &'a [runmat_parser::FunctionArgValidationDecl],
-    argument_block_kinds: &'a [runmat_parser::FunctionArgumentsBlockKind],
     body: &'a [AstStmt],
     span: Span,
     kind: FunctionKind,
@@ -131,7 +130,6 @@ struct LowerFunctionSpec<'a> {
 
 pub fn lower(prog: &AstProgram, context: &LoweringContext<'_>) -> Result<LoweringResult, HirError> {
     let (assembly, hir_index) = LoweringCtx::lower_program(prog, context)?;
-
     Ok(LoweringResult {
         assembly,
         hir_index,
@@ -421,10 +419,8 @@ impl LoweringCtx {
             match stmt {
                 AstStmt::Function {
                     name,
-                    params,
+                    inputs,
                     outputs,
-                    argument_validations,
-                    argument_block_kinds,
                     body,
                     isolated,
                     is_async,
@@ -434,10 +430,8 @@ impl LoweringCtx {
                     let function = ctx.lower_function(LowerFunctionSpec {
                         id,
                         name,
-                        params,
+                        inputs,
                         outputs,
-                        argument_validations,
-                        argument_block_kinds,
                         body,
                         span: *span,
                         kind: FunctionKind::Named,
@@ -1226,10 +1220,8 @@ impl LoweringCtx {
         let LowerFunctionSpec {
             id,
             name,
-            params,
+            inputs,
             outputs,
-            argument_validations,
-            argument_block_kinds,
             body,
             span,
             kind,
@@ -1298,15 +1290,20 @@ impl LoweringCtx {
                             ctx.reserve_local_function_name_with_outputs(name, outputs);
                         }
                     }
-                    let mut param_ids = Vec::new();
-                    for param in params {
-                        param_ids.push(ctx.define_binding(
-                            param,
-                            BindingRole::Parameter,
-                            BindingStorage::Lexical,
-                            span,
-                        ));
-                    }
+                    let function_inputs =
+                        function_inputs::LoweredFunctionInputs::resolve(id, inputs, |param| {
+                            ctx.define_binding(
+                                param,
+                                BindingRole::Parameter,
+                                BindingStorage::Lexical,
+                                span,
+                            )
+                        })?;
+                    let function_inputs::LoweredInputAbi {
+                        bindings: param_ids,
+                        varargin,
+                        ordered,
+                    } = function_inputs.into_abi()?;
                     let mut output_ids = Vec::new();
                     for output in outputs {
                         output_ids.push(ctx.lookup_binding(output).unwrap_or_else(|| {
@@ -1330,17 +1327,19 @@ impl LoweringCtx {
                         BindingStorage::Lexical,
                         span,
                     ));
-                    let mut argument_validations_hir =
-                        Vec::with_capacity(argument_validations.len());
-                    for block_kind in argument_block_kinds {
-                        if !matches!(block_kind, runmat_parser::FunctionArgumentsBlockKind::Input) {
+                    let mut argument_validations_hir = Vec::new();
+                    for block in &inputs.argument_blocks {
+                        if !matches!(
+                            &block.kind,
+                            runmat_parser::FunctionArgumentsBlockKind::Input
+                        ) {
                             return Err(HirError::new("unsupported function arguments-block kind")
                                 .with_identifier(IDENT_FUNCTION_ARGUMENT_VALIDATION_UNSUPPORTED)
                                 .with_span(span));
                         }
                     }
                     let mut seen_argument_validation_bindings = HashSet::new();
-                    for decl in argument_validations {
+                    for decl in inputs.named_argument_validations() {
                         if decl.has_unsupported_trailing {
                             return Err(HirError::new(
                                 "unsupported arguments-block validator syntax",
@@ -1421,10 +1420,8 @@ impl LoweringCtx {
                     for stmt in body {
                         if let AstStmt::Function {
                             name,
-                            params,
+                            inputs,
                             outputs,
-                            argument_validations,
-                            argument_block_kinds,
                             body,
                             isolated,
                             is_async,
@@ -1442,10 +1439,8 @@ impl LoweringCtx {
                             let nested = ctx.lower_function(LowerFunctionSpec {
                                 id: nested_id,
                                 name,
-                                params,
+                                inputs,
                                 outputs,
-                                argument_validations,
-                                argument_block_kinds,
                                 body,
                                 span: *span,
                                 kind: FunctionKind::Named,
@@ -1485,10 +1480,7 @@ impl LoweringCtx {
                         outputs: output_ids.clone(),
                         abi: FunctionAbi {
                             fixed_inputs: param_ids,
-                            varargin: params
-                                .last()
-                                .filter(|p| p.as_str() == "varargin")
-                                .and_then(|p| ctx.lookup_binding(p)),
+                            varargin,
                             fixed_outputs: output_ids,
                             varargout: outputs
                                 .last()
@@ -1496,6 +1488,7 @@ impl LoweringCtx {
                                 .and_then(|p| ctx.lookup_binding(p)),
                             implicit_nargin,
                             implicit_nargout,
+                            ordered_inputs: ordered,
                         },
                         argument_validations: argument_validations_hir,
                         locals,
@@ -1615,48 +1608,11 @@ impl LoweringCtx {
                         .iter()
                         .any(|attr| attr.name.eq_ignore_ascii_case("Static"));
                     let method_attributes = method_attributes(name, attributes)?;
-                    let parse_abstract_signature =
-                        |stmt: &AstStmt| -> Option<(String, Vec<String>, Vec<String>, Span)> {
-                            match stmt {
-                                AstStmt::Assign(
-                                    output,
-                                    AstExpr::FuncCall(method_name, args, _),
-                                    _,
-                                    span,
-                                ) => {
-                                    let params = args
-                                        .iter()
-                                        .map(|arg| match arg {
-                                            AstExpr::Ident(param, _) => Some(param.clone()),
-                                            _ => None,
-                                        })
-                                        .collect::<Option<Vec<_>>>()?;
-                                    Some((method_name.clone(), params, vec![output.clone()], *span))
-                                }
-                                AstStmt::ExprStmt(
-                                    AstExpr::FuncCall(method_name, args, _),
-                                    _,
-                                    span,
-                                ) => {
-                                    let params = args
-                                        .iter()
-                                        .map(|arg| match arg {
-                                            AstExpr::Ident(param, _) => Some(param.clone()),
-                                            _ => None,
-                                        })
-                                        .collect::<Option<Vec<_>>>()?;
-                                    Some((method_name.clone(), params, Vec::new(), *span))
-                                }
-                                _ => None,
-                            }
-                        };
                     for stmt in body {
                         if let AstStmt::Function {
                             name: method_name,
-                            params,
+                            inputs,
                             outputs,
-                            argument_validations,
-                            argument_block_kinds,
                             body,
                             isolated,
                             is_async,
@@ -1668,10 +1624,8 @@ impl LoweringCtx {
                             let function = self.lower_function(LowerFunctionSpec {
                                 id: function_id,
                                 name: &qualified_method_name,
-                                params,
+                                inputs,
                                 outputs,
-                                argument_validations,
-                                argument_block_kinds,
                                 body,
                                 span: *span,
                                 kind: FunctionKind::ClassMethod {
@@ -1710,8 +1664,8 @@ impl LoweringCtx {
                                 span: *span,
                             });
                         } else if method_attributes.is_abstract {
-                            let Some((method_name, params, outputs, method_span)) =
-                                parse_abstract_signature(stmt)
+                            let Some((method_name, inputs, outputs, method_span)) =
+                                function_inputs::abstract_method_signature(stmt)
                             else {
                                 return Err(HirError::new(format!(
                                     "Invalid abstract method declaration in class {name}"
@@ -1722,10 +1676,8 @@ impl LoweringCtx {
                             let function = self.lower_function(LowerFunctionSpec {
                                 id: function_id,
                                 name: &qualified_method_name,
-                                params: &params,
+                                inputs: &inputs,
                                 outputs: &outputs,
-                                argument_validations: &[],
-                                argument_block_kinds: &[],
                                 body: &[],
                                 span: method_span,
                                 kind: FunctionKind::ClassMethod {
@@ -3244,6 +3196,7 @@ impl LoweringCtx {
                                 varargout: Some(output_id),
                                 implicit_nargin: None,
                                 implicit_nargout: Some(nargout_id),
+                                ordered_inputs: None,
                             },
                             argument_validations: vec![],
                             locals,

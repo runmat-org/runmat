@@ -8,6 +8,9 @@ mod distributed_preview;
 #[path = "tests/genetic_solver.rs"]
 mod genetic_solver;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/ignored_inputs.rs"]
+mod ignored_inputs;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_arity.rs"]
 mod native_arity;
 #[cfg(not(target_arch = "wasm32"))]

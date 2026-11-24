@@ -328,7 +328,7 @@ impl Builder<'_> {
             }
             Stmt::Function {
                 name,
-                params,
+                inputs,
                 outputs,
                 body,
                 ..
@@ -342,18 +342,16 @@ impl Builder<'_> {
                 }
                 let child = self.name("ID", name, cursor, header_end, Some(node));
                 cursor = self.text_end(child);
-                for param in params {
-                    if param == "~" {
-                        let at = self
-                            .text
-                            .slice(cursor, header_end)
-                            .find('~')
-                            .map_or(cursor, |i| cursor + i);
-                        self.push("NOT", "~".into(), at, at + 1, Some(node));
-                        cursor = at + 1;
-                    } else {
-                        let child = self.name("ID", param, cursor, header_end, Some(node));
-                        cursor = self.text_end(child);
+                for input in &inputs.signature {
+                    match input {
+                        runmat_parser::FunctionInputDeclaration::Ignored(span) => {
+                            self.push("NOT", "~".into(), span.start, span.end, Some(node));
+                            cursor = span.end;
+                        }
+                        runmat_parser::FunctionInputDeclaration::Named { name: param, .. } => {
+                            let child = self.name("ID", param, cursor, header_end, Some(node));
+                            cursor = self.text_end(child);
+                        }
                     }
                 }
                 self.statements(body, Some(node));

@@ -36,8 +36,9 @@ pub use bytecode::compile::{
     FrozenTestSuperclassInitialization,
 };
 pub use bytecode::{
-    compile, compile_semantic_function_registry, compile_semantic_function_registry_with_analysis,
-    compile_with_analysis, validate_compiled_parallel_contracts,
+    compile, compile_function_registry_with_layout, compile_semantic_function_registry,
+    compile_semantic_function_registry_with_analysis, compile_with_analysis,
+    validate_compiled_parallel_contracts,
 };
 
 /// Retain typed class declarations in a product without a callable or script
@@ -116,7 +117,7 @@ pub use interpreter::CompletedFrameProjection;
 pub use interpreter::PersistentBinding;
 pub use layout::{
     derive_layout, remap_layout_function_ids, LayoutError, VmAssemblyLayout, VmEntrypointLayout,
-    VmFrameAbi, VmFunctionLayout, VmSlotId, VM_LAYOUT_SCHEMA_VERSION,
+    VmFrameAbi, VmFunctionLayout, VmOrderedFunctionInputs, VmSlotId, VM_LAYOUT_SCHEMA_VERSION,
 };
 pub use program_execution::callable_admission::{
     select_retained_worker_callable, select_worker_callable,

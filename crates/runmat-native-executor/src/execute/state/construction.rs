@@ -1,7 +1,9 @@
 use super::*;
 use crate::execute::workspace::NativeWorkspaceState;
 use crate::memory::ScopedValueRoots;
+use runmat_native_codegen::{NativeFunction, NativeLocalId, NativeOrderedFunctionInputs};
 use runmat_runtime::call::function_abi::{prepare_function_inputs, FunctionInputSpec};
+use runmat_types::FunctionInputTarget;
 
 // This is a move-only handoff between context/input admission and local arena
 // installation. In particular, construction_roots must survive the handoff;
@@ -24,6 +26,7 @@ struct PreparedConstruction {
     inherited_catch: Option<std::rc::Rc<runmat_value::MException>>,
     arguments: Option<Vec<runmat_value::Value>>,
     prepared: runmat_runtime::call::function_abi::PreparedFunctionInputs,
+    ordered_inputs: Option<Arc<NativeOrderedFunctionInputs>>,
     construction_roots: Option<ScopedValueRoots>,
     supplied_inputs: usize,
     missing_input_locals: Vec<runmat_native_codegen::NativeLocalId>,
@@ -42,7 +45,7 @@ impl HostState {
     fn prepare_context(input: HostStateInput) -> NativeExecutorResult<PreparedConstruction> {
         let HostStateInput {
             function,
-            inputs,
+            mut inputs,
             requested_outputs,
             runtime,
             program_capture,
@@ -56,6 +59,14 @@ impl HostState {
             optimized_regions,
             workspace,
         } = input;
+        let ordered_inputs = inputs.ordered.take();
+        if ordered_inputs.as_ref().is_some_and(|layout| {
+            !layout.matches_function(&function) || workspace.is_some() || osr_point.is_some()
+        }) {
+            return Err(NativeExecutorError::Host(
+                "ordered inputs require the same transient native function frame".into(),
+            ));
+        }
         let (lexical_environment, lexical_roots) = if function.creates_lexical_environment {
             let (environment, roots) =
                 runmat_runtime::call::lexical::allocate_environment(lexical_environment)?;
@@ -118,13 +129,27 @@ impl HostState {
         let (arguments, prepared, construction_roots) =
             prepare_inputs(&function, inputs, &captures)?;
         let supplied_inputs = prepared.nargin;
-        let missing_input_locals = function
-            .abi
-            .fixed_inputs
-            .iter()
-            .zip(&prepared.fixed)
-            .filter_map(|(local, value)| value.is_none().then_some(*local))
-            .collect();
+        let fixed_count = fixed_input_count(&function, ordered_inputs.as_deref());
+        if prepared.fixed.len() != fixed_count {
+            return Err(NativeExecutorError::Host(
+                "prepared inputs do not match native fixed positions".into(),
+            ));
+        }
+        let mut missing_input_locals = Vec::new();
+        for (ordinal, value) in prepared.fixed.iter().enumerate() {
+            match (
+                fixed_target(&function, ordered_inputs.as_deref(), ordinal),
+                value,
+            ) {
+                (FunctionInputTarget::Bind(local), None) => missing_input_locals.push(local),
+                (FunctionInputTarget::Ignore, Some(_)) => {
+                    return Err(NativeExecutorError::Host(
+                        "ignored native input acquired a prepared value".into(),
+                    ));
+                }
+                _ => {}
+            }
+        }
         let global_bindings = workspace
             .as_ref()
             .map(|input| input.frame_global_bindings(&function, &runtime))
@@ -173,6 +198,7 @@ impl HostState {
             inherited_catch,
             arguments,
             prepared,
+            ordered_inputs,
             construction_roots,
             supplied_inputs,
             missing_input_locals,
@@ -203,6 +229,7 @@ impl HostState {
             inherited_catch,
             arguments,
             prepared,
+            ordered_inputs,
             construction_roots: _construction_roots,
             supplied_inputs,
             missing_input_locals,
@@ -210,6 +237,17 @@ impl HostState {
             workspace,
         } = preparation;
         let mut arena = ValueArena::new_in(&runtime)?;
+        let original = ordered_inputs
+            .as_ref()
+            .filter(|layout| {
+                layout
+                    .targets()
+                    .fixed()
+                    .iter()
+                    .take(supplied_inputs)
+                    .any(|target| matches!(target, FunctionInputTarget::Ignore))
+            })
+            .map(|_| std::rc::Rc::new(prepared.retain_supplied_arguments()));
         let selected_inputs = arguments.is_none();
         let mut argument_refs = arguments
             .unwrap_or_default()
@@ -310,16 +348,16 @@ impl HostState {
             })?;
             *slot = arena.insert(receiver.clone(), Some(&runtime))?;
         }
-        for (local, value) in function
-            .abi
-            .fixed_inputs
-            .iter()
-            .zip(prepared.fixed.iter().cloned())
-        {
+        for (ordinal, value) in prepared.fixed.iter().enumerate() {
+            let FunctionInputTarget::Bind(local) =
+                fixed_target(&function, ordered_inputs.as_deref(), ordinal)
+            else {
+                continue;
+            };
             let slot = locals.get_mut(local.0 as usize).ok_or_else(|| {
                 NativeExecutorError::Host("function ABI input local is out of bounds".into())
             })?;
-            if let Some(value) = value {
+            if let Some(value) = value.clone() {
                 *slot = match workspace.initialize_local_owned_or_return(
                     &runtime,
                     local.0 as usize,
@@ -420,21 +458,37 @@ impl HostState {
             // The selected entry moved its supplied Values into fixed locals
             // and the canonical `varargin` cell. Reuse those owners for the
             // direct ABI instead of keeping a second payload forest.
-            for local in function.abi.fixed_inputs.iter().take(supplied_inputs) {
-                let reference = *locals.get(local.0 as usize).ok_or_else(|| {
-                    NativeExecutorError::Host("function ABI input local is out of bounds".into())
-                })?;
-                arena.retain(reference)?;
+            let fixed_count = fixed_input_count(&function, ordered_inputs.as_deref());
+            for ordinal in 0..supplied_inputs.min(fixed_count) {
+                let reference = match fixed_target(&function, ordered_inputs.as_deref(), ordinal) {
+                    FunctionInputTarget::Bind(local) => {
+                        let reference = *locals.get(local.0 as usize).ok_or_else(|| {
+                            NativeExecutorError::Host(
+                                "function ABI input local is out of bounds".into(),
+                            )
+                        })?;
+                        arena.retain(reference)?;
+                        reference
+                    }
+                    FunctionInputTarget::Ignore => {
+                        let owner = original.as_ref().ok_or_else(|| {
+                            NativeExecutorError::Host(
+                                "ignored position lost the original native argument owner".into(),
+                            )
+                        })?;
+                        arena.insert_supplied_argument(owner.clone(), ordinal, &runtime)?
+                    }
+                };
                 argument_refs.push(reference);
             }
-            if supplied_inputs > function.abi.fixed_inputs.len() {
+            if supplied_inputs > fixed_count {
                 let local = function.abi.varargin.ok_or_else(|| {
                     NativeExecutorError::Host("native varargin local is missing".into())
                 })?;
                 let parent = *locals.get(local.0 as usize).ok_or_else(|| {
                     NativeExecutorError::Host("native varargin local is out of bounds".into())
                 })?;
-                for index in 0..supplied_inputs - function.abi.fixed_inputs.len() {
+                for index in 0..supplied_inputs - fixed_count {
                     argument_refs.push(arena.insert_cell_element(parent, index, Some(&runtime))?);
                 }
             }
@@ -458,6 +512,7 @@ impl HostState {
             locals,
             values: BTreeMap::new(),
             liveness: None,
+            transient_ordered_product: ordered_inputs.is_some(),
             roots,
             last_error: None,
             host_failure: None,
@@ -585,18 +640,25 @@ fn prepare_inputs(
     }
 }
 
-pub(in crate::execute) fn function_input_specs(
-    function: &runmat_native_codegen::NativeFunction,
+pub(super) fn function_input_specs(
+    function: &NativeFunction,
 ) -> NativeExecutorResult<Vec<FunctionInputSpec<'_>>> {
+    function_input_specs_for_layout(function, None)
+}
+
+pub(super) fn function_input_specs_for_layout<'a>(
+    function: &'a NativeFunction,
+    ordered: Option<&NativeOrderedFunctionInputs>,
+) -> NativeExecutorResult<Vec<FunctionInputSpec<'a>>> {
     function
         .argument_validations
         .iter()
         .map(|validation| {
-            let input_index = function
-                .abi
-                .fixed_inputs
-                .iter()
-                .position(|local| *local == validation.input)
+            let input_index = (0..fixed_input_count(function, ordered))
+                .find(|&ordinal| {
+                    fixed_target(function, ordered, ordinal)
+                        == FunctionInputTarget::Bind(validation.input)
+                })
                 .ok_or_else(|| {
                     NativeExecutorError::Host(
                         "native argument validation does not name a fixed input".into(),
@@ -611,4 +673,24 @@ pub(in crate::execute) fn function_input_specs(
             })
         })
         .collect()
+}
+
+fn fixed_input_count(
+    function: &NativeFunction,
+    ordered: Option<&NativeOrderedFunctionInputs>,
+) -> usize {
+    ordered.map_or(function.abi.fixed_inputs.len(), |layout| {
+        layout.targets().fixed().len()
+    })
+}
+
+fn fixed_target(
+    function: &NativeFunction,
+    ordered: Option<&NativeOrderedFunctionInputs>,
+    ordinal: usize,
+) -> FunctionInputTarget<NativeLocalId> {
+    match ordered {
+        Some(layout) => layout.targets().fixed()[ordinal],
+        None => FunctionInputTarget::Bind(function.abi.fixed_inputs[ordinal]),
+    }
 }

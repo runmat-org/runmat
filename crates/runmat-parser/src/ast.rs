@@ -238,10 +238,8 @@ pub enum Stmt {
     Return(Span),
     Function {
         name: String,
-        params: Vec<String>,
+        inputs: FunctionInputDeclarations,
         outputs: Vec<String>,
-        argument_validations: Vec<FunctionArgValidationDecl>,
-        argument_block_kinds: Vec<FunctionArgumentsBlockKind>,
         body: Vec<Stmt>,
         isolated: bool,
         is_async: bool,
@@ -349,6 +347,79 @@ pub struct FunctionArgValidationDecl {
     pub validators: Vec<FunctionArgValidatorDecl>,
     pub default_value: Option<Expr>,
     pub has_unsupported_trailing: bool,
+}
+
+/// Ordered source declarations for a named function and its arguments blocks.
+#[derive(Debug, PartialEq, Clone, Default)]
+pub struct FunctionInputDeclarations {
+    pub signature: Vec<FunctionInputDeclaration>,
+    pub argument_blocks: Vec<FunctionArgumentBlock>,
+}
+
+impl FunctionInputDeclarations {
+    pub fn named_argument_validations(&self) -> impl Iterator<Item = &FunctionArgValidationDecl> {
+        self.argument_blocks
+            .iter()
+            .flat_map(|block| &block.declarations)
+            .filter_map(FunctionArgumentDeclaration::validation)
+    }
+}
+
+/// The source declaration of one input position.
+/// An ignored input is a position, never a lexical name.
+#[derive(Debug, PartialEq, Clone)]
+pub enum FunctionInputDeclaration {
+    Named { name: String, span: Span },
+    Ignored(Span),
+}
+
+impl FunctionInputDeclaration {
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named { name, .. } => Some(name),
+            Self::Ignored(_) => None,
+        }
+    }
+
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Named { span, .. } | Self::Ignored(span) => *span,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct FunctionArgumentBlock {
+    pub kind: FunctionArgumentsBlockKind,
+    pub declarations: Vec<FunctionArgumentDeclaration>,
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub enum FunctionArgumentDeclaration {
+    Named {
+        validation: Box<FunctionArgValidationDecl>,
+        span: Span,
+    },
+    Ignored(Span),
+}
+
+impl FunctionArgumentDeclaration {
+    pub fn name(&self) -> Option<&str> {
+        self.validation().map(|validation| validation.name.as_str())
+    }
+
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Named { span, .. } | Self::Ignored(span) => *span,
+        }
+    }
+
+    pub fn validation(&self) -> Option<&FunctionArgValidationDecl> {
+        match self {
+            Self::Named { validation, .. } => Some(validation.as_ref()),
+            Self::Ignored(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]

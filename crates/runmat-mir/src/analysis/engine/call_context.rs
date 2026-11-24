@@ -241,7 +241,20 @@ impl Checker<'_> {
         let Some(metadata) = self.assembly.functions.get(&call.callee) else {
             return Resolution::PrecisionWithheld;
         };
-        if call.arguments.iter().any(|fact| {
+        let ordered_parameters = if body.abi.ordered_inputs.is_some() {
+            let Some(parameters) = interprocedural::OrderedParameterPositions::for_function(
+                self.assembly,
+                call.callee,
+            )
+            .and_then(|positions| positions.contextual_parameters(call)) else {
+                return Resolution::PrecisionWithheld;
+            };
+            Some(parameters)
+        } else {
+            None
+        };
+        let parameters = ordered_parameters.as_deref().unwrap_or(&call.arguments);
+        if parameters.iter().any(|fact| {
             matches!(
                 fact.kind,
                 runmat_types::ValueKindFact::Unknown | runmat_types::ValueKindFact::Never
@@ -278,7 +291,7 @@ impl Checker<'_> {
                 .iter()
                 .filter(|local| matches!(local.kind, MirLocalKind::Parameter))
                 .count()
-                != call.arguments.len()
+                != parameters.len()
         {
             return Resolution::PrecisionWithheld;
         }
@@ -296,7 +309,7 @@ impl Checker<'_> {
         let result = flow::analyze_body(
             body,
             ProgramFunctionId(ordinal),
-            &call.arguments,
+            parameters,
             &[],
             None,
             self.summaries,

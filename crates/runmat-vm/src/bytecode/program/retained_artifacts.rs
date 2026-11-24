@@ -166,7 +166,8 @@ pub fn prepare_retained_callable_units(
             // owner Arc across two selections with different dependencies.
             // A new retained publication issues a new definition graph; its
             // class seal and escaped handles must not mutate the prior one.
-            body.definition_owner = Arc::new(FunctionDefinitionOwner::default());
+            body.replace_definition_owner(Arc::new(FunctionDefinitionOwner::default()))
+                .map_err(|_| RetainedCallableStageError::IncompleteDefinitionGraph)?;
             function_remap::remap_closed_function(&mut body, &remap)
                 .map_err(|_| RetainedCallableStageError::IncompleteDefinitionGraph)?;
             imported.insert(destination_id, body);

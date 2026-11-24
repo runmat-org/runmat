@@ -45,8 +45,8 @@ pub use artifact::{
     InterpreterRevisionField,
 };
 pub use compile::{
-    compile, compile_semantic_function_registry, compile_semantic_function_registry_with_analysis,
-    compile_with_analysis,
+    compile, compile_function_registry_with_layout, compile_semantic_function_registry,
+    compile_semantic_function_registry_with_analysis, compile_with_analysis,
 };
 #[cfg(feature = "native-accel")]
 pub(crate) use fusion_stage::FusionStageSelectionOrigin;

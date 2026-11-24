@@ -23,6 +23,60 @@ pub(crate) struct ProgramAnalysis {
     pub diagnostics: Vec<crate::MirDiagnostic>,
 }
 
+/// Caller ordinals in the same order as the body's lexical parameter facts.
+/// `None` represents the variadic cell, whose contents are not one argument.
+pub(super) struct OrderedParameterPositions {
+    fixed: usize,
+    minimum: usize,
+    variadic: bool,
+    ordinals: Vec<Option<usize>>,
+}
+
+impl OrderedParameterPositions {
+    pub(super) fn for_function(assembly: &MirAssembly, function: FunctionId) -> Option<Self> {
+        let layout = assembly.retained_ordered_function_inputs(function).ok()??;
+        let targets = layout.targets();
+        let positions: BTreeMap<_, _> = targets
+            .bound_positions()
+            .map(|(ordinal, local)| (local, ordinal))
+            .collect();
+        let ordinals = layout
+            .body()
+            .locals
+            .iter()
+            .filter(|local| matches!(local.kind, crate::MirLocalKind::Parameter))
+            .map(|local| positions.get(&local.id).copied())
+            .collect();
+        Some(Self {
+            fixed: targets.fixed().len(),
+            minimum: targets.minimum_fixed(),
+            variadic: targets.varargin().is_some(),
+            ordinals,
+        })
+    }
+
+    fn admits(&self, call: &flow::CallObservation) -> bool {
+        call.complete_arguments
+            && call.arguments.len() >= self.minimum
+            && (self.variadic || call.arguments.len() <= self.fixed)
+    }
+
+    pub(super) fn contextual_parameters(
+        &self,
+        call: &flow::CallObservation,
+    ) -> Option<Vec<ValueFact>> {
+        // Specialization needs concrete facts for every parameter. Generic
+        // inference handles omitted inputs and variadic calls separately.
+        if self.variadic || !self.admits(call) {
+            return None;
+        }
+        self.ordinals
+            .iter()
+            .map(|ordinal| call.arguments.get((*ordinal)?).cloned())
+            .collect()
+    }
+}
+
 pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
     let externally_reachable = call_graph::externally_reachable_functions(assembly);
     let mut parameters = assembly
@@ -43,6 +97,17 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
         })
         .collect::<BTreeMap<_, _>>();
     let declared_parameters = parameters.clone();
+    let ordered_parameters: BTreeMap<_, _> = assembly
+        .bodies
+        .iter()
+        .filter(|(_, body)| body.abi.ordered_inputs.is_some())
+        .map(|(&function, _)| {
+            (
+                function,
+                OrderedParameterPositions::for_function(assembly, function),
+            )
+        })
+        .collect();
     let mut captures = assembly
         .bodies
         .iter()
@@ -88,17 +153,30 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
                 &summaries,
             );
             for observation in &result.calls {
+                let ordered = match ordered_parameters.get(&observation.callee) {
+                    Some(Some(positions)) if positions.admits(observation) => Some(positions),
+                    // An expanded, invalid, or unverified call cannot identify
+                    // each following caller position in an ordered declaration.
+                    Some(_) => continue,
+                    None => None,
+                };
                 if let Some(expected) = declared_parameters.get(&observation.callee) {
                     let source = assembly
                         .functions
                         .get(function)
                         .map(|metadata| metadata.source);
-                    collect_argument_diagnostics(observation, expected, source, &mut diagnostics);
+                    collect_argument_diagnostics(
+                        observation,
+                        expected,
+                        ordered,
+                        source,
+                        &mut diagnostics,
+                    );
                 }
                 let Some(target) = parameters.get_mut(&observation.callee) else {
                     continue;
                 };
-                if join_parameter_observation(target, &observation.arguments, update > 3) {
+                if join_parameter_observation(target, &observation.arguments, ordered, update > 3) {
                     changed = true;
                     changed_functions.insert(observation.callee);
                     if update > 3 {
@@ -163,13 +241,22 @@ pub(crate) fn analyze_program(assembly: &MirAssembly) -> ProgramAnalysis {
 fn collect_argument_diagnostics(
     observation: &flow::CallObservation,
     expected: &[ValueFact],
+    ordered: Option<&OrderedParameterPositions>,
     source: Option<runmat_types::ProgramSourceId>,
     diagnostics: &mut BTreeMap<
         (Option<runmat_types::ProgramSourceId>, usize, usize, usize),
         crate::MirDiagnostic,
     >,
 ) {
-    for (index, (argument, expected)) in observation.arguments.iter().zip(expected).enumerate() {
+    for (parameter, expected) in expected.iter().enumerate() {
+        let Some(index) =
+            ordered.map_or(Some(parameter), |positions| positions.ordinals[parameter])
+        else {
+            continue;
+        };
+        let Some(argument) = observation.arguments.get(index) else {
+            continue;
+        };
         let kind_mismatch = match (&argument.kind, &expected.kind) {
             (_, ValueKindFact::Unknown | ValueKindFact::Never) => false,
             (ValueKindFact::Unknown | ValueKindFact::Never, _) => false,
@@ -370,10 +457,21 @@ fn validator_shape(validators: &[FunctionArgValidator]) -> ShapeFact {
 fn join_parameter_observation(
     current: &mut [ValueFact],
     observed: &[ValueFact],
+    ordered: Option<&OrderedParameterPositions>,
     widen: bool,
 ) -> bool {
     let mut changed = false;
-    for (slot, observed) in current.iter_mut().zip(observed) {
+    let unknown = ValueFact::unknown(DynamicReason::RuntimeValue);
+    for (parameter, slot) in current.iter_mut().enumerate() {
+        let observed = match ordered {
+            Some(positions) => positions.ordinals[parameter]
+                .and_then(|ordinal| observed.get(ordinal))
+                .unwrap_or(&unknown),
+            None => match observed.get(parameter) {
+                Some(fact) => fact,
+                None => break,
+            },
+        };
         let joined = if widen {
             runmat_types::FactWiden::widen(slot, observed)
         } else {

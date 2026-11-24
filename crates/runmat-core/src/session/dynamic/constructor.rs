@@ -256,14 +256,18 @@ pub(in crate::session) fn lower_default_constructor(
         attributes: Vec::new(),
         body: vec![Stmt::Function {
             name: leaf.to_owned(),
-            params: if forwards_inputs {
-                vec!["varargin".to_owned()]
-            } else {
-                Vec::new()
+            inputs: runmat_parser::FunctionInputDeclarations {
+                signature: if forwards_inputs {
+                    vec![runmat_parser::FunctionInputDeclaration::Named {
+                        name: "varargin".to_owned(),
+                        span: *span,
+                    }]
+                } else {
+                    Vec::new()
+                },
+                argument_blocks: Vec::new(),
             },
             outputs: vec!["obj".to_owned()],
-            argument_validations: Vec::new(),
-            argument_block_kinds: Vec::new(),
             body,
             isolated: false,
             is_async: false,

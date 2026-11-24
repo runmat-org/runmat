@@ -343,6 +343,17 @@ fn named_local_state_with(
     fixed_inputs: Vec<NativeLocalId>,
     name: &str,
 ) -> HostState {
+    HostState::new(frame_input(runtime, workspace, fixed_inputs, name))
+        .unwrap()
+        .0
+}
+
+fn frame_input(
+    runtime: RuntimeContext,
+    workspace: Option<crate::execute::workspace::NativeWorkspaceInput>,
+    fixed_inputs: Vec<NativeLocalId>,
+    name: &str,
+) -> HostStateInput {
     let point = ProgramPointId {
         function: ProgramFunctionId(0),
         block: 0,
@@ -424,7 +435,7 @@ fn named_local_state_with(
             },
         }],
     };
-    HostState::new(HostStateInput {
+    HostStateInput {
         functions: Arc::new(vec![function.clone()]),
         function,
         inputs: NativeFunctionInputs::legacy(vec![]),
@@ -439,9 +450,7 @@ fn named_local_state_with(
         osr_point: None,
         optimized_regions: Default::default(),
         workspace,
-    })
-    .unwrap()
-    .0
+    }
 }
 
 #[test]
@@ -517,6 +526,234 @@ fn native_function_frame_owns_exact_arity_even_when_fixed_input_is_omitted() {
             ))
         );
         assert_eq!(state.supplied_inputs, 0);
+    });
+}
+
+#[test]
+fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
+    use runmat_types::FunctionInputTarget::{Bind, Ignore};
+    use runmat_types::{
+        FunctionAbi, FunctionArgDefaultValue, FunctionArgValidator, FunctionArgumentValidation,
+        FunctionInputLayout, FunctionKind,
+    };
+
+    runmat_gc::gc_test_context(|| {
+        let runtime = RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let mut input = frame_input(runtime.clone(), None, vec![NativeLocalId(0)], "x");
+        let function = &mut input.function;
+        function.abi.varargin = Some(NativeLocalId(1));
+        function.abi.implicit_nargin = Some(NativeLocalId(2));
+        function.locals[0].kind = NativeLocalKind::Parameter;
+        for (id, name, kind) in [
+            (1, "varargin", NativeLocalKind::Parameter),
+            (2, "nargin", NativeLocalKind::Binding),
+        ] {
+            function.locals.push(NativeLocalMetadata {
+                id: NativeLocalId(id),
+                binding: Some(BindingId(id as usize)),
+                name: Some(name.into()),
+                kind,
+            });
+            function.binding_locals.push(NativeBindingLocal {
+                binding: BindingId(id as usize),
+                local: NativeLocalId(id),
+            });
+        }
+        function.argument_validations = vec![NativeFunctionArgumentValidation {
+            input: NativeLocalId(0),
+            size: None,
+            class_name: Some("double".into()),
+            validators: vec![FunctionArgValidator::GreaterThanOrEqual(-0.0)],
+            default_value: None,
+        }];
+        let metadata = runmat_mir::MirFunctionMetadata {
+            source: function.source,
+            name: runmat_types::FunctionName(function.name.clone()),
+            parent: None,
+            enclosing_class: None,
+            class_method_owner: None,
+            kind: FunctionKind::Named,
+            source_role: function.source_role,
+            argument_validations: vec![FunctionArgumentValidation {
+                binding: BindingId(0),
+                size: None,
+                class_name: Some("double".into()),
+                validators: vec![FunctionArgValidator::GreaterThanOrEqual(-0.0)],
+                default_value: None,
+            }],
+            captures: vec![],
+            modifiers: Default::default(),
+            span: Default::default(),
+        };
+        let declared = FunctionInputLayout::checked(
+            function.id,
+            vec![Ignore, Bind(BindingId(0)), Ignore],
+            2,
+            Some(BindingId(1)),
+        )
+        .unwrap();
+        let body = runmat_mir::MirBody {
+            function: function.id,
+            abi: FunctionAbi {
+                fixed_inputs: vec![BindingId(0), BindingId(1)],
+                varargin: Some(BindingId(1)),
+                implicit_nargin: Some(BindingId(2)),
+                ordered_inputs: runmat_types::OrderedFunctionInputs::from_layout(&declared),
+                ..Default::default()
+            },
+            locals: function
+                .locals
+                .iter()
+                .map(|local| runmat_mir::MirLocal {
+                    id: runmat_mir::MirLocalId(local.id.0 as usize),
+                    binding: local.binding,
+                    kind: if local.kind == NativeLocalKind::Parameter {
+                        runmat_mir::MirLocalKind::Parameter
+                    } else {
+                        runmat_mir::MirLocalKind::Binding
+                    },
+                    span: Default::default(),
+                })
+                .collect(),
+            blocks: vec![],
+            catch_scopes: Default::default(),
+        };
+        function.mir_body_digest =
+            runmat_execution::Digest::sha256(&serde_json::to_vec(&(&metadata, &body)).unwrap());
+        let mut mir = runmat_mir::MirAssembly::default();
+        mir.bodies.insert(function.id, body);
+        mir.functions.insert(function.id, metadata);
+        let admit = |mir: &runmat_mir::MirAssembly, function: &NativeFunction| {
+            crate::NativeExecutor::verify_ordered_mir(std::slice::from_ref(function), mir)
+        };
+        let order = admit(&mir, function).unwrap();
+        let layout = order.get(&function.id).unwrap();
+        let mut legacy = mir.clone();
+        legacy
+            .bodies
+            .get_mut(&function.id)
+            .unwrap()
+            .abi
+            .ordered_inputs = None;
+        assert!(
+            admit(&legacy, function).is_err(),
+            "cannot lose the ordered body declaration"
+        );
+        let mut moved = mir.clone();
+        let different_layout = FunctionInputLayout::checked(
+            function.id,
+            vec![Bind(BindingId(0)), Ignore, Ignore],
+            1,
+            Some(BindingId(1)),
+        )
+        .unwrap();
+        moved
+            .bodies
+            .get_mut(&function.id)
+            .unwrap()
+            .abi
+            .ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&different_layout);
+        moved.verify_retained_ordered_function_inputs().unwrap();
+        assert!(
+            admit(&moved, function).is_err(),
+            "position changes cannot share an old body digest"
+        );
+        let mut wrong_body = function.clone();
+        wrong_body.mir_body_digest = runmat_execution::Digest::sha256(b"different body");
+        assert!(admit(&mir, &wrong_body).is_err());
+        let mut wrong_local = function.clone();
+        wrong_local.locals[0].kind = NativeLocalKind::Temporary;
+        assert!(admit(&mir, &wrong_local).is_err());
+        let mut wrong_validation = function.clone();
+        wrong_validation.argument_validations[0].class_name = Some("logical".into());
+        assert!(admit(&mir, &wrong_validation).is_err());
+        wrong_validation.argument_validations = function.argument_validations.clone();
+        wrong_validation.argument_validations[0].validators[0] =
+            FunctionArgValidator::GreaterThanOrEqual(0.0);
+        assert!(admit(&mir, &wrong_validation).is_err());
+
+        let mut optional = mir.clone();
+        let mut optional_function = function.clone();
+        let body = optional.bodies.get_mut(&function.id).unwrap();
+        body.abi.ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(
+            &FunctionInputLayout::checked(
+                function.id,
+                declared.fixed().to_vec(),
+                0,
+                declared.varargin(),
+            )
+            .unwrap(),
+        );
+        let metadata = optional.functions.get_mut(&function.id).unwrap();
+        let nan = 0x7ff8_0000_0000_0001;
+        let default = FunctionArgDefaultValue::Number(f64::from_bits(nan));
+        metadata.argument_validations[0].default_value = Some(default.clone());
+        optional_function.argument_validations[0].default_value = Some(default);
+        optional_function.mir_body_digest =
+            runmat_execution::Digest::sha256(&serde_json::to_vec(&(metadata, body)).unwrap());
+        assert!(admit(&optional, &optional_function).is_ok());
+        optional_function.argument_validations[0].default_value =
+            Some(FunctionArgDefaultValue::Number(f64::from_bits(nan + 1)));
+        assert!(admit(&optional, &optional_function).is_err());
+
+        let supplied = vec![
+            Value::string("ignored first"),
+            Value::Num(2.0),
+            Value::string("ignored third"),
+            Value::Num(4.0),
+            Value::Num(5.0),
+        ];
+        let rooted = |values| {
+            runmat_runtime::execution::RootedValues::new(values)
+                .unwrap()
+                .into()
+        };
+        let min_error = futures::executor::block_on(NativeFunctionInputs::prepare_rooted(
+            function,
+            Some(layout.clone()),
+            rooted(supplied[..1].to_vec()),
+            &runtime,
+        ));
+        assert!(matches!(min_error, Err(NativeExecutorError::Runtime(error))
+            if error.identifier() == Some("RunMat:NotEnoughInputs")));
+        let bad_value = futures::executor::block_on(NativeFunctionInputs::prepare_rooted(
+            function,
+            Some(layout.clone()),
+            rooted(vec![Value::Num(1.0), Value::string("not double")]),
+            &runtime,
+        ));
+        assert!(matches!(bad_value, Err(NativeExecutorError::Runtime(error))
+            if error.message().contains("argument #2")));
+
+        input.inputs = futures::executor::block_on(NativeFunctionInputs::prepare_rooted(
+            function,
+            Some(layout.clone()),
+            rooted(supplied.clone()),
+            &runtime,
+        ))
+        .unwrap();
+        input.functions = Arc::new(vec![function.clone()]);
+        let (mut state, direct) = HostState::new(input).unwrap();
+        assert_eq!(state.supplied_inputs, 5);
+        assert!(state.missing_input_locals.is_empty());
+        assert_eq!(state.locals.len(), 3);
+        assert_eq!(state.arena.get(state.locals[0]).unwrap(), &Value::Num(2.0));
+        assert_eq!(state.arena.get(state.locals[2]).unwrap(), &Value::Num(5.0));
+        let Value::Cell(tail) = state.arena.get(state.locals[1]).unwrap() else {
+            panic!("variadic slot must hold its canonical cell");
+        };
+        assert_eq!(tail.data(), &supplied[3..]);
+        assert_eq!(direct.len(), supplied.len());
+        for (reference, expected) in direct.into_iter().zip(&supplied) {
+            assert_eq!(state.arena.get(reference).unwrap(), expected);
+        }
+        let end = state.function.blocks[0].terminator.clone();
+        assert!(matches!(
+            state.materialize_deoptimization(&end.frame_state, &end.site),
+            Err(NativeExecutorError::Executable(_))
+        ));
     });
 }
 

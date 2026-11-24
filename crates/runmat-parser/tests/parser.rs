@@ -1,6 +1,7 @@
 use runmat_parser::{
-    Attr, BinOp, ClassMember, Expr, FunctionArgumentsBlockKind, LValue, Program, Span, SpmdHeader,
-    Stmt, UnOp,
+    Attr, BinOp, ClassMember, Expr, FunctionArgValidationDecl, FunctionArgumentDeclaration,
+    FunctionArgumentsBlockKind, FunctionInputDeclaration, FunctionInputDeclarations, LValue,
+    Program, Span, SpmdHeader, Stmt, UnOp,
 };
 
 mod parse;
@@ -12,6 +13,45 @@ use support_extra::{assign, range, span_value, string, unary_boxed};
 
 fn assert_program_eq(actual: Program, expected: Program) {
     assert_eq!(strip_program(&actual), strip_program(&expected));
+}
+
+fn function_inputs(statement: &Stmt) -> &FunctionInputDeclarations {
+    let Stmt::Function { inputs, .. } = statement else {
+        panic!("expected function statement");
+    };
+    inputs
+}
+
+fn sole_validation(inputs: &FunctionInputDeclarations) -> &FunctionArgValidationDecl {
+    let mut validations = inputs.named_argument_validations();
+    let first = validations.next().expect("one named validation");
+    assert!(validations.next().is_none());
+    first
+}
+
+fn strip_input_spans(inputs: &FunctionInputDeclarations) -> FunctionInputDeclarations {
+    let mut inputs = inputs.clone();
+    for input in &mut inputs.signature {
+        match input {
+            FunctionInputDeclaration::Named { span, .. }
+            | FunctionInputDeclaration::Ignored(span) => {
+                *span = Span::default();
+            }
+        }
+    }
+    for decl in inputs
+        .argument_blocks
+        .iter_mut()
+        .flat_map(|block| &mut block.declarations)
+    {
+        match decl {
+            FunctionArgumentDeclaration::Named { span, .. }
+            | FunctionArgumentDeclaration::Ignored(span) => {
+                *span = Span::default();
+            }
+        }
+    }
+    inputs
 }
 
 #[test]
@@ -187,20 +227,16 @@ fn strip_stmt(stmt: &Stmt) -> Stmt {
         Stmt::Return(_) => Stmt::Return(Span::default()),
         Stmt::Function {
             name,
-            params,
+            inputs,
             outputs,
-            argument_validations,
-            argument_block_kinds,
             body,
             isolated,
             is_async,
             ..
         } => Stmt::Function {
             name: name.clone(),
-            params: params.clone(),
+            inputs: strip_input_spans(inputs),
             outputs: outputs.clone(),
-            argument_validations: argument_validations.clone(),
-            argument_block_kinds: argument_block_kinds.clone(),
             body: body.iter().map(strip_stmt).collect(),
             isolated: *isolated,
             is_async: *is_async,
@@ -1149,10 +1185,14 @@ fn parse_function_definition() {
             sections: vec![],
             body: vec![Stmt::Function {
                 name: "add".into(),
-                params: vec!["x".to_string()],
+                inputs: FunctionInputDeclarations {
+                    signature: vec![FunctionInputDeclaration::Named {
+                        name: "x".into(),
+                        span: Span::default(),
+                    }],
+                    argument_blocks: vec![],
+                },
                 outputs: vec!["y".to_string()],
-                argument_validations: vec![],
-                argument_block_kinds: vec![],
                 body: vec![assign(
                     "y".to_string(),
                     binary_boxed(
@@ -1180,7 +1220,7 @@ fn parse_zero_input_function_without_parentheses() {
         let program = parse(&source).expect("zero-input function signature");
         let Stmt::Function {
             name,
-            params,
+            inputs,
             outputs,
             ..
         } = &program.body[0]
@@ -1188,16 +1228,16 @@ fn parse_zero_input_function_without_parentheses() {
             panic!("expected function definition");
         };
         assert_eq!(name, "testClearance");
-        assert!(params.is_empty());
+        assert!(inputs.signature.is_empty());
         assert_eq!(outputs, &["tests"]);
     }
     for separator in [';', ','] {
         let source = format!("function tests = testClearance{separator} tests = 1; end");
         let program = parse(&source).expect("same-line signature separator");
-        let Stmt::Function { params, body, .. } = &program.body[0] else {
+        let Stmt::Function { inputs, body, .. } = &program.body[0] else {
             panic!("expected function definition");
         };
-        assert!(params.is_empty());
+        assert!(inputs.signature.is_empty());
         assert_eq!(body.len(), 1);
     }
     assert!(parse("function tests = testClearance extra\n tests = 1;\nend").is_err());
@@ -1205,6 +1245,80 @@ fn parse_zero_input_function_without_parentheses() {
 
 #[test]
 fn parse_function_definition_with_arguments_block() {
+    use runmat_parser::{
+        parse_with_function_help_profile, parse_with_profile, ParseProfile, ParserOptions,
+    };
+
+    let selected = ParseProfile::from(ParserOptions::default());
+    let task = "function archiveTask(~)\n% Archive the project.\nend";
+    assert!(parse(task).is_ok());
+    let (program, help) = parse_with_function_help_profile(task, selected).unwrap();
+    let Stmt::Function { inputs, span, .. } = &program.body[0] else {
+        panic!("expected selected task declaration")
+    };
+    assert_eq!(inputs.signature.len(), 1);
+    let discard = inputs.signature[0].span();
+    assert!(inputs.signature[0].name().is_none());
+    assert_eq!(&task[discard.start..discard.end], "~");
+    assert_eq!(help.len(), 1);
+    assert_eq!(help[0].declaration, *span);
+    assert_eq!(
+        &task[help[0].comment.start..help[0].comment.end],
+        "% Archive the project."
+    );
+
+    let ignored = "function y = typed(~, x, ~)\narguments\n~\nx\n~\nend\ny = x;\nend";
+    assert!(runmat_parser::parse_with_function_help(
+        ignored,
+        runmat_parser::ParserOptions::default()
+    )
+    .is_ok());
+    let program = parse_with_profile(ignored, selected).unwrap();
+    let Stmt::Function { inputs, .. } = &program.body[0] else {
+        panic!("expected selected input block")
+    };
+    assert_eq!(
+        inputs
+            .signature
+            .iter()
+            .map(|input| input.name())
+            .collect::<Vec<_>>(),
+        [None, Some("x"), None]
+    );
+    assert_eq!(
+        inputs.argument_blocks[0]
+            .declarations
+            .iter()
+            .map(|input| input.name())
+            .collect::<Vec<_>>(),
+        [None, Some("x"), None]
+    );
+
+    let misordered = "function y = typed(~, x)\narguments\nx\n~\nend\ny = x;\nend";
+    let error = parse(misordered).unwrap_err();
+    assert_eq!(error.position, misordered.find("\nx\n").unwrap() + 1);
+    assert!(error
+        .message
+        .contains("match the function signature in order"));
+    assert_eq!(
+        parse_with_profile(misordered, selected)
+            .unwrap_err()
+            .position,
+        error.position
+    );
+
+    for decoration in ["= 1", "double", "(1,1)", "{mustBeFinite}"] {
+        let decorated = format!("function typed(~)\narguments\n~ {decoration}\nend\nend");
+        let error = parse(&decorated).unwrap_err();
+        assert_eq!(error.position, decorated.rfind('~').unwrap());
+        assert!(error.message.contains("must be a bare '~'"));
+        assert_eq!(
+            parse_with_profile(&decorated, selected)
+                .unwrap_err()
+                .position,
+            error.position
+        );
+    }
     let source = r#"
         function y = typed(x)
             arguments
@@ -1226,29 +1340,26 @@ fn parse_function_definition_with_arguments_block() {
         "% Double the input."
     );
     let Stmt::Function {
-        name, params, body, ..
+        name, inputs, body, ..
     } = &parsed.body[0]
     else {
         panic!("expected function statement");
     };
     assert_eq!(name, "typed");
-    assert_eq!(params, &vec!["x".to_string()]);
-    let Stmt::Function {
-        argument_validations,
-        argument_block_kinds,
-        ..
-    } = &parsed.body[0]
-    else {
-        unreachable!()
+    let [parameter] = inputs.signature.as_slice() else {
+        panic!("expected one parameter")
     };
-    assert_eq!(argument_block_kinds, &[FunctionArgumentsBlockKind::Input]);
-    assert_eq!(argument_validations.len(), 1);
-    assert_eq!(argument_validations[0].name, "x");
-    assert_eq!(
-        argument_validations[0].class_name.as_deref(),
-        Some("double")
-    );
-    assert!(!argument_validations[0].has_unsupported_trailing);
+    assert_eq!(parameter.name(), Some("x"));
+    let Span { start, end } = parameter.span();
+    assert_eq!(&source[start..end], "x");
+    let [block] = inputs.argument_blocks.as_slice() else {
+        panic!("expected one arguments block")
+    };
+    assert_eq!(block.kind, FunctionArgumentsBlockKind::Input);
+    let validation = sole_validation(inputs);
+    assert_eq!(validation.name, "x");
+    assert_eq!(validation.class_name.as_deref(), Some("double"));
+    assert!(!validation.has_unsupported_trailing);
     assert!(
         body.iter()
             .any(|stmt| matches!(stmt, Stmt::Assign(var, _, _, _) if var == "y"),),
@@ -1301,22 +1412,14 @@ fn parse_mixed_script_function_arguments_block_preserves_input_kind() {
     "#;
     let parsed = parse(source).expect("parse mixed script and function source");
     assert_eq!(parsed.body.len(), 2);
-    let Stmt::Function {
-        argument_validations,
-        argument_block_kinds,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected leading function statement");
+    let inputs = function_inputs(&parsed.body[0]);
+    let [block] = inputs.argument_blocks.as_slice() else {
+        panic!("expected one arguments block")
     };
-
-    assert_eq!(argument_block_kinds, &[FunctionArgumentsBlockKind::Input]);
-    assert_eq!(argument_validations.len(), 1);
-    assert_eq!(argument_validations[0].name, "x");
-    assert_eq!(
-        argument_validations[0].class_name.as_deref(),
-        Some("double")
-    );
+    assert_eq!(block.kind, FunctionArgumentsBlockKind::Input);
+    let validation = sole_validation(inputs);
+    assert_eq!(validation.name, "x");
+    assert_eq!(validation.class_name.as_deref(), Some("double"));
 }
 
 #[test]
@@ -1330,23 +1433,15 @@ fn parse_function_arguments_block_supports_input_attribute() {
         end
     "#;
     let parsed = parse(source).expect("parse function with input arguments block");
-    let Stmt::Function {
-        argument_validations,
-        argument_block_kinds,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
+    let inputs = function_inputs(&parsed.body[0]);
+    let [block] = inputs.argument_blocks.as_slice() else {
+        panic!("expected one arguments block")
     };
-
-    assert_eq!(argument_block_kinds, &[FunctionArgumentsBlockKind::Input]);
-    assert_eq!(argument_validations.len(), 1);
-    assert_eq!(argument_validations[0].name, "x");
-    assert_eq!(
-        argument_validations[0].class_name.as_deref(),
-        Some("double")
-    );
-    assert!(!argument_validations[0].has_unsupported_trailing);
+    assert_eq!(block.kind, FunctionArgumentsBlockKind::Input);
+    let validation = sole_validation(inputs);
+    assert_eq!(validation.name, "x");
+    assert_eq!(validation.class_name.as_deref(), Some("double"));
+    assert!(!validation.has_unsupported_trailing);
 }
 
 #[test]
@@ -1368,24 +1463,16 @@ fn parse_function_arguments_block_records_repeating_and_output_kinds() {
         end
     "#;
     let parsed = parse(source).expect("parse function with advanced arguments blocks");
-    let Stmt::Function {
-        argument_validations,
-        argument_block_kinds,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
+    let inputs = function_inputs(&parsed.body[0]);
+    let [input, repeating, output] = inputs.argument_blocks.as_slice() else {
+        panic!("expected input, repeating, and output blocks");
     };
-
-    assert_eq!(
-        argument_block_kinds,
-        &[
-            FunctionArgumentsBlockKind::Input,
-            FunctionArgumentsBlockKind::Repeating,
-            FunctionArgumentsBlockKind::Output,
-        ]
-    );
-    assert_eq!(argument_validations.len(), 4);
+    assert_eq!(input.kind, FunctionArgumentsBlockKind::Input);
+    assert_eq!(repeating.kind, FunctionArgumentsBlockKind::Repeating);
+    assert_eq!(output.kind, FunctionArgumentsBlockKind::Output);
+    assert_eq!(input.declarations.len(), 1);
+    assert_eq!(repeating.declarations.len(), 1);
+    assert_eq!(output.declarations.len(), 2);
 }
 
 #[test]
@@ -1399,22 +1486,15 @@ fn parse_function_arguments_block_tracks_unsupported_trailing_tokens() {
         end
     "#;
     let parsed = parse(source).expect("parse function with validator");
-    let Stmt::Function {
-        argument_validations,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
-    };
-    assert_eq!(argument_validations.len(), 1);
+    let validation = sole_validation(function_inputs(&parsed.body[0]));
     assert_eq!(
-        argument_validations[0].validators,
+        validation.validators,
         vec![runmat_parser::FunctionArgValidatorDecl {
             name: "mustBeFinite".into(),
             args: vec![],
         }]
     );
-    assert!(!argument_validations[0].has_unsupported_trailing);
+    assert!(!validation.has_unsupported_trailing);
 }
 
 #[test]
@@ -1428,20 +1508,10 @@ fn parse_function_arguments_block_marks_unsupported_trailing_syntax() {
         end
     "#;
     let parsed = parse(source).expect("parse function with unsupported trailing syntax");
-    let Stmt::Function {
-        argument_validations,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
-    };
-    assert_eq!(argument_validations.len(), 1);
-    assert_eq!(argument_validations[0].name, "x");
-    assert_eq!(
-        argument_validations[0].class_name.as_deref(),
-        Some("double")
-    );
-    assert!(argument_validations[0].has_unsupported_trailing);
+    let validation = sole_validation(function_inputs(&parsed.body[0]));
+    assert_eq!(validation.name, "x");
+    assert_eq!(validation.class_name.as_deref(), Some("double"));
+    assert!(validation.has_unsupported_trailing);
 }
 
 #[test]
@@ -1455,19 +1525,14 @@ fn parse_function_arguments_block_marks_name_value_declaration_unsupported() {
         end
     "#;
     let parsed = parse(source).expect("parse function with unsupported name-value syntax");
-    let Stmt::Function {
-        argument_validations,
-        argument_block_kinds,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
+    let inputs = function_inputs(&parsed.body[0]);
+    let [block] = inputs.argument_blocks.as_slice() else {
+        panic!("expected one arguments block")
     };
-
-    assert_eq!(argument_block_kinds, &[FunctionArgumentsBlockKind::Input]);
-    assert_eq!(argument_validations.len(), 1);
-    assert_eq!(argument_validations[0].name, "opts");
-    assert!(argument_validations[0].has_unsupported_trailing);
+    assert_eq!(block.kind, FunctionArgumentsBlockKind::Input);
+    let validation = sole_validation(inputs);
+    assert_eq!(validation.name, "opts");
+    assert!(validation.has_unsupported_trailing);
 }
 
 #[test]
@@ -1481,15 +1546,9 @@ fn parse_function_arguments_block_supports_default_literal() {
         end
     "#;
     let parsed = parse(source).expect("parse function with default literal");
-    let Stmt::Function {
-        argument_validations,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
-    };
-    assert_eq!(argument_validations.len(), 1);
-    assert!(argument_validations[0].default_value.is_some());
+    assert!(sole_validation(function_inputs(&parsed.body[0]))
+        .default_value
+        .is_some());
 }
 
 #[test]
@@ -1503,15 +1562,9 @@ fn parse_function_arguments_block_supports_empty_array_default() {
         end
     "#;
     let parsed = parse(source).expect("parse function with [] default");
-    let Stmt::Function {
-        argument_validations,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
-    };
-    assert_eq!(argument_validations.len(), 1);
-    assert!(argument_validations[0].default_value.is_some());
+    assert!(sole_validation(function_inputs(&parsed.body[0]))
+        .default_value
+        .is_some());
 }
 
 #[test]
@@ -1525,22 +1578,15 @@ fn parse_function_arguments_block_supports_brace_validators() {
         end
     "#;
     let parsed = parse(source).expect("parse function with brace validators");
-    let Stmt::Function {
-        argument_validations,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
-    };
-    assert_eq!(argument_validations.len(), 1);
+    let validation = sole_validation(function_inputs(&parsed.body[0]));
     assert_eq!(
-        argument_validations[0].validators,
+        validation.validators,
         vec![runmat_parser::FunctionArgValidatorDecl {
             name: "mustBeFinite".into(),
             args: vec![],
         }]
     );
-    assert!(!argument_validations[0].has_unsupported_trailing);
+    assert!(!validation.has_unsupported_trailing);
 }
 
 #[test]
@@ -1554,20 +1600,12 @@ fn parse_function_arguments_block_supports_parameterized_validator() {
         end
     "#;
     let parsed = parse(source).expect("parse function with parameterized validator");
-    let Stmt::Function {
-        argument_validations,
-        ..
-    } = &parsed.body[0]
-    else {
-        panic!("expected function statement");
+    let validation = sole_validation(function_inputs(&parsed.body[0]));
+    let [validator] = validation.validators.as_slice() else {
+        panic!("expected one validator");
     };
-    assert_eq!(argument_validations.len(), 1);
-    assert_eq!(argument_validations[0].validators.len(), 1);
-    assert_eq!(
-        argument_validations[0].validators[0].name,
-        "mustBeGreaterThanOrEqual"
-    );
-    assert_eq!(argument_validations[0].validators[0].args.len(), 2);
+    assert_eq!(validator.name, "mustBeGreaterThanOrEqual");
+    assert_eq!(validator.args.len(), 2);
 }
 
 #[test]

@@ -48,6 +48,84 @@ pub async fn prepare_function_inputs_rooted(
     specs: &[FunctionInputSpec<'_>],
     runtime: Option<&RuntimeContext>,
 ) -> Result<PreparedFunctionInputs, RuntimeError> {
+    prepare_inputs(
+        function_name,
+        supplied,
+        InputGeometry {
+            fixed_count: fixed_input_count,
+            minimum_supplied: 0,
+            accepts_varargin,
+        },
+        |_| true,
+        specs,
+        runtime,
+    )
+    .await
+}
+
+/// Prepare the position-preserving entry for a verified executor layout.
+/// A discarded source value stays in the caller's original owner; it is not
+/// cloned into the prepared slots or passed to defaults or validators.
+pub async fn prepare_function_inputs_for_targets_rooted<T>(
+    function_name: &str,
+    supplied: BuiltinArguments,
+    targets: &[FunctionInputTarget<T>],
+    minimum_supplied: usize,
+    accepts_varargin: bool,
+    specs: &[FunctionInputSpec<'_>],
+    runtime: Option<&RuntimeContext>,
+) -> Result<PreparedFunctionInputs, RuntimeError> {
+    prepare_inputs(
+        function_name,
+        supplied,
+        InputGeometry {
+            fixed_count: targets.len(),
+            minimum_supplied,
+            accepts_varargin,
+        },
+        |index| matches!(targets.get(index), Some(FunctionInputTarget::Bind(_))),
+        specs,
+        runtime,
+    )
+    .await
+}
+
+struct InputGeometry {
+    fixed_count: usize,
+    minimum_supplied: usize,
+    accepts_varargin: bool,
+}
+
+async fn prepare_inputs(
+    function_name: &str,
+    supplied: BuiltinArguments,
+    geometry: InputGeometry,
+    binds: impl Fn(usize) -> bool,
+    specs: &[FunctionInputSpec<'_>],
+    runtime: Option<&RuntimeContext>,
+) -> Result<PreparedFunctionInputs, RuntimeError> {
+    let InputGeometry {
+        fixed_count: fixed_input_count,
+        minimum_supplied,
+        accepts_varargin,
+    } = geometry;
+    if minimum_supplied > fixed_input_count
+        || (minimum_supplied != 0 && !binds(minimum_supplied - 1))
+    {
+        return Err(semantic_error(
+            "InvalidInputSlot",
+            "the required input prefix must end at a named argument",
+        ));
+    }
+    if supplied.len() < minimum_supplied {
+        return Err(semantic_error(
+            "NotEnoughInputs",
+            format!(
+                "semantic function {function_name} requires {minimum_supplied} inputs, got {}",
+                supplied.len()
+            ),
+        ));
+    }
     if supplied.len() > fixed_input_count && !accepts_varargin {
         return Err(semantic_error(
             "TooManyInputs",
@@ -59,13 +137,20 @@ pub async fn prepare_function_inputs_rooted(
     }
     if specs
         .iter()
-        .any(|spec| spec.input_index >= fixed_input_count)
+        .any(|spec| spec.input_index >= fixed_input_count || !binds(spec.input_index))
     {
         return Err(semantic_error(
             "InvalidInputSlot",
-            "function argument slot out of bounds",
+            "function validation requires a named input in the fixed argument list",
         ));
     }
+    let bound_value = |index| {
+        if binds(index) {
+            supplied.get(index).cloned()
+        } else {
+            None
+        }
+    };
     let receipt = admit(
         runtime,
         ExactArrayStorage::<Option<Value>>::requested_bytes(fixed_input_count)
@@ -82,16 +167,12 @@ pub async fn prepare_function_inputs_rooted(
         for index in 0..fixed_input_count {
             checkpoint(runtime, &Some(receipt))?;
             builder
-                .try_push(supplied.get(index).cloned())
+                .try_push(bound_value(index))
                 .expect("fixed input count quoted");
         }
         FixedBuilder::Exact(builder)
     } else {
-        FixedBuilder::Ordinary(
-            (0..fixed_input_count)
-                .map(|i| supplied.get(i).cloned())
-                .collect(),
-        )
+        FixedBuilder::Ordinary((0..fixed_input_count).map(bound_value).collect())
     };
     for spec in specs {
         checkpoint(runtime, &receipt.as_ref())?;

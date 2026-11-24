@@ -22,6 +22,9 @@ impl OsrTarget {
         function: FunctionId,
         point: ProgramPointId,
     ) -> Result<Self, &'static str> {
+        if executor.is_transient_ordered() {
+            return Err("ordered native code cannot be selected as an OSR target");
+        }
         if executor
             .function_metadata(function)
             .is_none_or(|body| point.function != body.portable_id)

@@ -46,6 +46,19 @@ impl ParserOptions {
     }
 }
 
+/// In-process parse selection. Every profile accepts ignored `~` function
+/// inputs; the compiler stages preserve their positions through execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseProfile {
+    pub(crate) options: ParserOptions,
+}
+
+impl From<ParserOptions> for ParseProfile {
+    fn from(options: ParserOptions) -> Self {
+        Self { options }
+    }
+}
+
 impl CompatMode {
     /// Whether semantic lowering should allow RunMat-only extension syntax.
     pub fn allows_runmat_extensions(self) -> bool {

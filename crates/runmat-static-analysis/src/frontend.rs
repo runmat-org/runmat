@@ -7,7 +7,10 @@ use runmat_mir::{analysis::AnalysisStore, MirAssembly, MirStmtKind};
 use runmat_parser::{CompatMode, ParserOptions};
 use runmat_vm::CompileError;
 use serde::{Deserialize, Serialize};
+mod compiler_profile;
 mod diagnostic_stage;
+pub use compiler_profile::FrontendProfile;
+use compiler_profile::{FrontendCompilerHooks, FrontendFunctionInventory};
 pub use diagnostic_stage::DiagnosticStage;
 
 pub const DIAGNOSTIC_UNRESOLVED_FUNCTION: &str = "RM-RES0001";
@@ -155,7 +158,27 @@ pub fn analyze_source_with_catalog(
     lowering_context: &LoweringContext<'_>,
     source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
 ) -> FrontendAnalysis {
-    let ast = match runmat_parser::parse_with_options(source, ParserOptions::new(compat)) {
+    analyze_source_with_catalog_profile(
+        source,
+        compat,
+        lowering_context,
+        source_catalog,
+        FrontendProfile::default(),
+    )
+}
+
+/// Run the same source frontend under the caller's explicitly selected compiler.
+pub fn analyze_source_with_catalog_profile(
+    source: &str,
+    compat: CompatMode,
+    lowering_context: &LoweringContext<'_>,
+    source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
+    profile: FrontendProfile,
+) -> FrontendAnalysis {
+    let ast = match runmat_parser::parse_with_profile(
+        source,
+        profile.parse_profile(ParserOptions::new(compat)),
+    ) {
         Ok(ast) => ast,
         Err(error) => {
             let failure = ParseFailure {
@@ -191,7 +214,7 @@ pub fn analyze_source_with_catalog(
         }
     };
 
-    analyze_program_with_catalog(&ast, lowering_context, source_catalog)
+    analyze_program_with_catalog_profile(&ast, lowering_context, source_catalog, profile)
 }
 
 /// Run the canonical frontend from a parsed program. Runtime compilation uses
@@ -204,7 +227,12 @@ pub fn analyze_program_with_catalog(
     lowering_context: &LoweringContext<'_>,
     source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
 ) -> FrontendAnalysis {
-    analyze_program_with_catalog_and_frozen_initializers(ast, lowering_context, source_catalog, &[])
+    analyze_program_with_catalog_profile(
+        ast,
+        lowering_context,
+        source_catalog,
+        FrontendProfile::default(),
+    )
 }
 
 /// Compile the selected frozen constructors through the ordinary frontend.
@@ -215,7 +243,42 @@ pub fn analyze_program_with_catalog_and_frozen_initializers(
     source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
     initializers: &[runmat_vm::FrozenTestSuperclassInitialization],
 ) -> FrontendAnalysis {
-    let lowering = match runmat_hir::lower(ast, lowering_context) {
+    analyze_program_with_profile_and_initializers(
+        ast,
+        lowering_context,
+        source_catalog,
+        FrontendProfile::default(),
+        initializers,
+    )
+}
+
+/// Continue the canonical frontend from an AST assembled under this profile.
+/// Primary and companion sources must use the same syntax selection.
+pub fn analyze_program_with_catalog_profile(
+    ast: &runmat_parser::Program,
+    lowering_context: &LoweringContext<'_>,
+    source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
+    profile: FrontendProfile,
+) -> FrontendAnalysis {
+    analyze_program_with_profile_and_initializers(
+        ast,
+        lowering_context,
+        source_catalog,
+        profile,
+        &[],
+    )
+}
+
+/// Run the canonical frontend under one selected compiler profile and the
+/// explicitly selected frozen constructors.
+pub fn analyze_program_with_profile_and_initializers(
+    ast: &runmat_parser::Program,
+    lowering_context: &LoweringContext<'_>,
+    source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
+    profile: FrontendProfile,
+    initializers: &[runmat_vm::FrozenTestSuperclassInitialization],
+) -> FrontendAnalysis {
+    let lowering = match (profile.hooks.lower_hir)(ast, lowering_context) {
         Ok(lowering) => lowering,
         Err(error) => {
             let span = error.span.unwrap_or(Span { start: 0, end: 0 });
@@ -248,7 +311,7 @@ pub fn analyze_program_with_catalog_and_frozen_initializers(
         }
     };
 
-    let mir = match runmat_mir::lowering::lower_assembly(&lowering.assembly) {
+    let mir = match (profile.hooks.lower_mir)(&lowering.assembly) {
         Ok(mir) => mir,
         Err(error) => {
             let span = error.span.unwrap_or(Span { start: 0, end: 0 });
@@ -300,7 +363,7 @@ pub fn analyze_program_with_catalog_and_frozen_initializers(
     ));
     diagnostics.extend(resolution.diagnostics);
 
-    let compiled = compile_lowering(&lowering, &mir, &facts, initializers);
+    let compiled = compile_lowering(&lowering, &mir, &facts, profile.hooks, initializers);
     let compile_failure = compiled.as_ref().err().cloned();
     if let Some(error) = &compile_failure {
         diagnostic_stages.push(DiagnosticStage::Compile);
@@ -364,17 +427,25 @@ fn compile_lowering(
     lowering: &LoweringResult,
     mir: &MirAssembly,
     analysis: &AnalysisStore,
+    hooks: FrontendCompilerHooks,
     initializers: &[runmat_vm::FrozenTestSuperclassInitialization],
 ) -> Result<runmat_vm::Bytecode, CompileError> {
     let Some(entrypoint) = lowering.assembly.entrypoints.first() else {
-        let bound_functions =
-            runmat_vm::compile_frozen_test_semantic_function_registry_with_analysis(
-                &lowering.assembly,
-                mir,
-                analysis,
-                initializers,
-            )?;
-        let function_registry = runmat_vm::FunctionRegistry::new(bound_functions.clone());
+        let FrontendFunctionInventory { registry, layout } = if initializers.is_empty() {
+            (hooks.compile_functions)(&lowering.assembly, mir, analysis)?
+        } else {
+            let functions =
+                runmat_vm::compile_frozen_test_semantic_function_registry_with_analysis(
+                    &lowering.assembly,
+                    mir,
+                    analysis,
+                    initializers,
+                )?;
+            FrontendFunctionInventory {
+                registry: runmat_vm::FunctionRegistry::new(functions),
+                layout: None,
+            }
+        };
         let declarations = runmat_vm::compile_class_declarations(
             &lowering.assembly,
             mir,
@@ -385,8 +456,10 @@ fn compile_lowering(
             .assembly
             .primary_source
             .map(runmat_vm::BytecodeSourceRef::Program);
-        bytecode.bound_functions = bound_functions;
-        bytecode.function_registry = function_registry;
+        bytecode.artifact_revision = registry.artifact_revision;
+        bytecode.bound_functions = registry.functions.clone();
+        bytecode.function_registry = registry;
+        bytecode.layout = layout;
         return Ok(bytecode);
     };
     if !initializers.is_empty() {
@@ -394,7 +467,7 @@ fn compile_lowering(
             "frozen superclass initialization requires a class-only product",
         ));
     }
-    runmat_vm::compile_with_analysis(&lowering.assembly, mir, entrypoint.id, analysis)
+    (hooks.compile_script)(&lowering.assembly, mir, entrypoint.id, analysis)
 }
 
 fn parse_failure_message(failure: &ParseFailure) -> String {
@@ -718,11 +791,57 @@ mod tests {
                     Some(runmat_vm::BytecodeSourceRef::Program(primary))
                 );
             }
+            assert!(bytecode.layout.is_some());
         }
         let source_less = analyze("function y = helper(); y = 1; end")
             .bytecode
             .expect("generic source-less product remains valid");
         assert_eq!(source_less.source_id, None);
+    }
+
+    #[test]
+    fn ignored_syntax_reaches_the_default_compiler_with_ordered_inputs() {
+        let source = "function y = task(~, x, ~)\ny = x + nargin;\nend";
+        let selected = analyze_source_with_catalog_profile(
+            source,
+            CompatMode::Matlab,
+            &LoweringContext::empty(),
+            None,
+            FrontendProfile::default(),
+        );
+        assert!(selected.parse_failure.is_none());
+        assert!(selected.lowering_failure.is_none());
+        assert!(selected.compile_failure.is_none());
+        let bytecode = selected
+            .bytecode
+            .expect("selected ordered function inventory");
+        let mir = selected.mir.expect("selected ordered MIR");
+        let body = bytecode
+            .function_registry
+            .functions
+            .values()
+            .find(|body| body.display_name == "task")
+            .expect("selected task body");
+        let inputs = mir
+            .retained_ordered_function_inputs(body.function)
+            .unwrap()
+            .expect("ordered task input authority");
+        assert_eq!(inputs.targets().fixed().len(), 3);
+        assert_eq!(inputs.targets().bound_positions().next().unwrap().0, 1);
+        assert_eq!(body.input_slots.len(), 1);
+        assert!(bytecode.layout.is_some());
+        let error = runmat_vm::encode_interpreter_program_v2(&bytecode.function_registry)
+            .expect_err("standalone encoding must refuse the checked function inputs");
+        assert!(
+            matches!(
+                error,
+                runmat_vm::InterpreterPayloadError::InvalidEnvelope {
+                    form: runmat_vm::InterpreterPayloadForm::ProgramV2,
+                    ref reason
+                } if reason == "legacy bytecode cannot carry a checked ordered input declaration"
+            ),
+            "unexpected standalone refusal: {error}"
+        );
     }
 
     #[test]
@@ -771,17 +890,22 @@ mod tests {
 
     #[test]
     fn script_entry_and_companion_body_keep_distinct_admitted_sources() {
-        let ast = runmat_parser::parse("value = companion(); function y = companion(); y = 2; end")
-            .unwrap();
+        let profile = FrontendProfile::default();
+        let ast = runmat_parser::parse_with_profile(
+            "value = companion('ignored', 2); function y = companion(~, x); y = x; end",
+            profile.parse_profile(ParserOptions::default()),
+        )
+        .unwrap();
         let primary = runmat_types::ProgramSourceId(7);
         let companion = runmat_types::ProgramSourceId(9);
         let sources = [primary, companion];
-        let analysis = analyze_program_with_catalog(
+        let analysis = analyze_program_with_catalog_profile(
             &ast,
             &LoweringContext::empty()
                 .with_primary_source(primary)
                 .with_top_level_sources(&sources),
             None,
+            profile,
         );
         assert!(analysis.compile_failure.is_none());
         let bytecode = analysis.bytecode.expect("compiled script and companion");
@@ -799,6 +923,7 @@ mod tests {
             companion_body.source_id,
             Some(runmat_vm::BytecodeSourceRef::Program(companion))
         );
+        assert_eq!(companion_body.input_slots.len(), 1);
     }
 
     #[test]

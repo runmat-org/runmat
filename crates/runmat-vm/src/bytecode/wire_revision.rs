@@ -12,15 +12,19 @@ pub enum InstructionWireRevision {
     // The unpublished free-only checkpoint and its dotted successor share
     // one authored-argument wire. Older stock pairs cannot carry either.
     AuthoredArguments,
+    /// Executable units whose functions carry ignored `~` input positions.
+    /// The standalone bytecode codecs do not carry this revision.
+    OrderedInputs,
 }
 
 impl InstructionWireRevision {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Legacy,
         Self::DisplayFacts,
         Self::AutomaticStatement,
         Self::DirectSuperclasses,
         Self::AuthoredArguments,
+        Self::OrderedInputs,
     ];
 
     /// Choose the paired wire for fresh compiler output. Imported artifacts
@@ -59,6 +63,43 @@ impl InstructionWireRevision {
             .find(|revision| revision.bytecode_schema() == bytecode)
     }
 
+    /// Admit the complete set of components that describe executable function
+    /// inputs. A valid standalone instruction pair does not authorize a
+    /// different MIR body or VM frame layout in a compiler product.
+    pub fn from_executable_revisions(
+        revisions: &runmat_execution::ExecutableComponentRevisions,
+    ) -> Option<Self> {
+        let instruction = Self::from_pair(
+            revisions.bytecode_schema,
+            revisions.function_registry_schema,
+        )?;
+        let (mir, layout) = instruction.executable_layout_schemas();
+        (revisions.mir_schema == mir && revisions.vm_layout_schema == layout).then_some(instruction)
+    }
+
+    /// Select the ordered-input pair when any compiled body carries ignored
+    /// `~` positions. That pair is a superset of every earlier instruction wire.
+    pub fn with_ordered_inputs(self, has_ordered_inputs: bool) -> Self {
+        if has_ordered_inputs {
+            Self::OrderedInputs
+        } else {
+            self
+        }
+    }
+
+    /// The MIR and frame-layout component revisions that accompany this pair.
+    /// Preserve these historical revisions when re-exporting an old product.
+    pub fn executable_layout_schemas(self) -> (u16, u16) {
+        match self {
+            Self::Legacy
+            | Self::DisplayFacts
+            | Self::AutomaticStatement
+            | Self::DirectSuperclasses
+            | Self::AuthoredArguments => (24, 5),
+            Self::OrderedInputs => (runmat_mir::ORDERED_INPUT_MIR_SCHEMA_VERSION, 6),
+        }
+    }
+
     pub const fn bytecode_schema(self) -> u16 {
         match self {
             Self::Legacy => 27,
@@ -66,6 +107,7 @@ impl InstructionWireRevision {
             Self::AutomaticStatement => 33,
             Self::DirectSuperclasses => 34,
             Self::AuthoredArguments => 35,
+            Self::OrderedInputs => 36,
         }
     }
 
@@ -76,22 +118,31 @@ impl InstructionWireRevision {
             Self::AutomaticStatement => 25,
             Self::DirectSuperclasses => 26,
             Self::AuthoredArguments => 27,
+            Self::OrderedInputs => 28,
         }
     }
 
     pub fn validate_bytecode(self, bytecode: &Bytecode) -> Result<(), &'static str> {
         self.validate_instructions(&bytecode.instructions)?;
         for body in bytecode.bound_functions.values() {
-            self.validate_instructions(&body.instructions)?;
+            self.validate_body(body)?;
         }
         self.validate_registry(&bytecode.function_registry)
     }
 
     pub fn validate_registry(self, registry: &FunctionRegistry) -> Result<(), &'static str> {
         for body in registry.functions.values() {
-            self.validate_instructions(&body.instructions)?;
+            self.validate_body(body)?;
         }
         Ok(())
+    }
+
+    fn validate_body(self, body: &super::FunctionBytecode) -> Result<(), &'static str> {
+        if self != Self::OrderedInputs && body.ordered_inputs.is_some() {
+            return Err("legacy bytecode cannot carry a checked ordered input declaration");
+        }
+        body.verify_ordered_inputs()?;
+        self.validate_instructions(&body.instructions)
     }
 
     fn validate_instructions(self, instructions: &[Instr]) -> Result<(), &'static str> {
@@ -104,7 +155,10 @@ impl InstructionWireRevision {
             }
             if !matches!(
                 self,
-                Self::AutomaticStatement | Self::DirectSuperclasses | Self::AuthoredArguments
+                Self::AutomaticStatement
+                    | Self::DirectSuperclasses
+                    | Self::AuthoredArguments
+                    | Self::OrderedInputs
             ) && matches!(
                 instruction,
                 Instr::CallAutomaticStatement { .. }
@@ -125,13 +179,16 @@ impl InstructionWireRevision {
                 ..
             } = instruction
             {
-                if !matches!(self, Self::DirectSuperclasses | Self::AuthoredArguments) {
+                if !matches!(
+                    self,
+                    Self::DirectSuperclasses | Self::AuthoredArguments | Self::OrderedInputs
+                ) {
                     return Err("older interpreter transport cannot carry direct superclass lists");
                 }
                 instruction.class_parents()?;
             }
             if let Instr::CallAuthoredFree { .. } = instruction {
-                if self != Self::AuthoredArguments {
+                if !matches!(self, Self::AuthoredArguments | Self::OrderedInputs) {
                     return Err(
                         "older interpreter transport cannot carry authored free-call arguments",
                     );
@@ -143,7 +200,7 @@ impl InstructionWireRevision {
                 .iter()
                 .any(BytecodeSubscriptStep::has_authored_arguments)
             {
-                if self != Self::AuthoredArguments {
+                if !matches!(self, Self::AuthoredArguments | Self::OrderedInputs) {
                     return Err(
                         "older interpreter transport cannot carry authored dotted-call arguments",
                     );

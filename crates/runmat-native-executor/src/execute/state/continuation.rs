@@ -389,6 +389,11 @@ impl HostState {
         frame: &runmat_native_codegen::NativeFrameState,
         site: &runmat_native_codegen::NativeMirSite,
     ) -> NativeExecutorResult<MaterializedFrame> {
+        if self.transient_ordered_product {
+            return Err(NativeExecutorError::Executable(
+                "ordered native execution has no deoptimization continuation contract".into(),
+            ));
+        }
         if frame.point.function != self.function.portable_id
             || site.point.function != self.function.portable_id
         {

@@ -9,6 +9,10 @@ mod entrypoint;
 mod graph_codec;
 #[path = "unit_admission/graph_static.rs"]
 mod graph_static;
+#[path = "unit_admission/ordered_inputs.rs"]
+mod ordered_inputs;
+#[cfg(test)]
+pub(crate) use ordered_inputs::fixture as ordered_input_fixture;
 #[path = "unit_admission/retained_code.rs"]
 mod retained_code;
 #[path = "unit_admission/retained_source_owner.rs"]
@@ -61,6 +65,7 @@ pub struct AdmittedExecutableUnit {
 pub struct RuntimeBoundExecutableUnit {
     admission: Option<UnitAdmissionIdentity>,
     canonical_v3: Option<Arc<[u8]>>,
+    staged_ordered_code: Option<std::rc::Rc<crate::SelectedExecutableCode>>,
     selected_source_map: Option<runmat_execution::ExecutableSourceMapV2>,
     selected_source_owner: Option<runmat_runtime::source_context::SelectedProgramSourceOwner>,
     bytecode: Bytecode,
@@ -252,6 +257,23 @@ impl AdmittedExecutableUnit {
         ),
         ExecutableUnitAdmissionError,
     > {
+        let staged_ordered_code = if self.registry.artifact_revision
+            == crate::InstructionWireRevision::OrderedInputs
+        {
+            if self.envelope.manifest.interop != runmat_types::InteropManifest::empty()
+                || bundle.is_some()
+            {
+                return Err(ExecutableUnitAdmissionError::SourceBinding(
+                    "staged ordered compiler products do not yet admit a foreign archive".into(),
+                ));
+            }
+            Some(
+                crate::SelectedExecutableCode::from_admitted(&self)
+                    .map_err(ExecutableUnitAdmissionError::SourceBinding)?,
+            )
+        } else {
+            None
+        };
         let runtime = super::unit_sources::bind_unit_sources(
             &self.envelope,
             &self.source_map,
@@ -322,6 +344,7 @@ impl AdmittedExecutableUnit {
                     interop: self.envelope.manifest.interop,
                 }),
                 canonical_v3: Some(self.canonical_v3),
+                staged_ordered_code,
                 selected_source_map: Some(self.source_map),
                 selected_source_owner: Some(source_owner),
                 bytecode: self.bytecode,
@@ -355,7 +378,17 @@ impl RuntimeBoundExecutableUnit {
         if self.declares_interop {
             return Err("dynamic selected foreign unit needs its checked archive receipt".into());
         }
-        let product = crate::SelectedExecutableProduct::admit(Arc::clone(bytes), owner.clone())?;
+        let product = if let Some(code) = &self.staged_ordered_code {
+            crate::SelectedExecutableProduct::bind_admitted_code(
+                code.clone(),
+                owner.clone(),
+                None,
+                None,
+                None,
+            )?
+        } else {
+            crate::SelectedExecutableProduct::admit(Arc::clone(bytes), owner.clone())?
+        };
         let ids = self.registry.functions.keys().copied().collect::<Vec<_>>();
         self.registry
             .attach_current_selected_executable_product(ids.iter().copied(), product)
@@ -500,6 +533,7 @@ impl RuntimeBoundExecutableUnit {
         Self {
             canonical_v3: None,
             admission: None,
+            staged_ordered_code: None,
             selected_source_map: None,
             selected_source_owner: None,
             bytecode: Bytecode::with_instructions(Vec::new(), 0),
@@ -612,9 +646,8 @@ pub fn admit_executable_unit(
         .program
         .validate_current_compiler()
         .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
-    if let Some(message) = super::unsupported_executable_revisions(&admission.revisions) {
-        return Err(ExecutableUnitAdmissionError::ComponentRevisions(message));
-    }
+    super::executable_wire_revision(&admission.revisions)
+        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let envelope = ExecutableUnitEnvelope::from_canonical_bytes(bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
     let supported_sections = runmat_execution::ExecutableSectionSupport::known([
@@ -626,14 +659,21 @@ pub fn admit_executable_unit(
         .manifest
         .validate_for(&supported_sections)
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
-    if let Some(message) = super::unsupported_executable_revisions(&envelope.manifest.revisions) {
-        return Err(ExecutableUnitAdmissionError::ComponentRevisions(message));
-    }
+    let wire_revision = super::executable_wire_revision(&envelope.manifest.revisions)
+        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let mir_payload = envelope
         .component(ExecutableComponentKind::Mir)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
-    let mir = serde_json::from_slice(&mir_payload.bytes)
+    let mir: runmat_mir::MirAssembly = serde_json::from_slice(&mir_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidMir)?;
+    let has_ordered_inputs = wire_revision == crate::InstructionWireRevision::OrderedInputs;
+    if has_ordered_inputs {
+        ordered_inputs::verify_encoding("MIR", &mir, &mir_payload.bytes)
+            .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+    } else {
+        mir.verify_legacy_function_inputs()
+            .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
+    }
     let analysis_payload = envelope
         .component(ExecutableComponentKind::Analysis)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("analysis"))?;
@@ -651,15 +691,6 @@ pub fn admit_executable_unit(
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("bytecode"))?;
     let mut bytecode: Bytecode = serde_json::from_slice(&bytecode_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidBytecode)?;
-    let wire_revision = crate::InstructionWireRevision::from_pair(
-        envelope.manifest.revisions.bytecode_schema,
-        envelope.manifest.revisions.function_registry_schema,
-    )
-    .ok_or_else(|| {
-        ExecutableUnitAdmissionError::ComponentRevisions(
-            "unsupported paired bytecode/function registry revision".into(),
-        )
-    })?;
     wire_revision
         .validate_bytecode(&bytecode)
         .map_err(|message| ExecutableUnitAdmissionError::ComponentRevisions(message.into()))?;
@@ -695,6 +726,20 @@ pub fn admit_executable_unit(
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("VM layout"))?;
     let layout = serde_json::from_slice(&layout_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidLayout)?;
+    if has_ordered_inputs {
+        ordered_inputs::verify_encoding("bytecode", &bytecode, &bytecode_payload.bytes)
+            .and_then(|_| {
+                ordered_inputs::verify_encoding(
+                    "function registry",
+                    &registry,
+                    &registry_payload.bytes,
+                )
+            })
+            .and_then(|_| {
+                ordered_inputs::verify_encoding("VM layout", &layout, &layout_payload.bytes)
+            })
+            .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+    }
     let source_map_payload = envelope
         .component(ExecutableComponentKind::SourceMap)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("source map"))?;
@@ -711,6 +756,17 @@ pub fn admit_executable_unit(
     )?;
     let (static_imports, linked_native_imports) =
         static_import::admit(&envelope, &bytecode, &registry)?;
+    if has_ordered_inputs {
+        ordered_inputs::hydrate(
+            &envelope.manifest,
+            &source_map,
+            &mir,
+            &analysis,
+            &layout,
+            &mut registry,
+        )
+        .map_err(ExecutableUnitAdmissionError::SourceBinding)?;
+    }
     // The validated MIR, registry and layout share this admitted unit. Wire
     // reconstruction cannot supply a local compiler spawn certificate.
     for body in registry.functions.values_mut() {

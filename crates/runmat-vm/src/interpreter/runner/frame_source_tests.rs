@@ -101,6 +101,375 @@ fn call_frame_basis_uses_selected_body_or_exact_script_table() {
 }
 
 #[test]
+fn ordered_semantic_entry_preserves_positions_source_and_legacy_frame() {
+    use crate::program_execution::ordered_input_fixture::{self as fixture, OrderedFixture};
+    use crate::InstructionWireRevision::{DisplayFacts, OrderedInputs};
+    use runmat_runtime::{call::RootedFunctionArguments, execution::RootedValues};
+    use runmat_types::{
+        FunctionInputLayout,
+        FunctionInputTarget::{Bind, Ignore},
+        OrderedFunctionInputs,
+    };
+    let source = r#"
+function [counts, result] = selected(x, y)
+    arguments
+        x (1,1) double {mustBePositive}
+        y (1,1) double = 5
+    end
+    if x > 40
+        error('ordered fixture source');
+    end
+    counts = 10 * nargin + nargout;
+    result = x + y;
+end
+function result = variadic(x, varargin)
+    result = x + varargin{1} + nargin;
+end
+"#;
+    let ast = runmat_parser::parse(source).unwrap();
+    let mut hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+    let mut mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+    let layout = crate::derive_layout(&hir.assembly, &mir).unwrap();
+    let analysis = runmat_mir::analysis::analyze_assembly(&mir);
+    let mut registry = FunctionRegistry::new(
+        crate::compile_semantic_function_registry(&hir.assembly, &mir).unwrap(),
+    );
+    let selected = hir
+        .assembly
+        .functions
+        .iter()
+        .find(|body| body.name.0 == "selected")
+        .unwrap()
+        .id;
+    let variadic = hir
+        .assembly
+        .functions
+        .iter()
+        .find(|body| body.name.0 == "variadic")
+        .unwrap()
+        .id;
+    let fixture = OrderedFixture {
+        source,
+        entry: selected,
+        analysis: &analysis,
+        layout: &layout,
+    };
+    let program = fixture.program();
+    for body in registry.functions.values_mut() {
+        assert_eq!(
+            body.source_id,
+            Some(crate::BytecodeSourceRef::Program(ProgramSourceId(0))),
+        );
+        body.source_file = Some(fixture::SOURCE_PATH.into());
+        body.binding_origin = Some(
+            runmat_execution::FunctionBindingOrigin::from_revision(
+                &program,
+                body.portable_function,
+            )
+            .unwrap(),
+        );
+    }
+    let legacy_bytes = fixture
+        .envelope(&mir, &registry, DisplayFacts)
+        .canonical_bytes()
+        .unwrap();
+    let legacy = crate::admit_executable_unit(&legacy_bytes).unwrap();
+    let compiled = legacy.registry().get_current(selected).unwrap();
+    assert!(compiled.ordered_inputs.is_none());
+    let body_bytes = fixture::json(compiled);
+    let abi_bytes = legacy
+        .envelope()
+        .component(runmat_execution::ExecutableComponentKind::VmLayout)
+        .unwrap()
+        .bytes
+        .clone();
+    let legacy_fingerprint = crate::semantic_definition_fingerprint(compiled).unwrap();
+
+    // Stage the checked ignored positions on actual compiler-owned bodies.
+    for function in [selected, variadic] {
+        let abi = &mut mir.bodies.get_mut(&function).unwrap().abi;
+        let (positions, minimum) = if function == selected {
+            (
+                vec![
+                    Ignore,
+                    Bind(abi.fixed_inputs[0]),
+                    Ignore,
+                    Bind(abi.fixed_inputs[1]),
+                ],
+                2,
+            )
+        } else {
+            (vec![Ignore, Bind(abi.fixed_inputs[0]), Ignore], 0)
+        };
+        let shape =
+            FunctionInputLayout::checked(function, positions, minimum, abi.varargin).unwrap();
+        abi.ordered_inputs = OrderedFunctionInputs::from_layout(&shape);
+        hir.assembly
+            .functions
+            .iter_mut()
+            .find(|candidate| candidate.id == function)
+            .unwrap()
+            .abi
+            .ordered_inputs = abi.ordered_inputs.clone();
+    }
+    let selected_mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+    let selected_analysis = runmat_mir::analysis::analyze_assembly(&selected_mir);
+    // Every compiler entry now preserves the ordered declaration.
+    let semantic = crate::compile_semantic_function_registry_with_analysis(
+        &hir.assembly,
+        &selected_mir,
+        &selected_analysis,
+    )
+    .unwrap();
+    assert!(semantic[&selected].ordered_inputs.is_some());
+    let (mut live_registry, _) = crate::compile_function_registry_with_layout(
+        &hir.assembly,
+        &selected_mir,
+        &selected_analysis,
+    )
+    .unwrap();
+    assert!(crate::encode_interpreter_program_v2(&live_registry).is_err());
+    let live = live_registry.functions.get_mut(&selected).unwrap();
+    let previous_proof = std::sync::Arc::clone(
+        live.ordered_inputs
+            .as_ref()
+            .expect("emitted ordered function proof"),
+    );
+    assert!(live.verify_ordered_inputs().is_ok());
+    let origin =
+        runmat_execution::FunctionBindingOrigin::from_revision(&program, live.portable_function)
+            .unwrap();
+    live.attach_compiler_binding_origin(origin).unwrap();
+    assert_eq!(live.binding_origin, Some(origin));
+    assert!(previous_proof.verify_entry(live).is_err());
+    assert!(live
+        .ordered_inputs
+        .as_ref()
+        .unwrap()
+        .verify_entry(live)
+        .is_ok());
+    assert!(live
+        .attach_compiler_binding_origin(runmat_execution::FunctionBindingOrigin {
+            program: runmat_execution::Digest::sha256("different selected product"),
+            ..origin
+        })
+        .is_err());
+    assert!(live.verify_ordered_inputs().is_ok());
+    let old_marked = fixture
+        .envelope(&mir, &registry, DisplayFacts)
+        .canonical_bytes()
+        .unwrap();
+    assert!(fixture::admit(&old_marked)
+        .unwrap_err()
+        .to_string()
+        .contains("requires ordered"));
+    let staged_bytes = fixture
+        .envelope(&mir, &registry, OrderedInputs)
+        .canonical_bytes()
+        .unwrap();
+    crate::admit_executable_unit(&staged_bytes).expect("ordinary admission accepts the ordered wire");
+    let unselected = registry
+        .get_current(variadic)
+        .unwrap()
+        .binding_origin
+        .unwrap();
+    let staged_product = std::sync::Arc::<[u8]>::from(staged_bytes.clone());
+    let selected_product = crate::SelectedExecutableCode::admit(staged_product).unwrap();
+    assert!(selected_product.body_digest(unselected).is_some());
+
+    // The full declaration/analysis/layout components are retained for this
+    // function-only projection. The sibling's body is not selected.
+    let mut selected_registry = registry.clone();
+    assert!(selected_registry.remove(variadic).is_some());
+    let selected_only = fixture.envelope(&mir, &selected_registry, OrderedInputs);
+    let code =
+        crate::SelectedExecutableCode::admit(selected_only.canonical_bytes().unwrap().into())
+            .unwrap();
+    assert!(code.body_digest(origin).is_some());
+    assert!(code.body_digest(unselected).is_none());
+
+    let mut claimed = selected_only;
+    claimed
+        .manifest
+        .regions
+        .push(fixture::claim_region(unselected.function));
+    let error = crate::SelectedExecutableCode::admit(claimed.canonical_bytes().unwrap().into())
+        .unwrap_err();
+    assert!(
+        error.contains("absent from the executable registry"),
+        "{error}"
+    );
+
+    let mut damaged_layout = layout.clone();
+    damaged_layout
+        .functions
+        .get_mut(&variadic)
+        .unwrap()
+        .local_count = 0;
+    let damaged = OrderedFixture {
+        layout: &damaged_layout,
+        ..fixture
+    }
+    .envelope(&mir, &selected_registry, OrderedInputs);
+    let error = crate::SelectedExecutableCode::admit(damaged.canonical_bytes().unwrap().into())
+        .unwrap_err();
+    assert!(error.contains("VM binding slot"), "{error}");
+
+    let staged = fixture::admit(&staged_bytes).unwrap();
+    let compiled = staged.registry().get_current(selected).unwrap();
+    assert_eq!(
+        compiled
+            .ordered_inputs
+            .as_ref()
+            .unwrap()
+            .targets()
+            .fixed()
+            .len(),
+        4
+    );
+    // The proof is attached to the decoded definition, not a second wire
+    // declaration in either its portable body or its VM frame layout.
+    assert_eq!(fixture::json(compiled), body_bytes);
+    assert_eq!(
+        staged
+            .envelope()
+            .component(runmat_execution::ExecutableComponentKind::VmLayout,)
+            .unwrap()
+            .bytes,
+        abi_bytes
+    );
+    assert_ne!(
+        crate::semantic_definition_fingerprint(compiled).unwrap(),
+        legacy_fingerprint
+    );
+    assert_ne!(
+        staged.admitted_semantic_body_digests().unwrap(),
+        legacy.admitted_semantic_body_digests().unwrap()
+    );
+    assert!(crate::encode_interpreter_program_v2(staged.registry()).is_err());
+
+    let mut replaced_owner = compiled.clone();
+    replaced_owner.definition_owner = std::sync::Arc::default();
+    assert!(replaced_owner.verify_ordered_inputs().is_err());
+    let mut remapped = compiled.clone();
+    let reissued = std::sync::Arc::default();
+    remapped.replace_definition_owner(reissued).unwrap();
+    let destination = runmat_hir::FunctionId(800);
+    crate::remap_closed_session_function(
+        &mut remapped,
+        destination,
+        &HashMap::from([(selected, destination)]),
+    )
+    .unwrap();
+    let inputs = remapped.ordered_inputs.as_ref().unwrap();
+    assert!(!std::sync::Arc::ptr_eq(
+        compiled.ordered_inputs.as_ref().unwrap(),
+        inputs
+    ));
+    assert_eq!(inputs.targets().function(), destination);
+    assert!(remapped.verify_ordered_inputs().is_ok());
+    assert!(inputs.verify_entry(compiled).is_err());
+
+    let fresh_runtime = || {
+        runmat_runtime::context::RuntimeContext::new(Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ))
+    };
+    let legacy = legacy.bind_runtime_sources(fresh_runtime()).unwrap();
+    let mut staged = staged.bind_runtime_sources(fresh_runtime()).unwrap();
+    staged.attach_local_selected_product().unwrap();
+    let body = staged.registry().get_current(selected).unwrap();
+    let refusal = serde_json::to_vec(body).unwrap_err();
+    assert!(refusal
+        .to_string()
+        .contains("session source authority cannot enter portable bytecode"));
+    let run = |unit: &crate::RuntimeBoundExecutableUnit,
+               function: runmat_hir::FunctionId,
+               values,
+               count| {
+        let runtime = unit.runtime();
+        futures::executor::block_on(invoke_rooted_semantic_function(
+            function.0,
+            RootedFunctionArguments::ordinary(RootedValues::in_context(values, runtime).unwrap()),
+            count,
+            unit.registry(),
+            runtime.clone(),
+            FunctionExecutionOptions::ordinary(None),
+            None,
+        ))
+    };
+    let input = |x| vec![Value::string("ignored"), Value::Num(x)];
+    assert_eq!(
+        run(&staged, selected, input(7.), 2).unwrap().as_slice(),
+        &[Value::Num(22.), Value::Num(12.)]
+    );
+    assert_eq!(
+        run(&legacy, selected, vec![Value::Num(7.)], 1)
+            .unwrap()
+            .as_slice(),
+        &[Value::Num(11.)]
+    );
+    let missing = run(&staged, selected, vec![Value::string("ignored")], 2).unwrap_err();
+    assert_eq!(missing.identifier(), Some("RunMat:NotEnoughInputs"));
+    let invalid = run(&staged, selected, input(-1.), 2).unwrap_err();
+    assert_eq!(
+        invalid.identifier(),
+        Some("RunMat:ArgumentValidationFunction")
+    );
+    assert!(invalid.message().contains("argument #2"));
+    let error = run(&staged, selected, input(41.), 1).unwrap_err();
+    let runtime = staged.runtime();
+    assert!(error.context.call_frames.iter().any(|frame| {
+        frame.function == "selected"
+            && frame.source_id == runtime.program_source_id(ProgramSourceId(0)).map(|id| id.0)
+    }));
+    let args = vec![
+        Value::string("ignored"),
+        Value::Num(3.),
+        Value::string("ignored"),
+        Value::Num(8.),
+    ];
+    assert_eq!(
+        run(&staged, variadic, args, 1).unwrap().as_slice(),
+        &[Value::Num(15.)]
+    );
+    let origin = body.binding_origin.unwrap();
+    let prior_owner = std::sync::Arc::clone(&body.definition_owner);
+    let runtime = runtime.clone();
+    let retained = crate::prepare_retained_callable_units(
+        &runtime,
+        &FunctionRegistry::default(),
+        vec![staged],
+        crate::RetainedCallableStageLimits {
+            max_units: 1,
+            max_functions: 4,
+            max_instructions: 512,
+        },
+    )
+    .unwrap();
+    let info = retained
+        .exact_origin_facts()
+        .iter()
+        .find(|info| info.binding_origin == Some(origin))
+        .unwrap();
+    let (_, owner) = info
+        .definition_owners
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|(function, _)| *function == info.function)
+        .unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&prior_owner, owner));
+    let lease = runmat_value::FunctionDefinitionOwner::issue(owner, info.function);
+    let retained_body = retained
+        .registry()
+        .get_owned(runmat_hir::FunctionId(info.function), &lease)
+        .unwrap();
+    assert!(retained_body.ordered_inputs.is_some());
+    assert!(retained_body.verify_ordered_inputs().is_ok());
+}
+
+#[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn semantic_profiler_records_selected_bodies_nested_parents_and_language_error_exit() {
     use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode};

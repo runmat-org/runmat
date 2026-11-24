@@ -10,7 +10,7 @@ use std::rc::Rc;
 use runmat_execution::{
     ExecutableEntrypointKind, FunctionBindingOrigin, LanguageCompatibilityMode,
 };
-use runmat_parser::{parse_with_function_help, CompatMode, ParserOptions, Stmt};
+use runmat_parser::{parse_with_function_help_profile, CompatMode, ParserOptions, Stmt};
 use runmat_runtime::call::descriptor::RepeatableCallable;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
@@ -258,7 +258,8 @@ impl SelectedBuildFile {
             LanguageCompatibilityMode::Strict => CompatMode::Strict,
         };
         let source = &executable.source().text;
-        let (parsed, help) = parse_with_function_help(source, ParserOptions::new(compatibility))
+        let parser_options = ParserOptions::new(compatibility);
+        let (parsed, help) = parse_with_function_help_profile(source, parser_options.into())
             .map_err(|e| format!("cannot read selected build-file declarations: {e}"))?;
         let parsed_functions = parsed
             .body

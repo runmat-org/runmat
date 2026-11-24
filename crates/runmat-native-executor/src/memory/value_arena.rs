@@ -13,7 +13,7 @@ use runmat_value::{
 };
 use std::alloc::{alloc, Layout};
 
-use runmat_runtime::call::CapturedValueLease;
+use runmat_runtime::call::{BuiltinArguments, CapturedValueLease};
 use runmat_runtime::workspace::WorkspaceSlotReadLease;
 
 use crate::{NativeExecutorError, NativeExecutorResult};
@@ -35,6 +35,12 @@ enum EntryValue {
     Owned(Value),
     Retained(WorkspaceSlotReadLease),
     Capture(CapturedValueLease),
+    /// A direct invocation ordinal borrows its caller-owned payload and
+    /// roots. This token never makes the value a callee workspace binding.
+    SuppliedArgument {
+        owner: std::rc::Rc<BuiltinArguments>,
+        ordinal: usize,
+    },
     /// A non-owning view of one element of an invocation-owned `varargin`.
     /// The parent's arena reference is retained until this entry is released.
     CellElement {
@@ -51,6 +57,9 @@ impl EntryValue {
             Self::Owned(value) => value,
             Self::Retained(lease) => lease.value(),
             Self::Capture(lease) => lease.value(),
+            Self::SuppliedArgument { owner, ordinal } => {
+                owner.get(*ordinal).expect("admitted original argument")
+            }
             Self::CellElement { .. } => return 0,
         };
         match value {
@@ -68,6 +77,9 @@ impl EntryValue {
             Self::Owned(value) => value,
             Self::Retained(lease) => lease.value(),
             Self::Capture(lease) => lease.value(),
+            Self::SuppliedArgument { owner, ordinal } => {
+                owner.get(*ordinal).expect("admitted original argument")
+            }
             Self::CellElement { .. } => unreachable!("cell element resolves through arena"),
         }
     }
@@ -206,6 +218,23 @@ impl ValueArena {
         runtime: Option<&RuntimeContext>,
     ) -> NativeExecutorResult<NativeValueRef> {
         self.insert_entry(EntryValue::Capture(lease), runtime)
+    }
+
+    pub(crate) fn insert_supplied_argument(
+        &mut self,
+        owner: std::rc::Rc<BuiltinArguments>,
+        ordinal: usize,
+        runtime: &RuntimeContext,
+    ) -> NativeExecutorResult<NativeValueRef> {
+        if owner.get(ordinal).is_none() {
+            return Err(NativeExecutorError::Host(
+                "direct argument is absent from its original rooted owner".into(),
+            ));
+        }
+        self.insert_entry(
+            EntryValue::SuppliedArgument { owner, ordinal },
+            Some(runtime),
+        )
     }
 
     pub(crate) fn insert_cell_element(

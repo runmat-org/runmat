@@ -467,14 +467,16 @@ impl SelectedGraphPrimary {
                     .unit
                     .as_ref()
                     .ok_or_else(|| "retained graph product has no indexed V3 bytes".to_string())?;
+                let imports = self
+                    .static_targets
+                    .iter()
+                    .map(|target| target.import)
+                    .collect();
                 let envelope = unit.portable_primary_source_envelope_with_static_imports(
                     &self.current_functions,
                     self.primary_source,
                     self.interop.clone(),
-                    self.static_targets
-                        .iter()
-                        .map(|target| target.import)
-                        .collect(),
+                    imports,
                 )?;
                 envelope
                     .canonical_bytes()
