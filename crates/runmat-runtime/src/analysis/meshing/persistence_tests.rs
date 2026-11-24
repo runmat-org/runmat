@@ -20,7 +20,6 @@ fn immutable_mesh_collision_uses_the_installed_virtual_provider() {
         artifact_root: Some(root.clone()),
         study_artifact_root: Some(root.join("studies")),
         publication_staging_bytes: Some(crate::analysis::tests::TEST_ADMITTED_RUN_MEMORY_BYTES),
-        ..Default::default()
     })
     .unwrap();
     super::super::storage::configure_artifact_store(

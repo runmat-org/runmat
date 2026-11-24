@@ -1,9 +1,9 @@
 //! Provider-independent contracts shared by runtime hosts and project authorities.
 pub use runmat_workspace_contracts::{
-    budget_exceeded, publication_digest, WorkspaceBudget, WorkspaceBudgetError,
-    WorkspaceBudgetExceeded, WorkspaceCaptureRequest, WorkspaceEdit, WorkspaceFile,
-    WorkspacePublicationId, WorkspacePublicationOutcome, WorkspacePublicationReceipt,
-    WorkspacePublicationRequest, WorkspaceRevision, WorkspaceSnapshot,
+    budget_exceeded, platform_ceiling_bytes, publication_digest, WorkspaceBudget,
+    WorkspaceBudgetError, WorkspaceBudgetExceeded, WorkspaceCaptureRequest, WorkspaceEdit,
+    WorkspaceFile, WorkspacePublicationId, WorkspacePublicationOutcome,
+    WorkspacePublicationReceipt, WorkspacePublicationRequest, WorkspaceRevision, WorkspaceSnapshot,
 };
 
 pub mod streaming;

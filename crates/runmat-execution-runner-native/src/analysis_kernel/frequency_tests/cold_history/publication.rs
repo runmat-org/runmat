@@ -66,7 +66,6 @@ pub(super) fn publish(
         artifact_root: Some(root.join("artifacts")),
         study_artifact_root: Some(root.join("studies")),
         publication_staging_bytes: Some(crate::publication_staging_bytes().unwrap()),
-        ..Default::default()
     })
     .unwrap();
     runmat_runtime::analysis::storage::configure_artifact_store(
@@ -145,7 +144,6 @@ pub(super) fn publish(
         artifact_root: Some(root.join("artifacts")),
         study_artifact_root: Some(root.join("studies")),
         publication_staging_bytes: Some(crate::publication_staging_bytes().unwrap()),
-        ..Default::default()
     })
     .unwrap();
     let prepared = runmat_runtime::analysis::prepare_structural_study_publication(

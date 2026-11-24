@@ -97,7 +97,6 @@ fn canonical_publication_reopens_and_failed_operations_do_not_publish() {
             study_artifact_root: Some(root.join("studies")),
             // The memory this test host admits for the run.
             publication_staging_bytes: Some(128 * 1024 * 1024),
-            ..FeaRuntimeConfig::default()
         })
         .unwrap();
         configure_artifact_store(AnalysisArtifactStoreConfig::Filesystem { root }).unwrap();

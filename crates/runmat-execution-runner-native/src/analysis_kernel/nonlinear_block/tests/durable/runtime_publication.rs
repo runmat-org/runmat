@@ -103,7 +103,6 @@ fn publisher() {
         artifact_root: Some(directory.join("artifacts")),
         study_artifact_root: Some(directory.join("studies")),
         publication_staging_bytes: Some(crate::publication_staging_bytes().unwrap()),
-        ..Default::default()
     };
     analysis::configure_fea_runtime(FeaRuntimeConfig {
         publication_staging_bytes: Some(1),
