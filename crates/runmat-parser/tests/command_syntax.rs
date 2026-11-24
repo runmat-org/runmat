@@ -79,8 +79,22 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
         }),
     );
 
+    // `-tasks all` lists grouped tasks too; it is a listing, once.
+    for source in [
+        "buildtool -tasks all",
+        "buildtool -tasks all -buildFile b.m",
+    ] {
+        assert!(matches!(
+            command(source),
+            Ok(BuildToolCommand {
+                action: BuildToolAction::List,
+                ..
+            })
+        ));
+    }
+
     for (source, expected_word) in [
-        ("buildtool -tasks all", "all"),
+        ("buildtool -tasks all all", "all"),
         ("buildtool -tasks smoke", "smoke"),
         ("buildtool smoke -tasks", "-tasks"),
         ("buildtool -buildFile", "-buildFile"),

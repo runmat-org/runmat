@@ -131,3 +131,20 @@ fn selected_bare_constructor_uses_dynamic_call_without_shadowing_local_bindings(
             if matches!(&call.callee, HirCallableRef::Function(_))))
     );
 }
+
+#[test]
+fn unbound_dotted_builtin_name_is_a_zero_argument_call() {
+    let ast = parse("t = matlab.buildtool.Task;").unwrap();
+    let assembly = lower(&ast, &LoweringContext::empty()).unwrap().assembly;
+    let body = &assembly.functions[assembly.entrypoints[0].target.0]
+        .body
+        .statements;
+    let HirStmtKind::Assign(_, value, _) = &body[0].kind else {
+        panic!("expected an assignment, got {:?}", body[0].kind);
+    };
+    assert!(
+        matches!(&value.kind, HirExprKind::Call(call) if call.args.is_empty()),
+        "{:?}",
+        value.kind
+    );
+}

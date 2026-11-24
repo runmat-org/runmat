@@ -96,6 +96,7 @@ fn parse_words(
 ) -> Result<BuildToolCommand, BuildToolArgumentError> {
     let mut build_file = None;
     let mut listing = false;
+    let mut listed_all = false;
     let mut continue_on_failure = false;
     let mut requested = Vec::new();
     let mut skip = Vec::new();
@@ -155,12 +156,9 @@ fn parse_words(
                     format!("unsupported buildtool option {option:?}"),
                 ));
             }
-            "all" if listing => {
-                return Err(argument_error(
-                    span,
-                    "buildtool -tasks all requires delegated task groups",
-                ));
-            }
+            // `-tasks all` also lists the tasks inside task groups. A plan
+            // without task groups lists the same tasks as `-tasks`.
+            "all" if listing && !listed_all => listed_all = true,
             _ if listing => {
                 return Err(argument_error(span, "-tasks does not select named tasks"));
             }

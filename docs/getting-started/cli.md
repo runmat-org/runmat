@@ -425,7 +425,20 @@ Pass `--skip TASK` to omit that task's actions from this run. Repeat the option 
 
 This command runs local tasks serially. It does not support task arguments or groups, incremental builds, continuing after a failure, configurable verbosity, starter BuildFile generation, parallel execution, or Test Browser output.
 
-An ordinary native foreground script can use MATLAB command syntax with a task name or an option: `buildtool package -skip check`, `buildtool -tasks`, or `buildtool -buildFile 'tools'`. The last form runs the selected file's defaults. These statements preserve `ans` and ordinary function resolution. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. A bare `buildtool` statement, function-call syntax, and `matlab.buildtool.Plan.load` or `Plan.run` are unavailable.
+A native foreground script can run the same tasks with the MATLAB `buildtool` command:
+
+```matlab
+buildtool                                  % run DefaultTasks
+buildtool package -skip check              % run named tasks, skip one
+buildtool fail check -continueOnFailure    % keep going after a failure
+buildtool -tasks                           % list tasks; -tasks all lists the same tasks
+buildtool -buildFile 'tools'               % select another BuildFile or folder
+buildtool("package", "-skip", "check")     % function form with literal text arguments
+```
+
+These statements request no output and leave `ans` unchanged. A variable, local function or path function named `buildtool` takes precedence, as in MATLAB. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. In a script, `plan = matlab.buildtool.Plan.load` loads the nearest BuildFile's Plan and `result = run(plan, ...)` runs it and returns a `matlab.buildtool.BuildResult`.
+
+The language route does not yet accept task arguments in command syntax (`buildtool test("tests")`), function-form arguments held in variables, `-verbosity`, `-parallel`, `-init` or `-ui`.
 
 ## Color and Terminal Output
 

@@ -17,7 +17,7 @@ impl SessionProgramService {
         let frame = self.build_tool_frame.borrow().clone()?;
         if source.resolve_in(runtime) != Some(frame.source)
             || frame.check_frame(runtime).is_err()
-            || command_words(&frame.command_unit, span)?.len() != word_count
+            || command_words(&frame.command_unit, span)?.1.len() != word_count
         {
             return None;
         }
@@ -34,14 +34,20 @@ impl SessionProgramService {
         let frame = self.build_tool_command_at(&runtime, source, span, word_count)?;
         let prepare = || {
             frame.check(&runtime)?;
-            let words = command_words(&frame.command_unit, span).ok_or_else(frame_required)?;
+            let (syntax, words) =
+                command_words(&frame.command_unit, span).ok_or_else(frame_required)?;
             let command = parse_build_tool_words(
                 words.iter().map(|arg| {
                     let MirCallArg::Single(MirOperand::Constant(MirConstant::String(word))) = arg
                     else {
                         unreachable!("selected literal command word");
                     };
-                    word.0.clone()
+                    match syntax {
+                        // Command words arrive decoded; function-form
+                        // arguments keep their authored text literal.
+                        runmat_hir::CallSyntax::Plain => literal_text(&word.0),
+                        _ => word.0.clone(),
+                    }
                 }),
                 span,
             )
@@ -113,7 +119,15 @@ impl SessionProgramService {
 
 /// Only command words recorded on the primary interpreted entry may execute.
 /// An explicit call, handle, nested source, or equal text supplies no proof.
-fn command_words(unit: &ExecutableUnit, span: Span) -> Option<&[MirCallArg]> {
+/// A bare `buildtool` statement is the command with no words, and the
+/// function form `buildtool("check","-skip","lint")` with literal text
+/// arguments is the same command. The compiler records both as plain calls
+/// to the unresolved name; a binding, local function or path function named
+/// `buildtool` resolves the name first and never reaches this selection.
+fn command_words(
+    unit: &ExecutableUnit,
+    span: Span,
+) -> Option<(runmat_hir::CallSyntax, &[MirCallArg])> {
     let function = unit.bytecode().active_function?;
     let body = unit.mir().bodies.get(&function)?;
     let mut matches = body
@@ -124,15 +138,32 @@ fn command_words(unit: &ExecutableUnit, span: Span) -> Option<&[MirCallArg]> {
             let MirStmtKind::Expr(MirRvalue::Call(call)) = &stmt.kind else {
                 return None;
             };
+            let command_syntax = matches!(
+                call.syntax,
+                runmat_hir::CallSyntax::Command | runmat_hir::CallSyntax::Plain
+            );
             (stmt.span == span
-                && matches!(call.syntax, runmat_hir::CallSyntax::Command)
+                && command_syntax
                 && matches!(&call.callee, MirCallee::Static(CallableIdentity::DynamicName(name)) if name.0 == "buildtool")
                 && call.requested_outputs.known_count() == Some(0)
                 && call.args.iter().all(|arg| {
                     matches!(arg, MirCallArg::Single(MirOperand::Constant(MirConstant::String(_))))
                 }))
-            .then_some(call.args.as_slice())
+            .then_some((call.syntax.clone(), call.args.as_slice()))
         });
     let selected = matches.next()?;
     matches.next().is_none().then_some(selected)
+}
+
+/// The text of a string (`"..."`) or character (`'...'`) literal.
+fn literal_text(literal: &str) -> String {
+    for quote in ['"', '\''] {
+        if let Some(body) = literal
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return body.replace(&format!("{quote}{quote}"), &quote.to_string());
+        }
+    }
+    literal.to_owned()
 }

@@ -148,6 +148,36 @@ fn descriptor_needs_continuation(descriptor: &CallableDescriptor) -> bool {
     semantics.is_none_or(|semantics| semantics.effects.host_callback || semantics.effects.unknown)
 }
 
+/// The source span of a BuildTool command that the foreground program
+/// service selected from the compiler's own command words at this exact call.
+/// Any other call, including one with the same spelling, selects nothing.
+pub fn selected_build_tool_command_span(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    identity: &CallableIdentity,
+    out_count: usize,
+    source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
+    span: Option<runmat_types::Span>,
+    word_count: usize,
+) -> Option<runmat_types::Span> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        span.filter(|span| {
+            out_count == 0
+                && matches!(identity, CallableIdentity::DynamicName(name) if name.0 == "buildtool")
+                && source_ref.is_some_and(|source| {
+                    runtime.service_ports().program().is_some_and(|service| {
+                        service.is_selected_build_tool_command(runtime, source, *span, word_count)
+                    })
+                })
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (runtime, identity, out_count, source_ref, span, word_count);
+        None
+    }
+}
+
 pub struct WorkspaceFirstCallContext<'a> {
     pub runtime: &'a runmat_runtime::context::RuntimeContext,
     pub process_driver: Option<crate::interpreter::process_driver::ProcessDriverHandle>,
@@ -158,6 +188,9 @@ pub struct WorkspaceFirstCallContext<'a> {
     pub out_count: usize,
     pub source_id: Option<runmat_hir::SourceId>,
     pub source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
+    /// A selected BuildTool command span (see
+    /// [`selected_build_tool_command_span`]); `None` for every other call.
+    pub command_span: Option<runmat_types::Span>,
     pub call_arg_spans: Option<runmat_runtime::callsite::CallsiteSpans>,
     pub current_function_name: &'a str,
     pub imports: &'a [(Vec<String>, bool)],
@@ -489,6 +522,7 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         out_count,
         source_id,
         source_ref,
+        command_span,
         call_arg_spans,
         current_function_name,
         imports,
@@ -556,7 +590,7 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         },
         args,
         automatic_statement,
-        None,
+        command_span,
     )
     .await
 }
