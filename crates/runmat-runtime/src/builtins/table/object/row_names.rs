@@ -108,11 +108,17 @@ pub(super) fn select_owned(
 /// R2026a's table append example uses Row4/Row5/Row6 at those output rows.
 /// Only trailing extension with no generated-name collision is qualified here.
 /// The returned axis is the sole replacement passed to the table transaction.
-pub(crate) async fn append_trailing_default_row_names(
+/// Extend a table row-name axis to `target` rows, keeping the source names
+/// in order after `leading` new rows. A new row gets the default name
+/// `RowN`, where N is its position in the result. A default name that equals
+/// an existing name gets the first free `_1`, `_2`, ... suffix, as
+/// `matlab.lang.makeUniqueStrings` does.
+pub(crate) async fn extend_default_row_names(
     runtime: Option<&RuntimeContext>,
     source: &Value,
     rows: usize,
     target: usize,
+    leading: usize,
     owner: Option<&CapturedHostAllocation>,
 ) -> BuiltinResult<RootedValue> {
     let allocation = |cause| {
@@ -133,7 +139,7 @@ pub(crate) async fn append_trailing_default_row_names(
     authority()?;
     let source = RootedValue::in_optional_context(source.clone(), runtime)?;
     if labels(source.value())? != rows || rows == 0 || target <= rows {
-        return Err(invalid_variable("paddata: trailing named-row extension requires a complete nonempty source axis and a larger target"));
+        return Err(invalid_variable("paddata: named-row extension requires a complete nonempty source axis and a larger target"));
     }
     let captured = runtime.zip(owner);
     let stage_text = |value: &Value| match captured {
@@ -173,11 +179,30 @@ pub(crate) async fn append_trailing_default_row_names(
     } else {
         None
     };
+    if leading > target - rows {
+        return Err(invalid_variable(
+            "paddata: leading row count exceeds the added rows",
+        ));
+    }
+    // Source names that look like default names; only these can collide.
+    let mut taken = std::collections::HashSet::new();
+    for index in 0..rows {
+        let value = label(source.value(), index)?;
+        if let Value::String(text) = &value {
+            if let Some(text) = text.as_str().filter(|text| text.starts_with("Row")) {
+                taken.insert(text.to_string());
+            }
+        } else if let Value::CharArray(chars) = &value {
+            if let Some(text) = chars.row_string().filter(|text| text.starts_with("Row")) {
+                taken.insert(text);
+            }
+        }
+    }
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     for index in 0..target {
         authority()?;
-        let text = if index < rows {
-            let value = label(source.value(), index)?;
+        let text = if (leading..leading + rows).contains(&index) {
+            let value = label(source.value(), index - leading)?;
             if !matches!(
                 value,
                 Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
@@ -190,17 +215,6 @@ pub(crate) async fn append_trailing_default_row_names(
             if text.is_empty() {
                 return Err(invalid_variable("paddata: row names must not be empty"));
             }
-            if let Some(suffix) = text.as_str().strip_prefix("Row").filter(|suffix| {
-                !suffix.starts_with('0') && suffix.bytes().all(|byte| byte.is_ascii_digit())
-            }) {
-                if suffix
-                    .parse::<usize>()
-                    .ok()
-                    .is_some_and(|row| row > rows && row <= target)
-                {
-                    return Err(invalid_variable("paddata: row-name collision handling remains unqualified; no replacement name was guessed"));
-                }
-            }
             text
         } else {
             let number = u64::try_from(
@@ -210,7 +224,15 @@ pub(crate) async fn append_trailing_default_row_names(
             )
             .map_err(|_| allocation(HostAllocationError::Overflow))?;
             let digits = stage_text(&Value::Int(runmat_value::IntValue::U64(number)))?;
-            let parts = ["Row", digits.as_str()];
+            let base = format!("Row{}", digits.as_str());
+            let mut unique = base.clone();
+            let mut suffix = 0usize;
+            while taken.contains(&unique) {
+                suffix += 1;
+                unique = format!("{base}_{suffix}");
+            }
+            taken.insert(unique.clone());
+            let parts = [unique.as_str()];
             match captured {
                 Some((runtime, owner)) => {
                     crate::call::argument_text::copy_parts_captured(&parts, runtime, owner)?

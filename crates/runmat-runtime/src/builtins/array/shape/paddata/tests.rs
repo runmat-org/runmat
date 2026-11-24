@@ -811,22 +811,51 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
         .unwrap();
         assert_eq!(unchanged.value(), &source);
     }
-    for side in ["leading", "both"] {
-        assert!(run_container(
-            &source,
+    let row_names = |value: &Value| -> Vec<String> {
+        let Value::Object(table) = value else {
+            panic!("named table")
+        };
+        let Some(Value::Struct(props)) = table.property("Properties") else {
+            panic!("properties")
+        };
+        let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+            panic!("row names")
+        };
+        names
+            .data()
+            .iter()
+            .map(|name| name.as_str().unwrap().to_string())
+            .collect()
+    };
+    let named = named_table_padding_fixture(&["Thomas", "Gordon", "Percy"], false);
+    for (side, expected) in [
+        (
+            "leading",
+            ["Row1", "Row2", "Row3", "Thomas", "Gordon", "Percy"],
+        ),
+        (
+            "both",
+            ["Row1", "Thomas", "Gordon", "Percy", "Row5", "Row6"],
+        ),
+    ] {
+        let padded = run_container(
+            &named,
             &Value::Num(6.),
-            &[Value::from("Side"), Value::from(side)]
+            &[Value::from("Side"), Value::from(side)],
         )
-        .is_err());
+        .unwrap();
+        assert_eq!(row_names(padded.value()), expected, "{side}");
     }
-    assert!(run_container(
+    let collided = run_container(
         &named_table_padding_fixture(&["Row4", "Gordon", "Percy"], false),
-        &Value::Num(6.),
-        &[]
+        &Value::Num(5.),
+        &[],
     )
-    .unwrap_err()
-    .message()
-    .contains("collision"));
+    .unwrap();
+    assert_eq!(
+        row_names(collided.value()),
+        ["Row4", "Gordon", "Percy", "Row4_1", "Row5"]
+    );
     let plus = named_table_padding_fixture(&["Row+4", "Row04", "Percy"], true);
     let result = run_container(&plus, &Value::Num(4.), &[]).unwrap();
     let Value::Object(table) = result.value() else {
@@ -869,11 +898,12 @@ fn managed_named_row_extension_refunds_rejected_prefixes() {
         );
         let owner =
             crate::context::host_allocation::CapturedHostAllocation::capture(&runtime).unwrap();
-        let error = block_on(crate::builtins::table::append_trailing_default_row_names(
+        let error = block_on(crate::builtins::table::extend_default_row_names(
             Some(&runtime),
             &source,
             3,
             6,
+            0,
             Some(&owner),
         ))
         .unwrap_err();
