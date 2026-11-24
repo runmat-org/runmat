@@ -2108,7 +2108,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         Id::new("label-weight"),
                         frame,
                         false,
-                        &ControlColors::from_palette(&palette),
+                        &ControlColors::from_palette(palette),
                     )
                     .is_none());
                 });
