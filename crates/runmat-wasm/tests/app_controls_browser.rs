@@ -10,6 +10,8 @@ use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
+// This target uses only the session and execution helpers.
+#[allow(dead_code)]
 #[path = "support/symptom_regressions_shared.rs"]
 mod shared;
 
