@@ -349,6 +349,176 @@ fprintf('BATCH_OPTIONS_OK\n');
     );
 }
 
+/// A Script job calls the user functions it names, found on the job's path
+/// (the job's folder, AdditionalPaths and the client path).
+#[test]
+fn batch_script_jobs_call_user_functions_from_the_job_path() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    for folder in ["work", "extra", "client_lib"] {
+        fs::create_dir_all(root.join(folder)).expect("create folder");
+    }
+    let helpers = [
+        (
+            "folder_helper.m",
+            "function y = folder_helper(x)\ny = x + 8;\nend\n",
+        ),
+        (
+            "helper_script_body.m",
+            "s = folder_helper(1) + extra_helper(2);\n",
+        ),
+    ];
+    for (name, text) in helpers {
+        fs::write(root.join(name), text).expect("write helper");
+    }
+    fs::write(
+        root.join("extra").join("extra_helper.m"),
+        "function y = extra_helper(x)\ny = x + 100;\nend\n",
+    )
+    .expect("write extra helper");
+    fs::write(
+        root.join("client_lib").join("client_helper.m"),
+        "function y = client_helper(x)\ny = x * 10;\nend\n",
+    )
+    .expect("write client helper");
+    fs::write(
+        root.join("work").join("work_helper.m"),
+        "function y = work_helper(x)\ny = x - 1;\nend\n",
+    )
+    .expect("write work helper");
+    let script = root.join("batch_user_functions.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+addpath(fullfile('{root}','client_lib'));
+% Client folder, a helper the worker has never seen.
+j = batch('a = folder_helper(1);');
+wait(j); r = load(j);
+assert(r.a == 9, num2str(r.a));
+% Client path, and a helper the client already called.
+c0 = client_helper(1);
+j = batch('b = client_helper(2) + client_helper(3);');
+wait(j); r = load(j);
+assert(r.b == 50);
+% AdditionalPaths.
+j = batch('e = extra_helper(1);','AdditionalPaths',fullfile('{root}','extra'));
+wait(j); r = load(j);
+assert(r.e == 101);
+% CurrentFolder holds the helper.
+j = batch('w = work_helper(5);','CurrentFolder','work');
+wait(j); r = load(j);
+assert(r.w == 4);
+% A script file calling helpers, and a helper in an anonymous function.
+j = batch('helper_script_body','AdditionalPaths',{{fullfile('{root}','extra')}});
+wait(j); r = load(j);
+assert(r.s == 111, num2str(r.s));
+j = batch('f = @(x) folder_helper(x); g = f(0);');
+wait(j); r = load(j);
+assert(r.g == 8);
+fprintf('BATCH_USER_FUNCTIONS_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write batch user-function script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_USER_FUNCTIONS_OK"),
+        "batch user functions failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+/// Function jobs take CurrentFolder, EnvironmentVariables, AdditionalPaths
+/// and AutoAddClientPath, and diary(job) shows a job's Command Window
+/// output from its console journal unless CaptureDiary is false.
+#[test]
+fn batch_function_job_options_and_job_diary() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    for folder in ["work", "extra"] {
+        fs::create_dir_all(root.join(folder)).expect("create folder");
+    }
+    fs::write(root.join("work").join("data.txt"), "41").expect("write data");
+    fs::write(
+        root.join("extra").join("extra_helper.m"),
+        "function y = extra_helper(x)\ny = x + 100;\nend\n",
+    )
+    .expect("write extra helper");
+    fs::write(
+        root.join("job_probe.m"),
+        "function [d, t, v, e] = job_probe()\nd = pwd;\nt = fileread('data.txt');\nv = getenv('RM_BATCH_FN');\ne = exist('extra_helper');\nend\n",
+    )
+    .expect("write probe");
+    fs::write(
+        root.join("chatty.m"),
+        "function y = chatty(x)\nfprintf('chatty says %d\\n', x);\ndisp('second line');\ny = x;\nend\n",
+    )
+    .expect("write chatty");
+    let script = root.join("batch_function_options.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+setenv('RM_BATCH_FN','fn-value');
+j = batch(@job_probe,4,{{}},'CurrentFolder','work','EnvironmentVariables',{{'RM_BATCH_FN'}}, ...
+    'AdditionalPaths',fullfile('{root}','extra'));
+wait(j); o = fetchOutputs(j);
+assert(strcmp(o{{1}}, fullfile('{root}','work')), o{{1}});
+assert(strcmp(o{{2}}, '41'));
+assert(strcmp(o{{3}}, 'fn-value'));
+assert(o{{4}} == 2);
+assert(strcmp(pwd, '{root}'));
+j = batch(@job_probe,4,{{}},'CurrentFolder','work','AutoAddClientPath',false);
+wait(j); o = fetchOutputs(j);
+assert(o{{4}} == 0);
+caught = '';
+try; jj = batch(@job_probe,4,{{}},'Workspace',struct()); catch err; caught = err.identifier; end
+assert(strcmp(caught,'RunMat:batch:UnsupportedSignature'), caught);
+% diary(job) for Function and Script jobs, and diary(job, filename).
+j = batch(@chatty,1,{{7}});
+wait(j);
+text = evalc('diary(j)');
+assert(contains(text,'chatty says 7') && contains(text,'second line'), text);
+diary(j, 'job_diary.txt');
+assert(contains(fileread('job_diary.txt'),'chatty says 7'));
+s = batch('fprintf(''script line %d\n'', 3);');
+wait(s);
+assert(contains(evalc('diary(s)'),'script line 3'));
+q = batch('fprintf(''quiet\n'');','CaptureDiary',false);
+wait(q);
+assert(~contains(evalc('diary(q)'),'quiet'));
+fprintf('BATCH_FUNCTION_OPTIONS_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write batch function options script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_FUNCTION_OPTIONS_OK"),
+        "batch function options failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 #[test]
 fn batch_rejects_unsupported_forms_before_submitting_work() {
     let workspace = TempDir::new().expect("temporary workspace");
@@ -361,7 +531,7 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
     for (index, (source, identifier)) in [
         (
             "batch(@plus,1,{2,3},'Pool',2);",
-            "RunMat:batch:UnsupportedSignature",
+            "RunMat:batch:UnsupportedPool",
         ),
         (
             "batch(@plus,1,{2,3},'Profile');",

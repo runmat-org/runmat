@@ -42,6 +42,7 @@ pub fn proves_no_graph_demand(canonical: &Bytecode) -> bool {
 
 /// Selected code admission for one VM invocation, never a global registry.
 pub trait DynamicEvalProductAdmission {
+    #[allow(clippy::too_many_arguments)]
     fn freeze_prepared_script_workspace(
         &self,
         _runtime: &RuntimeContext,
@@ -49,6 +50,7 @@ pub trait DynamicEvalProductAdmission {
         _expected_revision: &runmat_execution::Digest,
         _inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
         _inherited: &FunctionRegistry,
+        _sources: crate::ScriptSelectedSources,
         _limits: runmat_execution::value::ValueLimits,
     ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
         Err(script::unavailable(

@@ -6,6 +6,10 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         "`diary filename` and `diary('filename')` select a file and enable logging. Existing files are appended to. The input must be a nonempty string scalar, singleton string array, or character row.",
         "This command-window sink has no output arguments. Asking for an output raises `RunMat:diary:TooManyOutputs` before opening a file.",
     ] },
+    BuiltinDocumentationSection { heading: "Batch job output", paragraphs: &[
+        "`diary(job)` displays the Command Window output of a local batch job between `--- Start Diary ---` and `--- End Diary ---` lines. `diary(job, filename)` appends that output to `filename`. The text comes from the job's console journal, the same record the local job supervisor keeps for the job, so it is available while the job runs and after it finishes.",
+        "A job submitted with `'CaptureDiary',false` keeps no journal; `diary(job)` then displays nothing. Remote jobs return their output through `runmat job attach`.",
+    ] },
     BuiltinDocumentationSection { heading: "Host effects", paragraphs: &[
         "When enabled, diary captures the current RunMat filesystem provider and working directory and keeps one append handle open until disabled or changed. Later provider or directory changes do not redirect that active log. Sandboxed and virtual providers are supported. Text captured by `evalc` is excluded while that capture scope is active.",
         "Diary does not log workspace values or figures by itself. It does not execute a GPU kernel or participate in fusion; the host console text stream is the source of the file contents.",

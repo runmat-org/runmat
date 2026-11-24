@@ -212,10 +212,12 @@ impl CoreDynamicEvalAdmission {
             expected_revision,
             ScriptWorkspaceData::Caller(view),
             inherited,
+            runmat_vm::ScriptSelectedSources::default(),
             limits,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn freeze_script_inputs(
         &self,
         runtime: &RuntimeContext,
@@ -223,6 +225,7 @@ impl CoreDynamicEvalAdmission {
         expected_revision: &runmat_execution::Digest,
         inputs: ScriptWorkspaceData<'_>,
         inherited: &FunctionRegistry,
+        sources: runmat_vm::ScriptSelectedSources,
         limits: runmat_execution::value::ValueLimits,
     ) -> Result<super::selected_graph::FrozenScriptWorkspace, RuntimeError> {
         runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
@@ -274,13 +277,13 @@ impl CoreDynamicEvalAdmission {
         let (prepared_graph, roots) = inputs
             .into_parts(runtime)
             .map_err(|error| script_snapshot_error(runtime, error))?;
-        let product = runmat_vm::compile_dynamic_workspace_eval_product(
+        let product = runmat_vm::compile_script_product_with_sources(
             "run",
             &source.text,
             &bindings,
             inherited,
             Some(lease.source_ref()),
-            0,
+            sources,
         )?
         .ok_or_else(|| invalid("selected script has no compiled product"))?;
         let prepared =
@@ -691,6 +694,7 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
         expected_revision: &runmat_execution::Digest,
         inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
         inherited: &FunctionRegistry,
+        sources: runmat_vm::ScriptSelectedSources,
         limits: runmat_execution::value::ValueLimits,
     ) -> Result<runmat_runtime::execution::DeferredGraphCapture, RuntimeError> {
         self.freeze_script_inputs(
@@ -699,6 +703,7 @@ impl DynamicEvalProductAdmission for CoreDynamicEvalAdmission {
             expected_revision,
             ScriptWorkspaceData::Prepared(inputs),
             inherited,
+            sources,
             limits,
         )?
         .into_graph_capture(runtime)

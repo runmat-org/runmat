@@ -229,12 +229,27 @@ impl NativeExecutionService {
             std::env::consts::ARCH,
             std::env::consts::OS
         ));
-        let (_, request, receipt) = runmat_vm::materialize_deferred_graph_call(
+        let (_, mut request, receipt) = runmat_vm::materialize_deferred_graph_call(
             call,
             outputs.clone(),
             target,
             runmat_execution::value::ValueLimits::default(),
         )?;
+        // A local Function job starts in its `CurrentFolder`, as a Script
+        // job does; the worker installs the job's local services there.
+        if let Some(folder) = options.current_folder.clone() {
+            request
+                .invocation_controls
+                .get_or_insert_with(|| runmat_execution_artifact::GraphInvocationControls {
+                    environment: call.environment.clone(),
+                    console: call.console,
+                    current_folder: None,
+                })
+                .current_folder = Some(folder);
+            request.schema_version = request
+                .schema_version
+                .max(runmat_execution::value::GRAPH_REQUEST_SCHEMA_V14);
+        }
         let submitted = self.durable.submit_graph(request, options, attachments)?;
         if submitted.handle.outputs != outputs {
             return Err(ExecutionServiceError::InvalidOutputContract);
@@ -1356,6 +1371,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             idempotency_key: None,
             retention_millis: 24 * 60 * 60 * 1000,
             resources: self.local_job_resources.clone(),
+            current_folder: None,
         })
     }
 
@@ -1408,6 +1424,68 @@ impl RuntimeExecutionServices for NativeExecutionService {
             outputs: job.outputs.clone(),
             read: false,
         })
+    }
+
+    fn job_console_text(
+        &self,
+        job: &runmat_value::SharedJobHandle,
+    ) -> Result<Option<String>, ExecutionServiceError> {
+        if let Some(remote) = &self.remote_jobs {
+            if remote.receipt(job)?.is_some() {
+                return Err(ExecutionServiceError::Failed(
+                    "diary of a remote job is available through runmat job attach".into(),
+                ));
+            }
+        }
+        let _record = self.durable_receipt(job)?;
+        // The job's last attempt holds its console journal.
+        let mut attempt = None;
+        for ordinal in 1..=u32::from(u16::MAX) + 1 {
+            match self
+                .durable
+                .raw_output_attempt(job.clone(), ordinal)?
+                .attempt
+            {
+                Some(found) => attempt = Some(found.attempt_id),
+                None => break,
+            }
+        }
+        let Some(attempt) = attempt else {
+            return Ok(None);
+        };
+        let budget = runmat_execution::console::ConsoleReadBudget {
+            max_fragments: 256,
+            max_text_bytes: 1024 * 1024,
+        };
+        let mut cursor = runmat_execution::console::ConsoleCursor::default();
+        let mut text = String::new();
+        loop {
+            let first = cursor == runmat_execution::console::ConsoleCursor::default();
+            let page = match self
+                .durable
+                .console_page(job.clone(), attempt, cursor, budget)
+            {
+                Ok(Some(page)) => page,
+                // A job submitted without console capture keeps no journal,
+                // and the supervisor refuses to page one.
+                Ok(None) | Err(_) if first => return Ok(None),
+                Ok(None) => break,
+                Err(error) => return Err(error),
+            };
+            for fragment in &page.fragments {
+                if !matches!(
+                    fragment.stream,
+                    runmat_execution::console::ConsoleStream::ClearScreen
+                ) {
+                    text.push_str(&fragment.text);
+                }
+            }
+            if page.fragments.is_empty() || page.next_cursor == cursor {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        Ok(Some(text))
     }
 
     fn submit_job(

@@ -401,6 +401,7 @@ async fn witness() {
                         accelerators: vec![],
                         required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
                     },
+                    current_folder: None,
                 },
             )
             .unwrap();
@@ -1008,6 +1009,7 @@ async fn submit_explicit_hooks(
             idempotency_key: Some(key.into()),
             retention_millis: MIN_RETENTION_MILLIS,
             resources: template.request.resources.clone(),
+            current_folder: None,
         };
         selected
             .run(runtime.scope(async {

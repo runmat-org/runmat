@@ -1979,6 +1979,112 @@ pub fn compile_dynamic_workspace_eval_product(
     })
 }
 
+/// User functions a batch Script calls, selected on the client from the job's
+/// path by the shared source observer and no-invoke loader. The selections
+/// travel in the Script's graph the same way a Function job's callable does.
+#[derive(Default)]
+pub struct ScriptSelectedSources(eval_static_selection::EvalSelectedSources);
+
+impl ScriptSelectedSources {
+    pub fn is_empty(&self) -> bool {
+        self.0.sources.is_empty() && self.0.external_sources.is_empty() && self.0.natives.is_empty()
+    }
+}
+
+/// Observe every unresolved call in a batch Script (its body, local
+/// functions and anonymous functions) with `runtime`'s path and select the
+/// source each one names. A name that is a builtin, a caller variable or not
+/// found stays dynamic, as on the worker.
+pub async fn select_script_sources(
+    builtin: &str,
+    source: &str,
+    workspace_bindings: &HashMap<String, usize>,
+    function_registry: &FunctionRegistry,
+    source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
+    runtime: &runmat_runtime::context::RuntimeContext,
+    admission: &crate::interpreter::dynamic_admission::DynamicEvalAdmissionPort,
+) -> Result<ScriptSelectedSources, RuntimeError> {
+    let Some(provisional) = compile_dynamic_workspace_eval_product(
+        builtin,
+        source,
+        workspace_bindings,
+        function_registry,
+        source_ref,
+        0,
+    )?
+    else {
+        return Ok(ScriptSelectedSources::default());
+    };
+    let sites = provisional
+        .hir
+        .functions
+        .iter()
+        .flat_map(eval_hir_sites::all_unresolved_sites)
+        .collect::<Vec<_>>();
+    if sites.is_empty() {
+        return Ok(ScriptSelectedSources::default());
+    }
+    let alias_floor = provisional
+        .canonical_bytecode
+        .function_registry
+        .functions
+        .keys()
+        .chain(
+            provisional
+                .canonical_bytecode
+                .layout
+                .iter()
+                .flat_map(|layout| layout.functions.keys()),
+        )
+        .map(|function| function.0)
+        .max()
+        .unwrap_or(0);
+    eval_static_selection::select_sites(
+        &sites,
+        alias_floor,
+        runtime,
+        function_registry,
+        workspace_bindings,
+        admission,
+    )
+    .await
+    .map(ScriptSelectedSources)
+}
+
+/// [`compile_dynamic_workspace_eval_product`] with the Script's selected
+/// user functions bound as static imports.
+pub fn compile_script_product_with_sources(
+    builtin: &str,
+    source: &str,
+    workspace_bindings: &HashMap<String, usize>,
+    function_registry: &FunctionRegistry,
+    source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
+    selected_sources: ScriptSelectedSources,
+) -> Result<Option<DynamicEvalCompileProduct>, RuntimeError> {
+    let ast = parse_dynamic_eval(builtin, source)?;
+    compile_dynamic_workspace_eval_inner(DynamicEvalCompileRequest {
+        builtin,
+        ast: &ast,
+        workspace_bindings,
+        workspace_value_count: workspace_binding_extent(workspace_bindings)?,
+        lowering_bindings: workspace_bindings,
+        function_registry,
+        source_ref,
+        requested_outputs: 0,
+        result_capture: DynamicEvalResultCapture::TerminalExpression(
+            DynamicTerminalOutput::Preserve,
+        ),
+        select_product: Some(&|_, _| Ok(true)),
+        selected_sources: selected_sources.0,
+    })
+    .map(|compiled| {
+        compiled.map(|compiled| match compiled {
+            DynamicEvalCompiled::Selected(product) => *product,
+            DynamicEvalCompiled::Ordinary(_, _) => unreachable!("selected eval requested product"),
+        })
+    })
+}
+
 fn compile_dynamic_workspace_eval_inner(
     request: DynamicEvalCompileRequest<'_>,
 ) -> Result<Option<DynamicEvalCompiled>, RuntimeError> {

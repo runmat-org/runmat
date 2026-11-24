@@ -38,6 +38,7 @@ pub(super) async fn produce() {
                     accelerators: vec![],
                     required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
                 },
+                current_folder: None,
             },
         )
         .unwrap();

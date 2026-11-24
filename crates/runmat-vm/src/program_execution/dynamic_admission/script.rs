@@ -116,6 +116,7 @@ fn materialize_invocation(
 }
 
 impl DynamicEvalAdmissionPort {
+    #[allow(clippy::too_many_arguments)]
     pub fn freeze_prepared_script_workspace(
         &self,
         runtime: &RuntimeContext,
@@ -123,6 +124,7 @@ impl DynamicEvalAdmissionPort {
         expected_revision: &runmat_execution::Digest,
         inputs: runmat_runtime::execution::value_codec::PreparedBatchScriptWorkspace<'_>,
         inherited: &FunctionRegistry,
+        sources: crate::ScriptSelectedSources,
         limits: runmat_execution::value::ValueLimits,
     ) -> Result<SelectedScriptWorkspaceCapture, RuntimeError> {
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
@@ -139,6 +141,7 @@ impl DynamicEvalAdmissionPort {
             expected_revision,
             inputs,
             inherited,
+            sources,
             limits,
         )?;
         finish_script_capture(runtime, capture)
