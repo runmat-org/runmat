@@ -1328,11 +1328,10 @@ impl PlotOverlay {
                     .as_ref()
                     .map(|figure| figure.app_grid_axes().collect::<Vec<_>>())
                     .unwrap_or_default();
-                // An app Figure draws no plot area until it has live axes.
-                let draws_axes = plot_renderer.last_figure.as_ref().is_none_or(|figure| {
-                    figure.kind() != crate::plots::figure::FigureKind::Ui
-                        || (0..figure.axes_count().max(1)).any(|index| figure.axes_is_live(index))
-                });
+                let draws_axes = plot_renderer
+                    .last_figure
+                    .as_ref()
+                    .is_none_or(|figure| figure.draws_default_plot_area());
                 if grid_axes.is_empty() && draws_axes {
                     plot_area = Some(self.render_plot_area(
                         ui,
