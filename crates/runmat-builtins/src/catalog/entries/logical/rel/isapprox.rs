@@ -203,8 +203,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Comparison and input types",
             paragraphs: &[
-                "For finite values, a pair matches when `abs(A-B) <= max(absoluteTolerance, relativeTolerance * max(abs(A), abs(B)))`. The relative term uses the larger magnitude, so swapping inputs leaves the result unchanged. A pair containing NaN never matches. Infinity comparisons still require qualification against the R2026a reference.",
-                "Inputs can be single, double, or fixed-width integers. Complex inputs must be single or double. Sparse numeric inputs use their stored values and implicit zeros, including during implicit expansion. RunMat currently produces a full logical result; MATLAB's sparse result-storage form remains unqualified at the R2026a pin.",
+                "For finite values, a pair matches when `abs(A-B) <= max(absoluteTolerance, relativeTolerance * max(abs(A), abs(B)))`. The relative term uses the larger magnitude, so swapping inputs leaves the result unchanged. A pair containing NaN never matches, as in the reference example where `isapprox(NaN, NaN, AbsoluteTolerance=0.02)` is false. Infinite values match only an equal infinity: `isapprox(Inf, Inf)` is true, and `isapprox(Inf, -Inf)` and `isapprox(Inf, realmax)` are false. Complex values compare by the modulus of their difference.",
+                "Inputs can be single, double, or fixed-width integers. Complex inputs must be single or double. Sparse numeric inputs use their stored values and implicit zeros, including during implicit expansion. The result is always a full logical array, of the implicitly expanded size of `A` and `B`. Empty inputs give an empty logical result of the expanded size.",
                 "RunMat compares host arrays on native and browser targets. MathWorks added GPU and distributed isapprox support in R2026b; those forms are outside this R2026a compatibility target.",
             ],
         },
@@ -236,10 +236,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             label: "Compiled tolerance options, typed sparse values, implicit zeros, NaNs and expansion",
             location: "crates/runmat-vm/tests/functions.rs",
         }],
-        notes: &["The official current reference identifies itself as R2026b and dates GPU/distributed support to that release. Direct R2026a reference retrieval and a pinned MATLAB execution oracle remain unavailable. Infinity comparisons, sparse result storage and pin-specific sparse class acceptance remain open; the compiled sparse fixtures exercise RunMat's host implementation rather than establish that oracle."],
+        notes: &["Reviewed against the MathWorks isapprox reference (www.mathworks.com/help/matlab/ref/isapprox.html): the three call forms, the four tolerance levels and their single-precision values, RelativeTolerance in [0,1), nonnegative AbsoluteTolerance, the one-option-sets-the-other-to-zero rule, the tol/name-value exclusion, the complex-requires-floating rule and the region-of-approximate-equality formula. The page does not state infinity, empty or sparse-result rules; RunMat matches equal infinities only and returns full logical results. GPU and distributed inputs were added in R2026b and are outside the R2026a target."],
     },
     introduced: Some("0.7.3"),
-    status: Some(BuiltinDocumentationStatus::Partial),
+    status: Some(BuiltinDocumentationStatus::Stable),
 };
 
 pub const ISAPPROX_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
@@ -250,7 +250,7 @@ pub const ISAPPROX_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     documentation: DOCUMENTATION,
     descriptor: &ISAPPROX_DESCRIPTOR,
     contract: BuiltinContractDeclaration {
-        maturity: BuiltinContractMaturity::Incomplete,
+        maturity: BuiltinContractMaturity::Complete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
         compatibility: BuiltinCompatibility::Matlab,
         async_behavior: BuiltinAsyncBehavior::MaySuspendLocally,

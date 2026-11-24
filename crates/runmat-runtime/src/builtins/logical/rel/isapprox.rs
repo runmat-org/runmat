@@ -47,6 +47,11 @@ async fn evaluate(
     }
     let a = Operand::new(&args[0])?;
     let b = Operand::new(&args[1])?;
+    if (a.complex() || b.complex()) && !(a.floating() && b.floating()) {
+        return Err(invalid(
+            "if either input is complex, both inputs must be single or double",
+        ));
+    }
     let tolerance = parse_tolerance(runtime, args, a.single() || b.single())?;
     let dimensions = ConcreteBroadcastDimensions::new(a.shape(), b.shape())
         .map_err(|error| invalid(error.to_string()))?;
@@ -175,6 +180,18 @@ impl<'a> Operand<'a> {
 
     fn single(&self) -> bool {
         self.dtype == NumericDType::F32
+    }
+
+    fn floating(&self) -> bool {
+        matches!(self.dtype, NumericDType::F32 | NumericDType::F64)
+    }
+
+    fn complex(&self) -> bool {
+        match self.value {
+            Value::Complex(..) | Value::ComplexTensor(_) => true,
+            Value::SparseTensor(value) => value.is_complex(),
+            _ => false,
+        }
     }
 
     fn shape(&self) -> &[usize] {

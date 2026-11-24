@@ -2348,6 +2348,85 @@ fn compiled_isapprox_uses_tolerance_options_and_implicit_expansion() {
 }
 
 #[test]
+fn compiled_isapprox_documented_levels_errors_and_edges() {
+    execute_source_with_catalog(
+        r#"
+        x = sin(3/4*pi); y = 1/sqrt(2);
+        assert(isapprox(x, y) && isapprox(y, x));
+        assert(isequal(isapprox([1 2 3.1 NaN], [0.99 2.01 3.15 NaN], AbsoluteTolerance=0.02), [true true false false]));
+        assert(isapprox(1, 1 + 1e-10, "loose") && ~isapprox(1, 1 + 1e-10, "tight"));
+        assert(isapprox(1, 1.0005, 'veryloose') && ~isapprox(1, 1.002, 'veryloose'));
+        assert(isapprox(single(1), single(1) + single(5e-5), "loose"));
+        assert(isapprox(Inf, Inf) && isapprox(-Inf, -Inf));
+        assert(~isapprox(Inf, -Inf) && ~isapprox(Inf, realmax));
+        assert(isequal(size(isapprox(zeros(0, 3), 1)), [0 3]));
+        assert(islogical(isapprox(int8(5), int8(5))));
+        bad = {@() isapprox(1, 1, "tight", 'AbsoluteTolerance', 1), @() isapprox(1, 1, 'RelativeTolerance', 1), @() isapprox(1, 1, 'AbsoluteTolerance', -1), @() isapprox(1, 1, "medium"), @() isapprox(int8(1), complex(1, 1)), @() isapprox([1 2 3], [1 2])};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:isapprox:InvalidArgument');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_isapprox_documented.m",
+    );
+}
+
+#[test]
+fn compiled_hess_forms_classes_sparse_and_errors() {
+    execute_source_with_catalog(
+        r#"
+        A = [-149 -50 -154; 537 180 546; -27 -9 -25];
+        H = hess(A);
+        assert(H(3,1) == 0 && abs(norm(eig(H)) - norm(eig(A))) < 1e-8);
+        [P, H] = hess(A);
+        assert(norm(P*H*P' - A) < 1e-9 && norm(P'*P - eye(3)) < 1e-12);
+        S = [2 1 0; 1 3 1; 0 1 4] + [0 0 5; 0 0 0; 5 0 0];
+        T = hess(S);
+        assert(abs(T(1,3)) < 1e-12 && abs(T(3,1)) < 1e-12);
+        B = [1 2 3; 0 4 5; 0 0 6] + [0 0 0; 1 0 0; 1 1 0];
+        [AA, BB, Q, Z] = hess(A, B);
+        assert(norm(Q*A*Z - AA) < 1e-8 && norm(Q*B*Z - BB) < 1e-8);
+        assert(abs(AA(3,1)) < 1e-12 && norm([BB(2,1) BB(3,1) BB(3,2)]) < 1e-12);
+        [AA2, BB2] = hess(A, B);
+        assert(isequal(AA2, AA) && isequal(BB2, BB));
+        assert(isa(hess(single(A)), 'single'));
+        [Ps, Hs] = hess(single(A));
+        assert(isa(Ps, 'single') && isa(Hs, 'single'));
+        [AAm, BBm, Qm, Zm] = hess(single(A), B);
+        assert(isa(AAm, 'single') && isa(Zm, 'single'));
+        [Pc, Hc] = hess(A + 1i*eye(3));
+        assert(norm(Pc*Hc*Pc' - (A + 1i*eye(3))) < 1e-8);
+        Hsp = hess(sparse(A));
+        assert(~issparse(Hsp) && norm(Hsp - hess(A)) < 1e-12);
+        assert(isempty(hess([])));
+        bad = {@() hess(int8(A)), @() hess(true(2)), @() hess([1 2 3]), @() hess(A, eye(2))};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:hess:InvalidInput');
+            end
+            assert(threw, sprintf('invalid case %d', k));
+        end
+        threw = false;
+        try
+            hess([1 NaN; 2 3]);
+        catch err
+            threw = strcmp(err.identifier, 'RunMat:hess:Numerical');
+        end
+        assert(threw);
+        "#,
+        "/tmp/runmat_vm_hess_forms.m",
+    );
+}
+
+#[test]
 fn compiled_tail_preserves_rows_classes_and_the_existing_ans() {
     execute_source_with_catalog(
         r#"
