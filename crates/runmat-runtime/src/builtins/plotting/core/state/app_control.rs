@@ -63,11 +63,13 @@ mod edit_field;
 pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorProjection};
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
+#[cfg(feature = "app-ui")]
+pub(crate) use language::create_public_control;
+#[cfg(feature = "app-ui")]
+pub(crate) use language::host_unavailable;
 pub(crate) use language::set;
-#[cfg(test)]
+#[cfg(all(test, feature = "app-ui"))]
 pub(crate) use language::PUBLIC_CONTROL_CONSTRUCTORS;
-#[cfg(any(test, feature = "app-ui"))]
-pub(crate) use language::{create_public_control, host_unavailable};
 #[cfg(all(
     feature = "app-ui",
     any(
@@ -359,6 +361,7 @@ pub(super) fn layout_cell_in_state(
     child.grid_cell.filter(|cell| grid.contains(*cell))
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 fn modern_class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
     use runmat_types::standard::*;
     match kind {
@@ -590,6 +593,7 @@ fn is_ordinary_figure_number(value: &Value) -> bool {
         || matches!(value, Value::Tensor(number) if number.numeric_dtype() == runmat_value::NumericDType::F64)
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 struct PreparedControl {
     class: runmat_types::StaticClassIdentity,
     frame: AppControlFrame,
@@ -610,6 +614,7 @@ struct PreparedControl {
     context_menu: Option<GraphicsPropertySelection>,
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 fn prepare_control_entry(
     runtime: &RuntimeContext,
     figure: FigureHandle,
@@ -672,6 +677,7 @@ fn prepare_control_entry(
     ))
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 async fn create_with_action(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -1872,6 +1878,7 @@ impl Drop for RepaintOnDrop<'_> {
     }
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 struct UnreturnedControl<'a> {
     runtime: &'a RuntimeContext,
     receiver: Option<GraphicsReceiverRef>,

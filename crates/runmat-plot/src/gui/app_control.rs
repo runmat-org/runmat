@@ -84,7 +84,7 @@ pub(crate) fn paint_tree_with_editors(
         axes: &'a [(usize, AppGridPlacement)],
         figure_palette: &'a PlotThemeConfig,
         grid_theme_background: std::cell::OnceCell<[u8; 3]>,
-        label_theme_foreground: std::cell::OnceCell<[u8; 3]>,
+        control_colors: std::cell::OnceCell<ControlColors>,
         scroll: Option<&'a AppGeometryAttempt>,
         layer: Id,
         interactive: bool,
@@ -426,11 +426,8 @@ pub(crate) fn paint_tree_with_editors(
                 self.layer,
                 frame,
                 self.interactive,
-                || {
-                    *self
-                        .label_theme_foreground
-                        .get_or_init(|| self.figure_palette.text_srgb())
-                },
+                self.control_colors
+                    .get_or_init(|| ControlColors::from_palette(self.figure_palette)),
             ) {
                 if eligible {
                     // Raw egui click responses don't give a custom widget
@@ -531,22 +528,39 @@ pub(crate) fn paint_tree_with_editors(
                             crate::plots::app_geometry::SecondaryTarget::AppControl(tab.slot),
                         );
                     }
-                    let visuals = ui.visuals();
-                    let style = if selected {
-                        &visuals.widgets.active
+                    let colors = *self
+                        .control_colors
+                        .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+                    // The selected tab shares the body color and carries an
+                    // accent edge; the other tabs are raised buttons.
+                    let fill = if selected {
+                        colors.panel
                     } else if response.as_ref().is_some_and(egui::Response::hovered) {
-                        &visuals.widgets.hovered
+                        colors.hovered
                     } else {
-                        &visuals.widgets.inactive
+                        colors.fill
                     };
                     let painter = ui.painter().with_clip_rect(cell_clip);
-                    painter.rect_filled(cell, 4.0, style.bg_fill);
+                    painter.rect_filled(cell, 4.0, fill);
+                    painter.rect_stroke(
+                        cell,
+                        4.0,
+                        egui::Stroke::new(1.0, colors.stroke),
+                        crate::overlay::OUTLINE_STROKE_KIND,
+                    );
+                    if selected {
+                        let edge = Rect::from_min_max(
+                            cell.left_top() + vec2(1.0, 0.0),
+                            pos2(cell.right() - 1.0, cell.top() + 2.0),
+                        );
+                        painter.rect_filled(edge, 1.0, colors.accent);
+                    }
                     painter.text(
                         cell.center(),
                         Align2::CENTER_CENTER,
                         &tab.text,
                         FontId::proportional(tab.points as f32),
-                        tab.font_color.map_or(style.fg_stroke.color, rgb),
+                        tab.font_color.map_or(colors.text, rgb),
                     );
                     if response
                         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
@@ -567,13 +581,21 @@ pub(crate) fn paint_tree_with_editors(
                             inner_position: Some(position),
                         },
                     );
+                    let colors = *self
+                        .control_colors
+                        .get_or_init(|| ControlColors::from_palette(self.figure_palette));
                     let color = tab
                         .background_color
                         .or(group.background_color)
-                        .map_or(ui.visuals().faint_bg_color, rgb);
-                    ui.painter()
-                        .with_clip_rect(body_clip)
-                        .rect_filled(body, 0.0, color);
+                        .map_or(colors.panel, rgb);
+                    let painter = ui.painter().with_clip_rect(body_clip);
+                    painter.rect_filled(body, 0.0, color);
+                    painter.rect_stroke(
+                        body,
+                        0.0,
+                        egui::Stroke::new(1.0, colors.stroke),
+                        crate::overlay::OUTLINE_STROKE_KIND,
+                    );
                     self.paint(ui, Some(tab.slot), body, body_clip, depth + 2);
                 }
             }
@@ -586,7 +608,7 @@ pub(crate) fn paint_tree_with_editors(
         axes,
         figure_palette,
         grid_theme_background: Default::default(),
-        label_theme_foreground: Default::default(),
+        control_colors: Default::default(),
         scroll,
         layer,
         interactive,
@@ -609,12 +631,20 @@ pub(crate) fn paint_tree_with_editors(
     };
     paint.paint(ui, None, viewport, viewport, 0);
     if let Some((anchor, text)) = paint.tooltip {
-        paint_tooltip(ui, viewport, layer, anchor, text);
+        let colors = ControlColors::from_palette(figure_palette);
+        paint_tooltip(ui, viewport, layer, anchor, text, &colors);
     }
     paint.geometry
 }
 
-fn paint_tooltip(ui: &egui::Ui, viewport: Rect, layer: Id, anchor: Rect, text: &str) {
+fn paint_tooltip(
+    ui: &egui::Ui,
+    viewport: Rect,
+    layer: Id,
+    anchor: Rect,
+    text: &str,
+    colors: &ControlColors,
+) {
     // Both selected hosts redraw on pointer input. Present this passive
     // overlay in that same frame; there is no idle timer or popup sizing pass.
     const PAD: f32 = 6.0;
@@ -626,7 +656,7 @@ fn paint_tooltip(ui: &egui::Ui, viewport: Rect, layer: Id, anchor: Rect, text: &
         .ctx()
         .layer_painter(LayerId::new(Order::Tooltip, layer.with("label-tooltip")))
         .with_clip_rect(clip);
-    let color = ui.visuals().text_color();
+    let color = colors.text;
     let galley = painter.layout(
         text.to_owned(),
         FontId::proportional(12.0),
@@ -647,11 +677,11 @@ fn paint_tooltip(ui: &egui::Ui, viewport: Rect, layer: Id, anchor: Rect, text: &
         y.clamp(clip.top(), (clip.bottom() - size.y).max(clip.top())),
     );
     let rect = Rect::from_min_size(origin, size);
-    painter.rect_filled(rect, 4.0, ui.visuals().window_fill());
+    painter.rect_filled(rect, 4.0, colors.field);
     painter.rect_stroke(
         rect,
         4.0,
-        ui.visuals().window_stroke(),
+        egui::Stroke::new(1.0, colors.stroke),
         crate::overlay::OUTLINE_STROKE_KIND,
     );
     painter
@@ -812,7 +842,7 @@ fn paint_clipped(
     layer: Id,
     frame: &AppControlFrame,
     interactive: bool,
-    label_foreground: impl FnOnce() -> [u8; 3],
+    colors: &ControlColors,
 ) -> Option<AppControlActivation> {
     // Keep the component anchored to the figure even when only part is on
     // screen. The exact clipped rectangle also bounds its hit target.
@@ -826,37 +856,26 @@ fn paint_clipped(
     let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
     let response = (frame.kind.is_pressable() && interactive && frame.enabled)
         .then(|| ui.interact(clip, layer.with(frame.slot), Sense::click()));
-    let visuals = ui.visuals();
-    let button = if pressed {
-        &visuals.widgets.active
-    } else if !frame.enabled {
-        &visuals.widgets.noninteractive
-    } else if response
-        .as_ref()
-        .is_some_and(|response| response.is_pointer_button_down_on())
+    let button_fill = if pressed
+        || (frame.enabled
+            && response
+                .as_ref()
+                .is_some_and(|response| response.is_pointer_button_down_on()))
     {
-        &visuals.widgets.active
-    } else if response.as_ref().is_some_and(|response| response.hovered()) {
-        &visuals.widgets.hovered
+        colors.pressed
+    } else if frame.enabled && response.as_ref().is_some_and(|response| response.hovered()) {
+        colors.hovered
     } else {
-        &visuals.widgets.inactive
+        colors.fill
     };
+    let outline = egui::Stroke::new(1.0, colors.stroke);
     let mut painter = ui.painter().with_clip_rect(clip);
     if frame.kind.has_styled_text() && !frame.enabled {
         painter.multiply_opacity(0.5);
     }
     if panel {
-        painter.rect_filled(
-            rect,
-            4.0,
-            frame.background_color.map_or(visuals.faint_bg_color, rgb),
-        );
-        painter.rect_stroke(
-            rect,
-            4.0,
-            visuals.widgets.noninteractive.bg_stroke,
-            crate::overlay::OUTLINE_STROKE_KIND,
-        );
+        painter.rect_filled(rect, 4.0, frame.background_color.map_or(colors.panel, rgb));
+        painter.rect_stroke(rect, 4.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
     } else if check_box {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
@@ -868,47 +887,24 @@ fn paint_clipped(
             pos2(rect.left(), rect.center().y - size * 0.5),
             vec2(size, size),
         );
-        painter.rect_filled(mark, 2.0, button.bg_fill);
-        painter.rect_stroke(
-            mark,
-            2.0,
-            button.bg_stroke,
-            crate::overlay::OUTLINE_STROKE_KIND,
-        );
+        painter.rect_filled(mark, 2.0, colors.field);
+        painter.rect_stroke(mark, 2.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
         if frame.kind.value() == Some(true) {
             let at = |x, y| mark.min + vec2(x * size, y * size);
-            let stroke = egui::Stroke::new((size * 0.12).max(1.0), button.fg_stroke.color);
+            let stroke = egui::Stroke::new((size * 0.12).max(1.0), colors.text);
             painter.line_segment([at(0.20, 0.49), at(0.42, 0.73)], stroke);
             painter.line_segment([at(0.42, 0.73), at(0.80, 0.26)], stroke);
         }
     } else if !label {
-        painter.rect_filled(
-            rect,
-            4.0,
-            frame.background_color.map_or(button.bg_fill, rgb),
-        );
-        painter.rect_stroke(
-            rect,
-            4.0,
-            button.bg_stroke,
-            crate::overlay::OUTLINE_STROKE_KIND,
-        );
+        painter.rect_filled(rect, 4.0, frame.background_color.map_or(button_fill, rgb));
+        painter.rect_stroke(rect, 4.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
     } else if let Some(color) = frame.background_color {
         painter.rect_filled(rect, 0.0, rgb(color));
     }
     let color = if label {
-        rgb(frame.label_font_color(label_foreground))
+        rgb(frame.label_font_color(|| colors.text_srgb))
     } else {
-        frame.font_color.map_or_else(
-            || {
-                if panel || check_box {
-                    visuals.text_color()
-                } else {
-                    button.fg_stroke.color
-                }
-            },
-            rgb,
-        )
+        frame.font_color.map_or(colors.text, rgb)
     };
     let text_left = rect.left() + check_mark_gutter(frame);
     if text_left < rect.right() {
@@ -1083,6 +1079,77 @@ fn measure_control(
 fn rgb([r, g, b]: [f64; 3]) -> Color32 {
     let byte = |channel: f64| (channel * 255.0).round() as u8;
     Color32::from_rgb(byte(r), byte(g), byte(b))
+}
+
+/// Opaque component colors from the effective Figure palette. The plot
+/// overlay clears egui's widget fills so the plot shows through, so app
+/// components draw their own chrome: a raised button face, an outline, an
+/// input field for check boxes, and the Figure color for panels.
+#[derive(Clone, Copy)]
+pub(crate) struct ControlColors {
+    fill: Color32,
+    hovered: Color32,
+    pressed: Color32,
+    stroke: Color32,
+    field: Color32,
+    panel: Color32,
+    accent: Color32,
+    text: Color32,
+    text_srgb: [u8; 3],
+}
+
+impl ControlColors {
+    pub(crate) fn from_palette(palette: &PlotThemeConfig) -> Self {
+        let background = palette.container_background_srgb();
+        let text_srgb = palette.text_srgb();
+        let mix = |to: [u8; 3], amount: f32| {
+            let [r, g, b] = std::array::from_fn(|index| {
+                let from = f32::from(background[index]);
+                (from + (f32::from(to[index]) - from) * amount).round() as u8
+            });
+            Color32::from_rgb(r, g, b)
+        };
+        let light = palette.base_figure_palette() == crate::styling::FigureThemeMode::Light;
+        let (white, black) = ([255; 3], [0; 3]);
+        Self {
+            fill: mix(white, if light { 0.45 } else { 0.10 }),
+            hovered: mix(white, if light { 0.75 } else { 0.17 }),
+            pressed: mix(black, if light { 0.15 } else { 0.30 }),
+            stroke: mix(text_srgb, if light { 0.40 } else { 0.35 }),
+            field: if light {
+                Color32::WHITE
+            } else {
+                mix(black, 0.30)
+            },
+            panel: mix(white, 0.0),
+            // The default axes color order's first color marks selection.
+            accent: if light {
+                Color32::from_rgb(0, 114, 189)
+            } else {
+                Color32::from_rgb(77, 190, 238)
+            },
+            text: Color32::from_rgb(text_srgb[0], text_srgb[1], text_srgb[2]),
+            text_srgb,
+        }
+    }
+
+    /// Colors for the Figure palette egui is currently painting with.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn for_visuals(visuals: &egui::Visuals) -> Self {
+        Self::from_palette(
+            &PlotThemeConfig::default().for_figure(if visuals.dark_mode {
+                FigureThemeMode::Dark
+            } else {
+                FigureThemeMode::Light
+            }),
+        )
+    }
+
+    /// Input field fill (edit fields, check marks, tooltips).
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn field(&self) -> Color32 {
+        self.field
+    }
 }
 
 #[cfg(test)]
@@ -2041,7 +2108,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         Id::new("label-weight"),
                         frame,
                         false,
-                        || palette.text_srgb(),
+                        &ControlColors::from_palette(palette),
                     )
                     .is_none());
                 });

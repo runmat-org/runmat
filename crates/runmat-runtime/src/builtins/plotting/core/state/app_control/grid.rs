@@ -520,6 +520,7 @@ pub(super) fn reaccept_layout(
     work.check()
 }
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) fn apply_size(
     spec: &mut GridSpec,
     value: &Value,

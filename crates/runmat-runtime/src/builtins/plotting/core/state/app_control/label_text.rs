@@ -19,6 +19,16 @@ pub(super) fn display_first(value: &Value, name: &'static str) -> BuiltinResult<
     project(value, true, name)
 }
 
+/// A Tab title shows the first observation of a categorical value; other
+/// values are ordinary text.
+pub(super) fn tab_title(value: &Value, name: &'static str) -> BuiltinResult<String> {
+    if matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL))
+    {
+        return project(value, true, name);
+    }
+    super::language::text(value, MAX_APP_CONTROL_TEXT_BYTES, name)
+}
+
 fn project(value: &Value, first_only: bool, name: &'static str) -> BuiltinResult<String> {
     let mut projection = Projection {
         painted: String::new(),
@@ -69,7 +79,7 @@ fn project(value: &Value, first_only: bool, name: &'static str) -> BuiltinResult
             check_inventory(dictionary.data().len(), dictionary.shape(), name)?;
             let labels = categorical_label_view(object)?;
             check_inventory(labels.len(), labels.shape(), name)?;
-            if !matches!(labels.shape(), [_] | [1, _] | [_, 1] | [0, 0]) {
+            if !projection.first_only && !matches!(labels.shape(), [_] | [1, _] | [_, 1] | [0, 0]) {
                 return Err(failure(name, "label categorical text must be a vector"));
             }
             // The live property retains the entire original dictionary even

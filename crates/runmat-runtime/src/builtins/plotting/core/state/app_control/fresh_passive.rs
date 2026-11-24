@@ -5,6 +5,7 @@ use crate::builtins::plotting::state::provisional_figure::{
     prepare_app_surface, ProvisionalFigure,
 };
 
+#[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
 pub(super) async fn create(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,

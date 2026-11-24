@@ -23,6 +23,7 @@ const DEFAULT_NUMERIC_FORMAT: &str = "%11.4g";
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum EditFieldState {
     Text(TextState),
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     Numeric(NumericState),
 }
 
@@ -60,10 +61,12 @@ impl EditFieldState {
         }))
     }
 
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     pub(super) fn text() -> Self {
         Self::Text(TextState::default())
     }
 
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     pub(super) fn numeric() -> Self {
         Self::Numeric(NumericState::default())
     }

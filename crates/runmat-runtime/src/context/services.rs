@@ -2785,6 +2785,7 @@ impl RuntimeServicePorts {
     }
 
     #[cfg(feature = "plot-core")]
+    #[cfg_attr(not(feature = "app-ui"), allow(dead_code))] // used by the app-ui constructors
     pub(crate) fn require_fresh_app_figure_presentation(
         &self,
         operation: &'static str,

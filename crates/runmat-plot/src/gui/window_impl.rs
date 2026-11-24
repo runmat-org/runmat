@@ -1461,6 +1461,12 @@ impl<'window> PlotWindow<'window> {
                 show_grid: self.plot_renderer.overlay_show_grid()
                     || self.plot_renderer.overlay_show_minor_grid()
                     || has_per_axes_grid,
+                // An app Figure (uifigure) has no plot toolbar.
+                show_toolbar: !self
+                    .plot_renderer
+                    .last_figure
+                    .as_ref()
+                    .is_some_and(|fig| fig.kind() == crate::plots::figure::FigureKind::Ui),
                 show_axes: true,
                 show_title: true,
                 title: self.plot_renderer.overlay_title().cloned(),

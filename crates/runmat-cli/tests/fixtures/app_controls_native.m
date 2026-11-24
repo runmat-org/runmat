@@ -15,6 +15,8 @@ uibutton(bg, 'Text', 'In group', 'Position', [10 10 120 24]);
 tg = uitabgroup(fig, 'Position', [20 20 360 340]);
 t1 = uitab(tg, 'Title', 'Data');
 t2 = uitab(tg, 'Title', 'Plot');
+t3 = uitab(tg, 'Title', categorical({'High'; 'Low'}));
+assert(strcmp(t3.Title, 'High'));
 g = uigridlayout(t1, [2 2], 'RowHeight', {30, '1x'});
 uilabel(g, 'Text', 'Grid cell');
 uibutton(g, 'Text', 'Grid button');
@@ -48,6 +50,25 @@ assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pus
 assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
 drawnow;
 disp('app-controls-native-classic');
+form = uifigure('Name', 'Sensor setup', 'Position', [700 330 420 300]);
+fm = uimenu(form, 'Text', 'File');
+uimenu(fm, 'Text', 'Open...');
+uimenu(fm, 'Text', 'Save');
+hm = uimenu(form, 'Text', 'Help');
+uimenu(hm, 'Text', 'About');
+fg = uigridlayout(form, [5 2], 'RowHeight', {22, 22, 22, 22, '1x'}, 'ColumnWidth', {110, '1x'});
+uilabel(fg, 'Text', 'Sensor name');
+nameField = uieditfield(fg, 'Value', 'Accelerometer A');
+uilabel(fg, 'Text', 'Sample rate (Hz)');
+rateField = uieditfield(fg, 'numeric', 'Value', 1000);
+uilabel(fg, 'Text', 'Filtering');
+filterBox = uicheckbox(fg, 'Text', 'Low-pass at 100 Hz', 'Value', true);
+uilabel(fg, 'Text', '');
+applyButton = uibutton(fg, 'Text', 'Apply');
+assert(isequal(nameField.Parent, fg) && rateField.Value == 1000 && filterBox.Value);
+assert(strcmp(applyButton.Text, 'Apply'));
+drawnow;
+disp('app-controls-native-form');
 if holdSeconds > 0
     pause(holdSeconds);
 end
@@ -60,5 +81,6 @@ if holdSeconds > 0
     pause(holdSeconds);
 end
 close(f2);
+close(form);
 close(fig);
 disp('app-controls-native-ok');

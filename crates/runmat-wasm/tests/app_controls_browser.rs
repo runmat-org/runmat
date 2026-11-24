@@ -100,11 +100,15 @@ async fn bound_app_figure(
     runtime
         .attach_graphics_surface(surface)
         .expect("select the bound canvas for this session");
-    (canvas, *handle)
+    (canvas, surface)
 }
 
-async fn shot(canvas: &HtmlCanvasElement, name: &str) {
-    wait_for_frames(4).await;
+async fn shot(canvas: &HtmlCanvasElement, surface: u32, name: &str) {
+    wait_for_frames(2).await;
+    // Read the frame this presentation produces, as the plot readback
+    // regressions do: present, then copy after one animation frame.
+    runmat_wasm::present_surface(surface).expect("present the bound app Figure");
+    wait_for_frames(1).await;
     let (colors, url) = read_canvas(canvas);
     web_sys::console::log_1(&format!("RUNMAT_UI_SHOT {name} {url}").into());
     assert!(
@@ -116,7 +120,7 @@ async fn shot(canvas: &HtmlCanvasElement, name: &str) {
 #[wasm_bindgen_test(async)]
 async fn app_controls_construct_update_and_render_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, _) = bound_app_figure(
+    let (canvas, surface) = bound_app_figure(
         &runtime,
         "fig = uifigure('Name', 'Controls', 'Visible', 'off', 'Position', [100 100 640 480]);",
     )
@@ -152,6 +156,10 @@ assert(strcmp(class(tg), 'matlab.ui.container.TabGroup'));
 t1 = uitab(tg, 'Title', 'Data');
 t2 = uitab(tg, 'Title', 'Plot');
 assert(strcmp(class(t1), 'matlab.ui.container.Tab'));
+t3 = uitab(tg, 'Title', categorical({'High'; 'Low'}));
+assert(strcmp(t3.Title, 'High'));
+t3.Title = 'Limits';
+assert(strcmp(t3.Title, 'Limits'));
 assert(isequal(tg.SelectedTab, t1));
 uilabel(t1, 'Text', 'First tab', 'Position', [10 10 120 22]);
 m = uimenu(fig, 'Text', 'File');
@@ -170,7 +178,7 @@ drawnow;
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, "browser-controls").await;
+    shot(&canvas, surface, "app-controls-browser").await;
 
     let removed = shared::execute_script_with_runtime(
         &runtime,
@@ -185,13 +193,13 @@ drawnow;
     )
     .await;
     assert!(removed.error.is_none(), "{:?}", removed.error);
-    shot(&canvas, "browser-controls-after-delete").await;
+    shot(&canvas, surface, "app-controls-after-delete-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
 async fn grid_layout_places_children_in_a_browser_figure() {
     let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
-    let (canvas, _) = bound_app_figure(
+    let (canvas, surface) = bound_app_figure(
         &runtime,
         "fig = uifigure('Name', 'Grid', 'Visible', 'off', 'Position', [100 100 640 480]);",
     )
@@ -213,7 +221,71 @@ drawnow;
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
-    shot(&canvas, "browser-grid").await;
+    shot(&canvas, surface, "uigridlayout-browser").await;
+}
+
+#[wasm_bindgen_test(async)]
+async fn app_form_with_grid_and_menu_renders_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "form = uifigure('Name', 'Sensor setup', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fm = uimenu(form, 'Text', 'File');
+uimenu(fm, 'Text', 'Open...');
+uimenu(fm, 'Text', 'Save');
+hm = uimenu(form, 'Text', 'Help');
+uimenu(hm, 'Text', 'About');
+fg = uigridlayout(form, [5 2], 'RowHeight', {22, 22, 22, 22, '1x'}, 'ColumnWidth', {130, '1x'});
+uilabel(fg, 'Text', 'Sensor name');
+nameField = uieditfield(fg, 'Value', 'Accelerometer A');
+uilabel(fg, 'Text', 'Sample rate (Hz)');
+rateField = uieditfield(fg, 'numeric', 'Value', 1000);
+uilabel(fg, 'Text', 'Filtering');
+filterBox = uicheckbox(fg, 'Text', 'Low-pass at 100 Hz', 'Value', true);
+uilabel(fg, 'Text', '');
+applyButton = uibutton(fg, 'Text', 'Apply');
+assert(isequal(nameField.Parent, fg) && rateField.Value == 1000 && filterBox.Value);
+assert(strcmp(applyButton.Text, 'Apply'));
+set(form, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "app-form-browser").await;
+}
+
+#[wasm_bindgen_test(async)]
+async fn classic_uicontrols_render_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "f2 = figure('Name', 'Classic controls', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+c1 = uicontrol(f2, 'Style', 'pushbutton', 'String', 'Plot', 'Position', [20 420 100 26]);
+c2 = uicontrol(f2, 'Style', 'checkbox', 'String', 'Enabled', 'Value', 1, 'Position', [20 380 120 22]);
+c3 = uicontrol(f2, 'Style', 'edit', 'String', 'value', 'Position', [20 340 120 22]);
+c4 = uicontrol(f2, 'Style', 'text', 'String', 'Classic text', 'Position', [20 300 120 22]);
+c5 = uicontrol(f2, 'Style', 'togglebutton', 'String', 'Toggle', 'Position', [150 420 100 26]);
+assert(strcmp(class(c1), 'matlab.ui.control.UIControl') && strcmp(c1.Style, 'pushbutton'));
+assert(strcmp(c2.Style, 'checkbox') && c2.Value == 1);
+assert(strcmp(c3.String, 'value') && strcmp(c5.Style, 'togglebutton'));
+set(f2, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicontrol-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
