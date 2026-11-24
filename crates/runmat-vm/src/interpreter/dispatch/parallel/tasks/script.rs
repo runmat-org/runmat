@@ -67,8 +67,16 @@ pub(super) async fn submit(
         .require_source_evaluation("batch Script capture")
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
     let settings = options.settings.resolve(&context.runtime)?;
+    // The Script and the user functions it calls resolve on the job's path.
+    let lookup = settings
+        .as_ref()
+        .map(|settings| settings.job_lookup_runtime(&context.runtime));
     let capture = source
-        .capture_batch_script(&context.runtime, script, options.workspace)?
+        .capture_batch_script(
+            lookup.as_ref().unwrap_or(&context.runtime),
+            script,
+            options.workspace,
+        )?
         .await?;
     let capture = match settings {
         Some(settings) => settings.wrap_script(capture),
@@ -98,12 +106,12 @@ pub(super) async fn submit(
     Ok(())
 }
 
-#[derive(Default)]
-struct ScriptOptions<'a> {
-    profile: Option<&'a Value>,
-    workspace: Option<&'a Value>,
-    attachments: Option<&'a Value>,
-    settings: runmat_runtime::execution::BatchJobSettings,
+#[derive(Debug, Default)]
+pub(super) struct ScriptOptions<'a> {
+    pub(super) profile: Option<&'a Value>,
+    pub(super) workspace: Option<&'a Value>,
+    pub(super) attachments: Option<&'a Value>,
+    pub(super) settings: runmat_runtime::execution::BatchJobSettings,
 }
 
 /// Name-value options a Script job accepts (MATLAB R2026a `batch`).
@@ -121,7 +129,7 @@ const SCRIPT_OPTION_NAMES: [&str; 11] = [
     "SpmdEnabled",
 ];
 
-fn script_options(
+pub(super) fn script_options(
     values: &[Value],
     explicit_cluster: bool,
 ) -> Result<ScriptOptions<'_>, RuntimeError> {
@@ -140,7 +148,7 @@ fn script_options(
         else {
             return Err(crate::interpreter::errors::mex(
                 "RunMat:batch:UnsupportedSignature",
-                "batch Script accepts Profile, Workspace, AttachedFiles, AutoAttachFiles, CurrentFolder, EnvironmentVariables, AdditionalPaths, AutoAddClientPath, CaptureDiary, Pool and SpmdEnabled",
+                "batch accepts Profile, Workspace, AttachedFiles, AutoAttachFiles, CurrentFolder, EnvironmentVariables, AdditionalPaths, AutoAddClientPath, CaptureDiary, Pool and SpmdEnabled",
             ));
         };
         if !seen.insert(*name) {
@@ -166,11 +174,11 @@ fn script_options(
             "EnvironmentVariables" => options.settings.set_environment_variables(value)?,
             "AdditionalPaths" => options.settings.set_additional_paths(value)?,
             "AutoAddClientPath" => options.settings.set_auto_add_client_path(value)?,
-            // Local workers read the client's files directly, and the
-            // supervisor keeps every job's console journal for diary(job).
-            "AutoAttachFiles" | "CaptureDiary" => {
+            // Local workers read the client's files directly.
+            "AutoAttachFiles" => {
                 runmat_runtime::execution::batch_logical_option(value, name)?;
             }
+            "CaptureDiary" => options.settings.set_capture_diary(value)?,
             "SpmdEnabled" => {
                 runmat_runtime::execution::batch_logical_option(value, name)?;
             }

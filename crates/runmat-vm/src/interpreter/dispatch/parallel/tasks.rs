@@ -263,10 +263,15 @@ pub(super) async fn submit_batch(
         return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
             "batch supports batch([cluster,] script), batch([cluster,] expression) and batch([cluster,] function, N, {arguments})"));
     }
-    let options = function_options(&values[3..], explicit_cluster)?;
-    let profile = options.profile.cloned();
-    let attached_paths = options
-        .attachments
+    let script::ScriptOptions {
+        profile,
+        attachments,
+        settings,
+        ..
+    } = function_options(&values[3..], explicit_cluster)?;
+    let explicit_settings = settings.is_explicit();
+    let profile = profile.cloned();
+    let attached_paths = attachments
         .map(|value| {
             runmat_runtime::execution::pinned_attachment_paths(
                 value,
@@ -313,7 +318,8 @@ pub(super) async fn submit_batch(
         outputs,
         function_registry,
     )?;
-    let call = prepare_deferred_call(context, descriptor, function_registry)?;
+    let mut call = prepare_deferred_call(context, descriptor, function_registry)?;
+    let settings = settings.resolve(&context.runtime)?;
     // Selected remote profile resolution can suspend before the job service
     // takes ownership. Retain this exact captured invocation across that gap.
     let _selection_roots = profile
@@ -337,6 +343,12 @@ pub(super) async fn submit_batch(
     }
     let job = match target {
         runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => {
+            if explicit_settings {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:batch:UnsupportedSignature",
+                    "batch CurrentFolder, EnvironmentVariables, AdditionalPaths and AutoAddClientPath apply to local jobs",
+                ));
+            }
             if !attached_paths.is_empty() {
                 return Err(crate::interpreter::errors::mex(
                     "RunMat:batch:UnsupportedSignature",
@@ -353,11 +365,14 @@ pub(super) async fn submit_batch(
         }
         runmat_runtime::parallel::cluster::BatchJobTarget::Local => {
             runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
-            let options = context
+            let mut options = context
                 .runtime
                 .execution()
                 .local_job_options()
                 .map_err(execution_error)?;
+            if let Some(settings) = settings {
+                settings.apply_to_call(&mut call, &mut options)?;
+            }
             let pending = if attached_paths.is_empty() {
                 context
                     .runtime
@@ -381,34 +396,18 @@ pub(super) async fn submit_batch(
     Ok(())
 }
 
-#[derive(Debug, Default)]
-struct FunctionOptions<'a> {
-    profile: Option<&'a Value>,
-    attachments: Option<&'a Value>,
-}
-
+/// Function jobs take every `batch` name-value option except `Workspace`,
+/// which belongs to Script and expression jobs.
 fn function_options(
     values: &[Value],
     explicit_cluster: bool,
-) -> Result<FunctionOptions<'_>, RuntimeError> {
-    fn unsupported() -> RuntimeError {
-        crate::interpreter::errors::mex(
+) -> Result<script::ScriptOptions<'_>, RuntimeError> {
+    let options = script::script_options(values, explicit_cluster)?;
+    if options.workspace.is_some() {
+        return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
-            "batch function jobs accept one Profile and one AttachedFiles name-value option",
-        )
-    }
-    if !values.len().is_multiple_of(2) {
-        return Err(unsupported());
-    }
-    let mut options = FunctionOptions::default();
-    for pair in values.chunks_exact(2) {
-        if options.profile.is_none() && batch_option_name(&pair[0], "Profile") {
-            options.profile = batch_profile_option(pair, explicit_cluster)?;
-        } else if options.attachments.is_none() && batch_option_name(&pair[0], "AttachedFiles") {
-            options.attachments = Some(&pair[1]);
-        } else {
-            return Err(unsupported());
-        }
+            "batch Workspace applies to Script and expression jobs; pass function inputs in the argument cell array",
+        ));
     }
     Ok(options)
 }
@@ -1038,7 +1037,7 @@ mod batch_profile_tests {
         }
         for options in [
             vec![Value::from("Profile")],
-            vec![Value::from("Pool"), Value::Num(0.)],
+            vec![Value::from("Workspace"), Value::Num(0.)],
             vec![
                 Value::from("Profile"),
                 Value::from("local"),

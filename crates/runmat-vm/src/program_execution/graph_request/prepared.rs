@@ -170,9 +170,13 @@ pub(super) fn prepare(
         })
         .transpose()
         .map_err(|error| runtime_failure_response(error, &runtime))?;
-    let runtime = script_host
-        .as_ref()
-        .map_or(runtime, |host| host.runtime.clone());
+    let local_job = script_local_job(admitted.request());
+    let runtime = match (&script_host, local_job) {
+        (Some(host), _) => host.runtime.clone(),
+        (None, Some((job, folder))) => callable_local_job(&runtime, job, folder)
+            .map_err(|error| runtime_failure_response(error, &runtime))?,
+        (None, None) => runtime,
+    };
     if !failure_sources.claim() {
         return Err(failure(
             "graph failure-source recorder is already assigned to a request",
@@ -196,7 +200,7 @@ pub(super) fn prepare(
                 "worker rejected captured Graph environment: {error}"
             ))
         })?;
-    let runtime = if is_script {
+    let runtime = if is_script || local_job.is_some() {
         let path = environment
             .entries()
             .iter()
@@ -526,7 +530,37 @@ fn finish_result_graph(
 #[path = "prepared/tests.rs"]
 mod tests;
 
-/// A durable local batch Script starts in its captured `CurrentFolder` with
+/// A local Function job starts in its captured `CurrentFolder` with the same
+/// local services a Script job's worker has: workspace, environment,
+/// filesystem and randomness on the client's machine.
+fn callable_local_job(
+    runtime: &RuntimeContext,
+    job: runmat_execution::JobId,
+    folder: &str,
+) -> Result<RuntimeContext, runmat_runtime::RuntimeError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let services = runmat_runtime::context::RuntimeSelectedLocalServices::for_local_job(
+            job,
+            std::path::PathBuf::from(folder),
+        )?;
+        let ports = runtime
+            .service_ports()
+            .clone()
+            .with_selected_local_services(services);
+        Ok(runtime.clone().with_service_ports(ports))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (runtime, job, folder);
+        Err(runmat_runtime::build_runtime_error(
+            "a local batch job folder is not available in the browser",
+        )
+        .build())
+    }
+}
+
+/// A durable local batch job starts in its captured `CurrentFolder` with
 /// the local services of a worker on the client's machine.
 fn script_local_job(
     request: &runmat_execution_artifact::GraphExecutionRequest,

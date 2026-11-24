@@ -49,6 +49,9 @@ async fn diary_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Val
     if crate::output_count::current_output_count().unwrap_or(0) > 0 {
         return Err(diary_error(&DIARY_ERROR_TOO_MANY_OUTPUTS));
     }
+    if let Some(Value::Job(job)) = args.first() {
+        return job_diary(job, args.get(1)).map(|()| empty_return_value());
+    }
     match (args.len(), args.first()) {
         (0, _) => console::toggle_diary().map_err(diary_io_error)?,
         (1, Some(arg)) => match parse_diary_arg(arg)? {
@@ -63,6 +66,50 @@ async fn diary_builtin(args: crate::call::BuiltinArguments) -> BuiltinResult<Val
         _ => return Err(diary_error(&DIARY_ERROR_ARG_COUNT)),
     }
     Ok(empty_return_value())
+}
+
+/// `diary(job)` shows a local batch job's Command Window output;
+/// `diary(job, filename)` appends it to `filename`. Both read the job's console
+/// journal through the issuing execution service.
+fn job_diary(job: &runmat_value::SharedJobHandle, file: Option<&Value>) -> BuiltinResult<()> {
+    let file = file
+        .map(|value| scalar_text(value).ok_or_else(|| diary_error(&DIARY_ERROR_ARG_TYPE)))
+        .transpose()?;
+    let runtime = crate::context::legacy::active().ok_or_else(|| {
+        build_runtime_error("diary(job) requires an active RunMat session")
+            .with_builtin(BUILTIN_NAME)
+            .with_identifier("RunMat:diary:InvalidJob")
+            .build()
+    })?;
+    let text = runtime
+        .execution()
+        .job_console_text(job)
+        .map_err(|error| error.into_runtime_error())?
+        .unwrap_or_default();
+    match file {
+        Some(path) => {
+            use std::io::Write;
+            let mut handle = runmat_filesystem::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .map_err(diary_io_error)?;
+            handle.write_all(text.as_bytes()).map_err(diary_io_error)?;
+            Ok(())
+        }
+        // MATLAB frames a job's diary between start and end markers.
+        None => {
+            let separator = if text.is_empty() || text.ends_with('\n') {
+                ""
+            } else {
+                "\n"
+            };
+            console::record_console_output(
+                console::ConsoleStream::Stdout,
+                format!("--- Start Diary ---\n{text}{separator}--- End Diary ---\n"),
+            )
+        }
+    }
 }
 
 fn parse_diary_arg(value: &Value) -> BuiltinResult<DiaryCommand> {

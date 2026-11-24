@@ -7,7 +7,14 @@ const ARG: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description: "Log filename, `on`, or `off`.",
 };
-const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
+const JOB: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "job",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Batch job whose Command Window output to show.",
+};
+const SIGNATURES: [BuiltinSignatureDescriptor; 6] = [
     BuiltinSignatureDescriptor {
         label: "diary",
         inputs: &[],
@@ -28,12 +35,22 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 4] = [
         inputs: &[ARG],
         outputs: &[],
     },
+    BuiltinSignatureDescriptor {
+        label: "diary(job)",
+        inputs: &[JOB],
+        outputs: &[],
+    },
+    BuiltinSignatureDescriptor {
+        label: "diary(job,filename)",
+        inputs: &[JOB, ARG],
+        outputs: &[],
+    },
 ];
 pub const DIARY_ERROR_ARG_COUNT: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DIARY.ARG_COUNT",
     identifier: None,
-    when: "More than one input argument is passed to diary.",
-    message: "diary: expected zero or one input argument",
+    when: "More than one input argument is passed to diary, other than diary(job,filename).",
+    message: "diary: expected zero or one input argument, or a job and a filename",
 };
 pub const DIARY_ERROR_ARG_TYPE: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.DIARY.ARG_TYPE",

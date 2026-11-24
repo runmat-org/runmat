@@ -35,6 +35,9 @@ fn reject(command: Command, error: &ExecutionServiceError) {
         Command::RawOutputPage { response, .. } => {
             let _ = response.send(Err(error.clone()));
         }
+        Command::ConsolePage { response, .. } => {
+            let _ = response.send(Err(error.clone()));
+        }
         Command::Cancel { response, .. } => {
             let _ = response.send(Err(error.clone()));
         }

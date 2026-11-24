@@ -188,6 +188,9 @@ pub struct DurableJobOptions {
     pub idempotency_key: Option<String>,
     pub retention_millis: u64,
     pub resources: ResourceRequest,
+    /// Absolute folder a local job starts in (MATLAB `CurrentFolder`).
+    /// `None` keeps the worker process folder.
+    pub current_folder: Option<String>,
 }
 
 /// Historical states require evidence from the issuing scheduler, not ordering
@@ -553,6 +556,14 @@ pub trait RuntimeExecutionServices {
         &self,
         _job: &runmat_value::SharedJobHandle,
     ) -> Result<ExecutionHandleSnapshot, ExecutionServiceError> {
+        Err(ExecutionServiceError::UnknownHandle)
+    }
+    /// Text a local job wrote to its console (MATLAB `diary(job)`), read from
+    /// the job's console journal. `None` when the job kept no journal.
+    fn job_console_text(
+        &self,
+        _job: &runmat_value::SharedJobHandle,
+    ) -> Result<Option<String>, ExecutionServiceError> {
         Err(ExecutionServiceError::UnknownHandle)
     }
     /// `observe_once` performs one observation without registering a timer or

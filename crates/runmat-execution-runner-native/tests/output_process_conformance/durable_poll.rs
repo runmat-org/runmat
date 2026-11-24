@@ -29,6 +29,7 @@ pub(super) async fn verify(service: &NativeExecutionService, config: &NativeExec
                     accelerators: vec![],
                     required_capabilities: BTreeSet::from([Capability::ProcessIsolation]),
                 },
+                current_folder: None,
             },
         )
         .unwrap();

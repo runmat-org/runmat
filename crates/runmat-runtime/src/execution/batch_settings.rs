@@ -19,7 +19,15 @@ pub struct BatchJobSettings {
     environment_variables: Vec<String>,
     additional_paths: Vec<String>,
     auto_add_client_path: bool,
+    capture_diary: bool,
 }
+
+/// Console journal kept for `diary(job)` when the host sets no limits.
+const DIARY_LIMITS: runmat_execution::console::ConsoleLimits =
+    runmat_execution::console::ConsoleLimits {
+        max_records: 4096,
+        max_text_bytes: 1024 * 1024,
+    };
 
 impl Default for BatchJobSettings {
     fn default() -> Self {
@@ -28,11 +36,28 @@ impl Default for BatchJobSettings {
             environment_variables: Vec::new(),
             additional_paths: Vec::new(),
             auto_add_client_path: true,
+            capture_diary: true,
         }
     }
 }
 
 impl BatchJobSettings {
+    /// True when any folder, environment or path option was given.
+    pub fn is_explicit(&self) -> bool {
+        let default = Self::default();
+        self.current_folder.is_some()
+            || !self.environment_variables.is_empty()
+            || !self.additional_paths.is_empty()
+            || self.auto_add_client_path != default.auto_add_client_path
+    }
+
+    /// MATLAB `CaptureDiary`: keep the job's console journal for
+    /// `diary(job)` (default true).
+    pub fn set_capture_diary(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        self.capture_diary = batch_logical_option(value, "CaptureDiary")?;
+        Ok(())
+    }
+
     pub fn set_current_folder(&mut self, value: &Value) -> Result<(), RuntimeError> {
         self.current_folder = Some(scalar_text(value).ok_or_else(|| {
             invalid(
@@ -156,6 +181,7 @@ impl BatchJobSettings {
             current_folder,
             environment,
             job_path,
+            capture_diary: self.capture_diary,
         }))
     }
 }
@@ -168,17 +194,58 @@ pub struct ResolvedBatchJobSettings {
     /// `AdditionalPaths` followed by the client's path when
     /// `AutoAddClientPath` is true.
     job_path: String,
+    capture_diary: bool,
 }
 
 impl ResolvedBatchJobSettings {
+    /// The client's runtime with the job's search path: the job's
+    /// `CurrentFolder`, then `AdditionalPaths`, then the client path when
+    /// `AutoAddClientPath` is true. The client captures the Script's user
+    /// functions through it, so they resolve as they would on the worker.
+    pub fn job_lookup_runtime(&self, runtime: &RuntimeContext) -> RuntimeContext {
+        let mut entries = vec![self.current_folder.as_str()];
+        entries.extend(
+            self.job_path
+                .split(PATH_LIST_SEPARATOR)
+                .filter(|entry| !entry.is_empty() && *entry != self.current_folder),
+        );
+        runtime.clone().with_search_path(std::sync::Arc::new(
+            crate::builtins::common::path_state::SearchPath::new(
+                entries.join(&PATH_LIST_SEPARATOR.to_string()),
+            ),
+        ))
+    }
+
     /// Apply to a captured Script: the worker starts in `current_folder`, its
     /// environment holds the named client variables, and its path is
     /// `AdditionalPaths` followed by the client's path when
     /// `AutoAddClientPath` is true.
     pub fn apply(self, invocation: &mut CapturedScriptInvocation) -> Result<(), RuntimeError> {
         invocation.environment = self.environment_for(&invocation.environment)?;
+        invocation.console = self.console_for(invocation.console);
         invocation.current_folder = Some(self.current_folder);
         Ok(())
+    }
+
+    /// Apply to a Function job: the same folder, environment and path a
+    /// Script job gets.
+    pub fn apply_to_call(
+        self,
+        call: &mut super::DeferredCall,
+        options: &mut super::DurableJobOptions,
+    ) -> Result<(), RuntimeError> {
+        call.environment = self.environment_for(&call.environment)?;
+        call.console = self.console_for(call.console);
+        options.current_folder = Some(self.current_folder);
+        Ok(())
+    }
+
+    /// The job keeps a console journal unless `CaptureDiary` is false.
+    fn console_for(
+        &self,
+        host: Option<runmat_execution::console::ConsoleLimits>,
+    ) -> Option<runmat_execution::console::ConsoleLimits> {
+        self.capture_diary.then(|| host.unwrap_or(DIARY_LIMITS))
     }
 
     fn environment_for(
@@ -318,6 +385,7 @@ mod tests {
             current_folder: "/work".into(),
             environment: vec![("JOBVAR".into(), "1".into()), ("HOME".into(), "/h".into())],
             job_path: "/extra".into(),
+            capture_diary: true,
         };
         let value = |env: &runmat_execution::EnvironmentSnapshot, name: &str| {
             env.entries()
@@ -331,11 +399,22 @@ mod tests {
         assert_eq!(value(&env, "HOME").as_deref(), Some("/h"));
         let env = ResolvedBatchJobSettings {
             job_path: String::new(),
-            ..settings
+            ..settings.clone()
         }
         .environment_for(&captured)
         .unwrap();
         assert_eq!(value(&env, "RUNMAT_PATH"), None);
+        assert_eq!(settings.console_for(None), Some(DIARY_LIMITS));
+        let host = runmat_execution::console::ConsoleLimits {
+            max_records: 7,
+            max_text_bytes: 70,
+        };
+        assert_eq!(settings.console_for(Some(host)), Some(host));
+        let no_diary = ResolvedBatchJobSettings {
+            capture_diary: false,
+            ..settings.clone()
+        };
+        assert_eq!(no_diary.console_for(Some(host)), None);
     }
 
     #[test]

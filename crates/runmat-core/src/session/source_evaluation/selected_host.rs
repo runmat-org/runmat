@@ -194,12 +194,32 @@ impl SessionSourceEvaluator {
             .with_identifier("RunMat:batch:ScriptCaptureUnavailable")
             .build());
         }
+        // The Script's user functions travel with it, as a Function job's
+        // callable does: each unresolved call is observed on this runtime's
+        // path (the job path) and selected by the shared no-invoke loader. Loading may
+        // publish those definitions; the caller's own state is checked above.
+        let bindings = inputs
+            .binding_names()
+            .map(|(name, slot)| (name.to_owned(), slot))
+            .collect();
+        let sources = runmat_vm::select_script_sources(
+            "run",
+            &selected.source().text,
+            &bindings,
+            &registry,
+            Some(selected.lease().source_ref()),
+            runtime,
+            &admission,
+        )
+        .await?;
+        runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
         admission.freeze_prepared_script_workspace(
             runtime,
             &selected,
             selected.revision(),
             inputs,
             &registry,
+            sources,
             runmat_execution::value::ValueLimits::default(),
         )
     }

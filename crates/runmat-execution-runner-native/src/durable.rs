@@ -66,6 +66,15 @@ enum Command {
             Result<Option<crate::supervisor::RawProcessOutputPage>, ExecutionServiceError>,
         >,
     },
+    ConsolePage {
+        handle: SharedJobHandle,
+        attempt_id: runmat_execution::identity::AttemptId,
+        cursor: runmat_execution::console::ConsoleCursor,
+        budget: runmat_execution::console::ConsoleReadBudget,
+        response: mpsc::Sender<
+            Result<Option<runmat_execution::console::ConsolePage>, ExecutionServiceError>,
+        >,
+    },
     Cancel {
         handle: SharedJobHandle,
         reason: runmat_execution::CancellationReason,
@@ -223,6 +232,24 @@ impl DurableJobBridge {
             handle,
             attempt_id,
             cursor,
+            response,
+        })
+    }
+
+    /// One page of an attempt's console journal, the record `diary(job)`
+    /// and `runmat job` read.
+    pub(crate) fn console_page(
+        &self,
+        handle: SharedJobHandle,
+        attempt_id: runmat_execution::identity::AttemptId,
+        cursor: runmat_execution::console::ConsoleCursor,
+        budget: runmat_execution::console::ConsoleReadBudget,
+    ) -> Result<Option<runmat_execution::console::ConsolePage>, ExecutionServiceError> {
+        self.request(|response| Command::ConsolePage {
+            handle,
+            attempt_id,
+            cursor,
+            budget,
             response,
         })
     }
@@ -452,6 +479,23 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
                         handle.into_wire_unbounded(),
                         attempt_id,
                         cursor,
+                    ))
+                    .map_err(service_error);
+                let _ = response.send(result);
+            }
+            Command::ConsolePage {
+                handle,
+                attempt_id,
+                cursor,
+                budget,
+                response,
+            } => {
+                let result = runtime
+                    .block_on(client.console_page(
+                        handle.into_wire_unbounded(),
+                        attempt_id,
+                        cursor,
+                        budget,
                     ))
                     .map_err(service_error);
                 let _ = response.send(result);

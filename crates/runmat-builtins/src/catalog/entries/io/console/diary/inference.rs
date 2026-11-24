@@ -8,6 +8,21 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     contract.effects = entry.contract.effect_set();
     contract.capabilities = entry.contract.capability_set();
     let mut result = runmat_types::infer_call(&contract, request);
+    if request
+        .arguments
+        .first()
+        .is_some_and(|value| matches!(value.kind, ValueKindFact::Execution(_)))
+    {
+        // diary(job) and diary(job, filename) read the job's console journal.
+        if request.arguments.len() > 2 {
+            result.diagnostics.push(argument_error(
+                "RM-CATALOG-DIARY-ARITY",
+                "diary(job) accepts at most a filename after the job",
+                2,
+            ));
+        }
+        return result;
+    }
     if request.arguments.len() > 1 {
         result.diagnostics.push(argument_error(
             "RM-CATALOG-DIARY-ARITY",
