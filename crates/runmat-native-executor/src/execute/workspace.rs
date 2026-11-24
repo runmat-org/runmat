@@ -344,6 +344,7 @@ pub(super) struct NativeWorkspaceState {
     frame: Rc<NativeWorkspaceFrame>,
     observed_revision: Cell<Option<WorkspaceRevision>>,
     local_names: NativeWorkspaceNames,
+    implicit_call_counts: ImplicitCallCountSlots,
     publish: bool,
     global_aliases: FrameGlobalBindings,
     canonical: Option<Rc<dyn RuntimeWorkspaceService>>,
@@ -467,6 +468,7 @@ impl NativeWorkspaceState {
             }),
             observed_revision: Cell::new(Some(input_revision)),
             local_names,
+            implicit_call_counts: ImplicitCallCountSlots::of(function),
             publish: true,
             global_aliases,
             canonical,
@@ -536,6 +538,7 @@ impl NativeWorkspaceState {
             }),
             observed_revision: Cell::new(None),
             local_names,
+            implicit_call_counts: ImplicitCallCountSlots::of(function),
             publish: false,
             global_aliases,
             canonical: current,
@@ -550,6 +553,7 @@ impl NativeWorkspaceState {
             frame: Rc::downgrade(&self.frame),
             global_aliases: self.global_aliases.clone(),
             local_names: self.local_names.clone(),
+            implicit_call_counts: self.implicit_call_counts,
             canonical: self.canonical.as_ref().map(Rc::downgrade),
             caller: self.caller.as_ref().map(Rc::downgrade),
             private_current: self._private_owner.is_some(),
@@ -957,10 +961,30 @@ fn missing_session_variable_authority() -> runmat_runtime::RuntimeError {
     )
 }
 
+/// A function's implicit `nargin`/`nargout` locals. They stay readable by
+/// name (`eval('nargin')`) and are left out of every workspace listing:
+/// MATLAB answers both as functions of the running call.
+#[derive(Clone, Copy, Default)]
+struct ImplicitCallCountSlots([Option<usize>; 2]);
+
+impl ImplicitCallCountSlots {
+    fn of(function: &runmat_native_codegen::NativeFunction) -> Self {
+        Self([
+            function.abi.implicit_nargin.map(|local| local.0 as usize),
+            function.abi.implicit_nargout.map(|local| local.0 as usize),
+        ])
+    }
+
+    fn contains(self, slot: usize) -> bool {
+        self.0.contains(&Some(slot))
+    }
+}
+
 struct NativeWorkspaceService {
     frame: Weak<NativeWorkspaceFrame>,
     global_aliases: FrameGlobalBindings,
     local_names: NativeWorkspaceNames,
+    implicit_call_counts: ImplicitCallCountSlots,
     canonical: Option<Weak<dyn RuntimeWorkspaceService>>,
     caller: Option<Weak<dyn RuntimeWorkspaceService>>,
     private_current: bool,

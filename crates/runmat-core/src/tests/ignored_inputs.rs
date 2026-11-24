@@ -1,8 +1,6 @@
 //! Ignored `~` function inputs keep MATLAB caller positions in every executor:
 //! both discarded arguments are still evaluated, `nargin` counts them, and
-//! the callee workspace (`who`) holds only the bound input. `who` also lists
-//! the implicit `nargin`/`nargout` slots in every function (an open defect
-//! shared with named-only functions), so the witness counts the other names.
+//! the callee workspace (`who`) holds only the bound input.
 
 use super::*;
 
@@ -14,7 +12,7 @@ function r = ignoredInputWitness()
 end
 function r = ignoredInputCallee(~, x, ~)
   names = who;
-  bound = numel(names) - nnz(strcmp(names, 'nargin')) - nnz(strcmp(names, 'nargout'));
+  bound = numel(names);
   r = [x, nargin, bound, double(any(strcmp(names, 'x')))];
 end
 function n = ignoredInputCounter(step)
@@ -42,7 +40,6 @@ fn ignored_inputs_keep_caller_positions_in_interpreter() {
 }
 
 #[test]
-#[ignore = "native capture still encodes through the standalone interpreter-program codec, which refuses the ordered wire (Native IR 29 work)"]
 fn ignored_inputs_keep_caller_positions_in_forced_native() {
     witness(true);
 }
@@ -102,4 +99,3 @@ fn witness(force_native: bool) {
         }
     });
 }
-

@@ -2044,6 +2044,18 @@ async fn run_interpreter_inner(state: InterpreterState) -> VmResult<InterpreterO
         &context.lexical_binding_slots,
     )
     .map_err(|error| mex("LexicalEnvironment", &error))?;
+    if let Some(function) = bytecode
+        .active_function
+        .and_then(|function| bytecode.function_registry.get(function))
+    {
+        let implicit = function
+            .implicit_nargin_slot
+            .into_iter()
+            .chain(function.implicit_nargout_slot)
+            .collect::<Vec<_>>();
+        crate::runtime::workspace::attach_implicit_call_count_slots(&implicit)
+            .map_err(|error| mex("WorkspaceFrame", &error))?;
+    }
     let thread_roots: Vec<Value> = runtime_globals::collect_thread_roots();
     let mut sequence_register = interp_dispatch::SequenceState::new_in_context(&context.runtime)?;
     // All owner objects stay at these frame addresses through the inner

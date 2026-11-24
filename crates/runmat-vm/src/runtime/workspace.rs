@@ -127,6 +127,9 @@ struct WorkspaceFrame {
     service: Option<Weak<dyn runmat_runtime::context::RuntimeWorkspaceService>>,
     session_variables: Option<runmat_runtime::workspace::session::SessionVariableAuthority>,
     lexical: Option<LexicalWorkspaceBindings>,
+    /// A function's implicit `nargin`/`nargout` slots. They stay readable by
+    /// name (`eval('nargin')`) and are left out of every workspace listing.
+    implicit_call_count_slots: HashSet<usize>,
     state: WorkspaceState,
     global_aliases: FrameGlobalBindings,
     completion: Option<completion::CompletionHandle>,
@@ -659,6 +662,7 @@ fn install_prepared_workspace_state(
             service,
             session_variables,
             lexical: None,
+            implicit_call_count_slots: HashSet::new(),
             global_aliases,
             completion,
             state,
@@ -712,6 +716,23 @@ pub(crate) fn frame_allocation_error_in_context(
         "workspace frame metadata admission failed",
         error,
     )
+}
+
+/// Mark the active function frame's implicit `nargin`/`nargout` slots. MATLAB
+/// answers both as functions of the running call, so `who`, `whos`, `save`
+/// and `clear` never list them, while name reads such as `eval('nargin')`
+/// still resolve to the call's counts.
+pub(crate) fn attach_implicit_call_count_slots(slots: &[usize]) -> Result<(), String> {
+    if slots.is_empty() {
+        return Ok(());
+    }
+    with_active_frame_mut(current_owner(), |frame| {
+        frame
+            .implicit_call_count_slots
+            .extend(slots.iter().copied());
+        Ok(())
+    })
+    .unwrap_or_else(|| Err("implicit call-count frame is unavailable".into()))
 }
 
 /// Install the selected function's typed lexical slots on its existing

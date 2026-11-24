@@ -11,6 +11,9 @@ mod genetic_solver;
 #[path = "tests/ignored_inputs.rs"]
 mod ignored_inputs;
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "tests/function_workspace_names.rs"]
+mod function_workspace_names;
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "tests/native_arity.rs"]
 mod native_arity;
 #[cfg(not(target_arch = "wasm32"))]
