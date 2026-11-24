@@ -217,3 +217,41 @@ fn a_study_reads_the_materials_a_part_imports() {
         700.0
     );
 }
+
+#[test]
+fn private_feature_defs_and_parenthesized_units_read_in_a_module() {
+    let source = r#"material copper = {
+    mass_density = 8960 kg/m^3
+    thermal = { conductivity = 390 W/(m*K), specific_heat = 385 J/(kg*K) }
+}
+private feature_def rib {
+    input h : length = 5 mm
+}
+feature_def boss {
+    input d : length = 8 mm
+}
+"#;
+    let module = read_module(source);
+    assert!(module.diagnostics.is_empty(), "{:?}", module.diagnostics);
+    let rib = module.declaration("rib").unwrap();
+    assert_eq!(rib.kind, SharedKind::FeatureDef);
+    assert!(rib.private);
+    assert!(!module.declaration("boss").unwrap().private);
+    assert!(module.exports("boss") && !module.exports("rib"));
+    let files = BTreeMap::from([("/w/m.module".to_string(), source.to_string())]);
+    let copper = material(&files, "/w/m.module", "copper").unwrap();
+    assert_eq!(
+        copper.quantity(Some("thermal"), "conductivity").unwrap(),
+        390.0
+    );
+    assert_eq!(
+        copper.quantity(Some("thermal"), "specific_heat").unwrap(),
+        385.0
+    );
+    let printed = print_module_declarations(&module.declarations);
+    assert!(printed.contains("conductivity = 390 W/(m*K)"), "{printed}");
+    assert!(printed.contains("private feature_def rib {"), "{printed}");
+    let again = read_module(&printed);
+    assert!(again.diagnostics.is_empty(), "{:?}", again.diagnostics);
+    assert!(again.declaration("rib").unwrap().private);
+}

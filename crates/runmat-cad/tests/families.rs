@@ -1389,6 +1389,7 @@ fn frame_doc(corner: CornerTreatment) -> PartDocument {
                 material: Some("S235".into()),
                 corner,
                 rotation: ValueExpr::deg(0.0),
+                profile_import: None,
             }],
         }),
     ));

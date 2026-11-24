@@ -124,7 +124,7 @@ A module exports every top-level declaration, and an importer names the ones it 
 material oak = {
     mass_density = 700 kg/m^3
     elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 }
-    thermal = { conductivity = 0.17 W/m/K, specific_heat = 1700 J/kg/K }
+    thermal = { conductivity = 0.17 W/(m*K), specific_heat = 1700 J/(kg*K) }
     color = "#a0703c"
     source = "Wood Handbook, FPL-GTR-282, Table 5-3a"
 }
@@ -136,6 +136,33 @@ material oak_dry = { extends = oak, mass_density = 650 kg/m^3 }
 - **No defaults.** A material holds what it writes and what it extends. A part's mass needs `mass_density`; a part whose material has none reports its mass as unknown, *material `foam` (lib/shop.module) has no `mass_density`*.
 - **Using a material:** a part imports it and names it on an output, `import { oak } from "//lib/shop.module"`, then `output top = { body = feature.body.body, material = material.oak }`. The material's `mass_density` sets the part's mass. A part passes on the materials it imports, so a study or an assembly that imports `oak` from the part gets the same material.
 - **In the editor,** hovering `material.oak` shows the material's properties, its `extends` chain and its `///` comment, and go to definition opens the declaration in the module. Completion inside a material offers its fields, or a group's properties inside a group record.
+
+### Constants and profiles
+
+A part or assembly that imports a module's `input` reads it as a constant of its own:
+
+```module
+input wall_t : length = 3 mm
+profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }
+```
+
+```part fragment
+import { wall_t, rect_20 } from "//lib/shop.module"
+
+part stand {
+    let rim : length = wall_t * 2
+    ...
+    feature frame = weldment.structural_member(
+        groups = [{ sketch = feet, segments = [front, rear], profile = rect_20 }]
+    )
+}
+```
+
+- **Inputs:** an imported input is read by its name, `wall_t` or `let.wall_t`. Its value is checked against its declared kind where the module declares it, so `input wall_t : length = 3 kg` fails as a unit mismatch. It needs a number or a quantity as its value. A file that also declares an input or let of the same name gets an error on the import line.
+- **Profiles:** a member group's `profile = rect_20` takes the imported profile's family and sizes; the part is the same as one that writes `profile = rect_tube(width = 20 mm, height = 20 mm, wall = 1.5 mm)`. Printing the part writes `profile = rect_20` back.
+- Imported feature definitions and tables are read and checked in the module, but parts don't use them yet.
+
+### `private`
 
 `private` before a declaration keeps it out of the file's interface:
 

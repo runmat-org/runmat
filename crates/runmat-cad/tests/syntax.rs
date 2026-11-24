@@ -134,12 +134,14 @@ fn rich() -> PartDocument {
         d.lets.push(LetDecl {
             name: runmat_cad::ids::LetName::new(format!("v{index}")),
             kind: None,
+            import: None,
             value,
         });
     }
     d.lets.push(LetDecl {
         name: "half".into(),
         kind: Some(runmat_cad::units::QuantityKindId::new("length")),
+        import: None,
         value: ValueExpr::binary(
             runmat_cad::value::BinaryOp::Mul,
             mm(-2.5),
@@ -438,6 +440,7 @@ fn every_value_form_reads_back_from_its_text() {
         d.lets.push(LetDecl {
             name: "x".into(),
             kind: None,
+            import: None,
             value: value.clone(),
         });
         let pinned = ValueExpr::published(
@@ -450,6 +453,7 @@ fn every_value_form_reads_back_from_its_text() {
         d.lets.push(LetDecl {
             name: "y".into(),
             kind: None,
+            import: None,
             value: ValueExpr::binary(runmat_cad::value::BinaryOp::Add, pinned, value),
         });
         round_trip_part(&d, &[]);

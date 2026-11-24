@@ -109,7 +109,7 @@ Every design file kind and `.fea` read units from the same registry and check th
 | `angle` | `deg` (also `°`), `rad` |
 | `mass` | `kg`, `g` (also `gram`) |
 | `time` | `s`, `ms`, `us`, `ns` |
-| `force`, `pressure`, `mass_density` and the other physical kinds | their SI units and the prefixed forms listed for `.fea`, composed with `*`, `/` and `^` (`N*m`, `kg/m^3`) |
+| `force`, `pressure`, `mass_density` and the other physical kinds | their SI units and the prefixed forms listed for `.fea`, composed with `*`, `/`, `^` and parentheses (`N*m`, `kg/m^3`, `W/(m*K)`) |
 | `real`, `dimensionless`, `count`, `integer` | a bare number |
 
 Each unit a value displays in also reads back: `30 g`, `12 mm²`, `45°`. A bare number where a length is expected is an error: write `5 mm`, not `5`. Imperial lengths read as written: `40 ft`, `5.5 in`, and a feet-and-inches length is a sum, `8 ft + 1.125 in`. Board coordinates and drawing sheet positions follow the same rule: `at = [10.5, 20] mm`, `rotation = 90 deg`, `at = [100, 80] mm`.

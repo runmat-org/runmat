@@ -105,6 +105,7 @@ pub(crate) fn frame() -> String {
                 material: Some("material.steel".into()),
                 corner: CornerTreatment::Miter,
                 rotation: ValueExpr::deg(0.0),
+                profile_import: None,
             }],
         }),
     ));

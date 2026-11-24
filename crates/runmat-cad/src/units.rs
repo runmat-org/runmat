@@ -164,6 +164,17 @@ mod tests {
     }
 
     #[test]
+    fn parenthesized_units_read_in_design_files() {
+        let units = Units;
+        assert_eq!(units.unit("W/(m*K)"), units.unit("W/m/K"));
+        assert!(units.unit("W/(m*K)").is_some());
+        let text = "part plate {\n    input k : thermal_conductivity = 20 W/(m*K)\n    input c : specific_heat = 900 J/(kg*K)\n}\n";
+        let parsed = crate::syntax::parse_part("plate.part", text);
+        assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+        assert!(parsed.document.is_some());
+    }
+
+    #[test]
     fn dimensions_keep_the_catalog_wire_form() {
         let json = serde_json::to_value(wire::to_wire(Dimension::ANGLE)).unwrap();
         assert_eq!(

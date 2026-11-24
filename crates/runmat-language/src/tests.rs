@@ -371,6 +371,57 @@ fn signed_unit_exponents_preserve_quantity_arithmetic() {
     }
 }
 
+#[test]
+fn parenthesized_unit_groups_belong_to_the_unit() {
+    for (written, unit) in [
+        ("20 W/(m*K)", "W/(m*K)"),
+        ("10 W / (m^2 * K)", "W / (m^2 * K)"),
+        ("1000 J/(kg*K)", "J/(kg*K)"),
+        ("3 kg/(m*(s^2))", "kg/(m*(s^2))"),
+    ] {
+        let source = format!("model m {{\nvalue = {written}\n}}\n");
+        let module = parse_fea(&source);
+        assert!(module.diagnostics.is_empty(), "{:?}", module.diagnostics);
+        let FeaModuleItem::Declaration(declaration) = &module.items[0] else {
+            panic!("expected model");
+        };
+        let FeaStatementKind::Assignment { value, .. } = &declaration.body.statements[0].kind
+        else {
+            panic!("expected assignment");
+        };
+        let FeaExpressionKind::Quantity { unit: tokens, .. } = &value.kind else {
+            panic!("expected a quantity for {written}: {:?}", value.kind);
+        };
+        assert_eq!(&source[tokens.span.start..tokens.span.end], unit);
+        let formatted = format_fea(&source, FeaFormatOptions::default());
+        assert!(
+            formatted.diagnostics.is_empty(),
+            "{:?}",
+            formatted.diagnostics
+        );
+        let compact: String = unit.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(formatted.source.contains(&compact), "{}", formatted.source);
+        assert_eq!(
+            format_fea(&formatted.source, FeaFormatOptions::default()).source,
+            formatted.source
+        );
+    }
+    // A group holding more than unit words is arithmetic on the quantity.
+    let source = "model m {\nvalue = 2 mm * (input.n - 1)\n}\n";
+    let module = parse_fea(source);
+    let FeaModuleItem::Declaration(declaration) = &module.items[0] else {
+        panic!("expected model");
+    };
+    let FeaStatementKind::Assignment { value, .. } = &declaration.body.statements[0].kind else {
+        panic!("expected assignment");
+    };
+    assert!(
+        !matches!(value.kind, FeaExpressionKind::Quantity { .. }),
+        "{:?}",
+        value.kind
+    );
+}
+
 // witness: FEA-AUTHORING-LANGUAGE-002/grammar_and_recovery @
 //   shared_infrastructure/mesh_independent/source_check;
 //   boundary: One formatter fixture and second formatting equality; no complete recovery or

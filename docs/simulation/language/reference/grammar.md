@@ -85,7 +85,7 @@ list              = "[" (expression ("," expression)* ","?)? "]"
 record            = "{" (name "=" expression ("," name "=" expression)* ","?)? "}"
 quantity-unit     = unit-expression                                   (* after a number, list or group *)
 unit-expression   = unit-factor (("*" | "/") unit-factor)*
-unit-factor       = unit-symbol ("^" "-"? integer)?
+unit-factor       = (unit-symbol | "(" unit-expression ")") ("^" "-"? integer)?
 type              = name ("<" name ">")?                             (* force, region<solid> *)
 name              = identifier | keyword
 ```

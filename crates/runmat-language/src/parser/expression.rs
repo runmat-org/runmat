@@ -77,9 +77,7 @@ impl ExpressionParser<'_> {
             if self.can_start_unit() && is_quantity_value(&left.kind) {
                 let start = self.indices[self.cursor];
                 let unit_start = self.cursor;
-                while self.cursor < self.indices.len() && self.is_unit_token(self.cursor) {
-                    self.cursor += 1;
-                }
+                self.cursor = self.unit_end(self.cursor);
                 if self.cursor > unit_start {
                     self.record(NodeKind::Unit, unit_start);
                     self.record(NodeKind::Quantity, first);
@@ -118,9 +116,7 @@ impl ExpressionParser<'_> {
                 if self.current_lexeme() == Some("as") {
                     self.cursor += 1;
                     let unit_start = self.cursor;
-                    while self.cursor < self.indices.len() && self.is_unit_token(self.cursor) {
-                        self.cursor += 1;
-                    }
+                    self.cursor = self.unit_end(self.cursor);
                     if self.cursor == unit_start {
                         let index = self.indices[unit_start - 1];
                         self.invalid_at(index, "expected a unit after `as`");
@@ -571,6 +567,60 @@ impl ExpressionParser<'_> {
         let start = self.token(self.indices[from]).span.start;
         let end = self.token(self.indices[self.cursor - 1]).span.end;
         Span { start, end }
+    }
+
+    /// Where a unit that starts at `start` ends: unit tokens, and after `*`, `/` or `(` a
+    /// parenthesized group of unit tokens (`W/(m*K)`, `(m/s)^2` inside a group). A group whose
+    /// contents are not all unit tokens (`2 mm * (input.n - 1)`) is arithmetic and ends the unit.
+    fn unit_end(&self, start: usize) -> usize {
+        let mut cursor = start;
+        while cursor < self.indices.len() {
+            if self.token(self.indices[cursor]).kind == FeaTokenKind::LeftParen {
+                let after_operator = cursor > start
+                    && matches!(
+                        self.token(self.indices[cursor - 1]).kind,
+                        FeaTokenKind::Slash | FeaTokenKind::Star
+                    );
+                match self.unit_group_close(cursor) {
+                    Some(close) if after_operator => cursor = close + 1,
+                    _ => break,
+                }
+            } else if self.is_unit_token(cursor) {
+                cursor += 1;
+            } else {
+                break;
+            }
+        }
+        // A trailing `*` or `/` is the arithmetic operator after the quantity.
+        while cursor > start
+            && matches!(
+                self.token(self.indices[cursor - 1]).kind,
+                FeaTokenKind::Slash | FeaTokenKind::Star
+            )
+        {
+            cursor -= 1;
+        }
+        cursor
+    }
+
+    /// The matching `)` of the `(` at `open` when everything between is unit tokens or
+    /// nested groups.
+    fn unit_group_close(&self, open: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for cursor in open..self.indices.len() {
+            match self.token(self.indices[cursor]).kind {
+                FeaTokenKind::LeftParen => depth += 1,
+                FeaTokenKind::RightParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return (cursor > open + 1).then_some(cursor);
+                    }
+                }
+                _ if self.is_unit_token(cursor) => {}
+                _ => return None,
+            }
+        }
+        None
     }
 
     fn is_unit_token(&self, cursor: usize) -> bool {

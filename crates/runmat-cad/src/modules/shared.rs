@@ -8,9 +8,11 @@
 
 use super::ModuleScope;
 use runmat_language::document::UseItem;
+use runmat_language::json::Json;
 use runmat_language::semantic::workspace_path::folder_of;
 use runmat_language::shared::material::Material;
 use runmat_language::shared::resolve::{self, ModuleFiles};
+use runmat_language::shared::{SharedKind, SharedValue};
 use std::collections::BTreeMap;
 
 impl ModuleFiles for ModuleScope {
@@ -54,6 +56,71 @@ pub fn imported_materials(
     resolve::imported_materials(scope, path, &known)
 }
 
+/// The uses whose module this read holds; the rest lose their symbol, so they are skipped.
+fn held(path: &str, uses: &[UseItem], scope: &ModuleScope) -> Vec<UseItem> {
+    uses.iter()
+        .map(|u| {
+            let held = ModuleFiles::locate(scope, path, &u.from)
+                .is_some_and(|f| scope.module_texts.contains_key(&f));
+            if u.from.ends_with(".module") && !held {
+                UseItem {
+                    symbol: None,
+                    ..u.clone()
+                }
+            } else {
+                u.clone()
+            }
+        })
+        .collect()
+}
+
+/// The `input`s `uses` import from modules, as the `let` records a part or assembly evaluates
+/// them with (`{ name, kind, value, import }`), by local name. An imported input is a
+/// constant: it needs a number or a quantity as its value. Errors are `(index in uses,
+/// message)`.
+pub fn imported_constants(
+    path: &str,
+    uses: &[UseItem],
+    scope: &ModuleScope,
+) -> (Vec<(String, Json)>, Vec<(usize, String)>) {
+    let uses = held(path, uses, scope);
+    let (found, _) = resolve::imported_of_kind(scope, path, &uses, SharedKind::Input);
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    for (local, f) in found {
+        let Some(decl) = &f.decl else { continue };
+        let value = match decl.value.as_ref().and_then(value_json) {
+            Some(value) => value,
+            None => {
+                let index = uses
+                    .iter()
+                    .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
+                    .unwrap_or(0);
+                errors.push((
+                    index,
+                    format!(
+                        "input `{}` ({}) is imported as a constant, so it needs a number or a quantity as its value: `input {} : length = 3 mm`",
+                        f.name, f.file, f.name
+                    ),
+                ));
+                continue;
+            }
+        };
+        let mut record = vec![("name".into(), Json::String(local.clone()))];
+        if let Some(kind) = &decl.type_text {
+            record.push(("kind".into(), Json::String(kind.clone())));
+        }
+        record.push(("value".into(), value));
+        record.push(("import".into(), Json::String(f.file.clone())));
+        out.push((local, Json::Object(record)));
+    }
+    (out, errors)
+}
+
+fn number(value: f64) -> Json {
+    serde_json::Number::from_f64(value).map_or(Json::Null, Json::Number)
+}
+
 /// The density (kg/m^3) a module material gives the part output's `material.<name>`, keyed by
 /// that reference text, or why the material has none.
 pub fn densities(materials: &BTreeMap<String, Material>) -> BTreeMap<String, Result<f64, String>> {
@@ -66,4 +133,68 @@ pub fn densities(materials: &BTreeMap<String, Material>) -> BTreeMap<String, Res
             )
         })
         .collect()
+}
+
+/// The weldment `profile`s `uses` import from modules, each as the profile record a member
+/// group holds (`{ profile = rect_tube, width = …, … }`), by local name. A profile's fields
+/// are numbers or quantities. Errors are `(index in uses, message)`.
+pub fn imported_profiles(
+    path: &str,
+    uses: &[UseItem],
+    scope: &ModuleScope,
+) -> (Vec<(String, Json)>, Vec<(usize, String)>) {
+    let uses = held(path, uses, scope);
+    let (found, _) = resolve::imported_of_kind(scope, path, &uses, SharedKind::Profile);
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    for (local, f) in found {
+        let Some(decl) = &f.decl else { continue };
+        let fields = match (&decl.type_text, &decl.value) {
+            (Some(family), Some(SharedValue::Record(fields))) => {
+                let mut record = vec![("profile".to_string(), Json::String(family.clone()))];
+                let mut ok = true;
+                for (name, value) in fields {
+                    match value_json(value) {
+                        Some(v) => record.push((name.clone(), v)),
+                        None => ok = false,
+                    }
+                }
+                ok.then_some(record)
+            }
+            _ => None,
+        };
+        match fields {
+            Some(record) => out.push((local, Json::Object(record))),
+            None => {
+                let index = uses
+                    .iter()
+                    .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
+                    .unwrap_or(0);
+                errors.push((
+                    index,
+                    format!(
+                        "profile `{}` ({}) needs a family and sizes as numbers or quantities: `profile {} : rect_tube = {{ width = 20 mm, height = 20 mm, wall = 1.5 mm }}`",
+                        f.name, f.file, f.name
+                    ),
+                ));
+            }
+        }
+    }
+    (out, errors)
+}
+
+/// A number or a quantity as the value record a model holds.
+fn value_json(value: &SharedValue) -> Option<Json> {
+    Some(match value {
+        SharedValue::Quantity { value, unit, .. } => Json::Object(vec![
+            ("form".into(), Json::String("quantity".into())),
+            ("value".into(), number(*value)),
+            ("unit".into(), Json::String(unit.clone())),
+        ]),
+        SharedValue::Number { value, .. } => Json::Object(vec![
+            ("form".into(), Json::String("number".into())),
+            ("value".into(), number(*value)),
+        ]),
+        _ => return None,
+    })
 }

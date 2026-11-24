@@ -251,3 +251,28 @@ pub fn imported_materials(
     }
     (out, errors)
 }
+
+/// The declarations of `kind` that `imports` name, by local name, with the module that
+/// declares each; and each import that names nothing a module exports, as
+/// `(index in imports, message)`. Imports of other kinds are skipped.
+pub fn imported_of_kind(
+    files: &dyn ModuleFiles,
+    importer: &str,
+    imports: &[UseItem],
+    kind: SharedKind,
+) -> (Vec<(String, Found)>, Vec<(usize, String)>) {
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    for (index, item) in imports.iter().enumerate() {
+        match import_target(files, importer, item) {
+            Some(Ok(found)) if found.kind() == Some(kind) => {
+                if let Some(local) = super::local_name(item) {
+                    out.push((local.to_string(), found));
+                }
+            }
+            Some(Err(e)) => errors.push((index, e)),
+            _ => {}
+        }
+    }
+    (out, errors)
+}

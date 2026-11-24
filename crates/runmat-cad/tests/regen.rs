@@ -126,6 +126,7 @@ fn g02_value_failure_cascades_to_readers_only() {
     d.lets.push(LetDecl {
         name: "twice".into(),
         kind: None,
+        import: None,
         value: ValueExpr::binary(
             runmat_cad::value::BinaryOp::Mul,
             ValueExpr::number(2.0),

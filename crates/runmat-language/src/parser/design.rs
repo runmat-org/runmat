@@ -34,6 +34,20 @@ impl FeaParser {
                         self.parse_use_declaration(start, open, Some(next));
                         cursor = next;
                     } else {
+                        // `private feature_def boss { … }`: the modifier, then the declaration.
+                        let declaration_start = start;
+                        let header = self.significant(start, open);
+                        let start = match header.as_slice() {
+                            [first, next, ..]
+                                if word == PRIVATE_WORD
+                                    && dialect.is_declaration_word(self.lexeme(*next)) =>
+                            {
+                                self.tree.node(NodeKind::Modifier, *first, *first + 1);
+                                *next
+                            }
+                            _ => start,
+                        };
+                        let word = self.lexeme(start).to_string();
                         if !dialect.is_declaration_word(&word) {
                             self.diagnostics.push(FeaSyntaxDiagnostic {
                                 code: None,
@@ -48,7 +62,8 @@ impl FeaParser {
                         }
                         let (_, next) = self.parse_design_block(open);
                         self.parse_block_header(start, open, true);
-                        self.tree.node(NodeKind::Declaration, start, next);
+                        self.tree
+                            .node(NodeKind::Declaration, declaration_start, next);
                         cursor = next;
                     }
                 }

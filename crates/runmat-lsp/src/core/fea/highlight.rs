@@ -195,9 +195,14 @@ pub(crate) fn classify_with(
             .checked_sub(1)
             .map(|before| significant[code[before]]);
         if token.kind != FeaTokenKind::Identifier {
+            // `(` and `)` group unit terms: `W/(m*K)`.
             let operator = matches!(
                 token.kind,
-                FeaTokenKind::Star | FeaTokenKind::Slash | FeaTokenKind::Caret
+                FeaTokenKind::Star
+                    | FeaTokenKind::Slash
+                    | FeaTokenKind::Caret
+                    | FeaTokenKind::LeftParen
+                    | FeaTokenKind::RightParen
             );
             let exponent = token.kind == FeaTokenKind::Number
                 && previous.is_some_and(|before| before.kind == FeaTokenKind::Caret);
@@ -240,8 +245,11 @@ pub(crate) fn classify_with(
                 before.kind,
                 FeaTokenKind::Number | FeaTokenKind::RightBracket
             );
-            let compound =
-                unit_chain && matches!(before.kind, FeaTokenKind::Star | FeaTokenKind::Slash);
+            let compound = unit_chain
+                && matches!(
+                    before.kind,
+                    FeaTokenKind::Star | FeaTokenKind::Slash | FeaTokenKind::LeftParen
+                );
             let units_value = before.kind == FeaTokenKind::Equal
                 && position >= 2
                 && text(&significant[code[position - 2]]) == "units";

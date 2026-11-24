@@ -377,6 +377,7 @@ fn equations(
             document.lets.push(LetDecl {
                 name: LetName::new(name),
                 kind: None,
+                import: None,
                 value: value.clone(),
             });
             summary = format!("Added {name} = {typed}");

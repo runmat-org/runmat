@@ -445,6 +445,10 @@ pub struct MemberGroup {
     /// Rotation of the profile about the segment (radians).
     #[serde(default = "zero_angle")]
     pub rotation: ValueExpr,
+    /// The local name of the imported `.module` profile `profile` was read from
+    /// (`profile = rect_20`); the group prints that name back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_import: Option<String>,
 }
 
 fn zero_angle() -> ValueExpr {
