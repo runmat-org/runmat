@@ -64,10 +64,10 @@ pub(crate) use edit_field::{presented_editor_ingress, project_editor, AppEditorP
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;
-#[cfg(any(test, feature = "app-ui"))]
-pub(crate) use language::{create_public_control, host_unavailable};
 #[cfg(test)]
 pub(crate) use language::PUBLIC_CONTROL_CONSTRUCTORS;
+#[cfg(any(test, feature = "app-ui"))]
+pub(crate) use language::{create_public_control, host_unavailable};
 #[cfg(all(
     feature = "app-ui",
     any(

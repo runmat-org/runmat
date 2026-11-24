@@ -8,7 +8,8 @@ const UIEDITFIELD_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle.",
+    description:
+        "The live matlab.ui.control.EditField or matlab.ui.control.NumericEditField handle.",
 }];
 
 pub const UIEDITFIELD_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {

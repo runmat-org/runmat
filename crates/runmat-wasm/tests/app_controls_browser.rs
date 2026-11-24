@@ -107,7 +107,10 @@ async fn shot(canvas: &HtmlCanvasElement, name: &str) {
     wait_for_frames(4).await;
     let (colors, url) = read_canvas(canvas);
     web_sys::console::log_1(&format!("RUNMAT_UI_SHOT {name} {url}").into());
-    assert!(colors > 2, "{name}: the canvas shows the controls ({colors} colors)");
+    assert!(
+        colors > 2,
+        "{name}: the canvas shows the controls ({colors} colors)"
+    );
 }
 
 #[wasm_bindgen_test(async)]

@@ -84,10 +84,12 @@ impl GraphicsCallbackMutationScope {
         receiver: GraphicsReceiverRef,
         scene: GraphicsSceneLease,
         #[cfg(feature = "plot-core")] close_claim: Option<Arc<CallbackClaim>>,
-        #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
-        opening_editor: Option<runmat_plot::plots::app_geometry::AppEditorReceipt>,
-        #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
-        opening_popup: Option<runmat_plot::plots::app_geometry::ContextPopupOpeningVeto>,
+        #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))] opening_editor: Option<
+            runmat_plot::plots::app_geometry::AppEditorReceipt,
+        >,
+        #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))] opening_popup: Option<
+            runmat_plot::plots::app_geometry::ContextPopupOpeningVeto,
+        >,
     ) -> (Self, MutationInvocation) {
         let scope = Self(Rc::new(Inner {
             receiver,

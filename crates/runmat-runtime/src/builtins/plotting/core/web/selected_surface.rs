@@ -201,11 +201,7 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_grid_axes_geometry(self, runtime, figure, scene, index)
     }
 
-    #[cfg(all(
-        target_arch = "wasm32",
-        feature = "plot-web",
-        feature = "app-ui"
-    ))]
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "app-ui"))]
     pub(crate) fn presented_grid_components_in_view(
         &self,
         runtime: &RuntimeContext,
@@ -301,11 +297,7 @@ impl WebSurfacePresentationPort {
         super::wasm::present_explicit_context_popup(self, runtime, request)
     }
 
-    #[cfg(all(
-        target_arch = "wasm32",
-        feature = "plot-web",
-        feature = "app-ui"
-    ))]
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web", feature = "app-ui"))]
     pub(crate) fn present_grid_scroll(
         &self,
         runtime: &RuntimeContext,

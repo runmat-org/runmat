@@ -43,8 +43,7 @@ async fn construct_in(
 ) -> BuiltinResult<RootedValue> {
     match family {
         Family::Control => {
-            super::state::app_control::create_public_control(runtime, arguments.view(), name)
-                .await
+            super::state::app_control::create_public_control(runtime, arguments.view(), name).await
         }
         Family::Menu => {
             super::state::app_menu::create_public_menu(runtime, arguments.view(), name).await
@@ -343,12 +342,9 @@ mod tests {
                 !crate::builtin::runtime_builtin_bindings_by_name(name).is_empty(),
                 "{name} is not registered"
             );
-            let error = futures::executor::block_on(crate::call_builtin_async_with_outputs(
-                name,
-                &[],
-                1,
-            ))
-            .expect_err("no graphics host is selected");
+            let error =
+                futures::executor::block_on(crate::call_builtin_async_with_outputs(name, &[], 1))
+                    .expect_err("no graphics host is selected");
             assert_eq!(
                 error.identifier(),
                 Some("RunMat:graphics:AppHostUnavailable"),

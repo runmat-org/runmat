@@ -674,11 +674,7 @@ pub(super) fn owned_figure<'a>(
     Ok(state)
 }
 
-#[cfg(all(
-    feature = "gui",
-    feature = "app-ui",
-    not(target_arch = "wasm32")
-))]
+#[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
 pub(crate) fn owns_native_figure_close(
     runtime: &RuntimeContext,
     receiver: &GraphicsReceiverRef,
@@ -687,11 +683,7 @@ pub(crate) fn owns_native_figure_close(
         && native_figure_close_selected(runtime.local_identity(), receiver)
 }
 
-#[cfg(all(
-    feature = "gui",
-    feature = "app-ui",
-    not(target_arch = "wasm32")
-))]
+#[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
 pub(crate) fn native_figure_close_selected(
     owner: crate::context::RuntimeContextLocalId,
     receiver: &GraphicsReceiverRef,

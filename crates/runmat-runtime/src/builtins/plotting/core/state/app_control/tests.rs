@@ -1075,20 +1075,12 @@ pub(in super::super) struct Host {
 }
 
 impl Host {
-    #[cfg(all(
-        feature = "app-ui",
-        feature = "gui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
     pub(in super::super) fn select_menu_owner(&self, runtime: &RuntimeContext) {
         self.menu_owner.set(Some(runtime.local_identity()));
     }
 
-    #[cfg(all(
-        feature = "app-ui",
-        feature = "gui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
     pub(in super::super) fn set_mount_explicit_figures(&self, mount: bool) {
         self.mount_explicit.set(mount);
     }
@@ -3824,11 +3816,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(!graphics_receiver_valid(&child_receiver));
         assert!(graphics_receiver_valid(selected(parent.value()).receiver()));
 
-        #[cfg(all(
-            feature = "app-ui",
-            feature = "gui",
-            not(target_arch = "wasm32")
-        ))]
+        #[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
         let make_grid = {
             for name in [
                 "uigridlayout",
@@ -3862,11 +3850,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 ))
             }
         };
-        #[cfg(not(all(
-            feature = "app-ui",
-            feature = "gui",
-            not(target_arch = "wasm32")
-        )))]
+        #[cfg(not(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32"))))]
         let make_grid = |args: &[Value]| {
             futures::executor::block_on(create_grid_layout(
                 &runtime,
@@ -4799,11 +4783,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .as_ref()
             .is_some_and(|retired| retired.shares_lease(&figure_receiver)));
 
-        #[cfg(all(
-            feature = "app-ui",
-            feature = "gui",
-            not(target_arch = "wasm32")
-        ))]
+        #[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
         {
             let figure = futures::executor::block_on(explicit(&[])).unwrap();
             let call = |name: &str, args: &[Value]| {

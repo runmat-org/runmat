@@ -103,11 +103,7 @@ struct Envelope {
 #[derive(Clone)]
 enum AppInput {
     Gesture(Arc<AppControlGesture>),
-    #[cfg(all(
-        feature = "gui",
-        feature = "app-ui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     NativeClose(Arc<runmat_plot::gui::frame_command::NativeFigureCloseRequest>),
     Editor {
         receipt: AppEditorReceipt,
@@ -140,19 +136,11 @@ impl AppInput {
                     && receipt.control().shares_lease(control)
             }
             (Self::Editor { .. }, _) => false,
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             (Self::NativeClose(request), GraphicsCallbackRolePayload::NativeFigureClose { .. }) => {
                 request.figure().shares_lease(figure) && request.scene().shares_lease(scene)
             }
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             (Self::NativeClose(_), _) => false,
         }
     }
@@ -160,11 +148,7 @@ impl AppInput {
     fn is_admissible(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             Self::NativeClose(request) => request.is_live(),
             Self::Editor {
                 receipt,
@@ -181,11 +165,7 @@ impl AppInput {
     fn is_live(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             Self::NativeClose(request) => request.is_live(),
             Self::Editor {
                 receipt,
@@ -202,11 +182,7 @@ impl AppInput {
     fn is_queued_or_dispatching(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             Self::NativeClose(request) => request.is_live(),
             Self::Editor { receipt, .. } => receipt.is_queued_or_dispatching(),
         }
@@ -215,11 +191,7 @@ impl AppInput {
     fn begin_dispatch(&self) -> bool {
         match self {
             Self::Gesture(gesture) => gesture.is_live(),
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             Self::NativeClose(request) => request.begin_dispatch(),
             Self::Editor {
                 receipt,
@@ -464,11 +436,7 @@ impl GraphicsCallbackIngress {
         self.request_inner(event, Some(payload), None)
     }
 
-    #[cfg(all(
-        feature = "gui",
-        feature = "app-ui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     pub(crate) fn request_native_figure_close(
         &self,
         request: runmat_plot::gui::frame_command::NativeFigureCloseRequest,
@@ -719,11 +687,7 @@ impl GraphicsCallbackIngress {
                 }
             }
             AppInput::Editor { .. } => true,
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             AppInput::NativeClose(_) => {
                 event.kind == GraphicsCallbackKind::NativeFigureClose && reply.is_some()
             }
@@ -1271,11 +1235,7 @@ impl RuntimeGraphicsCallbackQueue {
         self.require_registration_admission()?;
         let figure = match receiver.kind() {
             GraphicsReceiverKind::Figure { figure } if !kind.requires_bound_scene() => figure,
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             GraphicsReceiverKind::Figure { figure }
                 if kind == GraphicsCallbackKind::NativeFigureClose
                     && crate::builtins::plotting::state::app_menu::owns_native_figure_close(
@@ -1334,11 +1294,7 @@ impl RuntimeGraphicsCallbackQueue {
         Ok(figure)
     }
 
-    #[cfg(all(
-        feature = "gui",
-        feature = "app-ui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     pub(crate) fn register_native_figure_close(
         &self,
         selected: RuntimeContext,
@@ -1738,11 +1694,7 @@ impl RuntimeGraphicsCallbackQueue {
                 envelope
             }
         };
-        #[cfg(all(
-            feature = "gui",
-            feature = "app-ui",
-            not(target_arch = "wasm32")
-        ))]
+        #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
         if envelope.event.kind == GraphicsCallbackKind::NativeFigureClose {
             if let Some(parent) =
                 parent.filter(|parent| queue.native_close_conflicts(*parent, &envelope))

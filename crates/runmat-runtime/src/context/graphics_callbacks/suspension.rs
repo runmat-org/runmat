@@ -427,11 +427,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     /// Native retirement of a different Figure leaves the parent's scene
     /// intact. The same Figure cannot return a live scene to that parent.
-    #[cfg(all(
-        feature = "gui",
-        feature = "app-ui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     pub(super) fn native_close_conflicts(&self, parent: CallbackFrameId, child: &Envelope) -> bool {
         let active = self.0.active.borrow();
         active
@@ -453,11 +449,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     /// Hold a same-Figure close behind the ordinary suspended parent, with
     /// its original capacity slot. Nested waits reject it instead.
-    #[cfg(all(
-        feature = "gui",
-        feature = "app-ui",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     pub(super) fn defer_native_figure_close(
         &self,
         parent: CallbackFrameId,

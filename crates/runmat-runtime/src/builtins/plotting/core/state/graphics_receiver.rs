@@ -1209,11 +1209,7 @@ mod tests {
                 .unwrap()
                 .revision()
                 .shares_lease(new_menu_bar.revision()));
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             let before_app_mount = {
                 host.set_mount_explicit_figures(true);
                 host.presented_scene_count()
@@ -1224,11 +1220,7 @@ mod tests {
                     BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
                 ))
                 .unwrap();
-            #[cfg(all(
-                feature = "gui",
-                feature = "app-ui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
             {
                 host.set_mount_explicit_figures(false);
                 assert_eq!(host.presented_scene_count(), before_app_mount + 1);
@@ -1851,32 +1843,20 @@ mod tests {
                     menu.clone(),
                 ]
             };
-            #[cfg(all(
-                feature = "app-ui",
-                feature = "gui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
             let create_label = |args: &[Value]| {
                 futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
                     &runtime, "uilabel", args, 1,
                 ))
             };
-            #[cfg(not(all(
-                feature = "app-ui",
-                feature = "gui",
-                not(target_arch = "wasm32")
-            )))]
+            #[cfg(not(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32"))))]
             let create_label = |args: &[Value]| {
                 futures::executor::block_on(super::super::app_control::create_label(
                     &runtime,
                     FunctionArgumentView::from_slice(args),
                 ))
             };
-            #[cfg(all(
-                feature = "app-ui",
-                feature = "gui",
-                not(target_arch = "wasm32")
-            ))]
+            #[cfg(all(feature = "app-ui", feature = "gui", not(target_arch = "wasm32")))]
             {
                 for name in ["uimenu", "uicontextmenu", "uilabel"] {
                     assert!(!crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
