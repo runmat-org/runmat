@@ -8,7 +8,7 @@ use serde::Deserialize;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+use web_sys::HtmlCanvasElement;
 
 // This target uses only the session and execution helpers.
 #[allow(dead_code)]
@@ -51,29 +51,37 @@ async fn wait_for_frames(count: usize) {
     }
 }
 
-/// Copy the presented canvas to a 2D canvas. Returns the count of distinct
-/// sampled colors and a PNG data URL that the test log carries for review.
-fn read_canvas(canvas: &HtmlCanvasElement) -> (usize, String) {
-    let copy = create_canvas(canvas.width(), canvas.height());
-    let context = copy
-        .get_context("2d")
+/// Count the distinct sampled colors of a PNG data URL encoded from the
+/// presented WebGPU canvas. The test decodes the canvas's own PNG: under the
+/// headless SwiftShader host, `drawImage` from a WebGPU canvas into a 2D
+/// canvas reads transparent zeros even when the frame rendered.
+async fn count_colors(url: &str) -> usize {
+    let count = js_sys::Function::new_with_args(
+        "url",
+        r#"
+        const image = new Image();
+        image.src = url;
+        return image.decode().then(() => {
+            const copy = document.createElement('canvas');
+            copy.width = image.width;
+            copy.height = image.height;
+            const context = copy.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const data = context.getImageData(0, 0, copy.width, copy.height).data;
+            const seen = new Set();
+            for (let i = 0; i < data.length; i += 4 * 37) {
+                seen.add(`${data[i]},${data[i + 1]},${data[i + 2]},${data[i + 3]}`);
+            }
+            return seen.size;
+        });
+        "#,
+    );
+    let promise = count
+        .call1(&JsValue::NULL, &url.into())
         .unwrap()
-        .unwrap()
-        .dyn_into::<CanvasRenderingContext2d>()
+        .dyn_into::<js_sys::Promise>()
         .unwrap();
-    context
-        .draw_image_with_html_canvas_element(canvas, 0.0, 0.0)
-        .unwrap();
-    let data = context
-        .get_image_data(0.0, 0.0, canvas.width() as f64, canvas.height() as f64)
-        .unwrap()
-        .data();
-    let colors: std::collections::BTreeSet<[u8; 4]> = data
-        .chunks_exact(4)
-        .step_by(37)
-        .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
-        .collect();
-    (colors.len(), copy.to_data_url().unwrap())
+    JsFuture::from(promise).await.unwrap().as_f64().unwrap() as usize
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,11 +113,11 @@ async fn bound_app_figure(
 
 async fn shot(canvas: &HtmlCanvasElement, surface: u32, name: &str) {
     wait_for_frames(2).await;
-    // Read the frame this presentation produces, as the plot readback
-    // regressions do: present, then copy after one animation frame.
     runmat_wasm::present_surface(surface).expect("present the bound app Figure");
-    wait_for_frames(1).await;
-    let (colors, url) = read_canvas(canvas);
+    // Encode in the presenting task: the canvas holds the frame's texture
+    // only until this task ends.
+    let url = canvas.to_data_url().unwrap();
+    let colors = count_colors(&url).await;
     web_sys::console::log_1(&format!("RUNMAT_UI_SHOT {name} {url}").into());
     assert!(
         colors > 2,
@@ -151,6 +159,10 @@ p = uipanel(fig, 'Title', 'Inputs', 'Position', [400 300 220 150]);
 assert(strcmp(class(p), 'matlab.ui.container.Panel'));
 inner = uilabel(p, 'Text', 'Inside panel', 'Position', [10 10 150 22]);
 assert(isequal(inner.Parent, p));
+bg = uibuttongroup(fig, 'Title', 'Mode', 'Position', [400 140 220 140]);
+assert(strcmp(class(bg), 'matlab.ui.container.ButtonGroup'));
+grouped = uibutton(bg, 'Text', 'In group', 'Position', [10 10 120 24]);
+assert(isequal(grouped.Parent, bg));
 tg = uitabgroup(fig, 'Position', [20 20 360 340]);
 assert(strcmp(class(tg), 'matlab.ui.container.TabGroup'));
 t1 = uitab(tg, 'Title', 'Data');
