@@ -548,6 +548,59 @@ impl PartialEq for BoundFunctionAuthority {
 
 impl Eq for BoundFunctionAuthority {}
 
+impl BoundFunctionBinding {
+    /// One definition issued from two registry views of a selected graph.
+    /// A view that also loaded the definition's callees links them as
+    /// dependencies; a view that did not leaves them out. When the two
+    /// bindings agree on everything else and one dependency set contains the
+    /// other, return the binding with the larger set. Any other difference
+    /// returns `None`.
+    pub fn wider_view<'a>(&'a self, other: &'a Self) -> Option<&'a Self> {
+        if self == other {
+            return Some(self);
+        }
+        let (
+            BoundFunctionAuthority::Local {
+                issuer: left_issuer,
+                definition: left_definition,
+                dependencies: left_dependencies,
+                static_sites: left_sites,
+                export: left_export,
+                ..
+            },
+            BoundFunctionAuthority::Local {
+                issuer: right_issuer,
+                definition: right_definition,
+                dependencies: right_dependencies,
+                static_sites: right_sites,
+                export: right_export,
+                ..
+            },
+        ) = (&self.authority, &other.authority)
+        else {
+            return None;
+        };
+        if self.function != other.function
+            || !Weak::ptr_eq(left_issuer, right_issuer)
+            || left_definition != right_definition
+            || left_sites != right_sites
+            || left_export != right_export
+        {
+            return None;
+        }
+        let contains = |wide: &[FunctionDefinitionLease], narrow: &[FunctionDefinitionLease]| {
+            narrow.iter().all(|lease| wide.contains(lease))
+        };
+        if contains(left_dependencies, right_dependencies) {
+            Some(self)
+        } else if contains(right_dependencies, left_dependencies) {
+            Some(other)
+        } else {
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
