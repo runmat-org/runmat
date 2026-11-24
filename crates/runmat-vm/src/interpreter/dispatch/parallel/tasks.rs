@@ -346,7 +346,7 @@ pub(super) async fn submit_batch(
             if explicit_settings {
                 return Err(crate::interpreter::errors::mex(
                     "RunMat:batch:UnsupportedSignature",
-                    "batch CurrentFolder, EnvironmentVariables, AdditionalPaths and AutoAddClientPath apply to local jobs",
+                    "batch CurrentFolder, EnvironmentVariables, AdditionalPaths, AutoAddClientPath and Pool apply to local jobs",
                 ));
             }
             if !attached_paths.is_empty() {

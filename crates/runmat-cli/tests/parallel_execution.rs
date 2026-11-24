@@ -438,6 +438,146 @@ fprintf('BATCH_USER_FUNCTIONS_OK\n');
     );
 }
 
+/// A helper that calls another user function (and one that calls a local
+/// function in its own file) runs in Script and Function jobs.
+#[test]
+fn batch_jobs_call_nested_user_functions() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let root = workspace.path();
+    let config = root.join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let files = [
+        ("leaf_fn.m", "function y = leaf_fn(x)\ny = x * 2;\nend\n"),
+        (
+            "mid_fn.m",
+            "function y = mid_fn(x)\ny = leaf_fn(x) + 1;\nend\n",
+        ),
+        (
+            "top_fn.m",
+            "function y = top_fn(x)\ny = mid_fn(x) + leaf_fn(x) + sub_fn(x);\nend\nfunction y = sub_fn(x)\ny = leaf_fn(x) * 100;\nend\n",
+        ),
+    ];
+    for (name, text) in files {
+        fs::write(root.join(name), text).expect("write helper");
+    }
+    let script = root.join("batch_nested_functions.m");
+    fs::write(
+        &script,
+        format!(
+            r#"
+cd('{root}');
+j = batch('a = mid_fn(3);');
+wait(j); r = load(j);
+assert(r.a == 7, num2str(r.a));
+j = batch(@mid_fn, 1, {{3}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 7);
+j = batch('t = top_fn(1);');
+wait(j); r = load(j);
+assert(r.t == 3 + 2 + 200, num2str(r.t));
+j = batch(@top_fn, 1, {{1}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 205);
+% The client has already called the helpers.
+c = top_fn(2);
+j = batch(@top_fn, 1, {{2}});
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == c);
+% Pool 0 (the default) runs the job on one worker.
+j = batch('z = mid_fn(1);', 'Pool', 0);
+wait(j); r = load(j);
+assert(r.z == 3);
+j = batch(@mid_fn, 1, {{1}}, 'Pool', [0 0]);
+wait(j); o = fetchOutputs(j);
+assert(o{{1}} == 3);
+fprintf('BATCH_NESTED_OK\n');
+"#,
+            root = root.display()
+        ),
+    )
+    .expect("write nested script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("BATCH_NESTED_OK"),
+        "nested batch helpers failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
+/// The documented call forms of maxNumCompThreads, canUseGPU,
+/// gpuDeviceCount and getCurrentCluster on the client.
+#[test]
+fn client_thread_gpu_and_cluster_queries_follow_their_documented_forms() {
+    let workspace = TempDir::new().expect("temporary workspace");
+    let config = workspace.path().join("runmat.toml");
+    fs::write(
+        &config,
+        "[runtime.accelerate]\nenabled = false\nprovider = \"inprocess\"\n",
+    )
+    .expect("write configuration");
+    let script = workspace.path().join("client_queries.m");
+    fs::write(
+        &script,
+        r#"
+function expect_error(f, identifier)
+  caught = false;
+  try
+    f();
+  catch err
+    caught = strcmp(err.identifier, identifier);
+    if ~caught, disp(err.identifier); end
+  end
+  assert(caught, identifier);
+end
+n = maxNumCompThreads;
+assert(isnumeric(n) && isscalar(n) && n >= 1 && n == round(n));
+last = maxNumCompThreads(1);
+assert(last == n && maxNumCompThreads == 1);
+last = maxNumCompThreads('automatic');
+assert(last == 1 && maxNumCompThreads == n);
+last = maxNumCompThreads("automatic");
+assert(last == n);
+expect_error(@() maxNumCompThreads(0), 'RunMat:maxNumCompThreads:InvalidInput');
+expect_error(@() maxNumCompThreads(1.5), 'RunMat:maxNumCompThreads:InvalidInput');
+expect_error(@() maxNumCompThreads('fast'), 'RunMat:maxNumCompThreads:InvalidInput');
+expect_error(@() maxNumCompThreads(1, 2), 'RunMat:maxNumCompThreads:InvalidInput');
+tf = canUseGPU;
+assert(islogical(tf) && isscalar(tf));
+assert(canUseGPU() == tf);
+expect_error(@() canUseGPU(1), 'RunMat:canUseGPU:InvalidArgument');
+total = gpuDeviceCount;
+assert(isnumeric(total) && isscalar(total) && total >= 0);
+assert(gpuDeviceCount("all") == total);
+supported = gpuDeviceCount('supported');
+available = gpuDeviceCount("available");
+assert(supported <= total && available <= total);
+[count, indices] = gpuDeviceCount;
+assert(count == total && numel(indices) == count);
+[count, indices] = gpuDeviceCount('available');
+assert(count == available && numel(indices) == available);
+expect_error(@() gpuDeviceCount('some'), 'RunMat:gpuDeviceCount:Inventory');
+expect_error(@() gpuDeviceCount('all', 1), 'RunMat:gpuDeviceCount:Inventory');
+c = getCurrentCluster;
+assert(isa(c, 'double') && isempty(c));
+expect_error(@() getCurrentCluster(1), 'RunMat:parallel:TooManyInputs');
+fprintf('CLIENT_QUERIES_OK\n');
+"#,
+    )
+    .expect("write client query script");
+    let output = run_script(&script, &config);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stdout.contains("CLIENT_QUERIES_OK"),
+        "client queries failed. stdout: {stdout} stderr: {stderr}"
+    );
+}
+
 /// Function jobs take CurrentFolder, EnvironmentVariables, AdditionalPaths
 /// and AutoAddClientPath, and diary(job) shows a job's Command Window
 /// output from its console journal unless CaptureDiary is false.
@@ -529,9 +669,18 @@ fn batch_rejects_unsupported_forms_before_submitting_work() {
     )
     .expect("write configuration");
     for (index, (source, identifier)) in [
+        ("batch('x = 1;','Pool',-1);", "RunMat:batch:InvalidPool"),
+        ("batch('x = 1;','Pool',[3 2]);", "RunMat:batch:InvalidPool"),
+        ("batch('x = 1;','Pool',1.5);", "RunMat:batch:InvalidPool"),
+        ("batch('x = 1;','Pool',2001);", "RunMat:batch:InvalidPool"),
+        ("batch('x = 1;','Pool',2);", "RunMat:batch:UnsupportedPool"),
         (
-            "batch(@plus,1,{2,3},'Pool',2);",
+            "batch(@plus,1,{2,3},'Pool',[1 2]);",
             "RunMat:batch:UnsupportedPool",
+        ),
+        (
+            "c = parcluster(); n = c.NumWorkers; batch(@plus,1,{2,3},'Pool',n);",
+            "RunMat:batch:InsufficientWorkers",
         ),
         (
             "batch(@plus,1,{2,3},'Profile');",
