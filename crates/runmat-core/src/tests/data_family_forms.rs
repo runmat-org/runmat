@@ -267,3 +267,72 @@ p = extract(["ab"; missing], 1);
 assert(p(1) == "a" && ismissing(p(2)));"#,
     );
 }
+
+/// paddata on a table whose variable is itself a table (padded rows in both),
+/// and on a timetable with zoned datetime row times (the elapsed step extends,
+/// www.mathworks.com/help/matlab/ref/paddata.html "Timetable" input).
+#[test]
+fn paddata_nested_tables_and_zoned_row_times() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        r#"inner = table([1; 2], ["a"; "b"], 'VariableNames', {'p', 'q'});
+T = table([10; 20], inner, 'VariableNames', {'x', 'nested'});
+P = paddata(T, 4);
+assert(height(P) == 4 && isequal(P.x, [10; 20; 0; 0]));
+assert(istable(P.nested) && height(P.nested) == 4);
+assert(isequal(P.nested.p, [1; 2; 0; 0]));
+assert(numel(P.nested.q) == 4 && isequal(P.nested.q(1:2), ["a"; "b"]));
+L = paddata(T, 3, Side="leading", FillValue={7, {8, "z"}});
+assert(isequal(L.x, [7; 10; 20]) && isequal(L.nested.p, [8; 1; 2]) && L.nested.q(1) == "z");
+t = datetime(1710000000 + 3600 * (0:2)', 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+Z = timetable(t, [1; 2; 3], 'VariableNames', {'v'});
+Q = paddata(Z, 5);
+rt = Q.Properties.RowTimes;
+assert(strcmp(rt.TimeZone, 'UTC'));
+assert(isequal(Q.v, [1; 2; 3; 0; 0]));
+assert(all(rt == datetime(1710000000 + 3600 * (0:4)', 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC')));
+B = paddata(Z, 5, Side="both");
+assert(all(B.Properties.RowTimes == datetime(1710000000 + 3600 * (-1:3)', 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC')));
+I = timetable(datetime(1710000000 + 3600 * [0; 1; 3], 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC'), [1; 2; 3]);
+try
+    paddata(I, 5);
+    error('expected irregular zoned row times to be refused');
+catch err
+    assert(strcmp(err.identifier, 'RunMat:paddata:InvalidInput'), err.identifier);
+end"#,
+    );
+}
+
+/// Duration arithmetic the data family relies on: transpose of duration,
+/// datetime and calendarDuration arrays, abs of durations, and datetime minus
+/// datetime returning a duration (www.mathworks.com/help/matlab/ref/duration.html,
+/// .../datetime.html "Arithmetic").
+#[test]
+fn duration_transpose_abs_and_datetime_difference() {
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    run_clean(
+        &mut session,
+        r#"h = hours(0:2)';
+assert(isduration(h) && isequal(size(h), [3 1]) && isequal(hours(h), [0; 1; 2]));
+m = minutes([1 2; 3 4]).';
+assert(isequal(minutes(m), [1 3; 2 4]));
+d = datetime(2024, 1, 1) + days(0:2);
+c = d';
+assert(isdatetime(c) && isequal(size(c), [3 1]) && isequal(day(c), [1; 2; 3]));
+z = datetime(1710000000 + [0 3600], 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+assert(isequal(size(z'), [2 1]) && strcmp(z'.TimeZone, 'UTC'));
+k = calmonths([1 2 3])';
+assert(isequal(size(k), [3 1]));
+g = categorical(["r" "s"])';
+assert(iscategorical(g) && isequal(size(g), [2 1]));
+a = abs(hours([-1.5 2]));
+assert(isduration(a) && isequal(hours(a), [1.5 2]));
+s = abs(seconds(-3));
+assert(seconds(s) == 3);
+e = datetime(2024, 1, 3, 6, 0, 0) - datetime(2024, 1, 1);
+assert(isduration(e) && abs(hours(e) - 54) < 1e-9 && strcmp(e.Format, 'hh:mm:ss'));
+v = datetime(2024, 1, 1) + hours([1 2]) - datetime(2024, 1, 1);
+assert(isduration(v) && all(abs(hours(v) - [1 2]) < 1e-9));"#,
+    );
+}

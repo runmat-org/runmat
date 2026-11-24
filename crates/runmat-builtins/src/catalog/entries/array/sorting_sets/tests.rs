@@ -31,7 +31,7 @@ fn call(
 fn complete_family_has_canonical_bindings_asserted_examples_and_bounded_outputs() {
     let counts = [1, 2, 2, 1, 1, 3, 3, 3, 2, 3, 2, 2];
     let arities = [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2];
-    let example_counts = [7, 7, 8, 8, 1, 9, 6, 6, 8, 4, 7, 6];
+    let example_counts = [7, 7, 8, 8, 1, 9, 6, 6, 8, 4, 8, 6];
     let mut entries = Vec::new();
     super::extend_entries(&mut entries);
     assert_eq!(entries.len(), counts.len());
