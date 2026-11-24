@@ -23,19 +23,17 @@ fn read_plan(
     )
     .map_err(io::Error::other)?;
     let plan: Vec<FinalEdit> = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    if plan.len() > MAX_WORKSPACE_PUBLICATION_EDITS
-        || plan
-            .iter()
-            .try_fold(0usize, |total, edit| {
-                total.checked_add(match edit {
-                    FinalEdit::Write { bytes, .. } => bytes.len(),
-                    FinalEdit::Remove { .. } => 0,
-                })
-            })
-            .is_none_or(|size| size > MAX_WORKSPACE_PUBLICATION_BYTES)
-    {
-        return Err(invalid("workspace recovery exceeds publication limits"));
-    }
+    // Recovery replays the journal under the admitted scope that opened it.
+    let budget = WorkspaceBudget::admitted(maximum_resident_bytes, 0)?;
+    let size = plan.iter().fold(0u64, |total, edit| {
+        total.saturating_add(match edit {
+            FinalEdit::Write { bytes, .. } => bytes.len() as u64,
+            FinalEdit::Remove { .. } => 0,
+        })
+    });
+    budget
+        .check(size, plan.len() as u64)
+        .map_err(WorkspaceBudgetExceeded::into_io)?;
     // Validate the entire original path inventory before the first physical edit.
     for edit in &plan {
         let path = match edit {
@@ -100,7 +98,8 @@ pub(in crate::workspace_native) fn limits(
 ) -> runmat_canonical_codec::CanonicalLimits {
     runmat_canonical_codec::CanonicalLimits::new(
         maximum_encoded_bytes,
-        MAX_WORKSPACE_PUBLICATION_BYTES,
+        // One byte string cannot be longer than the encoding that carries it.
+        maximum_encoded_bytes,
         65_536,
         64,
     )

@@ -1,6 +1,6 @@
 import { MemoryWorkspaceAuthority } from "./workspace-memory.js";
 import type { BrowserWorkspaceEntry } from "./browser-workspace.js";
-import type { WorkspaceCaptureRequest, WorkspacePublicationRequest } from "../generated/fea-workspace-contracts.js";
+import type { WorkspaceBudget, WorkspaceCaptureRequest, WorkspacePublicationRequest } from "../generated/fea-workspace-contracts.js";
 import type { AtomicCreateResult } from "../generated/collaboration-contracts.js";
 import { basename, dirname, isSubPath, normalizeAbsolute } from "./path.js";
 import { notifyCommittedMutation } from "./mutation-notification.js";
@@ -502,8 +502,8 @@ class MemoryProvider implements RunMatFilesystemProvider {
   lookupWorkspacePublication(request: WorkspacePublicationRequest) {
     return this.volume.workspace.lookupWorkspacePublication(request);
   }
-  async publishWorkspace(request: WorkspacePublicationRequest) {
-    const result = await this.volume.workspace.publishWorkspace(request);
+  async publishWorkspace(request: WorkspacePublicationRequest, budget: WorkspaceBudget) {
+    const result = await this.volume.workspace.publishWorkspace(request, budget);
     if (result.type === "published") this.notifyMutation();
     return result;
   }

@@ -1,11 +1,12 @@
 import { expect, it, vi } from "vitest";
 import { createInMemoryFsProvider } from "../fs/memory.js";
 import type { RunMatWorkspaceTransfer } from "../fs/provider-types.js";
-import type { WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceManifestOutcome } from "../generated/fea-workspace-contracts.js";
+import type { WorkspaceBudget, WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceManifestOutcome } from "../generated/fea-workspace-contracts.js";
 import { BrowserPackageMountFilesystem, mapBrowserPackageWorkspaceScope } from "./mount.js";
 
 const capture: WorkspaceCaptureRequest = { root: "/", excluded_subtrees: [], max_files: 100, max_bytes: 10000 };
 const encoder = new TextEncoder();
+const budget: WorkspaceBudget = { max_bytes: 1 << 20, max_entries: 1000 };
 
 it("delegates coherent workspace publication and exact receipts through package composition", async () => {
   const workspace = createInMemoryFsProvider();
@@ -19,10 +20,10 @@ it("delegates coherent workspace publication and exact receipts through package 
     root: "/", excluded_subtrees: [], expected_revision: before.revision,
     edits: [{ type: "write", path: "study.fea", bytes: encoder.encode("revised") }, { type: "write", path: "verify.m", bytes: encoder.encode("pure function") }],
   };
-  const result = await mounted.publishWorkspace(request);
+  const result = await mounted.publishWorkspace(request, budget);
   expect(result.type).toBe("published");
   expect(await mounted.lookupWorkspacePublication(request)).toEqual(result);
-  expect(await mounted.publishWorkspace(request)).toEqual(result);
+  expect(await mounted.publishWorkspace(request, budget)).toEqual(result);
   expect(new TextDecoder().decode(await workspace.readFile("/study.fea"))).toBe("revised");
   expect(new TextDecoder().decode(await workspace.readFile("/verify.m"))).toBe("pure function");
 });
@@ -38,7 +39,7 @@ it("rejects the whole batch before mutation when any edit targets an immutable p
     root: "/", excluded_subtrees: [], expected_revision: (await mounted.captureWorkspace(capture)).revision,
     edits: [{ type: "write", path: "study.fea", bytes: encoder.encode("must not save") }, { type: "rename", from: "study.fea", to: `${root.slice(1)}/study.fea` }],
   };
-  await expect(mounted.publishWorkspace(request)).rejects.toThrow(/read-only/);
+  await expect(mounted.publishWorkspace(request, budget)).rejects.toThrow(/read-only/);
   await expect(mounted.lookupWorkspacePublication(request)).rejects.toThrow(/read-only/);
   await expect(mounted.captureWorkspace({ ...capture, root })).rejects.toThrow(/read-only/);
   expect(new TextDecoder().decode(await workspace.readFile("/study.fea"))).toBe("original");

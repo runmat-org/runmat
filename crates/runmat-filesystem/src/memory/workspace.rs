@@ -36,8 +36,9 @@ impl crate::workspace_access::LocalWorkspaceAuthority for MemoryFsProvider {
     fn publish_local(
         &self,
         request: WorkspacePublicationRequest,
+        budget: WorkspaceBudget,
     ) -> io::Result<WorkspacePublicationOutcome> {
-        publish_tree(self, request, None, true, None)
+        publish_tree(self, request, None, true, None, budget)
     }
 
     fn lookup_local(
@@ -221,16 +222,18 @@ fn lookup_receipt(
 pub(super) fn publish(
     provider: &MemoryFsProvider,
     request: WorkspacePublicationRequest,
+    budget: WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    publish_with_lease(provider, request, None)
+    publish_with_lease(provider, request, None, budget)
 }
 
 pub(super) fn publish_with_lease(
     provider: &MemoryFsProvider,
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
+    budget: WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    publish_tree(provider, request, lease, false, None)
+    publish_tree(provider, request, lease, false, None, budget)
 }
 
 /// A private Browser staging index stores extent records rather than file
@@ -241,8 +244,9 @@ pub(super) fn publish_scratch_index(
     provider: &MemoryFsProvider,
     request: WorkspacePublicationRequest,
     digest: [u8; 32],
+    budget: WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    publish_tree(provider, request, None, false, Some(digest))
+    publish_tree(provider, request, None, false, Some(digest), budget)
 }
 
 fn publish_tree(
@@ -251,25 +255,14 @@ fn publish_tree(
     lease: Option<&crate::execution::ExecutionLease>,
     local: bool,
     original_digest: Option<[u8; 32]>,
+    budget: WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    if request.edits.is_empty() || request.edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
-        return Err(invalid(
-            "workspace publication must contain between 1 and 10000 edits",
-        ));
+    if request.edits.is_empty() {
+        return Err(invalid("workspace publication must contain an edit"));
     }
-    let size = request
-        .edits
-        .iter()
-        .try_fold(0usize, |size, edit| {
-            size.checked_add(match edit {
-                WorkspaceEdit::Write { bytes, .. } => bytes.len(),
-                _ => 0,
-            })
-        })
-        .ok_or_else(|| invalid("workspace publication size overflow"))?;
-    if size > MAX_WORKSPACE_PUBLICATION_BYTES {
-        return Err(invalid("workspace publication exceeds its byte budget"));
-    }
+    budget
+        .check_edits(&request.edits)
+        .map_err(WorkspaceBudgetExceeded::into_io)?;
     let digest = match original_digest {
         Some(digest) => digest,
         None => publication_digest(&request)?,
@@ -304,7 +297,7 @@ fn publish_tree(
     if current != request.expected_revision {
         return Ok(WorkspacePublicationOutcome::Conflict { current });
     }
-    if tree.publications.len() >= MAX_WORKSPACE_PUBLICATION_EDITS {
+    if tree.publications.len() as u64 >= budget.max_entries() {
         return Err(invalid("workspace publication receipt budget is exhausted"));
     }
     // All paths, rights and parent transitions are validated on a private tree.

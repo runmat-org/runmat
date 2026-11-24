@@ -2133,10 +2133,15 @@ mod tests {
         entries.truncate(DIR_PAGE);
         let mut response = Json(entries.clone()).into_response();
         if more {
-            let last = entries.last().and_then(|entry| entry["path"].as_str()).unwrap_or_default();
-            response
-                .headers_mut()
-                .insert("x-next-cursor", last.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?);
+            let last = entries
+                .last()
+                .and_then(|entry| entry["path"].as_str())
+                .unwrap_or_default();
+            response.headers_mut().insert(
+                "x-next-cursor",
+                last.parse()
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+            );
         }
         Ok(response)
     }

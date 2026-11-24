@@ -4,7 +4,8 @@ use super::{
     *,
 };
 use crate::workspace::{
-    publication_digest, WorkspaceEdit, WorkspacePublicationRequest, MAX_WORKSPACE_PUBLICATION_EDITS,
+    publication_digest, WorkspaceBudget, WorkspaceBudgetExceeded, WorkspaceEdit,
+    WorkspacePublicationRequest,
 };
 use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read, Seek, Write};
@@ -221,11 +222,15 @@ impl WorkspaceTransaction {
         provider: &Arc<dyn FsProvider>,
         checked: &WorkspacePublicationRequest,
         captured_wire: &WorkspaceTransferScope,
+        budget: WorkspaceBudget,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<StreamedWorkspacePublication> {
-        if checked.edits.is_empty() || checked.edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
-            return Err(invalid("workspace publication edit count is out of range"));
+        if checked.edits.is_empty() {
+            return Err(invalid("workspace publication must contain an edit"));
         }
+        budget
+            .check_edits(&checked.edits)
+            .map_err(WorkspaceBudgetExceeded::into_io)?;
         let logical = logical_selection(&checked.root, &checked.excluded_subtrees)?;
         let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
         let mut check = || {
@@ -405,8 +410,7 @@ impl StreamedWorkspaceReceiptKey {
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>> {
         if self.finish.id != self.start.id
-            || self.finish.edit_count == 0
-            || self.finish.edit_count > MAX_WORKSPACE_PUBLICATION_EDITS as u64
+            || self.finish.edit_count != checked.edits.len() as u64
             || !self.matches_request(checked)?
         {
             return Err(invalid("workspace receipt key is inconsistent"));

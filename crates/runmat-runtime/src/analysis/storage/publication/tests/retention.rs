@@ -393,7 +393,7 @@ fn metadata_transaction_does_not_capture_unowned_producer_workspaces() {
     std::fs::create_dir(&workspace).unwrap();
     let path = workspace.join("original-worker-field");
     let file = std::fs::File::create(&path).unwrap();
-    let size = runmat_filesystem::workspace::MAX_WORKSPACE_PUBLICATION_BYTES as u64 + 1;
+    let size = crate::analysis::workspace_budget().unwrap().max_bytes() + 1;
     file.set_len(size).unwrap();
     drop(file);
     let disk = FilesystemAnalysisArtifactStore::new(root.path().to_path_buf());

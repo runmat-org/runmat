@@ -436,15 +436,22 @@ impl FsProvider for MemoryFsProvider {
     async fn publish_workspace(
         &self,
         request: crate::workspace::WorkspacePublicationRequest,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::workspace::WorkspacePublicationOutcome> {
-        workspace::publish(self, request)
+        workspace::publish(self, request, budget)
     }
     async fn publish_workspace_fenced(
         &self,
         request: crate::workspace::WorkspacePublicationRequest,
         lease: &crate::execution::ExecutionLease,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::execution::FencedWorkspacePublicationOutcome> {
-        crate::execution::fenced_outcome(workspace::publish_with_lease(self, request, Some(lease)))
+        crate::execution::fenced_outcome(workspace::publish_with_lease(
+            self,
+            request,
+            Some(lease),
+            budget,
+        ))
     }
     fn path_namespace(&self) -> crate::FsPathNamespace {
         crate::FsPathNamespace::VirtualRooted
@@ -969,6 +976,53 @@ mod tests {
     use super::*;
     use futures::executor;
     use std::sync::{Arc, Barrier};
+
+    /// One publication just under and one just over the run's budget, on native and wasm32.
+    #[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    async fn publication_is_bounded_by_the_run_budget() {
+        use crate::workspace::*;
+        let provider = MemoryFsProvider::new();
+        provider.create_dir_all(Path::new("/w")).await.unwrap();
+        let budget = WorkspaceBudget::admitted(64 * 1024, 0).unwrap();
+        let publish = |len: u64| {
+            let provider = &provider;
+            async move {
+                let snapshot = provider
+                    .capture_workspace(WorkspaceCaptureRequest {
+                        root: "/w".into(),
+                        excluded_subtrees: Vec::new(),
+                        max_files: budget.capture_files(),
+                        max_bytes: budget.max_bytes(),
+                    })
+                    .await
+                    .unwrap();
+                provider
+                    .publish_workspace(
+                        WorkspacePublicationRequest {
+                            id: WorkspacePublicationId::new(),
+                            root: "/w".into(),
+                            excluded_subtrees: Vec::new(),
+                            expected_revision: snapshot.revision,
+                            edits: vec![WorkspaceEdit::Write {
+                                path: "a.bin".into(),
+                                bytes: vec![7; len as usize],
+                            }],
+                        },
+                        budget,
+                    )
+                    .await
+            }
+        };
+        let over = publish(budget.max_bytes() + 1).await.unwrap_err();
+        let exceeded = budget_exceeded(&over).expect("budget error");
+        assert_eq!(exceeded.max_bytes, budget.max_bytes());
+        assert!(over.to_string().contains("Request more memory or scratch"));
+        assert!(matches!(
+            publish(budget.max_bytes()).await.unwrap(),
+            WorkspacePublicationOutcome::Published { .. }
+        ));
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

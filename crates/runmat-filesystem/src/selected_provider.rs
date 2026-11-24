@@ -128,6 +128,7 @@ impl crate::workspace_access::LocalWorkspaceAuthority for SelectedFsProvider {
     fn publish_local(
         &self,
         request: workspace::WorkspacePublicationRequest,
+        budget: workspace::WorkspaceBudget,
     ) -> io::Result<workspace::WorkspacePublicationOutcome> {
         self.require_read()?;
         self.require_write()?;
@@ -135,7 +136,7 @@ impl crate::workspace_access::LocalWorkspaceAuthority for SelectedFsProvider {
         self.inner
             .local_workspace_authority()
             .ok_or_else(denied)?
-            .publish_local(request)
+            .publish_local(request, budget)
     }
 
     fn lookup_local(
@@ -239,10 +240,11 @@ impl FsProvider for SelectedFsProvider {
     async fn publish_workspace(
         &self,
         request: workspace::WorkspacePublicationRequest,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<workspace::WorkspacePublicationOutcome> {
         self.require_write()?;
         self.require_publication_paths(&request)?;
-        self.inner.publish_workspace(request).await
+        self.inner.publish_workspace(request, budget).await
     }
     async fn transition_execution(
         &self,
@@ -256,10 +258,13 @@ impl FsProvider for SelectedFsProvider {
         &self,
         request: workspace::WorkspacePublicationRequest,
         lease: &execution::ExecutionLease,
+        budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<execution::FencedWorkspacePublicationOutcome> {
         self.require_write()?;
         self.require_publication_paths(&request)?;
-        self.inner.publish_workspace_fenced(request, lease).await
+        self.inner
+            .publish_workspace_fenced(request, lease, budget)
+            .await
     }
     async fn open_mapped_backing(
         &self,
@@ -681,7 +686,10 @@ mod tests {
             };
             assert_eq!(
                 read_only
-                    .publish_workspace(request.clone())
+                    .publish_workspace(
+                        request.clone(),
+                        crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+                    )
                     .await
                     .unwrap_err()
                     .kind(),
@@ -692,14 +700,23 @@ mod tests {
                 invalid.edits = vec![WorkspaceEdit::Remove { path: path.into() }];
                 assert_eq!(
                     selected
-                        .publish_workspace(invalid)
+                        .publish_workspace(
+                            invalid,
+                            crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+                        )
                         .await
                         .unwrap_err()
                         .kind(),
                     io::ErrorKind::PermissionDenied
                 );
             }
-            let result = selected.publish_workspace(request.clone()).await.unwrap();
+            let result = selected
+                .publish_workspace(
+                    request.clone(),
+                    crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap(),
+                )
+                .await
+                .unwrap();
             assert!(matches!(
                 result,
                 WorkspacePublicationOutcome::Published { .. }

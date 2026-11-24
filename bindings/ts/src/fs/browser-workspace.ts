@@ -1,7 +1,6 @@
 //! Pure candidate preparation shared by browser storage providers. Providers
 //! own the atomic compare-and-publish transaction and durable receipt.
-import type { WorkspaceSnapshot, WorkspaceCaptureRequest, WorkspacePublicationOutcome, WorkspacePublicationRequest } from "../generated/fea-workspace-contracts.js";
-import { MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS } from "../generated/fea-workspace-contracts.js";
+import type { WorkspaceBudget, WorkspaceSnapshot, WorkspaceCaptureRequest, WorkspacePublicationOutcome, WorkspacePublicationRequest } from "../generated/fea-workspace-contracts.js";
 import { workspaceRevisionSchema } from "./workspace-contracts.js";
 import { encodeWorkspace } from "./workspace-codec.js";
 
@@ -16,27 +15,40 @@ export interface BrowserWorkspaceReceipt {
   digest: WorkspaceRevision;
   outcome: Extract<WorkspacePublicationOutcome, { type: "published" }>;
 }
-const MAX_FILES = MAX_WORKSPACE_PUBLICATION_EDITS;
-const MAX_BYTES = MAX_WORKSPACE_PUBLICATION_BYTES;
+
+/** The run's workspace budget, as the runtime passes it with each publication. */
+export function workspaceBudget(budget: WorkspaceBudget): WorkspaceBudget {
+  if (!budget || !Number.isSafeInteger(budget.max_bytes) || budget.max_bytes < 1
+    || !Number.isSafeInteger(budget.max_entries) || budget.max_entries < 1) throw invalidInput("Invalid workspace budget");
+  return { max_bytes: budget.max_bytes, max_entries: budget.max_entries };
+}
+/** A capture of the publication's scope bounded by the run's budget. */
+export function budgetedCapture(request: Pick<WorkspaceCaptureRequest, "root" | "excluded_subtrees">, budget: WorkspaceBudget): WorkspaceCaptureRequest {
+  return { root: request.root, excluded_subtrees: [...request.excluded_subtrees], max_files: budget.max_entries, max_bytes: budget.max_bytes };
+}
 
 export function publicationKey(request: WorkspacePublicationRequest): string {
   if (request.id.length !== 16 || request.id.some(value => !Number.isInteger(value) || value < 0 || value > 255)) throw invalidInput("Invalid publication identity");
   return request.id.map(value => value.toString(16).padStart(2, "0")).join("");
 }
-function validatePublicationBudget(request: WorkspacePublicationRequest): void {
+function validatePublication(request: WorkspacePublicationRequest): void {
   publicationKey(request);
   workspaceRevisionSchema.parse(request.expected_revision);
-  if (request.edits.length > MAX_FILES || request.excluded_subtrees.length > 1024) throw invalidInput("Publication exceeds its item budget");
+  if (request.excluded_subtrees.length > 1024) throw invalidInput("Publication exceeds its item budget");
+  for (const edit of request.edits) if (edit.type === "write"
+    && !(edit.bytes instanceof Uint8Array) && edit.bytes.some(value => !Number.isInteger(value) || value < 0 || value > 255)) throw invalidInput("Invalid publication byte array");
+}
+function validatePublicationBudget(request: WorkspacePublicationRequest, budget: WorkspaceBudget): void {
+  if (request.edits.length > budget.max_entries) throw invalidInput("Publication exceeds the run's workspace entry budget");
   let bytes = 0;
   for (const edit of request.edits) if (edit.type === "write") {
     bytes += edit.bytes.length;
-    if (bytes > MAX_BYTES) throw invalidInput("Publication exceeds its byte budget");
-    if (!(edit.bytes instanceof Uint8Array) && edit.bytes.some(value => !Number.isInteger(value) || value < 0 || value > 255)) throw invalidInput("Invalid publication byte array");
+    if (bytes > budget.max_bytes) throw invalidInput("Publication exceeds the run's workspace byte budget");
   }
 }
 /** Own mutable caller buffers before the first asynchronous operation. */
 export function captureBrowserPublication(request: WorkspacePublicationRequest): WorkspacePublicationRequest {
-  validatePublicationBudget(request);
+  validatePublication(request);
   return { id: [...request.id], root: request.root, excluded_subtrees: [...request.excluded_subtrees], expected_revision: [...request.expected_revision],
     edits: request.edits.map(edit => {
       switch (edit.type) {
@@ -47,7 +59,7 @@ export function captureBrowserPublication(request: WorkspacePublicationRequest):
     }) };
 }
 export async function publicationDigest(request: WorkspacePublicationRequest): Promise<WorkspaceRevision> {
-  validatePublicationBudget(request);
+  validatePublication(request);
   // Stable framing is owned by this provider protocol, not JSON object order.
   return hash([request.id, request.root, request.excluded_subtrees, request.expected_revision,
     request.edits.map(edit => {
@@ -87,8 +99,8 @@ function selected(inventory: BrowserWorkspaceInventory, request: Pick<WorkspaceC
 }
 export async function captureBrowserWorkspace(inventory: BrowserWorkspaceInventory, request: WorkspaceCaptureRequest): Promise<WorkspaceSnapshot> {
   request = { ...request, excluded_subtrees: [...request.excluded_subtrees] };
-  if (!Number.isSafeInteger(request.max_files) || request.max_files < 1 || request.max_files > MAX_FILES
-    || !Number.isSafeInteger(request.max_bytes) || request.max_bytes < 1 || request.max_bytes > MAX_BYTES) throw invalidInput("Invalid workspace capture budget");
+  if (!Number.isSafeInteger(request.max_files) || request.max_files < 1
+    || !Number.isSafeInteger(request.max_bytes) || request.max_bytes < 1) throw invalidInput("Invalid workspace capture budget");
   const { root, excluded, entries } = selected(inventory, request);
   let bytes = 0; let count = 0;
   for (const [, entry] of entries) if (entry.kind === "file") {
@@ -126,13 +138,14 @@ export function equalBrowserInventory(left: BrowserWorkspaceInventory, right: Br
       && entry.bytes.every((value, offset) => value === compared.bytes[offset]);
   });
 }
-export async function prepareBrowserPublication(inventory: BrowserWorkspaceInventory, request: WorkspacePublicationRequest): Promise<{
+export async function prepareBrowserPublication(inventory: BrowserWorkspaceInventory, request: WorkspacePublicationRequest, runBudget: WorkspaceBudget): Promise<{
   type: "conflict"; outcome: Extract<WorkspacePublicationOutcome, { type: "conflict" }>
 } | { type: "prepared"; entries: Map<string, BrowserWorkspaceEntry>; receipt: BrowserWorkspaceReceipt }> {
-  const budget = { ...request, max_files: MAX_FILES, max_bytes: MAX_BYTES };
+  validatePublicationBudget(request, runBudget);
+  const budget = budgetedCapture(request, runBudget);
   const current = await captureBrowserWorkspace(inventory, budget);
   if (!equalRevision(current.revision, request.expected_revision)) return { type: "conflict", outcome: { type: "conflict", current: current.revision } };
-  if (!request.edits.length || request.edits.length > MAX_FILES) throw invalidInput("Invalid publication edit count");
+  if (!request.edits.length) throw invalidInput("Invalid publication edit count");
   let writtenBytes = 0;
   const next = cloneBrowserInventory(inventory);
   const { root, excluded } = scope(inventory, request);
@@ -159,7 +172,7 @@ export async function prepareBrowserPublication(inventory: BrowserWorkspaceInven
     case "write": {
       const path = pathOf(edit.path); writable(path, false); parents(path);
       writtenBytes += edit.bytes.length;
-      if (writtenBytes > MAX_BYTES) throw invalidInput("Publication exceeds its byte budget");
+      if (writtenBytes > runBudget.max_bytes) throw invalidInput("Publication exceeds the run's workspace byte budget");
       next.set(path, { kind: "file", bytes: Uint8Array.from(edit.bytes) }); break;
     }
     case "remove": { const path = pathOf(edit.path); writable(path, true); next.delete(path); break; }

@@ -55,6 +55,7 @@ impl CapturedIo for WorkspaceHost {
     async fn publish_workspace(
         &self,
         _: WorkspacePublicationRequest,
+        _: runmat_filesystem::workspace::WorkspaceBudget,
     ) -> io::Result<WorkspacePublicationOutcome> {
         panic!("checked drafts must not call remote inline publication")
     }

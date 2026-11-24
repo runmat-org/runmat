@@ -95,7 +95,8 @@ fn canonical_publication_reopens_and_failed_operations_do_not_publish() {
         configure_fea_runtime(FeaRuntimeConfig {
             artifact_root: Some(root.clone()),
             study_artifact_root: Some(root.join("studies")),
-            ..FeaRuntimeConfig::default()
+            // The memory this test host admits for the run.
+            publication_staging_bytes: Some(128 * 1024 * 1024),
         })
         .unwrap();
         configure_artifact_store(AnalysisArtifactStoreConfig::Filesystem { root }).unwrap();

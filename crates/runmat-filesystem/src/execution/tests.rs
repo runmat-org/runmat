@@ -198,14 +198,24 @@ fn exercise_fenced_publication(provider: &dyn FsProvider) {
     .unwrap();
     let second = lease(acquire(provider, 2));
     assert_eq!(
-        block_on(provider.publish_workspace_fenced(request.clone(), &first)).unwrap(),
+        block_on(provider.publish_workspace_fenced(
+            request.clone(),
+            &first,
+            crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap(),
         FencedWorkspacePublicationOutcome::LeaseLost
     );
     assert_eq!(
         block_on(provider.read(Path::new("/study.fea"))).unwrap(),
         b"previous"
     );
-    let result = block_on(provider.publish_workspace_fenced(request.clone(), &second)).unwrap();
+    let result = block_on(provider.publish_workspace_fenced(
+        request.clone(),
+        &second,
+        crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap(),
+    ))
+    .unwrap();
     assert!(matches!(
         result,
         FencedWorkspacePublicationOutcome::Publication {
@@ -226,7 +236,12 @@ fn exercise_fenced_publication(provider: &dyn FsProvider) {
     // A lost acknowledgement can recover the exact receipt after completion;
     // this performs no effect and never permits a new stale-owner publication.
     assert_eq!(
-        block_on(provider.publish_workspace_fenced(request, &second)).unwrap(),
+        block_on(provider.publish_workspace_fenced(
+            request,
+            &second,
+            crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap(),
         result
     );
     let mut next = publication(provider);
@@ -234,7 +249,12 @@ fn exercise_fenced_publication(provider: &dyn FsProvider) {
         path: "study.fea".into(),
     }];
     assert_eq!(
-        block_on(provider.publish_workspace_fenced(next, &second)).unwrap(),
+        block_on(provider.publish_workspace_fenced(
+            next,
+            &second,
+            crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap(),
         FencedWorkspacePublicationOutcome::LeaseLost
     );
     assert_eq!(

@@ -102,10 +102,10 @@ fn publisher() {
     let config = FeaRuntimeConfig {
         artifact_root: Some(directory.join("artifacts")),
         study_artifact_root: Some(directory.join("studies")),
-        ..Default::default()
+        publication_staging_bytes: Some(crate::publication_staging_bytes().unwrap()),
     };
     analysis::configure_fea_runtime(FeaRuntimeConfig {
-        publication_staging_bytes: 1,
+        publication_staging_bytes: Some(1),
         ..config.clone()
     })
     .unwrap();

@@ -2,9 +2,9 @@
 use runmat_execution::{CancellationToken, Digest};
 use runmat_filesystem::{
     workspace::{
-        unverified_commit, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
-        WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
-        WorkspaceSnapshot, MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS,
+        unverified_commit, WorkspaceBudget, WorkspaceCaptureRequest, WorkspaceEdit,
+        WorkspacePublicationId, WorkspacePublicationOutcome, WorkspacePublicationRequest,
+        WorkspaceRevision, WorkspaceSnapshot,
     },
     workspace_access::{
         validate_workspace_publication_receipt, StreamedWorkspaceFileCapture, WorkspaceTransaction,
@@ -18,7 +18,11 @@ use std::{
     sync::{Arc, Weak},
 };
 
-const MAX_BYTES: u64 = MAX_WORKSPACE_PUBLICATION_BYTES as u64;
+/// The run's workspace budget bounds every source-edit transaction.
+fn budget() -> Result<WorkspaceBudget, RuntimeError> {
+    runmat_runtime::analysis::workspace_budget()
+        .map_err(|detail| failure("RunMat:CodeAnalyzer:FixWriteFailed", detail))
+}
 
 #[derive(Debug)]
 struct SourceEditCancelled;
@@ -103,13 +107,14 @@ async fn apply_on(
     check: impl Fn() -> io::Result<()>,
     mut check_recovery_lease: impl FnMut() -> io::Result<()>,
 ) -> Result<(), RuntimeError> {
+    let budget = budget()?;
     if !provider.path_namespace().is_absolute(&request.path)
         || path != request.path
         || !path
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
         || request.edits.is_empty()
-        || request.edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS
+        || request.edits.len() as u64 > budget.max_entries()
     {
         return Err(invalid(
             "select a checked .m source and at least one reviewed edit",
@@ -133,15 +138,17 @@ async fn apply_on(
         });
     }
     check().map_err(io_failure)?;
-    let outcome = match provider.workspace_access(parent, true, MAX_BYTES) {
+    let outcome = match provider.workspace_access(parent, true, budget.max_bytes()) {
         Ok(access) => {
             let inventory = access
-                .capture(capture(".".into()), MAX_BYTES)
+                .capture(capture(".".into(), &budget), budget.max_bytes())
                 .map_err(io_failure)?;
             let publication = prepare(inventory, ".".into(), name, request)?;
             check().map_err(io_failure)?;
             let id = publication.id;
-            let outcome = access.publish(publication, MAX_BYTES).map_err(io_failure)?;
+            let outcome = access
+                .publish(publication, budget.max_bytes())
+                .map_err(io_failure)?;
             validate_workspace_publication_receipt(id, outcome).map_err(publication_unconfirmed)?
         }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
@@ -149,7 +156,7 @@ async fn apply_on(
                 provider,
                 parent,
                 name,
-                MAX_BYTES,
+                budget.max_bytes(),
                 &mut || check(),
             )
             .await
@@ -166,6 +173,7 @@ async fn apply_on(
                         provider,
                         &publication,
                         &wire_selection,
+                        budget,
                         &mut || check(),
                     )
                     .await
@@ -228,7 +236,8 @@ async fn apply_local_transaction(
         return Err(io_failure(unsupported));
     }
     check().map_err(io_failure)?;
-    let capture_request = capture(parent.into());
+    let budget = budget()?;
+    let capture_request = capture(parent.into(), &budget);
     let inventory = match local {
         Some(local) => local.capture_local(capture_request),
         None => provider.capture_workspace(capture_request).await,
@@ -242,8 +251,12 @@ async fn apply_local_transaction(
     let publication = prepare(inventory, parent.into(), name, request)?;
     check().map_err(io_failure)?;
     let published = match local {
-        Some(local) => local.publish_local(publication.clone()),
-        None => provider.publish_workspace(publication.clone()).await,
+        Some(local) => local.publish_local(publication.clone(), budget),
+        None => {
+            provider
+                .publish_workspace(publication.clone(), budget)
+                .await
+        }
     };
     match published
         .and_then(|outcome| validate_workspace_publication_receipt(publication.id, outcome))
@@ -272,12 +285,12 @@ async fn apply_local_transaction(
     }
 }
 
-fn capture(root: PathBuf) -> WorkspaceCaptureRequest {
+fn capture(root: PathBuf, budget: &WorkspaceBudget) -> WorkspaceCaptureRequest {
     WorkspaceCaptureRequest {
         root,
         excluded_subtrees: Vec::new(),
-        max_files: MAX_WORKSPACE_PUBLICATION_EDITS as u32,
-        max_bytes: MAX_BYTES,
+        max_files: budget.capture_files(),
+        max_bytes: budget.max_bytes(),
     }
 }
 
@@ -339,7 +352,7 @@ fn prepare_write(
         last_start = Some(edit.range.start);
         cursor = edit.range.end;
     }
-    if final_size > MAX_WORKSPACE_PUBLICATION_BYTES {
+    if final_size as u64 > budget()?.max_bytes() {
         return Err(invalid(
             "edited source exceeds the provider publication limit",
         ));

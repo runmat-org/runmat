@@ -35,16 +35,18 @@ pub(crate) fn lookup(
 pub(crate) async fn publish(
     root: &Path,
     request: WorkspacePublicationRequest,
+    budget: WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    publish_with_lease(root, request, None).await
+    publish_with_lease(root, request, None, budget).await
 }
 
 pub(crate) async fn publish_with_lease(
     root: &Path,
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
+    budget: WorkspaceBudget,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    validate_budget(&request)?;
+    validate_budget(&request, &budget)?;
     let _guard = match guard(root, true) {
         Ok(guard) => guard,
         Err(error) => {
@@ -54,7 +56,7 @@ pub(crate) async fn publish_with_lease(
             }
         }
     };
-    publish_locked(root, request, lease, None).await
+    publish_locked(root, request, lease, budget, None).await
 }
 
 /// Caller owns the journal/recovery guard for the entire operation.
@@ -62,44 +64,39 @@ pub(crate) async fn publish_locked(
     root: &Path,
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
+    budget: WorkspaceBudget,
     maximum_resident_bytes: Option<u64>,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    validate_budget(&request)?;
+    validate_budget(&request, &budget)?;
     if let Some(maximum) = maximum_resident_bytes {
         super::admission::request(&request, maximum)?;
     }
-    publish_validated(root, request, lease, maximum_resident_bytes).await
+    publish_validated(root, request, lease, budget, maximum_resident_bytes).await
 }
 
-fn validate_budget(request: &WorkspacePublicationRequest) -> io::Result<()> {
+fn validate_budget(
+    request: &WorkspacePublicationRequest,
+    budget: &WorkspaceBudget,
+) -> io::Result<()> {
     if !cfg!(any(unix, windows)) {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "native durable workspace publication requires directory synchronization",
         ));
     }
-    if request.edits.is_empty()
-        || request.edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS
-        || request
-            .edits
-            .iter()
-            .try_fold(0usize, |total, edit| {
-                total.checked_add(match edit {
-                    WorkspaceEdit::Write { bytes, .. } => bytes.len(),
-                    _ => 0,
-                })
-            })
-            .is_none_or(|size| size > MAX_WORKSPACE_PUBLICATION_BYTES)
-    {
-        return Err(invalid("workspace publication exceeds its bounded budget"));
+    if request.edits.is_empty() {
+        return Err(invalid("workspace publication must contain an edit"));
     }
-    Ok(())
+    budget
+        .check_edits(&request.edits)
+        .map_err(WorkspaceBudgetExceeded::into_io)
 }
 
 async fn publish_validated(
     root: &Path,
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
+    budget: WorkspaceBudget,
     maximum_resident_bytes: Option<u64>,
 ) -> io::Result<WorkspacePublicationOutcome> {
     let digest = publication_digest(&request)?;
@@ -121,8 +118,8 @@ async fn publish_validated(
     let capture_request = WorkspaceCaptureRequest {
         root: request.root.clone(),
         excluded_subtrees: request.excluded_subtrees.clone(),
-        max_files: 10_000,
-        max_bytes: MAX_WORKSPACE_PUBLICATION_BYTES as u64,
+        max_files: budget.capture_files(),
+        max_bytes: budget.max_bytes(),
     };
     let inventory = match maximum_resident_bytes {
         Some(maximum) => capture::publication_inventory(root, capture_request, &request, maximum)?,
@@ -180,21 +177,24 @@ async fn publish_validated(
         let capture_request = WorkspaceCaptureRequest {
             root: "/".into(),
             excluded_subtrees: inventory.snapshot.excluded_subtrees.clone(),
-            max_files: 10_000,
-            max_bytes: MAX_WORKSPACE_PUBLICATION_BYTES as u64,
+            max_files: budget.capture_files(),
+            max_bytes: budget.max_bytes(),
         };
         let before = memory.capture_workspace(capture_request.clone()).await?;
         // Only the revision and exclusions are needed for conditional validation.
         // Release the copied file buffers before creating the post-edit inventory.
         drop(before.files);
         let outcome = memory
-            .publish_workspace(WorkspacePublicationRequest {
-                id: request.id,
-                root: "/".into(),
-                excluded_subtrees: before.excluded_subtrees,
-                expected_revision: before.revision,
-                edits: request.edits,
-            })
+            .publish_workspace(
+                WorkspacePublicationRequest {
+                    id: request.id,
+                    root: "/".into(),
+                    excluded_subtrees: before.excluded_subtrees,
+                    expected_revision: before.revision,
+                    edits: request.edits,
+                },
+                budget,
+            )
             .await?;
         if !matches!(outcome, WorkspacePublicationOutcome::Published { .. }) {
             return Err(invalid("private transaction validation did not publish"));
@@ -251,7 +251,8 @@ async fn publish_validated(
             .ok_or_else(|| invalid("journal record has no parent"))?;
         fs::create_dir_all(records)?;
         sync_ancestors(root, records)?;
-        if fs::read_dir(records)?.take(10_000).count() >= 10_000 {
+        let retained = usize::try_from(budget.max_entries()).unwrap_or(usize::MAX);
+        if fs::read_dir(records)?.take(retained).count() >= retained {
             return Err(invalid("workspace publication receipt budget exhausted"));
         }
         if directory.exists() {

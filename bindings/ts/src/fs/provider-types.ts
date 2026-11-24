@@ -1,7 +1,7 @@
 import type { AtomicCreateResult, PinnedInputLookup, PinnedInputPage } from "../generated/collaboration-contracts";
 import type { WorkspaceSealedCommitKey } from "./workspace-streamed.js";
 import type {
-  WorkspaceCaptureRequest, WorkspaceSnapshot, WorkspacePublicationRequest,
+  WorkspaceBudget, WorkspaceCaptureRequest, WorkspaceSnapshot, WorkspacePublicationRequest,
   WorkspacePublicationOutcome, WorkspaceManifestRequest, WorkspaceManifestOutcome,
   WorkspaceContentReadRequest, WorkspaceContentIdentity, StagedWorkspaceContent,
   WorkspacePublicationStart, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
@@ -117,7 +117,9 @@ export interface RunMatFilesystemProvider {
   captureWorkspace?(request: WorkspaceCaptureRequest): RunMatMaybePromise<WorkspaceSnapshot>;
   /** Local inline receipt lookup, scoped to the original conditional publication. */
   lookupWorkspacePublication?(request: WorkspacePublicationRequest): RunMatMaybePromise<WorkspacePublicationOutcome | null>;
-  publishWorkspace?(request: WorkspacePublicationRequest): RunMatMaybePromise<WorkspacePublicationOutcome>;
+  /** `budget` is the run's workspace budget, derived by the runtime from the memory the run was
+   * admitted; the provider refuses a publication that exceeds it. */
+  publishWorkspace?(request: WorkspacePublicationRequest, budget: WorkspaceBudget): RunMatMaybePromise<WorkspacePublicationOutcome>;
   publishOutput?(path: string, data: Uint8Array, expectedVersionId: string | null): RunMatMaybePromise<string>;
   removeOutput?(path: string, expectedVersionId: string): RunMatMaybePromise<void>;
   atomicCreateNew?(path: string, data: Uint8Array): RunMatMaybePromise<AtomicCreateResult>;

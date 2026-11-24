@@ -70,8 +70,9 @@ impl<'a> LocalFeaWorkspace<'a> {
     async fn publish(
         &self,
         request: WorkspacePublicationRequest,
+        budget: WorkspaceBudget,
     ) -> io::Result<WorkspacePublicationOutcome> {
-        self.0.publish_workspace(request).await
+        self.0.publish_workspace(request, budget).await
     }
 
     pub(super) async fn lookup(
@@ -179,8 +180,8 @@ impl RunMatSession {
     where
         F: Future<Output = Result<Result<CheckedSourceCapture, WorkspaceRevision>, String>>,
     {
-        if edits.is_empty() || edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
-            return Err("a source publication must contain between 1 and 10000 edits".into());
+        if edits.is_empty() {
+            return Err("a source publication must contain an edit".into());
         }
         let bytes = edits
             .iter()
@@ -211,6 +212,9 @@ impl RunMatSession {
                 }),
             })
             .collect::<Result<Vec<_>, String>>()?;
+        runmat_runtime::analysis::workspace_budget()?
+            .check_edits(&publication_edits)
+            .map_err(|error| error.to_string())?;
         let provider = runmat_filesystem::current_provider();
         let root = self.project_handoff.as_ref().map_or_else(
             || {
@@ -355,7 +359,10 @@ impl RunMatSession {
             );
         }
         LocalFeaWorkspace::select(prepared.provider.as_ref())?
-            .publish(prepared.request.clone())
+            .publish(
+                prepared.request.clone(),
+                runmat_runtime::analysis::workspace_budget()?,
+            )
             .await
             .map_err(|error| error.to_string())
     }
@@ -377,6 +384,7 @@ impl RunMatSession {
             &prepared.provider,
             &prepared.request,
             selection,
+            runmat_runtime::analysis::workspace_budget()?,
             &mut || {
                 checkpoint()?;
                 self.validate_prepared_fea_authority(prepared)

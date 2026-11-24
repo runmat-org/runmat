@@ -337,7 +337,8 @@ fn fea_benchmark_conformance_manifest_gates() {
     runmat_runtime::analysis::configure_fea_runtime(runmat_runtime::analysis::FeaRuntimeConfig {
         artifact_root: Some(artifact_root.clone()),
         study_artifact_root: Some(artifact_root.join("studies")),
-        ..Default::default()
+        // The memory this test harness admits for its runs.
+        publication_staging_bytes: Some(128 * 1024 * 1024),
     })
     .expect("configure FEA runtime artifact roots for harness");
 

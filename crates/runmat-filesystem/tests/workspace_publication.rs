@@ -53,7 +53,11 @@ fn complete_refactor_is_visible_together_and_retry_is_idempotent_after_later_edi
             write("main.fea", b"new import"),
         ],
     );
-    let first = block_on(provider.publish_workspace(input.clone())).unwrap();
+    let first = block_on(provider.publish_workspace(
+        input.clone(),
+        runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap(),
+    ))
+    .unwrap();
     let WorkspacePublicationOutcome::Published { receipt } = &first else {
         panic!("publication")
     };
@@ -77,7 +81,11 @@ fn complete_refactor_is_visible_together_and_retry_is_idempotent_after_later_edi
         .write_project_path("/project/main.fea", b"human edit after publication")
         .unwrap();
     assert_eq!(
-        block_on(provider.publish_workspace(input.clone())).unwrap(),
+        block_on(provider.publish_workspace(
+            input.clone(),
+            runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap(),
         first
     );
     assert_eq!(
@@ -87,7 +95,11 @@ fn complete_refactor_is_visible_together_and_retry_is_idempotent_after_later_edi
     let mut altered = input;
     altered.edits.push(write("other.fea", b"other"));
     assert_eq!(
-        block_on(provider.publish_workspace(altered)).unwrap(),
+        block_on(provider.publish_workspace(
+            altered,
+            runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap(),
         WorkspacePublicationOutcome::IdReused
     );
 }
@@ -110,7 +122,11 @@ fn dependency_edits_new_files_and_rights_invalidate_the_capture() {
             _ => block_on(provider.set_readonly(Path::new("/project/dependency.m"), true)).unwrap(),
         }
         assert!(matches!(
-            block_on(provider.publish_workspace(input)).unwrap(),
+            block_on(provider.publish_workspace(
+                input,
+                runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+            ))
+            .unwrap(),
             WorkspacePublicationOutcome::Conflict { .. }
         ));
         assert!(provider.read_project_path("/project/main.fea").is_err());
@@ -133,9 +149,12 @@ fn invalid_late_edit_cannot_leave_earlier_edits_or_parent_directories() {
         ],
     );
     assert_eq!(
-        block_on(provider.publish_workspace(input))
-            .unwrap_err()
-            .kind(),
+        block_on(provider.publish_workspace(
+            input,
+            runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap_err()
+        .kind(),
         std::io::ErrorKind::PermissionDenied
     );
     assert_eq!(capture(&provider), before);
@@ -146,9 +165,10 @@ fn invalid_late_edit_cannot_leave_earlier_edits_or_parent_directories() {
         "nested/../outside.fea",
         "",
     ] {
-        assert!(block_on(
-            provider.publish_workspace(request(&provider, vec![write(path, b"escape")]))
-        )
+        assert!(block_on(provider.publish_workspace(
+            request(&provider, vec![write(path, b"escape")]),
+            runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
         .is_err());
         assert_eq!(capture(&provider), before);
     }
@@ -167,13 +187,16 @@ fn competing_hosts_have_one_winner_and_readers_never_observe_half_a_publication(
             let barrier = barrier.clone();
             thread::spawn(move || {
                 barrier.wait();
-                block_on(provider.publish_workspace(WorkspacePublicationRequest {
-                    id: WorkspacePublicationId::new(),
-                    root: "/project".into(),
-                    expected_revision: initial,
-                    excluded_subtrees: vec![".artifacts".into()],
-                    edits: vec![write("a.fea", &[value]), write("b.fea", &[value])],
-                }))
+                block_on(provider.publish_workspace(
+                    WorkspacePublicationRequest {
+                        id: WorkspacePublicationId::new(),
+                        root: "/project".into(),
+                        expected_revision: initial,
+                        excluded_subtrees: vec![".artifacts".into()],
+                        edits: vec![write("a.fea", &[value]), write("b.fea", &[value])],
+                    },
+                    runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap(),
+                ))
                 .unwrap()
             })
         })
@@ -226,13 +249,17 @@ fn private_journals_do_not_conflict_with_source_and_cannot_be_mutated_by_the_bat
         .write_project_path("/project/.artifacts/agent/journal", b"durable preparation")
         .unwrap();
     assert!(matches!(
-        block_on(provider.publish_workspace(input)).unwrap(),
+        block_on(provider.publish_workspace(
+            input,
+            runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+        ))
+        .unwrap(),
         WorkspacePublicationOutcome::Published { .. }
     ));
-    assert!(block_on(provider.publish_workspace(request(
-        &provider,
-        vec![write(".artifacts/injected.fea", b"hidden")]
-    )))
+    assert!(block_on(provider.publish_workspace(
+        request(&provider, vec![write(".artifacts/injected.fea", b"hidden")]),
+        runmat_filesystem::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+    ))
     .is_err());
     assert!(!capture(&provider)
         .files
