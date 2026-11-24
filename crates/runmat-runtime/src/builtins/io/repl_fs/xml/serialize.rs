@@ -163,7 +163,7 @@ impl StructXmlStyle<'_> {
                 Value::LogicalArray(array) if array.data.len() == 1 => {
                     return Ok((array.data[0] != 0).to_string());
                 }
-                Value::Tensor(tensor) if tensor.len() == 0 => return Ok(String::new()),
+                Value::Tensor(tensor) if tensor.is_empty() => return Ok(String::new()),
                 Value::LogicalArray(array) if array.data.is_empty() => return Ok(String::new()),
                 Value::StringArray(array) if array.data().is_empty() => return Ok(String::new()),
                 Value::Cell(cell) if cell.data().is_empty() => return Ok(String::new()),
