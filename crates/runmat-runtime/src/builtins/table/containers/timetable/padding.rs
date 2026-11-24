@@ -43,6 +43,28 @@ pub(crate) async fn extend_regular_row_times(
     let Value::Object(object) = source.value() else {
         unreachable!("validated temporal axis")
     };
+    if let Some(zoned) =
+        runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(invalid_argument)?
+    {
+        if rows < 2 || target <= rows || leading > target - rows {
+            return Err(invalid_argument("paddata: row-time extension requires at least two regular row times and a larger target"));
+        }
+        let budget = runtime.map(RuntimeContext::cpu_cooperation);
+        let stored = extend_zoned_row_times(
+            runtime, owner, zoned, rows, target, leading, budget, &error, &authority,
+        )
+        .await?;
+        let mut output = object.clone();
+        crate::execution::object::replacement::replace_properties(
+            runtime,
+            &mut output,
+            stored.iter().map(|(name, value)| (*name, value)),
+            |_, cause| error(cause),
+            invalid_variable,
+        )?;
+        authority()?;
+        return RootedValue::in_optional_context(Value::Object(output), runtime);
+    }
     let component = if object.is_class(runmat_types::standard::DURATION) {
         runmat_builtins::DURATION_DAYS_PROPERTY
     } else if object.is_class(runmat_types::standard::DATETIME)
@@ -53,7 +75,7 @@ pub(crate) async fn extend_regular_row_times(
         runmat_builtins::DATETIME_SERIAL_PROPERTY
     } else {
         return Err(invalid_argument(
-            "paddata: row-time extension requires duration or unzoned datetime row times",
+            "paddata: row-time extension requires duration or datetime row times",
         ));
     };
     if rows < 2 || target <= rows {
@@ -240,4 +262,111 @@ pub(super) async fn write_regular_row_times(
         None => Tensor::new(ordinary.expect("ordinary output"), shape.to_vec())
             .map_err(invalid_variable),
     }
+}
+
+const NANOS_PER_SECOND: i128 = 1_000_000_000;
+
+/// Zoned row times hold exact instants (whole POSIX seconds plus nanoseconds).
+/// The axis is regular when every instant lies exactly on `start + step * index`
+/// in elapsed nanoseconds; the added instants extend that elapsed step, so the
+/// civil clock times can shift across a daylight-saving transition, as they do
+/// for `t + hours(n)` on a zoned datetime.
+#[allow(clippy::too_many_arguments)]
+async fn extend_zoned_row_times(
+    runtime: Option<&RuntimeContext>,
+    owner: Option<&CapturedHostAllocation>,
+    zoned: runmat_value::zoned_datetime::ZonedArray<'_>,
+    rows: usize,
+    target: usize,
+    leading: usize,
+    mut budget: Option<CpuCooperationBudget>,
+    error: &impl Fn(HostAllocationError) -> crate::RuntimeError,
+    authority: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<[(&'static str, Value); 2]> {
+    use runmat_value::zoned_datetime::{PosixInstant, ZonedArrayAllocation};
+    let irregular = || {
+        crate::build_runtime_error(
+            "paddata: row times must be present, strictly increasing and regular; \
+             irregular timetables have no row-time step to extend",
+        )
+        .with_builtin("paddata")
+        .with_identifier("RunMat:paddata:InvalidInput")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+    };
+    let nanos_at = |index: usize| -> BuiltinResult<i128> {
+        let instant = zoned
+            .at(index)
+            .map_err(invalid_argument)?
+            .ok_or_else(irregular)?;
+        let (seconds, nanos) = instant.parts();
+        Ok(i128::from(seconds) * NANOS_PER_SECOND + i128::from(nanos))
+    };
+    let start = nanos_at(0)?;
+    let span = nanos_at(rows - 1)? - start;
+    let intervals = (rows - 1) as i128;
+    if span <= 0 || span % intervals != 0 {
+        return Err(irregular());
+    }
+    let step = span / intervals;
+    for index in 0..rows {
+        if nanos_at(index)? != start + step * index as i128 {
+            return Err(irregular());
+        }
+        if let Some(budget) = &mut budget {
+            budget
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+        }
+        authority()?;
+    }
+    let shape = [target, 1];
+    let bytes = HostAllocationPlan::retained_tensor_bytes(NumericDType::I64, &shape)
+        .and_then(|seconds| {
+            HostAllocationPlan::retained_tensor_bytes(NumericDType::U32, &shape)?
+                .checked_add(seconds)
+                .ok_or(HostAllocationError::Overflow)
+        })
+        .map_err(error)?;
+    let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
+    let receipt = match runtime.zip(owner) {
+        Some((runtime, owner)) => owner.admit(runtime, plan).map_err(error)?,
+        None => None,
+    };
+    authority()?;
+    let mut output = match &receipt {
+        Some(receipt) => {
+            let runtime = runtime.expect("receipt has runtime");
+            let permit = receipt.output_permit(runtime).map_err(error)?;
+            ZonedArrayAllocation::exact(&shape, &permit).map_err(|cause| error(cause.into()))?
+        }
+        None => ZonedArrayAllocation::new(target),
+    };
+    let calendar_limit = |instant: PosixInstant| {
+        crate::context::RuntimeCalendarInstant::from_zoned_posix_instant(instant, zoned.time_zone())
+            .is_some()
+    };
+    for index in 0..target {
+        let offset = index as i128 - leading as i128;
+        let total = start + step * offset;
+        let instant = i64::try_from(total.div_euclid(NANOS_PER_SECOND))
+            .ok()
+            .and_then(|seconds| {
+                PosixInstant::new(seconds, total.rem_euclid(NANOS_PER_SECOND) as u32)
+            })
+            .filter(|instant| calendar_limit(*instant))
+            .ok_or_else(|| {
+                invalid_argument("paddata: generated row times exceed the supported calendar range")
+            })?;
+        output.set(index, Some(instant));
+        if let Some(budget) = &mut budget {
+            budget
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+        }
+        authority()?;
+    }
+    output.finish(&shape).map_err(invalid_variable)
 }
