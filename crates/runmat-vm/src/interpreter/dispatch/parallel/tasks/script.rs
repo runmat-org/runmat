@@ -182,39 +182,9 @@ pub(super) fn script_options(
             "SpmdEnabled" => {
                 runmat_runtime::execution::batch_logical_option(value, name)?;
             }
-            "Pool" => batch_pool_option(value)?,
+            "Pool" => options.settings.set_pool(value)?,
             _ => unreachable!("option names are listed above"),
         }
     }
     Ok(options)
-}
-
-/// MATLAB `Pool`: a nonnegative integer number of extra workers, or a
-/// [min max] range. A Script job's parfor and spmd run on the job's own
-/// worker; an extra pool for a durable job is not available in this release.
-fn batch_pool_option(value: &Value) -> Result<(), RuntimeError> {
-    let sizes: Vec<f64> = match value {
-        Value::Num(number) => vec![*number],
-        Value::Int(int) => vec![int.to_f64()],
-        Value::Tensor(tensor) if matches!(tensor.len(), 1 | 2) => tensor.materialize_f64(),
-        _ => Vec::new(),
-    };
-    if sizes.is_empty()
-        || sizes
-            .iter()
-            .any(|size| !size.is_finite() || *size < 0.0 || size.fract() != 0.0)
-        || (sizes.len() == 2 && sizes[0] > sizes[1])
-    {
-        return Err(crate::interpreter::errors::mex(
-            "RunMat:batch:InvalidPool",
-            "batch Pool must be a nonnegative integer or a [min max] range",
-        ));
-    }
-    if sizes.iter().any(|size| *size > 0.0) {
-        return Err(crate::interpreter::errors::mex(
-            "RunMat:batch:UnsupportedPool",
-            "batch jobs with an extra parallel pool (Pool > 0) are not available in this release",
-        ));
-    }
-    Ok(())
 }

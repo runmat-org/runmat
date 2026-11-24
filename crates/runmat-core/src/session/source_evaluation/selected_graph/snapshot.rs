@@ -488,15 +488,15 @@ fn selected_callable_facts(
             .map_err(|_| invalid("selected callable facts are inconsistent"))?;
             let (new_layouts, new_proofs, new_bindings) = selected.into_parts();
             for (owner, binding) in new_bindings {
-                if let Some(existing) = bindings.get(&owner) {
-                    if existing != &binding {
-                        return Err(invalid(
-                            "one graph callable has conflicting definition leases",
-                        ));
-                    }
-                } else {
-                    bindings.insert(owner, binding);
-                }
+                // A view that loaded the callable's own callees links them as
+                // dependencies; keep the binding with the larger linked set.
+                let selected = match bindings.get(&owner) {
+                    None => binding,
+                    Some(existing) => existing.wider_view(&binding).cloned().ok_or_else(|| {
+                        invalid("one graph callable has conflicting definition leases")
+                    })?,
+                };
+                bindings.insert(owner, selected);
             }
             for (owner, layout) in new_layouts {
                 if let Some(existing) = layouts.get(&owner) {

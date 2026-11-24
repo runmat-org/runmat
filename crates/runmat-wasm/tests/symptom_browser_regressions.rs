@@ -387,6 +387,35 @@ assert(ischar(language) && strcmp(language, 'de'), 'Local German corpus classifi
 }
 
 #[wasm_bindgen_test(async)]
+async fn thread_gpu_and_cluster_queries_follow_documented_forms_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+tf = canUseGPU;
+assert(islogical(tf) && isscalar(tf), 'canUseGPU returns a logical scalar');
+cluster = getCurrentCluster;
+assert(isa(cluster, 'double') && isempty(cluster), 'The client has no current cluster');
+threads = maxNumCompThreads;
+assert(isscalar(threads) && threads >= 1 && threads == round(threads));
+previous = maxNumCompThreads(1);
+assert(previous == threads && maxNumCompThreads == 1);
+assert(maxNumCompThreads('automatic') == 1 && maxNumCompThreads == threads);
+caught = '';
+try
+  job = batch('x = 1;');
+catch err
+  caught = err.identifier;
+end
+assert(strcmp(caught, 'RunMat:batch:UnsupportedSignature'), caught);
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    runtime.dispose();
+}
+
+#[wasm_bindgen_test(async)]
 async fn figure_theme_round_trips_through_browser_runtime() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let payload = shared::execute_script_with_runtime(

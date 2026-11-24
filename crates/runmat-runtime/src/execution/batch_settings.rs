@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 const MAX_SETTING_ENTRIES: usize = 4096;
 const MAX_SETTING_TEXT_BYTES: usize = 32 * 1024;
+/// Largest pool a batch job can request (MATLAB R2024a and later).
+const MAX_POOL_WORKERS: u32 = 2000;
 
 /// Options as written by the caller, validated for type but not yet resolved.
 #[derive(Clone, Debug)]
@@ -20,6 +22,8 @@ pub struct BatchJobSettings {
     additional_paths: Vec<String>,
     auto_add_client_path: bool,
     capture_diary: bool,
+    /// MATLAB `Pool` as written: `[minimum, maximum]` extra workers.
+    pool: [u32; 2],
 }
 
 /// Console journal kept for `diary(job)` when the host sets no limits.
@@ -37,6 +41,7 @@ impl Default for BatchJobSettings {
             additional_paths: Vec::new(),
             auto_add_client_path: true,
             capture_diary: true,
+            pool: [0, 0],
         }
     }
 }
@@ -49,6 +54,70 @@ impl BatchJobSettings {
             || !self.environment_variables.is_empty()
             || !self.additional_paths.is_empty()
             || self.auto_add_client_path != default.auto_add_client_path
+            || self.pool[1] > 0
+    }
+
+    /// MATLAB `Pool`: a nonnegative integer number of workers, or a
+    /// `[min max]` range, for a pool the job's worker opens in addition to
+    /// itself. The cluster needs `N+1` workers. 0 (the default) runs the job
+    /// on one worker. A pool for a job's worker is not available yet:
+    /// `resolve` validates the request and then refuses it.
+    pub fn set_pool(&mut self, value: &Value) -> Result<(), RuntimeError> {
+        let sizes: Vec<f64> = match value {
+            Value::Num(number) => vec![*number],
+            Value::Int(int) => vec![int.to_f64()],
+            Value::Tensor(tensor) if matches!(tensor.len(), 1 | 2) => tensor.materialize_f64(),
+            _ => Vec::new(),
+        };
+        let limit = f64::from(MAX_POOL_WORKERS);
+        if sizes.is_empty()
+            || sizes
+                .iter()
+                .any(|size| !size.is_finite() || *size < 0.0 || size.fract() != 0.0)
+            || (sizes.len() == 2 && sizes[0] > sizes[1])
+        {
+            return Err(invalid(
+                "RunMat:batch:InvalidPool",
+                "batch Pool must be a nonnegative integer or a [min max] range of nonnegative integers",
+            ));
+        }
+        if sizes.iter().any(|size| *size > limit) {
+            return Err(invalid(
+                "RunMat:batch:InvalidPool",
+                "batch supports pools with up to 2000 workers",
+            ));
+        }
+        // Checked above: finite, nonnegative integers no larger than 2000.
+        let minimum = sizes[0] as u32;
+        let maximum = sizes[sizes.len() - 1] as u32;
+        self.pool = [minimum, maximum];
+        Ok(())
+    }
+
+    /// The pool the job's worker opens on a cluster with `cluster_workers`
+    /// workers: as large as possible in the requested range, leaving one
+    /// worker for the job itself.
+    fn pool_range(&self, cluster_workers: Option<u32>) -> Result<Option<[u32; 2]>, RuntimeError> {
+        let [minimum, maximum] = self.pool;
+        if maximum == 0 {
+            return Ok(None);
+        }
+        let minimum = minimum.max(1);
+        let maximum = match cluster_workers {
+            Some(workers) => maximum.min(workers.saturating_sub(1)),
+            None => maximum,
+        };
+        if maximum < minimum {
+            return Err(invalid(
+                "RunMat:batch:InsufficientWorkers",
+                &format!(
+                    "batch Pool needs {} workers in addition to the worker that runs the job, but the cluster has {} workers",
+                    minimum,
+                    cluster_workers.unwrap_or(0)
+                ),
+            ));
+        }
+        Ok(Some([minimum, maximum]))
     }
 
     /// MATLAB `CaptureDiary`: keep the job's console journal for
@@ -121,12 +190,13 @@ impl BatchJobSettings {
                 && self.environment_variables.is_empty()
                 && self.additional_paths.is_empty()
                 && self.auto_add_client_path == default.auto_add_client_path
+                && self.pool[1] == 0
             {
                 Ok(None)
             } else {
                 Err(invalid(
                     "RunMat:batch:UnsupportedSignature",
-                    "batch CurrentFolder, EnvironmentVariables, AdditionalPaths and AutoAddClientPath need a native local worker",
+                    "batch CurrentFolder, EnvironmentVariables, AdditionalPaths, AutoAddClientPath and Pool need a native local worker",
                 ))
             };
         }
@@ -177,6 +247,22 @@ impl BatchJobSettings {
             );
         }
         let job_path = path.join(&PATH_LIST_SEPARATOR.to_string());
+        // The range and the cluster's N+1 workers are checked first, so an
+        // invalid request reports its own error.
+        if self
+            .pool_range(
+                runtime
+                    .execution()
+                    .local_cluster_capacity()
+                    .map(|capacity| capacity.num_workers),
+            )?
+            .is_some()
+        {
+            return Err(invalid(
+                "RunMat:batch:UnsupportedPool",
+                "batch jobs with a parallel pool (Pool > 0) are not available in this release",
+            ));
+        }
         Ok(Some(ResolvedBatchJobSettings {
             current_folder,
             environment,
@@ -373,6 +459,30 @@ pub fn batch_logical_option(value: &Value, name: &str) -> Result<bool, RuntimeEr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pool_ranges_leave_one_worker_for_the_job() {
+        let mut settings = BatchJobSettings::default();
+        assert_eq!(settings.pool_range(Some(8)).unwrap(), None);
+        settings.set_pool(&Value::Num(3.0)).unwrap();
+        assert!(settings.is_explicit());
+        assert_eq!(settings.pool_range(Some(4)).unwrap(), Some([3, 3]));
+        assert_eq!(
+            settings.pool_range(Some(3)).unwrap_err().identifier(),
+            Some("RunMat:batch:InsufficientWorkers")
+        );
+        let range = Value::Tensor(runmat_value::Tensor::new(vec![2.0, 40.0], vec![1, 2]).unwrap());
+        settings.set_pool(&range).unwrap();
+        assert_eq!(settings.pool_range(Some(8)).unwrap(), Some([2, 7]));
+        for invalid in [Value::Num(-1.0), Value::Num(0.5), Value::Num(2001.0)] {
+            assert_eq!(
+                settings.set_pool(&invalid).unwrap_err().identifier(),
+                Some("RunMat:batch:InvalidPool")
+            );
+        }
+        settings.set_pool(&Value::Num(0.0)).unwrap();
+        assert_eq!(settings.pool_range(Some(1)).unwrap(), None);
+    }
 
     #[test]
     fn job_environment_holds_named_variables_and_the_job_path() {
