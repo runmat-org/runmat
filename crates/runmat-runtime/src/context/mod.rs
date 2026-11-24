@@ -49,7 +49,7 @@ pub use graphics_presentation::AppControlFocusCompletion;
 #[doc(hidden)]
 pub use graphics_presentation::RuntimeContextPopupCompletion;
 #[cfg(all(
-    feature = "menu-qualification",
+    feature = "app-ui",
     any(
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
@@ -210,7 +210,7 @@ pub use portable_host::{
     PortableForwardingConsoleHost,
 };
 mod runtime;
-#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+#[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
 pub(crate) use runtime::GraphicsLifecycleDiscovery;
 pub(crate) mod scheduler_messages;
 #[cfg(feature = "plot-core")]

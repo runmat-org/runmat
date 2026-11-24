@@ -98,7 +98,7 @@ struct ClearSource {
     kept: u64,
     grid_axes: Vec<usize>,
     active_axes: usize,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     menus: app_menu::ClearMenuPlan,
 }
 
@@ -108,7 +108,7 @@ struct ClearCandidate {
     retained_plot_remap: Option<Vec<Option<usize>>>,
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 struct ClearRefresh<'a> {
     menus: app_menu::ClearMenuPlan,
     menus_reserved: bool,
@@ -179,7 +179,7 @@ fn capture_clear(
     selection: &GraphicsPropertySelection,
     mode: AppClearMode,
     name: &'static str,
-    #[cfg(any(test, feature = "menu-qualification"))] refresh: Option<ClearRefresh<'_>>,
+    #[cfg(any(test, feature = "app-ui"))] refresh: Option<ClearRefresh<'_>>,
 ) -> BuiltinResult<ClearSource> {
     if !matches!(
         selection.receiver().kind(),
@@ -201,7 +201,7 @@ fn capture_clear(
                 "typed clear requires its original app Figure owner",
             ));
         }
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         let (menus, kept) = match refresh {
             Some(ClearRefresh {
                 mut menus,
@@ -223,7 +223,7 @@ fn capture_clear(
                 kept_subtrees(runtime, state, mode, name)?,
             ),
         };
-        #[cfg(not(any(test, feature = "menu-qualification")))]
+        #[cfg(not(any(test, feature = "app-ui")))]
         let (menus, kept) = ((), kept_subtrees(runtime, state, mode, name)?);
         let grid_axes: Vec<_> = state
             .figure
@@ -241,14 +241,14 @@ fn capture_clear(
             menus,
         )
     };
-    #[cfg(not(any(test, feature = "menu-qualification")))]
+    #[cfg(not(any(test, feature = "app-ui")))]
     let () = menus;
     Ok(ClearSource {
         source,
         kept,
         grid_axes,
         active_axes,
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         menus,
     })
 }
@@ -326,7 +326,7 @@ fn staged_clear(
         figure.replace_app_menu_bar(None);
         (figure, Some(remap.plots), Some(bytes))
     };
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let figure = {
         let mut figure = figure;
         source.menus.project_into(&mut figure);
@@ -366,7 +366,7 @@ pub(crate) async fn clear_selected_figure(
         selection,
         mode,
         name,
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         None,
     )?;
     let service = runtime
@@ -382,7 +382,7 @@ pub(crate) async fn clear_selected_figure(
         mode,
         name,
     )?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let (mut menu_reservation, mut control_reservation) = {
         let mut guard = registry();
         let state = selection
@@ -415,7 +415,7 @@ pub(crate) async fn clear_selected_figure(
         });
         (menus, controls)
     };
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let (refresh, candidate, first_error) = if let Some(controls) = control_reservation.as_mut() {
         let menu_error = if let Some(menus) = menu_reservation.as_mut() {
             menus.run(runtime, work, name).await?
@@ -449,7 +449,7 @@ pub(crate) async fn clear_selected_figure(
     } else {
         (None, candidate, None)
     };
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let selection = refresh.as_ref().unwrap_or(selection);
     let _scope = runtime.enter();
     let ClearCandidate {
@@ -459,7 +459,7 @@ pub(crate) async fn clear_selected_figure(
                 kept,
                 grid_axes,
                 active_axes,
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 menus,
             },
         figure: candidate,
@@ -470,7 +470,7 @@ pub(crate) async fn clear_selected_figure(
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     let waiters;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let retired_menus;
     work.check()?;
     let (mut retired, scene) = {
@@ -479,11 +479,11 @@ pub(crate) async fn clear_selected_figure(
             .validate(&guard)
             .map_err(|source| map_figure_error(name, source))?;
         let check_kept = || kept_subtrees(runtime, state, mode, name);
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         let current_kept = control_reservation
             .as_ref()
             .map_or_else(check_kept, |controls| controls.kept(state, runtime, name))?;
-        #[cfg(not(any(test, feature = "menu-qualification")))]
+        #[cfg(not(any(test, feature = "app-ui")))]
         let current_kept = check_kept()?;
         if !FigureOwner::ptr_eq(&source, &state.figure.snapshot())
             || current_kept != kept
@@ -491,7 +491,7 @@ pub(crate) async fn clear_selected_figure(
         {
             return Err(failure(name, "app Figure changed during clear"));
         }
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if !menus.is_current(state) {
             return Err(failure(
                 name,
@@ -511,7 +511,7 @@ pub(crate) async fn clear_selected_figure(
         let before = receiver_wait::FigurePropertyWaitSnapshot::capture(handle, state);
         let mut successor =
             FigureState::new_with_prepared_scene(handle, state.take_figure_receiver(), candidate);
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         {
             successor.figure_value = state.figure_value.take();
         }
@@ -522,7 +522,7 @@ pub(crate) async fn clear_selected_figure(
         successor.revision = state.revision.wrapping_add(1);
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
         successor.control_owner = state.control_owner;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         {
             retired_menus = menus.transfer(plot_children, state, &mut successor);
         }
@@ -545,7 +545,7 @@ pub(crate) async fn clear_selected_figure(
                     .extract_if(|id, _| figure.ui_tables().iter().any(|table| table.id() == *id)),
             );
             #[cfg(all(
-                not(any(test, feature = "menu-qualification")),
+                not(any(test, feature = "app-ui")),
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
@@ -591,7 +591,7 @@ pub(crate) async fn clear_selected_figure(
         (retired, scene)
     };
     retirement.arm();
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     {
         if let Some(reservation) = menu_reservation {
             reservation.committed();
@@ -613,7 +613,7 @@ pub(crate) async fn clear_selected_figure(
     #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     receiver_wait::wake_figure_property_waiters(waiters);
     notify_current_with_kind(&scene, FigureEventKind::Cleared);
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let Some(error) = first_error {
         return Err(error);
     }

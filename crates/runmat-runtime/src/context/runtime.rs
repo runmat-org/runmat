@@ -63,7 +63,7 @@ impl RuntimeContextLocalId {
 
 /// Read-only handle discovery from a synchronous graphics lifecycle body.
 /// A retained invocation context has only a weak reference to this permit.
-#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+#[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
 pub(crate) struct GraphicsLifecycleDiscovery {
     owner: RuntimeContextLocalId,
     cancellation: CancellationToken,
@@ -72,7 +72,7 @@ pub(crate) struct GraphicsLifecycleDiscovery {
     polling: Cell<bool>,
 }
 
-#[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+#[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
 impl GraphicsLifecycleDiscovery {
     pub(crate) fn new(
         runtime: &RuntimeContext,
@@ -208,10 +208,10 @@ pub struct RuntimeContext {
     acceleration_policy: Option<super::RuntimeAccelerationPolicy>,
     dense_evd_thread_limit: Option<super::NumericalThreadLimit>,
     graphics_callback_mutation: Option<super::GraphicsCallbackMutationScope>,
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     graphics_lifecycle_discovery: Option<std::rc::Weak<GraphicsLifecycleDiscovery>>,
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -357,7 +357,7 @@ impl RuntimeContext {
         self.graphics_callback_mutation.clone()
     }
 
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn with_graphics_lifecycle_discovery(
         mut self,
         discovery: &Rc<GraphicsLifecycleDiscovery>,
@@ -366,7 +366,7 @@ impl RuntimeContext {
         self
     }
 
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn graphics_lifecycle_discovery_source(
         &self,
         figure: &runmat_value::GraphicsReceiverRef,
@@ -378,7 +378,7 @@ impl RuntimeContext {
     }
 
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -393,7 +393,7 @@ impl RuntimeContext {
     }
 
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -481,10 +481,10 @@ impl RuntimeContext {
             profiler_parent: None,
             cleanup_completion: None,
             graphics_callback_mutation: None,
-            #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+            #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
             graphics_lifecycle_discovery: None,
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32"),
@@ -1427,7 +1427,7 @@ impl RuntimeContext {
         }
     }
 
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn retain_prepared_plot_behavior_source(
         &self,
         slot: u64,
@@ -1451,7 +1451,7 @@ impl RuntimeContext {
         Ok(())
     }
 
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn prepared_plot_behavior_source(
         &self,
         slot: u64,
@@ -2459,7 +2459,7 @@ impl RuntimeContext {
     }
 
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),

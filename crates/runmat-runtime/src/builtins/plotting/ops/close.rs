@@ -8,7 +8,7 @@ use runmat_value::Value;
 #[cfg(test)]
 use super::op_common::figure_actions::parse_close_action;
 use super::op_common::figure_actions::{parse_close_action_view, CloseAction, CloseTarget};
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 use super::state::FigureHandle;
 use super::state::{close_figure, close_figure_with_builtin, figure_handles};
 
@@ -22,7 +22,7 @@ pub(crate) async fn close_plot_targets(
             if figure_handles().is_empty() {
                 return Ok(1.0);
             }
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             if close_selected_menus(runtime, None, None).await? {
                 return Ok(1.0);
             }
@@ -43,7 +43,7 @@ pub(crate) async fn close_plot_targets(
                 if figure_handles().is_empty() {
                     return Ok(1.0);
                 }
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 if close_selected_menus(runtime, None, None).await? {
                     return Ok(1.0);
                 }
@@ -52,7 +52,7 @@ pub(crate) async fn close_plot_targets(
                 return Ok(1.0);
             }
             for target in unique.into_values() {
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 {
                     let receiver = match &target {
                         CloseTarget::Receiver(selection) => Some(selection.receiver()),
@@ -80,7 +80,7 @@ pub(crate) async fn close_plot_targets(
                 return Ok(1.0);
             }
             for handle in handles {
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 if close_selected_menus(runtime, Some(handle), None).await? {
                     continue;
                 }
@@ -93,7 +93,7 @@ pub(crate) async fn close_plot_targets(
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 async fn close_selected_menus(
     runtime: Option<&crate::context::RuntimeContext>,
     handle: Option<FigureHandle>,

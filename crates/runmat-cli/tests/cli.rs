@@ -793,6 +793,66 @@ fn selected_native_grid_scroll_uses_presented_viewport() {
     assert!(!directory.path().join("plot.png").exists());
 }
 
+// Public app control constructors on the native X11 window host.
+// Run explicitly on an X11 display: cargo test -p runmat-cli --test cli -- --ignored public_app_controls
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires an X11 display"]
+fn public_app_controls_render_on_the_native_window_host() {
+    let directory = TempDir::new().unwrap();
+    let configuration = write_test_config(directory.path());
+    let script = directory.path().join("app_controls_native.m");
+    let hold = std::env::var("RUNMAT_APP_CONTROL_HOLD_SECONDS").unwrap_or_else(|_| "0".into());
+    fs::write(
+        &script,
+        format!(
+            "holdSeconds = {hold};\n{}",
+            include_str!("fixtures/app_controls_native.m")
+        ),
+    )
+    .unwrap();
+    let output = Command::new(get_binary_path())
+        .args(["--plot-mode", "auto"])
+        .arg(&script)
+        .current_dir(directory.path())
+        .env("RUNMAT_CONFIG", configuration)
+        .env(
+            "RUNMAT_EXECUTION_STATE_DIR",
+            directory.path().join("execution-state"),
+        )
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .env_remove("HEADLESS")
+        .env_remove("NO_GUI")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env_remove("RUNMAT_DISABLE_INTERACTIVE_PLOTS")
+        .env_remove("RUNMAT_HOST_MANAGED_PLOTS")
+        .env("RUNMAT_TELEMETRY_ENABLED", "false")
+        .env("RUNMAT_OTEL_ENABLED", "false")
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    let checkpoints: Vec<_> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("app-controls-native-"))
+        .collect();
+    assert_eq!(
+        checkpoints,
+        [
+            "app-controls-native-created",
+            "app-controls-native-classic",
+            "app-controls-native-updated",
+            "app-controls-native-ok",
+        ],
+        "{stdout}\n{stderr}"
+    );
+}
+
 #[test]
 fn explicit_headless_does_not_open_an_advertised_display() {
     let directory = TempDir::new().unwrap();

@@ -36,7 +36,7 @@ pub(crate) struct GraphicsValueRoot {
     pub(crate) behavior_authority: Option<ExactShared<RetainedGraphicsBehavior>>,
     // Source provenance is local to this session. The plot registry only
     // retains the send-safe value token and never holds this executor.
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(crate) behavior_source: Option<Box<crate::context::SessionSourceEvaluation>>,
 }
 
@@ -48,7 +48,7 @@ impl Drop for GraphicsValueRoot {
 
 #[path = "callbacks/behavior.rs"]
 mod behavior;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 #[path = "callbacks/lifecycle.rs"]
 pub(super) mod lifecycle;
 pub(super) use behavior::{retain_behavior, retain_behavior_in_context};
@@ -257,7 +257,7 @@ fn retain_root_in_context(
                 _claim: None,
             })
         }),
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         behavior_source: None,
     };
     let owner = if let Some(runtime) = runtime {
@@ -378,7 +378,7 @@ impl PreparedGraphicsValue {
             live,
             _roots: roots,
             behavior_authority,
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             behavior_source: None,
         };
         let table = GraphicsRootStore::prepare_managed_insert(runtime, captured).map_err(error)?;

@@ -200,8 +200,8 @@ pub(crate) fn paint_tree_with_editors(
                 return;
             }
             if self.track_tooltip && ui.rect_contains_pointer(clipped) {
-                // Paint order selects the topmost control. Disabled labels
-                // still offer their text without registering a click target.
+                // Paint order selects the topmost control. Disabled controls
+                // can still offer tooltips without a click target.
                 self.tooltip = (frame.kind.has_styled_text() && !frame.tooltip.is_empty())
                     .then_some((clipped, frame.tooltip.as_str()));
             }
@@ -416,7 +416,7 @@ pub(crate) fn paint_tree_with_editors(
                     position,
                     inner_position: content
                         .map(|content| parent_relative(parent_viewport, content))
-                        .or_else(|| (frame.kind == AppControlKind::Label).then_some(position)),
+                        .or_else(|| frame.kind.has_matching_inner_position().then_some(position)),
                 },
             );
             if let Some(input) = paint_clipped(
@@ -842,7 +842,7 @@ fn paint_clipped(
         &visuals.widgets.inactive
     };
     let mut painter = ui.painter().with_clip_rect(clip);
-    if (label || check_box) && !frame.enabled {
+    if frame.kind.has_styled_text() && !frame.enabled {
         painter.multiply_opacity(0.5);
     }
     if panel {
@@ -957,7 +957,10 @@ fn horizontal_alignment(alignment: AppTextAlignment) -> Align {
 }
 
 fn control_padding(frame: &AppControlFrame) -> f32 {
-    if frame.kind.has_styled_text() {
+    if matches!(
+        frame.kind,
+        AppControlKind::Label | AppControlKind::CheckBox { .. }
+    ) {
         0.0
     } else {
         6.0
@@ -1021,7 +1024,11 @@ fn control_galley(
         let wrap_width = allocated_width
             .filter(|_| frame.wrap)
             .map_or(f32::INFINITY, |width| {
-                (width - check_mark_gutter(frame) - text_fill_expansion(frame).x).max(1.0)
+                (width
+                    - 2.0 * control_padding(frame)
+                    - check_mark_gutter(frame)
+                    - text_fill_expansion(frame).x)
+                    .max(1.0)
             });
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
         job.halign = horizontal_alignment(frame.alignment);
@@ -1084,9 +1091,11 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
     let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
     panel.position = [30.0, 50.0, 120.0, 120.0];
     for kind in [
+        AppControlKind::PushButton,
         AppControlKind::StateButton { value: false },
         AppControlKind::CheckBox { value: false },
     ] {
+        panel.kind = AppControlKind::Panel;
         let mut button = AppControlFrame::defaults(5, kind);
         button.parent_slot = Some(3);
         button.position = [90.0, 10.0, 40.0, 20.0];
@@ -1141,14 +1150,24 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
                 secondary
             );
         }
-        if matches!(kind, AppControlKind::CheckBox { .. }) {
-            panel.kind = AppControlKind::ButtonGroup;
-            panel.visible = true;
-            button.enabled = true;
-            assert_eq!(
-                click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
-                Some(AppControlActivation { slot: 5 })
-            );
+        panel.kind = AppControlKind::ButtonGroup;
+        panel.visible = true;
+        button.enabled = true;
+        assert_eq!(
+            click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
+            Some(AppControlActivation { slot: 5 })
+        );
+        if kind.is_button() {
+            let geometry = click_with_geometry(
+                &[panel.clone(), button.clone()],
+                true,
+                pos2(136.0, 222.0),
+                vec2(400.0, 300.0),
+            )
+            .1
+            .get(5)
+            .unwrap();
+            assert_eq!(geometry.inner_position, Some(geometry.position));
         }
         assert_eq!(button.kind, kind);
     }
@@ -2085,7 +2104,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     disabled_label.tooltip = "Threshold\nSample count".into();
     let context = egui::Context::default();
     let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
-    let shows_tooltip = |events| {
+    let shows_tooltip = |control: &AppControlFrame, events| {
         let output = context.run(
             egui_raw_input_from_plot_events(screen, 1.0, events),
             |ctx| {
@@ -2094,7 +2113,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         ui,
                         screen,
                         Id::new("tooltip-fixture"),
-                        std::slice::from_ref(&disabled_label),
+                        std::slice::from_ref(control),
                         false,
                         |_| panic!("hover cannot publish a control activation"),
                     );
@@ -2102,7 +2121,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
             },
         );
         output.shapes.iter().any(|clipped|
-            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == disabled_label.tooltip)
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == control.tooltip)
         )
     };
     let hover = |x, y| PlotEvent::MouseMove {
@@ -2111,11 +2130,18 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         buttons: 0,
         modifiers: Modifiers::default(),
     };
-    assert!(!shows_tooltip(Vec::new()));
-    assert!(shows_tooltip(vec![hover(40.0, 163.0)]));
-    assert!(!shows_tooltip(vec![hover(160.0, 163.0)]));
-    assert!(shows_tooltip(vec![hover(40.0, 163.0)]));
-    assert!(!shows_tooltip(vec![PlotEvent::MouseLeave]));
+    for kind in [
+        AppControlKind::Label,
+        AppControlKind::PushButton,
+        AppControlKind::StateButton { value: true },
+    ] {
+        disabled_label.kind = kind;
+        assert!(!shows_tooltip(&disabled_label, Vec::new()));
+        assert!(shows_tooltip(&disabled_label, vec![hover(40.0, 163.0)]));
+        assert!(!shows_tooltip(&disabled_label, vec![hover(160.0, 163.0)]));
+        assert!(shows_tooltip(&disabled_label, vec![hover(40.0, 163.0)]));
+        assert!(!shows_tooltip(&disabled_label, vec![PlotEvent::MouseLeave]));
+    }
 
     let mut fitted = frames;
     let spec = fitted[0].grid.as_mut().unwrap();

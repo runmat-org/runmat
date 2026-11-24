@@ -30,7 +30,7 @@ async fn open_builtin(
 ) -> BuiltinResult<RootedValueSequence> {
     // The class is not yet in the product catalog. Exercise its actual
     // function dispatch without enabling the constructors or method publicly.
-    #[cfg(all(any(test, feature = "menu-qualification"), feature = "plot-core"))]
+    #[cfg(all(any(test, feature = "app-ui"), feature = "plot-core"))]
     if let Some((receiver @ Value::HandleObject(handle), rest)) = args.view().split_first() {
         if handle.class_name == runmat_types::standard::UI_CONTEXT_MENU {
             if requested_output_count() != 0 {

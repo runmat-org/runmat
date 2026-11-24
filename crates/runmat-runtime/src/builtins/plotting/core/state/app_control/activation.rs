@@ -580,7 +580,7 @@ pub(super) async fn present_successor_with_editor(
     present_selected_successor(runtime, work, receiver, original, editor, draft.is_some()).await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(in super::super) async fn present_context_opening_successor(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,

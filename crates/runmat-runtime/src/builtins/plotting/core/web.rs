@@ -416,7 +416,7 @@ pub(crate) mod wasm {
         })
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     pub(super) fn presented_grid_components_in_view(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
@@ -439,7 +439,7 @@ pub(crate) mod wasm {
         })
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(super) fn context_popup_readback(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
@@ -633,7 +633,7 @@ pub(crate) mod wasm {
         })
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     pub(super) fn present_grid_scroll(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,

@@ -461,7 +461,11 @@ impl AppControlKind {
     }
 
     pub fn is_pressable(self) -> bool {
-        self == Self::PushButton || self.value().is_some()
+        self.is_button() || matches!(self, Self::CheckBox { .. })
+    }
+
+    pub fn is_button(self) -> bool {
+        matches!(self, Self::PushButton | Self::StateButton { .. })
     }
 
     pub fn value(self) -> Option<bool> {
@@ -481,7 +485,12 @@ impl AppControlKind {
     }
 
     pub fn has_styled_text(self) -> bool {
-        matches!(self, Self::Label | Self::CheckBox { .. })
+        self.is_button() || matches!(self, Self::Label | Self::CheckBox { .. })
+    }
+
+    /// These controls expose InnerPosition as an alias of Position.
+    pub fn has_matching_inner_position(self) -> bool {
+        self.is_button() || self == Self::Label
     }
 
     /// Keeping an ordinary Figure in its original plotting mode does not
@@ -505,13 +514,15 @@ impl AppControlKind {
     pub fn accepts_parent(self, parent: Option<Self>) -> bool {
         match self {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
-            // Labels and check boxes are ordinary ButtonGroup children.
-            // Neither participates in its radio/toggle selection.
+            // These children do not participate in a ButtonGroup's exclusive
+            // radio/toggle selection. State buttons still toggle themselves.
             Self::CheckBox { .. }
             | Self::Label
             | Self::GridLayout
             | Self::TextEditField
-            | Self::NumericEditField => matches!(
+            | Self::NumericEditField
+            | Self::PushButton
+            | Self::StateButton { .. } => matches!(
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),
@@ -519,7 +530,7 @@ impl AppControlKind {
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),
-            Self::Panel | Self::ButtonGroup | Self::PushButton | Self::StateButton { .. } => {
+            Self::Panel | Self::ButtonGroup => {
                 matches!(
                     parent,
                     None | Some(Self::Panel | Self::Tab | Self::GridLayout)

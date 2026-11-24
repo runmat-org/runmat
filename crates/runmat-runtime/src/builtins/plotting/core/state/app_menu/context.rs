@@ -2,7 +2,7 @@
 
 use super::projection::project_rows;
 use super::*;
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 use crate::builtins::plotting::properties::select_graphics_property;
 use crate::context::RuntimeContextLocalId;
 use runmat_plot::plots::menu_bar::MenuBarItem;
@@ -12,7 +12,7 @@ const NAME: &str = "ContextMenu";
 /// Capture one of the two documented `open` forms. Keep this at the same
 /// qualification gate as the ContextMenu constructor until the selected host
 /// can return its actual popup-presentation disposition.
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(in super::super) fn prepare_explicit_context_open(
     runtime: &RuntimeContext,
     context: &GraphicsPropertySelection,
@@ -99,7 +99,7 @@ pub(in super::super) fn prepare_explicit_context_open(
     })
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) async fn dispatch_explicit_context_open(
     runtime: &RuntimeContext,
     value: &Value,
@@ -130,7 +130,7 @@ pub(crate) async fn dispatch_explicit_context_open(
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn legacy_popup_readback(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -171,7 +171,7 @@ pub(super) fn legacy_popup_readback(
     Ok(result)
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) async fn set_legacy_popup_visibility(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -279,7 +279,7 @@ pub(in super::super) async fn attach_context(
     attach_selected_context(runtime, &target, menu).await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 async fn attach_selected_context(
     runtime: &RuntimeContext,
     target: &GraphicsPropertySelection,
@@ -371,12 +371,12 @@ async fn attach_selected_context(
     presentation.complete(runtime, &work).await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn select_context_menu(value: &Value) -> BuiltinResult<GraphicsPropertySelection> {
     select_graphics_property(value, NAME)?.ok_or_else(|| error(NAME, "expected a live ContextMenu"))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn is_empty_attachment(value: &Value) -> bool {
     match value {
         Value::Tensor(tensor) => tensor.is_empty() && tensor.shape() == [0, 0],
@@ -395,7 +395,7 @@ fn is_empty_attachment(value: &Value) -> bool {
 #[cfg(any(
     test,
     all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -410,7 +410,7 @@ pub(in super::super) fn prepare_control_attachment(
         .transpose()
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn resolve_attachment(
     guard: &PlotRegistry,
     state: &FigureState,
@@ -438,7 +438,7 @@ fn resolve_attachment(
 #[cfg(any(
     test,
     all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32")
@@ -455,7 +455,7 @@ pub(in super::super) fn resolve_control_attachment(
     resolve_attachment(guard, state, runtime, target, menu)
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) async fn set_attachment_property(
     runtime: Option<&RuntimeContext>,
     target: &GraphicsPropertySelection,
@@ -471,7 +471,7 @@ pub(crate) async fn set_attachment_property(
     .await
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) fn read_attachment_property(
     runtime: Option<&RuntimeContext>,
     target: &GraphicsPropertySelection,
@@ -701,7 +701,7 @@ fn has_context_input(children: &PlotChildRegistry, state: &FigureState) -> bool 
         })
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) fn read_line_context_property(
     runtime: Option<&RuntimeContext>,
     target: &GraphicsPropertySelection,
@@ -737,7 +737,7 @@ pub(crate) fn read_line_context_property(
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) async fn set_line_context_property(
     runtime: Option<&RuntimeContext>,
     target: &GraphicsPropertySelection,
@@ -839,7 +839,7 @@ pub(in super::super) fn axes_context_recipient(
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) fn read_axes_context_property(
     runtime: Option<&RuntimeContext>,
     target: &GraphicsPropertySelection,
@@ -865,7 +865,7 @@ pub(crate) fn read_axes_context_property(
     }
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn owned_axes_context<'a>(
     guard: &'a PlotRegistry,
     runtime: &RuntimeContext,
@@ -887,7 +887,7 @@ fn owned_axes_context<'a>(
     ))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) async fn set_axes_context_property(
     runtime: Option<&RuntimeContext>,
     target: &GraphicsPropertySelection,
@@ -1056,7 +1056,7 @@ pub(in super::super) fn opening_attachment_matches(
         return false;
     }
     if activating {
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if matches!(owner, ContextOwner::Control(slot) if !app_control::lifecycle::admits_live_control_mutation(state, slot))
         {
             return false;
@@ -1095,7 +1095,7 @@ pub(in super::super) fn opening_attachment_matches(
             }))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(in super::super) fn selected_context(
     runtime: &RuntimeContext,
     target: &GraphicsPropertySelection,
@@ -1178,7 +1178,7 @@ fn project_attachment(
     }))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn assigned_ancestor(
     children: &PlotChildRegistry,
     state: &FigureState,
@@ -1227,7 +1227,7 @@ pub(super) fn assigned_ancestor(
     false
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(super) fn detach_removed(
     children: &mut PlotChildRegistry,
     state: &mut FigureState,

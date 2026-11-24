@@ -584,8 +584,8 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
                 .is_some_and(|queue| !queue.is_closed())
     }
 
-    #[cfg(feature = "menu-qualification")]
-    fn admits_staged_menu_qualification(&self, runtime: &RuntimeContext) -> bool {
+    #[cfg(feature = "app-ui")]
+    fn admits_app_controls(&self, runtime: &RuntimeContext) -> bool {
         !self.0.retired.get()
             && self.0.identity == runtime.local_identity()
             && self.0.callbacks.upgrade().is_some_and(|queue| {
@@ -598,12 +598,12 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             && (self.0.opener.is_some() || self.0.routes.borrow().live_routes().next().is_some())
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn supports_app_grid_scroll(&self, runtime: &RuntimeContext) -> bool {
-        self.admits_staged_menu_qualification(runtime)
+        self.admits_app_controls(runtime)
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn prepare_grid_scroll<'a>(
         &'a self,
         runtime: &'a RuntimeContext,
@@ -1021,7 +1021,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .presented_grid_axes_geometry(runtime, figure, scene, index)
     }
 
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     fn presented_grid_components_in_view(
         &self,
         runtime: &RuntimeContext,
@@ -1048,7 +1048,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .presented_table_position(runtime, figure, scene, id)
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     fn context_popup_readback(
         &self,
         runtime: &RuntimeContext,

@@ -59,7 +59,7 @@ impl PlotCallableToken {
         runtime.prepare_plot_behavior(self.value.0.slot)
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(in super::super) fn retain_prepared_source(
         &self,
         runtime: &crate::context::RuntimeContext,
@@ -74,7 +74,7 @@ impl PlotCallableToken {
         runtime.retain_prepared_plot_behavior_source(self.value.0.slot, source)
     }
 
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     pub(in super::super) fn prepared_source(
         &self,
         runtime: &crate::context::RuntimeContext,

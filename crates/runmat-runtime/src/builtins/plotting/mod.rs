@@ -100,6 +100,8 @@ pub(crate) mod figure;
 pub(crate) mod uifigure;
 #[path = "ops/uiaxes.rs"]
 pub(crate) mod uiaxes;
+#[path = "ops/app_controls.rs"]
+pub(crate) mod app_controls;
 #[path = "ops/app_data.rs"]
 pub(crate) mod app_data;
 pub(crate) mod figure_persistence;

@@ -23,7 +23,7 @@ impl HandleDiscovery {
 
     fn for_read(guard: &PlotRegistry, _state: &FigureState, runtime: &RuntimeContext) -> Self {
         let discovery = Self::selected(guard, runtime);
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         let discovery = Self {
             in_callback: discovery.in_callback
                 || callbacks::lifecycle::can_discover(guard, _state, runtime),
@@ -279,14 +279,14 @@ enum DiscoveryHandle<'a> {
     Exact(GraphicsReceiverRef),
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 struct MenuDiscoveryRevision {
     selection: GraphicsPropertySelection,
     generation: super::super::app_menu::MenuDiscoveryGeneration,
     show_hidden: bool,
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 impl MenuDiscoveryRevision {
     fn capture(
         guard: &PlotRegistry,
@@ -326,7 +326,7 @@ fn figure_menu_children<'a>(
     visibility: HandleDiscovery,
     name: &'static str,
 ) -> BuiltinResult<Vec<DiscoveryHandle<'a>>> {
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if state.has_menu_discovery() {
         super::super::app_menu::owned_figure(guard, runtime, selection, name)?;
         return Ok(state
@@ -357,7 +357,7 @@ fn prepare_figure_discovery(
     if !state.has_menu_discovery() {
         return require_app_figure(state, runtime, name);
     }
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     {
         super::super::app_menu::owned_figure(guard, runtime, selection, name)?;
         // Issue through the same ordinary Axes owner that already binds
@@ -392,7 +392,7 @@ pub(crate) fn read_figure_children(
     name: &'static str,
 ) -> BuiltinResult<Option<RootedValue>> {
     let work = CoordinateWork::admit(Some(runtime), name)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let mut read_revision = None;
     let children = {
         let mut guard = registry();
@@ -400,7 +400,7 @@ pub(crate) fn read_figure_children(
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if state.has_menu_discovery() {
             read_revision = Some(MenuDiscoveryRevision::capture(&guard, state, selection));
         }
@@ -430,7 +430,7 @@ pub(crate) fn read_figure_children(
             .collect()
     };
     let children = publish_handles(Some(runtime), &work, selection, children, name)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let Some(revision) = read_revision {
         revision.ensure_current(&registry(), runtime, name)?;
     }
@@ -540,7 +540,7 @@ enum AppFinding<'a> {
     Axes(usize, callbacks::GraphicsValueToken),
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) fn select_menu_figure_alias(
     figure: FigureHandle,
     runtime: &RuntimeContext,
@@ -564,7 +564,7 @@ pub(crate) fn select_menu_figure_alias(
     Ok(Some(selection))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 fn menu_candidates<'a>(
     guard: &PlotRegistry,
     state: &FigureState,
@@ -647,7 +647,7 @@ pub(crate) fn find_subtree(
         menus_only,
     } = traversal;
     work.check()?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     let mut read_revision = None;
     let candidates = {
         let mut guard = registry();
@@ -707,7 +707,7 @@ pub(crate) fn find_subtree(
             }
             LIMIT
         };
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if !controls_only && (figure || selection.receiver().kind() == GraphicsReceiverKind::Menu) {
             if state.has_menu_discovery() {
                 read_revision = Some(MenuDiscoveryRevision::capture(&guard, state, selection));
@@ -823,7 +823,7 @@ pub(crate) fn find_subtree(
         }
     }
     let matched = publish_handles(Some(runtime), work, selection, matched, name)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     if let Some(revision) = read_revision {
         revision.ensure_current(&registry(), runtime, name)?;
     }
@@ -832,7 +832,7 @@ pub(crate) fn find_subtree(
 
 /// Exact-Type menu search from a legacy Figure number or the graphics root.
 /// Uses the same walker as a typed root without converting menus to numbers.
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(crate) fn find_menu_roots(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
@@ -903,7 +903,7 @@ pub(crate) fn find_menu_roots(
     Ok(matched.with_owned(|value| value))
 }
 
-#[cfg(any(test, feature = "menu-qualification"))]
+#[cfg(any(test, feature = "app-ui"))]
 pub(in super::super) fn publish_retained_graphics_handles(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,

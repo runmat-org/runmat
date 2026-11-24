@@ -2603,7 +2603,7 @@ impl RuntimeServicePorts {
 
     /// Restore only the selected graphics capabilities of an already
     /// validated foreground caller after selecting its retained callback body.
-    #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
+    #[cfg(all(feature = "plot-core", any(test, feature = "app-ui")))]
     pub(crate) fn with_selected_foreground_graphics(mut self, caller: &Self) -> Self {
         let graphics = caller.graphics_presentation().cloned();
         let callbacks = caller.graphics_callback_queue().cloned();

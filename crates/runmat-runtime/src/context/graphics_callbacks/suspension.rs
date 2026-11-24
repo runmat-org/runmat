@@ -17,7 +17,7 @@ enum SuspensionSource {
         claim: Arc<CallbackClaim>,
         _mutation: MutationSuspension,
     },
-    #[cfg(feature = "menu-qualification")]
+    #[cfg(feature = "app-ui")]
     Foreground {
         lifecycle: Rc<ForegroundLifecycle>,
         interruptible: bool,
@@ -31,7 +31,7 @@ impl CallbackSuspension {
             && self.cancellation.same_generation(&runtime.cancellation())
             && match &self.source {
                 SuspensionSource::Host { claim, .. } => claim.is_live(),
-                #[cfg(feature = "menu-qualification")]
+                #[cfg(feature = "app-ui")]
                 SuspensionSource::Foreground { lifecycle, .. } => {
                     lifecycle.state(runtime).is_some()
                 }
@@ -42,7 +42,7 @@ impl CallbackSuspension {
         self.invocation_is_live(runtime)
             && match &self.source {
                 SuspensionSource::Host { .. } => true,
-                #[cfg(feature = "menu-qualification")]
+                #[cfg(feature = "app-ui")]
                 SuspensionSource::Foreground { lifecycle, .. } => lifecycle.still_selected(runtime),
             }
     }
@@ -114,7 +114,7 @@ impl RuntimeGraphicsCallbackQueue {
             if runtime.graphics_callback_mutation().is_some() {
                 return Err(boundary.selection_lost());
             }
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             if runtime.foreground_graphics_lifecycle().is_some() {
                 return Err(boundary.selection_lost());
             }
@@ -162,7 +162,7 @@ impl RuntimeGraphicsCallbackQueue {
                     _mutation: mutation,
                 }
             }
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             CallbackFrameSource::Foreground(lifecycle) => {
                 if !runtime
                     .foreground_graphics_lifecycle()
@@ -201,7 +201,7 @@ impl RuntimeGraphicsCallbackQueue {
             return self.process_classified().await;
         };
         let interruptible = match &suspension.source {
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             SuspensionSource::Foreground { interruptible, .. } => *interruptible,
             SuspensionSource::Host { .. }
                 if suspension.receiver.kind() == GraphicsReceiverKind::Menu =>
@@ -230,7 +230,7 @@ impl RuntimeGraphicsCallbackQueue {
             .drain_selected_drawnow(runtime, &suspension, &mut workspace)
             .await;
         if self.is_closed() || !suspension.invocation_is_live(runtime) {
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             if matches!(&suspension.source, SuspensionSource::Foreground { .. }) && outcome.is_ok()
             {
                 return Err(boundary.selection_lost().into());
@@ -427,11 +427,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     /// Native retirement of a different Figure leaves the parent's scene
     /// intact. The same Figure cannot return a live scene to that parent.
-    #[cfg(all(
-        feature = "gui",
-        feature = "menu-qualification",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     pub(super) fn native_close_conflicts(&self, parent: CallbackFrameId, child: &Envelope) -> bool {
         let active = self.0.active.borrow();
         active
@@ -445,7 +441,7 @@ impl RuntimeGraphicsCallbackQueue {
                         .mutation
                         .as_ref()
                         .is_none_or(|scope| scope.selects(figure)),
-                    #[cfg(feature = "menu-qualification")]
+                    #[cfg(feature = "app-ui")]
                     CallbackFrameSource::Foreground(lifecycle) => lifecycle.selects_figure(figure),
                 }
             })
@@ -453,11 +449,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     /// Hold a same-Figure close behind the ordinary suspended parent, with
     /// its original capacity slot. Nested waits reject it instead.
-    #[cfg(all(
-        feature = "gui",
-        feature = "menu-qualification",
-        not(target_arch = "wasm32")
-    ))]
+    #[cfg(all(feature = "gui", feature = "app-ui", not(target_arch = "wasm32")))]
     pub(super) fn defer_native_figure_close(
         &self,
         parent: CallbackFrameId,
@@ -600,7 +592,7 @@ impl RuntimeGraphicsCallbackQueue {
                 .mutation
                 .as_ref()
                 .is_some_and(|scope| !scope.selects(figure) || scope.can_delegate(figure, scene)),
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             CallbackFrameSource::Foreground(lifecycle) => lifecycle.admits_child(figure, scene),
         }
     }
@@ -629,7 +621,7 @@ impl RuntimeGraphicsCallbackQueue {
                 !scope.selects(figure)
                     || mutation.is_some_and(|child| scope.adopt_child(child, figure, original))
             }),
-            #[cfg(feature = "menu-qualification")]
+            #[cfg(feature = "app-ui")]
             CallbackFrameSource::Foreground(lifecycle) => {
                 lifecycle.adopt_child(figure, original, mutation)
             }

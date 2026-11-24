@@ -134,12 +134,12 @@ impl Flush {
         owned: &mut OwnedWindow,
         scene: &Scene,
     ) -> runmat_plot::gui::frame_command::FrameTicket {
-        #[cfg(feature = "menu-qualification")]
+        #[cfg(feature = "app-ui")]
         let close = {
             let runtime = self.runtime.clone().or_else(crate::context::legacy::active);
             super::user_close::frame_close(&self.owner, owned, scene, runtime.as_ref())
         };
-        #[cfg(not(feature = "menu-qualification"))]
+        #[cfg(not(feature = "app-ui"))]
         let close = None;
         let window = owned.receipt.frame_port();
         let figure = scene.snapshot.figure.as_ref().clone();
@@ -349,7 +349,7 @@ impl Future for Flush {
                                     receiver: scene.receiver.clone(),
                                     receipt,
                                     last_presented_scene: None,
-                                    #[cfg(feature = "menu-qualification")]
+                                    #[cfg(feature = "app-ui")]
                                     close_binding: None,
                                 };
                                 let frame = self.present_in(&mut window, &scene);

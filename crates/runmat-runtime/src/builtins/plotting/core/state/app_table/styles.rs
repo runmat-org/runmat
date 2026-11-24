@@ -324,7 +324,6 @@ pub(crate) async fn add_arguments(
     add_selected(runtime, &work, table, target, style).await
 }
 
-#[cfg(test)]
 fn numeric_coordinate(value: runmat_value::NumericScalar) -> Option<usize> {
     // Keep exact integers exact, and use the same representable ceiling as
     // ordered readback. No conversion rounds a fractional or wide index.
@@ -342,30 +341,45 @@ fn numeric_coordinate(value: runmat_value::NumericScalar) -> Option<usize> {
 
 #[cfg(test)]
 fn position_vector(value: &Value) -> BuiltinResult<Vec<usize>> {
+    let mut positions = Vec::new();
+    visit_positions(value, ADD, MAX_SELECTORS, |position| {
+        positions.push(position);
+        Ok(())
+    })?;
+    Ok(positions)
+}
+
+fn visit_positions(
+    value: &Value,
+    builtin: &'static str,
+    limit: usize,
+    mut visit: impl FnMut(usize) -> BuiltinResult<()>,
+) -> BuiltinResult<()> {
     let invalid = || {
         style_error(
-            ADD,
+            builtin,
             "expected a bounded nonempty vector of positive integer indices",
         )
     };
     match value {
-        Value::Num(number) => numeric_coordinate(runmat_value::NumericScalar::F64(*number))
-            .map(|index| vec![index])
-            .ok_or_else(invalid),
-        Value::Int(integer) => numeric_coordinate(integer.clone().into())
-            .map(|index| vec![index])
-            .ok_or_else(invalid),
+        Value::Num(number) => visit(
+            numeric_coordinate(runmat_value::NumericScalar::F64(*number)).ok_or_else(invalid)?,
+        ),
+        Value::Int(integer) => {
+            visit(numeric_coordinate(integer.clone().into()).ok_or_else(invalid)?)
+        }
         Value::Tensor(indices)
-            if (1..=MAX_SELECTORS).contains(&indices.len()) && is_vector_shape(indices.shape()) =>
+            if (1..=limit).contains(&indices.len()) && is_vector_shape(indices.shape()) =>
         {
-            (0..indices.len())
-                .map(|index| {
+            for index in 0..indices.len() {
+                visit(
                     indices
                         .numeric_value_at(index)
                         .and_then(numeric_coordinate)
-                        .ok_or_else(invalid)
-                })
-                .collect()
+                        .ok_or_else(invalid)?,
+                )?;
+            }
+            Ok(())
         }
         _ => Err(invalid()),
     }
@@ -463,37 +477,46 @@ async fn add_selected(
     commit(runtime, work, selected, ordered, ADD).await
 }
 
-pub(crate) async fn remove(
+/// Remove by the original one-based position in this table's ordered
+/// configurations. Omit the order to clear the selected table.
+pub(crate) async fn remove_arguments(
     runtime: &RuntimeContext,
-    table: &Value,
-    order: Option<&[usize]>,
+    args: crate::call::FunctionArgumentView<'_>,
 ) -> BuiltinResult<()> {
     let work = CoordinateWork::admit(Some(runtime), REMOVE)?;
+    let invalid = || style_error(REMOVE, "expected a table with an optional style order");
+    let Some((table, args)) = args.split_first() else {
+        return Err(invalid());
+    };
+    if args.len() > 1 {
+        return Err(invalid());
+    }
+    work.check()?;
     let mut retirement = retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let selected = SelectedTable::capture(runtime, table, REMOVE)?;
-    let ordered = match order {
+    let ordered = match args.first() {
         None if selected.ordered.is_empty() => {
-            selected
-                .selection
-                .ensure_current()
-                .map_err(|cause| map_figure_error(REMOVE, cause))?;
+            selected.validate_original(&registry(), runtime, REMOVE)?;
             return work.check();
         }
         None => Vec::new(),
         Some(order) => {
-            let count = selected.ordered.len();
-            if order.is_empty()
-                || order.len() > UiTablePresentation::MAX_STYLE_LAYERS
-                || order.iter().any(|&index| index == 0 || index > count)
-            {
-                return Err(style_error(REMOVE, "invalid applied style order number"));
-            }
+            const LIMIT: usize = UiTablePresentation::MAX_STYLE_LAYERS;
+            let mut removed = [false; LIMIT];
+            visit_positions(order, REMOVE, LIMIT, |position| {
+                let index = position - 1;
+                if index >= selected.ordered.len() {
+                    return Err(style_error(REMOVE, "invalid applied style order number"));
+                }
+                removed[index] = true;
+                Ok(())
+            })?;
             selected
                 .ordered
                 .iter()
                 .enumerate()
-                .filter(|(index, _)| !order.contains(&(index + 1)))
+                .filter(|(index, _)| !removed[*index])
                 .map(|(_, entry)| entry.clone())
                 .collect()
         }

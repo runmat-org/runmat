@@ -41,7 +41,7 @@ async fn process_handle_value(
                             context, value,
                         )
                         .await?;
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 let deleted = deleted
                     || crate::builtins::plotting::state::app_menu::try_delete(context, value)
                         .await?;

@@ -1,69 +1,14 @@
 //! MATLAB control arguments and properties, backed by the selected Figure.
 
 use super::*;
-use crate::builtin::{
-    admitted_builtin_future_with, rejected_builtin_future, BuiltinContinuationInput,
-    RuntimeBuiltinBinding, RuntimeBuiltinFuture, RuntimeBuiltinInvocation,
-};
 use crate::call::FunctionArgumentView;
-use crate::execution::RootedValueSequence;
-use runmat_builtins::{BuiltinBindingIdentity, BuiltinCatalogIdentity};
 use runmat_plot::plots::app_control::{
     valid_app_label_font_name, AppEditorInputMode, AppFontWeight, AppVerticalAlignment,
     TabLocation, MAX_APP_CONTROL_TEXT_BYTES, MAX_APP_LABEL_FONT_NAME_BYTES,
 };
 
+#[cfg(test)]
 const EDIT_FIELD_NAME: &str = "uieditfield";
-const SELECTED_EDIT_FIELD: RuntimeBuiltinBinding = RuntimeBuiltinBinding::new(
-    BuiltinBindingIdentity {
-        builtin: BuiltinCatalogIdentity {
-            name: EDIT_FIELD_NAME,
-        },
-        variant: "selected-app-editor",
-    },
-    invoke_edit_field,
-);
-
-fn host_admits_edit_fields(runtime: &RuntimeContext) -> bool {
-    runtime
-        .service_ports()
-        .require_fresh_app_figure_presentation(EDIT_FIELD_NAME)
-        .is_ok_and(|presenter| presenter.admits_staged_edit_fields())
-}
-
-pub(crate) fn selected_language_binding(
-    runtime: &RuntimeContext,
-    name: &str,
-) -> Option<RuntimeBuiltinBinding> {
-    (name == EDIT_FIELD_NAME && host_admits_edit_fields(runtime)).then_some(SELECTED_EDIT_FIELD)
-}
-
-fn invoke_edit_field(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
-    let BuiltinContinuationInput {
-        args,
-        context,
-        requested_outputs,
-        ..
-    } = match invocation.into_continuation_input() {
-        Ok(input) => input,
-        Err(error) => return rejected_builtin_future(error),
-    };
-    admitted_builtin_future_with(context, EDIT_FIELD_NAME, move |runtime| async move {
-        let runtime = runtime
-            .as_ref()
-            .filter(|runtime| host_admits_edit_fields(runtime))
-            .ok_or_else(|| failure(EDIT_FIELD_NAME, "requires the selected editor presenter"))?;
-        if requested_outputs.is_some_and(|outputs| outputs > 1) {
-            return Err(failure(EDIT_FIELD_NAME, "returns at most one output"));
-        }
-        let editor = create_edit_field(runtime, args.view()).await?;
-        if requested_outputs == Some(0) {
-            Ok(RootedValueSequence::empty())
-        } else {
-            editor.try_into_sequence()
-        }
-    })
-}
 
 #[cfg(any(
     test,
@@ -133,7 +78,8 @@ pub(super) async fn create_check_box(
         .await
 }
 
-/// The selected language route and the scene fixtures share the constructor.
+/// Scene fixtures construct edit fields directly.
+#[cfg(test)]
 pub(super) async fn create_edit_field(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -266,6 +212,67 @@ pub(in super::super) async fn create_grid_layout(
         .await
 }
 
+/// Public language constructors for the app control family. Each one runs
+/// the shared constructor on the selected presenter and then the control's
+/// `CreateFcn`, so every script-visible control has the same lifecycle.
+#[cfg(test)]
+pub(crate) const PUBLIC_CONTROL_CONSTRUCTORS: &[&str] = &[
+    "uilabel",
+    "uibutton",
+    "uicheckbox",
+    "uieditfield",
+    "uicontrol",
+    "uitabgroup",
+    "uitab",
+    "uigridlayout",
+    "uipanel",
+    "uibuttongroup",
+];
+
+/// The error every app constructor reports when the session has no
+/// presenter that hosts app controls, such as a headless batch run.
+#[cfg(any(test, feature = "app-ui"))]
+pub(crate) fn host_unavailable(name: &'static str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!(
+        "{name}: app controls require a native or browser graphics host"
+    ))
+    .with_builtin(name)
+    .with_identifier("RunMat:graphics:AppHostUnavailable")
+    .build()
+}
+
+#[cfg(any(test, feature = "app-ui"))]
+pub(crate) async fn create_public_control(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let kind = match name {
+        "uilabel" => AppControlKind::Label,
+        "uibutton" => AppControlKind::PushButton,
+        "uicheckbox" => AppControlKind::CheckBox { value: false },
+        "uieditfield" => AppControlKind::TextEditField,
+        // `classic::style` replaces the kind from the Style property.
+        "uicontrol" => AppControlKind::PushButton,
+        "uitabgroup" => tabs::default_group_kind(),
+        "uitab" => AppControlKind::Tab,
+        "uigridlayout" => AppControlKind::GridLayout,
+        "uipanel" => AppControlKind::Panel,
+        "uibuttongroup" => AppControlKind::ButtonGroup,
+        _ => return Err(failure(name, "is not an app control constructor")),
+    };
+    if !runtime.admits_app_controls(name) {
+        return Err(host_unavailable(name));
+    }
+    runtime
+        .scope(async {
+            let control = construct(runtime, args, kind, name).await?;
+            lifecycle::created(runtime, control.value(), name).await?;
+            Ok(control)
+        })
+        .await
+}
+
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,
@@ -358,7 +365,7 @@ async fn construct(
     #[cfg(any(
         test,
         all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
@@ -373,7 +380,7 @@ async fn construct(
     #[cfg(any(
         test,
         all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
@@ -395,7 +402,7 @@ async fn construct(
         || args.chunks_exact(2).any(|pair| {
             text(&pair[0], 32, name).is_ok_and(|key| {
                 key.eq_ignore_ascii_case("position")
-                    || ((kind == AppControlKind::Label || (kind.is_edit_field() && !classic))
+                    || ((kind.has_matching_inner_position() || (kind.is_edit_field() && !classic))
                         && key.eq_ignore_ascii_case("innerposition"))
             })
         });
@@ -419,7 +426,7 @@ async fn construct(
         #[cfg(any(
             test,
             all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32")
@@ -455,7 +462,7 @@ pub(crate) async fn set(
 ) -> BuiltinResult<()> {
     let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), name)?;
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     lifecycle::require_live(runtime, selection, name)?;
     let (classic_range, modern_editor) = {
         let guard = registry();
@@ -603,7 +610,7 @@ fn require_grid_scroll(
     name: &'static str,
 ) -> BuiltinResult<()> {
     if frame.grid.as_ref().is_some_and(|grid| grid.scrollable) {
-        #[cfg(feature = "menu-qualification")]
+        #[cfg(feature = "app-ui")]
         if runtime
             .service_ports()
             .graphics_presentation()
@@ -611,7 +618,7 @@ fn require_grid_scroll(
         {
             return Ok(());
         }
-        #[cfg(not(feature = "menu-qualification"))]
+        #[cfg(not(feature = "app-ui"))]
         let _ = runtime;
         return Err(failure(
             name,
@@ -645,12 +652,12 @@ struct EditedControl<'a> {
     label_user_data: Option<&'a Value>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     create_action: Option<(&'a Value, &'static str)>,
-    #[cfg(any(test, feature = "menu-qualification"))]
+    #[cfg(any(test, feature = "app-ui"))]
     delete_action: Option<(&'a Value, &'static str)>,
     #[cfg(all(
-        feature = "menu-qualification",
+        feature = "app-ui",
         any(
             all(feature = "gui", not(target_arch = "wasm32")),
             all(feature = "plot-web", target_arch = "wasm32"),
@@ -660,7 +667,7 @@ struct EditedControl<'a> {
     #[cfg(any(
         test,
         all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32")
@@ -677,7 +684,7 @@ impl EditedControl<'_> {
         name: &'static str,
     ) -> BuiltinResult<ControlProperties> {
         #[cfg(all(
-            feature = "menu-qualification",
+            feature = "app-ui",
             any(
                 all(feature = "gui", not(target_arch = "wasm32")),
                 all(feature = "plot-web", target_arch = "wasm32"),
@@ -692,7 +699,7 @@ impl EditedControl<'_> {
                 || !runtime
                     .service_ports()
                     .require_fresh_app_figure_presentation(name)
-                    .is_ok_and(|host| host.admits_staged_menu_qualification(runtime)))
+                    .is_ok_and(|host| host.admits_app_controls(runtime)))
         {
             return Err(failure(
                 name,
@@ -701,7 +708,7 @@ impl EditedControl<'_> {
         }
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         let lifecycle = {
             use callbacks::lifecycle::LifecycleAction;
             lifecycle::Properties {
@@ -718,7 +725,7 @@ impl EditedControl<'_> {
                     })
                     .transpose()?,
                 #[cfg(all(
-                    feature = "menu-qualification",
+                    feature = "app-ui",
                     any(
                         all(feature = "gui", not(target_arch = "wasm32")),
                         all(feature = "plot-web", target_arch = "wasm32"),
@@ -737,7 +744,7 @@ impl EditedControl<'_> {
                 handle_visibility: self.handle_visibility,
                 classic_range: self.classic_range,
                 edit_field: self.edit_field,
-                #[cfg(any(test, feature = "menu-qualification"))]
+                #[cfg(any(test, feature = "app-ui"))]
                 lifecycle,
                 ..ControlProperties::default()
             });
@@ -751,7 +758,7 @@ impl EditedControl<'_> {
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
             classic_range: self.classic_range,
             edit_field: self.edit_field,
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             lifecycle,
         };
         retirement.disarm();
@@ -854,7 +861,7 @@ fn edit<'a>(
                 edited.label_user_data = Some(value);
             }
             #[cfg(all(
-                feature = "menu-qualification",
+                feature = "app-ui",
                 any(
                     all(feature = "gui", not(target_arch = "wasm32")),
                     all(feature = "plot-web", target_arch = "wasm32"),
@@ -863,7 +870,7 @@ fn edit<'a>(
             "interruptible" if frame.kind == AppControlKind::GridLayout => {
                 edited.grid_interruptible = Some(on_off(value, name)?);
             }
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             "createfcn" | "deletefcn" => {
                 let (create, delete) = lifecycle::source_labels(frame.kind).ok_or_else(|| {
                     failure(name, "this control has no selected lifecycle callback")
@@ -877,7 +884,7 @@ fn edit<'a>(
             #[cfg(any(
                 test,
                 all(
-                    feature = "menu-qualification",
+                    feature = "app-ui",
                     any(
                         all(feature = "gui", not(target_arch = "wasm32")),
                         all(feature = "plot-web", target_arch = "wasm32")
@@ -929,7 +936,7 @@ fn edit<'a>(
                 frame.position = numeric_row(value, name)?
             }
             "innerposition"
-                if (frame.kind == AppControlKind::Label || is_modern_editor)
+                if (frame.kind.has_matching_inner_position() || is_modern_editor)
                     && frame.grid_cell.is_none() =>
             {
                 frame.position = numeric_row(value, name)?
@@ -973,7 +980,9 @@ fn edit<'a>(
                     }
                 };
             }
-            "verticalalignment" if frame.kind == AppControlKind::Label => {
+            "verticalalignment"
+                if frame.kind.is_button() || frame.kind == AppControlKind::Label =>
+            {
                 frame.label_text_style.vertical_alignment =
                     match text(value, 6, name)?.to_ascii_lowercase().as_str() {
                         "top" => AppVerticalAlignment::Top,
@@ -1036,11 +1045,7 @@ fn edit<'a>(
                 classic_value = Some(number(value, name)?);
             }
             "value" if frame.kind.value().is_some() => {
-                let value = if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
-                    check_box_value(value, name)?
-                } else {
-                    on_off(value, name)?
-                };
+                let value = toggle_value(value, name)?;
                 frame.kind = frame.kind.with_value(value).expect("validated toggle");
             }
             "tablocation" if frame.kind.has_tab_header() => {
@@ -1211,7 +1216,7 @@ pub(super) fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {
     ))
 }
 
-fn check_box_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
+fn toggle_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
     match value {
         Value::Bool(value) => Ok(*value),
         Value::LogicalArray(value) if value.data.len() == 1 => Ok(value.data[0] != 0),
@@ -1220,7 +1225,7 @@ fn check_box_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
             Ok(1.0) => Ok(true),
             _ => Err(failure(
                 name,
-                "CheckBox.Value must be logical or numeric zero or one",
+                "Value must be logical or numeric zero or one",
             )),
         },
     }

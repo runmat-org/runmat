@@ -1,0 +1,238 @@
+#![cfg(target_arch = "wasm32")]
+//! App controls, layouts and menus through the public constructors on a
+//! real browser canvas. Each control is created by an ordinary script call,
+//! lives in the bound app Figure's scene and is drawn by the browser
+//! presenter that draws the Figure.
+
+use serde::Deserialize;
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen_test::wasm_bindgen_test;
+use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+
+// This target uses only the session and execution helpers.
+#[allow(dead_code)]
+#[path = "support/symptom_regressions_shared.rs"]
+mod shared;
+
+wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+
+fn init_options() -> JsValue {
+    let options = js_sys::Object::new();
+    js_sys::Reflect::set(&options, &"enableGpu".into(), &JsValue::FALSE).unwrap();
+    js_sys::Reflect::set(&options, &"fsProvider".into(), &shared::test_fs_provider()).unwrap();
+    options.into()
+}
+
+fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
+    let document = web_sys::window().unwrap().document().unwrap();
+    let canvas = document
+        .create_element("canvas")
+        .unwrap()
+        .dyn_into::<HtmlCanvasElement>()
+        .unwrap();
+    canvas.set_width(width);
+    canvas.set_height(height);
+    canvas
+}
+
+async fn wait_for_frames(count: usize) {
+    for _ in 0..count {
+        let promise = js_sys::Promise::new(&mut |resolve, _| {
+            let callback = wasm_bindgen::closure::Closure::once_into_js(move |_: f64| {
+                let _ = resolve.call0(&JsValue::UNDEFINED);
+            });
+            web_sys::window()
+                .unwrap()
+                .request_animation_frame(callback.unchecked_ref())
+                .unwrap();
+        });
+        JsFuture::from(promise).await.unwrap();
+    }
+}
+
+/// Copy the presented canvas to a 2D canvas. Returns the count of distinct
+/// sampled colors and a PNG data URL that the test log carries for review.
+fn read_canvas(canvas: &HtmlCanvasElement) -> (usize, String) {
+    let copy = create_canvas(canvas.width(), canvas.height());
+    let context = copy
+        .get_context("2d")
+        .unwrap()
+        .unwrap()
+        .dyn_into::<CanvasRenderingContext2d>()
+        .unwrap();
+    context
+        .draw_image_with_html_canvas_element(canvas, 0.0, 0.0)
+        .unwrap();
+    let data = context
+        .get_image_data(0.0, 0.0, canvas.width() as f64, canvas.height() as f64)
+        .unwrap()
+        .data();
+    let colors: std::collections::BTreeSet<[u8; 4]> = data
+        .chunks_exact(4)
+        .step_by(37)
+        .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+        .collect();
+    (colors.len(), copy.to_data_url().unwrap())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FigureExecution {
+    error: Option<shared::ExecError>,
+    figures_touched: Vec<u32>,
+}
+
+async fn bound_app_figure(
+    runtime: &runmat_wasm::RunMatWasm,
+    script: &str,
+) -> (HtmlCanvasElement, u32) {
+    let created: FigureExecution = shared::execute_script_payload(runtime, script).await;
+    assert!(created.error.is_none(), "{:?}", created.error);
+    let [handle] = created.figures_touched.as_slice() else {
+        panic!("expected one app figure, got {:?}", created.figures_touched);
+    };
+    let canvas = create_canvas(640, 480);
+    let surface = runmat_wasm::create_plot_surface(canvas.clone().into())
+        .await
+        .expect("a canvas-compatible WebGPU adapter");
+    runmat_wasm::bind_surface_to_figure(surface, *handle).expect("bind the app Figure");
+    runtime
+        .attach_graphics_surface(surface)
+        .expect("select the bound canvas for this session");
+    (canvas, *handle)
+}
+
+async fn shot(canvas: &HtmlCanvasElement, name: &str) {
+    wait_for_frames(4).await;
+    let (colors, url) = read_canvas(canvas);
+    web_sys::console::log_1(&format!("RUNMAT_UI_SHOT {name} {url}").into());
+    assert!(
+        colors > 2,
+        "{name}: the canvas shows the controls ({colors} colors)"
+    );
+}
+
+#[wasm_bindgen_test(async)]
+async fn app_controls_construct_update_and_render_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, _) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Controls', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+lbl = uilabel(fig, 'Text', 'Gain', 'Position', [20 420 120 22], 'Tag', 'gainLabel');
+assert(strcmp(class(lbl), 'matlab.ui.control.Label'));
+assert(strcmp(lbl.Text, 'Gain'));
+lbl.FontWeight = 'bold';
+assert(strcmp(get(lbl, 'FontWeight'), 'bold'));
+edt = uieditfield(fig, 'numeric', 'Value', 42, 'Position', [150 420 100 22]);
+assert(strcmp(class(edt), 'matlab.ui.control.NumericEditField'));
+assert(edt.Value == 42);
+txt = uieditfield(fig, 'Value', 'notes', 'Position', [270 420 120 22]);
+assert(strcmp(class(txt), 'matlab.ui.control.EditField'));
+assert(strcmp(txt.Value, 'notes'));
+btn = uibutton(fig, 'Text', 'Run', 'Position', [20 380 100 26]);
+assert(strcmp(class(btn), 'matlab.ui.control.Button'));
+sbtn = uibutton(fig, 'state', 'Text', 'Hold', 'Position', [130 380 100 26]);
+assert(strcmp(class(sbtn), 'matlab.ui.control.StateButton'));
+assert(sbtn.Value == false);
+cbx = uicheckbox(fig, 'Text', 'Show grid', 'Value', true, 'Position', [250 380 120 22]);
+assert(strcmp(class(cbx), 'matlab.ui.control.CheckBox'));
+assert(cbx.Value == true);
+p = uipanel(fig, 'Title', 'Inputs', 'Position', [400 300 220 150]);
+assert(strcmp(class(p), 'matlab.ui.container.Panel'));
+inner = uilabel(p, 'Text', 'Inside panel', 'Position', [10 10 150 22]);
+assert(isequal(inner.Parent, p));
+tg = uitabgroup(fig, 'Position', [20 20 360 340]);
+assert(strcmp(class(tg), 'matlab.ui.container.TabGroup'));
+t1 = uitab(tg, 'Title', 'Data');
+t2 = uitab(tg, 'Title', 'Plot');
+assert(strcmp(class(t1), 'matlab.ui.container.Tab'));
+assert(isequal(tg.SelectedTab, t1));
+uilabel(t1, 'Text', 'First tab', 'Position', [10 10 120 22]);
+m = uimenu(fig, 'Text', 'File');
+assert(strcmp(class(m), 'matlab.ui.container.Menu'));
+item = uimenu(m, 'Text', 'Export');
+assert(isequal(item.Parent, m));
+cm = uicontextmenu(fig);
+assert(strcmp(class(cm), 'matlab.ui.container.ContextMenu'));
+uimenu(cm, 'Text', 'Reset');
+btn.ContextMenu = cm;
+assert(isequal(btn.ContextMenu, cm));
+assert(isequal(findobj(fig, 'Tag', 'gainLabel'), lbl));
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, "browser-controls").await;
+
+    let removed = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+tg.SelectedTab = t2;
+assert(isequal(tg.SelectedTab, t2));
+delete(lbl);
+assert(~isvalid(lbl));
+assert(isempty(findobj(fig, 'Tag', 'gainLabel')));
+drawnow;
+"#,
+    )
+    .await;
+    assert!(removed.error.is_none(), "{:?}", removed.error);
+    shot(&canvas, "browser-controls-after-delete").await;
+}
+
+#[wasm_bindgen_test(async)]
+async fn grid_layout_places_children_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, _) = bound_app_figure(
+        &runtime,
+        "fig = uifigure('Name', 'Grid', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+g = uigridlayout(fig, [2 2], 'RowHeight', {30, '1x'}, 'ColumnWidth', {'1x', '2x'});
+assert(strcmp(class(g), 'matlab.ui.container.GridLayout'));
+assert(isequal(g.RowHeight, {30, '1x'}));
+title = uilabel(g, 'Text', 'Grid title');
+go = uibutton(g, 'Text', 'Go');
+notes = uieditfield(g, 'Value', 'left');
+done = uicheckbox(g, 'Text', 'Done');
+assert(isequal(title.Parent, g));
+set(fig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, "browser-grid").await;
+}
+
+#[wasm_bindgen_test(async)]
+async fn app_constructors_without_a_selected_canvas_report_the_missing_host() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+names = {'uilabel', 'uibutton', 'uicheckbox', 'uieditfield', 'uitabgroup', 'uimenu'};
+for k = 1:numel(names)
+    try
+        feval(names{k});
+        error('expected a host error from %s', names{k});
+    catch err
+        assert(strcmp(err.identifier, 'RunMat:graphics:AppHostUnavailable'), err.identifier);
+    end
+end
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+}

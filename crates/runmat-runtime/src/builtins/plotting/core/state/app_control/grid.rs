@@ -213,7 +213,7 @@ pub(super) async fn reorder_children(
             {
                 return Err(failure(name, "grid Children changed during reorder"));
             }
-            #[cfg(any(test, feature = "menu-qualification"))]
+            #[cfg(any(test, feature = "app-ui"))]
             if before.iter().zip(&after).any(|(before, after)| {
                 before != after
                     && matches!(after, GraphicsGridChild::AppControl(slot)

@@ -587,7 +587,7 @@ async fn update_grid_placement(
         if !FigureOwner::ptr_eq(&source, &state.figure.snapshot()) {
             return Err(fail("selected grid axes scene changed"));
         }
-        #[cfg(any(test, feature = "menu-qualification"))]
+        #[cfg(any(test, feature = "app-ui"))]
         if !app_control::lifecycle::admits_live_control_mutation(state, placement.parent_slot)
             || !app_control::lifecycle::admits_live_control_mutation(state, before.parent_slot)
         {
