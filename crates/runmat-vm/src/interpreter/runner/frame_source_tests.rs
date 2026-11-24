@@ -267,7 +267,8 @@ end
         .envelope(&mir, &registry, OrderedInputs)
         .canonical_bytes()
         .unwrap();
-    crate::admit_executable_unit(&staged_bytes).expect("ordinary admission accepts the ordered wire");
+    crate::admit_executable_unit(&staged_bytes)
+        .expect("ordinary admission accepts the ordered wire");
     let unselected = registry
         .get_current(variadic)
         .unwrap()
