@@ -40,23 +40,28 @@ impl PreparedProgram {
             ));
         }
         let empty = runmat_execution_runner::scheduler::ResourceAllocation::default();
-        if pool
-            .workers
-            .values()
-            .filter(|worker| worker.accepts_work())
-            .any(|worker| {
-                self.host.is_satisfied_by(&worker.spec.host).is_ok()
-                    && runmat_execution_runner::scheduler::fits(
-                        &worker.spec.resources,
-                        &empty,
-                        &self.resources,
-                    )
-            })
-        {
-            return Ok(());
+        let mut unmet = Vec::new();
+        for worker in pool.workers.values().filter(|worker| worker.accepts_work()) {
+            let host = self.host.is_satisfied_by(&worker.spec.host);
+            let fits = runmat_execution_runner::scheduler::fits(
+                &worker.spec.resources,
+                &empty,
+                &self.resources,
+            );
+            match (host, fits) {
+                (Ok(()), true) => return Ok(()),
+                (Err(error), _) => unmet.push(format!("host: {error}")),
+                (Ok(()), false) => unmet.push(format!(
+                    "resources: requested {:?}, worker has {:?}",
+                    self.resources, worker.spec.resources
+                )),
+            }
         }
-        Err(ExecutionServiceError::Infrastructure(
-            "no registered browser worker satisfies the program's original host and resource requirements".into()))
+        unmet.dedup();
+        Err(ExecutionServiceError::Infrastructure(format!(
+            "no registered browser worker satisfies the program's original host and resource requirements ({})",
+            unmet.join("; ")
+        )))
     }
 
     fn direct(

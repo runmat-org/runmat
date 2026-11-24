@@ -262,8 +262,31 @@ fn expansion_source_contract(
     summaries: &BTreeMap<FunctionId, FunctionSummary>,
     facts: &[Option<ValueFact>],
 ) -> (EffectSet, CapabilitySet) {
-    let mut effects = EffectSet([EffectKind::Unknown].into_iter().collect());
-    let mut capabilities = CapabilitySet::default();
+    // A comma-list expansion reads the same place as its single-value rvalue
+    // form, so it carries the same contract: a member read is the
+    // `MirRvalue::Member` read and a subscript chain is classified by the
+    // subscript-chain owner. Only the remaining sources stay unknown.
+    let (mut effects, mut capabilities) = match source {
+        crate::MirExpansionSource::Member { .. }
+        | crate::MirExpansionSource::DynamicMember { .. } => Default::default(),
+        crate::MirExpansionSource::SubscriptChain(chain) => {
+            let inferred = crate::analysis::dataflow::infer_subscript_chain_contract(chain, facts);
+            let mut effects = inferred.effects;
+            if let crate::analysis::dataflow::SubscriptPathDisposition::UnresolvedDynamic {
+                ..
+            } = inferred.disposition
+            {
+                effects.0.insert(EffectKind::Unknown);
+                effects.0.insert(EffectKind::MaySuspend);
+            }
+            (effects, inferred.capabilities)
+        }
+        crate::MirExpansionSource::CellContents { .. }
+        | crate::MirExpansionSource::ReturnedOutputs(_) => (
+            EffectSet([EffectKind::Unknown].into_iter().collect()),
+            CapabilitySet::default(),
+        ),
+    };
     source.visit_direct_expression_steps_dyn(&mut |steps| {
         let (nested_effects, nested_capabilities) =
             expression_steps_contract(steps, summaries, facts);
