@@ -4,7 +4,7 @@ use crate::builtins::common::tensor as tensor_utils;
 use crate::RuntimeError;
 
 mod object;
-pub(crate) use object::array_payload_storage_matches;
+pub(crate) use object::{array_payload_storage_matches, payload_properties};
 #[cfg(test)]
 #[path = "shape/object_tests.rs"]
 mod object_tests;

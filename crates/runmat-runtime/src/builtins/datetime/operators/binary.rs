@@ -241,7 +241,16 @@ fn minus(
                 .zip(right.iter())
                 .map(|(a, b)| a - b)
                 .collect::<Vec<_>>();
-            tensor_or_scalar(deltas, shape)
+            // The elapsed time between two datetimes is a duration, displayed
+            // as hh:mm:ss (datetime minus, "Arithmetic Operations" on the
+            // datetime page).
+            let days = Tensor::new(deltas, shape)
+                .map_err(|err| datetime_error(format!("minus: {err}")))?;
+            crate::builtins::duration::duration_object_from_days_tensor(
+                runtime,
+                days,
+                crate::builtins::duration::DEFAULT_DURATION_FORMAT,
+            )
         }
         _ => {
             let rhs_numeric = serial_tensor_from_value(rhs.clone(), "minus")?;

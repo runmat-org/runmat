@@ -11,6 +11,7 @@ pub(crate) mod iterative_preconditioner;
 /// Borrowed typed dense/CSC operator shared by host iterative solvers.
 pub mod linear_operator;
 pub(crate) mod matrix_arithmetic;
+mod object_transpose;
 pub(crate) mod pagemtimes;
 pub(crate) mod pagetranspose;
 pub(crate) mod sparse_factor;

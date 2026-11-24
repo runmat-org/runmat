@@ -5,7 +5,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         heading: "Behavior and supported arrays",
         paragraphs: &[
             "`B = ctranspose(A)` (or `A'`) swaps the first two dimensions and conjugates complex values. Real-valued input behaves like simple transpose. Scalars, vectors, matrices, and explicit trailing singleton dimensions are supported; N-D arrays with a nonsingleton dimension above two are rejected in favor of `permute`.",
-            "Real numeric, logical, and character entries are unchanged by conjugation. Complex single and double entries are conjugated and remain complex even when every imaginary component is zero. Complex integer storage is rejected. Empty arrays use column-major transpose semantics.",
+            "Real numeric, logical, and character entries are unchanged by conjugation. Datetime, duration, calendarDuration, categorical and nominal arrays transpose element-wise and keep their format, time zone and categories. Complex single and double entries are conjugated and remain complex even when every imaginary component is zero. Complex integer storage is rejected. Empty arrays use column-major transpose semantics.",
             "Dense real integer input retains all eight integer classes. Integer-valued sparse storage requires the `ctranspose-integer-sparse` RunMat extension. Character and cell arrays retain their types while entries move to transposed positions. String scalars pass through and string arrays transpose. Scalar structs are unchanged; struct arrays transpose. External objects may provide their own `ctranspose` method.",
         ],
     },

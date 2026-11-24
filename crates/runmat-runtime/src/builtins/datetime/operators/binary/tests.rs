@@ -174,9 +174,14 @@ fn actual_rhs_dispatch_and_format_keep_datetime_and_numeric_day_difference_disti
             assert_eq!(datetime_format_from_value(&output).unwrap(), "yyyy-MM-dd");
         }
     }
+    let elapsed = invoke(Op::Minus, vec![lhs.clone(), scalar(739_250.)]).unwrap();
+    assert!(crate::builtins::duration::is_duration_object(&elapsed));
     assert_eq!(
-        invoke(Op::Minus, vec![lhs.clone(), scalar(739_250.)]).unwrap(),
-        Value::Num(2.)
+        crate::builtins::duration::duration_tensor_from_duration_value(&elapsed)
+            .unwrap()
+            .as_f64_slice()
+            .unwrap(),
+        vec![2.]
     );
     for op in [Op::Eq, Op::Ne, Op::Lt, Op::Le, Op::Gt, Op::Ge] {
         for rhs in [duration.clone(), calendar.clone()] {
@@ -193,9 +198,9 @@ fn full_empty_geometry_native_single_input_and_scalar_or_exact_only_are_retained
         let tensor = Tensor::from_f32(vec![1.; count], shape.clone()).unwrap();
         let lhs = datetime_object_from_serial_tensor(None, tensor, "yyyy-MM-dd").unwrap();
         let difference = invoke(Op::Minus, vec![lhs.clone(), lhs.clone()]).unwrap();
-        let Value::Tensor(difference) = difference else {
-            panic!("nonscalar datetime difference")
-        };
+        assert!(crate::builtins::duration::is_duration_object(&difference));
+        let difference =
+            crate::builtins::duration::duration_tensor_from_duration_value(&difference).unwrap();
         assert_eq!(difference.shape(), shape);
         assert_eq!(difference.as_f64_slice().unwrap(), vec![0.; count]);
         for op in OPERATIONS {
