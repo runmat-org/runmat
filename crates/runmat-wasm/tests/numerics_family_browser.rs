@@ -27,6 +27,7 @@ struct ExecPayload {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // read through Debug in assertion messages
 struct ExecError {
     message: String,
     identifier: Option<String>,
