@@ -277,12 +277,49 @@ fn hess_public_outputs_keep_order_precision_storage_and_input_rejections() {
     };
     assert!(matches!(&output[0],Value::ComplexTensor(t) if t.numeric_dtype()==NumericDType::F32));
     let double_b = Value::Tensor(Tensor::new(vec![1., 0., 0., 1.], vec![2, 2]).unwrap());
-    let Value::OutputList(output) = call(single, vec![double_b], 4).unwrap() else {
+    // Mixed single and double operands produce single factors.
+    let Value::OutputList(output) = call(single.clone(), vec![double_b.clone()], 4).unwrap() else {
         panic!("four outputs");
     };
     for value in output.iter() {
-        assert!(matches!(value,Value::Tensor(t) if t.numeric_dtype()==NumericDType::F64));
+        assert!(matches!(value,Value::Tensor(t) if t.numeric_dtype()==NumericDType::F32));
     }
+    let Value::OutputList(output) = call(double_b, vec![single], 2).unwrap() else {
+        panic!("two outputs");
+    };
+    for value in output.iter() {
+        assert!(matches!(value,Value::Tensor(t) if t.numeric_dtype()==NumericDType::F32));
+    }
+    // Sparse operands reduce through their dense values; every factor is full.
+    let dense =
+        Value::Tensor(Tensor::new(vec![4., 1., 2., 0., 3., 5., 1., 0., 6.], vec![3, 3]).unwrap());
+    // Column-major [4 0 1; 1 3 0; 2 5 6] in compressed-column form.
+    let sparse = Value::SparseTensor(
+        SparseTensor::new(
+            3,
+            3,
+            vec![0, 3, 5, 7],
+            vec![0, 1, 2, 1, 2, 0, 2],
+            vec![4., 1., 2., 3., 5., 1., 6.],
+        )
+        .unwrap(),
+    );
+    let Value::OutputList(from_sparse) = call(sparse.clone(), vec![], 2).unwrap() else {
+        panic!("sparse pair");
+    };
+    let Value::OutputList(from_dense) = call(dense.clone(), vec![], 2).unwrap() else {
+        panic!("dense pair");
+    };
+    for (s, d) in from_sparse.iter().zip(from_dense.iter()) {
+        let (Value::Tensor(s), Value::Tensor(d)) = (s, d) else {
+            panic!("full double factors from sparse input");
+        };
+        assert_eq!(s.as_f64_slice(), d.as_f64_slice());
+    }
+    let Value::OutputList(pencil) = call(sparse, vec![dense], 4).unwrap() else {
+        panic!("sparse pencil");
+    };
+    assert!(pencil.iter().all(|value| matches!(value, Value::Tensor(_))));
     let a = Value::ComplexTensor(
         ComplexTensor::new(
             (0..16).map(|k| ((k + 1) as f64, (k % 3) as f64)).collect(),
@@ -324,14 +361,16 @@ fn hess_public_outputs_keep_order_precision_storage_and_input_rejections() {
     for bad in [
         Value::Int(IntValue::I32(1)),
         Value::Bool(true),
-        Value::SparseTensor(SparseTensor::new(2, 2, vec![0, 0, 1], vec![0], vec![1.]).unwrap()),
         Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap()),
         Value::Tensor(Tensor::new(vec![1.; 8], vec![2, 2, 2]).unwrap()),
     ] {
         let error = call(bad, vec![], 1).unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:hess:InvalidInput"));
     }
-    assert!(call(Value::Num(f64::NAN), vec![], 1).is_err());
+    for nonfinite in [f64::NAN, f64::INFINITY] {
+        let error = call(Value::Num(nonfinite), vec![], 1).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:hess:Numerical"));
+    }
     let huge = f32::MAX;
     let outside_single = vec![0., huge, huge, 0., 2., 0., 0., 0., 3.];
     let real = Value::Tensor(Tensor::from_f32(outside_single.clone(), vec![3, 3]).unwrap());

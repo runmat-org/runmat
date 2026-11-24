@@ -9,11 +9,19 @@ const fn matrix(name: &'static str, description: &'static str) -> BuiltinParamDe
         description,
     }
 }
-const A: [BuiltinParamDescriptor; 1] =
-    [matrix("A", "Finite dense square single or double matrix.")];
+const A: [BuiltinParamDescriptor; 1] = [matrix(
+    "A",
+    "Finite square single or double matrix, full or sparse.",
+)];
 const AB: [BuiltinParamDescriptor; 2] = [
-    matrix("A", "Finite dense square single or double matrix."),
-    matrix("B", "Finite dense floating matrix of the same order."),
+    matrix(
+        "A",
+        "Finite square single or double matrix, full or sparse.",
+    ),
+    matrix(
+        "B",
+        "Finite single or double matrix of the same order, full or sparse.",
+    ),
 ];
 const H: [BuiltinParamDescriptor; 1] = [matrix("H", "Upper Hessenberg form.")];
 const PH: [BuiltinParamDescriptor; 2] = [
@@ -46,7 +54,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
 const ERRORS: [BuiltinErrorDescriptor; 3] = [
     BuiltinErrorDescriptor { code: "RM.HESS.INVALID_INPUT", identifier: Some("RunMat:hess:InvalidInput"),
         when: "Input count, output count, dimensions, storage, placement or class is unsupported.",
-        message: "hess: expected finite same-order dense floating matrices" },
+        message: "hess: expected finite same-order single or double matrices" },
     BuiltinErrorDescriptor { code: "RM.HESS.NUMERICAL", identifier: Some("RunMat:hess:Numerical"),
         when: "Coefficients are nonfinite, a requested factor overflows the result precision, or the numerical workspace cannot be constructed.", message: "hess: Hessenberg reduction failed" },
     BuiltinErrorDescriptor { code: "RM.HESS.HOST_ALLOCATION", identifier: Some("RunMat:hess:HostAllocation"),

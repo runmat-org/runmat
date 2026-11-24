@@ -14,5 +14,5 @@ pub const HESS_CATALOG_ENTRY: crate::BuiltinCatalogEntry =
         extensions: &[],
         integer_capabilities: &[],
         residency: crate::BuiltinResidencyPolicy::Host,
-        maturity: crate::BuiltinContractMaturity::Incomplete,
+        maturity: crate::BuiltinContractMaturity::Complete,
     });

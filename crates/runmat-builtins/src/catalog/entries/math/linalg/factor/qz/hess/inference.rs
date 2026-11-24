@@ -18,7 +18,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ));
     }
     for (index, argument) in request.arguments.iter().take(2).enumerate() {
-        diagnostics.extend(schur_operand(argument, index, "RM.HESS.INVALID_INPUT"));
+        // hess reduces sparse operands through their dense values.
+        let mut operand = argument.clone();
+        if operand.storage == StorageFact::Sparse {
+            operand.storage = StorageFact::Dense;
+        }
+        diagnostics.extend(schur_operand(&operand, index, "RM.HESS.INVALID_INPUT"));
     }
     let a = request
         .arguments
@@ -42,13 +47,14 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     output.shape = matrix_shape(extent(&a), extent(&a));
     output.storage = StorageFact::Dense;
     output.residency = ResidencyFact::Host;
-    let mut class = NumericClass::Single;
+    // MATLAB combines single and double operands in single precision.
+    let mut class = NumericClass::Double;
     let mut domain = NumericDomain::Real;
     let known = !request.arguments.is_empty()
         && request.arguments.iter().take(2).all(|a| {
             if let ValueKindFact::Numeric(n) = &a.kind {
-                if n.class == NumericClass::Double {
-                    class = NumericClass::Double;
+                if n.class == NumericClass::Single {
+                    class = NumericClass::Single;
                 }
                 if n.domain == NumericDomain::Complex {
                     domain = NumericDomain::Complex;

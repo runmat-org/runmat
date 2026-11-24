@@ -7,12 +7,14 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     ] },
     BuiltinDocumentationSection { heading: "Reduce a matrix pair", paragraphs: &[
         "Use `[AA,BB,Q,Z] = hess(A,B)` for square matrices of the same size. `AA` is upper Hessenberg and `BB` is upper triangular. The unitary transforms satisfy `Q*A*Z = AA` and `Q*B*Z = BB`, including when `B` is singular.",
-        "RunMat also accepts requests for the first one, two, or three factors of the pair, in the same order.",
+        "Requesting fewer outputs returns the leading factors in the same order: `AA = hess(A,B)`, `[AA,BB] = hess(A,B)` and `[AA,BB,Q] = hess(A,B)`.",
     ] },
     BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
-        "RunMat accepts dense, finite single- and double-precision matrices, either real or complex. All-single inputs produce single-precision results. If either matrix is double, the results are double.",
-        "The reduction runs on the CPU. Convert sparse inputs to full storage or gather GPU inputs before calling `hess`.",
-        "The call fails if a requested factor cannot be returned as finite values in the result precision. No prefix of the result is published when a requested factor fails.",
+        "`A` and `B` are square `single` or `double` matrices, real or complex, full or sparse. The results are `single` if either input is `single`, and `double` otherwise. Integer, logical and character inputs are rejected with `RunMat:hess:InvalidInput`.",
+        "Sparse inputs are reduced through their dense values, and every factor is a full matrix: Hessenberg factors and unitary transforms are dense in general.",
+        "An empty 0-by-0 input returns empty factors of the same class.",
+        "The reduction runs on the CPU. `hess` does not accept `gpuArray` inputs; gather them first.",
+        "Coefficients must be finite. NaN or Inf in `A` or `B` raises `RunMat:hess:Numerical`, as does a requested factor that cannot be represented as finite values in the result class. No prefix of the outputs is published when the call fails.",
     ] },
 ];
 
@@ -32,7 +34,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         verification: BuiltinExampleVerification::Assertions { source: "assert(norm(P*H*P'-A)<1e-8); assert(norm(P'*P-eye(3))<1e-8); assert(H(3,1)==0);" },
     }],
     example_exemption: None, faqs: &[], links: &[
-        BuiltinDocumentationLink { label: "MathWorks R2026a hess reference", target: BuiltinDocumentationLinkTarget::External("https://jp.mathworks.com/help/matlab/ref/hess.html") },
+        BuiltinDocumentationLink { label: "MathWorks R2026a hess reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/hess.html") },
     ], media: &[],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[BuiltinDocumentationLink { label: "Hessenberg implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/math/linalg/factor/qz/hess.rs") }],
@@ -40,6 +42,6 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Ordinary and pencil reconstruction fixtures", location: "builtins::math::linalg::factor::qz::tests" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Managed pencil quote and retained output retirement", location: "crates/runmat-runtime/src/builtins/math/linalg/factor/qz/tests.rs::hess_finite_admission_denies_before_backend_materialization" },
         ],
-        notes: &["R2026a CPU sparse storage, mixed-class inputs, nonfinite coefficients and partial pencil output counts still need executable reference evidence."],
-    }, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+        notes: &["Reviewed against the MathWorks hess reference (www.mathworks.com/help/matlab/ref/hess.html): the three call forms and their identities. The page states no rule for sparse, mixed-class or nonfinite inputs; RunMat accepts sparse (the page's code-generation note excludes only sparse code generation), applies the single-precision rule for mixed classes, and rejects nonfinite coefficients."],
+    }, introduced: None, status: Some(BuiltinDocumentationStatus::Stable),
 };
