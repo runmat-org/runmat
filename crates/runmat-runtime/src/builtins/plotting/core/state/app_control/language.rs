@@ -904,6 +904,9 @@ fn edit<'a>(
             "text" if !frame.kind.accepts_children() && !frame.kind.is_edit_field() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
+            "title" if frame.kind == AppControlKind::Tab => {
+                frame.text = label_text::tab_title(value, name)?;
+            }
             "title" if frame.kind.has_panel_title() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
