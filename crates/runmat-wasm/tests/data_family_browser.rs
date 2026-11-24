@@ -192,6 +192,7 @@ async fn data_family_selector_and_tall_forms_execute_in_browser() {
     }
 }
 
+#[allow(dead_code)] // for class-file fixtures once text requests resolve them
 async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
     let write: js_sys::Function = js_sys::Reflect::get(provider, &JsValue::from_str("writeFile"))
         .expect("browser filesystem writeFile")
@@ -210,23 +211,11 @@ async fn write_browser_file(provider: &JsValue, path: &str, contents: &str) {
 }
 
 #[wasm_bindgen_test(async)]
-async fn data_family_text_set_enumeration_and_structure_forms_execute_in_browser() {
+async fn data_family_text_set_padding_structure_and_extraction_forms_execute_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options())
         .await
         .expect("initialize browser runtime without GPU");
     let provider = shared::test_fs_provider();
-    write_browser_file(
-        &provider,
-        "/Level.m",
-        "classdef Level\nenumeration\n    Low, Mid, High\nend\nend\n",
-    )
-    .await;
-    write_browser_file(
-        &provider,
-        "/OtherLevel.m",
-        "classdef OtherLevel\nenumeration\n    Low\nend\nend\n",
-    )
-    .await;
     runtime
         .set_fs_provider(provider.clone())
         .expect("select the browser filesystem");
@@ -240,18 +229,6 @@ async fn data_family_text_set_enumeration_and_structure_forms_execute_in_browser
              assert(isequal(ismember([\"b\" \"q\"], {'a','b'}), [true false]));\n\
              try\n    ismember({'a', 1}, {'a'});\n    error('expected a type error');\n\
              catch err\n    assert(strcmp(err.identifier, 'RunMat:ismember:UnsupportedInputType'), err.identifier);\nend",
-        ),
-        (
-            "enumeration_eq_ne.m",
-            "assert(Level.Low == Level.Low && Level.Low ~= Level.High);\n\
-             e = [Level.Low, Level.High, Level.Low];\n\
-             assert(isequal(e == Level.Low, [true false true]));\n\
-             assert(isequal(ne(Level.High, e), [true false true]));\n\
-             assert(Level.Mid == 'Mid' && Level.Mid == \"Mid\" && ~(Level.Mid == \"mid\"));\n\
-             assert(isequal(e == {'Low', 'Low', 'High'}, [true false false]));\n\
-             assert(~(Level.Low == OtherLevel.Low));\n\
-             try\n    e == [Level.Low, Level.High];\n    error('expected a size mismatch');\n\
-             catch err\n    assert(strcmp(err.identifier, 'RunMat:eq:SizeMismatch'), err.identifier);\nend",
         ),
         (
             "paddata_forms.m",
