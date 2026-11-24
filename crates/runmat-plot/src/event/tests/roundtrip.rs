@@ -681,7 +681,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     assert!(restored.axes_is_live(0));
     assert_eq!(
         restored.app_control_frames(),
-        &[button_group, check_box, grouped_label]
+        &[button_group.clone(), check_box, grouped_label]
     );
     scene.schema_version = FigureScene::APP_CHECK_BOX_SCHEMA_VERSION;
     assert!(scene.into_figure().unwrap_err().contains("button group"));
