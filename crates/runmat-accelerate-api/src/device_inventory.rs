@@ -161,10 +161,47 @@ pub fn gpu_device_inventory_snapshot(
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = query;
-            anyhow::bail!("this browser host cannot enumerate physical GPU adapters")
+            let snapshot = browser_inventory();
+            snapshot.validate(query)?;
+            Ok(snapshot)
         }
     })
+}
+
+/// A browser cannot enumerate physical adapters. The only devices it can
+/// report are the WebGPU adapters RunMat registered as device-control owners,
+/// in the same order `gpuDevice(index)` selects them on this host. With none
+/// registered the inventory is empty, so `gpuDeviceCount` returns 0.
+#[cfg(target_arch = "wasm32")]
+fn browser_inventory() -> GpuDeviceInventorySnapshot {
+    let mut rows = Vec::new();
+    let mut after = None;
+    while let Some((id, provider)) = crate::next_registered_provider(after) {
+        after = Some(id);
+        if rows.len() >= MAX_GPU_INVENTORY_DEVICES
+            || !crate::device_control_provider_is_authorized(provider)
+        {
+            continue;
+        }
+        let Some(control) = provider.gpu_device_control() else {
+            continue;
+        };
+        let facts = control.gpu_device_facts();
+        let name = if facts.name.is_empty() {
+            "WebGPU adapter".to_string()
+        } else {
+            facts.name.chars().take(4096).collect()
+        };
+        rows.push(GpuDeviceInventoryRow {
+            index: rows.len() as u32 + 1,
+            driver: "webgpu".into(),
+            selector: format!("provider-{id}"),
+            name,
+            compute_capability: None,
+            support: GpuDeviceSupport::Supported(provider),
+        });
+    }
+    GpuDeviceInventorySnapshot { rows }
 }
 
 pub fn gpu_device_inventory_is_installed() -> bool {
