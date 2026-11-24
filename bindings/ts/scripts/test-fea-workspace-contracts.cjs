@@ -38,7 +38,7 @@ for (const value of [
   { type: 'published', receipt, extra: true },
 ]) assert.equal(checked.workspacePublicationOutcomeSchema.safeParse(value).success, false);
 // A streamed manifest describes content without loading it into a control frame.
-const content = { size: constants.MAX_WORKSPACE_PUBLICATION_BYTES + 1, sha256: receipt.revision };
+const content = { size: 200 * 1024 * 1024 + 1, sha256: receipt.revision };
 const entry = { path: 'model.fea', version: 'original', content, readonly: false };
 const manifest = (entries) => ({ type: 'page', page: { revision: receipt.revision, entries, next: null } });
 assert.ok(streamed.manifestOutcome.safeParse(manifest([entry])).success);

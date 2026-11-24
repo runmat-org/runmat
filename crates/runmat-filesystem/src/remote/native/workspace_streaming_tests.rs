@@ -942,7 +942,14 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
             ErrorKind::Unsupported
         );
         assert_eq!(
-            provider.publish_workspace(inline, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()).await.unwrap_err().kind(),
+            provider
+                .publish_workspace(
+                    inline,
+                    crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+                )
+                .await
+                .unwrap_err()
+                .kind(),
             ErrorKind::Unsupported
         );
         assert!(harness.observed.lock().unwrap().is_empty());

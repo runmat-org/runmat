@@ -2,8 +2,7 @@ import { coerceFilesystemBytes, type InMemoryFsProviderOptions, type MemoryVolum
 import type { RunMatFilesystemProvider } from "./provider-types.js";
 import { IndexedDbVolumeStore, openIndexedDbVolume } from "./indexeddb-store.js";
 import { captureBrowserPublication, captureBrowserWorkspace, equalBrowserInventory, mergeBrowserPublication,
-  prepareBrowserPublication, publicationDigest, publicationKey, reconcileReceipt, type BrowserWorkspaceInventory } from "./browser-workspace.js";
-import { MAX_WORKSPACE_PUBLICATION_BYTES, MAX_WORKSPACE_PUBLICATION_EDITS } from "../generated/fea-workspace-contracts.js";
+  prepareBrowserPublication, publicationDigest, publicationKey, reconcileReceipt, budgetedCapture, workspaceBudget, type BrowserWorkspaceInventory } from "./browser-workspace.js";
 
 export interface IndexedDbProviderOptions extends InMemoryFsProviderOptions {
   dbName?: string;
@@ -66,26 +65,27 @@ export async function createIndexedDbFsHandle(options: IndexedDbProviderOptions 
       const digest = await publicationDigest(request);
       return storage.transaction(false, (_, receipts) => reconcileReceipt(receipts.get(publicationKey(request)), digest));
     },
-    async publishWorkspace(request) {
+    async publishWorkspace(request, runBudget) {
+      const budget = workspaceBudget(runBudget);
       request = captureBrowserPublication(request);
       const digest = await publicationDigest(request);
       const key = publicationKey(request);
       const original = await storage.transaction(false, (volume, receipts) => ({ entries: inventory(volume), prior: reconcileReceipt(receipts.get(key), digest) }));
       if (original.prior) return original.prior;
-      const prepared = await prepareBrowserPublication(original.entries, request);
+      const prepared = await prepareBrowserPublication(original.entries, request, budget);
       if (prepared.type === "conflict") return prepared.outcome;
       const committed = await storage.transaction(true, (volume, receipts) => {
         const prior = reconcileReceipt(receipts.get(key), digest);
         if (prior) return prior;
         const live = inventory(volume);
         if (!equalBrowserInventory(original.entries, live, request)) return null;
-        if (receipts.size >= MAX_WORKSPACE_PUBLICATION_EDITS) throw new Error("Publication receipt budget exhausted");
+        if (receipts.size >= budget.max_entries) throw new Error("Publication receipt budget exhausted");
         volume.replaceWorkspaceInventory(mergeBrowserPublication(prepared.entries, live, request));
         receipts.set(key, prepared.receipt);
         return structuredClone(prepared.receipt.outcome);
       });
       if (committed) return committed;
-      const current = await provider.captureWorkspace!({ ...request, max_files: MAX_WORKSPACE_PUBLICATION_EDITS, max_bytes: MAX_WORKSPACE_PUBLICATION_BYTES });
+      const current = await provider.captureWorkspace!(budgetedCapture(request, budget));
       return { type: "conflict", current: current.revision };
     },
   };

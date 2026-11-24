@@ -2,9 +2,9 @@
 use super::{check_resource, invalid, validate_receipt};
 use crate::{
     workspace::{
-        streaming::WorkspaceTransferCheckpoint, WorkspaceCaptureRequest, WorkspaceEdit,
-        WorkspacePublicationId, WorkspacePublicationOutcome, WorkspacePublicationRequest,
-        WorkspaceBudget, WorkspaceBudgetExceeded, WorkspaceRevision,
+        streaming::WorkspaceTransferCheckpoint, WorkspaceBudget, WorkspaceBudgetExceeded,
+        WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
+        WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
     },
     workspace_access::{LocalWorkspaceAuthority, WorkspaceResourceLimit},
     CapturedFsResourceLease, FsProvider, MemoryFsProvider,

@@ -4,7 +4,8 @@ use super::{
     *,
 };
 use crate::workspace::{
-    publication_digest, WorkspaceEdit, WorkspaceBudget, WorkspaceBudgetExceeded, WorkspacePublicationRequest,
+    publication_digest, WorkspaceBudget, WorkspaceBudgetExceeded, WorkspaceEdit,
+    WorkspacePublicationRequest,
 };
 use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read, Seek, Write};

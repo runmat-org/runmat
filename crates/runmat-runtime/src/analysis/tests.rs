@@ -252,18 +252,31 @@ fn sample_cfd_constraints(
 /// Explicit test host: numerical tests opt into admission while holding the same
 /// lock used for their process-wide artifact store and runtime configuration.
 pub(super) struct AnalysisTestHost {
-    // Restore admission before releasing the shared host-state lock (field drop order).
+    // Restore the runtime config and admission before releasing the shared host-state lock
+    // (field drop order).
+    _runtime_config: FeaRuntimeConfigRestoreGuard,
     _admission: fea_run_admission::FeaRunAdmissionGuard,
     _storage: storage::test_support::IsolatedArtifactStore,
 }
 
+/// Run memory the analysis unit tests admit, as a host would from its resources.
+pub(crate) const TEST_ADMITTED_RUN_MEMORY_BYTES: u64 = 128 * 1024 * 1024;
+
 pub(super) fn analysis_test_guard() -> AnalysisTestHost {
     let storage = storage::test_support::isolated_artifact_store();
+    let previous = current_fea_runtime_config();
+    configure_fea_runtime(FeaRuntimeConfig {
+        publication_staging_bytes: Some(TEST_ADMITTED_RUN_MEMORY_BYTES),
+        ..previous.clone()
+    })
+    .expect("admit the test run's memory");
+    let runtime_config = FeaRuntimeConfigRestoreGuard { previous };
     let admission = fea_run_admission::replace_fea_run_admission(Some(
         fea_run_admission::entrypoints::test_admission(),
     ))
     .expect("install explicit numerical-test FEA host");
     AnalysisTestHost {
+        _runtime_config: runtime_config,
         _admission: admission,
         _storage: storage,
     }
@@ -4361,7 +4374,7 @@ fn scoped_fea_artifact_roots(root: &Path) -> FeaRuntimeConfigRestoreGuard {
     configure_fea_runtime(FeaRuntimeConfig {
         artifact_root: Some(root.to_path_buf()),
         study_artifact_root: Some(root.join("studies")),
-        ..Default::default()
+        ..previous.clone()
     })
     .expect("configure FEA artifact roots");
     FeaRuntimeConfigRestoreGuard { previous }

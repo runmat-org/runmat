@@ -1,6 +1,6 @@
 import type { RunMatPackageCacheProvider } from "./provider-types.js";
 import { normalizePath } from "../fs/path.js";
-import type { WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceTransferScope } from "../generated/fea-workspace-contracts.js";
+import type { WorkspaceBudget, WorkspaceCaptureRequest, WorkspacePublicationRequest, WorkspaceTransferScope } from "../generated/fea-workspace-contracts.js";
 import { excludes, streamedWorkspaceSchemas } from "../fs/workspace-streamed-contracts.js";
 import type {
   RunMatFilesystemDirEntry,
@@ -247,10 +247,10 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     return this.lookupWorkspaceLocal(request);
   }
 
-  async publishWorkspace(request: WorkspacePublicationRequest) {
+  async publishWorkspace(request: WorkspacePublicationRequest, budget: WorkspaceBudget) {
     this.assertMutablePublication(request);
     if (!this.publishWorkspaceLocal) throw new Error("Conditional workspace publication is unavailable");
-    return this.publishWorkspaceLocal(request);
+    return this.publishWorkspaceLocal(request, budget);
   }
 
   private assertMutablePublication(request: WorkspacePublicationRequest): void {

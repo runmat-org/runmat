@@ -285,7 +285,13 @@ impl WorkspaceAccess for NativeAccess {
             let maximum = maximum_resident_bytes.min(self.maximum_resident_bytes);
             // The scope was opened with the run's admitted bytes; they are its budget.
             let budget = crate::workspace::WorkspaceBudget::admitted(maximum, 0)?;
-            crate::workspace_native::publish_locked(&self.root, request, None, budget, Some(maximum))
+            crate::workspace_native::publish_locked(
+                &self.root,
+                request,
+                None,
+                budget,
+                Some(maximum),
+            )
             .now_or_never()
             .ok_or_else(|| {
                 io::Error::other("native workspace publication unexpectedly suspended")

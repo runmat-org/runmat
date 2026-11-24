@@ -37,7 +37,10 @@ fn exceeding_the_budget_names_it_and_how_to_raise_it() {
     let budget = WorkspaceBudget::admitted(96 * MIB, 0).unwrap();
     let error = budget.check(96 * MIB + 1, 1).unwrap_err();
     let message = error.to_string();
-    assert!(message.contains(&format!("{} bytes", 96 * MIB + 1)), "{message}");
+    assert!(
+        message.contains(&format!("{} bytes", 96 * MIB + 1)),
+        "{message}"
+    );
     assert!(
         message.contains(&format!("budget is {} bytes", 96 * MIB)),
         "{message}"
@@ -77,6 +80,9 @@ fn publication_just_under_and_just_over_the_budget() {
 fn wire_budget_round_trips_and_refuses_empty() {
     let budget = WorkspaceBudget::admitted(8 * MIB, 0).unwrap();
     let json = serde_json::to_string(&budget).unwrap();
-    assert_eq!(serde_json::from_str::<WorkspaceBudget>(&json).unwrap(), budget);
+    assert_eq!(
+        serde_json::from_str::<WorkspaceBudget>(&json).unwrap(),
+        budget
+    );
     assert!(serde_json::from_str::<WorkspaceBudget>(r#"{"max_bytes":0,"max_entries":0}"#).is_err());
 }

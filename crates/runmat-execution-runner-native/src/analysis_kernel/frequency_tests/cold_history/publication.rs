@@ -65,6 +65,7 @@ pub(super) fn publish(
     runmat_runtime::analysis::configure_fea_runtime(FeaRuntimeConfig {
         artifact_root: Some(root.join("artifacts")),
         study_artifact_root: Some(root.join("studies")),
+        publication_staging_bytes: Some(crate::publication_staging_bytes().unwrap()),
         ..Default::default()
     })
     .unwrap();
@@ -122,7 +123,7 @@ pub(super) fn publish(
     runmat_runtime::analysis::configure_fea_runtime(FeaRuntimeConfig {
         artifact_root: Some(root.join("artifacts")),
         study_artifact_root: Some(root.join("studies")),
-        publication_staging_bytes: 1,
+        publication_staging_bytes: Some(1),
     })
     .unwrap();
     let identity =
@@ -143,6 +144,7 @@ pub(super) fn publish(
     runmat_runtime::analysis::configure_fea_runtime(FeaRuntimeConfig {
         artifact_root: Some(root.join("artifacts")),
         study_artifact_root: Some(root.join("studies")),
+        publication_staging_bytes: Some(crate::publication_staging_bytes().unwrap()),
         ..Default::default()
     })
     .unwrap();

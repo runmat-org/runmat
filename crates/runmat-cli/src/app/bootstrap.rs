@@ -447,8 +447,10 @@ fn configure_analysis_from_config(config: &RunMatRuntimeConfig) -> Result<()> {
             .clone()
             .or_else(|| Some(artifact_root.join("studies"))),
         // The run's admitted memory (the shared machine-capacity authority).
-        publication_staging_bytes: runmat_execution_runner_native::publication_staging_bytes()
-            .map_err(|err| anyhow::anyhow!("Failed to size FEA publication memory: {err}"))?,
+        publication_staging_bytes: Some(
+            runmat_execution_runner_native::publication_staging_bytes()
+                .map_err(|err| anyhow::anyhow!("Failed to size FEA publication memory: {err}"))?,
+        ),
     })
     .map_err(|err| anyhow::anyhow!("Failed to configure FEA runtime: {err}"))?;
     Ok(())

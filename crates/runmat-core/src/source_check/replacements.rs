@@ -2,9 +2,9 @@
 use runmat_execution::{CancellationToken, Digest};
 use runmat_filesystem::{
     workspace::{
-        unverified_commit, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
-        WorkspacePublicationOutcome, WorkspacePublicationRequest, WorkspaceRevision,
-        WorkspaceBudget, WorkspaceSnapshot,
+        unverified_commit, WorkspaceBudget, WorkspaceCaptureRequest, WorkspaceEdit,
+        WorkspacePublicationId, WorkspacePublicationOutcome, WorkspacePublicationRequest,
+        WorkspaceRevision, WorkspaceSnapshot,
     },
     workspace_access::{
         validate_workspace_publication_receipt, StreamedWorkspaceFileCapture, WorkspaceTransaction,
@@ -146,7 +146,9 @@ async fn apply_on(
             let publication = prepare(inventory, ".".into(), name, request)?;
             check().map_err(io_failure)?;
             let id = publication.id;
-            let outcome = access.publish(publication, budget.max_bytes()).map_err(io_failure)?;
+            let outcome = access
+                .publish(publication, budget.max_bytes())
+                .map_err(io_failure)?;
             validate_workspace_publication_receipt(id, outcome).map_err(publication_unconfirmed)?
         }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
@@ -250,7 +252,11 @@ async fn apply_local_transaction(
     check().map_err(io_failure)?;
     let published = match local {
         Some(local) => local.publish_local(publication.clone(), budget),
-        None => provider.publish_workspace(publication.clone(), budget).await,
+        None => {
+            provider
+                .publish_workspace(publication.clone(), budget)
+                .await
+        }
     };
     match published
         .and_then(|outcome| validate_workspace_publication_receipt(publication.id, outcome))

@@ -262,7 +262,9 @@ impl FsProvider for SelectedFsProvider {
     ) -> io::Result<execution::FencedWorkspacePublicationOutcome> {
         self.require_write()?;
         self.require_publication_paths(&request)?;
-        self.inner.publish_workspace_fenced(request, lease, budget).await
+        self.inner
+            .publish_workspace_fenced(request, lease, budget)
+            .await
     }
     async fn open_mapped_backing(
         &self,
@@ -684,7 +686,10 @@ mod tests {
             };
             assert_eq!(
                 read_only
-                    .publish_workspace(request.clone(), crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())
+                    .publish_workspace(
+                        request.clone(),
+                        crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+                    )
                     .await
                     .unwrap_err()
                     .kind(),
@@ -695,14 +700,23 @@ mod tests {
                 invalid.edits = vec![WorkspaceEdit::Remove { path: path.into() }];
                 assert_eq!(
                     selected
-                        .publish_workspace(invalid, crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap())
+                        .publish_workspace(
+                            invalid,
+                            crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()
+                        )
                         .await
                         .unwrap_err()
                         .kind(),
                     io::ErrorKind::PermissionDenied
                 );
             }
-            let result = selected.publish_workspace(request.clone(), crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap()).await.unwrap();
+            let result = selected
+                .publish_workspace(
+                    request.clone(),
+                    crate::workspace::WorkspaceBudget::admitted(1 << 30, 0).unwrap(),
+                )
+                .await
+                .unwrap();
             assert!(matches!(
                 result,
                 WorkspacePublicationOutcome::Published { .. }

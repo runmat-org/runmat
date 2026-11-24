@@ -334,10 +334,13 @@ impl FsProvider for SandboxFsProvider {
         budget: crate::workspace::WorkspaceBudget,
     ) -> io::Result<crate::execution::FencedWorkspacePublicationOutcome> {
         if let Some(authority) = &self.captured_io {
-            return authority.publish_workspace_fenced(request, lease, budget).await;
+            return authority
+                .publish_workspace_fenced(request, lease, budget)
+                .await;
         }
         crate::execution::fenced_outcome(
-            crate::workspace_native::publish_with_lease(&self.root, request, Some(lease), budget).await,
+            crate::workspace_native::publish_with_lease(&self.root, request, Some(lease), budget)
+                .await,
         )
     }
     async fn transition_execution(

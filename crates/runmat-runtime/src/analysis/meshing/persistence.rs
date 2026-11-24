@@ -18,8 +18,8 @@ pub(super) fn publish_supplied_pair(
     check: &impl Fn() -> io::Result<()>,
 ) -> Result<(), AnalysisPublicationError> {
     use runmat_filesystem::workspace::{
-        WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
-        WorkspaceBudget, WorkspacePublicationOutcome, WorkspacePublicationRequest,
+        WorkspaceBudget, WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationId,
+        WorkspacePublicationOutcome, WorkspacePublicationRequest,
     };
     check()?;
     let snapshot = scope.capture(

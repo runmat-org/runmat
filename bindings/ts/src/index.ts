@@ -83,7 +83,6 @@ import type { WorkspaceSealedCommitKey } from "./fs/index.js";
 export type {
   InputManifest, InputSnapshotReference, RunInputSelection, PinnedEntry, PinnedInputLookup, PinnedInputPage, AtomicCreateResult,
 } from "./generated/collaboration-contracts.js";
-export { MAX_WORKSPACE_PUBLICATION_EDITS, MAX_WORKSPACE_PUBLICATION_BYTES } from "./generated/fea-workspace-contracts.js";
 export {
   MAX_WORKSPACE_CONTROL_BYTES,
   MAX_WORKSPACE_HOST_PART_BYTES,
@@ -92,11 +91,13 @@ export {
   MAX_WORKSPACE_TRANSFER_PATH_BYTES,
   MAX_WORKSPACE_TRANSFER_TOKEN_BYTES,
   MAX_WORKSPACE_CONTENT_CHUNK_BYTES,
+  WORKSPACE_ENTRY_RESIDENT_BYTES,
 } from "./generated/fea-workspace-contracts.js";
 export type {
   WorkspaceCaptureRequest,
   WorkspaceSnapshot as SourceWorkspaceSnapshot,
   WorkspacePublicationRequest,
+  WorkspaceBudget,
   WorkspacePublicationOutcome,
   WorkspaceEdit as SourceWorkspaceEdit,
   WorkspaceRevision as SourceWorkspaceRevision,

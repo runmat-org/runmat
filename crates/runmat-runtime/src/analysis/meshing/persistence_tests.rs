@@ -19,6 +19,7 @@ fn immutable_mesh_collision_uses_the_installed_virtual_provider() {
     let previous_config = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
         artifact_root: Some(root.clone()),
         study_artifact_root: Some(root.join("studies")),
+        publication_staging_bytes: Some(crate::analysis::tests::TEST_ADMITTED_RUN_MEMORY_BYTES),
         ..Default::default()
     })
     .unwrap();
@@ -167,6 +168,7 @@ fn native_supplied_mesh_admits_both_artifacts_before_publishing_either() {
     for (provider, descriptor_root) in providers {
         let previous = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
             artifact_root: Some(descriptor_root.clone()),
+            publication_staging_bytes: Some(crate::analysis::tests::TEST_ADMITTED_RUN_MEMORY_BYTES),
             ..Default::default()
         })
         .unwrap();
@@ -223,6 +225,7 @@ fn native_relative_supplied_mesh_readback_keeps_its_session_provider_after_cd() 
     let _provider = runmat_filesystem::replace_provider(Arc::new(NativeFsProvider));
     let previous = crate::analysis::replace_fea_runtime(crate::analysis::FeaRuntimeConfig {
         artifact_root: Some(".mesh-fixture".into()),
+        publication_staging_bytes: Some(crate::analysis::tests::TEST_ADMITTED_RUN_MEMORY_BYTES),
         ..Default::default()
     })
     .unwrap();

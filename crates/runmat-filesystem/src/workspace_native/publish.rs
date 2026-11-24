@@ -74,7 +74,10 @@ pub(crate) async fn publish_locked(
     publish_validated(root, request, lease, budget, maximum_resident_bytes).await
 }
 
-fn validate_budget(request: &WorkspacePublicationRequest, budget: &WorkspaceBudget) -> io::Result<()> {
+fn validate_budget(
+    request: &WorkspacePublicationRequest,
+    budget: &WorkspaceBudget,
+) -> io::Result<()> {
     if !cfg!(any(unix, windows)) {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -182,13 +185,16 @@ async fn publish_validated(
         // Release the copied file buffers before creating the post-edit inventory.
         drop(before.files);
         let outcome = memory
-            .publish_workspace(WorkspacePublicationRequest {
-                id: request.id,
-                root: "/".into(),
-                excluded_subtrees: before.excluded_subtrees,
-                expected_revision: before.revision,
-                edits: request.edits,
-            }, budget)
+            .publish_workspace(
+                WorkspacePublicationRequest {
+                    id: request.id,
+                    root: "/".into(),
+                    excluded_subtrees: before.excluded_subtrees,
+                    expected_revision: before.revision,
+                    edits: request.edits,
+                },
+                budget,
+            )
             .await?;
         if !matches!(outcome, WorkspacePublicationOutcome::Published { .. }) {
             return Err(invalid("private transaction validation did not publish"));

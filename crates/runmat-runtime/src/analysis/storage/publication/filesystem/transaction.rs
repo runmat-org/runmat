@@ -62,8 +62,7 @@ pub(super) fn plan_facts<'a>(
         let digest = format!("sha256:{name}")
             .parse::<Digest>()
             .map_err(|e| e.to_string())?;
-        if let Some(descriptor) = descriptor(store, digest, budget.max_bytes())?
-        {
+        if let Some(descriptor) = descriptor(store, digest, budget.max_bytes())? {
             inventory.grow(store.retained_estimate(&(digest, &descriptor))?)?;
             descriptors.insert(digest, descriptor);
         }
