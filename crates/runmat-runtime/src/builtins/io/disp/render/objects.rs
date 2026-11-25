@@ -89,14 +89,16 @@ pub(crate) async fn default_object_display_lines(
             .construct_result_unboxed(move |runtime| async move {
                 let value = receiver.value();
                 let subject = select_subject(&runtime, value, &allocation).await?;
-                let class = header_class_name(subject.selected.declarations().class().display_name());
+                let class =
+                    header_class_name(subject.selected.declarations().class().display_name());
                 if subject.deleted {
                     return Ok(vec![format!("  handle to deleted {class}")]);
                 }
                 let rows = subject.property_lines(&runtime, &allocation).await?;
                 let qualifier = match value {
                     Value::ObjectArray(array) if array.len() != 1 => {
-                        let dimensions = super::dims_to_string(&super::canonical_dims(array.shape()));
+                        let dimensions =
+                            super::dims_to_string(&super::canonical_dims(array.shape()));
                         format!("{dimensions} {class} array")
                     }
                     _ => class.to_owned(),
@@ -146,7 +148,11 @@ fn registered_builtin_display_lines(value: &Value) -> Option<Vec<String>> {
             continue;
         }
         let stored = object.property(property.name.display_name())?;
-        rows.push((facts.declaration_index, property.name.display_name(), stored));
+        rows.push((
+            facts.declaration_index,
+            property.name.display_name(),
+            stored,
+        ));
     }
     rows.sort_unstable_by_key(|(index, _, _)| *index);
     let class = header_class_name(object.class_name().display_name());
@@ -172,7 +178,8 @@ fn header_class_name(class: &str) -> &str {
 }
 
 fn has_issuing_declaration(value: &Value) -> bool {
-    let scalar = |value: &Value| match value {
+    let scalar = |value: &Value| {
+        match value {
         Value::Object(object) => object.selected_class().is_some(),
         Value::HandleObject(handle) if handle.class_name != runmat_types::standard::HTML_VIEWER => {
             runmat_gc::gc_with_value(&handle.target, |target| {
@@ -181,6 +188,7 @@ fn has_issuing_declaration(value: &Value) -> bool {
             .unwrap_or(false)
         }
         _ => false,
+    }
     };
     match value {
         Value::ObjectArray(array) => !array.data().is_empty() && array.data().iter().all(scalar),
@@ -539,9 +547,7 @@ async fn checked_array_declaration<'a>(
                         .expect("handle observations allocated above")
                         .deleted
                         .try_push(deleted)
-                        .map_err(|_| {
-                            allocation_error(runtime, HostAllocationError::Overflow)
-                        })?;
+                        .map_err(|_| allocation_error(runtime, HostAllocationError::Overflow))?;
                 }
             }
             array_checkpoint(runtime, allocation, &mut cooperation, chunk.len()).await?;
@@ -662,9 +668,7 @@ pub(crate) use invocation::DETAILS_STAGED_BINDING;
 #[cfg(test)]
 mod tests;
 
-fn capture_workspace(
-    runtime: &RuntimeContext,
-) -> Result<CapturedHostAllocation, RuntimeError> {
+fn capture_workspace(runtime: &RuntimeContext) -> Result<CapturedHostAllocation, RuntimeError> {
     require_unbounded_workspace(
         Some(runtime),
         "details",
@@ -690,10 +694,7 @@ fn check_allocation(
         .map_err(|source| allocation_error(runtime, source))
 }
 
-fn allocation_error(
-    runtime: &RuntimeContext,
-    cause: HostAllocationError,
-) -> RuntimeError {
+fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {
     host_allocation_runtime_error(
         Some(runtime),
         "RunMat:details:DisplayAllocation",

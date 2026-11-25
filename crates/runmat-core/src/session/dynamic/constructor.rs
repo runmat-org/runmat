@@ -102,7 +102,9 @@ pub(super) fn lower_selected_root_default_constructor(
         parent != runmat_types::standard::UNIT_TEST_CASE.display_name()
             && (parent == "handle" || parent.starts_with("matlab."))
     };
-    if !matches!(parents.as_slice(), [] | [_]) || parents.iter().any(|parent| !intrinsic_parent(parent)) {
+    if !matches!(parents.as_slice(), [] | [_])
+        || parents.iter().any(|parent| !intrinsic_parent(parent))
+    {
         return Ok(None);
     }
     Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
@@ -142,12 +144,10 @@ pub(in crate::session) fn lower_authored_default_constructor(
     let parent = match parents.as_slice() {
         [] => None,
         [parent] if *parent == framework => return false,
-        [parent] if authored.contains(*parent) => {
-            match runmat_types::ClassIdentity::new(*parent) {
-                Ok(parent) => Some(parent),
-                Err(_) => return false,
-            }
-        }
+        [parent] if authored.contains(*parent) => match runmat_types::ClassIdentity::new(*parent) {
+            Ok(parent) => Some(parent),
+            Err(_) => return false,
+        },
         [parent] if *parent == "handle" || parent.starts_with("matlab.") => None,
         _ => return false,
     };

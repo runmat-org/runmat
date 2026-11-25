@@ -196,7 +196,11 @@ fn authored_classdef_displays_properties_and_bare_name_constructs() {
             "jit={jit}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "jit={jit}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "jit={jit}"
+        );
     }
 }
 
@@ -224,8 +228,14 @@ fn build_plan_and_task_display_their_properties() {
         ),
         "{stdout}"
     );
-    assert!(stdout.contains("plan =\n  Plan with properties:\n\n      RootFolder: "), "{stdout}");
-    assert!(stdout.contains("           Tasks: 1x1 matlab.buildtool.Task array"), "{stdout}");
+    assert!(
+        stdout.contains("plan =\n  Plan with properties:\n\n      RootFolder: "),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("           Tasks: 1x1 matlab.buildtool.Task array"),
+        "{stdout}"
+    );
 }
 
 #[test]

@@ -2,8 +2,8 @@
 
 use super::super::NestedMember;
 use super::{
-    allocation_error, capture_workspace, check_allocation, check_dynamic_display_definition, dynamic_is_visible, select_subject, unavailable,
-    RuntimeContext, RuntimeError, Subject, Value,
+    allocation_error, capture_workspace, check_allocation, check_dynamic_display_definition,
+    dynamic_is_visible, select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value,
 };
 use crate::builtins::introspection::dynamicprops::dynamic_property_slot;
 use crate::console::{
@@ -610,7 +610,6 @@ fn publish_supported_properties<const N: usize>(
     publish(runtime, allocation, None, lines)
 }
 
-
 async fn object_lines(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
@@ -742,4 +741,3 @@ fn console_text_limit(runtime: &RuntimeContext) -> u64 {
             limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
         })
 }
-
