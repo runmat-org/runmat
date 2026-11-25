@@ -558,8 +558,8 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
         entries[1].text.as_str(),
         concat!(
             "example.DetailedObject (handle) with properties:\n",
-            "    alpha: \"stored\"\n",
-            "    zeta: \"inherited\"\n",
+            "       alpha: \"stored\"\n",
+            "        zeta: \"inherited\"\n",
             "    zDynamic: \"zDynamic\"\n",
             "    aDynamic: \"aDynamic\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
@@ -680,7 +680,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
         entries[1].text.as_str(),
         concat!(
             "example.DetailedObject with properties:\n",
-            "    alpha: \"stored\"\n    sharedConstant: 42.5000\n    zeta: \"inherited\"\n",
+            "             alpha: \"stored\"\n    sharedConstant: 42.5000\n              zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -689,7 +689,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_constants() {
         entries[2].text.as_str(),
         concat!(
             "example.DetailedObject with properties:\n",
-            "    alpha: \"stored\"\n    sharedConstant: 42.5\n    zeta: \"inherited\"\n",
+            "             alpha: \"stored\"\n    sharedConstant: 42.5\n              zeta: \"inherited\"\n",
             "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
@@ -831,7 +831,7 @@ fn selected_scalar_property_section(is_handle: bool) {
     let foreign = exact_fixture_runtime();
     let _foreign = foreign.enter();
     let lines = futures::executor::block_on(work).expect("read in the issuing scope");
-    assert_eq!(lines, ["    zeta: \"computed\"", "    alpha: \"stored\""]);
+    assert_eq!(lines, ["     zeta: \"computed\"", "    alpha: \"stored\""]);
     assert_eq!(calls.get(), 1);
 
     let foreign_work = section(&foreign).unwrap();
