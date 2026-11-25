@@ -109,9 +109,7 @@ pub(super) fn reduction_operator(
                 matches!(left, MirOperand::Local(value) if *value == accumulator);
             let right_is_accumulator =
                 matches!(right, MirOperand::Local(value) if *value == accumulator);
-            let mentions_local = |operand: &MirOperand| {
-                matches!(operand, MirOperand::Local(value) if *value == local)
-            };
+            let mentions_local = |operand: &MirOperand| matches!(operand, MirOperand::Local(value) if *value == local);
             let valid_position =
                 left_is_accumulator || (commutative_reduction(*candidate) && right_is_accumulator);
             if !valid_position

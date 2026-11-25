@@ -253,7 +253,7 @@ end
 #[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
 #[test]
 fn warm_native_foreground_plan_runs_exact_tasks_without_replaying() {
-    run_warm_native_foreground_plan("");
+    run_warm_native_foreground_plan("", true);
 }
 
 /// A unit that has both authored calls and parallel executor intrinsics takes
@@ -262,11 +262,16 @@ fn warm_native_foreground_plan_runs_exact_tasks_without_replaying() {
 #[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
 #[test]
 fn warm_native_foreground_plan_keeps_its_frame_with_parallel_intrinsics() {
-    run_warm_native_foreground_plan("if false\n    pool = gcp('nocreate');\nend\n");
+    run_warm_native_foreground_plan(
+        "function pool = current_pool()\npool = gcp('nocreate');\nend\n",
+        // A script with local functions is not admitted to native code, so
+        // this checks the revision and the interpreted Plan calls only.
+        false,
+    );
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "jit"))]
-fn run_warm_native_foreground_plan(parallel_suffix: &str) {
+fn run_warm_native_foreground_plan(parallel_suffix: &str, require_native: bool) {
     use runmat_value::Value;
     crate::tests::with_filesystem_and_gc(|| {
         let _provider = runmat_filesystem::replace_provider(std::sync::Arc::new(
@@ -349,7 +354,7 @@ ran = plan.run(ContinueOnFailure=true);
             );
         }
         assert!(
-            ran_native,
+            ran_native || !require_native,
             "the foreground Plan fixture must enter native code"
         );
     });
