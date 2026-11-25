@@ -19,6 +19,7 @@ use runmat_types::{
 };
 use runmat_value::Value;
 
+pub mod default_literal;
 mod event_data;
 mod lineage;
 mod object_literal;

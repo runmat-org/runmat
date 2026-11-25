@@ -168,6 +168,18 @@ pub enum MirClassDefaultLiteral {
     Bool(bool),
     String(String),
     CharRow(String),
+    /// A 2-D array of scalar literals of one class, stored row-major.
+    Matrix {
+        rows: usize,
+        cols: usize,
+        elements: Vec<MirClassDefaultLiteral>,
+    },
+    /// A 2-D cell array of literals, stored row-major.
+    Cell {
+        rows: usize,
+        cols: usize,
+        elements: Vec<MirClassDefaultLiteral>,
+    },
 }
 
 impl PartialEq for MirClassDefaultLiteral {
@@ -178,6 +190,30 @@ impl PartialEq for MirClassDefaultLiteral {
             (Self::Bool(left), Self::Bool(right)) => left == right,
             (Self::String(left), Self::String(right)) => left == right,
             (Self::CharRow(left), Self::CharRow(right)) => left == right,
+            (
+                Self::Matrix {
+                    rows: left_rows,
+                    cols: left_cols,
+                    elements: left,
+                },
+                Self::Matrix {
+                    rows: right_rows,
+                    cols: right_cols,
+                    elements: right,
+                },
+            )
+            | (
+                Self::Cell {
+                    rows: left_rows,
+                    cols: left_cols,
+                    elements: left,
+                },
+                Self::Cell {
+                    rows: right_rows,
+                    cols: right_cols,
+                    elements: right,
+                },
+            ) => left_rows == right_rows && left_cols == right_cols && left == right,
             _ => false,
         }
     }

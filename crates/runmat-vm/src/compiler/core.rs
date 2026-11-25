@@ -273,23 +273,7 @@ fn hir_class_registrations_for_source(
                         .find(|candidate| {
                             candidate.class == class.declaration.id && candidate.property == *name
                         })
-                        .map(|candidate| match &candidate.literal {
-                            runmat_mir::MirClassDefaultLiteral::Num(value) => {
-                                PropertyDefaultLiteral::Num(*value)
-                            }
-                            runmat_mir::MirClassDefaultLiteral::Int(value) => {
-                                PropertyDefaultLiteral::Int(runmat_value::IntValue::from(value))
-                            }
-                            runmat_mir::MirClassDefaultLiteral::Bool(value) => {
-                                PropertyDefaultLiteral::Bool(*value)
-                            }
-                            runmat_mir::MirClassDefaultLiteral::String(value) => {
-                                PropertyDefaultLiteral::String(value.clone())
-                            }
-                            runmat_mir::MirClassDefaultLiteral::CharRow(value) => {
-                                PropertyDefaultLiteral::CharRow(value.clone())
-                            }
-                        });
+                        .map(|candidate| property_default_literal(&candidate.literal));
                     BytecodeClassProperty {
                         name: name.clone(),
                         is_hidden: property.declared_hidden(),
@@ -357,6 +341,36 @@ fn hir_class_registrations_for_source(
             }
         })
         .collect()
+}
+
+fn property_default_literal(literal: &runmat_mir::MirClassDefaultLiteral) -> PropertyDefaultLiteral {
+    use runmat_mir::MirClassDefaultLiteral as Mir;
+    let elements = |elements: &[Mir]| elements.iter().map(property_default_literal).collect();
+    match literal {
+        Mir::Num(value) => PropertyDefaultLiteral::Num(*value),
+        Mir::Int(value) => PropertyDefaultLiteral::Int(runmat_value::IntValue::from(value)),
+        Mir::Bool(value) => PropertyDefaultLiteral::Bool(*value),
+        Mir::String(value) => PropertyDefaultLiteral::String(value.clone()),
+        Mir::CharRow(value) => PropertyDefaultLiteral::CharRow(value.clone()),
+        Mir::Matrix {
+            rows,
+            cols,
+            elements: items,
+        } => PropertyDefaultLiteral::Matrix {
+            rows: *rows,
+            cols: *cols,
+            elements: elements(items),
+        },
+        Mir::Cell {
+            rows,
+            cols,
+            elements: items,
+        } => PropertyDefaultLiteral::Cell {
+            rows: *rows,
+            cols: *cols,
+            elements: elements(items),
+        },
+    }
 }
 
 pub(crate) fn class_declaration_instructions(

@@ -763,21 +763,42 @@ pub fn handle_register_class(
     Ok(None)
 }
 
+fn property_default_value(literal: PropertyDefaultLiteral) -> Value {
+    use runmat_runtime::class_registry::default_literal::{
+        default_cell_value, default_matrix_value,
+    };
+    let elements =
+        |elements: Vec<PropertyDefaultLiteral>| elements.into_iter().map(property_default_value);
+    match literal {
+        PropertyDefaultLiteral::Num(value) => Value::Num(value),
+        PropertyDefaultLiteral::Int(value) => Value::Int(value),
+        PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
+        PropertyDefaultLiteral::String(value) => Value::String(value.into()),
+        PropertyDefaultLiteral::CharRow(value) => {
+            Value::CharArray(runmat_value::CharArray::new_row(&value))
+        }
+        PropertyDefaultLiteral::Matrix {
+            rows,
+            cols,
+            elements: items,
+        } => default_matrix_value(rows, cols, elements(items).collect())
+            .expect("compiler folds class default arrays with a consistent shape"),
+        PropertyDefaultLiteral::Cell {
+            rows,
+            cols,
+            elements: items,
+        } => default_cell_value(rows, cols, elements(items).collect())
+            .expect("compiler folds class default cells with a consistent shape"),
+    }
+}
+
 pub(crate) fn checked_class_registration(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
 ) -> runmat_runtime::class_registry::CheckedClassRegistration<
     runmat_runtime::class_registry::DirectSuperclasses,
 > {
     let registration = registration.map_properties(|property| {
-        let default_value = property.default_literal.map(|literal| match literal {
-            PropertyDefaultLiteral::Num(value) => Value::Num(value),
-            PropertyDefaultLiteral::Int(value) => Value::Int(value),
-            PropertyDefaultLiteral::Bool(value) => Value::Bool(value),
-            PropertyDefaultLiteral::String(value) => Value::String(value.into()),
-            PropertyDefaultLiteral::CharRow(value) => {
-                Value::CharArray(runmat_value::CharArray::new_row(&value))
-            }
-        });
+        let default_value = property.default_literal.map(property_default_value);
         crate::object::class_def::RuntimeClassPropertyRegistration {
             is_hidden: property.is_hidden,
             is_abstract: property.is_abstract,
