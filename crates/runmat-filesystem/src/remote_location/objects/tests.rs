@@ -1,8 +1,10 @@
-//! Folder and version semantics of the browser provider, over an in-memory
-//! bucket (the service clients are tested in the browser suite).
+//! The shared file semantics over an in-memory bucket: the object contract
+//! (the same one the native transport runs on emulators and the browser
+//! transports run in headless Chrome) and the pinned-read variants.
 use super::*;
 use futures::executor::block_on;
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -11,6 +13,9 @@ struct MemoryBucket {
     generation: Mutex<u64>,
     /// Behave like a service that ignores `If-Match` on reads.
     ignore_if_match: bool,
+    /// Behave like a service without conditional reads or ETags (HDFS):
+    /// versions are modification times.
+    no_etags: bool,
 }
 
 impl MemoryBucket {
@@ -28,7 +33,9 @@ impl ObjectApi for MemoryBucket {
             .get(key)
             .map(|(bytes, g)| ObjectHead {
                 size: bytes.len() as u64,
-                etag: Some(Self::etag(*g)),
+                etag: (!self.no_etags).then(|| Self::etag(*g)),
+                modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(*g)),
+                folder: false,
             }))
     }
 
@@ -98,14 +105,51 @@ impl ObjectApi for MemoryBucket {
         }
         Ok(page)
     }
+
+    fn conditional_reads(&self) -> bool {
+        !self.no_etags
+    }
 }
 
-fn provider() -> (BrowserObjectProvider, Arc<MemoryBucket>) {
+fn provider() -> (ObjectFsProvider, Arc<MemoryBucket>) {
     let bucket = Arc::new(MemoryBucket::default());
     (
-        BrowserObjectProvider::new(Arc::clone(&bucket) as Arc<dyn ObjectApi>),
+        ObjectFsProvider::new(Arc::clone(&bucket) as Arc<dyn ObjectApi>),
         bucket,
     )
+}
+
+#[test]
+fn the_object_contract_holds_in_memory() {
+    for scheme_root in ["s3://b", "gs://b", "wasbs://c@acct"] {
+        let (fs, bucket) = provider();
+        let skipped = block_on(crate::remote_location::contract::run(
+            &fs,
+            &format!("{scheme_root}/contract"),
+        ))
+        .unwrap();
+        assert_eq!(skipped, Default::default());
+        assert!(bucket.objects.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn the_object_contract_holds_with_time_versions() {
+    let bucket = Arc::new(MemoryBucket {
+        no_etags: true,
+        ..Default::default()
+    });
+    let fs = ObjectFsProvider::new(Arc::clone(&bucket) as Arc<dyn ObjectApi>);
+    let skipped = block_on(crate::remote_location::contract::run(
+        &fs,
+        "hdfs://nn:8020/contract",
+    ))
+    .unwrap();
+    assert_eq!(skipped, Default::default());
+    let path = p("hdfs://nn:8020/t.csv");
+    block_on(fs.write(&path, b"abc")).unwrap();
+    let (version, _) = block_on(fs.input_version(&path)).unwrap();
+    assert!(version.starts_with("mtime:"), "{version}");
 }
 
 fn p(text: &str) -> PathBuf {
@@ -274,7 +318,7 @@ fn pinned_reads_check_the_returned_etag_when_if_match_is_ignored() {
         ignore_if_match: true,
         ..Default::default()
     });
-    let fs = BrowserObjectProvider::new(Arc::clone(&bucket) as Arc<dyn ObjectApi>);
+    let fs = ObjectFsProvider::new(Arc::clone(&bucket) as Arc<dyn ObjectApi>);
     block_on(async {
         let path = p("gs://b/t.csv");
         fs.write(&path, b"abcd").await.unwrap();

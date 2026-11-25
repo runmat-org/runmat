@@ -146,6 +146,24 @@ fn exercise(root: &str) {
     assert!(runmat_filesystem::FsPathNamespace::NativeOs.is_absolute(Path::new(&file)));
 }
 
+/// The shared object contract (`remote_location::contract`), the same checks
+/// the browser transports run in headless Chrome, through the native
+/// transport. Native storage clients can pin every object (ETag, or time and
+/// length on HDFS), so no pinned check may be skipped.
+fn contract(root: &str) {
+    let base = unique(root);
+    let (provider, _) = runmat_filesystem::remote_location::route(Path::new(&base))
+        .expect("a remote location")
+        .expect("a backend");
+    let skipped = futures::executor::block_on(runmat_filesystem::remote_location::contract::run(
+        provider.as_ref(),
+        &base,
+    ))
+    .unwrap_or_else(|failure| panic!("{root}: {failure}"));
+    eprintln!("{root}: contract passed; skipped {skipped:?}");
+    assert_eq!(skipped.pinned_reads, None, "{root}");
+}
+
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
@@ -160,6 +178,7 @@ fn s3_locations() {
     set_remote_setting("AWS_SECRET_ACCESS_KEY", Some("testing".into()));
     set_remote_setting("AWS_DEFAULT_REGION", Some("us-east-1".into()));
     exercise("s3://rmtest");
+    contract("s3://rmtest");
 }
 
 #[test]
@@ -169,6 +188,7 @@ fn gs_locations() {
     };
     set_remote_setting("STORAGE_EMULATOR_HOST", Some(endpoint));
     exercise("gs://rmtest");
+    contract("gs://rmtest");
 }
 
 #[test]
@@ -179,6 +199,7 @@ fn wasbs_locations() {
     set_remote_setting("AZURE_STORAGE_BLOB_ENDPOINT", Some(endpoint));
     set_remote_setting("MW_WASB_SECRET_KEY", env("RUNMAT_TEST_WASBS_KEY"));
     exercise("wasbs://rmtest@devstoreaccount1");
+    contract("wasbs://rmtest@devstoreaccount1");
 }
 
 #[test]
@@ -187,4 +208,5 @@ fn hdfs_locations() {
         return;
     };
     exercise(&format!("hdfs://{name_node}/data"));
+    contract(&format!("hdfs://{name_node}/data"));
 }

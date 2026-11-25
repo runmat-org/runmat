@@ -1,19 +1,30 @@
-//! File handles and staged outputs over one storage object.
+//! Open file handles and staged outputs over one object.
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use opendal::Operator;
 
-use super::{block, put, spawn, store_error, CHUNK_BYTES};
-use crate::remote_location::RemoteLocation;
+use super::{offload, ObjectApi, Objects, BLOCK_BYTES};
+use crate::remote_location::{changed, RemoteLocation};
 use crate::{FileHandle, FsFileType, FsMetadata, FsPublicationFailure, FsStagedOutput};
 
-/// A staged replacement: bytes collect locally and publish with one upload.
+/// A staged replacement: bytes collect in memory and publish with one upload,
+/// so a failed upload leaves the previous object in place.
 pub(super) struct StagedObject {
-    pub(super) operator: Operator,
-    pub(super) location: RemoteLocation,
-    pub(super) data: Vec<u8>,
+    objects: Arc<Objects>,
+    location: RemoteLocation,
+    data: Vec<u8>,
+}
+
+impl StagedObject {
+    pub(super) fn new(objects: Arc<Objects>, location: RemoteLocation) -> Self {
+        Self {
+            objects,
+            location,
+            data: Vec::new(),
+        }
+    }
 }
 
 #[async_trait(?Send)]
@@ -29,12 +40,11 @@ impl FsStagedOutput for StagedObject {
 
     async fn publish(self: Box<Self>) -> Result<(), FsPublicationFailure> {
         let StagedObject {
-            operator,
+            objects,
             location,
             data,
         } = *self;
-        // A failed single upload leaves the previous object in place.
-        spawn(put(operator, location, data))
+        offload(&objects, move |objects| objects.write(&location, &data))
             .await
             .map_err(FsPublicationFailure::not_published)
     }
@@ -42,7 +52,7 @@ impl FsStagedOutput for StagedObject {
 
 /// A read-only handle that fetches the object in blocks as it is read.
 pub(super) struct ObjectReader {
-    operator: Operator,
+    api: Arc<dyn ObjectApi>,
     location: RemoteLocation,
     metadata: FsMetadata,
     position: u64,
@@ -51,9 +61,13 @@ pub(super) struct ObjectReader {
 }
 
 impl ObjectReader {
-    pub(super) fn new(operator: Operator, location: RemoteLocation, metadata: FsMetadata) -> Self {
+    pub(super) fn new(
+        api: Arc<dyn ObjectApi>,
+        location: RemoteLocation,
+        metadata: FsMetadata,
+    ) -> Self {
         Self {
-            operator,
+            api,
             location,
             metadata,
             position: 0,
@@ -61,38 +75,32 @@ impl ObjectReader {
             block: Vec::new(),
         }
     }
-
-    fn fill(&mut self) -> io::Result<()> {
-        let len = self.metadata.len();
-        let start = self.position;
-        let end = (start + CHUNK_BYTES as u64).min(len);
-        let (op, location) = (self.operator.clone(), self.location.clone());
-        self.block = block(async move {
-            op.read_with(&location.key)
-                .range(start..end)
-                .await
-                .map(|buffer| buffer.to_vec())
-                .map_err(|err| store_error(&location, err))
-        })?;
-        self.block_start = start;
-        Ok(())
-    }
 }
 
 impl Read for ObjectReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() || self.position >= self.metadata.len() {
+        let size = self.metadata.len();
+        if self.position >= size || buf.is_empty() {
             return Ok(0);
         }
-        let in_block = self.position >= self.block_start
-            && self.position < self.block_start + self.block.len() as u64;
-        if !in_block {
-            self.fill()?;
+        let block_end = self.block_start + self.block.len() as u64;
+        if self.position < self.block_start || self.position >= block_end {
+            let end = (self.position + BLOCK_BYTES).min(size);
+            self.block = match self
+                .api
+                .get(&self.location.key, Some(self.position..end), None)?
+            {
+                Some((bytes, _)) => bytes,
+                None => return Err(changed(&self.location)),
+            };
+            self.block_start = self.position;
+            if self.block.is_empty() {
+                return Ok(0);
+            }
         }
         let offset = (self.position - self.block_start) as usize;
-        let available = &self.block[offset..];
-        let amount = available.len().min(buf.len());
-        buf[..amount].copy_from_slice(&available[..amount]);
+        let amount = (self.block.len() - offset).min(buf.len());
+        buf[..amount].copy_from_slice(&self.block[offset..offset + amount]);
         self.position += amount as u64;
         Ok(amount)
     }
@@ -117,10 +125,10 @@ impl Seek for ObjectReader {
             SeekFrom::Start(offset) => Some(offset),
             SeekFrom::End(offset) => self.metadata.len().checked_add_signed(offset),
             SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
-        };
-        self.position = target
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
-        Ok(self.position)
+        }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
+        self.position = target;
+        Ok(target)
     }
 }
 
@@ -131,29 +139,40 @@ impl FileHandle for ObjectReader {
     }
 }
 
-/// A writable handle: the object's bytes live in memory and upload as one
-/// object on flush and on close.
+/// A writable handle: the object's bytes in memory, uploaded as one object on
+/// flush and on close.
 pub(super) struct ObjectWriter {
-    pub(super) operator: Operator,
-    pub(super) location: RemoteLocation,
-    pub(super) data: Vec<u8>,
-    pub(super) position: usize,
-    pub(super) append: bool,
-    pub(super) dirty: bool,
+    objects: Arc<Objects>,
+    location: RemoteLocation,
+    data: Vec<u8>,
+    position: usize,
+    append: bool,
+    dirty: bool,
 }
 
 impl ObjectWriter {
-    fn upload(&mut self) -> io::Result<()> {
-        if !self.dirty {
-            return Ok(());
+    pub(super) fn new(
+        objects: Arc<Objects>,
+        location: RemoteLocation,
+        data: Vec<u8>,
+        append: bool,
+        dirty: bool,
+    ) -> Self {
+        Self {
+            objects,
+            location,
+            position: if append { data.len() } else { 0 },
+            data,
+            append,
+            dirty,
         }
-        let (op, location, data) = (
-            self.operator.clone(),
-            self.location.clone(),
-            self.data.clone(),
-        );
-        block(put(op, location, data))?;
-        self.dirty = false;
+    }
+
+    fn upload(&mut self) -> io::Result<()> {
+        if self.dirty {
+            self.objects.write(&self.location, &self.data)?;
+            self.dirty = false;
+        }
         Ok(())
     }
 }
@@ -194,9 +213,8 @@ impl Seek for ObjectWriter {
             SeekFrom::Start(offset) => Some(offset),
             SeekFrom::End(offset) => (self.data.len() as u64).checked_add_signed(offset),
             SeekFrom::Current(offset) => (self.position as u64).checked_add_signed(offset),
-        };
-        let target = target
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
+        }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
         self.position = usize::try_from(target)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "seek out of range"))?;
         Ok(target)
@@ -218,12 +236,12 @@ impl FileHandle for ObjectWriter {
         if !self.dirty {
             return Ok(());
         }
-        let (op, location, data) = (
-            self.operator.clone(),
-            self.location.clone(),
-            self.data.clone(),
-        );
-        spawn(put(op, location, data)).await?;
+        let location = self.location.clone();
+        let data = self.data.clone();
+        offload(&self.objects, move |objects| {
+            objects.write(&location, &data)
+        })
+        .await?;
         self.dirty = false;
         Ok(())
     }

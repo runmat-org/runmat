@@ -295,6 +295,21 @@ async fn failures(context: &RuntimeContext, base: &str) -> Vec<String> {
     unexpected
 }
 
+/// The shared object contract (`remote_location::contract`), the same checks
+/// the native transport runs on emulators, through the browser transport.
+async fn contract(
+    base: &str,
+) -> Result<runmat_filesystem::remote_location::contract::Skipped, String> {
+    let (provider, _) = runmat_filesystem::remote_location::route(std::path::Path::new(base))
+        .ok_or_else(|| format!("{base} is not a remote location"))?
+        .map_err(|err| err.to_string())?;
+    let skipped = runmat_filesystem::remote_location::contract::run(provider.as_ref(), base)
+        .await
+        .map_err(|failure| format!("{base} contract: {failure}"))?;
+    wasm_bindgen_test::console_log!("{base} contract passed; skipped {skipped:?}");
+    Ok(skipped)
+}
+
 /// The objects of a folder, pinned by ETag, as the host lists run inputs.
 async fn pinned_listing(base: &str) -> Result<(), String> {
     vfs::write_async(format!("{base}/pin/a.csv"), b"1,2\n")
@@ -330,6 +345,22 @@ async fn signed_object_storage_in_the_browser() {
     for scheme in ["s3", "gs"] {
         let base = format!("{scheme}://rmtest/browser-{stamp}");
         unexpected.extend(failures(&context, &base).await);
+        match contract(&format!("{scheme}://rmtest/contract-{stamp}")).await {
+            // The emulators expose no ETag to the page, so pinning is skipped
+            // with the message that names the CORS rule; gs:// cannot create
+            // only if absent in the browser.
+            Ok(skipped) => {
+                if let Some(message) = &skipped.pinned_reads {
+                    if !message.contains("is ETag an exposed CORS header?") {
+                        unexpected.push(format!("{scheme} contract pinning: {message}"));
+                    }
+                }
+                if scheme == "s3" && skipped.atomic_create.is_some() {
+                    unexpected.push(format!("s3 contract: {:?}", skipped.atomic_create));
+                }
+            }
+            Err(message) => unexpected.push(message),
+        }
     }
     // Pinning needs the ETag header exposed by the bucket's CORS rule. The S3
     // emulator answers preflights but sends no Access-Control-Expose-Headers,
@@ -373,6 +404,11 @@ async fn azure_blob_storage_with_a_sas_token_in_the_browser() {
     let stamp = js_sys::Date::now() as u64;
     let base = format!("wasbs://rmtest@devstoreaccount1/browser-{stamp}");
     let mut unexpected = failures(&context, &base).await;
+    match contract(&format!("wasbs://rmtest@devstoreaccount1/contract-{stamp}")).await {
+        Ok(skipped) if skipped == Default::default() => {}
+        Ok(skipped) => unexpected.push(format!("wasbs contract skipped {skipped:?}")),
+        Err(message) => unexpected.push(message),
+    }
     if let Err(message) = pinned_listing(&base).await {
         unexpected.push(format!("wasbs pinned listing: {message}"));
     }

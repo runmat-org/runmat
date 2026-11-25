@@ -21,9 +21,13 @@
 
 #[cfg(any(test, target_arch = "wasm32"))]
 mod browser;
+#[cfg(any(test, feature = "test-contract"))]
+#[doc(hidden)]
+pub mod contract;
 pub mod credentials;
 #[cfg(not(target_arch = "wasm32"))]
 mod object_store;
+mod objects;
 mod server_project;
 
 use std::fmt;
@@ -350,16 +354,16 @@ HDFS has no browser access; read it in RunMat Desktop or the CLI"
     // Construction may connect (HDFS) or look up a project; do it unlocked.
     let provider: Arc<dyn FsProvider> = match &key {
         #[cfg(not(target_arch = "wasm32"))]
-        Key::Object(config) => Arc::new(object_store::ObjectStoreProvider::new(config.clone())?),
+        Key::Object(config) => Arc::new(object_store::provider(config.clone(), location.clone())?),
         Key::Server(project) => {
             Arc::new(server_project::ServerProjectProvider::new(project.clone())?)
         }
         #[cfg(target_arch = "wasm32")]
-        Key::Signed(bucket) => Arc::new(browser::BrowserObjectProvider::new(Arc::new(
+        Key::Signed(bucket) => Arc::new(objects::ObjectFsProvider::new(Arc::new(
             browser::signed::SignedObjectApi::new(bucket.clone()),
         ))),
         #[cfg(target_arch = "wasm32")]
-        Key::Sas(container) => Arc::new(browser::BrowserObjectProvider::new(Arc::new(
+        Key::Sas(container) => Arc::new(objects::ObjectFsProvider::new(Arc::new(
             browser::sas::SasObjectApi::new(container.clone()),
         ))),
     };

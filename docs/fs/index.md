@@ -181,7 +181,7 @@ Native providers map these to local manifest and chunk files. Remote providers m
 
 ## Remote Locations in the Browser
 
-File functions take `s3://`, `gs://`, `wasbs://` and `runmat-server://` locations in the browser as well as natively. In the browser the run's worker sends synchronous requests straight to the storage service. `hdfs://` is available only in RunMat Desktop and the CLI.
+File functions take `s3://`, `gs://`, `wasbs://` and `runmat-server://` locations in the browser as well as natively. In the browser the run's worker sends synchronous requests straight to the storage service. `hdfs://` is available only in RunMat Desktop and the CLI. The browser and native backends share one set of folder and file rules (a folder is a key prefix with an optional `key/` marker object, a file rename copies and deletes, pinned reads check the recorded version); only the transport differs.
 
 | Scheme | How requests are authorized | Host settings |
 |---|---|---|
@@ -189,7 +189,7 @@ File functions take `s3://`, `gs://`, `wasbs://` and `runmat-server://` location
 | `wasbs://`, `wasb://` | A shared access signature (SAS) token is appended to every request. | `remoteLocations.azureSasToken`, or `AZURE_STORAGE_SAS_TOKEN`; `AZURE_STORAGE_BLOB_ENDPOINT` for an emulator or custom domain |
 | `runmat-server://` | The signed-in session token. | `remoteLocations: { serverUrl, token }` |
 
-An organization admin adds a storage connection with `PUT /v1/orgs/{org_id}/storage-connections/{s3|gs}/{bucket}`: the endpoint (omit it for the provider's public endpoint), the region, `read_only` or `read_write` access, and an access key (an S3 access key, or a Cloud Storage HMAC key). The server seals the secret with its credential encryption key and never returns it. Members of the project's organization can then ask for signed URLs, which last 300 seconds by default and 900 at most. The server refuses writes through a read-only connection (403), buckets without a connection (404), and callers outside the organization.
+An organization admin adds a storage connection in Settings → Organization → Storage (Add bucket), or with `PUT /v1/orgs/{org_id}/storage-connections/{s3|gs}/{bucket}`: the endpoint (omit it for the provider's public endpoint), the region, `read_only` or `read_write` access, and an access key (an S3 access key, or a Cloud Storage HMAC key). The server seals the secret with its credential encryption key and never returns it. Members of the project's organization can then ask for signed URLs, which last 300 seconds by default and 900 at most. The server refuses writes through a read-only connection (403), buckets without a connection (404), and callers outside the organization.
 
 Each bucket or container must allow the page's origin (CORS). Without the rule, the browser blocks every request and the file function reports a network or CORS failure.
 

@@ -59,9 +59,17 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 
+[features]
+# The object-storage contract (`remote_location::contract`) for transport tests.
+test-contract = []
+
 [dev-dependencies]
 tempfile = "3.10"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tokio = { version = "1.36", features = ["macros", "rt-multi-thread"] }
 axum = "0.7"
+
+[[test]]
+name = "remote_locations"
+required-features = ["test-contract"]

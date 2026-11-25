@@ -167,13 +167,13 @@ impl ObjectApi for SignedObjectApi {
         let response = self.send(&signed, &[], None, &what)?;
         match response.status {
             404 => Ok(None),
-            _ if response.ok() => Ok(Some(ObjectHead {
-                size: response
+            _ if response.ok() => Ok(Some(ObjectHead::object(
+                response
                     .header("Content-Length")
                     .and_then(|len| len.trim().parse().ok())
                     .unwrap_or(0),
-                etag: response.header("ETag"),
-            })),
+                response.header("ETag"),
+            ))),
             _ => Err(response.error(&what)),
         }
     }
@@ -261,5 +261,9 @@ impl ObjectApi for SignedObjectApi {
             return Err(response.error(&what));
         }
         Ok(parse_list_bucket(&response.text()))
+    }
+
+    fn missing_version_hint(&self) -> Option<&'static str> {
+        Some("is ETag an exposed CORS header?")
     }
 }

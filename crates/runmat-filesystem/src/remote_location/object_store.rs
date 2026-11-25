@@ -1,35 +1,30 @@
-//! Object storage (`s3://`, `gs://`, `wasbs://`, `hdfs://`) as one provider.
+//! The native object transport (`s3://`, `gs://`, `wasbs://`, `hdfs://`):
+//! one storage operator (the `opendal` crate) per resolved [`StoreConfig`],
+//! offered to the shared file semantics in [`super::objects`] as an
+//! [`ObjectApi`].
 //!
-//! Every scheme maps to one storage operator (the `opendal` crate) configured by
-//! [`StoreConfig`]; the file semantics live here once:
-//! - a folder is a key prefix: it exists when it has a marker object
-//!   (`key/`) or any object below it;
-//! - reads stream in ranges ([`ObjectReader`]); writes stage locally and
-//!   publish with one upload (multipart above the chunk size), so readers
-//!   never see a partial object;
-//! - errors keep their kind (`NotFound`, `PermissionDenied`, ...) and name
-//!   the location.
+//! Transport details stay here: large objects upload in parts, services with
+//! real folders (HDFS) create them, server-side copy and rename where the
+//! service has them, and errors keep their kind (`NotFound`,
+//! `PermissionDenied`, ...) and name the location.
 
-use std::ffi::OsString;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::ops::Range;
 
-use async_trait::async_trait;
 use once_cell::sync::Lazy;
 use opendal::{ErrorKind as StoreErrorKind, Operator};
 
+use super::objects::{ListPage, ObjectApi, ObjectFsProvider, ObjectHead};
 use super::{RemoteLocation, RemoteScheme};
-use crate::{
-    AtomicCreateResult, AtomicReplaceOutcome, DirEntry, FileHandle, FsFileType, FsMetadata,
-    FsProvider, FsStagedOutput, OpenFlags, PublicationDurability,
-};
 
-/// Upload part size and read block size.
+mod config;
+pub use config::StoreConfig;
+
+/// Upload part size.
 const CHUNK_BYTES: usize = 8 * 1024 * 1024;
 
 /// The storage clients need an async I/O reactor. File calls arrive on
-/// arbitrary threads and executors, so operations run on this runtime and the
-/// caller awaits (or blocks on) the join handle.
+/// arbitrary threads and executors, so operations run on this runtime.
 static RUNTIME: Lazy<tokio::runtime::Runtime> = Lazy::new(|| {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -39,18 +34,8 @@ static RUNTIME: Lazy<tokio::runtime::Runtime> = Lazy::new(|| {
         .expect("remote storage runtime")
 });
 
-async fn spawn<T: Send + 'static>(
-    future: impl std::future::Future<Output = io::Result<T>> + Send + 'static,
-) -> io::Result<T> {
-    RUNTIME
-        .spawn(future)
-        .await
-        .map_err(|err| io::Error::other(format!("remote storage task failed: {err}")))?
-}
-
-/// Run an operation from synchronous code (handles, construction). The
-/// caller may itself be inside an executor, so wait on a channel rather than
-/// a nested executor.
+/// Run an operation from synchronous code. The caller may itself be inside
+/// an executor, so wait on a channel rather than a nested executor.
 fn block<T: Send + 'static>(
     future: impl std::future::Future<Output = io::Result<T>> + Send + 'static,
 ) -> io::Result<T> {
@@ -87,555 +72,195 @@ fn store_error(location: &RemoteLocation, err: opendal::Error) -> io::Error {
     io::Error::new(kind, message)
 }
 
-fn parse(path: &Path) -> io::Result<RemoteLocation> {
-    RemoteLocation::from_path(path)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("'{}' is not a remote location", path.display()),
-        )
-    })
+/// The provider of one resolved configuration: the shared semantics over
+/// this configuration's operator.
+pub(crate) fn provider(config: StoreConfig, base: RemoteLocation) -> io::Result<ObjectFsProvider> {
+    // Building the HDFS client connects; do it on the storage runtime.
+    let operator = block(async move { config.operator() })?;
+    Ok(ObjectFsProvider::new(std::sync::Arc::new(OperatorApi {
+        operator,
+        base: base.with_key(String::new()),
+    })))
 }
 
-fn dir_key(key: &str) -> String {
-    if key.is_empty() {
-        String::new()
-    } else {
-        format!("{key}/")
-    }
-}
-
-mod config;
-mod handles;
-mod versions;
-pub use config::StoreConfig;
-use handles::{ObjectReader, ObjectWriter, StagedObject};
-
-/// One provider per resolved [`StoreConfig`]; it serves full-URL paths.
-pub struct ObjectStoreProvider {
+/// One operator, with the bucket (or container, or name node) it serves.
+struct OperatorApi {
     operator: Operator,
+    base: RemoteLocation,
 }
 
-impl ObjectStoreProvider {
-    pub fn new(config: StoreConfig) -> io::Result<Self> {
-        // Building the HDFS client connects; do it on the storage runtime.
-        let operator = block(async move { config.operator() })?;
-        Ok(Self { operator })
-    }
-
-    fn located(&self, path: &Path) -> io::Result<(Operator, RemoteLocation)> {
-        Ok((self.operator.clone(), parse(path)?))
-    }
-
-    async fn stat(&self, path: &Path) -> io::Result<FsMetadata> {
-        let (op, location) = self.located(path)?;
-        spawn(async move { stat_location(&op, &location).await }).await
-    }
-
-    async fn list(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
-        let (op, location) = self.located(path)?;
-        spawn(async move {
-            let prefix = dir_key(&location.key);
-            let entries = op
-                .list(&prefix)
-                .await
-                .map_err(|err| store_error(&location, err))?;
-            let mut out = Vec::new();
-            for entry in entries {
-                let full = entry.path();
-                let relative = full.strip_prefix(&prefix).unwrap_or(full);
-                let is_dir = relative.ends_with('/');
-                let name = relative.trim_end_matches('/');
-                if name.is_empty() {
-                    continue;
-                }
-                let child = location.with_key(format!("{prefix}{name}"));
-                out.push(DirEntry::new(
-                    child.to_path(),
-                    OsString::from(name),
-                    if is_dir {
-                        FsFileType::Directory
-                    } else {
-                        FsFileType::File
-                    },
-                ));
-            }
-            if out.is_empty() && !location.key.is_empty() {
-                // An empty listing: a missing folder, an empty folder marker,
-                // or a file.
-                let meta = stat_location(&op, &location).await?;
-                if !meta.is_dir() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::NotADirectory,
-                        format!("'{location}' is a file, not a folder"),
-                    ));
-                }
-            }
-            Ok(out)
-        })
-        .await
+impl OperatorApi {
+    fn error(&self, key: &str, err: opendal::Error) -> io::Error {
+        store_error(&self.base.with_key(key.trim_end_matches('/')), err)
     }
 }
 
-async fn stat_location(op: &Operator, location: &RemoteLocation) -> io::Result<FsMetadata> {
-    if location.key.is_empty() {
-        return Ok(FsMetadata::new(FsFileType::Directory, 0, None, false));
-    }
-    match op.stat(&location.key).await {
-        Ok(meta) if meta.is_file() => {
-            return Ok(FsMetadata::new(
-                FsFileType::File,
-                meta.content_length(),
-                meta.last_modified().map(Into::into),
-                false,
-            ))
+impl ObjectApi for OperatorApi {
+    fn head(&self, key: &str) -> io::Result<Option<ObjectHead>> {
+        let (op, owned) = (self.operator.clone(), key.to_owned());
+        let stat = block(async move { Ok(op.stat(&owned).await) })?;
+        match stat {
+            Ok(meta) => Ok(Some(ObjectHead {
+                size: meta.content_length(),
+                etag: meta.etag().map(str::to_owned),
+                modified: meta.last_modified().map(Into::into),
+                folder: !meta.is_file(),
+            })),
+            Err(err) if err.kind() == StoreErrorKind::NotFound => Ok(None),
+            Err(err) => Err(self.error(key, err)),
         }
-        Ok(_) => return Ok(FsMetadata::new(FsFileType::Directory, 0, None, false)),
-        Err(err) if err.kind() == StoreErrorKind::NotFound => {}
-        Err(err) => return Err(store_error(location, err)),
-    }
-    // A folder: a marker object or any object under the prefix. Listing
-    // decides; some services answer a stat of `prefix/` without checking.
-    let prefix = dir_key(&location.key);
-    let mut lister = op
-        .lister_with(&prefix)
-        .await
-        .map_err(|err| store_error(location, err))?;
-    use futures::TryStreamExt;
-    let found = lister
-        .try_next()
-        .await
-        .map_err(|err| store_error(location, err))?
-        .is_some();
-    if found {
-        Ok(FsMetadata::new(FsFileType::Directory, 0, None, false))
-    } else {
-        Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("'{location}' was not found"),
-        ))
-    }
-}
-
-async fn put(op: Operator, location: RemoteLocation, bytes: Vec<u8>) -> io::Result<()> {
-    let err = |e| store_error(&location, e);
-    // `gs://` storage takes a whole object (up to 5 TiB) in one media
-    // upload; the other services upload large objects in parts.
-    if bytes.len() <= CHUNK_BYTES || location.scheme == RemoteScheme::Gs {
-        op.write(&location.key, bytes).await.map_err(err)?;
-        return Ok(());
-    }
-    let mut writer = op
-        .writer_with(&location.key)
-        .chunk(CHUNK_BYTES)
-        .await
-        .map_err(err)?;
-    for chunk in bytes.chunks(CHUNK_BYTES) {
-        writer.write(chunk.to_vec()).await.map_err(err)?;
-    }
-    writer.close().await.map_err(err)?;
-    Ok(())
-}
-
-/// Create a folder. Services without folders get an empty marker object
-/// `key/`, so an empty folder is visible to listings.
-async fn make_dir(op: &Operator, location: &RemoteLocation) -> io::Result<()> {
-    let key = dir_key(&location.key);
-    let result = if op.info().full_capability().create_dir {
-        op.create_dir(&key).await
-    } else {
-        op.write(&key, Vec::<u8>::new()).await.map(|_| ())
-    };
-    result.map_err(|err| store_error(location, err))
-}
-
-fn not_a_file(location: &RemoteLocation) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::IsADirectory,
-        format!("'{location}' names a folder"),
-    )
-}
-
-#[async_trait(?Send)]
-impl FsProvider for ObjectStoreProvider {
-    fn path_namespace(&self) -> crate::FsPathNamespace {
-        crate::FsPathNamespace::VirtualRooted
     }
 
-    fn open(&self, path: &Path, flags: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
-        let (op, location) = self.located(path)?;
-        if location.key.is_empty() {
-            return Err(not_a_file(&location));
-        }
-        let writes = flags.write || flags.append || flags.create || flags.create_new;
-        if !writes {
-            let meta = {
-                let (op, location) = (op.clone(), location.clone());
-                block(async move { stat_location(&op, &location).await })?
-            };
-            if meta.is_dir() {
-                return Err(not_a_file(&location));
+    fn get(
+        &self,
+        key: &str,
+        range: Option<Range<u64>>,
+        if_match: Option<&str>,
+    ) -> io::Result<Option<(Vec<u8>, Option<String>)>> {
+        let (op, owned) = (self.operator.clone(), key.to_owned());
+        let if_match = if_match.map(str::to_owned);
+        let read = block(async move {
+            let mut read = op.read_with(&owned);
+            if let Some(range) = range {
+                read = read.range(range);
             }
-            return Ok(Box::new(ObjectReader::new(op, location, meta)));
+            if let Some(etag) = if_match {
+                read = read.if_match(&etag);
+            }
+            Ok(read.await.map(|buffer| buffer.to_vec()))
+        })?;
+        match read {
+            Ok(bytes) => Ok(Some((bytes, None))),
+            Err(err) if err.kind() == StoreErrorKind::ConditionNotMatch => Ok(None),
+            Err(err) => Err(self.error(key, err)),
         }
-        let existing = {
-            let (op, location) = (op.clone(), location.clone());
-            block(async move {
-                match stat_location(&op, &location).await {
-                    Ok(meta) if meta.is_dir() => Err(not_a_file(&location)),
-                    Ok(_) => Ok(true),
-                    Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
-                    Err(err) => Err(err),
+    }
+
+    fn put(&self, key: &str, bytes: &[u8], if_absent: bool) -> io::Result<bool> {
+        let (op, owned, bytes) = (self.operator.clone(), key.to_owned(), bytes.to_vec());
+        let gs = self.base.scheme == RemoteScheme::Gs;
+        if if_absent && !op.info().full_capability().write_with_if_not_exists {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "'{}': this storage cannot create an object only if absent",
+                    self.base.with_key(key)
+                ),
+            ));
+        }
+        let written = block(async move {
+            Ok(async {
+                if if_absent {
+                    op.write_with(&owned, bytes).if_not_exists(true).await?;
+                    return Ok(());
                 }
-            })?
+                // `gs://` storage takes a whole object (up to 5 TiB) in one
+                // media upload; the other services upload large objects in
+                // parts.
+                if bytes.len() <= CHUNK_BYTES || gs {
+                    op.write(&owned, bytes).await?;
+                    return Ok(());
+                }
+                let mut writer = op.writer_with(&owned).chunk(CHUNK_BYTES).await?;
+                for chunk in bytes.chunks(CHUNK_BYTES) {
+                    writer.write(chunk.to_vec()).await?;
+                }
+                writer.close().await?;
+                Ok::<(), opendal::Error>(())
+            }
+            .await)
+        })?;
+        match written {
+            Ok(()) => Ok(true),
+            Err(err) if if_absent && err.kind() == StoreErrorKind::ConditionNotMatch => Ok(false),
+            Err(err) => Err(self.error(key, err)),
+        }
+    }
+
+    fn delete(&self, key: &str) -> io::Result<()> {
+        let (op, owned) = (self.operator.clone(), key.to_owned());
+        match block(async move { Ok(op.delete(&owned).await) })? {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == StoreErrorKind::NotFound => Ok(()),
+            Err(err) => Err(self.error(key, err)),
+        }
+    }
+
+    fn list(&self, prefix: &str, delimited: bool, _token: Option<&str>) -> io::Result<ListPage> {
+        let (op, owned) = (self.operator.clone(), prefix.to_owned());
+        let listed = block(async move { Ok(op.list_with(&owned).recursive(!delimited).await) })?;
+        let entries = match listed {
+            Ok(entries) => entries,
+            // A prefix nothing is below (HDFS has no such folder).
+            Err(err) if err.kind() == StoreErrorKind::NotFound => Vec::new(),
+            Err(err) => return Err(self.error(prefix, err)),
         };
-        if flags.create_new && existing {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                format!("'{location}' already exists"),
-            ));
-        }
-        if !(existing || flags.create || flags.create_new) {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("'{location}' was not found"),
-            ));
-        }
-        let data = if existing && !flags.truncate && (flags.append || flags.read) {
-            let (op, location) = (op.clone(), location.clone());
-            block(async move {
-                op.read(&location.key)
-                    .await
-                    .map(|buffer| buffer.to_vec())
-                    .map_err(|err| store_error(&location, err))
-            })?
-        } else {
-            Vec::new()
-        };
-        Ok(Box::new(ObjectWriter {
-            operator: op,
-            location,
-            position: if flags.append { data.len() } else { 0 },
-            data,
-            append: flags.append,
-            dirty: !existing,
-        }))
-    }
-
-    async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        let (op, location) = self.located(path)?;
-        if location.key.is_empty() {
-            return Err(not_a_file(&location));
-        }
-        spawn(async move {
-            match op.read(&location.key).await {
-                Ok(buffer) => Ok(buffer.to_vec()),
-                Err(err) if err.kind() == StoreErrorKind::NotFound => {
-                    match stat_location(&op, &location).await {
-                        Ok(meta) if meta.is_dir() => Err(not_a_file(&location)),
-                        _ => Err(store_error(&location, err)),
-                    }
-                }
-                Err(err) => Err(store_error(&location, err)),
-            }
-        })
-        .await
-    }
-
-    async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
-        let (op, location) = self.located(path)?;
-        if location.key.is_empty() {
-            return Err(not_a_file(&location));
-        }
-        spawn(put(op, location, data.to_vec())).await
-    }
-
-    async fn remove_file(&self, path: &Path) -> io::Result<()> {
-        let (op, location) = self.located(path)?;
-        spawn(async move {
-            let meta = stat_location(&op, &location).await?;
-            if meta.is_dir() {
-                return Err(not_a_file(&location));
-            }
-            op.delete(&location.key)
-                .await
-                .map_err(|err| store_error(&location, err))
-        })
-        .await
-    }
-
-    async fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
-        self.stat(path).await
-    }
-
-    async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
-        self.stat(path).await
-    }
-
-    async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
-        self.list(path).await
-    }
-
-    async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
-        let location = parse(path)?;
-        self.stat(path).await?;
-        Ok(location.to_path())
-    }
-
-    async fn create_dir(&self, path: &Path) -> io::Result<()> {
-        let (op, location) = self.located(path)?;
-        spawn(async move {
-            match stat_location(&op, &location).await {
-                Ok(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        format!("'{location}' already exists"),
-                    ))
-                }
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => return Err(err),
-            }
-            make_dir(&op, &location).await
-        })
-        .await
-    }
-
-    async fn create_dir_all(&self, path: &Path) -> io::Result<()> {
-        let (op, location) = self.located(path)?;
-        if location.key.is_empty() {
-            return Ok(());
-        }
-        spawn(async move {
-            match stat_location(&op, &location).await {
-                Ok(meta) if meta.is_dir() => return Ok(()),
-                Ok(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        format!("'{location}' is a file"),
-                    ))
-                }
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-                Err(err) => return Err(err),
-            }
-            make_dir(&op, &location).await
-        })
-        .await
-    }
-
-    async fn remove_dir(&self, path: &Path) -> io::Result<()> {
-        let entries = self.list(path).await?;
-        if !entries.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::DirectoryNotEmpty,
-                format!("'{}' is not empty", path.display()),
-            ));
-        }
-        let (op, location) = self.located(path)?;
-        spawn(async move {
-            match op.delete(&dir_key(&location.key)).await {
-                Ok(()) => Ok(()),
-                Err(err) if err.kind() == StoreErrorKind::NotFound => Ok(()),
-                Err(err) => Err(store_error(&location, err)),
-            }
-        })
-        .await
-    }
-
-    async fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
-        let (op, location) = self.located(path)?;
-        if location.key.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("refusing to remove the whole of '{location}'"),
-            ));
-        }
-        spawn(async move {
-            let meta = stat_location(&op, &location).await?;
-            if !meta.is_dir() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotADirectory,
-                    format!("'{location}' is a file, not a folder"),
-                ));
-            }
-            // Delete object by object: batch delete endpoints differ by
-            // service and emulator.
-            let prefix = dir_key(&location.key);
-            let err = |e| store_error(&location, e);
-            let entries = op.list_with(&prefix).recursive(true).await.map_err(err)?;
-            let mut paths: Vec<String> =
-                entries.into_iter().map(|e| e.path().to_string()).collect();
-            // Children before their folders (longest paths first).
-            paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
-            for path in paths {
-                match op.delete(&path).await {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == StoreErrorKind::NotFound => {}
-                    Err(e) => return Err(err(e)),
-                }
-            }
-            match op.delete(&prefix).await {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == StoreErrorKind::NotFound => Ok(()),
-                Err(e) => Err(err(e)),
-            }
-        })
-        .await
-    }
-
-    async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        let (op, source) = self.located(from)?;
-        let target = parse(to)?;
-        if source.authority != target.authority || source.scheme != target.scheme {
-            return Err(io::Error::new(
-                io::ErrorKind::CrossesDevices,
-                format!("cannot rename '{source}' to '{target}' across storage locations"),
-            ));
-        }
-        spawn(async move {
-            let meta = stat_location(&op, &source).await?;
-            if meta.is_dir() {
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    format!("renaming the folder '{source}' is not supported; copy its files"),
-                ));
-            }
-            let capability = op.info().full_capability();
-            let err = |e| store_error(&source, e);
-            if capability.rename {
-                op.rename(&source.key, &target.key).await.map_err(err)
-            } else if capability.copy {
-                op.copy(&source.key, &target.key).await.map_err(err)?;
-                op.delete(&source.key).await.map_err(err)
+        let mut page = ListPage::default();
+        for entry in entries {
+            let key = entry.path().to_owned();
+            if delimited && key.ends_with('/') && key != prefix {
+                page.prefixes.push(key);
             } else {
-                let bytes = op.read(&source.key).await.map_err(err)?.to_vec();
-                put(op.clone(), target, bytes).await?;
-                op.delete(&source.key).await.map_err(err)
+                page.objects.push((key, entry.metadata().content_length()));
             }
-        })
-        .await
+        }
+        Ok(page)
     }
 
-    async fn rename_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
-        self.rename(from, to).await
-    }
-
-    async fn set_readonly(&self, path: &Path, _readonly: bool) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            format!(
-                "'{}': remote storage has no read-only attribute",
-                path.display()
-            ),
-        ))
-    }
-
-    /// One upload replaces the object as a whole; readers see the old or the
-    /// new object, never a part.
-    async fn atomic_replace(&self, path: &Path, bytes: &[u8]) -> io::Result<AtomicReplaceOutcome> {
-        self.write(path, bytes).await?;
-        Ok(AtomicReplaceOutcome {
-            durability: PublicationDurability::Durable,
-            durability_diagnostic: None,
-        })
-    }
-
-    async fn atomic_create_new(&self, path: &Path, bytes: &[u8]) -> io::Result<AtomicCreateResult> {
-        let (op, location) = self.located(path)?;
-        let bytes = bytes.to_vec();
-        spawn(async move {
-            if !op.info().full_capability().write_with_if_not_exists {
-                return Err(io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    format!("'{location}': this storage cannot create an object only if absent"),
-                ));
+    fn any_below(&self, prefix: &str) -> io::Result<bool> {
+        let (op, owned) = (self.operator.clone(), prefix.to_owned());
+        let found = block(async move {
+            use futures::TryStreamExt;
+            Ok(async {
+                let mut lister = op.lister_with(&owned).await?;
+                Ok::<bool, opendal::Error>(lister.try_next().await?.is_some())
             }
-            match op
-                .write_with(&location.key, bytes)
-                .if_not_exists(true)
-                .await
-            {
-                Ok(_) => Ok(AtomicCreateResult::Published {
-                    durability: PublicationDurability::Durable,
-                }),
-                Err(err) if err.kind() == StoreErrorKind::ConditionNotMatch => {
-                    let existing = op
-                        .read(&location.key)
-                        .await
-                        .map_err(|err| store_error(&location, err))?;
-                    Ok(AtomicCreateResult::Existing(existing.to_vec()))
-                }
-                Err(err) => Err(store_error(&location, err)),
-            }
-        })
-        .await
+            .await)
+        })?;
+        match found {
+            Ok(found) => Ok(found),
+            Err(err) if err.kind() == StoreErrorKind::NotFound => Ok(false),
+            Err(err) => Err(self.error(prefix, err)),
+        }
     }
 
-    fn supports_atomic_replace(&self) -> bool {
-        true
+    fn make_dir(&self, dir_key: &str) -> io::Result<()> {
+        if !self.operator.info().full_capability().create_dir {
+            return self.put(dir_key, &[], false).map(|_| ());
+        }
+        let (op, owned) = (self.operator.clone(), dir_key.to_owned());
+        block(async move { Ok(op.create_dir(&owned).await) })?
+            .map_err(|err| self.error(dir_key, err))
     }
 
-    async fn input_version(&self, path: &Path) -> io::Result<(String, u64)> {
-        let (op, location) = self.located(path)?;
-        spawn(async move { versions::current(&op, &location).await }).await
+    fn copy(&self, from: &str, to: &str) -> io::Result<()> {
+        if !self.operator.info().full_capability().copy {
+            let Some((bytes, _)) = self.get(from, None, None)? else {
+                return Err(io::Error::other(format!("'{from}' changed while copied")));
+            };
+            return self.put(to, &bytes, false).map(|_| ());
+        }
+        let (op, source, target) = (self.operator.clone(), from.to_owned(), to.to_owned());
+        block(async move { Ok(op.copy(&source, &target).await) })?
+            .map(|_| ())
+            .map_err(|err| self.error(from, err))
     }
 
-    async fn read_version(
-        &self,
-        path: &Path,
-        version: &str,
-        size: u64,
-        _snapshot: &str,
-    ) -> io::Result<Vec<u8>> {
-        let (op, location) = self.located(path)?;
-        let version = version.to_owned();
-        spawn(async move { versions::read(&op, &location, &version, size, 0..size).await }).await
+    fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        if !self.operator.info().full_capability().rename {
+            self.copy(from, to)?;
+            return self.delete(from);
+        }
+        let (op, source, target) = (self.operator.clone(), from.to_owned(), to.to_owned());
+        block(async move { Ok(op.rename(&source, &target).await) })?
+            .map_err(|err| self.error(from, err))
     }
 
-    async fn read_version_range(
-        &self,
-        path: &Path,
-        version: &str,
-        size: u64,
-        _snapshot: &str,
-        offset: u64,
-        length: usize,
-    ) -> io::Result<Vec<u8>> {
-        let (op, location) = self.located(path)?;
-        let version = version.to_owned();
-        let range = versions::extent(size, offset, length)?;
-        spawn(async move { versions::read(&op, &location, &version, size, range).await }).await
+    fn conditional_reads(&self) -> bool {
+        self.operator.info().full_capability().read_with_if_match
     }
 
-    fn supports_version_range_into(&self) -> bool {
-        true
-    }
-
-    fn read_version_range_into(
-        &self,
-        path: &Path,
-        version: &str,
-        size: u64,
-        _snapshot: &str,
-        offset: u64,
-        destination: &mut [u8],
-    ) -> io::Result<()> {
-        let (op, location) = self.located(path)?;
-        let version = version.to_owned();
-        let range = versions::extent(size, offset, destination.len())?;
-        let bytes =
-            block(async move { versions::read(&op, &location, &version, size, range).await })?;
-        destination.copy_from_slice(&bytes);
-        Ok(())
-    }
-
-    fn begin_staged_replace(
-        &self,
-        resolved_absolute_destination: &Path,
-    ) -> io::Result<Option<Box<dyn FsStagedOutput>>> {
-        let (operator, location) = self.located(resolved_absolute_destination)?;
-        Ok(Some(Box::new(StagedObject {
-            operator,
-            location,
-            data: Vec::new(),
-        })))
+    fn offload(&self, job: Box<dyn FnOnce() + Send>) {
+        RUNTIME.spawn_blocking(job);
     }
 }
