@@ -17,7 +17,9 @@ use std::sync::MutexGuard;
 use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
-use super::common::{default_figure, ERR_PLOTTING_UNAVAILABLE};
+#[cfg(test)]
+use super::common::default_figure;
+use super::common::ERR_PLOTTING_UNAVAILABLE;
 #[cfg(not(all(target_arch = "wasm32", feature = "plot-web")))]
 use super::engine::render_figure;
 pub(crate) use super::error::{
@@ -648,7 +650,10 @@ impl FigureState {
 
     fn blank(kind: FigureKind) -> Figure {
         match kind {
-            FigureKind::Plot => default_figure("", "", ""),
+            // A new Figure has no authored title or labels. Empty strings
+            // here would count as axes settings and draw default axes
+            // before anything is plotted.
+            FigureKind::Plot => Figure::new().with_grid(true),
             FigureKind::Ui => Figure::new_with_kind(kind),
         }
     }

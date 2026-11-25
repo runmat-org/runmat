@@ -5434,3 +5434,63 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(registry().link_axes_groups.is_empty());
     });
 }
+
+#[test]
+fn ordinary_figure_with_classic_controls_has_no_axes_until_plotted() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let host = Rc::new(Host::default());
+        let runtime = runtime.with_service_ports(
+            RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+        );
+        let _scope = runtime.enter();
+        let figure_args = [
+            Value::string("Name"),
+            Value::string("Classic controls"),
+            Value::string("Position"),
+            Value::Tensor(
+                runmat_value::Tensor::new(vec![700.0, 30.0, 360.0, 240.0], vec![1, 4]).unwrap(),
+            ),
+        ];
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&figure_args, Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let handle = current_figure_handle();
+        let describe = |figure: &runmat_plot::plots::Figure| {
+            format!(
+                "plots={} axes_count={} axes0={:?}",
+                figure.len(),
+                figure.axes_count(),
+                figure.axes_metadata(0)
+            )
+        };
+        let args = [
+            ordinary,
+            Value::string("Style"),
+            Value::string("pushbutton"),
+            Value::string("String"),
+            Value::string("Plot"),
+            Value::string("Position"),
+            Value::Tensor(
+                runmat_value::Tensor::new(vec![20.0, 180.0, 100.0, 26.0], vec![1, 4]).unwrap(),
+            ),
+        ];
+        futures::executor::block_on(create_classic_control(
+            &runtime,
+            FunctionArgumentView::from_slice(&args),
+        ))
+        .unwrap();
+        let figure = clone_figure(handle).unwrap();
+        assert_eq!(figure.kind(), FigureKind::Plot);
+        assert!(!figure.app_control_frames().is_empty());
+        assert!(!figure.draws_default_plot_area(), "{}", describe(&figure));
+        close_figure(Some(handle)).unwrap();
+    });
+}

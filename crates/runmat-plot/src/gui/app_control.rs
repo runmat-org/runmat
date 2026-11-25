@@ -50,9 +50,48 @@ pub fn paint_tree(
         None,
         interactive,
         activation,
-        |_, _, _, _, _, _| {},
+        |_, _, _, _, _, _| false,
         |_, _, _, _, _, _, _| {},
     )
+}
+
+/// Paint an edit field's box and committed text with no input. Every host
+/// paints a field this way unless its selected editor binding painted the
+/// live editor, so native and browser fields share one look.
+pub(crate) fn paint_passive_edit_field(
+    ui: &mut egui::Ui,
+    frame: &AppControlFrame,
+    bounds: Rect,
+    clip: Rect,
+    layer: Id,
+) {
+    let align = match frame.alignment {
+        crate::plots::app_control::AppTextAlignment::Left => egui::Align::Min,
+        crate::plots::app_control::AppTextAlignment::Center => egui::Align::Center,
+        crate::plots::app_control::AppTextAlignment::Right => egui::Align::Max,
+    };
+    let colors = ControlColors::for_visuals(ui.visuals());
+    let (background, text_color) = colors.edit_field_colors(frame);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
+        ui.set_clip_rect(clip);
+        colors.apply_field_visuals(ui.visuals_mut());
+        let mut text = frame.text.as_str();
+        let edit = if frame.editor_input == crate::plots::app_control::AppEditorInputMode::Multiline
+        {
+            egui::TextEdit::multiline(&mut text).desired_rows(1)
+        } else {
+            egui::TextEdit::singleline(&mut text)
+        };
+        ui.put(
+            bounds,
+            edit.id(layer.with(("passive-edit-field", frame.slot)))
+                .desired_width(bounds.width())
+                .horizontal_align(align)
+                .background_color(background)
+                .text_color(text_color)
+                .interactive(false),
+        );
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -67,7 +106,14 @@ pub(crate) fn paint_tree_with_editors(
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
-    mut editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+    mut editor: impl FnMut(
+        &mut egui::Ui,
+        &AppControlFrame,
+        Rect,
+        Rect,
+        Id,
+        &mut AppFrameGeometry,
+    ) -> bool,
     mut table_projection: impl FnMut(
         &egui::Ui,
         &UiTablePresentation,
@@ -100,7 +146,7 @@ pub(crate) fn paint_tree_with_editors(
     impl<'a, F, E, T> Layout<'a, F, E, T>
     where
         F: FnMut(AppControlActivation),
-        E: FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+        E: FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry) -> bool,
         T: FnMut(&egui::Ui, &UiTablePresentation, Rect, Rect, Rect, bool, &mut AppFrameGeometry),
     {
         fn secondary_enabled(&self, frame: &AppControlFrame) -> bool {
@@ -220,7 +266,9 @@ pub(crate) fn paint_tree_with_editors(
                         inner_position: Some(position),
                     },
                 );
-                (self.editor)(ui, frame, bounds, clipped, self.layer, &mut self.geometry);
+                if !(self.editor)(ui, frame, bounds, clipped, self.layer, &mut self.geometry) {
+                    paint_passive_edit_field(ui, frame, bounds, clipped, self.layer);
+                }
                 let region = [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y];
                 if !self.secondary_enabled(frame)
                     || !self.geometry.record_secondary_editor(frame.slot, region)
@@ -488,6 +536,14 @@ pub(crate) fn paint_tree_with_editors(
             let count = tabs().count();
             let header_clip = clip.intersect(header).intersect(ui.clip_rect());
             if count != 0 && header_clip.width() > 0.0 && header_clip.height() > 0.0 {
+                let strip_colors = *self
+                    .control_colors
+                    .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+                ui.painter().with_clip_rect(header_clip).rect_filled(
+                    header,
+                    CONTROL_STYLE.field_radius,
+                    strip_colors.strip,
+                );
                 for (index, tab) in tabs().enumerate() {
                     let f = index as f32 / count as f32;
                     let next = (index + 1) as f32 / count as f32;
@@ -531,36 +587,34 @@ pub(crate) fn paint_tree_with_editors(
                     let colors = *self
                         .control_colors
                         .get_or_init(|| ControlColors::from_palette(self.figure_palette));
-                    // The selected tab shares the body color and carries an
-                    // accent edge; the other tabs are raised buttons.
-                    let fill = if selected {
-                        colors.panel
-                    } else if response.as_ref().is_some_and(egui::Response::hovered) {
-                        colors.hovered
-                    } else {
-                        colors.fill
-                    };
+                    // Tabs are segments of a muted strip: the selected
+                    // tab is a raised field-colored segment, the others
+                    // show muted text that darkens on hover.
+                    let hovered = response.as_ref().is_some_and(egui::Response::hovered);
                     let painter = ui.painter().with_clip_rect(cell_clip);
-                    painter.rect_filled(cell, 4.0, fill);
-                    painter.rect_stroke(
-                        cell,
-                        4.0,
-                        egui::Stroke::new(1.0, colors.stroke),
-                        crate::overlay::OUTLINE_STROKE_KIND,
-                    );
+                    let segment = cell.shrink(CONTROL_STYLE.tab_inset);
                     if selected {
-                        let edge = Rect::from_min_max(
-                            cell.left_top() + vec2(1.0, 0.0),
-                            pos2(cell.right() - 1.0, cell.top() + 2.0),
-                        );
-                        painter.rect_filled(edge, 1.0, colors.accent);
+                        painter.rect_filled(segment, CONTROL_STYLE.small_radius, colors.field);
                     }
+                    if response.as_ref().is_some_and(egui::Response::has_focus) {
+                        painter.rect_stroke(
+                            segment,
+                            CONTROL_STYLE.small_radius,
+                            egui::Stroke::new(CONTROL_STYLE.focus_width, colors.ring),
+                            crate::overlay::OUTLINE_STROKE_KIND,
+                        );
+                    }
+                    let default_text = if selected || hovered {
+                        colors.text
+                    } else {
+                        colors.strip_text
+                    };
                     painter.text(
                         cell.center(),
                         Align2::CENTER_CENTER,
                         &tab.text,
                         FontId::proportional(tab.points as f32),
-                        tab.font_color.map_or(colors.text, rgb),
+                        tab.font_color.map_or(default_text, rgb),
                     );
                     if response
                         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
@@ -677,10 +731,10 @@ fn paint_tooltip(
         y.clamp(clip.top(), (clip.bottom() - size.y).max(clip.top())),
     );
     let rect = Rect::from_min_size(origin, size);
-    painter.rect_filled(rect, 4.0, colors.field);
+    painter.rect_filled(rect, CONTROL_STYLE.field_radius, colors.field);
     painter.rect_stroke(
         rect,
-        4.0,
+        CONTROL_STYLE.field_radius,
         egui::Stroke::new(1.0, colors.stroke),
         crate::overlay::OUTLINE_STROKE_KIND,
     );
@@ -856,7 +910,16 @@ fn paint_clipped(
     let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
     let response = (frame.kind.is_pressable() && interactive && frame.enabled)
         .then(|| ui.interact(clip, layer.with(frame.slot), Sense::click()));
-    let button_fill = if pressed
+    // A released state button uses the outline face; a pressed state button
+    // and a push button use the filled face.
+    let outline_face = matches!(frame.kind, AppControlKind::StateButton { value: false });
+    let button_fill = if outline_face {
+        if frame.enabled && response.as_ref().is_some_and(|response| response.hovered()) {
+            colors.strip
+        } else {
+            colors.field
+        }
+    } else if pressed
         || (frame.enabled
             && response
                 .as_ref()
@@ -869,13 +932,19 @@ fn paint_clipped(
         colors.fill
     };
     let outline = egui::Stroke::new(1.0, colors.stroke);
+    let style = &CONTROL_STYLE;
     let mut painter = ui.painter().with_clip_rect(clip);
     if frame.kind.has_styled_text() && !frame.enabled {
         painter.multiply_opacity(0.5);
     }
     if panel {
-        painter.rect_filled(rect, 4.0, frame.background_color.map_or(colors.panel, rgb));
-        painter.rect_stroke(rect, 4.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
+        let radius = style.panel_radius;
+        painter.rect_filled(
+            rect,
+            radius,
+            frame.background_color.map_or(colors.panel, rgb),
+        );
+        painter.rect_stroke(rect, radius, outline, crate::overlay::OUTLINE_STROKE_KIND);
     } else if check_box {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
@@ -887,24 +956,66 @@ fn paint_clipped(
             pos2(rect.left(), rect.center().y - size * 0.5),
             vec2(size, size),
         );
-        painter.rect_filled(mark, 2.0, colors.field);
-        painter.rect_stroke(mark, 2.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
-        if frame.kind.value() == Some(true) {
+        let checked = frame.kind.value() == Some(true);
+        let radius = style.small_radius;
+        painter.rect_filled(
+            mark,
+            radius,
+            if checked { colors.fill } else { colors.field },
+        );
+        painter.rect_stroke(
+            mark,
+            radius,
+            egui::Stroke::new(1.0, colors.fill),
+            crate::overlay::OUTLINE_STROKE_KIND,
+        );
+        if checked {
             let at = |x, y| mark.min + vec2(x * size, y * size);
-            let stroke = egui::Stroke::new((size * 0.12).max(1.0), colors.text);
+            let stroke = egui::Stroke::new((size * 0.12).max(1.0), colors.button_text);
             painter.line_segment([at(0.20, 0.49), at(0.42, 0.73)], stroke);
             painter.line_segment([at(0.42, 0.73), at(0.80, 0.26)], stroke);
         }
     } else if !label {
-        painter.rect_filled(rect, 4.0, frame.background_color.map_or(button_fill, rgb));
-        painter.rect_stroke(rect, 4.0, outline, crate::overlay::OUTLINE_STROKE_KIND);
+        let radius = style.button_radius;
+        painter.rect_filled(
+            rect,
+            radius,
+            frame.background_color.map_or(button_fill, rgb),
+        );
+        if outline_face {
+            painter.rect_stroke(
+                rect,
+                radius,
+                egui::Stroke::new(1.0, colors.input),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
+        if response.as_ref().is_some_and(egui::Response::has_focus) {
+            painter.rect_stroke(
+                rect.expand(style.focus_width),
+                radius + style.focus_width,
+                egui::Stroke::new(style.focus_width, colors.ring),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
     } else if let Some(color) = frame.background_color {
         painter.rect_filled(rect, 0.0, rgb(color));
     }
+    // A button's default text pairs with its default face; a button the
+    // user recolored keeps the ordinary text color.
+    let pressable_face =
+        !label && !check_box && !panel && !outline_face && frame.background_color.is_none();
     let color = if label {
         rgb(frame.label_font_color(|| colors.text_srgb))
     } else {
-        frame.font_color.map_or(colors.text, rgb)
+        frame.font_color.map_or(
+            if pressable_face {
+                colors.button_text
+            } else {
+                colors.text
+            },
+            rgb,
+        )
     };
     let text_left = rect.left() + check_mark_gutter(frame);
     if text_left < rect.right() {
@@ -1081,60 +1192,145 @@ fn rgb([r, g, b]: [f64; 3]) -> Color32 {
     Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 
-/// Opaque component colors from the effective Figure palette. The plot
-/// overlay clears egui's widget fills so the plot shows through, so app
-/// components draw their own chrome: a raised button face, an outline, an
-/// input field for check boxes, and the Figure color for panels.
+/// Desktop design tokens for one light/dark mode, as sRGB.
+struct ControlTokens {
+    background: [u8; 3],
+    primary: [u8; 3],
+    primary_foreground: [u8; 3],
+    muted: [u8; 3],
+    muted_foreground: [u8; 3],
+    border: [u8; 3],
+    input: [u8; 3],
+    ring: [u8; 3],
+}
+
+/// The default look of app controls on every host, in one table. The values
+/// follow the RunMat Desktop's own controls (its CSS design tokens and its
+/// button, input and tabs components). Properties a user sets, such as
+/// BackgroundColor, FontColor, FontName and FontSize, replace these
+/// defaults; a Figure's Color still fills the Figure and its panels.
+pub(crate) struct ControlStyle {
+    light: ControlTokens,
+    dark: ControlTokens,
+    /// Corner radius of push and state buttons (points).
+    pub(crate) button_radius: f32,
+    /// Corner radius of edit fields, tooltips and tab strips (points).
+    pub(crate) field_radius: f32,
+    /// Corner radius of check marks and tab buttons (points).
+    pub(crate) small_radius: f32,
+    /// Corner radius of panels and button groups (points).
+    pub(crate) panel_radius: f32,
+    /// Inset of tab buttons inside the tab strip (points).
+    pub(crate) tab_inset: f32,
+    /// Width of the keyboard focus ring (points).
+    pub(crate) focus_width: f32,
+    /// How far hover and press move a button face toward the background.
+    hover_mix: f32,
+    pressed_mix: f32,
+}
+
+pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
+    light: ControlTokens {
+        background: [255, 255, 255],
+        primary: [23, 23, 23],
+        primary_foreground: [250, 250, 250],
+        muted: [245, 245, 245],
+        muted_foreground: [115, 115, 115],
+        border: [229, 229, 229],
+        input: [229, 229, 229],
+        ring: [10, 10, 10],
+    },
+    dark: ControlTokens {
+        background: [9, 9, 11],
+        primary: [244, 244, 245],
+        primary_foreground: [24, 24, 27],
+        muted: [24, 24, 27],
+        muted_foreground: [161, 161, 170],
+        border: [39, 39, 42],
+        input: [63, 63, 70],
+        ring: [212, 212, 216],
+    },
+    button_radius: 4.0,
+    field_radius: 6.0,
+    small_radius: 4.0,
+    panel_radius: 8.0,
+    tab_inset: 4.0,
+    focus_width: 2.0,
+    hover_mix: 0.10,
+    pressed_mix: 0.20,
+};
+
+/// Opaque component colors for the effective Figure palette, from
+/// [`CONTROL_STYLE`]. The plot overlay clears egui's widget fills so the plot
+/// shows through, so app components draw their own chrome.
 #[derive(Clone, Copy)]
 pub(crate) struct ControlColors {
     fill: Color32,
     hovered: Color32,
     pressed: Color32,
+    button_text: Color32,
     stroke: Color32,
+    input: Color32,
     field: Color32,
     panel: Color32,
-    accent: Color32,
+    strip: Color32,
+    strip_text: Color32,
+    ring: Color32,
     text: Color32,
     text_srgb: [u8; 3],
 }
-
 impl ControlColors {
     pub(crate) fn from_palette(palette: &PlotThemeConfig) -> Self {
-        let background = palette.container_background_srgb();
-        let text_srgb = palette.text_srgb();
-        let mix = |to: [u8; 3], amount: f32| {
-            let [r, g, b] = std::array::from_fn(|index| {
-                let from = f32::from(background[index]);
-                (from + (f32::from(to[index]) - from) * amount).round() as u8
-            });
-            Color32::from_rgb(r, g, b)
-        };
         let light = palette.base_figure_palette() == crate::styling::FigureThemeMode::Light;
-        let (white, black) = ([255; 3], [0; 3]);
+        let tokens = if light {
+            &CONTROL_STYLE.light
+        } else {
+            &CONTROL_STYLE.dark
+        };
+        let color = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        let mix = |from: [u8; 3], to: [u8; 3], amount: f32| {
+            color(std::array::from_fn(|index| {
+                let from = f32::from(from[index]);
+                (from + (f32::from(to[index]) - from) * amount).round() as u8
+            }))
+        };
         Self {
-            fill: mix(white, if light { 0.45 } else { 0.10 }),
-            hovered: mix(white, if light { 0.75 } else { 0.17 }),
-            pressed: mix(black, if light { 0.15 } else { 0.30 }),
-            stroke: mix(text_srgb, if light { 0.40 } else { 0.35 }),
-            field: if light {
-                Color32::WHITE
-            } else {
-                mix(black, 0.30)
-            },
-            panel: mix(white, 0.0),
-            // The default axes color order's first color marks selection.
-            accent: if light {
-                Color32::from_rgb(0, 114, 189)
-            } else {
-                Color32::from_rgb(77, 190, 238)
-            },
-            text: Color32::from_rgb(text_srgb[0], text_srgb[1], text_srgb[2]),
-            text_srgb,
+            fill: color(tokens.primary),
+            hovered: mix(tokens.primary, tokens.background, CONTROL_STYLE.hover_mix),
+            pressed: mix(tokens.primary, tokens.background, CONTROL_STYLE.pressed_mix),
+            button_text: color(tokens.primary_foreground),
+            stroke: color(tokens.border),
+            input: color(tokens.input),
+            field: color(tokens.background),
+            // Panels take the Figure color, as a MATLAB panel does by default.
+            panel: color(palette.container_background_srgb()),
+            strip: color(tokens.muted),
+            strip_text: color(tokens.muted_foreground),
+            ring: color(tokens.ring),
+            // Text keeps the Figure theme's text color, which labels and
+            // fields share with axes text.
+            text: color(palette.text_srgb()),
+            text_srgb: palette.text_srgb(),
         }
     }
 
+    /// Edit-field chrome for egui's text editor: the field radius, the input
+    /// border and the focus ring.
+    pub(crate) fn apply_field_visuals(&self, visuals: &mut egui::Visuals) {
+        let radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.noninteractive,
+        ] {
+            widget.corner_radius = radius;
+            widget.bg_stroke = egui::Stroke::new(1.0, self.input);
+        }
+        visuals.selection.stroke = egui::Stroke::new(CONTROL_STYLE.focus_width, self.ring);
+    }
+
     /// Colors for the Figure palette egui is currently painting with.
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     pub(crate) fn for_visuals(visuals: &egui::Visuals) -> Self {
         Self::from_palette(
             &PlotThemeConfig::default().for_figure(if visuals.dark_mode {
@@ -1145,10 +1341,36 @@ impl ControlColors {
         )
     }
 
-    /// Input field fill (edit fields, check marks, tooltips).
-    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    pub(crate) fn field(&self) -> Color32 {
-        self.field
+    /// Menu chrome for egui's popups and menu rows: the popup radius,
+    /// border and fill, and the row hover fill and radius.
+    fn apply_menu_style(&self, style: &mut egui::Style) {
+        let visuals = &mut style.visuals;
+        visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
+        visuals.window_fill = self.field;
+        visuals.panel_fill = self.field;
+        visuals.window_stroke = egui::Stroke::new(1.0, self.stroke);
+        visuals.override_text_color = Some(self.text);
+        let row = egui::CornerRadius::same(CONTROL_STYLE.small_radius as u8);
+        for widget in [
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.open,
+            &mut visuals.widgets.active,
+        ] {
+            widget.weak_bg_fill = self.strip;
+            widget.bg_fill = self.strip;
+            widget.bg_stroke = egui::Stroke::NONE;
+            widget.corner_radius = row;
+            widget.fg_stroke.color = self.text;
+        }
+    }
+
+    /// An edit field's fill and text color: the user's BackgroundColor and
+    /// FontColor when set, otherwise the style defaults.
+    pub(crate) fn edit_field_colors(&self, frame: &AppControlFrame) -> (Color32, Color32) {
+        (
+            frame.background_color.map_or(self.field, rgb),
+            frame.font_color.map_or(self.text, rgb),
+        )
     }
 }
 
@@ -1388,7 +1610,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                             None,
                             false,
                             |_| {},
-                            |_, _, _, _, _, _| {},
+                            |_, _, _, _, _, _| false,
                             |_, _, _, _, _, _, _| {},
                         );
                     });
@@ -1457,7 +1679,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         None,
                         false,
                         |_| {},
-                        |_, _, _, _, _, _| {},
+                        |_, _, _, _, _, _| false,
                         |_, _, _, _, _, _, _| {},
                     )
                     .grid_axes_cells()
@@ -1519,7 +1741,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                         None,
                         true,
                         |_| {},
-                        |_, _, _, _, _, _| {},
+                        |_, _, _, _, _, _| false,
                         |_, _, _, _, _, _, _| {},
                     );
                     geometry.secondary.set_viewport([0.0, 0.0, 300.0, 180.0]);
@@ -1697,7 +1919,7 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
                             Some(attempt),
                             true,
                             |_| {},
-                            |_, _, _, _, _, _| {},
+                            |_, _, _, _, _, _| false,
                             |_, _, _, _, _, _, _| {},
                         ));
                     });
@@ -2371,4 +2593,30 @@ fn click_with_geometry(
         geometry,
         context.memory(|memory| memory.focused()),
     )
+}
+
+/// Applies the menu chrome of [`CONTROL_STYLE`] to an egui context while a
+/// menu bar or context menu paints, and restores the previous style after.
+pub(crate) struct MenuStyleScope {
+    ctx: egui::Context,
+    previous: std::sync::Arc<egui::Style>,
+}
+
+impl MenuStyleScope {
+    pub(crate) fn push(ctx: &egui::Context, palette: &PlotThemeConfig) -> Self {
+        let previous = ctx.style();
+        let mut style = (*previous).clone();
+        ControlColors::from_palette(palette).apply_menu_style(&mut style);
+        ctx.set_style(style);
+        Self {
+            ctx: ctx.clone(),
+            previous,
+        }
+    }
+}
+
+impl Drop for MenuStyleScope {
+    fn drop(&mut self) {
+        self.ctx.set_style(self.previous.clone());
+    }
 }

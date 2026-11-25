@@ -298,6 +298,14 @@ drawnow;
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
     shot(&canvas, surface, "uicontrol-browser").await;
+
+    let plotted = shared::execute_script_with_runtime(
+        &runtime,
+        "figure(f2);\nplot(1:10, (1:10).^2);\ndrawnow;",
+    )
+    .await;
+    assert!(plotted.error.is_none(), "{:?}", plotted.error);
+    shot(&canvas, surface, "uicontrol-after-plot-browser").await;
 }
 
 #[wasm_bindgen_test(async)]
@@ -319,4 +327,107 @@ end
     )
     .await;
     assert!(run.error.is_none(), "{:?}", run.error);
+}
+
+fn js_text(value: &JsValue) -> String {
+    js_sys::JSON::stringify(value)
+        .ok()
+        .and_then(|json| json.as_string())
+        .filter(|json| json != "{}")
+        .or_else(|| {
+            js_sys::Reflect::get(value, &"message".into())
+                .ok()
+                .and_then(|message| message.as_string())
+        })
+        .unwrap_or_else(|| format!("{value:?}"))
+}
+
+#[wasm_bindgen_test(async)]
+async fn a_lost_webgpu_device_reports_an_error_and_a_later_present_recovers() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "lossFig = uifigure('Name', 'Device loss', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+uibutton(lossFig, 'Text', 'Still here', 'Position', [20 420 140 26]);
+uieditfield(lossFig, 'Value', 'after loss', 'Position', [20 380 140 22]);
+set(lossFig, 'Visible', 'on');
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    wait_for_frames(2).await;
+    runmat_wasm::present_surface(surface).expect("present before the loss");
+
+    // Destroy the device configured on this canvas, as a browser does when
+    // it drops a GPU process, and let its `lost` promise settle.
+    let destroy = js_sys::Function::new_with_args(
+        "canvas",
+        "canvas.getContext('webgpu').getConfiguration().device.destroy();",
+    );
+    destroy.call1(&JsValue::NULL, &canvas).unwrap();
+    wait_for_frames(2).await;
+
+    let lost = runmat_wasm::present_surface(surface).expect_err("a lost device reports an error");
+    let lost = js_text(&lost);
+    assert!(lost.contains("device was lost"), "{lost}");
+
+    let mut recovered = false;
+    for _ in 0..240 {
+        wait_for_frames(1).await;
+        match runmat_wasm::present_surface(surface) {
+            Ok(()) => {
+                recovered = true;
+                break;
+            }
+            Err(error) => {
+                let error = js_text(&error);
+                assert!(error.contains("not ready yet"), "{error}");
+            }
+        }
+    }
+    assert!(recovered, "the surface moved onto a new device");
+    let url = canvas.to_data_url().unwrap();
+    let colors = count_colors(&url).await;
+    web_sys::console::log_1(&format!("RUNMAT_UI_SHOT device-loss-recovered-browser {url}").into());
+    assert!(
+        colors > 2,
+        "the recovered canvas shows the controls ({colors} colors)"
+    );
+}
+
+// Open defect: after `open(cm, x, y)` the next `present_surface` reports
+// "Plotting surface is not bound to a render target" (native presents the
+// open menu). Run with `--include-ignored` while fixing it.
+#[wasm_bindgen_test(async)]
+#[ignore]
+async fn context_menu_opens_in_a_browser_figure() {
+    let runtime = runmat_wasm::init_runmat(init_options()).await.unwrap();
+    let (canvas, surface) = bound_app_figure(
+        &runtime,
+        "cmFig = uifigure('Name', 'Context menu', 'Visible', 'off', 'Position', [100 100 640 480]);",
+    )
+    .await;
+    let run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+target = uibutton(cmFig, 'Text', 'Right-click me', 'Position', [20 420 140 26]);
+cm = uicontextmenu(cmFig);
+uimenu(cm, 'Text', 'Reset');
+uimenu(cm, 'Text', 'Export');
+target.ContextMenu = cm;
+set(cmFig, 'Visible', 'on');
+drawnow;
+open(cm, 40, 400);
+drawnow;
+"#,
+    )
+    .await;
+    assert!(run.error.is_none(), "{:?}", run.error);
+    shot(&canvas, surface, "uicontextmenu-open-browser").await;
 }

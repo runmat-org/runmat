@@ -8,6 +8,9 @@
 // Core rendering engine (always available)
 pub mod collaboration;
 pub mod context;
+
+// Device-loss bookkeeping shared by hosted renderers.
+pub mod device_loss;
 pub mod core;
 pub mod data;
 pub mod event;

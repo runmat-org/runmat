@@ -153,9 +153,9 @@ impl AppEditors {
         layer: Id,
         geometry: &mut AppFrameGeometry,
         bindings: &[NativeAppEditorBinding],
-    ) {
+    ) -> bool {
         let Some(binding) = binding(bindings, frame.slot) else {
-            return;
+            return false;
         };
         let widget = layer.with(("edit-field", frame.slot));
         let region = [clip.min.x, clip.min.y, clip.max.x, clip.max.y];
@@ -243,9 +243,12 @@ impl AppEditors {
             AppTextAlignment::Center => egui::Align::Center,
             AppTextAlignment::Right => egui::Align::Max,
         };
+        let colors = crate::overlay::app_control::ControlColors::for_visuals(ui.visuals());
+        let (background, text_color) = colors.edit_field_colors(frame);
         let response = ui
             .scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
                 ui.set_clip_rect(clip);
+                colors.apply_field_visuals(ui.visuals_mut());
                 let edit = if multiline {
                     egui::TextEdit::multiline(&mut field.text).desired_rows(1)
                 } else {
@@ -255,9 +258,8 @@ impl AppEditors {
                 .hint_text(binding.placeholder.as_str())
                 .desired_width(bounds.width())
                 .horizontal_align(align)
-                .background_color(
-                    crate::overlay::app_control::ControlColors::for_visuals(ui.visuals()).field(),
-                )
+                .background_color(background)
+                .text_color(text_color)
                 .interactive(interactive);
                 if multiline {
                     egui::ScrollArea::vertical()
@@ -308,6 +310,7 @@ impl AppEditors {
         if let Some(problem) = field.problem {
             response.on_hover_text(problem);
         }
+        true
     }
 
     pub(super) fn after_present(

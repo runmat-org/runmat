@@ -1500,7 +1500,7 @@ impl<'window> PlotWindow<'window> {
                         layer,
                         geometry,
                         &self.app_editor_bindings,
-                    );
+                    )
                 },
             );
             plot_area = frame_info.plot_area;
