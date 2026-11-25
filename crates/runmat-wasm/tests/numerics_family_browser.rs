@@ -72,7 +72,7 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
     .expect("decode browser execution payload")
 }
 
-const FAMILY: &[&str] = &["cast", "dist", "hess", "isapprox", "nearest"];
+const FAMILY: &[&str] = &["cast", "dist", "half", "hess", "isapprox", "mle", "nearest"];
 
 #[wasm_bindgen_test(async)]
 async fn portable_numerics_family_catalog_examples_execute_in_browser() {
@@ -224,7 +224,22 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              r = half(1) ./ half(3);\n\
              assert(double(r) == double(half(1/3)));\n\
              z = half(5 + 5i) ./ half(3 - 1i);\n\
-             assert(isequal(double(z), 1 + 2i));\n",
+             assert(isequal(double(z), 1 + 2i));\n\
+             h = half([1.5 -2; 3 0.25]);\n\
+             assert(isa(h * h, 'half') && isequal(double(h * h), [-3.75 -3.5; 5.25 -5.9375]));\n\
+             assert(isequal(double(h / h), eye(2)) && isequal(double(h \\ h), eye(2)));\n\
+             assert(isequal(double(h .^ 2), [2.25 4; 9 0.0625]) && isa(h ^ 2, 'half'));\n\
+             assert(double(exp(half(1))) == double(half(exp(1))) && isa(round(h), 'half'));\n\
+             assert(double(log(half(-1))) == double(half(pi * 1i)));\n\
+             assert(isa(sum(h), 'half') && isequal(double(sum(h)), [4.5 -1.75]) && isa(sum(h, 'double'), 'double'));\n\
+             assert(isequal(double(prod(h)), [4.5 -0.5]) && isequal(double(mean(h)), [2.25 -0.875]));\n\
+             [m, i] = max(h);\n\
+             assert(isa(m, 'half') && isequal(double(m), [3 0.25]) && isequal(i, [2 2]));\n\
+             [v, k] = sort(half([1.5 3 -2 0.25]));\n\
+             assert(isequal(double(v), [-2 0.25 1.5 3]) && isequal(k, [3 4 1 2]));\n\
+             assert(isequal(h < 1, [false true; false true]) && isequal(h == half(3), [false false; true false]));\n\
+             assert(typecast(half(1), 'uint16') == uint16(15360) && double(typecast(uint16(15360), 'half')) == 1);\n\
+             expectError(@() h * true, 'RunMat:mtimes:InvalidInput');\n",
         ),
         (
             "mle_closed_form.m",
@@ -235,6 +250,19 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              assert(abs(mle([1 2 2], Distribution=\"Rayleigh\") - sqrt(1.5)) < 1e-15);\n\
              assert(mle([3 7 2], Distribution=\"unid\") == 7);\n\
              expectError(@() mle([0 2], Distribution=\"Bernoulli\"), 'RunMat:mle:InvalidArgument');\n",
+        ),
+        (
+            "mle_optimized.m",
+            "y = [-2.1 0.3 1.2 -0.4 0.8 5.5 -0.2 0.1 1.7 -1.3 0.6 -3.9 0.4 0.9 -0.7];\n\
+             x = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4 4.2 0.9 1.6 2.0 1.3];\n\
+             [p, ci] = mle(y, Distribution=\"Logistic\");\n\
+             nll = @(q) -sum(-abs((y - q(1)) / q(2)) - 2 * log(1 + exp(-abs((y - q(1)) / q(2)))) - log(q(2)));\n\
+             assert(all(ci(1, :) < p & p < ci(2, :)));\n\
+             assert(nll(p) <= nll(p + [1e-3 0]) && nll(p) <= nll(p - [1e-3 0]) && nll(p) <= nll(p .* [1 1.001]));\n\
+             assert(numel(mle(x, Distribution=\"gev\")) == 3 && numel(mle(x, Distribution=\"Burr\")) == 3);\n\
+             assert(numel(mle([0 1 2 3 1 0 5 2], Distribution=\"nbin\")) == 2);\n\
+             assert(numel(mle(x + 1, Distribution=\"gp\", Theta=0.5)) == 2);\n\
+             expectError(@() mle([0.5 1.5], Distribution=\"Beta\"), 'RunMat:mle:InvalidArgument');\n",
         ),
     ];
     for (name, program) in programs {
