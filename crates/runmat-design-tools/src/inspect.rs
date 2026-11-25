@@ -555,7 +555,8 @@ fn assembly(s: &mut Sections, path: &str, text: &str, files: &Files) -> Result<(
                 .entry(at.clone())
                 .or_insert_with(|| {
                     let t = files.get(&at)?;
-                    let p = runmat_cad_wasm::runtime::regenerate_part(&at, t).ok()?;
+                    let p =
+                        runmat_cad_wasm::runtime::regenerate_part_in_files(&at, t, files).ok()?;
                     let handles: Vec<_> = p.result.state.bodies.iter().map(|b| &b.handle).collect();
                     match p
                         .kernel

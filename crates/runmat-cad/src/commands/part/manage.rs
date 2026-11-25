@@ -6,7 +6,7 @@ use super::*;
 fn material_library() -> Vec<(&'static str, &'static str)> {
     crate::model::materials::LIBRARY
         .iter()
-        .map(|(name, label, _)| (*name, *label))
+        .map(|m| (m.name, m.label))
         .collect()
 }
 

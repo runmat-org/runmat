@@ -13,69 +13,234 @@ use std::collections::BTreeMap;
 
 pub mod project;
 
-/// The materials the material picker offers: `(name, label, mass density in kg/m³)`, the name as
-/// a part writes it (`material = material.steel_1018`). Picking one, or the quick fix for an
-/// undeclared material, writes its declaration with this density into the project's
-/// `materials.module` ([`declaration`]); mass properties read the declaration, never this list.
-/// Every entry has a display family in [`crate::appearance`].
-pub const LIBRARY: &[(&str, &str, f64)] = &[
-    ("material.aluminum_6061_t6", "Aluminum 6061-T6", 2700.0),
-    ("material.aluminum_7075_t6", "Aluminum 7075-T6", 2810.0),
-    ("material.aluminum_2024_t3", "Aluminum 2024-T3", 2780.0),
-    ("material.steel_1018", "Steel 1018", 7850.0),
-    ("material.steel_4140", "Steel 4140", 7850.0),
-    ("material.s235", "Structural steel S235", 7850.0),
-    ("material.stainless_304", "Stainless steel 304", 7950.0),
-    ("material.stainless_316", "Stainless steel 316", 7950.0),
-    ("material.titanium_ti_6al_4v", "Titanium Ti-6Al-4V", 4430.0),
-    ("material.copper_c110", "Copper C110", 8940.0),
-    ("material.brass_c360", "Brass C360", 8500.0),
-    ("material.abs", "ABS", 1050.0),
-    ("material.nylon_pa12", "Nylon PA12", 1140.0),
-    ("material.glass_filled_nylon", "Nylon PA66 GF30", 1360.0),
-    ("material.pom_acetal", "Acetal (POM)", 1410.0),
-    ("material.peek", "PEEK", 1320.0),
-    ("material.polycarbonate", "Polycarbonate", 1200.0),
-    ("material.acrylic", "Acrylic (PMMA)", 1180.0),
-    ("material.carbon_fiber", "Carbon fiber laminate", 1600.0),
-    ("material.fr4", "FR-4", 1850.0),
-    ("material.silicone_rubber", "Silicone rubber", 2400.0),
-    ("material.oak", "Oak", 750.0),
-    ("material.concrete", "Concrete, normal weight", 2400.0),
-    (
-        "material.douglas_fir_lumber",
-        "Douglas fir-larch lumber",
-        530.0,
-    ),
-    ("material.osb", "Oriented strand board (OSB)", 620.0),
-    ("material.gypsum_board", "Gypsum board", 700.0),
-    ("material.xps_foam", "Extruded polystyrene (XPS)", 35.0),
-];
-
-/// A library material's label (`material.steel_1018` → `Steel 1018`), when it is in [`LIBRARY`].
-/// Whether `material` is compressible fill: fibrous batt or loose-fill insulation. A cable, pipe
-/// or box set in an insulated cavity displaces the fill (the installer splits or cuts the batt
-/// around it), so interference checks leave fill bodies out.
-pub fn is_compressible_fill(material: &str) -> bool {
-    let m = material.to_ascii_lowercase();
-    [
-        "batt",
-        "loose_fill",
-        "glass_wool",
-        "mineral_wool",
-        "rock_wool",
-        "cellulose",
-    ]
-    .iter()
-    .any(|k| m.contains(k))
+/// A material the material picker offers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LibraryMaterial {
+    /// The name as a part writes it (`material = material.steel_1018`).
+    pub name: &'static str,
+    pub label: &'static str,
+    /// kg/m³.
+    pub mass_density: f64,
+    /// The display color, sRGB `#RRGGBB` or `#RRGGBBAA`.
+    pub color: &'static str,
+    /// The drawing section lining ([`SectionSymbol`]'s word).
+    pub section_lining: &'static str,
 }
 
+/// The materials the material picker offers. Picking one, or the quick fix for an undeclared
+/// material, writes its declaration with these values into the project's `materials.module`
+/// ([`declaration`]); mass properties, colors and section views read the declaration, never
+/// this list.
+pub const LIBRARY: &[LibraryMaterial] = &[
+    LibraryMaterial {
+        name: "material.aluminum_6061_t6",
+        label: "Aluminum 6061-T6",
+        mass_density: 2700.0,
+        color: "#c7ccd4",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.aluminum_7075_t6",
+        label: "Aluminum 7075-T6",
+        mass_density: 2810.0,
+        color: "#c7ccd4",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.aluminum_2024_t3",
+        label: "Aluminum 2024-T3",
+        mass_density: 2780.0,
+        color: "#c7ccd4",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.steel_1018",
+        label: "Steel 1018",
+        mass_density: 7850.0,
+        color: "#9ea3ab",
+        section_lining: "steel",
+    },
+    LibraryMaterial {
+        name: "material.steel_4140",
+        label: "Steel 4140",
+        mass_density: 7850.0,
+        color: "#9ea3ab",
+        section_lining: "steel",
+    },
+    LibraryMaterial {
+        name: "material.s235",
+        label: "Structural steel S235",
+        mass_density: 7850.0,
+        color: "#9ea3ab",
+        section_lining: "steel",
+    },
+    LibraryMaterial {
+        name: "material.stainless_304",
+        label: "Stainless steel 304",
+        mass_density: 7950.0,
+        color: "#9ea3ab",
+        section_lining: "steel",
+    },
+    LibraryMaterial {
+        name: "material.stainless_316",
+        label: "Stainless steel 316",
+        mass_density: 7950.0,
+        color: "#9ea3ab",
+        section_lining: "steel",
+    },
+    LibraryMaterial {
+        name: "material.titanium_ti_6al_4v",
+        label: "Titanium Ti-6Al-4V",
+        mass_density: 4430.0,
+        color: "#99999e",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.copper_c110",
+        label: "Copper C110",
+        mass_density: 8940.0,
+        color: "#c7805c",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.brass_c360",
+        label: "Brass C360",
+        mass_density: 8500.0,
+        color: "#ccad66",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.abs",
+        label: "ABS",
+        mass_density: 1050.0,
+        color: "#e6e6e0",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.nylon_pa12",
+        label: "Nylon PA12",
+        mass_density: 1140.0,
+        color: "#e6e6e0",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.glass_filled_nylon",
+        label: "Nylon PA66 GF30",
+        mass_density: 1360.0,
+        color: "#e6e6e0",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.pom_acetal",
+        label: "Acetal (POM)",
+        mass_density: 1410.0,
+        color: "#e6e6e0",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.peek",
+        label: "PEEK",
+        mass_density: 1320.0,
+        color: "#e6e6e0",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.polycarbonate",
+        label: "Polycarbonate",
+        mass_density: 1200.0,
+        color: "#e6e6e0",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.acrylic",
+        label: "Acrylic (PMMA)",
+        mass_density: 1180.0,
+        color: "#8cadc759",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.carbon_fiber",
+        label: "Carbon fiber laminate",
+        mass_density: 1600.0,
+        color: "#383b40",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.fr4",
+        label: "FR-4",
+        mass_density: 1850.0,
+        color: "#4c6b3d",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.silicone_rubber",
+        label: "Silicone rubber",
+        mass_density: 2400.0,
+        color: "#242426",
+        section_lining: "general",
+    },
+    LibraryMaterial {
+        name: "material.oak",
+        label: "Oak",
+        mass_density: 750.0,
+        color: "#b88f61",
+        section_lining: "wood",
+    },
+    LibraryMaterial {
+        name: "material.concrete",
+        label: "Concrete, normal weight",
+        mass_density: 2400.0,
+        color: "#a8a8a3",
+        section_lining: "concrete",
+    },
+    LibraryMaterial {
+        name: "material.douglas_fir_lumber",
+        label: "Douglas fir-larch lumber",
+        mass_density: 530.0,
+        color: "#b88f61",
+        section_lining: "wood",
+    },
+    LibraryMaterial {
+        name: "material.osb",
+        label: "Oriented strand board (OSB)",
+        mass_density: 620.0,
+        color: "#cca86b",
+        section_lining: "wood",
+    },
+    LibraryMaterial {
+        name: "material.gypsum_board",
+        label: "Gypsum board",
+        mass_density: 700.0,
+        color: "#e6e0d1",
+        section_lining: "gypsum",
+    },
+    LibraryMaterial {
+        name: "material.xps_foam",
+        label: "Extruded polystyrene (XPS)",
+        mass_density: 35.0,
+        color: "#94c2e0",
+        section_lining: "rigid_insulation",
+    },
+];
+
+/// Whether `material` is compressible fill: its declaration's `section_lining` is
+/// `insulation` (fibrous batt or loose fill). A cable, pipe or box set in an insulated cavity
+/// displaces the fill (the installer splits or cuts the batt around it), so interference checks
+/// leave fill bodies out.
+pub fn is_compressible_fill(material: &str, looks: &crate::appearance::Looks) -> bool {
+    crate::appearance::material_look(Some(material), looks)
+        .is_some_and(|l| l.section == SectionSymbol::Insulation)
+}
+
+/// A library material's label (`material.steel_1018` → `Steel 1018`), when it is in [`LIBRARY`].
 pub fn library_label(material: &str) -> Option<&'static str> {
-    let name = material.strip_prefix("material.").unwrap_or(material);
-    LIBRARY
-        .iter()
-        .find(|(n, _, _)| n.strip_prefix("material.") == Some(name))
-        .map(|(_, label, _)| *label)
+    library_material(material).map(|m| m.label)
+}
+
+/// The [`LIBRARY`] entry for `material` (written with or without `material.`).
+pub fn library_material(material: &str) -> Option<&'static LibraryMaterial> {
+    let name = material_name(material);
+    LIBRARY.iter().find(|m| material_name(m.name) == name)
 }
 
 /// A material's name without the `material.` prefix a reference writes.
@@ -84,43 +249,31 @@ pub fn material_name(material: &str) -> &str {
 }
 
 /// The `.module` declaration the picker and the undeclared-material quick fix write for
-/// `name`: a [`LIBRARY`] material with its label as the `///` comment and its density, any other
-/// name with an empty record for the person to fill in.
+/// `name`: a [`LIBRARY`] material with its label as the `///` comment, its density, color and
+/// section lining; any other name with an empty record for the person to fill in.
 pub fn declaration(name: &str) -> String {
     let name = material_name(name);
-    match LIBRARY
-        .iter()
-        .find(|(n, _, _)| n.strip_prefix("material.") == Some(name))
-    {
-        Some((_, label, density)) => {
-            format!("/// {label}\nmaterial {name} = {{ mass_density = {density} kg/m^3 }}\n")
+    match library_material(name) {
+        Some(m) => {
+            let mut fields = vec![
+                format!("mass_density = {} kg/m^3", m.mass_density),
+                format!("color = \"{}\"", m.color),
+            ];
+            if m.section_lining != "general" {
+                fields.push(format!("section_lining = {}", m.section_lining));
+            }
+            // The canonical form ([`runmat_language::shared`]'s printer): one line when it
+            // fits in 100 columns, else one field a line.
+            let line = format!("material {name} = {{ {} }}", fields.join(", "));
+            let body = if line.len() <= 100 {
+                line
+            } else {
+                format!("material {name} = {{\n    {}\n}}", fields.join("\n    "))
+            };
+            format!("/// {}\n{body}\n", m.label)
         }
         None => format!("material {name} = {{}}\n"),
     }
-}
-
-/// The value of the first table entry with a key in `material`'s name: a key with an underscore
-/// anywhere in the name, any other key as a whole word (`eps` is not in `steps`).
-fn first_match<T: Copy>(material: &str, table: &[(&[&str], T)]) -> Option<T> {
-    let name = material
-        .strip_prefix("material.")
-        .unwrap_or(material)
-        .to_lowercase();
-    let words: Vec<&str> = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    table.iter().find_map(|(keys, value)| {
-        keys.iter()
-            .any(|k| {
-                if k.contains('_') {
-                    name.contains(k)
-                } else {
-                    words.contains(k)
-                }
-            })
-            .then_some(*value)
-    })
 }
 
 /// The section lining a cut through a material draws (ASME Y14.2 section-lining symbols, and
@@ -147,82 +300,15 @@ pub enum SectionSymbol {
     Earth,
 }
 
-/// (keys, symbol): the first entry with a key in the material name wins; insulation before the
-/// fibre and foam words it shares, plaster before the cement words.
-const SECTION_SYMBOLS: &[(&[&str], SectionSymbol)] = &[
-    (
-        &[
-            "batt",
-            "loose_fill",
-            "glass_wool",
-            "mineral_wool",
-            "rock_wool",
-            "cellulose",
-        ],
-        SectionSymbol::Insulation,
-    ),
-    (
-        &["xps", "eps", "polystyrene", "polyiso", "foam_board"],
-        SectionSymbol::RigidInsulation,
-    ),
-    (
-        &["gypsum", "drywall", "stucco", "plaster", "cement_plaster"],
-        SectionSymbol::Gypsum,
-    ),
-    (&["concrete", "grout", "mortar"], SectionSymbol::Concrete),
-    (
-        &[
-            "earth",
-            "soil",
-            "gravel",
-            "crushed_stone",
-            "aggregate",
-            "backfill",
-        ],
-        SectionSymbol::Earth,
-    ),
-    (
-        &[
-            "lumber",
-            "wood",
-            "douglas_fir",
-            "hem_fir",
-            "spf",
-            "pine",
-            "oak",
-            "birch",
-            "plywood",
-            "osb",
-            "oriented_strand",
-            "lvl",
-            "lsl",
-            "glulam",
-            "i_joist",
-            "timber",
-        ],
-        SectionSymbol::Wood,
-    ),
-    (
-        &[
-            "steel",
-            "stainless",
-            "iron",
-            "rebar",
-            "s235",
-            "s275",
-            "s355",
-            "a36",
-        ],
-        SectionSymbol::Steel,
-    ),
-];
+impl SectionSymbol {
+    /// The symbol a material's `section_lining` word names (`rigid_insulation`).
+    pub fn from_word(word: &str) -> Option<SectionSymbol> {
+        serde_json::from_value(serde_json::Value::String(word.to_owned())).ok()
+    }
 
-/// The section lining for a cut through `material` (a library id such as
-/// `material.douglas_fir_lumber`); [`SectionSymbol::General`] for a material without its own.
-pub fn section_symbol(material: Option<&str>) -> SectionSymbol {
-    material
-        .and_then(|m| first_match(m, SECTION_SYMBOLS))
-        .unwrap_or(SectionSymbol::General)
+    pub fn is_general(&self) -> bool {
+        *self == SectionSymbol::General
+    }
 }
 
 /// Where a part's density came from.
@@ -359,47 +445,43 @@ mod tests {
     }
 
     #[test]
-    fn every_library_material_has_a_declaration_and_a_color() {
-        for (name, label, density) in LIBRARY {
-            let written = name.to_string();
-            assert!(*density > 0.0, "{name} has no density");
-            assert_ne!(
-                crate::appearance::material_appearance(Some(&written)).0,
-                "default",
-                "{name} has no color"
+    fn every_library_material_has_a_declaration_a_color_and_a_lining() {
+        for m in LIBRARY {
+            assert!(m.mass_density > 0.0, "{} has no density", m.name);
+            assert!(
+                crate::appearance::parse_srgb_hex(m.color).is_some(),
+                "{} has no color",
+                m.name
             );
-            assert_eq!(library_label(&written), Some(*label));
+            assert!(
+                SectionSymbol::from_word(m.section_lining).is_some(),
+                "{}: {}",
+                m.name,
+                m.section_lining
+            );
+            assert_eq!(library_label(m.name), Some(m.label));
+            // The declaration reads back as a module material with the same look.
+            let module = runmat_language::shared::read_module(&declaration(m.name));
+            assert!(module.diagnostics.is_empty(), "{:?}", module.diagnostics);
         }
         assert_eq!(
             declaration("material.stainless_304"),
-            "/// Stainless steel 304\nmaterial stainless_304 = { mass_density = 7950 kg/m^3 }\n"
+            "/// Stainless steel 304\nmaterial stainless_304 = { mass_density = 7950 kg/m^3, color = \"#9ea3ab\", section_lining = steel }\n"
         );
         assert_eq!(declaration("unobtainium"), "material unobtainium = {}\n");
         assert_eq!(library_label("unobtainium"), None);
     }
 
     #[test]
-    fn a_cut_draws_its_materials_section_symbol() {
-        use super::{section_symbol, SectionSymbol::*};
-        for (material, symbol) in [
-            ("material.concrete", Concrete),
-            ("material.douglas_fir_lumber", Wood),
-            ("material.osb", Wood),
-            ("material.engineered_lumber_i_joist", Wood),
-            ("material.fiberglass_batt", Insulation),
-            ("material.glass_wool_loose_fill", Insulation),
-            ("material.xps_foam", RigidInsulation),
-            ("material.gypsum_board", Gypsum),
-            ("material.stucco_brown_coat", Gypsum),
-            ("material.steel_1018", Steel),
-            ("material.galvanized_steel", Steel),
-            ("material.crushed_stone_gravel", Earth),
-            ("material.asphalt_saturated_kraft_wrb", General),
-            ("material.copper_insulated", General),
-            ("material.aluminum_6061_t6", General),
-        ] {
-            assert_eq!(section_symbol(Some(material)), symbol, "{material}");
+    fn every_section_lining_word_is_a_symbol() {
+        use runmat_types::physical::materials::properties::SECTION_LININGS;
+        for (word, _) in SECTION_LININGS {
+            assert!(SectionSymbol::from_word(word).is_some(), "{word}");
         }
-        assert_eq!(section_symbol(None), General);
+        assert_eq!(
+            SectionSymbol::from_word("rigid_insulation"),
+            Some(SectionSymbol::RigidInsulation)
+        );
+        assert_eq!(SectionSymbol::from_word("brick"), None);
     }
 }

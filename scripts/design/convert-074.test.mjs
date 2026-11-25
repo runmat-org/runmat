@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { materialTableProject, labelName, tableDensity, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
+import { materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -430,6 +430,21 @@ test('material_table: the densities the 0.7.2 table gave, most specific name fir
   assert.equal(tableDensity('li_ion_prismatic'), null);
 });
 
+test('material_table: the color and section lining the 0.7.2 table gave', () => {
+  assert.equal(tableColor('material.douglas_fir_lumber'), '#b88f61');
+  assert.equal(tableLining('material.douglas_fir_lumber'), 'wood');
+  // Glass-filled nylon is an opaque plastic, not glass.
+  assert.equal(tableColor('glass_filled_nylon'), '#e6e6e0');
+  assert.equal(tableColor('Aluminum 6061-T6'), '#c7ccd4');
+  assert.equal(tableLining('aluminum_6061_t6'), null);
+  assert.equal(tableColor('unobtainium'), null);
+  assert.equal(
+    tableDeclaration('xps_foam'),
+    // Longer than 100 columns on one line: one field a line, as `runmat fmt` writes it.
+    'material xps_foam = {\n    mass_density = 35 kg/m^3\n    color = "#94c2e0"\n    section_lining = rigid_insulation\n}\n',
+  );
+});
+
 test('material_table: the materials a file names, not namespaces or comments', () => {
   const names = materialNames([
     'part p {',
@@ -464,7 +479,7 @@ test('material_table: a material written as a label becomes a declared name with
   );
   assert.equal(
     fs.readFileSync(path.join(root, 'materials.module'), 'utf8'),
-    '/// Aluminum 6061\nmaterial aluminum_6061 = { mass_density = 2700 kg/m^3 }\n',
+    '/// Aluminum 6061\nmaterial aluminum_6061 = { mass_density = 2700 kg/m^3, color = "#c7ccd4" }\n',
   );
   assert.deepEqual(materialTableProject(root, [bracket, path.join(root, 'materials.module')]).changed, []);
   fs.rmSync(root, { recursive: true });
@@ -484,7 +499,7 @@ test('material_table: a project module with the table densities, imported where 
   assert.equal(changed.length, 3);
   assert.equal(
     fs.readFileSync(module, 'utf8'),
-    'material aluminum = { mass_density = 2700 kg/m^3 }\n\nmaterial li_ion_cell = {}\n\nmaterial steel_1018 = { mass_density = 7850 kg/m^3 }\n',
+    'material aluminum = { mass_density = 2700 kg/m^3 }\n\nmaterial li_ion_cell = {}\n\nmaterial steel_1018 = { mass_density = 7850 kg/m^3, color = "#9ea3ab", section_lining = steel }\n',
   );
   assert.match(fs.readFileSync(tube, 'utf8'), /^import \{ steel_1018 \} from "\.\.\/materials\.module"\n\npart tube/);
   // The import from a source that does not exist moves to the project module.

@@ -12,7 +12,19 @@ use std::f64::consts::PI;
 const MM: f64 = 1e-3;
 
 fn compile(path: &str, text: &str) -> PartDisplay {
-    let out = super::entry(path, text);
+    displayed(super::entry(path, text))
+}
+
+/// The materials the color tests import: each declares its display color and section lining.
+const MATERIALS: &str = "material copper_c11000 = { mass_density = 8940 kg/m^3, color = \"#c78047\" }\nmaterial fiberglass_batt = { mass_density = 12 kg/m^3, color = \"#edcc80\", section_lining = insulation }\nmaterial stucco_finish_coat = { mass_density = 1860 kg/m^3, color = \"#e6e0d1\", section_lining = gypsum }\n";
+
+/// [`compile`] beside [`MATERIALS`] in `/p/materials.module`.
+fn compile_with_materials(path: &str, text: &str) -> PartDisplay {
+    let files = serde_json::json!({ "/p/materials.module": MATERIALS }).to_string();
+    displayed(super::entry_in(path, text, &files))
+}
+
+fn displayed(out: String) -> PartDisplay {
     let v: serde_json::Value = serde_json::from_str(&out).expect("json");
     let diags = v["diagnostics"].as_array().cloned().unwrap_or_default();
     let errors: Vec<_> = diags.iter().filter(|d| d["severity"] == "error").collect();
@@ -649,14 +661,15 @@ part pair {
 
 #[test]
 fn each_output_body_draws_in_its_own_color() {
-    let d = compile("/p/pair.part", TWO_OUTPUTS);
+    let d = compile_with_materials("/p/pair.part", TWO_OUTPUTS);
     assert_eq!(d.bodies.len(), 2);
     let colors: Vec<[f32; 4]> = d
         .bodies
         .iter()
         .map(|b| b.color.expect("body color"))
         .collect();
-    let copper = runmat_cad::appearance::material_appearance(Some("copper_c11000")).1;
+    // The solid draws in its material's declared color.
+    let copper = runmat_cad::appearance::parse_srgb_hex("#c78047").unwrap();
     let air = runmat_cad::appearance::parse_srgb_hex("#CFE3F540").unwrap();
     assert!(colors.contains(&copper), "{colors:?}");
     assert!(colors.contains(&air), "{colors:?}");
@@ -697,9 +710,9 @@ part wall {
 
 #[test]
 fn a_material_statement_colors_every_body_it_names() {
-    let d = compile("/p/wall.part", BODY_MATERIALS);
+    let d = compile_with_materials("/p/wall.part", BODY_MATERIALS);
     assert_eq!(d.bodies.len(), 4);
-    let batt = runmat_cad::appearance::material_appearance(Some("material.fiberglass_batt")).1;
+    let batt = runmat_cad::appearance::parse_srgb_hex("#edcc80").unwrap();
     let colored: Vec<_> = d.bodies.iter().filter(|b| b.color == Some(batt)).collect();
     assert_eq!(
         colored.len(),
@@ -709,8 +722,20 @@ fn a_material_statement_colors_every_body_it_names() {
     );
     assert_eq!(
         d.appearance,
-        Some(runmat_cad::appearance::material_appearance(Some("material.stucco_finish_coat")).1)
+        runmat_cad::appearance::parse_srgb_hex("#e6e0d1")
     );
+    // Each body carries its material's declared section lining for section views.
+    use runmat_cad::model::materials::SectionSymbol;
+    let linings: Vec<_> = d.bodies.iter().map(|b| b.section).collect();
+    assert_eq!(
+        linings
+            .iter()
+            .filter(|s| **s == SectionSymbol::Insulation)
+            .count(),
+        3,
+        "{linings:?}"
+    );
+    assert!(linings.contains(&SectionSymbol::Gypsum), "{linings:?}");
 }
 
 /// A part's display carries its origin planes by the Outline's ids, with the language's frames,

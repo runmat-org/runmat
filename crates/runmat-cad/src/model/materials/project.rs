@@ -160,7 +160,8 @@ mod tests {
             found.declaration,
             Some((
                 files["/p/materials.module"].len(),
-                "\n/// ABS\nmaterial abs = { mass_density = 1050 kg/m^3 }\n".to_owned()
+                "\n/// ABS\nmaterial abs = { mass_density = 1050 kg/m^3, color = \"#e6e6e0\" }\n"
+                    .to_owned()
             ))
         );
         assert_eq!(

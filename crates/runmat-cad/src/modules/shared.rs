@@ -122,6 +122,25 @@ fn number(value: f64) -> Json {
 }
 
 /// The density (kg/m^3) each module material gives, by its local name, or why it has none.
+/// The display look of the module materials a file imports, by local name: each one's
+/// `color` and `section_lining` ([`crate::appearance::MaterialLook`]).
+pub fn looks(materials: &BTreeMap<String, Material>) -> crate::appearance::Looks {
+    use crate::model::materials::SectionSymbol;
+    materials
+        .iter()
+        .map(|(local, m)| {
+            let look = crate::appearance::MaterialLook {
+                color: m.color().and_then(crate::appearance::parse_srgb_hex),
+                section: m
+                    .section_lining()
+                    .and_then(SectionSymbol::from_word)
+                    .unwrap_or_default(),
+            };
+            (local.clone(), look)
+        })
+        .collect()
+}
+
 pub fn densities(materials: &BTreeMap<String, Material>) -> crate::model::materials::Declared {
     materials
         .iter()

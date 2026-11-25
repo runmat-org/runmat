@@ -172,7 +172,7 @@ mod tests {
                     "edit".to_owned(),
                     "/p/materials.module".to_owned(),
                     Some(
-                        "\n/// Steel 1018\nmaterial steel_1018 = { mass_density = 7850 kg/m^3 }\n"
+                        "\n/// Steel 1018\nmaterial steel_1018 = { mass_density = 7850 kg/m^3, color = \"#9ea3ab\", section_lining = steel }\n"
                             .to_owned()
                     )
                 ),

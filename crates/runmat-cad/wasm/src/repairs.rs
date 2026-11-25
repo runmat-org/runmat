@@ -262,7 +262,7 @@ pub fn repair_part_files(
     files: &crate::runtime::Files,
     values: &Values,
 ) -> Result<(Vec<crate::xref_repairs::FileEdit>, String), EditFailure> {
-    let (part_diagnostic, at, candidate) = found(path, text, values)?;
+    let (part_diagnostic, at, candidate) = found(path, text, files, values)?;
     let repair = part_diagnostic
         .repairs
         .get(at)
@@ -278,12 +278,13 @@ pub fn repair_part_files(
 fn found(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     values: &Values,
 ) -> Result<(Diagnostic, usize, usize), EditFailure> {
     let id = index(values, "diagnostic").ok_or_else(|| model("name the problem to repair"))?;
     let at = index(values, "repair").unwrap_or(0);
     let candidate = index(values, "candidate").unwrap_or(0);
-    let part = crate::runtime::regenerate_part(path, text)
+    let part = crate::runtime::regenerate_part_in_files(path, text, files)
         .map_err(|_| model("the part doesn't parse; fix the source first"))?;
     let diagnostic = part
         .result
@@ -295,13 +296,15 @@ fn found(
     Ok((diagnostic, at, candidate))
 }
 
-/// `repair.repair` on a part: regenerates it and applies the repair the values name.
+/// `repair.repair` on a part: regenerates it in the workspace `files` (the same compile that
+/// reported the problem, so its diagnostic ids match) and applies the repair the values name.
 pub fn repair_part(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     values: &Values,
 ) -> Result<(SourceChange, String), EditFailure> {
-    let (diagnostic, at, candidate) = found(path, text, values)?;
+    let (diagnostic, at, candidate) = found(path, text, files, values)?;
     apply(text, path, &diagnostic, at, candidate)
 }
 
@@ -339,10 +342,15 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        repair_part("/p/plate.part", text, &values)
-            .expect("repairs")
-            .0
-            .source
+        repair_part(
+            "/p/plate.part",
+            text,
+            &crate::runtime::Files::new(),
+            &values,
+        )
+        .expect("repairs")
+        .0
+        .source
     }
 
     #[test]

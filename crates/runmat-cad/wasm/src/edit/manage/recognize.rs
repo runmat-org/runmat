@@ -481,6 +481,7 @@ fn syntax(diagnostics: Vec<crate::runtime::Diagnostic>) -> EditFailure {
 pub(in crate::edit) fn recognize_features(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     request: &EditRequest,
     picks: &Picks,
 ) -> Result<(SourceChange, String), EditFailure> {
@@ -513,7 +514,7 @@ pub(in crate::edit) fn recognize_features(
         [] => return Err(model("pick the imported body to recognize")),
         many => return Err(model(format!("pick one body, not {}", many.len()))),
     };
-    let part = crate::runtime::regenerate_part(path, text).map_err(syntax)?;
+    let part = crate::runtime::regenerate_part_in_files(path, text, files).map_err(syntax)?;
     // The body, and the import that made it.
     let (index, reference) = if let Some(at) = pick.strip_prefix("body:") {
         let i: usize = at
@@ -613,7 +614,7 @@ pub(in crate::edit) fn recognize_features(
     .source;
 
     // The rebuilt body must be the import, within the tolerance.
-    let rebuilt = crate::runtime::regenerate_part(path, &moved).map_err(syntax)?;
+    let rebuilt = crate::runtime::regenerate_part_in_files(path, &moved, files).map_err(syntax)?;
     let errors: Vec<String> = rebuilt
         .result
         .diagnostics

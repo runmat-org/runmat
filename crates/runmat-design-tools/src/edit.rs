@@ -299,15 +299,23 @@ fn calls_for(files: &[StagedFile], before: &Files) -> (Vec<ProjectCall>, Vec<Pro
     (keep, undo)
 }
 
-/// The feature and dimension diff of a part between two texts; a new part (`before` is `None`)
-/// adds every feature and input.
-fn part_diff(path: &str, before: Option<&str>, after: &str) -> ChangeDiff {
-    let compile = |t: &str| runmat_cad_wasm::runtime::regenerate_part(path, t).ok();
-    let Some(b) = compile(after) else {
+/// The feature and dimension diff of a part between two texts, each compiled in its own
+/// workspace (`before_files`, `after_files`), so an imported module's change shows; a new part
+/// (`before` is `None`) adds every feature and input.
+fn part_diff(
+    path: &str,
+    (before_files, after_files): (&Files, &Files),
+    before: Option<&str>,
+    after: &str,
+) -> ChangeDiff {
+    let compile = |t: &str, files: &Files| {
+        runmat_cad_wasm::runtime::regenerate_part_in_files(path, t, files).ok()
+    };
+    let Some(b) = compile(after, after_files) else {
         return ChangeDiff::default();
     };
     let a = match before {
-        Some(t) => match compile(t) {
+        Some(t) => match compile(t, before_files) {
             Some(a) => Some(a),
             None => return ChangeDiff::default(),
         },
@@ -564,7 +572,7 @@ pub fn stage(
     }
     let diff = match crate::DesignKind::of(primary) {
         Some(DesignKind::Part) => match (files.get(primary), after.get(primary)) {
-            (a, Some(b)) => part_diff(primary, a.map(String::as_str), b),
+            (a, Some(b)) => part_diff(primary, (files, &after), a.map(String::as_str), b),
             _ => ChangeDiff::default(),
         },
         Some(DesignKind::Assembly) => assembly_diff(files, &after, primary),

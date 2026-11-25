@@ -560,7 +560,7 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
             DesignKind::Part => vec![text_file(
                 format!("{name}-flat.dxf"),
                 "image/vnd.dxf",
-                flat_pattern_dxf(&input.path, text)?,
+                flat_pattern_dxf(&input.path, text, files)?,
             )],
             other => {
                 return Err(ToolError::new(
@@ -586,7 +586,7 @@ fn export_files(input: &ExportInput, files: &Files) -> Result<ExportOutput, Tool
             DesignKind::Part => vec![binary_file(
                 format!("{name}-flat.dwg"),
                 "image/vnd.dwg",
-                &crate::formats::dwg::write(&sheet::flat_pattern(&input.path, text)?),
+                &crate::formats::dwg::write(&sheet::flat_pattern(&input.path, text, files)?),
             )],
             other => {
                 return Err(ToolError::new(

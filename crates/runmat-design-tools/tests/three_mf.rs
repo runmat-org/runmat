@@ -10,7 +10,9 @@ use std::path::Path;
 use std::process::Command;
 
 /// The project module the plate imports its aluminum from.
-const MATERIALS: &str = "material aluminum_6061 = {\n    mass_density = 2700 kg/m^3\n}\n";
+/// The plate's material; its declared `color` is the 3MF base material's display color.
+const MATERIALS: &str =
+    "material aluminum_6061 = { mass_density = 2700 kg/m^3, color = \"#c7ccd4\" }\n";
 
 const PLATE: &str = r#"import { aluminum_6061 } from "./materials.module"
 

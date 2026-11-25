@@ -83,7 +83,7 @@ fn a_library_material_lands_on_the_part_or_a_body() {
     );
     assert_eq!(
         files["/p/materials.module"],
-        "/// Steel 1018\nmaterial steel_1018 = { mass_density = 7850 kg/m^3 }\n"
+        "/// Steel 1018\nmaterial steel_1018 = { mass_density = 7850 kg/m^3, color = \"#9ea3ab\", section_lining = steel }\n"
     );
     let compiled = index(PATH, text, &files);
     assert_eq!(compiled["parts"][0]["material"], "material.steel_1018");
@@ -106,8 +106,9 @@ fn a_library_material_lands_on_the_part_or_a_body() {
         "{}",
         again[PATH]
     );
-    assert!(again["/p/materials.module"]
-        .ends_with("}\n\n/// ABS\nmaterial abs = { mass_density = 1050 kg/m^3 }\n"));
+    assert!(again["/p/materials.module"].ends_with(
+        "}\n\n/// ABS\nmaterial abs = { mass_density = 1050 kg/m^3, color = \"#e6e6e0\" }\n"
+    ));
     index(PATH, &again[PATH], &again);
     // A material the part imports already: only the part changes.
     let imported = format!("import {{ abs }} from \"./materials.module\"\n{}", one());

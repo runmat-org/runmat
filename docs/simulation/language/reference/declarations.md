@@ -140,6 +140,7 @@ A material is a name and a record of property groups. Each group is optional; a 
 | --- | --- | --- |
 | `extends` | another material | The material this one copies; the fields it writes replace the copied ones, member by member inside a group. |
 | `color` | string, `"#RRGGBB"` | Display color. |
+| `section_lining` | `general`, `steel`, `concrete`, `wood`, `insulation`, `rigid_insulation`, `gypsum` or `earth` | The lining a drawing's section view draws in a cut through the material. |
 | `source` | string | The citation the values come from. |
 | `mass_density` | density | Mass per unit volume. |
 | `elastic` | `youngs_modulus` (pressure), `poisson_ratio` (number) | Isotropic linear elasticity. |

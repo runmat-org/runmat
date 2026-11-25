@@ -106,7 +106,7 @@ impl DesignDocumentAnalysis {
             return None;
         }
         let source = self.source();
-        if let Some(items) = material_completions(before) {
+        if let Some(items) = self.material_completions(before) {
             return Some(items);
         }
         let call = calls::call_at(source, offset)?;
@@ -222,36 +222,4 @@ fn feature_name(source: &str, open: usize) -> Option<String> {
         .starts_with('=')
         .then_some(name)
         .filter(|n| !n.is_empty())
-}
-
-/// Library materials after `material = ` or `material = "`.
-fn material_completions(before: &str) -> Option<Vec<CompletionItem>> {
-    let trimmed = before
-        .trim_end_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | ' ' | '-'))
-        .trim_end_matches('"')
-        .trim_end();
-    let quoted = before.matches('"').count() % 2 == 1;
-    let head = trimmed.strip_suffix('=')?.trim_end();
-    if !head.ends_with("material") {
-        return None;
-    }
-    Some(
-        runmat_types::physical::materials::materials()
-            .map(|m| CompletionItem {
-                label: if quoted {
-                    m.label.to_string()
-                } else {
-                    m.id.to_string()
-                },
-                kind: Some(CompletionItemKind::CONSTANT),
-                detail: Some(if quoted {
-                    m.id.to_string()
-                } else {
-                    m.label.to_string()
-                }),
-                documentation: Some(markdown(words::material_hover(m))),
-                ..CompletionItem::default()
-            })
-            .collect(),
-    )
 }

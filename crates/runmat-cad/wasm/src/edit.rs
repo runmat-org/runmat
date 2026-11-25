@@ -142,6 +142,7 @@ fn selected_features(request: &EditRequest) -> Vec<String> {
 fn part_edit(
     path: &str,
     text: &str,
+    files: &Files,
     request: &EditRequest,
 ) -> Result<(SourceChange, String), EditFailure> {
     // Annotations first: a delete or property change on a selected annotation is theirs.
@@ -321,7 +322,7 @@ fn part_edit(
             Ok((change, format!("Moved {id} {place} {anchor}")))
         }
         "part.rollback-here" | "part.rollback-end" => history::rollback(path, text, request),
-        "repair.repair" => crate::repairs::repair_part(path, text, &request.values),
+        "repair.repair" => crate::repairs::repair_part(path, text, files, &request.values),
         "simulate.region" => {
             let parsed = parse_part(path, text);
             let document = parsed
@@ -390,7 +391,7 @@ fn part_edit(
             if let Some(result) = sketch::sketch_edit(path, text, command, &values, &picks) {
                 return result;
             }
-            if let Some(result) = manage::edit(path, text, request, &picks) {
+            if let Some(result) = manage::edit(path, text, files, request, &picks) {
                 return result;
             }
             if command == "direct.instant-3d" {
@@ -665,7 +666,7 @@ fn edit_file(
             summary,
         });
     } else {
-        let (change, summary) = part_edit(path, text, request)?;
+        let (change, summary) = part_edit(path, text, files, request)?;
         (history::insert_at_bar(path, text, change)?, summary)
     };
     // A command that writes nothing (Representation › Full) returns no file.

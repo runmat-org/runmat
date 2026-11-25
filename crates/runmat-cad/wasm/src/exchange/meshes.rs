@@ -16,6 +16,8 @@ pub struct MeshPrototype {
     /// The configuration's name, when the occurrence names one.
     pub configuration: Option<String>,
     pub material: Option<String>,
+    /// The display color of its material ([`runmat_cad::appearance`]).
+    pub appearance: [f32; 4],
     pub part_number: Option<String>,
     pub bodies: Vec<BodyMesh>,
 }
@@ -101,7 +103,7 @@ pub fn assembly_meshes_with(
         let prototype = match prototype_of.get(&key) {
             Some(p) => *p,
             None => {
-                let (bodies, document_material, part_number) = match node.definition.kind {
+                let (bodies, document_material, part_number, looks) = match node.definition.kind {
                     DefinitionKind::Part => {
                         let Some(document) = resolution.documents.get(&file) else {
                             continue;
@@ -120,10 +122,11 @@ pub fn assembly_meshes_with(
                                 .and_then(|o| o.material.as_ref())
                                 .map(|m| m.0.clone()),
                             output.and_then(|o| o.part_number.clone()),
+                            document.material_looks.clone(),
                         )
                     }
                     DefinitionKind::Circuit => match resolution.displays.get(&file) {
-                        Some(display) => (display_bodies(display), None, None),
+                        Some(display) => (display_bodies(display), None, None, Default::default()),
                         None => continue,
                     },
                     _ => continue,
@@ -133,7 +136,18 @@ pub fn assembly_meshes_with(
                     configuration: (node.configuration != ConfigKey::default())
                         .then(|| node.configuration.name.as_ref().map(|c| c.to_string()))
                         .flatten(),
-                    // The occurrence's material (an override), else the part's own.
+                    // The occurrence's material (an override), else the part's own, in the
+                    // color the file that names it declares.
+                    appearance: match &node.material {
+                        Some(m) => runmat_cad::appearance::material_appearance(
+                            Some(m.as_str()),
+                            &resolved.material_looks,
+                        ),
+                        None => runmat_cad::appearance::material_appearance(
+                            document_material.as_deref(),
+                            &looks,
+                        ),
+                    },
                     material: node
                         .material
                         .as_ref()

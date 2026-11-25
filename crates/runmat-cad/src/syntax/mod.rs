@@ -476,21 +476,31 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         }
     }
     let document = if diagnostics.is_empty() {
-        // A part reads the densities of the materials it imports with its model.
-        let densities = (grammar.dialect == Dialect::Part && !materials.is_empty())
-            .then(|| Json::from_serialize(&crate::modules::shared::densities(&materials)).ok())
-            .flatten();
+        // A part reads the densities of the materials it imports with its model; a part and an
+        // assembly read their colors and section linings.
+        let mut imported: Vec<(String, Json)> = Vec::new();
+        if !materials.is_empty() && matches!(grammar.dialect, Dialect::Part | Dialect::Assembly) {
+            if grammar.dialect == Dialect::Part {
+                if let Ok(d) = Json::from_serialize(&crate::modules::shared::densities(&materials))
+                {
+                    imported.push(("material_densities".to_owned(), d));
+                }
+            }
+            if let Ok(l) = Json::from_serialize(&crate::modules::shared::looks(&materials)) {
+                imported.push(("material_looks".to_owned(), l));
+            }
+        }
         // A bare word in a value position may name one of the file's lets (`distance = wall_t`).
         let lets = let_names(&syntax.json, |_| true);
-        let decoded = crate::value::bare_lets::with(lets, || match densities {
-            Some(densities) => {
-                let mut json = syntax.json.clone();
-                if let Json::Object(entries) = &mut json {
-                    entries.push(("material_densities".to_owned(), densities));
-                }
-                json.decode::<T>()
+        let decoded = crate::value::bare_lets::with(lets, || {
+            if imported.is_empty() {
+                return syntax.json.decode::<T>();
             }
-            None => syntax.json.decode::<T>(),
+            let mut json = syntax.json.clone();
+            if let Json::Object(entries) = &mut json {
+                entries.extend(imported.iter().cloned());
+            }
+            json.decode::<T>()
         });
         match decoded {
             Ok(document) => Some(document),

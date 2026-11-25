@@ -1,1 +1,1 @@
-material glass_fiber_media = { mass_density = 2500 kg/m^3 }
+material glass_fiber_media = { mass_density = 2500 kg/m^3, color = "#8cadc759" }

@@ -36,8 +36,34 @@ pub const MATERIAL_FIELDS: &[(&str, &str)] = &[
         "extends",
         "another material this one copies, then overrides field by field",
     ),
-    ("color", "display color, sRGB `#RRGGBB`"),
+    ("color", "display color, sRGB `#RRGGBB` or `#RRGGBBAA`"),
+    (
+        "section_lining",
+        "the lining a drawing's section view draws in a cut through it",
+    ),
     ("source", "the citation the values come from"),
+];
+
+/// The words `section_lining` takes: the ASME Y14.2 section-lining symbols and the
+/// architectural material symbols. A material without one is lined `general`.
+pub const SECTION_LININGS: &[(&str, &str)] = &[
+    (
+        "general",
+        "45° lines, evenly spaced (cast iron, and any material)",
+    ),
+    ("steel", "45° lines in pairs"),
+    ("concrete", "stippling with small triangles of aggregate"),
+    ("wood", "wood across the grain: diagonals corner to corner"),
+    (
+        "insulation",
+        "batt and loose-fill insulation: a row of loops",
+    ),
+    (
+        "rigid_insulation",
+        "rigid board insulation: 45° lines both ways",
+    ),
+    ("gypsum", "gypsum board and plaster: fine stippling"),
+    ("earth", "earth and compacted fill: short strokes in threes"),
 ];
 
 /// The groups, in the order a printer writes them.

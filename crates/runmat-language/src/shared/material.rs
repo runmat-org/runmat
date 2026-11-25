@@ -11,6 +11,7 @@ use super::{diagnostic, SharedDecl, SharedValue};
 use crate::FeaSyntaxDiagnostic;
 use runmat_types::physical::materials::properties::{
     is_material_group, material_property, PropertyValueKind, MATERIAL_FIELDS, MATERIAL_GROUPS,
+    SECTION_LININGS,
 };
 use runmat_types::physical::parse_unit_expecting;
 
@@ -67,6 +68,12 @@ impl Material {
     /// The display color (`#a0703c`), when written.
     pub fn color(&self) -> Option<&str> {
         self.get(None, "color").and_then(SharedValue::as_text)
+    }
+
+    /// The section lining a drawing draws in a cut through it (`steel`), when written.
+    pub fn section_lining(&self) -> Option<&str> {
+        self.get(None, "section_lining")
+            .and_then(SharedValue::as_word)
     }
 
     pub fn source(&self) -> Option<&str> {
@@ -183,6 +190,21 @@ pub(super) fn check(decl: &SharedDecl, diagnostics: &mut Vec<FeaSyntaxDiagnostic
                         "lang.module.material.invalid",
                         span,
                         "`color` is an sRGB string: `color = \"#a0703c\"`",
+                    ));
+                }
+            }
+            "section_lining" => {
+                let known = value
+                    .as_word()
+                    .is_some_and(|w| SECTION_LININGS.iter().any(|(s, _)| *s == w));
+                if !known {
+                    diagnostics.push(diagnostic(
+                        "lang.module.material.invalid",
+                        span,
+                        format!(
+                            "`section_lining` is one of {}: `section_lining = steel`",
+                            names(SECTION_LININGS.iter().map(|(s, _)| *s))
+                        ),
                     ));
                 }
             }

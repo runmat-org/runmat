@@ -1001,6 +1001,11 @@ pub struct AssemblyDocument {
     pub positions: Vec<crate::assembly::motion::MatePosition>,
     #[serde(default)]
     pub closed: bool,
+    /// The `color` and `section_lining` of each material the file imports from a `.module`
+    /// ([`crate::appearance::MaterialLook`]). Read from the modules at parse time and never
+    /// written: the import lines are the source.
+    #[serde(default, skip_serializing)]
+    pub material_looks: crate::appearance::Looks,
 }
 
 impl AssemblyDocument {
@@ -1033,6 +1038,7 @@ impl AssemblyDocument {
             motions: Vec::new(),
             positions: Vec::new(),
             closed: false,
+            material_looks: Default::default(),
         }
     }
 

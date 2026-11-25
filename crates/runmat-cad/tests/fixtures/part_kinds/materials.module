@@ -1,7 +1,11 @@
-material douglas_fir_lumber = { mass_density = 530 kg/m^3 }
+material douglas_fir_lumber = {
+    mass_density = 530 kg/m^3
+    color = "#b88f61"
+    section_lining = wood
+}
 
 material pex = {}
 
-material pvc_device = { mass_density = 1380 kg/m^3 }
+material pvc_device = { mass_density = 1380 kg/m^3, color = "#e6e6e0" }
 
-material pvc_electrical_box = { mass_density = 1380 kg/m^3 }
+material pvc_electrical_box = { mass_density = 1380 kg/m^3, color = "#e6e6e0" }

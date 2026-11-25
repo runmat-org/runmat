@@ -48,6 +48,29 @@ fn ok(name: &str, input: Value, files: &Files) -> Value {
     }
 }
 
+/// design.check regenerates a part in the workspace's files: a depth imported from a module
+/// resolves, as it does in the Desktop, and the part checks clean.
+#[test]
+fn check_reads_a_parts_module_imports_from_the_workspace() {
+    let plate = "import { wall_t } from \"./shop.module\"\n\npart plate {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = wall_t)\n}\n";
+    let files: Files = [
+        ("/p/plate.part".to_owned(), plate.to_owned()),
+        (
+            "/p/shop.module".to_owned(),
+            "input wall_t : length = 3 mm\n".to_owned(),
+        ),
+    ]
+    .into();
+    let out = ok("design.check", json!({ "path": "/p/plate.part" }), &files);
+    assert_eq!(out["errors"], 0, "{out:#}");
+    assert!(
+        out["features"]
+            .as_array()
+            .is_some_and(|f| f.iter().any(|f| f["id"] == "body")),
+        "{out:#}"
+    );
+}
+
 #[test]
 fn check_reports_the_root_cause_with_the_features_it_failed_and_where() {
     let out = ok(

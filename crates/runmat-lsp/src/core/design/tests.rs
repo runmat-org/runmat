@@ -738,3 +738,39 @@ fn a_module_material_hovers_completes_and_goes_to_its_declaration() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn material_completion_offers_imported_then_declared_then_marked_library_names() {
+    let module = "/// White oak\nmaterial oak = { mass_density = 700 kg/m^3 }\n/// Eastern white pine\nmaterial pine = { mass_density = 400 kg/m^3 }\n";
+    let part = "import { oak } from \"./materials.module\"\n\npart plate {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 1 mm)\n    output plate = { body = feature.body.body, material = oak }\n}\n";
+    let files = DesignFiles::from([
+        ("/p/materials.module".to_string(), module.to_string()),
+        ("/p/plate.part".to_string(), part.to_string()),
+    ]);
+    let analysis = analyze("/p/plate.part", part, &files);
+    let mut items = analysis.completion_items(&at(part, "material = oak", 0, 11));
+    items.sort_by(|a, b| a.sort_text.cmp(&b.sort_text));
+    let names = labels(&items);
+    assert_eq!(&names[..2], &["oak", "pine"], "{names:?}");
+    // The imported one adds nothing; the declared one adds its name to the import.
+    assert!(items[0].additional_text_edits.is_none());
+    let edits = items[1].additional_text_edits.as_ref().expect("an import");
+    assert_eq!(edits[0].new_text, ", pine");
+    // Library names follow, marked as not declared; the registry's raw ids are gone.
+    let steel = items
+        .iter()
+        .find(|i| i.label == "steel_1018")
+        .expect("library");
+    assert_eq!(
+        steel
+            .label_details
+            .as_ref()
+            .and_then(|d| d.description.as_deref()),
+        Some("library, not declared")
+    );
+    assert!(steel.additional_text_edits.is_none());
+    assert!(
+        !names.iter().any(|n| n.starts_with("material.")),
+        "{names:?}"
+    );
+}

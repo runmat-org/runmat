@@ -51,7 +51,7 @@ export const RULES = [
   ['no_hole', 'A footprint pad that goes through the board with no hole says so by name: `drill = none` becomes `drill = no_hole`.'],
   ['configuration_inputs', 'A configuration\'s input values go in its `inputs` record, apart from its own settings: `configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }` becomes `configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }`, and an assembly configuration\'s `overrides = { … }` becomes `inputs = { … }`.'],
   ['instance_inputs', 'An instance sets input values with `inputs = { … }`, the form a configuration uses: `configuration = { select = inputs, values = { side = 34 mm } }` on an instance becomes `inputs = { side = 34 mm }`.'],
-  ['material_table', 'Every material a part or assembly names is declared in the project\'s `materials.module` and imported, since 0.7.4 has no built-in material table. Run it with `--only=material_table <project folder>…`, one folder per project: the rule writes `materials.module` in that folder with only the materials the project names, each with the density the 0.7.2 table gave it (`material aluminum_2024 = { mass_density = 2780 kg/m^3 }`), so masses do not change, and adds `import { aluminum_2024 } from "../materials.module"` to each file that names one. A name the table did not know gets an empty record (`material li_ion_cell = {}`), as its mass was unknown before. A material the module already declares keeps its declaration. An import from a source that does not exist (`import { aluminum } from "./materials"`) is moved to the project module. A material written as a label (`material = "Aluminum 6061"`) becomes a name (`material = material.aluminum_6061`), declared with the label as its `///` comment.'],
+  ['material_table', 'Every material a part or assembly names is declared in the project\'s `materials.module` and imported, since 0.7.4 has no built-in material table. Run it with `--only=material_table <project folder>…`, one folder per project: the rule writes `materials.module` in that folder with only the materials the project names, each with the density, display color and section lining the 0.7.2 table gave it (`material aluminum_2024 = { mass_density = 2780 kg/m^3, color = \"#c7ccd4\" }`), so masses, colors and section views do not change, and adds `import { aluminum_2024 } from "../materials.module"` to each file that names one. A name the table did not know gets an empty record (`material li_ion_cell = {}`), as its mass was unknown before. A material the module already declares keeps its declaration. An import from a source that does not exist (`import { aluminum } from "./materials"`) is moved to the project module. A material written as a label (`material = "Aluminum 6061"`) becomes a name (`material = material.aluminum_6061`), declared with the label as its `///` comment.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -2093,6 +2093,69 @@ export function tableDensity(material) {
   return null;
 }
 
+/** The display colors the 0.7.2 table gave by family words, in match order: the first family
+ * with a word in the name wins (a word with `_` anywhere in the name, any other a whole word). */
+export const TABLE_COLORS = [
+  [["glass_filled", "glass_fibre_filled", "glass_fiber_filled", "nylon_gf", "pa6_gf", "pa66_gf", "gf30"], "#e6e6e0"],
+  [["glass", "glazing", "acrylic", "pmma", "polycarbonate_clear", "clear", "sapphire", "quartz"], "#8cadc759"],
+  [["rubber", "elastomer", "silicone", "neoprene", "epdm", "nitrile", "viton", "tyre", "tire", "urethane_rubber"], "#242426"],
+  [["copper", "c110", "c101"], "#c7805c"],
+  [["brass", "bronze"], "#ccad66"],
+  [["gold", "enig"], "#dbb861"],
+  [["titanium", "ti_6al_4v", "ti6al4v"], "#99999e"],
+  [["steel", "stainless", "inconel", "iron", "nickel", "s235", "s355"], "#9ea3ab"],
+  [["aluminum", "aluminium", "al_6061", "al_7075", "al_2024"], "#c7ccd4"],
+  [["batt", "mineral_wool", "glass_wool", "rock_wool"], "#edcc80"],
+  [["xps", "eps", "polystyrene", "extruded_polystyrene", "expanded_polystyrene", "foam_board"], "#94c2e0"],
+  [["concrete", "grout", "mortar"], "#a8a8a3"],
+  [["gravel", "crushed_stone", "aggregate"], "#858078"],
+  [["stucco", "cement_plaster", "gypsum", "drywall"], "#e6e0d1"],
+  [["asphalt", "shingle"], "#4c4c52"],
+  [["osb", "oriented_strand"], "#cca86b"],
+  [["carbon_fiber", "carbon_fibre", "cfrp"], "#383b40"],
+  [["composite", "gfrp", "fiberglass", "fibreglass", "laminate"], "#e0e3e6"],
+  [["epoxy", "mold_compound", "mould_compound"], "#29292b"],
+  [["fr4", "fr_4"], "#4c6b3d"],
+  [["plastic", "abs", "nylon", "pom", "acetal", "delrin", "pla", "petg", "polypropylene", "polyethylene", "hdpe", "peek", "pvc", "polycarbonate"], "#e6e6e0"],
+  [["wood", "oak", "pine", "plywood", "birch", "lumber", "douglas_fir", "hem_fir", "spf", "lvl", "lsl", "glulam"], "#b88f61"],
+];
+
+/** The section linings the 0.7.2 table gave by name words, in match order. */
+export const TABLE_LININGS = [
+  [["batt", "loose_fill", "glass_wool", "mineral_wool", "rock_wool", "cellulose"], "insulation"],
+  [["xps", "eps", "polystyrene", "polyiso", "foam_board"], "rigid_insulation"],
+  [["gypsum", "drywall", "stucco", "plaster", "cement_plaster"], "gypsum"],
+  [["concrete", "grout", "mortar"], "concrete"],
+  [["earth", "soil", "gravel", "crushed_stone", "aggregate", "backfill"], "earth"],
+  [["lumber", "wood", "douglas_fir", "hem_fir", "spf", "pine", "oak", "birch", "plywood", "osb", "oriented_strand", "lvl", "lsl", "glulam", "i_joist", "timber"], "wood"],
+  [["steel", "stainless", "iron", "rebar", "s235", "s275", "s355", "a36"], "steel"],
+];
+
+/** The display color the 0.7.2 table gave `material`, as sRGB hex, or null. */
+export function tableColor(material) {
+  const name = material
+    .replace(/^material\./, '')
+    .toLowerCase()
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .join('_');
+  const tokens = name.split('_');
+  for (const [words, color] of TABLE_COLORS) {
+    if (words.some((w) => (w.includes('_') ? name.includes(w) : tokens.includes(w)))) return color;
+  }
+  return null;
+}
+
+/** The section lining the 0.7.2 table gave `material`, or null for `general`. */
+export function tableLining(material) {
+  const name = material.replace(/^material\./, '').toLowerCase();
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (const [keys, lining] of TABLE_LININGS) {
+    if (keys.some((k) => (k.includes('_') ? name.includes(k) : words.includes(k)))) return lining;
+  }
+  return null;
+}
+
 /** The names a design file's imports bring in, with the source each comes from. */
 function importedNames(text) {
   const out = new Map();
@@ -2132,11 +2195,21 @@ export function declaredMaterials(text) {
 /** The declaration rule `material_table` writes for `name`; a material that was written as a
  * label (`"Aluminum 6061"`) keeps the label as its `///` comment and the label's density. */
 export function tableDeclaration(name, label = null) {
-  const density = tableDensity(label ?? name);
+  const looked = label ?? name;
+  const density = tableDensity(looked);
+  const color = tableColor(looked);
+  const lining = tableLining(looked);
   const doc = label ? `/// ${label}\n` : '';
-  return density === null
-    ? `${doc}material ${name} = {}\n`
-    : `${doc}material ${name} = { mass_density = ${density} kg/m^3 }\n`;
+  const fields = [];
+  if (density !== null) fields.push(`mass_density = ${density} kg/m^3`);
+  if (color !== null) fields.push(`color = "${color}"`);
+  if (lining !== null) fields.push(`section_lining = ${lining}`);
+  if (fields.length === 0) return `${doc}material ${name} = {}\n`;
+  // The canonical form: one line when it fits in 100 columns, else one field a line.
+  const line = `material ${name} = { ${fields.join(', ')} }`;
+  return line.length <= 100
+    ? `${doc}${line}\n`
+    : `${doc}material ${name} = {\n    ${fields.join('\n    ')}\n}\n`;
 }
 
 /** The name rule `material_table` gives a material written as a label: lower case, each run of

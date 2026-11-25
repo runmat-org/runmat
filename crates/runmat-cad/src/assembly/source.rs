@@ -341,6 +341,9 @@ pub struct DefinitionSummary {
     pub representations: BTreeSet<Representation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<MaterialRef>,
+    /// The `color` and `section_lining` of the materials the definition imports.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub material_looks: crate::appearance::Looks,
     #[serde(default)]
     pub properties: Vec<Property>,
     /// Content digest of the definition source (joins artifact keys).
@@ -374,6 +377,7 @@ impl DefinitionSummary {
             private_inputs: BTreeSet::new(),
             representations: BTreeSet::new(),
             material: None,
+            material_looks: Default::default(),
             properties: Vec::new(),
             digest: String::new(),
             outputs: Vec::new(),

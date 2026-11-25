@@ -126,7 +126,7 @@ pub fn check(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError
         },
     };
     match kind {
-        DesignKind::Part => check_part(&input.path, text, &mut out),
+        DesignKind::Part => check_part(&input.path, text, files, &mut out),
         DesignKind::Assembly => check_assembly(&input.path, text, files, &mut out),
         DesignKind::Drawing => check_drawing(&input.path, text, files, &mut out),
         DesignKind::Circuit | DesignKind::Layout => {
@@ -318,14 +318,15 @@ pub(crate) fn display_value(si: f64, kind: &str) -> String {
     }
 }
 
-fn check_part(path: &str, text: &str, out: &mut CheckOutput) {
-    let files = Files::new();
-    let part = match runmat_cad_wasm::runtime::regenerate_part(path, text) {
+fn check_part(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
+    // In the workspace's files, so imported module materials, constants and profiles resolve
+    // as the Desktop resolves them.
+    let part = match runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files) {
         Ok(p) => p,
         Err(diagnostics) => {
             out.diagnostics = diagnostics
                 .iter()
-                .map(|d| runtime_diagnostic(d, &files, text))
+                .map(|d| runtime_diagnostic(d, &Files::new(), text))
                 .collect();
             return;
         }

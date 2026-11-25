@@ -15,6 +15,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
         suppress: &BTreeSet<String>,
     ) {
         self.stats.assemblies += 1;
+        self.gather_looks(&doc.material_looks);
         let file = doc.path.clone();
         let depth = self.nodes[node as usize].depth;
         let names = doc.child_names();
@@ -380,6 +381,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
                     }
                 };
                 let part_number = s.part_number_in(&key);
+                self.gather_looks(&s.material_looks);
                 (key, part_number, false, s.material.clone())
             }
             Err(e) => {

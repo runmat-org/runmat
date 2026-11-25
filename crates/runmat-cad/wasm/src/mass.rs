@@ -323,8 +323,9 @@ pub fn part_mass(
     files: &Files,
     configuration: Option<&str>,
 ) -> Result<MassReport, String> {
-    let part = regenerate_part_in(path, text, configuration, &TessellationOptions::default())
-        .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
+    let part =
+        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
+            .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
     let mut with_self = files.clone();
     with_self.insert(path.to_owned(), text.to_owned());
     let integrated = integrate(

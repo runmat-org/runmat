@@ -66,6 +66,7 @@ mod tests {
         let mesh = Mesh {
             name: "1 plate".into(),
             material: None,
+            color: runmat_cad::appearance::CAD_FACE_RGBA,
             positions: vec![[0.0, 0.0, 0.0], [0.01, 0.0, 0.0], [0.0, 0.01, 0.0]],
             triangles: vec![[0, 1, 2]],
         };

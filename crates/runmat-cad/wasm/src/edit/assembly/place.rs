@@ -5,7 +5,7 @@ use super::frames::{cross, dot, edge_frame, face_frame, to_world, unit, V3};
 use super::mate::{field, quantity};
 use super::{model, parse_pick, Compiled, Entity};
 use crate::features::picks_of;
-use crate::runtime::{regenerate_part, resolve_path, Files};
+use crate::runtime::{regenerate_part_in_files, resolve_path, Files};
 use runmat_cad::assembly::model::{
     AssemblyDocument, DefinitionRef, Occurrence, OccurrenceLayout, OccurrencePattern, OffsetExpr,
     Placement, RotationExpr,
@@ -82,7 +82,7 @@ fn stem(file: &str) -> String {
 /// The definition's width along X in millimetres, when the file is at hand and regenerates.
 fn width_mm(document: &AssemblyDocument, files: &Files, file: &str) -> Option<f64> {
     let path = resolve_path(&document.path.0, file, files);
-    let part = regenerate_part(&path, files.get(&path)?).ok()?;
+    let part = regenerate_part_in_files(&path, files.get(&path)?, files).ok()?;
     let bounds = serde_json::to_value(&part.display).ok()?["bounds"].clone();
     let (min, max) = (bounds["min"][0].as_f64()?, bounds["max"][0].as_f64()?);
     Some((max - min) * 1000.0)

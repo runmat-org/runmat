@@ -299,8 +299,8 @@ pub(super) fn drawing_sheet(
 }
 
 /// A part's flat pattern as a sheet at 1:1, when it has one.
-pub(super) fn flat_pattern(path: &str, text: &str) -> Result<Sheet, ToolError> {
-    let part = runmat_cad_wasm::runtime::regenerate_part(path, text)
+pub(super) fn flat_pattern(path: &str, text: &str, files: &Files) -> Result<Sheet, ToolError> {
+    let part = runmat_cad_wasm::runtime::regenerate_part_in_files(path, text, files)
         .map_err(|_| ToolError::new("not_compiled", format!("{path} has syntax errors")))?;
     // The outline as cut: from the flat body (holes and cuts in the flats included).
     if let Some((_, layout)) = runmat_cad_wasm::exchange::flat::flat_layout(&part) {

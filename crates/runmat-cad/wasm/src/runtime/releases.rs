@@ -171,6 +171,7 @@ pub(super) fn part_summary(
     text: &str,
 ) -> (DefinitionSummary, ConfiguredSummary) {
     let mut summary = DefinitionSummary::new(def.clone());
+    summary.material_looks = part.document.material_looks.clone();
     // The analysis representations the part declares: a component can take each kind.
     summary.representations = part
         .document

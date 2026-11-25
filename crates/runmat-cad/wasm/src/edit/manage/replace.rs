@@ -119,8 +119,8 @@ pub(super) fn replace(value: &mut Value, target: &Target, at: &str, uses: &mut V
 }
 
 /// Errors (not their cascades) of the part's rebuild, as `feature: message`.
-fn errors(path: &str, text: &str) -> Vec<String> {
-    let Ok(part) = crate::runtime::regenerate_part(path, text) else {
+fn errors(path: &str, text: &str, files: &crate::runtime::Files) -> Vec<String> {
+    let Ok(part) = crate::runtime::regenerate_part_in_files(path, text, files) else {
         return vec!["the part no longer parses".into()];
     };
     part.result
@@ -148,6 +148,7 @@ fn shown(pick: &str) -> String {
 pub(in crate::edit) fn replace_reference(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     request: &EditRequest,
     picks: &Picks,
 ) -> Result<(SourceChange, String), EditFailure> {
@@ -198,7 +199,7 @@ pub(in crate::edit) fn replace_reference(
         .filter(|(f, _)| only_in.as_ref().is_none_or(|id| id == f))
         .collect();
 
-    let before = errors(path, text);
+    let before = errors(path, text, files);
     let change = edit_part(text, path, |document| {
         for (id, _) in &changed {
             let feature = document
@@ -239,7 +240,7 @@ pub(in crate::edit) fn replace_reference(
     if !kept.is_empty() {
         summary.push_str(&format!(". Still on {}: {}", shown(&old), list(&kept)));
     }
-    let broke: Vec<String> = errors(path, &change.source)
+    let broke: Vec<String> = errors(path, &change.source, files)
         .into_iter()
         .filter(|e| !before.contains(e))
         .collect();

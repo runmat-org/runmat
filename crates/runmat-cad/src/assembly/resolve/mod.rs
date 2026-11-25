@@ -348,6 +348,10 @@ pub struct ResolvedAssembly {
     pub stats: ResolveStats,
     /// The top scope's mate system, when the request kept it.
     pub mate_system: Option<Box<MateSystem>>,
+    /// The `color` and `section_lining` of every material the assemblies and parts in the
+    /// tree import, by name: an occurrence's material reads its look here. When two files
+    /// import different materials under one name, the first file resolved wins.
+    pub material_looks: crate::appearance::Looks,
 }
 
 impl ResolvedAssembly {
@@ -555,6 +559,17 @@ pub(super) struct Resolver<'a, 'b> {
     pub deferred_fasteners: BTreeSet<NodeId>,
     /// The top scope's mate system ([`ResolveRequest::keep_mate_system`]).
     pub mate_system: Option<Box<MateSystem>>,
+    /// Material looks gathered from the assemblies and definitions resolved.
+    pub material_looks: crate::appearance::Looks,
+}
+
+impl Resolver<'_, '_> {
+    /// Adds `looks` to the tree's material looks; a name already there keeps its look.
+    pub(super) fn gather_looks(&mut self, looks: &crate::appearance::Looks) {
+        for (name, look) in looks {
+            self.material_looks.entry(name.clone()).or_insert(*look);
+        }
+    }
 }
 
 pub fn resolve(top: &FilePath, req: &ResolveRequest, ctx: &ResolveContext<'_>) -> ResolvedAssembly {
@@ -593,6 +608,7 @@ pub fn resolve_metered(
         deferred: BTreeMap::new(),
         deferred_fasteners: BTreeSet::new(),
         mate_system: None,
+        material_looks: Default::default(),
     };
     let mut variant = BTreeMap::new();
     let doc = match ctx.source.assembly(top, req.revision.as_ref()) {
@@ -801,6 +817,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
             diagnostics: self.diags,
             stats: self.stats,
             mate_system: self.mate_system,
+            material_looks: self.material_looks,
         }
     }
 

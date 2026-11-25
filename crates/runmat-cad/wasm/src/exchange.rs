@@ -240,6 +240,19 @@ pub fn part_step_in(
     part_step_of(path, part)
 }
 
+/// [`part_step_in`] with `files` as the workspace, so the part's module imports resolve.
+pub fn part_step_in_files(
+    path: &str,
+    text: &str,
+    files: &crate::runtime::Files,
+    configuration: Option<&str>,
+) -> Result<Option<Vec<u8>>, String> {
+    let part =
+        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
+            .map_err(|d| first_message(&d))?;
+    part_step_of(path, part)
+}
+
 /// [`part_step_in`] for a simulation study: a part whose regeneration reports an error is
 /// refused with that error, so a study never analyzes the bodies its failed features left.
 pub fn part_study_step_in(

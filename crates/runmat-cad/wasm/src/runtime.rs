@@ -323,8 +323,25 @@ pub fn regenerate_part_in_files(
     text: &str,
     files: &Files,
 ) -> Result<RegeneratedPart, Vec<Diagnostic>> {
+    regenerate_part_configured_in_files(path, text, files, None)
+}
+
+/// [`regenerate_part_in_files`] in the named configuration `configuration` (the default when
+/// `None`).
+pub fn regenerate_part_configured_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+) -> Result<RegeneratedPart, Vec<Diagnostic>> {
     let parsed = parse_part_in_files(path, text, files);
-    regenerate_parsed(path, text, parsed, None, &TessellationOptions::default())
+    regenerate_parsed(
+        path,
+        text,
+        parsed,
+        configuration,
+        &TessellationOptions::default(),
+    )
 }
 
 fn parse_part_in_files(
@@ -410,6 +427,7 @@ fn regenerate_parsed(
     display.appearance = Some(runmat_cad::appearance::part_appearance(
         material.map(|m| m.0.as_str()),
         output.and_then(|p| p.color.as_deref()),
+        &document.material_looks,
     ));
     runmat_cad::appearance::color_output_bodies(&document, &result, &mut display);
     // 3D annotations placed on this rebuild's geometry, and their Outline rows.
@@ -480,7 +498,32 @@ pub fn compile_part_in(
     text: &str,
     configuration: Option<&str>,
 ) -> Result<CompiledPart, Vec<Diagnostic>> {
-    let part = regenerate_part_in(path, text, configuration, &TessellationOptions::default())?;
+    compiled_part(
+        path,
+        regenerate_part_in(path, text, configuration, &TessellationOptions::default())?,
+    )
+}
+
+/// [`compile_part_in`] with `files` as the workspace when the thread has no host to lend its
+/// own: the part's module imports (materials, constants, profiles) resolve either way.
+pub fn compile_part_in_files(
+    path: &str,
+    text: &str,
+    files: &Files,
+    configuration: Option<&str>,
+) -> Result<CompiledPart, Vec<Diagnostic>> {
+    compiled_part(
+        path,
+        match values_host::host_files() {
+            Some(_) => {
+                regenerate_part_in(path, text, configuration, &TessellationOptions::default())?
+            }
+            None => regenerate_part_configured_in_files(path, text, files, configuration)?,
+        },
+    )
+}
+
+fn compiled_part(path: &str, part: RegeneratedPart) -> Result<CompiledPart, Vec<Diagnostic>> {
     // What each feature reference resolves to on this kernel, for the Source view's reference
     // hovers (the editor's language server forwards them; `setDesignEntities`).
     let facts = runmat_cad::index::reference_facts(&part.document, &part.result);
@@ -1135,7 +1178,7 @@ pub fn compile_json_known(
             Err(diagnostics) => json!({ "diagnostics": diagnostics }),
         }
     } else {
-        match compile_part_in(path, text, configuration) {
+        match compile_part_in_files(path, text, files, configuration) {
             Ok(mut part) => {
                 crate::repairs::label_candidates(&mut part.projection["index"]["diagnostics"]);
                 // What the part's library panels search: standard sizes and the project's

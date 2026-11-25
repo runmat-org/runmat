@@ -72,7 +72,7 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
         };
     }
     let step = if path.ends_with(".part") {
-        super::part_step_in(path, text, configuration)
+        super::part_step_in_files(path, text, files, configuration)
     } else if path.ends_with(".assembly") {
         super::assembly_step_in(path, text, files, configuration)
     } else {

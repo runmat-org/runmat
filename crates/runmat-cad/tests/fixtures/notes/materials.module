@@ -1,2 +1,2 @@
 /// Aluminum 6061
-material aluminum_6061 = { mass_density = 2700 kg/m^3 }
+material aluminum_6061 = { mass_density = 2700 kg/m^3, color = "#c7ccd4" }

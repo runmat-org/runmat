@@ -18,6 +18,7 @@
 //!
 //! Output lines are flat `[u, v, u, v, …]` in view millimetres (model millimetres projected).
 
+use runmat_cad::model::materials::SectionSymbol;
 use serde::Serialize;
 use serde_json::Value;
 // Ordered maps, so a view lists its lines in the same order on every run.
@@ -113,7 +114,7 @@ pub struct ViewLines {
     pub hatch: Vec<Vec<f64>>,
     /// The section lining of each loop in `hatch`, from its body's material.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub hatch_symbols: Vec<runmat_cad::model::materials::SectionSymbol>,
+    pub hatch_symbols: Vec<SectionSymbol>,
 }
 
 /// A center mark (`at`, the circle's `radius`) or a centerline (`from`–`to` along the axis,
@@ -181,8 +182,8 @@ struct Model {
     axes: Vec<Axis>,
     /// How many bodies the faces belong to.
     bodies: usize,
-    /// Each body's material, by body index, where the display names one.
-    materials: Vec<Option<String>>,
+    /// Each body's section lining, by body index: its material's, as the display carries it.
+    sections: Vec<SectionSymbol>,
 }
 
 /// A number array of a display, inline or a mesh reference read in place
@@ -224,16 +225,26 @@ fn boundary(face: &Face) -> BTreeMap<EdgeKey, (P3, P3)> {
         .collect()
 }
 
-/// `bodies` of a part display placed by `t`; a body that names no material is `material` (its
-/// occurrence's).
-fn add_bodies(model: &mut Model, bodies: &Value, t: &[f64], material: Option<&str>) {
+/// The section lining a display body or prototype carries (`general` when it names none).
+fn section_of(value: &Value) -> SectionSymbol {
+    value["section"]
+        .as_str()
+        .and_then(SectionSymbol::from_word)
+        .unwrap_or_default()
+}
+
+/// `bodies` of a part display placed by `t`; a body that names no material is lined as
+/// `occurrence` (its occurrence's prototype) says.
+fn add_bodies(model: &mut Model, bodies: &Value, t: &[f64], occurrence: Option<&Value>) {
     for body in bodies.as_array().into_iter().flatten() {
         let base = model.faces.len();
         let body_index = model.bodies;
         model.bodies += 1;
-        model
-            .materials
-            .push(body["material"].as_str().or(material).map(str::to_owned));
+        let section = match (body["material"].is_string(), occurrence) {
+            (false, Some(proto)) => section_of(proto),
+            _ => section_of(body),
+        };
+        model.sections.push(section);
         let faces: &[Value] = body["faces"]
             .as_array()
             .map(Vec::as_slice)
@@ -471,7 +482,7 @@ fn model_of(display: &Value) -> Model {
         edges: Vec::new(),
         axes: Vec::new(),
         bodies: 0,
-        materials: Vec::new(),
+        sections: Vec::new(),
     };
     let data = &display["data"];
     if display["kind"] == "assembly" {
@@ -488,12 +499,7 @@ fn model_of(display: &Value) -> Model {
                 continue;
             };
             match proto["shape"].as_str() {
-                Some("mesh") => add_bodies(
-                    &mut model,
-                    &proto["part"]["bodies"],
-                    &t,
-                    proto["material"].as_str(),
-                ),
+                Some("mesh") => add_bodies(&mut model, &proto["part"]["bodies"], &t, Some(proto)),
                 Some("box") => {
                     let (lo, hi) = (
                         floats(&proto["bounds"]["min"]),
@@ -511,9 +517,7 @@ fn model_of(display: &Value) -> Model {
                             body: model.bodies,
                         });
                         model.bodies += 1;
-                        model
-                            .materials
-                            .push(proto["material"].as_str().map(str::to_owned));
+                        model.sections.push(section_of(proto));
                         for (i, j) in [
                             (0, 1),
                             (2, 3),
@@ -798,7 +802,7 @@ pub fn section_lines(display: &Value, axes: &Axes, point: P3) -> ViewLines {
         edges,
         axes: model.axes.iter().map(|a| Axis { ..*a }).collect(),
         bodies: model.bodies,
-        materials: model.materials.clone(),
+        sections: model.sections.clone(),
     };
     let mut out = lines_of(&clipped, axes, false);
     let project = |p: P3| [dot(p, axes.u), dot(p, axes.v)];
@@ -813,9 +817,7 @@ pub fn section_lines(display: &Value, axes: &Axes, point: P3) -> ViewLines {
         by_body.entry(*body).or_default().push((*a, *b));
     }
     for (body, segments) in by_body {
-        let symbol = runmat_cad::model::materials::section_symbol(
-            model.materials.get(body).and_then(|m| m.as_deref()),
-        );
+        let symbol = model.sections.get(body).copied().unwrap_or_default();
         for ring in loops(&segments, &project) {
             out.hatch.push(ring);
             out.hatch_symbols.push(symbol);

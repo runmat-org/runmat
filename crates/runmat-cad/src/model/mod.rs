@@ -94,6 +94,10 @@ pub struct PartDocument {
     /// never written: the import lines are the source.
     #[serde(default, skip_serializing)]
     pub material_densities: materials::Declared,
+    /// The `color` and `section_lining` of each material the file imports
+    /// ([`crate::appearance::MaterialLook`]), read with the densities.
+    #[serde(default, skip_serializing)]
+    pub material_looks: crate::appearance::Looks,
 }
 
 impl PartDocument {
@@ -118,6 +122,7 @@ impl PartDocument {
             settings: None,
             sheet_metal: None,
             material_densities: Default::default(),
+            material_looks: Default::default(),
         }
     }
 

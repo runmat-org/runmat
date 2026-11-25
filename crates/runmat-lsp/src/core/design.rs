@@ -33,6 +33,7 @@ mod calls;
 mod circuit_values;
 mod compile;
 mod help;
+mod material_complete;
 mod modules;
 mod pending;
 pub mod symbols;

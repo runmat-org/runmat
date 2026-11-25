@@ -1,4 +1,4 @@
-material aluminum_3003 = { mass_density = 2730 kg/m^3 }
+material aluminum_3003 = { mass_density = 2730 kg/m^3, color = "#c7ccd4" }
 
 material gap_filler_3w = {}
 

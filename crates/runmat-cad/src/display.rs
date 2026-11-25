@@ -108,9 +108,16 @@ pub struct BodyDisplay {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 4]>,
     /// The body's material (`material.douglas_fir_lumber`): its output's, an `assign <material> to <body>`
-    /// relation's, else the part's. A section view hatches the cut by it.
+    /// relation's, else the part's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
+    /// The `section_lining` of the body's material, from its declaration: a section view hatches
+    /// the cut with it.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::model::materials::SectionSymbol::is_general"
+    )]
+    pub section: crate::model::materials::SectionSymbol,
     /// The sheet metal's flat pattern (`sheet_metal.flat_pattern`), kept apart from the model: the
     /// folded model hides it, its bounds leave it out and an assembly never draws it; the flat
     /// pattern drawing and an on-demand show draw it.
@@ -537,6 +544,7 @@ fn body_display(
         triangle_count: mesh.triangle_count() as u32,
         color: None,
         material: None,
+        section: Default::default(),
         flat_pattern: false,
         bend_lines: Vec::new(),
     }
@@ -685,6 +693,12 @@ pub struct Prototype {
     pub material: Option<String>,
     /// The color its occurrences draw in: the material's appearance ([`crate::appearance`]).
     pub appearance: [f32; 4],
+    /// The material's section lining, for a body that names no material of its own.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::model::materials::SectionSymbol::is_general"
+    )]
+    pub section: crate::model::materials::SectionSymbol,
     #[serde(flatten)]
     pub shape: PrototypeShape,
 }
@@ -825,14 +839,20 @@ pub fn assembly_display_operated(
                 };
                 let mut appearance = crate::appearance::material_appearance(
                     node.material.as_ref().map(|m| m.0.as_str()),
-                )
-                .1;
+                    &resolved.material_looks,
+                );
                 appearance[3] = ENVELOPE_ALPHA;
                 out.prototypes.push(Prototype {
                     file,
                     configuration,
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
+                    section: crate::appearance::material_look(
+                        node.material.as_ref().map(|m| m.0.as_str()),
+                        &resolved.material_looks,
+                    )
+                    .map(|l| l.section)
+                    .unwrap_or_default(),
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;
@@ -887,18 +907,22 @@ pub fn assembly_display_operated(
                     .and_then(|s| s.material.clone());
                 let appearance = match own {
                     Some(c) if node.material == part_material => c,
-                    _ => {
-                        crate::appearance::material_appearance(
-                            node.material.as_ref().map(|m| m.0.as_str()),
-                        )
-                        .1
-                    }
+                    _ => crate::appearance::material_appearance(
+                        node.material.as_ref().map(|m| m.0.as_str()),
+                        &resolved.material_looks,
+                    ),
                 };
                 out.prototypes.push(Prototype {
                     file,
                     configuration,
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
+                    section: crate::appearance::material_look(
+                        node.material.as_ref().map(|m| m.0.as_str()),
+                        &resolved.material_looks,
+                    )
+                    .map(|l| l.section)
+                    .unwrap_or_default(),
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;

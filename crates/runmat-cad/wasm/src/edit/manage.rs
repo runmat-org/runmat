@@ -435,6 +435,7 @@ fn promote(
 pub(super) fn edit(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     request: &EditRequest,
     picks: &Picks,
 ) -> Option<Result<(SourceChange, String), EditFailure>> {
@@ -443,8 +444,10 @@ pub(super) fn edit(
         "manage.appearance" => appearance(path, text, request, picks),
         "manage.equations" => equations(path, text, request),
         "part.body-promote" => promote(path, text, request, picks),
-        "manage.replace-reference" => replace::replace_reference(path, text, request, picks),
-        "manage.recognize-features" => recognize::recognize_features(path, text, request, picks),
+        "manage.replace-reference" => replace::replace_reference(path, text, files, request, picks),
+        "manage.recognize-features" => {
+            recognize::recognize_features(path, text, files, request, picks)
+        }
         _ => return None,
     })
 }

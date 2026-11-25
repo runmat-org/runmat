@@ -1,5 +1,5 @@
-material S235 = { mass_density = 7850 kg/m^3 }
+material S235 = { mass_density = 7850 kg/m^3, color = "#9ea3ab", section_lining = steel }
 
-material aluminum = { mass_density = 2700 kg/m^3 }
+material aluminum = { mass_density = 2700 kg/m^3, color = "#c7ccd4" }
 
-material steel = { mass_density = 7850 kg/m^3 }
+material steel = { mass_density = 7850 kg/m^3, color = "#9ea3ab", section_lining = steel }

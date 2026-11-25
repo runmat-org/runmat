@@ -236,14 +236,9 @@ fn string_hover(
         .unwrap_or("");
     let _ = end;
     match (dialect, field) {
-        (Dialect::Part | Dialect::Assembly, "material") => {
-            Some(match runmat_types::physical::materials::material_named(text) {
-                Some(m) => material_hover(m),
-                None => format!(
-                    "**{text}** is not a library material. Its density comes from the part's `density` property or the material's name."
-                ),
-            })
-        }
+        (Dialect::Part | Dialect::Assembly, "material") => Some(format!(
+            "**\"{text}\"** is a label, not a material. Name a material the file imports from a `.module`: `material = aluminum_6061`."
+        )),
         (Dialect::Circuit | Dialect::CircuitLayout, "device") => part_hover(&pool()?, text),
         (Dialect::CircuitLayout, "package") => package_hover(&pool()?, text),
         _ => None,

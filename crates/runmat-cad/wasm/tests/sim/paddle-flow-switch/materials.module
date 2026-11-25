@@ -1,3 +1,7 @@
-material stainless_1_4310 = { mass_density = 7950 kg/m^3 }
+material stainless_1_4310 = {
+    mass_density = 7950 kg/m^3
+    color = "#9ea3ab"
+    section_lining = steel
+}
 
-material steel_a106b = { mass_density = 7850 kg/m^3 }
+material steel_a106b = { mass_density = 7850 kg/m^3, color = "#9ea3ab", section_lining = steel }
