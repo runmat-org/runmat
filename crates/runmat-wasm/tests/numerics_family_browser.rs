@@ -72,7 +72,7 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
     .expect("decode browser execution payload")
 }
 
-const FAMILY: &[&str] = &["dist", "hess", "isapprox", "nearest"];
+const FAMILY: &[&str] = &["cast", "dist", "hess", "isapprox", "nearest"];
 
 #[wasm_bindgen_test(async)]
 async fn portable_numerics_family_catalog_examples_execute_in_browser() {
@@ -198,10 +198,33 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              assert(isa(AA, 'double'));\n",
         ),
         (
+            "cast_forms.m",
+            "assert(isequal(cast(int8([-5 5]), 'uint8'), uint8([0 5])));\n\
+             assert(isequal(cast([1.5 -2.5 300], \"int8\"), int8([2 -3 127])));\n\
+             z = cast(complex(3, 0), 'int16');\n\
+             assert(isa(z, 'int16') && ~isreal(z));\n\
+             b = cast(int32([-3 5]), like=1 + 2i);\n\
+             assert(isa(b, 'double') && ~isreal(b));\n\
+             b = cast(zeros(2, 3, 'uint32'), 'like', sparse(eye(2)));\n\
+             assert(issparse(b) && isequal(size(b), [2 3]));\n\
+             assert(isa(cast([1 2], 'half'), 'half') && ischar(cast(65, 'like', 'a')));\n\
+             expectError(@() cast(1, 'Int8'), 'RunMat:cast:UnsupportedClass');\n\
+             expectError(@() cast(\"1\", 'double'), 'RunMat:cast:InvalidInput');\n\
+             expectError(@() cast(1, 'like', {1}), 'RunMat:cast:InvalidPrototype');\n",
+        ),
+        (
             "half_forms.m",
             "e = half.empty(2, 0, 3);\n\
              assert(isa(e, 'half') && isequal(size(e), [2 0 3]) && isequal(size(half.empty), [0 0]));\n\
-             assert(isa(half([1 2.5]), 'half') && isequal(double(half(2.5)), 2.5));\n",
+             assert(isa(half([1 2.5]), 'half') && isequal(double(half(2.5)), 2.5));\n\
+             r = half(1) + half(2);\n\
+             assert(isa(r, 'half') && double(r) == 3);\n\
+             r = half([1.5 3]) .* 2 - 1;\n\
+             assert(isa(r, 'half') && isequal(double(r), [2 5]));\n\
+             r = half(1) ./ half(3);\n\
+             assert(double(r) == double(half(1/3)));\n\
+             z = half(5 + 5i) ./ half(3 - 1i);\n\
+             assert(isequal(double(z), 1 + 2i));\n",
         ),
         (
             "mle_closed_form.m",

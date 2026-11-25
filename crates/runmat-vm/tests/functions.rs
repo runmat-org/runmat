@@ -7326,3 +7326,139 @@ fn diag_integer_class_strings_preserve_integer_storage_on_script_surface() {
         );
     }
 }
+
+#[test]
+fn compiled_cast_documented_forms_prototypes_and_errors() {
+    execute_source_with_catalog(
+        r#"
+        b = cast(int8([-5 5]), 'uint8');
+        assert(isa(b, 'uint8') && isequal(b, uint8([0 5])));
+        b = cast([1.5 -2.5 300 NaN], "int8");
+        assert(isa(b, 'int8') && isequal(b, int8([2 -3 127 0])));
+        assert(isa(cast(int16(7), 'double'), 'double') && cast(int16(7), 'double') == 7);
+        assert(isa(cast(pi, 'single'), 'single'));
+        assert(isa(cast([0 2], 'logical'), 'logical') && isequal(cast([0 2], 'logical'), [false true]));
+        assert(isequal(cast(65, 'char'), 'A') && isequal(cast('AB', 'double'), [65 66]));
+        h = cast([1 2.5], 'half');
+        assert(isa(h, 'half') && isequal(double(h), [1 2.5]));
+        assert(isa(cast(h, 'single'), 'single') && isequal(cast(h, 'single'), single([1 2.5])));
+        names = {'double','single','int8','int16','int32','int64','uint8','uint16','uint32','uint64','logical'};
+        for k = 1:numel(names)
+            assert(isa(cast(1, names{k}), names{k}), names{k});
+        end
+        % R2026a: complexity is kept even when the converted imaginary part is zero.
+        z = cast(complex(1, 1e-60), 'single');
+        assert(isa(z, 'single') && ~isreal(z));
+        z = cast(complex(3, 0), 'int16');
+        assert(isa(z, 'int16') && ~isreal(z) && real(z) == 3);
+        % like prototypes: class, complexity and sparsity.
+        b = cast(int32([-3 5]), 'like', 1 + 2i);
+        assert(isa(b, 'double') && ~isreal(b) && isequal(real(b), [-3 5]));
+        b = cast(1 + 2i, 'like', single(1));
+        assert(isa(b, 'single') && ~isreal(b));
+        b = cast([1 2], like=int8(0));
+        assert(isa(b, 'int8') && isreal(b) && isequal(b, int8([1 2])));
+        b = cast(zeros(2, 3, 'uint32'), like=sparse(eye(2)));
+        assert(issparse(b) && isa(b, 'double') && isequal(size(b), [2 3]) && nnz(b) == 0);
+        b = cast(sparse([0 3]), 'like', [1 2]);
+        assert(~issparse(b) && isequal(b, [0 3]));
+        b = cast([0 1], 'like', sparse(true));
+        assert(issparse(b) && islogical(b));
+        b = cast([1 2], 'like', half(1));
+        assert(isa(b, 'half'));
+        b = cast(66, 'like', 'a');
+        assert(ischar(b) && b == 'B');
+        b = cast(int8(3), 'like', true);
+        assert(islogical(b) && b);
+        bad = {
+            @() cast(1, 'Int8'), 'RunMat:cast:UnsupportedClass';
+            @() cast(1, 'string'), 'RunMat:cast:UnsupportedClass';
+            @() cast(1, 'cell'), 'RunMat:cast:UnsupportedClass';
+            @() cast(1, 3), 'RunMat:cast:InvalidClassName';
+            @() cast("1", 'double'), 'RunMat:cast:InvalidInput';
+            @() cast({1}, 'double'), 'RunMat:cast:InvalidInput';
+            @() cast(1, 'like', {1}), 'RunMat:cast:InvalidPrototype';
+            @() cast(1, 'kind', 2), 'RunMat:cast:InvalidArgument';
+            @() cast(1), 'RunMat:cast:InvalidArgument'};
+        for k = 1:size(bad, 1)
+            threw = false;
+            try
+                f = bad{k, 1};
+                f();
+            catch err
+                threw = strcmp(err.identifier, bad{k, 2});
+                if ~threw
+                    disp(err.identifier);
+                end
+            end
+            assert(threw, bad{k, 2});
+        end
+        "#,
+        "/tmp/runmat_vm_cast_forms.m",
+    );
+}
+
+#[cfg(feature = "native-accel")]
+#[test]
+fn compiled_cast_like_gpu_prototype_moves_residency_with_the_prototype() {
+    let provider_guard = scoped_provider();
+    execute_source_with_catalog(
+        r#"
+        g = gpuArray(single([1 2]));
+        b = cast([3 4], 'like', g);
+        assert(isgpuarray(b) && isa(gather(b), 'single') && isequal(gather(b), single([3 4])));
+        b = cast(g, 'like', 1);
+        assert(~isgpuarray(b) && isa(b, 'double') && isequal(b, [1 2]));
+        b = cast(g, 'double');
+        assert(isgpuarray(b) && isa(gather(b), 'double'));
+        b = cast(gpuArray([1 2]), 'like', g);
+        assert(isgpuarray(b) && isa(gather(b), 'single'));
+        "#,
+        "/tmp/runmat_vm_cast_gpu.m",
+    );
+    drop(provider_guard);
+}
+
+#[test]
+fn compiled_half_elementwise_products_and_quotients_round_once_to_half() {
+    execute_source_with_catalog(
+        r#"
+        h = half([1.5 3]);
+        r = h .* 2;
+        assert(isa(r, 'half') && isequal(double(r), [3 6]));
+        r = times(h, half([2; 4]));
+        assert(isa(r, 'half') && isequal(double(r), [3 6; 6 12]));
+        r = h ./ 3;
+        assert(isa(r, 'half') && double(r(2)) == 1 && double(r(1)) == double(half(0.5)));
+        r = 3 .\ h;
+        assert(isa(r, 'half') && isequal(double(r), double(h ./ 3)));
+        r = rdivide(half(1), half(3));
+        assert(double(r) == double(half(1/3)));
+        r = half(1) ./ half(0);
+        assert(isinf(double(r)) && double(r) > 0);
+        r = half(0) ./ half(0);
+        assert(isnan(double(r)));
+        r = half(300) .* half(300);
+        assert(isinf(double(r)));
+        z = half(1 + 2i) .* half(3 - 1i);
+        assert(isa(z, 'half') && ~isreal(z) && isequal(double(z), 5 + 5i));
+        z = half(1 + 2i) .* 2;
+        assert(isequal(double(z), 2 + 4i));
+        z = half(5 + 5i) ./ half(3 - 1i);
+        assert(isequal(double(z), 1 + 2i));
+        z = ldivide(half(2), half(4 + 6i));
+        assert(isequal(double(z), 2 + 3i));
+        bad = {@() h .* true, @() int8(1) .* h, @() h ./ 'a', @() true .\ h};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch
+                threw = true;
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_half_products.m",
+    );
+}
