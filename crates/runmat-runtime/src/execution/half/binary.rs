@@ -199,20 +199,15 @@ impl HalfArithmetic {
             Self::Add | Self::Subtract => {
                 ComplexElement(self.component(ar, br), self.component(ai, bi))
             }
-            Self::Multiply if right_real => ComplexElement(
-                self.component(ar, br),
-                self.component(ai, br),
-            ),
-            Self::Multiply if left_real => ComplexElement(
-                self.component(ar, br),
-                self.component(ar, bi),
-            ),
+            Self::Multiply if right_real => {
+                ComplexElement(self.component(ar, br), self.component(ai, br))
+            }
+            Self::Multiply if left_real => {
+                ComplexElement(self.component(ar, br), self.component(ar, bi))
+            }
             Self::Multiply => {
                 let (a, b, c, d) = (ar.to_f64(), ai.to_f64(), br.to_f64(), bi.to_f64());
-                ComplexElement(
-                    narrow(a * c - b * d),
-                    narrow(a * d + b * c),
-                )
+                ComplexElement(narrow(a * c - b * d), narrow(a * d + b * c))
             }
             Self::RightDivide => complex_quotient((left, left_real), (right, right_real)),
             Self::LeftDivide => complex_quotient((right, right_real), (left, left_real)),
@@ -278,7 +273,10 @@ fn complex_quotient(
     }
     // Every binary16 magnitude squared lies well inside binary64's range.
     let scale = c * c + d * d;
-    ComplexElement(narrow((a * c + b * d) / scale), narrow((b * c - a * d) / scale))
+    ComplexElement(
+        narrow((a * c + b * d) / scale),
+        narrow((b * c - a * d) / scale),
+    )
 }
 
 enum Problem {

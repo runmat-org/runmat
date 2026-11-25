@@ -166,7 +166,10 @@ struct Representation {
     distributed: bool,
 }
 
-async fn representation(runtime: &RuntimeContext, prototype: &Value) -> BuiltinResult<Representation> {
+async fn representation(
+    runtime: &RuntimeContext,
+    prototype: &Value,
+) -> BuiltinResult<Representation> {
     if let Value::Distributed(handle) = prototype {
         let (class, complex) = distributed_class(handle)?;
         return Ok(Representation {

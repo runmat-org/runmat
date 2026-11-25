@@ -186,8 +186,10 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             }
             match request.literals.literal_args.get(1).and_then(literal_text) {
                 Some(text) if TARGET_CLASSES.contains(&text.as_str()) => {
-                    if matches!(source.kind, ValueKindFact::Distributed(_) | ValueKindFact::Unknown)
-                    {
+                    if matches!(
+                        source.kind,
+                        ValueKindFact::Distributed(_) | ValueKindFact::Unknown
+                    ) {
                         unknown()
                     } else {
                         class_fact(&text, source_domain(source), source)
