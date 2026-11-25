@@ -35,7 +35,7 @@ pub fn study_geometry(
     let step = if path.ends_with(".assembly") {
         super::assembly_step_in(path, text, files, configuration)?
     } else if path.ends_with(".part") {
-        super::part_study_step_in(path, text, configuration)?
+        super::part_study_step_in(path, text, files, configuration)?
     } else {
         return Err(format!("`{path}` is not a .part or .assembly file"));
     };

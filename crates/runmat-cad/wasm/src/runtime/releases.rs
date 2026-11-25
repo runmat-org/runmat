@@ -8,9 +8,7 @@
 //! while the live file changes. A pin the store doesn't hold stays unloaded, and resolution
 //! reports the revision missing.
 
-use super::{
-    assembly_part_entry, bbox, part_cache, resolve_path, Diagnostic, Files, ASSEMBLY_TESSELLATION,
-};
+use super::{assembly_part_entry, bbox, part_cache, resolve_path, Diagnostic, Files};
 use runmat_cad::assembly::model::{AssemblyDocument, DefinitionKind, DefinitionRef};
 use runmat_cad::assembly::resolve::source_key;
 use runmat_cad::assembly::source::{ConfiguredSummary, DefinitionSummary, MemorySource};
@@ -89,7 +87,7 @@ impl PinnedLoads {
                 let Some(text) = store.text(&revision) else {
                     continue;
                 };
-                load_revision(def, &key, &file, text, &revision, scope, sink);
+                load_revision(def, &key, &file, text, &revision, (scope, files), sink);
             }
             sink.source
                 .releases
@@ -105,7 +103,7 @@ fn load_revision(
     file: &str,
     text: &str,
     revision: &RevisionId,
-    scope: &runmat_cad::modules::ModuleScope,
+    (scope, files): (&runmat_cad::modules::ModuleScope, &Files),
     sink: &mut Sink,
 ) {
     let held = source_key(key, Some(revision));
@@ -120,10 +118,10 @@ fn load_revision(
                 .push(failed(file, key, revision, "has errors")),
         },
         DefinitionKind::Part => {
-            let cache_key = part_cache::assembly_key(&held, text, &ASSEMBLY_TESSELLATION);
+            let cache_key = super::assembly_part_key(&held, text, files);
             sink.digests
                 .insert(held.clone(), part_cache::digest(&cache_key));
-            match assembly_part_entry(key, text, cache_key) {
+            match assembly_part_entry(key, text, files, cache_key) {
                 Ok(part) => {
                     let (summary, configured) = part_summary(def, &part, &held, text);
                     sink.source

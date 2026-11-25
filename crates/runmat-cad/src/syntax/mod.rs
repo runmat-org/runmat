@@ -396,6 +396,59 @@ fn model_code(message: &str) -> &'static str {
     }
 }
 
+/// The code of an import whose local name an earlier import already gives: two modules that
+/// declare one name are two materials (or inputs, profiles…), and a file names each once.
+pub const DUPLICATE_IMPORT: &str = "cad.import.duplicate";
+
+/// Each import whose local name an earlier import of a different declaration already gives, as
+/// `(index in uses, message)`. The message names both modules and the alias the quick fix
+/// writes ([`import_alias`]).
+pub fn duplicate_imports(uses: &[runmat_language::document::UseItem]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (index, item) in uses.iter().enumerate() {
+        let Some(name) = runmat_language::shared::local_name(item) else {
+            continue;
+        };
+        let earlier = uses[..index].iter().find(|e| {
+            runmat_language::shared::local_name(e) == Some(name)
+                && (e.from != item.from || e.symbol != item.symbol)
+        });
+        if let Some(earlier) = earlier {
+            let alias = import_alias(name, &item.from);
+            out.push((
+                index,
+                format!(
+                    "`{name}` is imported from \"{}\" and from \"{}\": these are two declarations, so give this one its own name (`import {{ {name} as {alias} }} from \"{}\"`)",
+                    earlier.from, item.from, item.from
+                ),
+            ));
+        }
+    }
+    out
+}
+
+/// The local name the duplicate-import quick fix gives `name` imported from `from`:
+/// `<name>_<file stem>` (`steel` from `"./shop.module"` → `steel_shop`).
+pub fn import_alias(name: &str, from: &str) -> String {
+    let file = from.rsplit('/').next().unwrap_or(from);
+    let stem = file.split('.').next().unwrap_or(file);
+    let stem: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if stem.is_empty() {
+        format!("{name}_2")
+    } else {
+        format!("{name}_{stem}")
+    }
+}
+
 /// [`grammar_parse`] with the designs it names by symbol resolved through `scope` (the folders
 /// of the workspace it was read from).
 pub fn grammar_parse_in<T: DeserializeOwned>(
@@ -415,6 +468,15 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         parse_document(grammar, path, source, &CadValues)
     };
     let mut diagnostics = syntax.diagnostics.clone();
+    if diagnostics.is_empty() {
+        for (index, message) in duplicate_imports(&syntax.uses) {
+            diagnostics.push(FeaSyntaxDiagnostic::coded(
+                DUPLICATE_IMPORT,
+                syntax.uses[index].span,
+                message,
+            ));
+        }
+    }
     if diagnostics.is_empty() {
         for (at, message) in crate::modules::bind(&mut syntax.json, path, scope) {
             diagnostics.push(FeaSyntaxDiagnostic::coded(

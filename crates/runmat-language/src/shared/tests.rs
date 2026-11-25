@@ -197,6 +197,23 @@ fn imports_name_public_declarations_and_re_exports() {
 }
 
 #[test]
+fn a_misspelled_import_suggests_the_nearest_export() {
+    let files = files();
+    // `oka` is one letter off `oak`: the name leads the message, so the editor's quick fix
+    // replaces it on the import line.
+    let near = exported(&files, "/w/lib/shop.module", "oka").unwrap_err();
+    assert_eq!(
+        near,
+        "`oka` is not declared in `/w/lib/shop.module`; did you mean `oak`?"
+    );
+    // A private declaration is not suggested, and a name far from every export gets none.
+    let far = exported(&files, "/w/lib/shop.module", "scrapx").unwrap_err();
+    assert!(!far.contains("scrap`"), "{far}");
+    let none = exported(&files, "/w/lib/shop.module", "titanium").unwrap_err();
+    assert_eq!(none, "`/w/lib/shop.module` declares no `titanium`");
+}
+
+#[test]
 fn a_study_reads_the_materials_a_part_imports() {
     let mut files = files();
     files.insert(

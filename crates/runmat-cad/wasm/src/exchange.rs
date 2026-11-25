@@ -253,15 +253,17 @@ pub fn part_step_in_files(
     part_step_of(path, part)
 }
 
-/// [`part_step_in`] for a simulation study: a part whose regeneration reports an error is
+/// [`part_step_in_files`] for a simulation study: a part whose regeneration reports an error is
 /// refused with that error, so a study never analyzes the bodies its failed features left.
 pub fn part_study_step_in(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     configuration: Option<&str>,
 ) -> Result<Option<Vec<u8>>, String> {
-    let part = crate::runtime::regenerate_part_in(path, text, configuration, &Default::default())
-        .map_err(|d| first_message(&d))?;
+    let part =
+        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
+            .map_err(|d| first_message(&d))?;
     if let Some(error) = part.result.diagnostics.errors().next() {
         let line = error
             .span
@@ -327,14 +329,17 @@ fn part_step_of(
 
 /// The part at `path` as IGES 5.3 (the exact B-rep as trimmed surfaces, with the part's and its
 /// faces' names), in the named configuration; `None` when the kernel writes no IGES. IGES has no
-/// semantic PMI, so the part's tolerances stay in STEP AP242.
+/// semantic PMI, so the part's tolerances stay in STEP AP242. `files` is the workspace its
+/// module imports resolve in.
 pub fn part_iges_in(
     path: &str,
     text: &str,
+    files: &crate::runtime::Files,
     configuration: Option<&str>,
 ) -> Result<Option<Vec<u8>>, String> {
-    let part = crate::runtime::regenerate_part_in(path, text, configuration, &Default::default())
-        .map_err(|d| first_message(&d))?;
+    let part =
+        crate::runtime::regenerate_part_configured_in_files(path, text, files, configuration)
+            .map_err(|d| first_message(&d))?;
     let product = Product::new(
         &stem(path),
         part.document.clone(),

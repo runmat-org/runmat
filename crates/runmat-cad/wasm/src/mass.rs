@@ -547,7 +547,11 @@ pub fn assembly_mass(
             }
             found
         });
-        match entry {
+        let overridden = entry.as_ref().ok().and_then(|part| {
+            occurrence_material(node, part, resolution.documents.get(&file), files)
+        });
+        let entry = overridden.map(Ok).unwrap_or_else(|| entry.clone());
+        match &entry {
             Err(e) => report.problems.push(format!("{occurrence}: {e}")),
             Ok(part) => {
                 report.parts.push(share(
@@ -571,6 +575,52 @@ pub fn assembly_mass(
     }
     report.finish(&placed_masses);
     Ok(report)
+}
+
+/// `part` weighed in the material its occurrence `node` takes, when that is another
+/// declaration than the part's own (an assembly's material override, or the same name from
+/// another module): the declaration's `mass_density`, unless the part states its own `density`
+/// property. `None` when the occurrence keeps the part's material.
+fn occurrence_material(
+    node: &runmat_cad::assembly::resolve::OccNode,
+    part: &Integrated,
+    document: Option<&PartDocument>,
+    files: &Files,
+) -> Option<Integrated> {
+    let declaration = node.material_declaration.as_ref()?;
+    let own = document.and_then(|d| {
+        runmat_cad::appearance::material_declaration(
+            d.parts
+                .first()
+                .and_then(|o| o.material.as_ref())
+                .map(|m| m.0.as_str()),
+            &d.material_looks,
+        )
+    });
+    if own.as_ref() == Some(declaration) || matches!(part.density, Ok((_, DensitySource::Property)))
+    {
+        return None;
+    }
+    let density = match files.get(&declaration.module) {
+        Some(text) => {
+            let scope = crate::runtime::module_scope(&declaration.module, text, files);
+            runmat_language::shared::resolve::material(
+                &scope,
+                &declaration.module,
+                &declaration.name,
+            )
+            .and_then(|m| m.quantity(None, "mass_density"))
+            .map(|d| (d, DensitySource::Material))
+        }
+        None => Err(format!(
+            "material {declaration}: its module isn't in the workspace"
+        )),
+    };
+    Some(Integrated {
+        unit: part.unit.clone(),
+        material: node.material.as_ref().map(|m| m.as_str().to_owned()),
+        density,
+    })
 }
 
 #[cfg(test)]
@@ -685,6 +735,100 @@ mod tests {
         assert!(
             (both.center[1] - (one.center[1] + 0.05)).abs() < 1e-6,
             "{both:?}"
+        );
+    }
+
+    /// Two modules that declare `steel` differently: the project's (7850 kg/m³, no color) and a
+    /// shop's (1000 kg/m³, red). Each part and occurrence keeps the declaration its file names.
+    #[test]
+    fn one_name_from_two_modules_keeps_each_declaration_per_occurrence() {
+        let mut files = crate::test_materials::files();
+        files.insert(
+            "/p/lib/shop.module".into(),
+            "material steel = { mass_density = 1000 kg/m^3, color = \"#ff0000\" }\n".into(),
+        );
+        files.insert("/p/block.part".into(), BLOCK.into());
+        let shop_block = BLOCK
+            .replace("\"./materials.module\"", "\"./lib/shop.module\"")
+            .replace("part block", "part shop_block")
+            .replace("output block", "output shop_block");
+        files.insert("/p/shop_block.part".into(), shop_block);
+        let assembly = "import { block, shop_block } from \".\"\nimport { steel } from \"./lib/shop.module\"\n\nassembly pair {\n    instance a : block\n    instance b : shop_block = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n    instance c : block = {\n        placement = offset(translation = [0 mm, 200 mm, 0 mm])\n        material = material.steel\n    }\n}\n";
+        let resolution =
+            crate::runtime::resolve_assembly_in("/p/pair.assembly", assembly, &files, None)
+                .expect("it resolves");
+        let declared: Vec<_> = resolution
+            .resolved
+            .nodes
+            .iter()
+            .skip(1)
+            .map(|n| n.material_declaration.clone().map(|d| d.module))
+            .collect();
+        assert_eq!(
+            declared,
+            [
+                Some("/p/materials.module".to_owned()),
+                Some("/p/lib/shop.module".to_owned()),
+                Some("/p/lib/shop.module".to_owned()),
+            ]
+        );
+        // 1e-5 m³ each: a at 7850 kg/m³, b and c at the shop's 1000 kg/m³ (c's occurrence names
+        // the shop's steel, which the assembly imports).
+        let report = assembly_mass("/p/pair.assembly", assembly, &files, None).unwrap();
+        let masses: Vec<f64> = report.parts.iter().map(|p| p.mass.unwrap()).collect();
+        assert!((masses[0] - 0.0785).abs() < 1e-6, "{masses:?}");
+        assert!((masses[1] - 0.01).abs() < 1e-6, "{masses:?}");
+        assert!((masses[2] - 0.01).abs() < 1e-6, "{masses:?}");
+        // The display draws a in the CAD grey and b and c in the shop's red: three prototypes,
+        // since c is the block in another declaration's look.
+        let (_, display, _) =
+            crate::runtime::compile_assembly("/p/pair.assembly", assembly, &files).unwrap();
+        let looks: Vec<Vec<f64>> = display["prototypes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| serde_json::from_value(p["appearance"].clone()).unwrap())
+            .collect();
+        assert_eq!(looks.len(), 3, "{looks:?}");
+        let grey = runmat_cad::appearance::CAD_FACE_RGBA
+            .map(f64::from)
+            .to_vec();
+        assert_eq!(looks[0], grey);
+        assert_eq!(looks[1], [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(looks[2], [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    /// A part that imports `steel` from two modules names two declarations under one name: the
+    /// later import is reported, with the alias its quick fix writes.
+    #[test]
+    fn a_part_importing_one_name_from_two_modules_is_told_to_alias_one() {
+        let mut files = crate::test_materials::files();
+        files.insert(
+            "/p/lib/shop.module".into(),
+            "material steel = { mass_density = 1000 kg/m^3 }\n".into(),
+        );
+        let text = format!("import {{ steel }} from \"./lib/shop.module\"\n{BLOCK}");
+        let scope = crate::runtime::module_scope("/p/block.part", &text, &files);
+        let parsed: runmat_cad::syntax::Parsed<PartDocument> = runmat_cad::syntax::grammar_parse_in(
+            &runmat_cad::syntax::PART,
+            "/p/block.part",
+            &text,
+            &scope,
+        );
+        let duplicate = parsed
+            .diagnostics
+            .iter()
+            .find(|d| d.stable_code() == runmat_cad::syntax::DUPLICATE_IMPORT)
+            .expect("the second import is reported");
+        assert!(
+            duplicate
+                .message
+                .contains("\"./lib/shop.module\" and from \"./materials.module\"")
+                && duplicate
+                    .message
+                    .contains("import { steel as steel_materials } from \"./materials.module\""),
+            "{}",
+            duplicate.message
         );
     }
 

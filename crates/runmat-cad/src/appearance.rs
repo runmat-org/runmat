@@ -10,22 +10,78 @@ use std::collections::BTreeMap;
 /// The default part grey, readable on light and dark backgrounds.
 pub const CAD_FACE_RGBA: [f32; 4] = [0.8, 0.82, 0.85, 1.0];
 
+/// A declared material's identity: the module file that declares it and the name it declares.
+/// Two modules can declare the same name with different fields; each declaration is its own
+/// material, so an assembly whose parts import both draws and weighs each occurrence by its own.
+#[derive(
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub struct MaterialDeclaration {
+    /// The `.module` file that declares it.
+    pub module: String,
+    /// The name it declares (an import may give it another local name).
+    pub name: String,
+}
+
+impl MaterialDeclaration {
+    /// `<module>#<name>`: the key [`DeclaredLooks`] holds it under.
+    pub fn key(&self) -> String {
+        format!("{}#{}", self.module, self.name)
+    }
+}
+
+impl std::fmt::Display for MaterialDeclaration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "`{}` ({})", self.name, self.module)
+    }
+}
+
 /// What a declared material gives a display: its `color`, when it writes one, and its section
-/// lining.
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+/// lining; with the declaration it comes from.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MaterialLook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 4]>,
     #[serde(default)]
     pub section: SectionSymbol,
+    #[serde(default)]
+    pub declaration: MaterialDeclaration,
 }
 
-/// The looks of the materials a file imports, by material name (without `material.`).
+/// The looks of the materials a file imports, by the file's local name (without `material.`).
+/// Local names are unique within a file ([`crate::syntax`] reports an import that repeats one).
 pub type Looks = BTreeMap<String, MaterialLook>;
+
+/// The looks of the materials a tree of files imports, by declaration
+/// ([`MaterialDeclaration::key`]): the same name declared by two modules is two entries.
+pub type DeclaredLooks = BTreeMap<String, MaterialLook>;
 
 /// The look of `material` (written with or without `material.`) among `looks`.
 pub fn material_look(material: Option<&str>, looks: &Looks) -> Option<MaterialLook> {
-    looks.get(material_name(material?)).copied()
+    looks.get(material_name(material?)).cloned()
+}
+
+/// The declaration `material` (written with or without `material.`) names among a file's
+/// `looks`.
+pub fn material_declaration(material: Option<&str>, looks: &Looks) -> Option<MaterialDeclaration> {
+    looks
+        .get(material_name(material?))
+        .map(|l| l.declaration.clone())
+}
+
+/// A material's display color from its declaration's look: its `color`, else the CAD face
+/// color.
+pub fn declared_appearance(look: Option<&MaterialLook>) -> [f32; 4] {
+    look.and_then(|l| l.color).unwrap_or(CAD_FACE_RGBA)
 }
 
 /// A material's display color: its declared `color`, else the CAD face color.
@@ -234,6 +290,7 @@ mod tests {
                 MaterialLook {
                     color: parse_srgb_hex("#8cadc759"),
                     section: SectionSymbol::General,
+                    ..MaterialLook::default()
                 },
             ),
             (
@@ -241,6 +298,7 @@ mod tests {
                 MaterialLook {
                     color: None,
                     section: SectionSymbol::Steel,
+                    ..MaterialLook::default()
                 },
             ),
         ])

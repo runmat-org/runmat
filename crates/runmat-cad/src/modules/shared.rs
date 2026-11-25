@@ -135,6 +135,10 @@ pub fn looks(materials: &BTreeMap<String, Material>) -> crate::appearance::Looks
                     .section_lining()
                     .and_then(SectionSymbol::from_word)
                     .unwrap_or_default(),
+                declaration: crate::appearance::MaterialDeclaration {
+                    module: m.file.clone(),
+                    name: m.name.clone(),
+                },
             };
             (local.clone(), look)
         })

@@ -256,12 +256,19 @@ impl DesignDocumentAnalysis {
 
     /// Quick fixes for the problems in `range`: units of the expected kind for a wrong unit,
     /// the replacement a message states, the nearest name a message suggests, and a declaration
-    /// in the project's `materials.module` for an undeclared material.
+    /// in the project's `materials.module` for an undeclared material, and a local name for an
+    /// import that repeats one.
     pub fn code_actions(&self, range: Range) -> Vec<lsp_types::CodeActionOrCommand> {
         let diagnostics = self.diagnostics();
         let mut actions =
             super::unit_fixes::unit_code_actions(&self.uri, self.source(), &diagnostics, range);
         actions.extend(super::suggestion_fixes::suggestion_code_actions(
+            &self.uri,
+            self.source(),
+            &diagnostics,
+            range,
+        ));
+        actions.extend(super::import_fixes::import_code_actions(
             &self.uri,
             self.source(),
             &diagnostics,

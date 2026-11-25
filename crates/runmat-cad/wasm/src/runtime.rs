@@ -184,6 +184,8 @@ pub fn dependencies(path: &str, text: &str) -> Vec<String> {
         ] {
             out.push(format!("{}/", resolve_path(path, folder, &Files::new())));
         }
+        // The modules it imports materials, constants and profiles from.
+        out.extend(module_imports(path, text));
         // The gauge and bend tables its sheet metal reads.
         if let Some(defaults) = &doc.sheet_metal {
             out.extend(
@@ -632,15 +634,18 @@ struct FailedPart {
     message: String,
 }
 
-/// The part file `key` at `text` regenerated for an assembly (kept by `cache_key`): its
+/// The part file `key` at `text` regenerated for an assembly in the workspace `files` (kept by
+/// `cache_key`, which holds the texts of the modules it imports: [`assembly_part_key`]): its
 /// document, display with coarser levels, published datums and diagnostics.
 fn assembly_part_entry(
     key: &str,
     text: &str,
+    files: &Files,
     cache_key: String,
 ) -> Result<std::rc::Rc<part_cache::AssemblyPart>, Vec<Diagnostic>> {
     part_cache::assembly_part(cache_key, || {
-        regenerate_part_with(key, text, &ASSEMBLY_TESSELLATION).map(|part| {
+        let parsed = parse_part_in_files(key, text, files);
+        regenerate_parsed(key, text, parsed, None, &ASSEMBLY_TESSELLATION).map(|part| {
             let diagnostics = regen_diagnostics(key, &part);
             let publishes = published_datums(&part);
             // Coarser tessellations for the canvas's level of detail.
@@ -660,6 +665,46 @@ fn assembly_part_entry(
             (entry, part.dynamic)
         })
     })
+}
+
+/// The cache key of part `path` at `text` regenerated for an assembly: its text, and the text
+/// of every module it imports ([`module_closure`]), so an edit to a material's color or density
+/// regenerates the parts that import it.
+pub(crate) fn assembly_part_key(path: &str, text: &str, files: &Files) -> String {
+    let mut key = part_cache::assembly_key(path, text, &ASSEMBLY_TESSELLATION);
+    for (module, module_text) in module_closure(path, text, files) {
+        key.push('\0');
+        key.push_str(&module);
+        key.push('\0');
+        key.push_str(module_text);
+    }
+    key
+}
+
+/// The `.module` files `path` imports, in turn (a module's own imports too), with their texts
+/// among `files`, by path.
+pub fn module_closure<'a>(path: &str, text: &str, files: &'a Files) -> Vec<(String, &'a str)> {
+    let mut out: BTreeMap<String, &'a str> = BTreeMap::new();
+    let mut queue = module_imports(path, text);
+    while let Some(module) = queue.pop() {
+        if out.contains_key(&module) {
+            continue;
+        }
+        let Some(module_text) = files.get(&module) else {
+            continue;
+        };
+        queue.extend(module_imports(&module, module_text));
+        out.insert(module, module_text.as_str());
+    }
+    out.into_iter().collect()
+}
+
+/// The `.module` files `path` imports by path.
+fn module_imports(path: &str, text: &str) -> Vec<String> {
+    runmat_cad::modules::dependencies(path, text)
+        .into_iter()
+        .filter(|d| d.ends_with(".module"))
+        .collect()
 }
 
 /// Resolves the assembly `path` from its text; syntax errors are the `Err` diagnostics.
@@ -797,13 +842,13 @@ pub fn resolve_assembly_in(
                     }),
                 },
                 _ => {
-                    let cache_key = part_cache::assembly_key(&key, text, &ASSEMBLY_TESSELLATION);
+                    let cache_key = assembly_part_key(&key, text, files);
                     digests.insert(key.clone(), part_cache::digest(&cache_key));
                     // A probe leaves a part the cache doesn't hold for its caller to find.
                     if part_cache::skip(&cache_key) {
                         continue;
                     }
-                    match assembly_part_entry(&key, text, cache_key) {
+                    match assembly_part_entry(&key, text, files, cache_key) {
                         Ok(part) => {
                             // A part that regenerates with errors (a feature the kernel refused)
                             // says so on the assembly, at the assembly's top.

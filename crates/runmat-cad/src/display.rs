@@ -767,7 +767,12 @@ pub fn prototype_key<T>(
     node: &crate::assembly::resolve::OccNode,
     operated: &BTreeMap<u32, T>,
 ) -> (String, String) {
-    let (file, configuration) = configuration_key(node);
+    let (file, mut configuration) = configuration_key(node);
+    // Occurrences of one part that take different material declarations (an override, or the
+    // same name from another module) draw in different looks: each takes its own prototype.
+    if let Some(declaration) = &node.material_declaration {
+        configuration = format!("{configuration}#material:{}", declaration.key());
+    }
     if node.representation == crate::assembly::model::Representation::Envelope {
         (file, format!("{configuration}#envelope"))
     } else if operated.contains_key(&(id as u32)) {
@@ -837,22 +842,15 @@ pub fn assembly_display_operated(
                     },
                     None => PrototypeShape::Empty,
                 };
-                let mut appearance = crate::appearance::material_appearance(
-                    node.material.as_ref().map(|m| m.0.as_str()),
-                    &resolved.material_looks,
-                );
+                let look = resolved.material_look(node);
+                let mut appearance = crate::appearance::declared_appearance(look);
                 appearance[3] = ENVELOPE_ALPHA;
                 out.prototypes.push(Prototype {
                     file,
                     configuration,
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
-                    section: crate::appearance::material_look(
-                        node.material.as_ref().map(|m| m.0.as_str()),
-                        &resolved.material_looks,
-                    )
-                    .map(|l| l.section)
-                    .unwrap_or_default(),
+                    section: look.map(|l| l.section).unwrap_or_default(),
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;
@@ -901,28 +899,26 @@ pub fn assembly_display_operated(
                     PrototypeShape::Mesh { part } => part.appearance,
                     _ => None,
                 };
-                let part_material = source
+                let part_declaration = source
                     .definition(&node.definition, node.revision.as_ref())
                     .ok()
-                    .and_then(|s| s.material.clone());
+                    .and_then(|s| {
+                        crate::appearance::material_declaration(
+                            s.material.as_ref().map(|m| m.0.as_str()),
+                            &s.material_looks,
+                        )
+                    });
+                let look = resolved.material_look(node);
                 let appearance = match own {
-                    Some(c) if node.material == part_material => c,
-                    _ => crate::appearance::material_appearance(
-                        node.material.as_ref().map(|m| m.0.as_str()),
-                        &resolved.material_looks,
-                    ),
+                    Some(c) if node.material_declaration == part_declaration => c,
+                    _ => crate::appearance::declared_appearance(look),
                 };
                 out.prototypes.push(Prototype {
                     file,
                     configuration,
                     material: node.material.as_ref().map(|m| m.0.clone()),
                     appearance,
-                    section: crate::appearance::material_look(
-                        node.material.as_ref().map(|m| m.0.as_str()),
-                        &resolved.material_looks,
-                    )
-                    .map(|l| l.section)
-                    .unwrap_or_default(),
+                    section: look.map(|l| l.section).unwrap_or_default(),
                     shape,
                 });
                 let p = (out.prototypes.len() - 1) as u32;

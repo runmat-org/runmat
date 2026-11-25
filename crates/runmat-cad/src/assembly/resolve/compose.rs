@@ -17,6 +17,9 @@ impl<'a, 'b> Resolver<'a, 'b> {
         self.stats.assemblies += 1;
         self.gather_looks(&doc.material_looks);
         let file = doc.path.clone();
+        self.file_looks
+            .entry(file.clone())
+            .or_insert_with(|| doc.material_looks.clone());
         let depth = self.nodes[node as usize].depth;
         let names = doc.child_names();
         if names.len() > 500 {
@@ -366,7 +369,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
         }
 
         let summary = self.definition(&def, revision.as_ref());
-        let (config, part_number, failed, def_material) = match &summary {
+        let (config, part_number, failed, (def_material, def_declaration)) = match &summary {
             Ok(s) => {
                 let s = s.clone();
                 let key = match self.eval_selection(&selection, env, &s, &file, &site) {
@@ -382,7 +385,11 @@ impl<'a, 'b> Resolver<'a, 'b> {
                 };
                 let part_number = s.part_number_in(&key);
                 self.gather_looks(&s.material_looks);
-                (key, part_number, false, s.material.clone())
+                let declaration = crate::appearance::material_declaration(
+                    s.material.as_ref().map(|m| m.0.as_str()),
+                    &s.material_looks,
+                );
+                (key, part_number, false, (s.material.clone(), declaration))
             }
             Err(e) => {
                 self.diag(
@@ -392,7 +399,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
                     format!("`{}`: {}", child_path, e),
                     Vec::new(),
                 );
-                (ConfigKey::default(), None, true, None)
+                (ConfigKey::default(), None, true, (None, None))
             }
         };
 
@@ -448,9 +455,18 @@ impl<'a, 'b> Resolver<'a, 'b> {
                 placement_fixed = true;
             }
         }
-        let mut material = o.material.clone().or(def_material);
+        // The material and the declaration it names in the file that set it: the part's own,
+        // the occurrence's in this assembly, or an override's in the assembly that wrote it.
+        let declared_in = |m: &MaterialRef, looks: Option<&crate::appearance::Looks>| {
+            looks.and_then(|l| crate::appearance::material_declaration(Some(m.0.as_str()), l))
+        };
+        let (mut material, mut material_declaration) = match &o.material {
+            Some(m) => (Some(m.clone()), declared_in(m, Some(&doc.material_looks))),
+            None => (def_material, def_declaration),
+        };
         if let Some(p) = here.get("material") {
             if let OverrideKind::Material { material: m } = &p.kind {
+                material_declaration = declared_in(m, self.file_looks.get(&p.file));
                 material = Some(m.clone());
             }
         }
@@ -543,6 +559,7 @@ impl<'a, 'b> Resolver<'a, 'b> {
             represented_by_ancestor: parent_by_ancestor,
             reference: o.reference || self.nodes[parent as usize].reference,
             material,
+            material_declaration,
             properties,
             part_number,
             prototype: proto,

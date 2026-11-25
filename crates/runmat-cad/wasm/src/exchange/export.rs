@@ -38,7 +38,7 @@ pub fn export_json(path: &str, text: &str, files: &Files, request: &str) -> Stri
         if !path.ends_with(".part") {
             return failed("IGES export writes a part");
         }
-        return match super::part_iges_in(path, text, configuration) {
+        return match super::part_iges_in(path, text, files, configuration) {
             Ok(Some(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => json!({ "ok": true, "name": format!("{}.igs", stem(path)), "mime": "model/iges", "text": text }).to_string(),
                 Err(_) => failed("the kernel's IGES file is not text"),

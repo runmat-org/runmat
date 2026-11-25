@@ -5,6 +5,7 @@ pub mod design;
 pub mod docs;
 pub mod fea;
 pub mod formatting;
+pub mod import_fixes;
 pub mod position;
 pub mod project;
 pub mod semantic;

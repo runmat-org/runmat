@@ -93,13 +93,26 @@ pub fn assembly_meshes_with(
         prototypes: Vec::new(),
         occurrences: Vec::new(),
     };
-    let mut prototype_of: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut prototype_of: BTreeMap<
+        (
+            String,
+            String,
+            Option<runmat_cad::appearance::MaterialDeclaration>,
+        ),
+        usize,
+    > = BTreeMap::new();
     for (id, node) in resolved.nodes.iter().enumerate() {
         if node.failed || !runmat_cad::assembly::representation::exported(resolved, id as u32) {
             continue;
         }
         let file = node.source_key();
-        let key = (file.clone(), node.configuration.digest());
+        // One prototype per file, configuration and material declaration: occurrences whose
+        // materials differ export in their own colors.
+        let key = (
+            file.clone(),
+            node.configuration.digest(),
+            node.material_declaration.clone(),
+        );
         let prototype = match prototype_of.get(&key) {
             Some(p) => *p,
             None => {
@@ -139,9 +152,8 @@ pub fn assembly_meshes_with(
                     // The occurrence's material (an override), else the part's own, in the
                     // color the file that names it declares.
                     appearance: match &node.material {
-                        Some(m) => runmat_cad::appearance::material_appearance(
-                            Some(m.as_str()),
-                            &resolved.material_looks,
+                        Some(_) => runmat_cad::appearance::declared_appearance(
+                            resolved.material_look(node),
                         ),
                         None => runmat_cad::appearance::material_appearance(
                             document_material.as_deref(),

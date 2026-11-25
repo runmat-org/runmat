@@ -458,5 +458,13 @@ fn pack_and_share_copies_the_assembly_and_its_parts_into_the_folder() {
         .map(|f| f["name"].as_str().unwrap())
         .collect();
     names.sort();
-    assert_eq!(names, ["pair-pack/pair.assembly", "pair-pack/plate.part"]);
+    // The part's materials module goes with it, so the copy reads the same declarations.
+    assert_eq!(
+        names,
+        [
+            "pair-pack/materials.module",
+            "pair-pack/pair.assembly",
+            "pair-pack/plate.part"
+        ]
+    );
 }
