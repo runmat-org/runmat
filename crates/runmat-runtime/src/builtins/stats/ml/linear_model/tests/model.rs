@@ -311,7 +311,10 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
         assert!(block_on(result.predict_query(&runtime, invalid)).is_err());
     }
     assert_eq!(calls.get(), 5);
-    assert_eq!(observed_tables.borrow().as_slice(), [samples.clone()]);
+    assert_eq!(
+        observed_tables.borrow().as_slice(),
+        std::slice::from_ref(&samples)
+    );
 
     let prediction = block_on(result.predict_query(&runtime, query.clone())).unwrap();
     assert!((tensor(prediction.value()).materialize_f64()[0] - 15.0).abs() < 1.0e-10);
