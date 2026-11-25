@@ -34,6 +34,7 @@ pub use file_lock::ExclusiveFileLock;
 mod publication;
 pub use publication::{AtomicCreateResult, AtomicReplaceOutcome, PublicationDurability};
 pub mod remote;
+pub mod remote_location;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sandbox;
 #[cfg(target_arch = "wasm32")]
@@ -1559,16 +1560,27 @@ pub async fn data_upload_chunk_async(
 
 /// Copy a file from `from` to `to`, truncating the destination when it exists.
 /// Returns the number of bytes written, matching `std::fs::copy`.
+/// Either side may be a remote location; each side uses its own provider.
 pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+    let (source, from, target, to) =
+        if remote_location::is_remote_location(from.as_ref())
+            || remote_location::is_remote_location(to.as_ref())
+        {
+            let (source, from) = capture_provider_path(from.as_ref())?;
+            let (target, to) = capture_provider_path(to.as_ref())?;
+            (source, from, target, to)
+        } else {
+            let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+            (Arc::clone(&provider), from, provider, to)
+        };
     let mut reader = OpenOptions::new()
         .read(true)
-        .open_on(provider.as_ref(), &from)?;
+        .open_on(source.as_ref(), &from)?;
     let mut writer = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
-        .open_on(provider.as_ref(), &to)?;
+        .open_on(target.as_ref(), &to)?;
     io::copy(&mut reader, &mut writer)
 }
 

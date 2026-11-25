@@ -1,0 +1,307 @@
+//! Remote locations for file functions.
+//!
+//! A file name such as `s3://bucket/data/a.csv` names an object in remote
+//! storage. Every path-taking entry point of this crate asks [`route`] first:
+//! a remote location selects the backend provider for its scheme and
+//! authority, and is treated as absolute (it never joins the current folder).
+//! File functions therefore read and write remote locations through the same
+//! calls they use for local files, with no per-function code.
+//!
+//! Layout:
+//! - this module: URL grammar ([`RemoteLocation`]), the routing switch and the
+//!   backend cache;
+//! - [`credentials`]: settings resolution from the documented environment
+//!   variables, with a host override map;
+//! - `object_store`: one provider for every object store (`s3://`, `gs://`,
+//!   `wasbs://`, `hdfs://`), over one storage operator per bucket;
+//! - `server_project`: `runmat-server://org/project/path`, over the RunMat
+//!   server workspace client ([`crate::RemoteFsProvider`]).
+
+pub mod credentials;
+#[cfg(not(target_arch = "wasm32"))]
+mod object_store;
+#[cfg(not(target_arch = "wasm32"))]
+mod server_project;
+
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use crate::FsProvider;
+
+/// Storage scheme of a remote location.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RemoteScheme {
+    /// `s3://bucket/key`
+    S3,
+    /// `gs://bucket/key`
+    Gs,
+    /// `wasbs://container@account/key` (HTTPS) and `wasb://` (HTTP).
+    Wasbs { secure: bool },
+    /// `hdfs:/path`, `hdfs:///path`, `hdfs://host[:port]/path`
+    Hdfs,
+    /// `runmat-server://org/project/path`
+    RunmatServer,
+}
+
+impl RemoteScheme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::S3 => "s3",
+            Self::Gs => "gs",
+            Self::Wasbs { secure: true } => "wasbs",
+            Self::Wasbs { secure: false } => "wasb",
+            Self::Hdfs => "hdfs",
+            Self::RunmatServer => "runmat-server",
+        }
+    }
+}
+
+/// One parsed remote location. `authority` is the bucket (`s3`, `gs`),
+/// `container@account[.host]` (`wasbs`), `host[:port]` or empty (`hdfs`), or
+/// `org/project` (`runmat-server`). `key` has no leading `/`; an empty key
+/// names the root of the bucket, container, file system or project.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RemoteLocation {
+    pub scheme: RemoteScheme,
+    pub authority: String,
+    pub key: String,
+}
+
+impl RemoteLocation {
+    /// Parse a remote location. `Ok(None)` means the text is not a remote
+    /// location (a local path or another URL scheme).
+    pub fn parse(text: &str) -> io::Result<Option<Self>> {
+        let Some((scheme_text, rest)) = text.split_once(':') else {
+            return Ok(None);
+        };
+        let scheme = match scheme_text.to_ascii_lowercase().as_str() {
+            "s3" => RemoteScheme::S3,
+            "gs" => RemoteScheme::Gs,
+            "wasbs" => RemoteScheme::Wasbs { secure: true },
+            "wasb" => RemoteScheme::Wasbs { secure: false },
+            "hdfs" => RemoteScheme::Hdfs,
+            "runmat-server" => RemoteScheme::RunmatServer,
+            _ => return Ok(None),
+        };
+        let invalid = |reason: &str| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("invalid remote location '{text}': {reason}"),
+            )
+        };
+        if text.contains(['?', '#', '\\', '\0']) {
+            return Err(invalid("'?', '#' and '\\' are not allowed"));
+        }
+        let (authority, path) = if let Some(after) = rest.strip_prefix("//") {
+            match after.find('/') {
+                Some(index) => (after[..index].to_string(), &after[index..]),
+                None => (after.to_string(), ""),
+            }
+        } else if scheme == RemoteScheme::Hdfs && rest.starts_with('/') {
+            // hdfs:/path: the default name node.
+            (String::new(), rest)
+        } else {
+            return Err(invalid("expected '//' after the scheme"));
+        };
+        let mut authority = authority;
+        let mut key = normalize_key(path).map_err(|reason| invalid(reason))?;
+        match scheme {
+            RemoteScheme::S3 | RemoteScheme::Gs => {
+                if authority.is_empty() {
+                    return Err(invalid("the bucket name is missing"));
+                }
+            }
+            RemoteScheme::Wasbs { .. } => {
+                let Some((container, account)) = authority.split_once('@') else {
+                    return Err(invalid("expected wasbs://container@account/path"));
+                };
+                if container.is_empty() || account.is_empty() {
+                    return Err(invalid("expected wasbs://container@account/path"));
+                }
+            }
+            RemoteScheme::Hdfs => {}
+            RemoteScheme::RunmatServer => {
+                // runmat-server://org/project/path: the project is the first
+                // path segment.
+                if authority.is_empty() {
+                    return Err(invalid("expected runmat-server://org/project/path"));
+                }
+                let (project, rest) = match key.split_once('/') {
+                    Some((project, rest)) => (project.to_string(), rest.to_string()),
+                    None => (key.clone(), String::new()),
+                };
+                if project.is_empty() {
+                    return Err(invalid("expected runmat-server://org/project/path"));
+                }
+                authority = format!("{authority}/{project}");
+                key = rest;
+            }
+        }
+        Ok(Some(Self {
+            scheme,
+            authority,
+            key,
+        }))
+    }
+
+    /// Parse a path that may hold a remote location.
+    pub fn from_path(path: &Path) -> io::Result<Option<Self>> {
+        match path.to_str() {
+            Some(text) => Self::parse(text),
+            None => Ok(None),
+        }
+    }
+
+    /// The location with another key under the same authority.
+    pub fn with_key(&self, key: impl Into<String>) -> Self {
+        Self {
+            scheme: self.scheme,
+            authority: self.authority.clone(),
+            key: key.into(),
+        }
+    }
+
+    /// The location as a path, in canonical spelling.
+    pub fn to_path(&self) -> PathBuf {
+        PathBuf::from(self.to_string())
+    }
+}
+
+impl fmt::Display for RemoteLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}://{}/{}", self.scheme.as_str(), self.authority, self.key)
+    }
+}
+
+/// Resolve `.` and `..` segments and empty segments. Returns the key without
+/// a leading `/`; a trailing `/` is dropped (folders are prefixes).
+fn normalize_key(path: &str) -> Result<String, &'static str> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.pop().is_none() {
+                    return Err("'..' leaves the root");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+/// Whether a path names a remote location (whether or not it is valid).
+pub fn is_remote_location(path: &Path) -> bool {
+    path.to_str().is_some_and(|text| {
+        text.split_once(':').is_some_and(|(scheme, _)| {
+            matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "s3" | "gs" | "wasbs" | "wasb" | "hdfs" | "runmat-server"
+            )
+        })
+    })
+}
+
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Hosts that must not reach remote storage (for example a sandboxed
+/// server worker) turn routing off; remote locations then fail with
+/// `PermissionDenied`. Routing is on by default.
+pub fn set_remote_locations_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::SeqCst);
+}
+
+pub fn remote_locations_enabled() -> bool {
+    ENABLED.load(Ordering::SeqCst)
+        && credentials::setting("RUNMAT_REMOTE_LOCATIONS")
+            .is_none_or(|value| !matches!(value.as_str(), "0" | "off" | "false"))
+}
+
+fn denied(location: &RemoteLocation, reason: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("remote location '{location}' is not available: {reason}"),
+    )
+}
+
+/// Select the backend provider for a remote location. `None` means `path`
+/// is not a remote location and the caller keeps its selected provider.
+/// A selected invocation filesystem (a sandboxed or attenuated run) never
+/// reaches remote storage.
+pub fn route(path: &Path) -> Option<io::Result<(Arc<dyn FsProvider>, PathBuf)>> {
+    let location = match RemoteLocation::from_path(path) {
+        Ok(Some(location)) => location,
+        Ok(None) => return None,
+        Err(err) => return Some(Err(err)),
+    };
+    Some(route_location(&location))
+}
+
+fn route_location(location: &RemoteLocation) -> io::Result<(Arc<dyn FsProvider>, PathBuf)> {
+    if !remote_locations_enabled() {
+        return Err(denied(location, "remote locations are turned off on this host"));
+    }
+    if crate::invocation::snapshot().is_some() || crate::captured_read::snapshot().is_some() {
+        return Err(denied(
+            location,
+            "this run's filesystem is restricted to its selected files",
+        ));
+    }
+    backend_for(location).map(|provider| (provider, location.to_path()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
+    use once_cell::sync::Lazy;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    #[derive(Clone, PartialEq, Eq, Hash)]
+    enum Key {
+        Object(object_store::StoreConfig),
+        Server(server_project::ProjectKey),
+    }
+    static CACHE: Lazy<Mutex<HashMap<Key, Arc<dyn FsProvider>>>> =
+        Lazy::new(|| Mutex::new(HashMap::new()));
+
+    // Settings are resolved on every call so that a changed environment
+    // variable takes effect; the cache key holds the resolved settings.
+    let key = match location.scheme {
+        RemoteScheme::RunmatServer => Key::Server(server_project::ProjectKey::resolve(location)?),
+        _ => Key::Object(object_store::StoreConfig::resolve(location)?),
+    };
+    if let Some(provider) = CACHE
+        .lock()
+        .expect("remote location cache poisoned")
+        .get(&key)
+    {
+        return Ok(Arc::clone(provider));
+    }
+    // Construction may connect (HDFS) or look up a project; do it unlocked.
+    let provider: Arc<dyn FsProvider> = match &key {
+        Key::Object(config) => Arc::new(object_store::ObjectStoreProvider::new(config.clone())?),
+        Key::Server(project) => Arc::new(server_project::ServerProjectProvider::new(
+            project.clone(),
+        )?),
+    };
+    let mut cache = CACHE.lock().expect("remote location cache poisoned");
+    Ok(Arc::clone(cache.entry(key).or_insert(provider)))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "remote location '{location}' is not available in the browser in this release; \
+read it in RunMat Desktop or the CLI"
+        ),
+    ))
+}
+
+#[cfg(test)]
+mod tests;

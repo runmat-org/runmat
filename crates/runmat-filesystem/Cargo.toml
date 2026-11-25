@@ -29,7 +29,13 @@ crossbeam-utils = "0.8"
 libc = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 tempfile = "3.10"
-tokio = { version = "1.36", features = ["rt"] }
+tokio = { version = "1.36", features = ["rt", "rt-multi-thread", "time"] }
+# Object storage for remote locations (s3://, gs://, wasbs://, hdfs://).
+# 0.57 is the newest release that builds on the pinned 1.90 toolchain.
+opendal = { version = "=0.57.0", default-features = false, features = [
+    "services-s3", "services-gcs", "services-azblob", "services-hdfs-native",
+    "reqwest-rustls-tls", "executors-tokio", "layers-retry", "layers-timeout",
+] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1.1.4", features = ["fs"] }
