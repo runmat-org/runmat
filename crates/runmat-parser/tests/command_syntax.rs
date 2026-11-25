@@ -39,45 +39,76 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
 
     assert_eq!(
         command("buildtool release smoke smoke -buildFile ../buildfile.m"),
-        Ok(BuildToolCommand {
-            build_file: Some("../buildfile.m".into()),
-            action: BuildToolAction::Run(vec!["release".into(), "smoke".into(), "smoke".into()]),
-        }),
+        Ok(BuildToolCommand::new(Some("../buildfile.m".into()), BuildToolAction::Run(vec!["release".into(), "smoke".into(), "smoke".into()]))),
     );
     assert_eq!(
         command("buildtool -tasks -buildFile 'local tools/with''quote.m'"),
-        Ok(BuildToolCommand {
-            build_file: Some("local tools/with'quote.m".into()),
-            action: BuildToolAction::List,
-        }),
+        Ok(BuildToolCommand::new(Some("local tools/with'quote.m".into()), BuildToolAction::List)),
     );
     assert_eq!(
         parse_build_tool_arguments(&[]),
-        Ok(BuildToolCommand {
-            build_file: None,
-            action: BuildToolAction::Run(Vec::new()),
-        }),
+        Ok(BuildToolCommand::new(None, BuildToolAction::Run(Vec::new()))),
     );
     assert_eq!(
         command("buildtool -skip compile release -skip smoke"),
-        Ok(BuildToolCommand {
-            build_file: None,
-            action: BuildToolAction::RunWithSkip {
+        Ok(BuildToolCommand::new(
+            None,
+            BuildToolAction::RunWithSkip {
                 task_names: vec!["release".into()],
                 skip: vec!["compile".into(), "smoke".into()],
             },
-        }),
+        )),
     );
     assert_eq!(
         command("buildtool release -continueOnFailure smoke -skip compile"),
-        Ok(BuildToolCommand {
-            build_file: None,
-            action: BuildToolAction::RunContinuing {
+        Ok(BuildToolCommand::new(
+            None,
+            BuildToolAction::RunContinuing {
                 task_names: vec!["release".into(), "smoke".into()],
                 skip: vec!["compile".into()],
             },
-        }),
+        )),
     );
+
+    // Task arguments in command syntax, with name=value pairs.
+    {
+        use runmat_parser::build_tool::{BuildToolOptions, BuildToolTaskArgument, BuildVerbosity};
+        let parsed = command(
+            "buildtool check test(\"tests\", OutputDetail=\"concise\", 'x', 2, true) -verbosity Detailed -parallel -ui",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.action,
+            BuildToolAction::Run(vec!["check".into(), "test".into()])
+        );
+        assert_eq!(
+            parsed.task_arguments,
+            vec![
+                Vec::new(),
+                vec![
+                    BuildToolTaskArgument::String("tests".into()),
+                    BuildToolTaskArgument::String("OutputDetail".into()),
+                    BuildToolTaskArgument::String("concise".into()),
+                    BuildToolTaskArgument::Char("x".into()),
+                    BuildToolTaskArgument::Number(2.0),
+                    BuildToolTaskArgument::Logical(true),
+                ],
+            ]
+        );
+        assert_eq!(
+            parsed.options,
+            BuildToolOptions {
+                verbosity: Some(BuildVerbosity::Detailed),
+                parallel: true,
+                ui: true,
+            }
+        );
+        assert_eq!(
+            command("buildtool -init").unwrap().action,
+            BuildToolAction::Init
+        );
+        assert!(command("buildtool test()").unwrap().task_arguments.is_empty());
+    }
 
     // `-tasks all` lists grouped tasks too; it is a listing, once.
     for source in [
@@ -104,7 +135,10 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
             "buildtool -buildFile first.m -buildFile second.m",
             "-buildFile",
         ),
-        ("buildtool -parallel", "-parallel"),
+        ("buildtool -init check", "-init"),
+        ("buildtool -verbosity loud", "loud"),
+        ("buildtool -verbosity", "-verbosity"),
+        ("buildtool -tasks -parallel", "-parallel"),
         ("buildtool -skip", "-skip"),
         ("buildtool -skip -tasks", "-tasks"),
         ("buildtool -tasks -skip compile", "-skip"),

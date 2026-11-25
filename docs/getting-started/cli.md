@@ -423,7 +423,7 @@ With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run
 
 Pass `--skip TASK` to omit that task's actions from this run. Repeat the option to skip more than one task. The Plan and its dependency order stay the same: prerequisites and dependents still run unless explicitly skipped. RunMat rejects unknown task names before it starts any task action. Use `--skip` with a run, not with `--tasks`.
 
-This command runs local tasks serially. It does not support task arguments or groups, incremental builds, continuing after a failure, configurable verbosity, starter BuildFile generation, parallel execution, or Test Browser output.
+The `runmat buildtool` terminal command runs local tasks serially at the default output detail. Task arguments, `-verbosity`, `-init`, `-parallel` and `-ui` are available in the language `buildtool` command below.
 
 A native foreground script can run the same tasks with the MATLAB `buildtool` command:
 
@@ -431,14 +431,39 @@ A native foreground script can run the same tasks with the MATLAB `buildtool` co
 buildtool                                  % run DefaultTasks
 buildtool package -skip check              % run named tasks, skip one
 buildtool fail check -continueOnFailure    % keep going after a failure
+buildtool check test("tests",OutputDetail="concise")   % task arguments
+buildtool check -verbosity Detailed        % None, Terse, Concise, Detailed or Verbose
 buildtool -tasks                           % list tasks; -tasks all lists the same tasks
 buildtool -buildFile 'tools'               % select another BuildFile or folder
-buildtool("package", "-skip", "check")     % function form with literal text arguments
+buildtool -init                            % create a starter buildfile.m here
+buildtool("package", "-skip", skipName)    % function form; arguments may be variables
 ```
+
+Task arguments follow the task name in parentheses, with no space before the opening parenthesis. Each argument is quoted text (`"tests"` is a string, `'tests'` a character vector), a number, `true` or `false`. `Name=Value` passes the name as a string followed by the value. The task's action receives them after its `TaskContext` input, as `run(plan, "test", {"tests"})` does. A task that receives arguments must have exactly one action.
+
+A run prints `** Starting name` before each task and `** Finished name` (or `** Failed name`) after it, then a summary:
+
+```text
+** Starting test
+** Finished test
+
+Build Successful:
+    1 Task: 0 Failed, 0 Skipped
+    0.042131 sec total build time
+```
+
+`-verbosity Terse` prints only the summary and task errors, `None` prints nothing, and `Detailed` or `Verbose` also gives the reason for each skipped task. `run(plan)` prints the same output at `Concise`.
+
+`buildtool -init` writes a `buildfile.m` that creates `clean`, `check` and `test` tasks from the `matlab.buildtool.tasks` classes, and fails if the folder already has one.
 
 These statements request no output and leave `ans` unchanged. A variable, local function or path function named `buildtool` takes precedence, as in MATLAB. The language route requires verified absence of a MATLAB Project or an already admitted open Project for the exact capture. It does not grant permission to run startup files. In a script, `plan = matlab.buildtool.Plan.load` loads the nearest BuildFile's Plan and `result = run(plan, ...)` runs it and returns a `matlab.buildtool.BuildResult`.
 
-The language route does not yet accept task arguments in command syntax (`buildtool test("tests")`), function-form arguments held in variables, `-verbosity`, `-parallel`, `-init` or `-ui`.
+Engineering gaps in the language route, tracked for 0.7.3:
+
+- `-parallel` runs the build serially and warns (`RunMat:BuildTool:ParallelUnavailable`); running tasks on process pool workers is not built yet.
+- `-ui` warns (`RunMat:BuildTool:TestBrowserUnavailable`) and shows results in the Command Window, because RunMat has no Test Browser.
+- The built-in task classes in `matlab.buildtool.tasks` (`CleanTask`, `CodeIssuesTask`, `TestTask`, `PcodeTask`, `MexTask`), task `Inputs`, `Outputs` and `DisableIncremental`, incremental skipping, `plot(plan)` and `Plan.files` are not available yet, so the file that `-init` writes does not run until they land.
+- A `buildtool` variable created by `eval` after the script was compiled is reported as an error by bare `buildtool` instead of being displayed.
 
 ## Color and Terminal Output
 

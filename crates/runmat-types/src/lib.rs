@@ -23,6 +23,7 @@ pub mod reduction;
 pub mod serde_f32;
 pub mod serde_f64;
 pub mod source;
+pub mod verbosity;
 pub mod version;
 pub mod wire_integer;
 

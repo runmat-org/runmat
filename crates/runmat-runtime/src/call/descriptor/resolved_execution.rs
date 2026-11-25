@@ -521,15 +521,37 @@ pub(super) async fn forward_descriptor_fallback(
                 .map(|selected| (runtime, selected))
         }) {
             let word_count = args.supplied().len();
-            if let Some(invoke) = service.invoke_selected_build_tool_command(
-                runtime.clone(),
-                source,
-                span,
-                word_count,
-            ) {
-                // The source owner already validated the original words.
+            if service.is_selected_build_tool_command(runtime, source, span, word_count) {
+                let words = args
+                    .supplied()
+                    .iter()
+                    .map(|word| match word {
+                        runmat_value::Value::String(_)
+                        | runmat_value::Value::StringArray(_)
+                        | runmat_value::Value::CharArray(_) => {
+                            String::try_from(word).ok()
+                        }
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| {
+                        crate::build_runtime_error(
+                            "buildtool arguments must be text scalars or character vectors",
+                        )
+                        .with_identifier("RunMat:BuildTool:InvalidCommand")
+                        .build()
+                    })?;
                 drop(args);
-                return runtime.scope(invoke).await;
+                if let Some(invoke) =
+                    service.invoke_selected_build_tool_command(runtime.clone(), source, span, words)
+                {
+                    return runtime.scope(invoke).await;
+                }
+                return Err(crate::build_runtime_error(
+                    "BuildTool requires the original foreground interpreter",
+                )
+                .with_identifier("RunMat:BuildTool:ActiveInterpreter")
+                .build());
             }
         }
     }
