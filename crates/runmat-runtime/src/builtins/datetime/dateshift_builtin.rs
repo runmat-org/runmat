@@ -26,8 +26,14 @@ pub(super) async fn dateshift_builtin(
                 local_serial_tensor_for_object(object)?,
                 datetime_format_from_value(&value)?,
             )?;
-            let shifted =
-                Box::pin(dateshift_builtin(runtime.clone(), clock, boundary, unit, rest)).await?;
+            let shifted = Box::pin(dateshift_builtin(
+                runtime.clone(),
+                clock,
+                boundary,
+                unit,
+                rest,
+            ))
+            .await?;
             return datetime_clock_in_zone(runtime.as_ref(), &shifted, &zone).await;
         }
     }

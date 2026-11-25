@@ -89,7 +89,9 @@ pub(super) async fn datenum_builtin(
         )
         .map_err(|err| datetime_error(format!("datenum: {err}")))?,
         1 => match &args[0] {
-            Value::Object(obj) if obj.is_class(DATETIME_CLASS) => local_serial_tensor_for_object(obj)?,
+            Value::Object(obj) if obj.is_class(DATETIME_CLASS) => {
+                local_serial_tensor_for_object(obj)?
+            }
             Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
                 let (serials, shape, _) =
                     parse_text_input_with_runtime(&args[0], None, runtime.as_ref())?;

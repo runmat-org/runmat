@@ -87,7 +87,10 @@ impl ZonedCivilCalendar {
         }
         match self {
             Self::Fixed(offset) => PosixInstant::new(
-                local.and_utc().timestamp().checked_sub(i64::from(*offset))?,
+                local
+                    .and_utc()
+                    .timestamp()
+                    .checked_sub(i64::from(*offset))?,
                 nanos,
             ),
             Self::Named(rules) => {
@@ -101,11 +104,7 @@ impl ZonedCivilCalendar {
                     i32::try_from(nanos).ok()?,
                 )
                 .ok()?;
-                let timestamp = rules
-                    .zone
-                    .to_ambiguous_timestamp(civil)
-                    .compatible()
-                    .ok()?;
+                let timestamp = rules.zone.to_ambiguous_timestamp(civil).compatible().ok()?;
                 let total = timestamp.as_nanosecond();
                 PosixInstant::new(
                     i64::try_from(total.div_euclid(1_000_000_000)).ok()?,
