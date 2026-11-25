@@ -2377,6 +2377,57 @@ fn compiled_isapprox_documented_levels_errors_and_edges() {
 }
 
 #[test]
+fn compiled_half_mixed_additive_arithmetic_converts_floating_operands_to_half() {
+    execute_source_with_catalog(
+        r#"
+        h = half([1 2.5]);
+        r = h + 1;
+        assert(isa(r, 'half') && isequal(double(r), [2 3.5]));
+        r = 1 - h;
+        assert(isa(r, 'half') && isequal(double(r), [0 -1.5]));
+        r = h + single([0.5 0.25]);
+        assert(isa(r, 'half') && isequal(double(r), [1.5 2.75]));
+        r = h + [1; 2];
+        assert(isa(r, 'half') && isequal(size(r), [2 2]) && isequal(double(r), [2 3.5; 3 4.5]));
+        r = minus(half(1), 1e-4);
+        assert(isa(r, 'half') && double(r) == 1);
+        r = plus(h, 1 + 2i);
+        assert(isa(r, 'half') && ~isreal(r) && isequal(double(r), [2 + 2i, 3.5 + 2i]));
+        bad = {@() h + true, @() int8(1) + h, @() h - 'a'};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch
+                threw = true;
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_half_mixed.m",
+    );
+}
+
+#[test]
+fn compiled_qz_mixed_single_double_operands_give_single_factors() {
+    execute_source_with_catalog(
+        r#"
+        A = [1 2; 3 4]; B = [2 0; 1 3];
+        [AA, BB, Q, Z] = qz(single(A), B);
+        assert(isa(AA, 'single') && isa(BB, 'single') && isa(Q, 'single') && isa(Z, 'single'));
+        assert(norm(double(Q*single(A)*Z - AA)) < 1e-4 && norm(double(Q*single(B)*Z - BB)) < 1e-4);
+        [AA, BB, Q, Z, V, W] = qz(A, single(B), 'real');
+        assert(isa(AA, 'single') && isa(BB, 'single') && isa(V, 'single') && isa(W, 'single'));
+        [AA, BB, Q, Z] = qz(A, B);
+        assert(isa(AA, 'double') && norm(Q*A*Z - AA) < 1e-10);
+        [AA, BB] = qz(single(A), single(B));
+        assert(isa(AA, 'single') && isa(BB, 'single'));
+        "#,
+        "/tmp/runmat_vm_qz_mixed_class.m",
+    );
+}
+
+#[test]
 fn compiled_hess_forms_classes_sparse_and_errors() {
     execute_source_with_catalog(
         r#"

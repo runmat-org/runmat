@@ -72,7 +72,9 @@ fn rows(
     }
     if let Some(trials) = observations.trials {
         if trials.len() != 1 && trials.len() != count {
-            return Err(MLE.invalid("NTrials must be a scalar or contain one value per observation"));
+            return Err(
+                MLE.invalid("NTrials must be a scalar or contain one value per observation")
+            );
         }
     }
     let mut rows = Rows {
@@ -135,7 +137,10 @@ impl Rows {
     }
 
     fn max(&self) -> f64 {
-        self.values.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+        self.values
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max)
     }
 
     fn min(&self) -> f64 {
@@ -183,9 +188,8 @@ pub(super) fn fit(
             let successes = rows.weighted_sum(|x, _| x);
             let trials = rows.weighted_sum(|_, t| t);
             if successes >= INTEGER_LIMIT || trials >= INTEGER_LIMIT {
-                return Err(MLE.numerical(
-                    "success and trial totals must be exactly representable integers",
-                ));
+                return Err(MLE
+                    .numerical("success and trial totals must be exactly representable integers"));
             }
             let p = successes / trials;
             let bounds = interval
@@ -260,9 +264,9 @@ pub(super) fn fit(
             let mu = rows.weighted_sum(|x, _| x) / n;
             let spread = rows.weighted_sum(|x, _| 1.0 / x - 1.0 / mu);
             if spread <= 0.0 {
-                return Err(MLE.numerical(
-                    "InverseGaussian shape is unbounded for data without spread",
-                ));
+                return Err(
+                    MLE.numerical("InverseGaussian shape is unbounded for data without spread")
+                );
             }
             let lambda = n / spread;
             let bounds = if interval {
@@ -400,10 +404,16 @@ mod tests {
 
         let uniform = run(ClosedFamily::Uniform, &[2.0, 4.0], None);
         let spread = 2.0 / 0.05f64.sqrt();
-        assert_eq!(uniform.interval.unwrap(), vec![4.0 - spread, 2.0, 4.0, 2.0 + spread]);
+        assert_eq!(
+            uniform.interval.unwrap(),
+            vec![4.0 - spread, 2.0, 4.0, 2.0 + spread]
+        );
 
         let unid = run(ClosedFamily::DiscreteUniform, &[3.0, 7.0], None);
-        assert_eq!(unid.interval.unwrap(), vec![7.0, (7.0 / 0.05f64.sqrt()).floor()]);
+        assert_eq!(
+            unid.interval.unwrap(),
+            vec![7.0, (7.0 / 0.05f64.sqrt()).floor()]
+        );
 
         let ig = run(ClosedFamily::InverseGaussian, &[1.0, 2.0, 4.0], None);
         let mu = 7.0 / 3.0;

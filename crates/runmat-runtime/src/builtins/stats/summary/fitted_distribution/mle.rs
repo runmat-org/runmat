@@ -252,7 +252,11 @@ pub(super) fn gamma_pivot(
     }
 }
 
-pub(super) fn log_wald_interval(estimate: f64, error: f64, critical: f64) -> BuiltinResult<[f64; 2]> {
+pub(super) fn log_wald_interval(
+    estimate: f64,
+    error: f64,
+    critical: f64,
+) -> BuiltinResult<[f64; 2]> {
     let width = critical * error;
     if !width.is_finite() || width < 0.0 || error <= 0.0 {
         return Err(MLE.numerical("confidence-interval information is outside the double range"));
@@ -360,9 +364,8 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
             "distribution" | "frequency" | "alpha" | "ntrials" | "mu" => {
                 return Err(MLE.invalid(format_args!("option '{key}' may be specified only once")));
             }
-            "censoring" | "truncationbounds" | "theta" | "pdf" | "cdf"
-            | "logpdf" | "logsf" | "nloglf" | "start" | "lowerbound" | "upperbound" | "options"
-            | "optimfun" => {
+            "censoring" | "truncationbounds" | "theta" | "pdf" | "cdf" | "logpdf" | "logsf"
+            | "nloglf" | "start" | "lowerbound" | "upperbound" | "options" | "optimfun" => {
                 return Err(unsupported(format_args!(
                     "option '{key}' is not supported yet"
                 )));

@@ -103,7 +103,9 @@ const SOURCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
 
 const REFERENCE: BuiltinDocumentationLink = BuiltinDocumentationLink {
     label: "MathWorks R2026a nearest reference",
-    target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/graph.nearest.html"),
+    target: BuiltinDocumentationLinkTarget::External(
+        "https://www.mathworks.com/help/matlab/ref/graph.nearest.html",
+    ),
 };
 
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
