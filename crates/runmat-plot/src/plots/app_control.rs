@@ -487,9 +487,9 @@ impl AppControlKind {
 
     pub fn value(self) -> Option<bool> {
         match self {
-            Self::StateButton { value } | Self::CheckBox { value } | Self::RadioButton { value } => {
-                Some(value)
-            }
+            Self::StateButton { value }
+            | Self::CheckBox { value }
+            | Self::RadioButton { value } => Some(value),
             _ => None,
         }
     }
@@ -561,7 +561,10 @@ impl AppControlKind {
                 )
             }
             Self::RadioButton { .. } => {
-                matches!(parent, None | Some(Self::Panel | Self::Tab | Self::ButtonGroup))
+                matches!(
+                    parent,
+                    None | Some(Self::Panel | Self::Tab | Self::ButtonGroup)
+                )
             }
         }
     }
@@ -625,7 +628,10 @@ pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
         if group.kind == AppControlKind::ButtonGroup {
             let mut members = direct_radios(frames, group.slot).peekable();
             return members.peek().is_none()
-                || members.filter(|frame| frame.kind.value() == Some(true)).count() == 1;
+                || members
+                    .filter(|frame| frame.kind.value() == Some(true))
+                    .count()
+                    == 1;
         }
         let AppControlKind::TabGroup { selected_slot, .. } = group.kind else {
             return true;
@@ -658,7 +664,9 @@ pub fn classic_radio_parent(
         return None;
     }
     parent.filter(|slot| {
-        frames.iter().any(|frame| frame.slot == *slot && frame.kind == AppControlKind::ButtonGroup)
+        frames
+            .iter()
+            .any(|frame| frame.slot == *slot && frame.kind == AppControlKind::ButtonGroup)
     })
 }
 

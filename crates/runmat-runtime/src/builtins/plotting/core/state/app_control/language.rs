@@ -400,12 +400,23 @@ async fn construct(
         }
     }
     let grouped_radio = parent.as_ref().is_some_and(|parent| {
-        radio_group::group_slot(parent.figure().app_control_frames(), kind, parent.parent_slot()).is_some()
+        radio_group::group_slot(
+            parent.figure().app_control_frames(),
+            kind,
+            parent.parent_slot(),
+        )
+        .is_some()
     });
-    if grouped_radio && (edited.callback.is_some() || args.chunks_exact(2).any(|pair| {
-        text(&pair[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Value"))
-    })) {
-        return Err(failure(name, "create the grouped radio without Value or Callback, then select it through the group"));
+    if grouped_radio
+        && (edited.callback.is_some()
+            || args.chunks_exact(2).any(|pair| {
+                text(&pair[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Value"))
+            }))
+    {
+        return Err(failure(
+            name,
+            "create the grouped radio without Value or Callback, then select it through the group",
+        ));
     }
     let position_supplied = classic
         || args.chunks_exact(2).any(|pair| {
@@ -548,7 +559,10 @@ pub(crate) async fn set(
                 .iter()
                 .find(|frame| frame.slot == slot)
                 .ok_or_else(|| failure(name, "control retired"))?;
-            (frame.kind, radio_group::group_slot(frames, frame.kind, frame.parent_slot).is_some())
+            (
+                frame.kind,
+                radio_group::group_slot(frames, frame.kind, frame.parent_slot).is_some(),
+            )
         };
         let key = text(&args[0], 32, name)?;
         let classic_callback = classic_range.is_some()
@@ -564,7 +578,10 @@ pub(crate) async fn set(
         }
         if classic_callback {
             if grouped_radio {
-                return Err(failure(name, "a grouped classic radio has no individual Callback"));
+                return Err(failure(
+                    name,
+                    "a grouped classic radio has no individual Callback",
+                ));
             }
             classic::validate_callback(kind, &args[1], name)?;
         }

@@ -401,9 +401,7 @@ fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
         }
         AppControlKind::StateButton { .. }
         | AppControlKind::CheckBox { .. }
-        | AppControlKind::RadioButton { .. } => {
-            Some(GraphicsCallbackKind::AppButtonValueChanged)
-        }
+        | AppControlKind::RadioButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
     }
 }
 
@@ -424,7 +422,12 @@ pub(super) fn action_matches(
         })
         && state.figure.app_control_frames().iter().any(|frame| {
             frame.slot == slot
-                && radio_group::group_slot(state.figure.app_control_frames(), frame.kind, frame.parent_slot).is_none()
+                && radio_group::group_slot(
+                    state.figure.app_control_frames(),
+                    frame.kind,
+                    frame.parent_slot,
+                )
+                .is_none()
                 && (action_role(frame.kind) == Some(role)
                     || (role == GraphicsCallbackKind::AppEditorDraft
                         && frame.kind == AppControlKind::TextEditField))
@@ -1502,7 +1505,9 @@ fn latch_control_waiters(
         original[frame.slot as usize] = Some(frame);
     }
     for frame in after.app_control_frames() {
-        if let Some(entry) = state.app_controls.get_mut(&frame.slot)
+        if let Some(entry) = state
+            .app_controls
+            .get_mut(&frame.slot)
             .filter(|entry| entry.waiters.has_waiters())
         {
             if let Some(before) = original[frame.slot as usize].filter(|before| *before != frame) {
@@ -1563,7 +1568,10 @@ pub(crate) async fn try_delete(
                 .map(|group| (group, frame.kind.value() == Some(true)))
         });
     if grouped_member.is_some_and(|(_, selected)| selected) {
-        return Err(failure(NAME, "select another direct radio before deleting the selected member"));
+        return Err(failure(
+            NAME,
+            "select another direct radio before deleting the selected member",
+        ));
     }
     let (frames, slots) = remove_subtree(before, slot);
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
@@ -1998,10 +2006,10 @@ impl Drop for UnreturnedControl<'_> {
             state.revision = state.revision.wrapping_add(1);
             let restored = state.figure.snapshot();
             #[cfg(any(
-            test,
-            all(feature = "gui", not(target_arch = "wasm32")),
-            all(feature = "plot-web", target_arch = "wasm32")
-        ))]
+                test,
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
             let wakeups = latch_control_waiters(state, &original, &restored);
             #[cfg(not(any(
                 test,

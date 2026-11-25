@@ -1048,7 +1048,11 @@ fn paint_clipped(
             // primary dot when selected.
             let radius = size * 0.5;
             painter.circle_filled(mark.center(), radius, colors.field);
-            painter.circle_stroke(mark.center(), radius - 0.5, egui::Stroke::new(1.0, colors.fill));
+            painter.circle_stroke(
+                mark.center(),
+                radius - 0.5,
+                egui::Stroke::new(1.0, colors.fill),
+            );
             if checked {
                 painter.circle_filled(mark.center(), radius * 0.45, colors.fill);
             }
@@ -1229,7 +1233,11 @@ fn text_fill_expansion(frame: &AppControlFrame, font: Option<&FontId>) -> Vec2 {
 
 /// The font a control galley was laid out with.
 fn galley_font(galley: &egui::Galley) -> Option<&FontId> {
-    galley.job.sections.first().map(|section| &section.format.font_id)
+    galley
+        .job
+        .sections
+        .first()
+        .map(|section| &section.format.font_id)
 }
 
 fn styled_text_bounds(frame: &AppControlFrame, galley: &egui::Galley) -> Rect {
@@ -1629,7 +1637,10 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
             // A grouped classic radio is selected through its group only.
             let mut selected = button.clone();
             selected.kind = AppControlKind::RadioButton { value: true };
-            assert_eq!(click_at(&[panel.clone(), selected], true, pos2(136.0, 222.0)), None);
+            assert_eq!(
+                click_at(&[panel.clone(), selected], true, pos2(136.0, 222.0)),
+                None
+            );
             assert_eq!(
                 click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
                 None

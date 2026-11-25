@@ -1288,11 +1288,12 @@ impl WebRenderer {
             }
             return self.owns_selected_app_geometry(admitted);
         }
-        hover && self.selected_figure_frame.as_ref().is_some_and(|frame| {
-            frame.passive_hover
-                && frame.belongs_to(attachment)
-                && admitted(&frame.receiver, &frame.scene)
-        })
+        hover
+            && self.selected_figure_frame.as_ref().is_some_and(|frame| {
+                frame.passive_hover
+                    && frame.belongs_to(attachment)
+                    && admitted(&frame.receiver, &frame.scene)
+            })
     }
 
     /// Redraw the selected scene instead of replaying its numeric Figure.

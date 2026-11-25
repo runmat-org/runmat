@@ -93,17 +93,28 @@ mod tests {
             );
             // Inter is wider than egui's default proportional face at the
             // same size, so the faces are really in use.
-            let inter = ctx.fonts(|f| f.layout_no_wrap("Show grid".into(), regular, egui::Color32::WHITE).size().x);
-            let plain = ctx.fonts(|f| {
-                f.layout_no_wrap("Show grid".into(), FontId::proportional(14.0), egui::Color32::WHITE)
+            let inter = ctx.fonts(|f| {
+                f.layout_no_wrap("Show grid".into(), regular, egui::Color32::WHITE)
                     .size()
                     .x
+            });
+            let plain = ctx.fonts(|f| {
+                f.layout_no_wrap(
+                    "Show grid".into(),
+                    FontId::proportional(14.0),
+                    egui::Color32::WHITE,
+                )
+                .size()
+                .x
             });
             assert!((inter - plain).abs() > 0.5, "inter {inter} plain {plain}");
         });
         let bare = egui::Context::default();
         let _ = bare.run(egui::RawInput::default(), |ctx| {
-            assert_eq!(control_font(ctx, 14.0, true).family, FontFamily::Proportional);
+            assert_eq!(
+                control_font(ctx, 14.0, true).family,
+                FontFamily::Proportional
+            );
         });
     }
 }

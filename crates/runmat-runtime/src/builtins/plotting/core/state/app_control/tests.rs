@@ -2344,24 +2344,38 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let before_radio_construction = current_figure_revision(ordinary_handle);
         assert!(make_classic(&[
             ordinary.clone(),
-            Value::from("Style"), Value::from("radiobutton"),
-            Value::from("ValueChangedFcn"), Value::from("42"),
-        ]).is_err());
-        assert_eq!(current_figure_revision(ordinary_handle), before_radio_construction);
+            Value::from("Style"),
+            Value::from("radiobutton"),
+            Value::from("ValueChangedFcn"),
+            Value::from("42"),
+        ])
+        .is_err());
+        assert_eq!(
+            current_figure_revision(ordinary_handle),
+            before_radio_construction
+        );
         let radio = make_classic(&[
             ordinary.clone(),
-            Value::from("Callback"), Value::from("42"),
-            Value::from("String"), cells.clone(),
-            Value::from("Max"), Value::Num(7.0),
-            Value::from("Style"), Value::from("radiobutton"),
-            Value::from("Min"), Value::Num(-4.0),
-            Value::from("ForegroundColor"), Value::from("red"),
-        ]).unwrap();
-        let radio_property = |name| {
-            read(Some(&runtime), &selected(radio.value()), Some(name), "test").unwrap()
-        };
+            Value::from("Callback"),
+            Value::from("42"),
+            Value::from("String"),
+            cells.clone(),
+            Value::from("Max"),
+            Value::Num(7.0),
+            Value::from("Style"),
+            Value::from("radiobutton"),
+            Value::from("Min"),
+            Value::Num(-4.0),
+            Value::from("ForegroundColor"),
+            Value::from("red"),
+        ])
+        .unwrap();
+        let radio_property =
+            |name| read(Some(&runtime), &selected(radio.value()), Some(name), "test").unwrap();
         let radio_selection = selected(radio.value());
-        assert!(radio_selection.figure_receiver().shares_lease(&ordinary_receiver));
+        assert!(radio_selection
+            .figure_receiver()
+            .shares_lease(&ordinary_receiver));
         assert_eq!(
             graphics_receiver::graphics_receiver_class(radio_selection.receiver()),
             Some(runmat_types::standard::UI_CONTROL)
@@ -2372,15 +2386,26 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(radio_property("Max"), Value::Num(7.0));
         assert_eq!(radio_property("Value"), Value::Num(-4.0));
         assert_eq!(radio_property("Callback"), Value::from("42"));
-        assert_eq!(radio_property("ForegroundColor"), color(Some([1.0, 0.0, 0.0]), "test").unwrap());
+        assert_eq!(
+            radio_property("ForegroundColor"),
+            color(Some([1.0, 0.0, 0.0]), "test").unwrap()
+        );
         painted(radio.value(), "First\ncontinued");
-        assert!(read(Some(&runtime), &radio_selection, Some("ValueChangedFcn"), "test").is_err());
-        let set_radio_callback = |property, value: Value| futures::executor::block_on(set(
+        assert!(read(
             Some(&runtime),
-            &selected(radio.value()),
-            FunctionArgumentView::from_slice(&[Value::from(property), value]),
-            "test",
-        ));
+            &radio_selection,
+            Some("ValueChangedFcn"),
+            "test"
+        )
+        .is_err());
+        let set_radio_callback = |property, value: Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(radio.value()),
+                FunctionArgumentView::from_slice(&[Value::from(property), value]),
+                "test",
+            ))
+        };
         let radio_revision = current_figure_revision(ordinary_handle);
         assert!(set_radio_callback("ValueChangedFcn", Value::from("42")).is_err());
         assert_eq!(current_figure_revision(ordinary_handle), radio_revision);
@@ -2389,12 +2414,14 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             set_radio_callback("Callback", classic_callback.clone()).unwrap();
             assert_eq!(radio_property("Callback"), classic_callback);
         }
-        let set_radio_value = |value| futures::executor::block_on(set(
-            Some(&runtime),
-            &selected(radio.value()),
-            FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Num(value)]),
-            "test",
-        ));
+        let set_radio_value = |value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(radio.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Num(value)]),
+                "test",
+            ))
+        };
         let radio_revision = current_figure_revision(ordinary_handle);
         assert!(set_radio_value(0.0).is_err());
         assert_eq!(current_figure_revision(ordinary_handle), radio_revision);
@@ -2412,47 +2439,78 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 current.validate(&guard).unwrap().scene_lease.clone()
             };
             let ticket = request_activation(current.figure_receiver(), &exact_scene, slot)
-                .unwrap().unwrap();
+                .unwrap()
+                .unwrap();
             futures::executor::block_on(queue.process()).unwrap();
-            assert_eq!(futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::Completed));
+            assert_eq!(
+                futures::executor::block_on(ticket),
+                Ok(GraphicsCallbackResult::Completed)
+            );
             assert_eq!(radio_property("Value"), Value::Num(endpoint));
             assert_eq!(executions.get(), before_radio_input + click);
             assert!(request_activation(current.figure_receiver(), &exact_scene, slot).is_err());
         }
         assert!(futures::executor::block_on(try_delete(Some(&runtime), radio.value())).unwrap());
 
-        let make_radio_group = || futures::executor::block_on(create_button_group(
-            &runtime, FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
-        )).unwrap();
+        let make_radio_group = || {
+            futures::executor::block_on(create_button_group(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+            ))
+            .unwrap()
+        };
         let group = make_radio_group();
-        let read_selected = || read(
-            Some(&runtime), &selected(group.value()), Some("SelectedObject"), "test",
-        ).unwrap();
+        let read_selected = || {
+            read(
+                Some(&runtime),
+                &selected(group.value()),
+                Some("SelectedObject"),
+                "test",
+            )
+            .unwrap()
+        };
         assert!(matches!(read_selected(), Value::ObjectArray(value)
             if value.shape() == [0, 0]
                 && value.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)));
-        let grouped_radio = |parent: &Value, min, max| make_classic(&[
-            parent.clone(),
-            Value::from("Style"), Value::from("radiobutton"),
-            Value::from("Min"), Value::Num(min),
-            Value::from("Max"), Value::Num(max),
-        ]).unwrap();
+        let grouped_radio = |parent: &Value, min, max| {
+            make_classic(&[
+                parent.clone(),
+                Value::from("Style"),
+                Value::from("radiobutton"),
+                Value::from("Min"),
+                Value::Num(min),
+                Value::from("Max"),
+                Value::Num(max),
+            ])
+            .unwrap()
+        };
         let first = grouped_radio(group.value(), -4.0, 7.0);
         let second = grouped_radio(group.value(), 10.0, 20.0);
         let endpoints = |first_value, second_value| {
-            for (radio, expected) in [(first.value(), first_value), (second.value(), second_value)] {
+            for (radio, expected) in [(first.value(), first_value), (second.value(), second_value)]
+            {
                 let radio = selected(radio);
-                assert_eq!(read(Some(&runtime), &radio, Some("Parent"), "test").unwrap(), *group.value());
-                assert_eq!(read(Some(&runtime), &radio, Some("Value"), "test").unwrap(), Value::Num(expected));
+                assert_eq!(
+                    read(Some(&runtime), &radio, Some("Parent"), "test").unwrap(),
+                    *group.value()
+                );
+                assert_eq!(
+                    read(Some(&runtime), &radio, Some("Value"), "test").unwrap(),
+                    Value::Num(expected)
+                );
             }
         };
         assert_eq!(read_selected(), *first.value());
         endpoints(7.0, 10.0);
 
-        let set_grouped = |receiver: &Value, key: &str, value: Value| futures::executor::block_on(set(
-            Some(&runtime), &selected(receiver),
-            FunctionArgumentView::from_slice(&[Value::from(key), value]), "test",
-        ));
+        let set_grouped = |receiver: &Value, key: &str, value: Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(receiver),
+                FunctionArgumentView::from_slice(&[Value::from(key), value]),
+                "test",
+            ))
+        };
         let mut first_wait = wait(&[first.value().clone(), Value::from("Value")]);
         let mut second_wait = wait(&[second.value().clone(), Value::from("Value")]);
         assert!(poll_wait(first_wait.as_mut()).is_pending());
@@ -2471,8 +2529,14 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         set_grouped(second.value(), "Value", Value::Num(20.0)).unwrap();
         assert_eq!(read_selected(), *second.value());
         endpoints(-4.0, 20.0);
-        assert!(matches!(poll_wait(first_wait.as_mut()), Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))));
-        assert!(matches!(poll_wait(second_wait.as_mut()), Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))));
+        assert!(matches!(
+            poll_wait(first_wait.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        assert!(matches!(
+            poll_wait(second_wait.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
         let switched = current_figure_revision(ordinary_handle);
         set_grouped(group.value(), "SelectedObject", second.value().clone()).unwrap();
         assert_eq!(current_figure_revision(ordinary_handle), switched);
@@ -2487,24 +2551,47 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(set_grouped(first.value(), "Value", Value::Num(-4.0)).is_err());
         assert!(set_grouped(second.value(), "Callback", Value::from("42")).is_err());
         assert!(set_grouped(group.value(), "SelectionChangedFcn", Value::from("42")).is_err());
-        assert!(set_grouped(group.value(), "SelectedObject", Value::Tensor(Tensor::zeros(vec![0, 0]))).is_err());
+        assert!(set_grouped(
+            group.value(),
+            "SelectedObject",
+            Value::Tensor(Tensor::zeros(vec![0, 0]))
+        )
+        .is_err());
         assert!(set_grouped(group.value(), "SelectedObject", check_box.value().clone()).is_err());
-        assert!(set_grouped(group.value(), "SelectedObject", neighboring_radio.value().clone()).is_err());
+        assert!(set_grouped(
+            group.value(),
+            "SelectedObject",
+            neighboring_radio.value().clone()
+        )
+        .is_err());
         assert!(make_classic(&[
-            group.value().clone(), Value::from("Style"), Value::from("radiobutton"),
-            Value::from("Value"), Value::Num(1.0),
-        ]).is_err());
+            group.value().clone(),
+            Value::from("Style"),
+            Value::from("radiobutton"),
+            Value::from("Value"),
+            Value::Num(1.0),
+        ])
+        .is_err());
         assert!(futures::executor::block_on(try_delete(Some(&runtime), first.value())).is_err());
         let current = selected(second.value());
         let GraphicsReceiverKind::AppControl { slot, .. } = current.receiver().kind() else {
             panic!("expected a real grouped radio");
         };
-        assert!(request_activation(current.figure_receiver(), current.scene_lease(), slot)
-            .unwrap().is_none());
+        assert!(
+            request_activation(current.figure_receiver(), current.scene_lease(), slot)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(current_figure_revision(ordinary_handle), refused);
         assert_eq!(read_selected(), *first.value());
         assert_eq!(
-            read(Some(&runtime), &selected(neighboring_group.value()), Some("SelectedObject"), "test").unwrap(),
+            read(
+                Some(&runtime),
+                &selected(neighboring_group.value()),
+                Some("SelectedObject"),
+                "test"
+            )
+            .unwrap(),
             *neighboring_radio.value(),
         );
         endpoints(7.0, 10.0);
@@ -2514,8 +2601,13 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(set_grouped(group.value(), "SelectedObject", second.value().clone()).is_err());
         assert_eq!(read_selected(), *first.value());
         assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
-        assert!(futures::executor::block_on(try_delete(Some(&runtime), replacement.value())).is_err());
-        assert!(futures::executor::block_on(try_delete(Some(&runtime), neighboring_group.value())).unwrap());
+        assert!(
+            futures::executor::block_on(try_delete(Some(&runtime), replacement.value())).is_err()
+        );
+        assert!(
+            futures::executor::block_on(try_delete(Some(&runtime), neighboring_group.value()))
+                .unwrap()
+        );
 
         let before = current_figure_revision(ordinary_handle).unwrap();
         assert!(make_classic(&[Value::from("Style"), Value::from("slider")]).is_err());

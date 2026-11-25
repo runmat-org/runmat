@@ -1238,7 +1238,6 @@ assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
     runmat_wasm::destroy_plot_surface(surface);
 }
 
-
 #[wasm_bindgen_test(async)]
 async fn impedance_loop_executes_without_runtime_error() {
     shared::assert_impedance_loop_executes_without_runtime_error().await;
