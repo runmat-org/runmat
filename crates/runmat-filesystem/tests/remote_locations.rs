@@ -2,10 +2,10 @@
 //!
 //! Each test runs when its emulator variable is set and returns early
 //! otherwise:
-//! - `RUNMAT_TEST_S3_ENDPOINT` (an S3 emulator with bucket `rmtest`),
-//! - `RUNMAT_TEST_GCS_ENDPOINT` (a GCS emulator with bucket `rmtest`),
-//! - `RUNMAT_TEST_AZURE_ENDPOINT` (an Azure Blob emulator: account
-//!   `devstoreaccount1`, its key in `RUNMAT_TEST_AZURE_KEY`, container `rmtest`),
+//! - `RUNMAT_TEST_S3_ENDPOINT` (an `s3://` emulator with bucket `rmtest`),
+//! - `RUNMAT_TEST_GS_ENDPOINT` (a `gs://` emulator with bucket `rmtest`),
+//! - `RUNMAT_TEST_WASBS_ENDPOINT` (a `wasbs://` blob emulator: account
+//!   `devstoreaccount1`, its key in `RUNMAT_TEST_WASBS_KEY`, container `rmtest`),
 //! - `RUNMAT_TEST_HDFS` (a name node `host:port` with a writable `/data`).
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -16,11 +16,7 @@ use runmat_filesystem::remote_location::credentials::set_remote_setting;
 use runmat_filesystem::{self as vfs, OpenOptions};
 
 fn unique(root: &str) -> String {
-    format!(
-        "{root}/t{}-{}",
-        std::process::id(),
-        uuid_like()
-    )
+    format!("{root}/t{}-{}", std::process::id(), uuid_like())
 }
 
 fn uuid_like() -> u128 {
@@ -141,7 +137,10 @@ fn exercise(root: &str) {
         ErrorKind::NotFound
     );
     futures::executor::block_on(vfs::remove_dir_all_async(&base)).unwrap();
-    assert_eq!(vfs::metadata(&file).unwrap_err().kind(), ErrorKind::NotFound);
+    assert_eq!(
+        vfs::metadata(&file).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
 
     // A relative current folder never applies to a remote location.
     assert!(runmat_filesystem::FsPathNamespace::NativeOs.is_absolute(Path::new(&file)));
@@ -165,7 +164,7 @@ fn s3_locations() {
 
 #[test]
 fn gs_locations() {
-    let Some(endpoint) = env("RUNMAT_TEST_GCS_ENDPOINT") else {
+    let Some(endpoint) = env("RUNMAT_TEST_GS_ENDPOINT") else {
         return;
     };
     set_remote_setting("STORAGE_EMULATOR_HOST", Some(endpoint));
@@ -174,11 +173,11 @@ fn gs_locations() {
 
 #[test]
 fn wasbs_locations() {
-    let Some(endpoint) = env("RUNMAT_TEST_AZURE_ENDPOINT") else {
+    let Some(endpoint) = env("RUNMAT_TEST_WASBS_ENDPOINT") else {
         return;
     };
     set_remote_setting("AZURE_STORAGE_BLOB_ENDPOINT", Some(endpoint));
-    set_remote_setting("MW_WASB_SECRET_KEY", env("RUNMAT_TEST_AZURE_KEY"));
+    set_remote_setting("MW_WASB_SECRET_KEY", env("RUNMAT_TEST_WASBS_KEY"));
     exercise("wasbs://rmtest@devstoreaccount1");
 }
 

@@ -291,6 +291,20 @@ fn local_file_url_path(url: &url::Url, namespace: FsPathNamespace) -> io::Result
     Ok(path)
 }
 
+/// The provider for a path that an owner resolves after it captured
+/// `captured` (and its current folder): the remote backend for a remote
+/// location, else `captured`. Owners that capture before their file name is
+/// known use this so that a remote location never reaches a local provider.
+pub fn provider_for_captured_path(
+    captured: &Arc<dyn FsProvider>,
+    path: &Path,
+) -> io::Result<Arc<dyn FsProvider>> {
+    match crate::remote_location::route(path) {
+        Some(routed) => Ok(routed?.0),
+        None => Ok(Arc::clone(captured)),
+    }
+}
+
 /// One provider for a set of paths that includes remote locations. `None`
 /// when no path is remote. All paths must route to the same storage
 /// location; a mix of local and remote paths, or of two storage locations,
@@ -319,7 +333,10 @@ fn route_remote_set(paths: &[&Path]) -> io::Result<Option<Arc<dyn FsProvider>>> 
 }
 
 fn crosses(paths: &[&Path]) -> io::Error {
-    let names: Vec<String> = paths.iter().map(|path| path.display().to_string()).collect();
+    let names: Vec<String> = paths
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
     io::Error::new(
         io::ErrorKind::CrossesDevices,
         format!(

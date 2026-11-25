@@ -86,7 +86,7 @@ fn url_and_dynamic_source_capabilities_are_not_confused() {
 #[test]
 fn proven_unsupported_scheme_rejects_without_ambient_service_requirement() {
     for (source, code) in [
-        ("ftp://example.test/pixels.png", "RM-CATALOG-IMREAD-SCHEME"),
+        ("urn:isbn:0451450523", "RM-CATALOG-IMREAD-SCHEME"),
         ("mailto:alice@example.com", "RM-CATALOG-IMREAD-SCHEME"),
         (
             "file://remote.example/pixels.png",

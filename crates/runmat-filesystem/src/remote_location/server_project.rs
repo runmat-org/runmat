@@ -62,7 +62,8 @@ fn project_id(key: &ProjectKey) -> io::Result<String> {
     if uuid::Uuid::parse_str(project).is_ok() {
         return Ok(project.to_string());
     }
-    let encode = |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
+    let encode =
+        |text: &str| url::form_urlencoded::byte_serialize(text.as_bytes()).collect::<String>();
     let url = format!(
         "{}/v1/orgs/resolve/{}/projects/{}",
         key.server_url,

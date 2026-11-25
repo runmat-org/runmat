@@ -1,6 +1,6 @@
 //! Object storage (`s3://`, `gs://`, `wasbs://`, `hdfs://`) as one provider.
 //!
-//! Every scheme maps to one storage operator (Apache OpenDAL) configured by
+//! Every scheme maps to one storage operator (the `opendal` crate) configured by
 //! [`StoreConfig`]; the file semantics live here once:
 //! - a folder is a key prefix: it exists when it has a marker object
 //!   (`key/`) or any object below it;
@@ -11,19 +11,17 @@
 //!   the location.
 
 use std::ffi::OsString;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use async_trait::async_trait;
 use once_cell::sync::Lazy;
-use opendal::{services, ErrorKind as StoreErrorKind, Operator};
+use opendal::{ErrorKind as StoreErrorKind, Operator};
 
-use super::credentials::{first_setting, setting};
 use super::{RemoteLocation, RemoteScheme};
 use crate::{
     AtomicCreateResult, AtomicReplaceOutcome, DirEntry, FileHandle, FsFileType, FsMetadata,
-    FsProvider, FsPublicationFailure, FsStagedOutput, OpenFlags, PublicationDurability,
+    FsProvider, FsStagedOutput, OpenFlags, PublicationDurability,
 };
 
 /// Upload part size and read block size.
@@ -63,240 +61,6 @@ fn block<T: Send + 'static>(
     receiver
         .recv()
         .map_err(|_| io::Error::other("remote storage task failed"))?
-}
-
-/// Resolved settings for one bucket, container, file system or name node.
-/// Equal settings share one provider.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct StoreConfig {
-    scheme: RemoteScheme,
-    authority: String,
-    options: Vec<(&'static str, String)>,
-}
-
-impl StoreConfig {
-    pub fn resolve(location: &RemoteLocation) -> io::Result<Self> {
-        let mut options = Vec::new();
-        let mut put = |name: &'static str, value: Option<String>| {
-            if let Some(value) = value {
-                options.push((name, value));
-            }
-        };
-        match location.scheme {
-            RemoteScheme::S3 => {
-                put("access_key_id", setting("AWS_ACCESS_KEY_ID"));
-                put("secret_access_key", setting("AWS_SECRET_ACCESS_KEY"));
-                put("session_token", setting("AWS_SESSION_TOKEN"));
-                put(
-                    "region",
-                    first_setting(&["AWS_DEFAULT_REGION", "AWS_REGION"])
-                        .or_else(|| Some("us-east-1".to_string())),
-                );
-                put(
-                    "endpoint",
-                    first_setting(&["AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"]),
-                );
-            }
-            RemoteScheme::Gs => {
-                put("credential_path", setting("GOOGLE_APPLICATION_CREDENTIALS"));
-                put(
-                    "endpoint",
-                    setting("STORAGE_EMULATOR_HOST").map(|host| {
-                        if host.contains("://") {
-                            host
-                        } else {
-                            format!("http://{host}")
-                        }
-                    }),
-                );
-            }
-            RemoteScheme::Wasbs { secure } => {
-                put(
-                    "sas_token",
-                    first_setting(&["MW_WASB_SAS_TOKEN", "AZURE_STORAGE_SAS_TOKEN"]),
-                );
-                put(
-                    "account_key",
-                    first_setting(&["MW_WASB_SECRET_KEY", "AZURE_STORAGE_KEY"]),
-                );
-                put(
-                    "connection_string",
-                    setting("AZURE_STORAGE_CONNECTION_STRING"),
-                );
-                put("endpoint", setting("AZURE_STORAGE_BLOB_ENDPOINT"));
-                if !secure {
-                    options.push(("insecure", "true".into()));
-                }
-            }
-            RemoteScheme::Hdfs => {
-                let name_node = if location.authority.is_empty() {
-                    default_name_node().ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::NotFound,
-                            format!(
-                                "'{location}' names the default HDFS name node, but no Hadoop \
-configuration sets fs.defaultFS; set HADOOP_CONF_DIR, MATLAB_HADOOP_INSTALL, HADOOP_PREFIX or \
-HADOOP_HOME, or write the host as hdfs://host:port/path"
-                            ),
-                        )
-                    })?
-                } else {
-                    format!("hdfs://{}", location.authority)
-                };
-                options.push(("name_node", name_node));
-            }
-            RemoteScheme::RunmatServer => unreachable!("server projects use their own provider"),
-        }
-        Ok(Self {
-            scheme: location.scheme,
-            authority: location.authority.clone(),
-            options,
-        })
-    }
-
-    fn option(&self, name: &str) -> Option<&str> {
-        self.options
-            .iter()
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| value.as_str())
-    }
-
-    fn operator(&self) -> io::Result<Operator> {
-        let map = |err: opendal::Error| config_error(self, err);
-        let operator = match self.scheme {
-            RemoteScheme::S3 => {
-                let mut builder = services::S3::default()
-                    .bucket(&self.authority)
-                    .disable_config_load()
-                    .disable_ec2_metadata();
-                if let Some(region) = self.option("region") {
-                    builder = builder.region(region);
-                }
-                if let Some(endpoint) = self.option("endpoint") {
-                    builder = builder.endpoint(endpoint);
-                }
-                match (self.option("access_key_id"), self.option("secret_access_key")) {
-                    (Some(id), Some(secret)) => {
-                        builder = builder.access_key_id(id).secret_access_key(secret);
-                        if let Some(token) = self.option("session_token") {
-                            builder = builder.session_token(token);
-                        }
-                    }
-                    _ => builder = builder.skip_signature(),
-                }
-                Operator::new(builder).map_err(map)?.finish()
-            }
-            RemoteScheme::Gs => {
-                let mut builder = services::Gcs::default()
-                    .bucket(&self.authority)
-                    .disable_vm_metadata()
-                    .disable_config_load();
-                if let Some(endpoint) = self.option("endpoint") {
-                    builder = builder.endpoint(endpoint);
-                }
-                match self.option("credential_path") {
-                    Some(path) => builder = builder.credential_path(path),
-                    None => builder = builder.skip_signature(),
-                }
-                Operator::new(builder).map_err(map)?.finish()
-            }
-            RemoteScheme::Wasbs { secure } => {
-                let (container, account_host) = self
-                    .authority
-                    .split_once('@')
-                    .expect("validated container@account");
-                let (account, host) = match account_host.split_once('.') {
-                    Some((account, _)) => (account, account_host.to_string()),
-                    None => (
-                        account_host,
-                        format!("{account_host}.blob.core.windows.net"),
-                    ),
-                };
-                let mut builder = match self.option("connection_string") {
-                    Some(text) => services::Azblob::from_connection_string(text).map_err(map)?,
-                    None => services::Azblob::default(),
-                };
-                builder = builder.container(container).account_name(account);
-                let endpoint = match self.option("endpoint") {
-                    Some(endpoint) => Some(endpoint.to_string()),
-                    None if self.option("connection_string").is_some() => None,
-                    None => Some(format!(
-                        "{}://{host}",
-                        if secure { "https" } else { "http" }
-                    )),
-                };
-                if let Some(endpoint) = endpoint {
-                    builder = builder.endpoint(&endpoint);
-                }
-                if let Some(token) = self.option("sas_token") {
-                    builder = builder.sas_token(token.trim_start_matches('?'));
-                } else if let Some(key) = self.option("account_key") {
-                    builder = builder.account_key(key);
-                } else if self.option("connection_string").is_none() {
-                    builder = builder.skip_signature();
-                }
-                Operator::new(builder).map_err(map)?.finish()
-            }
-            RemoteScheme::Hdfs => {
-                let builder = services::HdfsNative::default()
-                    .name_node(self.option("name_node").expect("resolved name node"))
-                    .root("/");
-                Operator::new(builder).map_err(map)?.finish()
-            }
-            RemoteScheme::RunmatServer => unreachable!(),
-        };
-        Ok(operator
-            .layer(opendal::layers::RetryLayer::new().with_max_times(4))
-            .layer(
-                opendal::layers::TimeoutLayer::new()
-                    .with_timeout(Duration::from_secs(120))
-                    .with_io_timeout(Duration::from_secs(120)),
-            ))
-    }
-}
-
-/// `fs.defaultFS` (or the older `fs.default.name`) from `core-site.xml` in the
-/// Hadoop configuration folders MATLAB documents.
-fn default_name_node() -> Option<String> {
-    let mut folders = Vec::new();
-    if let Some(dir) = setting("HADOOP_CONF_DIR") {
-        folders.push(PathBuf::from(dir));
-    }
-    for name in ["MATLAB_HADOOP_INSTALL", "HADOOP_PREFIX", "HADOOP_HOME"] {
-        if let Some(dir) = setting(name) {
-            folders.push(Path::new(&dir).join("etc").join("hadoop"));
-            folders.push(Path::new(&dir).join("conf"));
-        }
-    }
-    folders.into_iter().find_map(|folder| {
-        let text = std::fs::read_to_string(folder.join("core-site.xml")).ok()?;
-        ["fs.defaultFS", "fs.default.name"]
-            .iter()
-            .find_map(|name| hadoop_property(&text, name))
-    })
-}
-
-/// The `<value>` of the `<property>` whose `<name>` is `name`.
-fn hadoop_property(xml: &str, name: &str) -> Option<String> {
-    xml.split("<property>").skip(1).find_map(|property| {
-        let tag = |tag: &str| {
-            let start = property.find(&format!("<{tag}>"))? + tag.len() + 2;
-            let end = property[start..].find(&format!("</{tag}>"))? + start;
-            Some(property[start..end].trim().to_string())
-        };
-        (tag("name")? == name).then(|| tag("value")).flatten()
-    })
-}
-
-fn config_error(config: &StoreConfig, err: opendal::Error) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!(
-            "cannot configure {}://{}: {err}",
-            config.scheme.as_str(),
-            config.authority
-        ),
-    )
 }
 
 fn store_error(location: &RemoteLocation, err: opendal::Error) -> io::Error {
@@ -339,6 +103,11 @@ fn dir_key(key: &str) -> String {
         format!("{key}/")
     }
 }
+
+mod config;
+mod handles;
+pub use config::StoreConfig;
+use handles::{ObjectReader, ObjectWriter, StagedObject};
 
 /// One provider per resolved [`StoreConfig`]; it serves full-URL paths.
 pub struct ObjectStoreProvider {
@@ -448,7 +217,7 @@ async fn stat_location(op: &Operator, location: &RemoteLocation) -> io::Result<F
 
 async fn put(op: Operator, location: RemoteLocation, bytes: Vec<u8>) -> io::Result<()> {
     let err = |e| store_error(&location, e);
-    // Google Cloud Storage takes a whole object (up to 5 TiB) in one media
+    // `gs://` storage takes a whole object (up to 5 TiB) in one media
     // upload; the other services upload large objects in parts.
     if bytes.len() <= CHUNK_BYTES || location.scheme == RemoteScheme::Gs {
         op.write(&location.key, bytes).await.map_err(err)?;
@@ -524,7 +293,7 @@ impl FsProvider for ObjectStoreProvider {
                 format!("'{location}' already exists"),
             ));
         }
-        if !existing && !(flags.create || flags.create_new) {
+        if !(existing || flags.create || flags.create_new) {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("'{location}' was not found"),
@@ -691,7 +460,8 @@ impl FsProvider for ObjectStoreProvider {
             let prefix = dir_key(&location.key);
             let err = |e| store_error(&location, e);
             let entries = op.list_with(&prefix).recursive(true).await.map_err(err)?;
-            let mut paths: Vec<String> = entries.into_iter().map(|e| e.path().to_string()).collect();
+            let mut paths: Vec<String> =
+                entries.into_iter().map(|e| e.path().to_string()).collect();
             // Children before their folders (longest paths first).
             paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
             for path in paths {
@@ -812,249 +582,5 @@ impl FsProvider for ObjectStoreProvider {
             location,
             data: Vec::new(),
         })))
-    }
-}
-
-/// A staged replacement: bytes collect locally and publish with one upload.
-struct StagedObject {
-    operator: Operator,
-    location: RemoteLocation,
-    data: Vec<u8>,
-}
-
-#[async_trait(?Send)]
-impl FsStagedOutput for StagedObject {
-    async fn write_chunk(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.data.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    async fn flush_and_sync(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-
-    async fn publish(self: Box<Self>) -> Result<(), FsPublicationFailure> {
-        let StagedObject {
-            operator,
-            location,
-            data,
-        } = *self;
-        // A failed single upload leaves the previous object in place.
-        spawn(put(operator, location, data))
-            .await
-            .map_err(FsPublicationFailure::not_published)
-    }
-}
-
-/// A read-only handle that fetches the object in blocks as it is read.
-struct ObjectReader {
-    operator: Operator,
-    location: RemoteLocation,
-    metadata: FsMetadata,
-    position: u64,
-    block_start: u64,
-    block: Vec<u8>,
-}
-
-impl ObjectReader {
-    fn new(operator: Operator, location: RemoteLocation, metadata: FsMetadata) -> Self {
-        Self {
-            operator,
-            location,
-            metadata,
-            position: 0,
-            block_start: 0,
-            block: Vec::new(),
-        }
-    }
-
-    fn fill(&mut self) -> io::Result<()> {
-        let len = self.metadata.len();
-        let start = self.position;
-        let end = (start + CHUNK_BYTES as u64).min(len);
-        let (op, location) = (self.operator.clone(), self.location.clone());
-        self.block = block(async move {
-            op.read_with(&location.key)
-                .range(start..end)
-                .await
-                .map(|buffer| buffer.to_vec())
-                .map_err(|err| store_error(&location, err))
-        })?;
-        self.block_start = start;
-        Ok(())
-    }
-}
-
-impl Read for ObjectReader {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() || self.position >= self.metadata.len() {
-            return Ok(0);
-        }
-        let in_block = self.position >= self.block_start
-            && self.position < self.block_start + self.block.len() as u64;
-        if !in_block {
-            self.fill()?;
-        }
-        let offset = (self.position - self.block_start) as usize;
-        let available = &self.block[offset..];
-        let amount = available.len().min(buf.len());
-        buf[..amount].copy_from_slice(&available[..amount]);
-        self.position += amount as u64;
-        Ok(amount)
-    }
-}
-
-impl Write for ObjectReader {
-    fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
-        Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("'{}' was not opened for writing", self.location),
-        ))
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Seek for ObjectReader {
-    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        let target = match pos {
-            SeekFrom::Start(offset) => Some(offset),
-            SeekFrom::End(offset) => self.metadata.len().checked_add_signed(offset),
-            SeekFrom::Current(offset) => self.position.checked_add_signed(offset),
-        };
-        self.position = target
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
-        Ok(self.position)
-    }
-}
-
-#[async_trait(?Send)]
-impl FileHandle for ObjectReader {
-    async fn metadata_async(&self) -> io::Result<FsMetadata> {
-        Ok(self.metadata.clone())
-    }
-}
-
-/// A writable handle: the object's bytes live in memory and upload as one
-/// object on flush and on close.
-struct ObjectWriter {
-    operator: Operator,
-    location: RemoteLocation,
-    data: Vec<u8>,
-    position: usize,
-    append: bool,
-    dirty: bool,
-}
-
-impl ObjectWriter {
-    fn upload(&mut self) -> io::Result<()> {
-        if !self.dirty {
-            return Ok(());
-        }
-        let (op, location, data) = (
-            self.operator.clone(),
-            self.location.clone(),
-            self.data.clone(),
-        );
-        block(put(op, location, data))?;
-        self.dirty = false;
-        Ok(())
-    }
-}
-
-impl Read for ObjectWriter {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let start = self.position.min(self.data.len());
-        let amount = (self.data.len() - start).min(buf.len());
-        buf[..amount].copy_from_slice(&self.data[start..start + amount]);
-        self.position = start + amount;
-        Ok(amount)
-    }
-}
-
-impl Write for ObjectWriter {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.append {
-            self.position = self.data.len();
-        }
-        let end = self.position + buf.len();
-        if end > self.data.len() {
-            self.data.resize(end, 0);
-        }
-        self.data[self.position..end].copy_from_slice(buf);
-        self.position = end;
-        self.dirty = true;
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.upload()
-    }
-}
-
-impl Seek for ObjectWriter {
-    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        let target = match pos {
-            SeekFrom::Start(offset) => Some(offset),
-            SeekFrom::End(offset) => (self.data.len() as u64).checked_add_signed(offset),
-            SeekFrom::Current(offset) => (self.position as u64).checked_add_signed(offset),
-        };
-        let target =
-            target.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
-        self.position = usize::try_from(target)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "seek out of range"))?;
-        Ok(target)
-    }
-}
-
-#[async_trait(?Send)]
-impl FileHandle for ObjectWriter {
-    async fn metadata_async(&self) -> io::Result<FsMetadata> {
-        Ok(FsMetadata::new(
-            FsFileType::File,
-            self.data.len() as u64,
-            None,
-            false,
-        ))
-    }
-
-    async fn flush_async(&mut self) -> io::Result<()> {
-        if !self.dirty {
-            return Ok(());
-        }
-        let (op, location, data) = (
-            self.operator.clone(),
-            self.location.clone(),
-            self.data.clone(),
-        );
-        spawn(put(op, location, data)).await?;
-        self.dirty = false;
-        Ok(())
-    }
-}
-
-impl Drop for ObjectWriter {
-    fn drop(&mut self) {
-        if let Err(err) = self.upload() {
-            log::error!("upload of '{}' failed on close: {err}", self.location);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::hadoop_property;
-
-    #[test]
-    fn reads_default_fs_from_core_site() {
-        let xml = "<configuration><property><name>dfs.x</name><value>1</value></property>\
-<property>\n <name>fs.defaultFS</name>\n <value>hdfs://nn:8020</value></property></configuration>";
-        assert_eq!(
-            hadoop_property(xml, "fs.defaultFS").as_deref(),
-            Some("hdfs://nn:8020")
-        );
-        assert_eq!(hadoop_property(xml, "fs.default.name"), None);
     }
 }

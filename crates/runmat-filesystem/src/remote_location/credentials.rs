@@ -4,7 +4,7 @@
 //! in "Work with Remote Data"
 //! (https://www.mathworks.com/help/matlab/import_export/work-with-remote-data.html)
 //! plus the storage providers' standard names for what that page does not
-//! cover (custom endpoints, Google Cloud Storage). A host can set values in
+//! cover (custom endpoints, `gs://`). A host can set values in
 //! an override map (for example from a credential vault or a sign-in), which
 //! takes precedence over the process environment.
 //!
@@ -29,7 +29,8 @@ use std::sync::RwLock;
 
 type SettingSource = dyn Fn(&str) -> Option<String> + Send + Sync;
 
-static SOURCE: Lazy<RwLock<Option<std::sync::Arc<SettingSource>>>> = Lazy::new(|| RwLock::new(None));
+static SOURCE: Lazy<RwLock<Option<std::sync::Arc<SettingSource>>>> =
+    Lazy::new(|| RwLock::new(None));
 
 /// Install the reader of the session environment. It is consulted after the
 /// host overrides and before the process environment; it returns `None` for

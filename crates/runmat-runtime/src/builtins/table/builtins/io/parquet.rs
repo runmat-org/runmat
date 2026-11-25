@@ -59,9 +59,13 @@ pub(crate) async fn parquetwrite_builtin(
         if path.as_os_str().is_empty() {
             return Err(invalid("filename must be nonempty scalar text"));
         }
-        if scalar_text(&filename, "filename")?.contains("://") {
+        // Remote locations (s3://, gs://, wasbs://, hdfs://, runmat-server://)
+        // route through the filesystem layer; other URLs (http) are read-only.
+        if scalar_text(&filename, "filename")?.contains("://")
+            && !runmat_filesystem::remote_location::is_remote_location(&path)
+        {
             return Err(invalid(
-                "writing remote Parquet URLs is not supported by the selected table writer",
+                "writing to this URL is not supported; write to a file or a remote storage location",
             ));
         }
         if selected_row_names(table, &[])?.is_some() {

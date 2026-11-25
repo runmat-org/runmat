@@ -68,7 +68,8 @@ pub use native_path::{
 pub use native_path_intent::NativePathIntent;
 pub use provider_path::{
     capture_provider_file_url, capture_provider_for_paths, capture_provider_path,
-    is_portable_relative, normalize_virtual_path, CapturedProviderPaths, FsPathNamespace,
+    is_portable_relative, normalize_virtual_path, provider_for_captured_path,
+    CapturedProviderPaths, FsPathNamespace,
 };
 use provider_path::{capture_provider_many, capture_provider_pair};
 pub use remote::{RemoteFsConfig, RemoteFsProvider};
@@ -1562,17 +1563,16 @@ pub async fn data_upload_chunk_async(
 /// Returns the number of bytes written, matching `std::fs::copy`.
 /// Either side may be a remote location; each side uses its own provider.
 pub fn copy_file(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<u64> {
-    let (source, from, target, to) =
-        if remote_location::is_remote_location(from.as_ref())
-            || remote_location::is_remote_location(to.as_ref())
-        {
-            let (source, from) = capture_provider_path(from.as_ref())?;
-            let (target, to) = capture_provider_path(to.as_ref())?;
-            (source, from, target, to)
-        } else {
-            let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
-            (Arc::clone(&provider), from, provider, to)
-        };
+    let (source, from, target, to) = if remote_location::is_remote_location(from.as_ref())
+        || remote_location::is_remote_location(to.as_ref())
+    {
+        let (source, from) = capture_provider_path(from.as_ref())?;
+        let (target, to) = capture_provider_path(to.as_ref())?;
+        (source, from, target, to)
+    } else {
+        let (provider, from, to) = capture_provider_pair(from.as_ref(), to.as_ref())?;
+        (Arc::clone(&provider), from, provider, to)
+    };
     let mut reader = OpenOptions::new()
         .read(true)
         .open_on(source.as_ref(), &from)?;

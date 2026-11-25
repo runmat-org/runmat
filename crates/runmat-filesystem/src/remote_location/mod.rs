@@ -107,7 +107,7 @@ impl RemoteLocation {
             return Err(invalid("expected '//' after the scheme"));
         };
         let mut authority = authority;
-        let mut key = normalize_key(path).map_err(|reason| invalid(reason))?;
+        let mut key = normalize_key(path).map_err(invalid)?;
         match scheme {
             RemoteScheme::S3 | RemoteScheme::Gs => {
                 if authority.is_empty() {
@@ -172,7 +172,13 @@ impl RemoteLocation {
 
 impl fmt::Display for RemoteLocation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}://{}/{}", self.scheme.as_str(), self.authority, self.key)
+        write!(
+            f,
+            "{}://{}/{}",
+            self.scheme.as_str(),
+            self.authority,
+            self.key
+        )
     }
 }
 
@@ -243,7 +249,10 @@ pub fn route(path: &Path) -> Option<io::Result<(Arc<dyn FsProvider>, PathBuf)>> 
 
 fn route_location(location: &RemoteLocation) -> io::Result<(Arc<dyn FsProvider>, PathBuf)> {
     if !remote_locations_enabled() {
-        return Err(denied(location, "remote locations are turned off on this host"));
+        return Err(denied(
+            location,
+            "remote locations are turned off on this host",
+        ));
     }
     if crate::invocation::snapshot().is_some() || crate::captured_read::snapshot().is_some() {
         return Err(denied(
@@ -284,9 +293,9 @@ fn backend_for(location: &RemoteLocation) -> io::Result<Arc<dyn FsProvider>> {
     // Construction may connect (HDFS) or look up a project; do it unlocked.
     let provider: Arc<dyn FsProvider> = match &key {
         Key::Object(config) => Arc::new(object_store::ObjectStoreProvider::new(config.clone())?),
-        Key::Server(project) => Arc::new(server_project::ServerProjectProvider::new(
-            project.clone(),
-        )?),
+        Key::Server(project) => {
+            Arc::new(server_project::ServerProjectProvider::new(project.clone())?)
+        }
     };
     let mut cache = CACHE.lock().expect("remote location cache poisoned");
     Ok(Arc::clone(cache.entry(key).or_insert(provider)))
