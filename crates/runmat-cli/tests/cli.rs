@@ -233,7 +233,7 @@ fn build_plan_and_task_display_their_properties() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("           Tasks: 1x1 matlab.buildtool.Task array"),
+        stdout.contains("           Tasks: [1×1 matlab.buildtool.Task]"),
         "{stdout}"
     );
 }

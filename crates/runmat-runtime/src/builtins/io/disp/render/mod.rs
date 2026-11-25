@@ -370,6 +370,20 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
                 dims_to_string(&canonical_dims(&cell.shape))
             )],
         },
+        // A nested object member shows its size and full class name in
+        // brackets, as the documented display does: `Child: [1×1 pkg.Inner]`.
+        Value::Object(object) if matches!(mode, RenderMode::Nested) => {
+            vec![format!("[1×1 {}]", object.class_name().display_name())]
+        }
+        Value::ObjectArray(array) if matches!(mode, RenderMode::Nested) => {
+            let mut line = String::from("[");
+            write_dimensions_separated(&mut line, array.shape(), '×')
+                .expect("writing dimensions to a String");
+            line.push(' ');
+            line.push_str(array.class_name().display_name());
+            line.push(']');
+            vec![line]
+        }
         Value::ScopedFunctionHandle(_)
         | Value::FunctionHandle(_)
         | Value::ExternalFunctionHandle(_)

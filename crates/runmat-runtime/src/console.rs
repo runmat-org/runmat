@@ -430,9 +430,21 @@ pub fn install_forwarder(forwarder: Option<Arc<StreamForwarder>>) {
 }
 
 /// Convenience helper to record formatted value output (matching MATLAB's `name = value` layout).
+/// A scalar struct's statement display opens with the documented header line
+/// (`struct with fields:` and a blank line, or `struct with no fields.`) before
+/// the field rows that `disp` prints alone.
+fn struct_statement_display(no_fields: bool, value: &Value) -> String {
+    if no_fields {
+        return "  struct with no fields.".to_string();
+    }
+    let mut lines = vec!["  struct with fields:".to_string(), String::new()];
+    lines.extend(crate::builtins::io::disp::format_for_display(value));
+    lines.join("\n")
+}
+
 pub fn record_value_output(label: Option<&str>, value: &Value) -> Result<(), crate::RuntimeError> {
     let value_text = match value {
-        Value::Struct(_) => crate::builtins::io::disp::format_for_display(value).join("\n"),
+        Value::Struct(fields) => struct_statement_display(fields.fields.is_empty(), value),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
             crate::builtins::datetime::datetime_display_text(value)
                 .ok()
