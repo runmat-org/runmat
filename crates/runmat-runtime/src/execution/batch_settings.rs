@@ -289,15 +289,10 @@ impl ResolvedBatchJobSettings {
     /// `AutoAddClientPath` is true. The client captures the Script's user
     /// functions through it, so they resolve as they would on the worker.
     pub fn job_lookup_runtime(&self, runtime: &RuntimeContext) -> RuntimeContext {
-        let mut entries = vec![self.current_folder.as_str()];
-        entries.extend(
-            self.job_path
-                .split(PATH_LIST_SEPARATOR)
-                .filter(|entry| !entry.is_empty() && *entry != self.current_folder),
-        );
         runtime.clone().with_search_path(std::sync::Arc::new(
-            crate::builtins::common::path_state::SearchPath::new(
-                entries.join(&PATH_LIST_SEPARATOR.to_string()),
+            crate::builtins::common::path_state::SearchPath::for_job(
+                PathBuf::from(&self.current_folder),
+                self.job_path.clone(),
             ),
         ))
     }

@@ -394,6 +394,15 @@ async fn thread_gpu_and_cluster_queries_follow_documented_forms_in_browser() {
         r#"
 tf = canUseGPU;
 assert(islogical(tf) && isscalar(tf), 'canUseGPU returns a logical scalar');
+assert(~tf, 'No GPU is enabled in this session');
+n = gpuDeviceCount;
+assert(isa(n, 'double') && isscalar(n) && n == 0, 'No adapters are registered');
+[n, indx] = gpuDeviceCount('all');
+assert(n == 0 && isempty(indx));
+[n, indx] = gpuDeviceCount("supported");
+assert(n == 0 && isempty(indx));
+[n, indx] = gpuDeviceCount('available');
+assert(n == 0 && isempty(indx));
 cluster = getCurrentCluster;
 assert(isa(cluster, 'double') && isempty(cluster), 'The client has no current cluster');
 threads = maxNumCompThreads;
