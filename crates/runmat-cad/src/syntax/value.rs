@@ -109,6 +109,9 @@ impl ValueSyntax for CadValues {
         if key == MATERIAL_FIELD {
             return lower_material(expr);
         }
+        if IMPORTED_NAME_FIELDS.contains(&key) {
+            return lower_namespaced(expr);
+        }
         if !PLANE_FIELDS.contains(&key) {
             return None;
         }
@@ -122,7 +125,10 @@ impl ValueSyntax for CadValues {
 
     fn print_keyed(&self, key: &str, value: &Json) -> Option<String> {
         if key == MATERIAL_FIELD {
-            return print_material(value);
+            return print_material(value).or_else(|| print_namespaced(value));
+        }
+        if IMPORTED_NAME_FIELDS.contains(&key) {
+            return print_namespaced(value);
         }
         if !PLANE_FIELDS.contains(&key) {
             return None;
@@ -191,14 +197,35 @@ impl ValueSyntax for DocumentValues<'_> {
 /// text `"material.pex"`.
 const MATERIAL_FIELD: &str = "material";
 
+/// Fields other than `material` whose value names a declaration a module exports: a sheet-metal
+/// gauge table or bend table or rule (`gauges = shop.gauges`).
+const IMPORTED_NAME_FIELDS: &[&str] = &["gauges", "bend_table"];
+
 fn lower_material(expr: &Expr) -> Option<Result<Json, LowerError>> {
     let Expr::Reference(reference) = expr else {
         return None;
     };
     match reference.segments().as_slice() {
         [kind, name] if kind == "material" => Some(Ok(Json::String(format!("material.{name}")))),
+        _ => lower_namespaced(expr),
+    }
+}
+
+/// A name a namespace import brings in (`shop.oak` of `import * as shop`), kept as the text
+/// `"shop.oak"`: the model finds it by that local name, as it finds a named import's `oak`.
+fn lower_namespaced(expr: &Expr) -> Option<Result<Json, LowerError>> {
+    let Expr::Reference(reference) = expr else {
+        return None;
+    };
+    match reference.segments().as_slice() {
+        [namespace, name] => Some(Ok(Json::String(format!("{namespace}.{name}")))),
         _ => None,
     }
+}
+
+fn print_namespaced(value: &Json) -> Option<String> {
+    let (namespace, name) = value.as_str()?.split_once('.')?;
+    (is_identifier(namespace) && is_identifier(name)).then(|| format!("{namespace}.{name}"))
 }
 
 fn print_material(value: &Json) -> Option<String> {

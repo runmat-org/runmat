@@ -103,6 +103,15 @@ pub struct SimSource {
     pub dc: f64,
     pub ac: f64,
     pub wave: Option<SimWave>,
+    /// How the source was written: its field order (under [`SimSource::WRITTEN`]) and the
+    /// defaults it wrote (`n = GND`, `dc = 0 V`, `ac = 0 V`, `current = false`). It carries no
+    /// meaning.
+    pub written: crate::ir::Written,
+}
+
+impl SimSource {
+    /// The key of a source's own field order in [`SimSource::written`].
+    pub const WRITTEN: &'static str = "source";
 }
 
 #[derive(Clone, Debug, PartialEq)]

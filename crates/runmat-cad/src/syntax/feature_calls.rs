@@ -43,15 +43,59 @@ fn feature_kinds(json: &mut Json) -> Vec<&mut Json> {
 
 /// The names a document's features may call: its own `feature_def`s and the names it imports
 /// from modules (an imported name that isn't a feature definition never reaches a call, and
-/// the import check reports a missing one).
-pub fn callable(json: &Json, uses: &[runmat_language::document::UseItem]) -> BTreeSet<String> {
+/// the import check reports a missing one). A namespace import (`import * as shop from …`)
+/// gives the names its module exports as `shop.<name>`, read through the one import resolution
+/// ([`runmat_language::shared::resolve::named_imports`]); a namespace whose module this read
+/// doesn't hold lets any `shop.<name>` call through, as a named import of such a module does.
+pub fn callable(
+    json: &Json,
+    uses: &[runmat_language::document::UseItem],
+    files: &dyn runmat_language::shared::resolve::ModuleFiles,
+    path: &str,
+) -> Callable {
     let mut names = defined(json);
-    for u in uses.iter().filter(|u| u.from.ends_with(".module")) {
-        if let Some(local) = runmat_language::shared::local_name(u) {
+    let mut expanded = BTreeSet::new();
+    for (index, u) in runmat_language::shared::resolve::named_imports(files, path, uses) {
+        if !u.from.ends_with(".module") {
+            continue;
+        }
+        if let Some(local) = runmat_language::shared::local_name(&u) {
             names.insert(local.to_owned());
+            expanded.insert(index);
         }
     }
-    names
+    let namespaces = uses
+        .iter()
+        .enumerate()
+        .filter(|(i, u)| u.from.ends_with(".module") && u.symbol.is_none() && !expanded.contains(i))
+        .filter_map(|(_, u)| u.alias.clone())
+        .collect();
+    Callable { names, namespaces }
+}
+
+/// What [`callable`] found: names, and namespaces any member of which may be called.
+#[derive(Debug, Default)]
+pub struct Callable {
+    names: BTreeSet<String>,
+    namespaces: BTreeSet<String>,
+}
+
+impl Callable {
+    fn contains(&self, name: &str) -> bool {
+        self.names.contains(name)
+            || name
+                .split_once('.')
+                .is_some_and(|(namespace, _)| self.namespaces.contains(namespace))
+    }
+}
+
+impl From<BTreeSet<String>> for Callable {
+    fn from(names: BTreeSet<String>) -> Self {
+        Callable {
+            names,
+            namespaces: BTreeSet::new(),
+        }
+    }
 }
 
 /// Whether `word` is a built-in feature kind (`extrude`, or `plane` of `plane.offset`): such a
@@ -67,14 +111,14 @@ fn is_feature_kind(word: &str) -> bool {
 }
 
 /// Rewrites each feature that calls one of `names` into its library instance.
-pub fn lower(json: &mut Json, names: &BTreeSet<String>) {
+pub fn lower(json: &mut Json, names: &Callable) {
     for kind in feature_kinds(json) {
         let Json::Object(fields) = kind else { continue };
         let Some(name) = fields
             .iter()
             .find(|(k, _)| k == "feature")
             .and_then(|(_, v)| v.as_str())
-            .filter(|tag| names.contains(*tag) && !is_feature_kind(tag))
+            .filter(|tag| names.contains(tag) && !is_feature_kind(tag))
             .map(str::to_owned)
         else {
             continue;
@@ -182,7 +226,8 @@ mod tests {
         }))
         .unwrap();
         let mut lowered = call.clone();
-        lower(&mut lowered, &["boss".to_owned()].into_iter().collect());
+        let names: BTreeSet<String> = ["boss".to_owned()].into_iter().collect();
+        lower(&mut lowered, &names.into());
         assert_eq!(
             kind(&lowered).to_value(),
             serde_json::json!({ "feature": "library", "def": "feature_def.boss", "args": { "h": 8 }, "mode": { "mode": "add" } })

@@ -23,7 +23,7 @@ const LIBRARY: &str = r#"footprint gps_lcc6 = {
         line([-5.05, -4.85] mm, [5.05, -4.85] mm),
         circle([-5.6, -4.6] mm, 0.15 mm, fill = true),
     ]
-    fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm), text([0, 0] mm, "${REFERENCE}")]
+    fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm), text([0, 0] mm, "{reference}")]
     body = { height = 2.4 mm, model = "models/gps_module.step" }
 }
 

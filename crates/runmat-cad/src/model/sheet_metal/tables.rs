@@ -50,6 +50,51 @@ pub enum Imported {
     Bends { table: BendTable },
     /// `rule <name> : k_factor | din6935 | bend_deduction | bend_allowance = { … }`.
     Rule { rule: BendRule },
+    /// `rule <name> : <type>` of a type no check reads yet ([`BEND_RULE_TYPES`] are the ones
+    /// a part reads): `rule min_wall : minimum_thickness = { value = 1.5 mm }`.
+    Unchecked { rule_type: String },
+}
+
+/// The rule types a part reads, as bend rules named by its `sheet_metal`'s `bend_table`. A
+/// module may declare a rule of another type; no check reads it yet.
+pub const BEND_RULE_TYPES: [&str; 4] = ["k_factor", "din6935", "bend_deduction", "bend_allowance"];
+
+/// The message for a rule of a type no check reads yet.
+pub fn unchecked_rule_message(name: &str, rule_type: &str) -> String {
+    format!(
+        "rule `{name}` is a `{rule_type}` rule, which is not used by any check yet; a part reads only bend rules ({})",
+        BEND_RULE_TYPES.map(|t| format!("`{t}`")).join(", ")
+    )
+}
+
+/// What each import that takes a built-in table's or rule's name hides, and each imported rule
+/// no check reads, as `(local name, shadows a built-in, message)`. Imports are read before the
+/// built-ins ([`gauge_table`], [`bend_rule`]), so `steel` imported from a module is the part's
+/// `steel` gauge table.
+pub fn import_notes(imports: &Imports) -> Vec<(String, bool, String)> {
+    let mut out = Vec::new();
+    for (name, imported) in imports {
+        let builtin = match imported {
+            Imported::Unchecked { rule_type } => {
+                out.push((name.clone(), false, unchecked_rule_message(name, rule_type)));
+                continue;
+            }
+            Imported::Gauges { .. } => builtin_gauges(name).map(|_| "gauge table"),
+            Imported::Bends { .. } | Imported::Rule { .. } => {
+                (name == DIN6935).then_some("bend rule")
+            }
+        };
+        if let Some(what) = builtin {
+            out.push((
+                name.clone(),
+                true,
+                format!(
+                    "the imported `{name}` takes the place of the built-in {what} `{name}`; import it under another name (`import {{ {name} as shop_{name} }}`) to use the built-in one"
+                ),
+            ));
+        }
+    }
+    out
 }
 
 /// The tables and rules a part imports, by local name.
@@ -258,6 +303,9 @@ pub fn gauge_table(
 ) -> Result<GaugeTable, String> {
     match imports.get(gauges) {
         Some(Imported::Gauges { table }) => return Ok(table.clone()),
+        Some(Imported::Unchecked { rule_type }) => {
+            return Err(unchecked_rule_message(gauges, rule_type))
+        }
         Some(_) => {
             return Err(format!(
                 "`{gauges}` is a bend table or rule; `gauges` names a `table {gauges} : gauge`"
@@ -291,6 +339,9 @@ pub fn bend_rule(
             })
         }
         Some(Imported::Rule { rule }) => return Ok(rule.clone()),
+        Some(Imported::Unchecked { rule_type }) => {
+            return Err(unchecked_rule_message(bend_table, rule_type))
+        }
         Some(Imported::Gauges { .. }) => {
             return Err(format!(
                 "`{bend_table}` is a gauge table; `bend_table` names a `table {bend_table} : bend` or a bend `rule`"
@@ -312,9 +363,10 @@ pub fn bend_rule(
 }
 
 /// The project files a part's sheet-metal defaults read. A file is written as a path
-/// (`tables/steel-gauges.csv`); a bare name is built in or imported.
+/// (`tables/steel-gauges.csv`, `gauges.csv`); a bare name (`steel`) or a namespaced one
+/// (`shop.gauges`, from `import * as shop`) is built in or imported.
 pub fn files(defaults: &SheetMetalDefaults) -> Vec<String> {
-    let is_file = |name: &&str| name.contains('.') || name.contains('/');
+    let is_file = |name: &&str| name.contains('/') || name.to_ascii_lowercase().ends_with(".csv");
     let mut out = Vec::new();
     if let Some(g) = defaults.gauges.as_deref().filter(is_file) {
         out.push(g.to_owned());

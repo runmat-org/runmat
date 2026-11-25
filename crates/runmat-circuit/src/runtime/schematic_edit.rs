@@ -409,6 +409,16 @@ impl<'a> Editor<'a> {
         })
     }
 
+    /// The written field order of `word name` on sheet `sheet` in this file
+    /// ([`crate::ir::Written`]), so a statement an edit reprints keeps the author's order.
+    pub fn written_order(&self, word: &str, sheet: &str, name: &str) -> Vec<String> {
+        self.project
+            .own
+            .written
+            .order(&crate::ir::Written::key(word, Some(sheet), name))
+            .to_vec()
+    }
+
     pub fn block(&self, name: &str) -> Result<SheetBlock, EditError> {
         blocks(self.text())
             .and_then(|b| b.sheets.into_iter().find(|s| s.name == name))

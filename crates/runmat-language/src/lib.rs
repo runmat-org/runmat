@@ -23,6 +23,7 @@ mod format;
 mod parser;
 mod source;
 pub mod syntax;
+pub mod template;
 
 pub use diagnostic::*;
 pub use dialect::{Dialect, GenericForm};

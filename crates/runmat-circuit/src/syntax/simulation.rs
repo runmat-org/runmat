@@ -381,7 +381,7 @@ fn read_source(v: &Val, span: Span) -> Read<SimSource> {
         }
         wave = Some(SimWave::Pwl(pts));
     }
-    Ok(SimSource {
+    let source = SimSource {
         kind,
         p: net(req(&f, "p", span, "a source")?)?,
         n: f.get("n")
@@ -391,6 +391,32 @@ fn read_source(v: &Val, span: Span) -> Read<SimSource> {
         dc: num("dc")?.unwrap_or(0.0),
         ac: num("ac")?.unwrap_or(0.0),
         wave,
+        written: Default::default(),
+    };
+    // The defaults it wrote print as written.
+    let defaults = [
+        ("n", source.n == "GND"),
+        ("dc", source.dc == 0.0),
+        ("ac", source.ac == 0.0),
+        ("current", kind == SourceKind::Voltage),
+    ]
+    .into_iter()
+    .filter(|(k, default)| *default && f.contains_key(k))
+    .map(|(k, _)| k.to_owned())
+    .collect();
+    // Its field order, and the fields its wave record wrote.
+    let order =
+        |v: &Val| -> Read<Vec<String>> { Ok(rec(v)?.iter().map(|(k, _)| k.to_string()).collect()) };
+    let mut fields = BTreeMap::new();
+    fields.insert(SimSource::WRITTEN.to_owned(), order(v)?);
+    for wave in ["pulse", "sin"] {
+        if let Some(w) = f.get(wave) {
+            fields.insert(wave.to_owned(), order(w)?);
+        }
+    }
+    Ok(SimSource {
+        written: crate::ir::Written { fields, defaults },
+        ..source
     })
 }
 

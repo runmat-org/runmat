@@ -176,7 +176,16 @@ impl<'de> Deserialize<'de> for ValueExpr {
             }
             return Err(serde::de::Error::custom(bare_word_message(word)));
         }
-        ValueExprForm::deserialize(value).map_err(serde::de::Error::custom)
+        // A reference that names a let the file imports through a namespace (`shop.wall_t`
+        // after `import * as shop`) is that let, as the named import's `wall_t` is.
+        match ValueExprForm::deserialize(value).map_err(serde::de::Error::custom)? {
+            ValueExpr::Reference { path } if bare_lets::contains(&path.join(".")) => {
+                Ok(ValueExpr::Let {
+                    name: LetName::new(path.join(".")),
+                })
+            }
+            other => Ok(other),
+        }
     }
 }
 

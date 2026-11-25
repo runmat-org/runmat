@@ -92,9 +92,7 @@ pub fn imported_constants(
         let value = match decl.value.as_ref().and_then(value_json) {
             Some(value) => value,
             None => {
-                let index = uses
-                    .iter()
-                    .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
+                let index = runmat_language::shared::resolve::import_index(&uses, local.as_str())
                     .unwrap_or(0);
                 errors.push((
                     index,
@@ -183,9 +181,7 @@ pub fn imported_profiles(
         match fields {
             Some(record) => out.push((local, Json::Object(record))),
             None => {
-                let index = uses
-                    .iter()
-                    .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
+                let index = runmat_language::shared::resolve::import_index(&uses, local.as_str())
                     .unwrap_or(0);
                 errors.push((
                     index,
@@ -218,10 +214,8 @@ pub fn imported_feature_defs(
         let Some(body) = f.decl.as_ref().and_then(|d| d.body.as_deref()) else {
             continue;
         };
-        let index = uses
-            .iter()
-            .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
-            .unwrap_or(0);
+        let index =
+            runmat_language::shared::resolve::import_index(&uses, local.as_str()).unwrap_or(0);
         // The block as the body of a part named after it, in the module's folder.
         let as_part = format!("{}/{}.part", folder_of(&f.file), f.name);
         let parsed = crate::syntax::parse_part(&as_part, &format!("part {} {body}\n", f.name));
@@ -269,7 +263,8 @@ pub fn imported_feature_defs(
 
 /// The gauge tables, bend tables and bend rules `uses` import from modules, by local name, for
 /// a part's `sheet_metal = { gauges = …, bend_table = … }`. A rule of another type (a design
-/// or drafting rule) is not a bend rule and is left out. Errors are `(index in uses, message)`.
+/// or drafting rule) is not a bend rule: it is kept as [`Imported::Unchecked`], which no check
+/// reads yet. Errors are `(index in uses, message)`.
 pub fn imported_sheet_metal(
     path: &str,
     uses: &[UseItem],
@@ -286,10 +281,8 @@ pub fn imported_sheet_metal(
         let (found, _) = resolve::imported_of_kind(scope, path, &uses, kind);
         for (local, f) in found {
             let Some(decl) = &f.decl else { continue };
-            let index = uses
-                .iter()
-                .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
-                .unwrap_or(0);
+            let index =
+                runmat_language::shared::resolve::import_index(&uses, local.as_str()).unwrap_or(0);
             let read = match (kind, decl.type_text.as_deref()) {
                 (SharedKind::Table, Some("gauge")) => {
                     sheet_rows(decl, gauge_row).map(|rows| Imported::Gauges {
@@ -313,7 +306,11 @@ pub fn imported_sheet_metal(
                 )),
                 (_, Some(rule)) => match bend_rule(rule, decl.value.as_ref()) {
                     Some(read) => read.map(|rule| Imported::Rule { rule }),
-                    None => continue,
+                    // Kept, so the part says no check reads it and naming it in
+                    // `sheet_metal` says why.
+                    None => Ok(Imported::Unchecked {
+                        rule_type: rule.to_owned(),
+                    }),
                 },
                 _ => continue,
             };
@@ -398,8 +395,10 @@ fn bend_row(row: &SharedValue) -> Result<crate::model::sheet_metal::BendTableRow
     })
 }
 
-/// A bend rule of type `rule` (`k_factor`, `din6935`, `bend_deduction`, `bend_allowance`), or
-/// `None` for a rule of another type.
+/// A bend rule of type `rule` (one of [`BEND_RULE_TYPES`]), or `None` for a rule of another
+/// type.
+///
+/// [`BEND_RULE_TYPES`]: crate::model::sheet_metal::tables::BEND_RULE_TYPES
 fn bend_rule(
     rule: &str,
     value: Option<&SharedValue>,

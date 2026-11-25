@@ -264,7 +264,8 @@ fn a_net_label_renames_a_named_net_and_keeps_its_identity() {
         json!({ "type": "net_class", "nets": ["net:VIN"], "value": "power" }),
     );
     assert!(
-        t.contains("net VIN = { class = power, global = true, power_flag = true }"),
+        // The edit adds `class` after the fields the statement already wrote.
+        t.contains("net VIN = { global = true, power_flag = true, class = power }"),
         "{t}"
     );
     t = step(
@@ -275,7 +276,7 @@ fn a_net_label_renames_a_named_net_and_keeps_its_identity() {
     assert!(t.contains("connect [net.VBUS,"), "{t}");
     assert!(
         t.contains(
-            "net VBUS = { class = power, global = true, renamed_from = VIN, power_flag = true }"
+            "net VBUS = { global = true, power_flag = true, class = power, renamed_from = VIN }"
         ),
         "{t}"
     );
@@ -773,5 +774,35 @@ fn outline_on_a_circuit_without_a_board_starts_its_layout() {
         refused.message.contains("has no board yet"),
         "{}",
         refused.message
+    );
+}
+
+/// A net statement an edit reprints keeps the fields in the order the author wrote them; a field
+/// the edit adds goes after them.
+#[test]
+fn a_reprinted_net_statement_keeps_its_written_field_order() {
+    let t = wired_regulator().replace(
+        "net VIN = { global = true, power_flag = true }",
+        "net VIN = { power_flag = true, global = true }",
+    );
+    let t = step(
+        &t,
+        "schematic.directive",
+        json!({ "type": "net_class", "nets": ["net:VIN"], "value": "power" }),
+    );
+    assert!(
+        t.contains("net VIN = { power_flag = true, global = true, class = power }"),
+        "{t}"
+    );
+    let t = step(
+        &t,
+        "schematic.net-label",
+        json!({ "name": "VBUS", "on": ["net:VIN"] }),
+    );
+    assert!(
+        t.contains(
+            "net VBUS = { power_flag = true, global = true, class = power, renamed_from = VIN }"
+        ),
+        "{t}"
     );
 }

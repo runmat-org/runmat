@@ -435,3 +435,37 @@ fn printing_keeps_written_field_order_and_written_defaults() {
         "{printed}"
     );
 }
+
+#[test]
+fn a_simulation_source_prints_the_defaults_and_order_it_was_written_with() {
+    let text = "circuit rc {
+    sheet main {
+        component R1 : \"R0402-1K\"
+        connect [net.IN, R1.\"1\"]
+        connect [net.GND, R1.\"2\"]
+    }
+
+    simulation step {
+        sheet = main
+        source VIN = { dc = 0 V, p = net.IN, n = net.GND, pulse = { to = 1 V, rise = 1 ns } }
+        source VS = { p = net.IN, sin = { amplitude = 1 V, freq = 1 kHz, offset = 0 V } }
+        analysis t : tran = { stop = 8 us, step = 10 ns }
+    }
+}
+";
+    let parsed = parse_circuit("rc.circuit", text);
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let design = parsed.design.unwrap();
+    assert_eq!(print_circuit(&design).unwrap(), text);
+    // Built in code, a source prints its fields in the printer's order and leaves defaults out.
+    let mut sim = design.simulations.values().next().unwrap().clone();
+    for s in sim.sources.values_mut() {
+        s.written = Default::default();
+    }
+    let lines = runmat_circuit::syntax::simulation_print::lines(&sim).join("\n");
+    assert!(
+        lines.contains("pulse = { from = 0 V, to = 1 V, delay = 0 s, rise = 1 ns, fall = 1 ns }")
+            && !lines.contains("dc ="),
+        "{lines}"
+    );
+}

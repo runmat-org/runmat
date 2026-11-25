@@ -943,7 +943,7 @@ layout daq_drc {
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
         fab = [
             rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+            text([0, 0] mm, "{reference}", size = 0.2 mm),
         ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/C_0402_1005Metric_IPCN.step" }
     }
@@ -956,7 +956,7 @@ layout daq_drc {
         courtyard = rect([-1.71, -0.98] mm, [1.71, 0.98] mm)
         fab = [
             rect([-1, -0.625] mm, [1, 0.625] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.5 mm),
+            text([0, 0] mm, "{reference}", size = 0.5 mm),
         ]
         body = { height = 0.6 mm, model = "${RUNMAT_3DMODELS}/C_0805_2012Metric_IPCN.step" }
     }
@@ -970,7 +970,7 @@ layout daq_drc {
         silk = [circle([-1.53, 0] mm, 0.1 mm, fill = true)]
         fab = [
             rect([-0.8, -0.4] mm, [0.8, 0.4] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.32 mm),
+            text([0, 0] mm, "{reference}", size = 0.32 mm),
         ]
         body = { height = 0.45 mm, model = "${RUNMAT_3DMODELS}/LED_0603_1608Metric_IPCN.step" }
     }
@@ -980,7 +980,7 @@ layout daq_drc {
             { number = "1", shape = circle, size = [6, 6] mm, at = [0, 0] mm, layers = through, drill = 3.2 mm },
         ]
         courtyard = rect([-3.25, -3.25] mm, [3.25, 3.25] mm)
-        fab = [rect([-3, -3] mm, [3, 3] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-3, -3] mm, [3, 3] mm), text([0, 0] mm, "{reference}")]
         body = { model = "${RUNMAT_3DMODELS}/MountingHole_3.2mm_Pad6mm.step" }
     }
     package "USB-C_1x12_P0.5mm" = {
@@ -1011,7 +1011,7 @@ layout daq_drc {
             line([-4.58, -3.76] mm, [-4.58, -1.31] mm),
             line([-4.58, 1.31] mm, [-4.58, 3.76] mm),
         ]
-        fab = [rect([-4.47, -3.65] mm, [4.47, 3.65] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-4.47, -3.65] mm, [4.47, 3.65] mm), text([0, 0] mm, "{reference}")]
         body = { height = 3 mm, model = "${RUNMAT_3DMODELS}/USB-C_1x12_P0.5mm.step" }
     }
     package "PinHeader_2x05_P2.54mm_Vertical" = {
@@ -1035,7 +1035,7 @@ layout daq_drc {
             line([-2.65, 6.46] mm, [2.65, 6.46] mm),
             line([-2.65, -6.46] mm, [-2.65, 6.46] mm),
         ]
-        fab = [rect([-2.54, -6.35] mm, [2.54, 6.35] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-2.54, -6.35] mm, [2.54, 6.35] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 8.5 mm
             model = "${RUNMAT_3DMODELS}/PinHeader_2x05_P2.54mm_Vertical.step"
@@ -1052,7 +1052,7 @@ layout daq_drc {
             line([-0.535, -1.36] mm, [0.535, -1.36] mm),
             line([-0.535, 1.36] mm, [0.535, 1.36] mm),
         ]
-        fab = [rect([-1.6, -1.25] mm, [1.6, 1.25] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-1.6, -1.25] mm, [1.6, 1.25] mm), text([0, 0] mm, "{reference}")]
         body = { height = 0.6 mm, model = "${RUNMAT_3DMODELS}/L_1210_3225Metric_IPCN.step" }
     }
     package R_0402_1005Metric_IPCN = {
@@ -1064,7 +1064,7 @@ layout daq_drc {
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
         fab = [
             rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+            text([0, 0] mm, "{reference}", size = 0.2 mm),
         ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/R_0402_1005Metric_IPCN.step" }
     }
@@ -1336,7 +1336,7 @@ layout daq_drc {
             line([-8.61, -8.61] mm, [-8.61, 8.61] mm),
             circle([-8.8, 8.8] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-8.5, -8.5] mm, [8.5, 8.5] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-8.5, -8.5] mm, [8.5, 8.5] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 1.2 mm
             material = material.mold_compound_epoxy
@@ -1376,7 +1376,7 @@ layout daq_drc {
             line([-1.61, 1.105] mm, [-1.61, 1.61] mm),
             circle([-2.135, 0.75] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-1.5, -1.5] mm, [1.5, 1.5] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-1.5, -1.5] mm, [1.5, 1.5] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 0.9 mm
             model = "${RUNMAT_3DMODELS}/QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN.step"
@@ -1410,7 +1410,7 @@ layout daq_drc {
             line([-2.06, 2.455] mm, [-2.06, 2.7] mm),
             circle([-3.755, 1.905] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-1.95, -2.59] mm, [1.95, 2.59] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-1.95, -2.59] mm, [1.95, 2.59] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 1.75 mm
             model = "${RUNMAT_3DMODELS}/SOIC-8_3.9x5.18mm_P1.27mm_IPCN.step"
@@ -1440,7 +1440,7 @@ layout daq_drc {
             line([-1.61, 1.385] mm, [-1.61, 1.61] mm),
             circle([-3.18, 1] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-1.5, -1.5] mm, [1.5, 1.5] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-1.5, -1.5] mm, [1.5, 1.5] mm), text([0, 0] mm, "{reference}")]
         body = { height = 1.1 mm, model = "${RUNMAT_3DMODELS}/MSOP-10_3x3mm_P0.5mm_IPCN.step" }
     }
     package "SOT-23-5_IPCN" = {
@@ -1461,7 +1461,7 @@ layout daq_drc {
         ]
         fab = [
             rect([-0.8, -1.45] mm, [0.8, 1.45] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.64 mm),
+            text([0, 0] mm, "{reference}", size = 0.64 mm),
         ]
         body = { height = 1.1 mm, model = "${RUNMAT_3DMODELS}/SOT-23-5_IPCN.step" }
     }

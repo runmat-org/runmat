@@ -212,7 +212,7 @@ layout usb_bridge {
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
         fab = [
             rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+            text([0, 0] mm, "{reference}", size = 0.2 mm),
         ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/C_0402_1005Metric_IPCN.step" }
     }
@@ -225,7 +225,7 @@ layout usb_bridge {
         courtyard = rect([-1.48, -0.73] mm, [1.48, 0.73] mm)
         fab = [
             rect([-0.8, -0.4] mm, [0.8, 0.4] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.32 mm),
+            text([0, 0] mm, "{reference}", size = 0.32 mm),
         ]
         body = { height = 0.45 mm, model = "${RUNMAT_3DMODELS}/C_0603_1608Metric_IPCN.step" }
     }
@@ -247,7 +247,7 @@ layout usb_bridge {
             line([-1.99, 2.235] mm, [1.99, 2.235] mm),
             line([-3.11, -2.235] mm, [-3.11, -0.06] mm),
         ]
-        fab = [rect([-3, -2.125] mm, [3, 2.125] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-3, -2.125] mm, [3, 2.125] mm), text([0, 0] mm, "{reference}")]
         body = { height = 3 mm, model = "${RUNMAT_3DMODELS}/JST-SH_1x04_P1mm.step" }
     }
     package R_0402_1005Metric_IPCN = {
@@ -259,7 +259,7 @@ layout usb_bridge {
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
         fab = [
             rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+            text([0, 0] mm, "{reference}", size = 0.2 mm),
         ]
         body = { height = 0.35 mm, model = "${RUNMAT_3DMODELS}/R_0402_1005Metric_IPCN.step" }
     }
@@ -327,7 +327,7 @@ layout usb_bridge {
             line([-3.61, 3.135] mm, [-3.61, 3.61] mm),
             circle([-5.255, 2.75] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-3.5, -3.5] mm, [3.5, 3.5] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-3.5, -3.5] mm, [3.5, 3.5] mm), text([0, 0] mm, "{reference}")]
         body = { height = 1.6 mm, model = "${RUNMAT_3DMODELS}/LQFP-48_7x7mm_P0.5mm_IPCN.step" }
     }
     package "SOT-23-5_IPCN" = {
@@ -348,7 +348,7 @@ layout usb_bridge {
         ]
         fab = [
             rect([-0.8, -1.45] mm, [0.8, 1.45] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.64 mm),
+            text([0, 0] mm, "{reference}", size = 0.64 mm),
         ]
         body = { height = 1.1 mm, model = "${RUNMAT_3DMODELS}/SOT-23-5_IPCN.step" }
     }

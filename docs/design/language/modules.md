@@ -95,6 +95,7 @@ assembly fixture {
 | `import { standoff } from "../+hardware/standoff.part"` | a design in a `+hardware/` package folder |
 | `import * as fx from "./fixtures"`, then `instance clamp_b : fx.clamp` | a folder under a namespace, and a design through it |
 | `import { aluminum } from "./materials"` | a material from another folder |
+| `import * as shop from "./shop.module"`, then `shop.oak`, `shop.boss(h = 8 mm)`, `gauges = shop.steel_gauges` | every name a module exports, each under the namespace |
 
 - **Kinds are not written.** Each imported name keeps the kind its file declares it with, and the editor shows it on hover.
 - **In an assembly,** `instance <occurrence> : <design> = { … }` places an imported design. Its record holds the placement, configuration and other occurrence fields, and `overrides = { <target> = { … } }` for descendants. See [Occurrences and mates](/docs/mcad/assembly/mates).
@@ -112,10 +113,23 @@ A `.module` file holds declarations other files import, and nothing else: no geo
 | Feature definition | `feature_def boss { input h : length = 5 mm … }`, called in a part as `boss(h = 8 mm)`; see [Feature definitions](/docs/mcad/part/features#feature-definitions) |
 | Weldment profile | `profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }` |
 | Gauge or bend table | `table steel_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.519 mm, bend_radius = 1.5 mm, k = 0.44 }] }`, named in a part's `sheet_metal`; see [Gauges and bend tables](/docs/mcad/guides/sheet-metal#gauges-and-bend-tables) |
-| Design or drafting rule | `rule min_wall : minimum_thickness = { value = 1.5 mm }`; a bend rule (`rule shop_k : k_factor = { k = 0.42 }`) is named in a part's `sheet_metal` |
+| Design or drafting rule | `rule shop_k : k_factor = { k = 0.42 }`, a bend rule named in a part's `sheet_metal`. A module may also declare a rule of another type, such as `rule min_wall : minimum_thickness = { value = 1.5 mm }`; no check reads one yet, and the module and each file that imports it say so with a warning. |
 | Circuit library entry | `footprint`, `symbol` and `part`; see [Footprints](/docs/ecad/footprints#libraries) |
 
-A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A module may import other modules and pass names on with `export { s235 } from "./steel.module"`; an importer of the first module can then import `s235` from it.
+A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A namespace import, `import * as shop from "../library/shop.module"`, brings in every name the module exports, and the file writes each one as `shop.<name>` where it would write a named import's local name:
+
+```text
+import * as shop from "../library/shop.module"
+
+part plate {
+    let rim = shop.wall_t * 2
+    feature boss1 = shop.boss(h = 8 mm, mode = add)
+    sheet_metal = { gauges = shop.steel_gauges, gauge = "16", bend_table = shop.shop_k }
+    output plate = { body = feature.body.body, material = shop.oak }
+}
+```
+
+Both forms resolve the same way, so `shop.boss(h = 8 mm)` and `boss(h = 8 mm)` after `import { boss }` make the same feature. A weldment profile is imported by name (`import { rect_20 }`), since a member group's `profile` field also names sketches. A module may import other modules and pass names on with `export { s235 } from "./steel.module"`; an importer of the first module can then import `s235` from it.
 
 ### Materials
 
@@ -185,6 +199,8 @@ part stand {
 
 | Problem | Diagnostic |
 |---|---|
+| An imported table or rule with the name of a built-in one (`steel`, `aluminum`, `din6935`) | information at the import: *the imported `steel` takes the place of the built-in gauge table `steel`; import it under another name (`import { steel as shop_steel }`) to use the built-in one*. The import is used. |
+| A `rule` of a type no check reads yet (`minimum_thickness`) | a warning at the rule's name in the module and at each import of it: *rule `min_wall` is a `minimum_thickness` rule, which is not used by any check yet; a part reads only bend rules (`k_factor`, `din6935`, `bend_deduction`, `bend_allowance`)*. Naming it as a part's `bend_table` is an error with the same text. |
 | A design name with no import | *`platter` is not imported: add `import { platter } from "./platter.part"`* |
 | The design is not in the folder | *no `part platter` in `./parts` (did you mean part.plate?)*, at the import |
 | Two designs of one kind and name in one folder | an error naming both files |

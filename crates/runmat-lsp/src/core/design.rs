@@ -145,16 +145,18 @@ impl DesignDocumentAnalysis {
             problems.extend(more);
             projection = compiled;
             if dialect == Dialect::Module {
-                problems.extend(
-                    runmat_design_tools::module::diagnostics(&path, text, files)
-                        .into_iter()
-                        .map(|d| Problem {
-                            span: d.span,
-                            severity: DiagnosticSeverity::ERROR,
-                            code: Some(d.stable_code().to_string()),
-                            message: d.message,
-                        }),
-                );
+                let errors = runmat_design_tools::module::diagnostics(&path, text, files)
+                    .into_iter()
+                    .map(|d| (DiagnosticSeverity::ERROR, d));
+                let warnings = runmat_design_tools::module::warnings(text)
+                    .into_iter()
+                    .map(|d| (DiagnosticSeverity::WARNING, d));
+                problems.extend(errors.chain(warnings).map(|(severity, d)| Problem {
+                    span: d.span,
+                    severity,
+                    code: Some(d.stable_code().to_string()),
+                    message: d.message,
+                }));
             }
         }
         DesignDocumentAnalysis {

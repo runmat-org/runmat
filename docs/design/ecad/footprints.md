@@ -57,7 +57,7 @@ footprint gps_lcc12 = {
     ]
     courtyard = rect([-5.3, -5.1] mm, [5.3, 5.1] mm)
     silk = [line([-5.05, 4.85] mm, [5.05, 4.85] mm), line([-5.05, -4.85] mm, [5.05, -4.85] mm), circle([-5.6, 4.1] mm, 0.15 mm, fill = true)]
-    fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm), text([0, 0] mm, "${REFERENCE}")]
+    fab = [rect([-5.05, -4.85] mm, [5.05, 4.85] mm), text([0, 0] mm, "{reference}")]
     body = { height = 2.4 mm, model = "gps_module.step" }
 }
 ```
@@ -71,6 +71,8 @@ Lengths are in mm, with x to the right and y up, and the footprint's origin is i
 | `courtyard` | the keep-out outline: `rect([x, y], [x, y])`, `polygon([[x, y], …])`, `circle([x, y], r)`, or `line` and `arc` drawings that join end to end into a closed outline |
 | `silk` | silkscreen drawings, 0.12 mm wide unless a drawing gives `width` |
 | `fab` | fabrication-layer drawings, 0.10 mm wide unless a drawing gives `width` |
+
+A `text` drawing may name fields of the placed footprint: `{reference}` (its designator), `{value}`, or a property such as `{mpn}`. Fabrication drawings and exports fill them in, and `{{` or `}}` writes a literal brace. Footprints imported from other board tools write `${REFERENCE}`; the importer reads it as `{reference}`, and the exporter writes it back.
 | `body` | the 3D body: `height`, optional `size = [w, l]` (the fab outline's extent when left out), and `model`, a STEP file or an MCAD `.part` |
 
 A pad record takes:

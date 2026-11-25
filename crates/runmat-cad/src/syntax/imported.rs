@@ -29,10 +29,8 @@ pub(super) fn add_imported_lets(
     let mut added = Vec::new();
     for (local, record) in constants {
         if declared(fields, "lets", &local) || declared(fields, "inputs", &local) {
-            let index = uses
-                .iter()
-                .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
-                .unwrap_or(0);
+            let index =
+                runmat_language::shared::resolve::import_index(uses, local.as_str()).unwrap_or(0);
             errors.push((
                 index,
                 format!("`{local}` is imported here and also declared in this file; rename one"),
@@ -78,10 +76,7 @@ pub(super) fn add_imported_feature_defs(
     for def in defs {
         let name = def.get("name").and_then(Json::as_str).unwrap_or_default();
         if local.contains(name) {
-            let index = uses
-                .iter()
-                .position(|u| runmat_language::shared::local_name(u) == Some(name))
-                .unwrap_or(0);
+            let index = runmat_language::shared::resolve::import_index(uses, name).unwrap_or(0);
             errors.push((
                 index,
                 format!("`{name}` is imported here and also declared in this file; rename one"),

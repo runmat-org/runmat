@@ -69,6 +69,28 @@ pub fn diagnostics(path: &str, text: &str, files: &Files) -> Vec<FeaSyntaxDiagno
     out
 }
 
+/// Warnings about a module's shared declarations: each `rule` of a type no check reads yet
+/// (`rule min_wall : minimum_thickness = { … }`). A part reads only the bend rules
+/// ([`runmat_cad::model::sheet_metal::tables::BEND_RULE_TYPES`]).
+pub fn warnings(text: &str) -> Vec<FeaSyntaxDiagnostic> {
+    use runmat_cad::model::sheet_metal::tables::{unchecked_rule_message, BEND_RULE_TYPES};
+    shared::read_module(text)
+        .declarations
+        .iter()
+        .filter(|d| d.kind == SharedKind::Rule)
+        .filter_map(|d| {
+            let rule_type = d.type_text.as_deref()?;
+            (!BEND_RULE_TYPES.contains(&rule_type)).then(|| {
+                FeaSyntaxDiagnostic::coded(
+                    "lang.module.rule.unchecked",
+                    d.name_span,
+                    unchecked_rule_message(&d.name, rule_type),
+                )
+            })
+        })
+        .collect()
+}
+
 /// The printed form of a module: its imports, re-exports, library entries (the circuit
 /// printer's) and shared declarations, without comments.
 pub fn print(path: &str, text: &str) -> Result<String, Vec<FeaSyntaxDiagnostic>> {
@@ -149,5 +171,16 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].message.contains("declares no `s355`"), "{found:?}");
         assert_eq!(dependencies("/w/shop.module", SHOP), ["/w/steel.module"]);
+    }
+
+    #[test]
+    fn a_rule_of_a_type_no_check_reads_is_a_warning_on_its_name() {
+        let text = "rule shop_k : k_factor = { k = 0.42 }\nrule min_wall : minimum_thickness = { value = 1.5 mm }\n";
+        let found = warnings(text);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].stable_code(), "lang.module.rule.unchecked");
+        assert_eq!(&text[found[0].span.start..found[0].span.end], "min_wall");
+        assert!(found[0].message.contains("not used by any check yet"));
+        assert!(diagnostics("/w/shop.module", text, &Files::new()).is_empty());
     }
 }

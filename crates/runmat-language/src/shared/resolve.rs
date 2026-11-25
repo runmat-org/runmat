@@ -6,6 +6,9 @@
 //!   configurations are its interface by default): `import { oak } from "./table.part"` in a
 //!   study names the material the part imported as `oak`.
 //! - `extends = oak` names a material of the same module, else one the module imports.
+//! - `import * as shop from "./shop.module"` names every name the module exports, each as
+//!   `shop.<name>` ([`named_imports`]); `shop.oak`, `shop.boss(…)` and `gauges = shop.gauges`
+//!   then find it as a named import's `oak` is found.
 //!
 //! A cycle of re-exports or of `extends` is refused, and the message names the chain.
 
@@ -55,6 +58,63 @@ fn read(files: &dyn ModuleFiles, path: &str) -> Result<ModuleFile, String> {
         .text(path)
         .map(|t| read_module(&t))
         .ok_or_else(|| format!("no module `{path}` in this workspace"))
+}
+
+/// Each import as the names it brings in, with the index of its import line. A namespace
+/// import of a module (`import * as shop from "./shop.module"`) brings in every name the module
+/// exports, each under the local name `shop.<name>`; any other import stands as written. A
+/// namespace whose module `files` doesn't hold brings in nothing.
+pub fn named_imports(
+    files: &dyn ModuleFiles,
+    importer: &str,
+    imports: &[UseItem],
+) -> Vec<(usize, UseItem)> {
+    let mut out = Vec::new();
+    for (index, item) in imports.iter().enumerate() {
+        let namespace = match (&item.symbol, &item.alias) {
+            (None, Some(namespace))
+                if matches!(Dialect::for_path(&item.from), Some(Dialect::Module)) =>
+            {
+                namespace
+            }
+            _ => {
+                out.push((index, item.clone()));
+                continue;
+            }
+        };
+        let Some(module) = files
+            .locate(importer, &item.from)
+            .and_then(|target| files.text(&target))
+            .map(|text| read_module(&text))
+        else {
+            continue;
+        };
+        for name in module.exported_names() {
+            out.push((
+                index,
+                UseItem {
+                    symbol: Some((String::new(), name.clone())),
+                    alias: Some(format!("{namespace}.{name}")),
+                    ..item.clone()
+                },
+            ));
+        }
+    }
+    out
+}
+
+/// The index of the import line that brings `local` in: the named import of that local name,
+/// or the namespace import `shop` of `shop.oak`.
+pub fn import_index(imports: &[UseItem], local: &str) -> Option<usize> {
+    imports
+        .iter()
+        .position(|u| super::local_name(u) == Some(local))
+        .or_else(|| {
+            let (namespace, _) = local.split_once('.')?;
+            imports
+                .iter()
+                .position(|u| u.symbol.is_none() && u.alias.as_deref() == Some(namespace))
+        })
 }
 
 /// `name` as module `file` exports it, following re-exports.
@@ -286,15 +346,15 @@ pub fn imported_materials(
 ) -> (BTreeMap<String, Material>, Vec<(usize, String)>) {
     let mut out = BTreeMap::new();
     let mut errors = Vec::new();
-    for (index, item) in imports.iter().enumerate() {
-        let Some(found) = import_target(files, importer, item) else {
+    for (index, item) in named_imports(files, importer, imports) {
+        let Some(found) = import_target(files, importer, &item) else {
             continue;
         };
         match found {
             Ok(f) if f.kind() == Some(SharedKind::Material) => {
                 match material(files, &f.file, &f.name) {
                     Ok(m) => {
-                        if let Some(local) = super::local_name(item) {
+                        if let Some(local) = super::local_name(&item) {
                             out.insert(local.to_string(), m);
                         }
                     }
@@ -322,10 +382,10 @@ pub fn imported_of_kind(
 ) -> (Vec<(String, Found)>, ImportErrors) {
     let mut out = Vec::new();
     let mut errors = Vec::new();
-    for (index, item) in imports.iter().enumerate() {
-        match import_target(files, importer, item) {
+    for (index, item) in named_imports(files, importer, imports) {
+        match import_target(files, importer, &item) {
             Some(Ok(found)) if found.kind() == Some(kind) => {
-                if let Some(local) = super::local_name(item) {
+                if let Some(local) = super::local_name(&item) {
                     out.push((local.to_string(), found));
                 }
             }

@@ -381,6 +381,9 @@ struct Parse<'a> {
     private_next: bool,
     /// The scope being read: its grammar, name and site.
     scope: Option<(Scope, String, String)>,
+    /// The file's namespace imports (`shop` of `import * as shop from …`): `shop.boss(…)`
+    /// calls the imported `boss`.
+    namespaces: std::collections::BTreeSet<String>,
 }
 
 /// Parses `source` (at `path`) with `grammar`.
@@ -405,6 +408,7 @@ pub fn parse_document(
         diagnostics: syntax.diagnostics.clone(),
         private_next: false,
         scope: None,
+        namespaces: Default::default(),
     };
     if let Some(field) = grammar.path_field {
         parse
@@ -427,7 +431,14 @@ pub fn parse_document(
                 },
             )),
             Item::Import(import) if import.is_list_form() && !import.is_export() => {
-                uses.extend(import_items(&import))
+                let items = import_items(&import);
+                parse.namespaces.extend(
+                    items
+                        .iter()
+                        .filter(|u| u.symbol.is_none())
+                        .filter_map(|u| u.alias.clone()),
+                );
+                uses.extend(items)
             }
             Item::Import(import) if import.is_export() => parse.diagnostics.push(diagnostic("lang.import.reexport_outside_module", 
                 import.span(),
@@ -1426,16 +1437,18 @@ impl Parse<'_> {
         let forms = self.hook.entry_forms();
         let (tag, variant) = match segments.as_slice() {
             [tag] => (tag.clone(), None),
-            [tag, variant] => {
-                let Some(key) = forms.and_then(|f| f.subtag(collection.word, tag)) else {
+            [tag, variant] => match forms.and_then(|f| f.subtag(collection.word, tag)) {
+                Some(key) => (tag.clone(), Some((key, variant.clone()))),
+                // `shop.boss(…)`: a name the namespace import `shop` brings in.
+                None if self.namespaces.contains(tag) => (format!("{tag}.{variant}"), None),
+                None => {
                     return Err(diagnostic(
                         "lang.value.expected_form",
                         callee_span,
                         format!("`{tag}` has no kinds written `{tag}.<kind>`"),
-                    ));
-                };
-                (tag.clone(), Some((key, variant.clone())))
-            }
+                    ))
+                }
+            },
             _ => {
                 return Err(diagnostic(
                     "lang.value.expected_form",
@@ -2510,7 +2523,11 @@ fn print_tagged(
     let others_are_extras = rest
         .iter()
         .all(|(key, _)| key == tagged.field || tagged.extras.contains(&key.as_str()));
-    if collides || !others_are_extras || !is_bare_word(tag) {
+    // `shop.boss`: a name a namespace import brings in, called as `shop.boss(…)`.
+    let namespaced = tag
+        .split_once('.')
+        .is_some_and(|(namespace, name)| is_identifier(namespace) && is_identifier(name));
+    if collides || !others_are_extras || !(is_bare_word(tag) || namespaced) {
         return None;
     }
     let mut record: Vec<(String, Json)> = kind
@@ -2537,7 +2554,7 @@ fn print_tagged(
         .and_then(|f| f.sugar(collection.word, tag, &record))
         .unwrap_or_else(|| record.clone());
     arguments.extend(extras.iter().cloned());
-    if is_identifier(tag) && arguments.iter().all(|(key, _)| is_identifier(key)) {
+    if (is_identifier(tag) || namespaced) && arguments.iter().all(|(key, _)| is_identifier(key)) {
         return Some(format!(
             "{head} = {callee}{}",
             print_arguments(&arguments, hook, Some(tag), 0)

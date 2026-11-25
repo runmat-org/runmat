@@ -52,6 +52,7 @@ export const RULES = [
   ['configuration_inputs', 'A configuration\'s input values go in its `inputs` record, apart from its own settings: `configuration long = { width = 120 mm, suppress = [feature.round], part_number = "BR-120" }` becomes `configuration long = { inputs = { width = 120 mm }, suppress = [feature.round], part_number = "BR-120" }`, and an assembly configuration\'s `overrides = { … }` becomes `inputs = { … }`.'],
   ['instance_inputs', 'An instance sets input values with `inputs = { … }`, the form a configuration uses: `configuration = { select = inputs, values = { side = 34 mm } }` on an instance becomes `inputs = { side = 34 mm }`.'],
   ['material_table', 'Every material a part or assembly names is declared in the project\'s `materials.module` and imported, since 0.7.4 has no built-in material table. Run it with `--only=material_table <project folder>…`, one folder per project: the rule writes `materials.module` in that folder with only the materials the project names, each with the density, display color and section lining the 0.7.2 table gave it (`material aluminum_2024 = { mass_density = 2780 kg/m^3, color = \"#c7ccd4\" }`), so masses, colors and section views do not change, and adds `import { aluminum_2024 } from "../materials.module"` to each file that names one. A name the table did not know gets an empty record (`material li_ion_cell = {}`), as its mass was unknown before. A material the module already declares keeps its declaration. An import from a source that does not exist (`import { aluminum } from "./materials"`) is moved to the project module. A material written as a label (`material = "Aluminum 6061"`) becomes a name (`material = material.aluminum_6061`), declared with the label as its `///` comment.'],
+  ['placeholders', 'A footprint\'s text names a field in the one placeholder syntax: `text([0, 0] mm, "${REFERENCE}")` becomes `text([0, 0] mm, "{reference}")`, and `${VALUE}` becomes `{value}`. A literal brace in such a text is written `{{` or `}}`. A path such as `model = "${RUNMAT_3DMODELS}/x.step"` stays as written.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -593,6 +594,7 @@ const SINGLE_RULES = {
   configuration_inputs: { dialects: ['part', 'assembly'], apply: (text, dialect) => configurationInputsRule(text, dialect) },
   field_wiring: { dialects: ['circuit', 'module'], apply: (text) => fieldWiringRule(text) },
   no_hole: { dialects: ['circuit', 'module'], apply: (text) => noHoleRule(text) },
+  placeholders: { dialects: ['circuit', 'circuit.layout', 'module'], apply: (text) => placeholdersRule(text) },
 };
 
 /** The one rule `--only` names, or null for all of them. */
@@ -642,6 +644,11 @@ export function convertDesignSource(text, dialect, file = null) {
     const holes = noHoleRule(out);
     if (holes !== out) converter.note('no_hole');
     out = holes;
+  }
+  if (dialect === 'circuit' || dialect === 'circuit.layout' || dialect === 'module') {
+    const filled = placeholdersRule(out);
+    if (filled !== out) converter.note('placeholders');
+    out = filled;
   }
   if (dialect === 'circuit') {
     const pins = probePinsRule(out);
@@ -1399,6 +1406,29 @@ export function fieldWiringRule(text) {
  */
 export function noHoleRule(text) {
   return text.replace(/\bdrill(\s*)=(\s*)(?:none|"none")(?![\w"])/g, 'drill$1=$2no_hole');
+}
+
+/**
+ * Rule `placeholders`: the text of a footprint graphic, `text(<at>, "<text>")`, in the one
+ * placeholder syntax. `${NAME}` becomes `{name}`; a literal brace is doubled.
+ */
+export function placeholdersRule(text) {
+  return text.replace(/(\btext\(\s*\[[^\]]*\][^,]*,\s*)"((?:[^"\\]|\\.)*)"/g, (whole, head, body) => {
+    if (!body.includes('${')) return whole;
+    let out = '';
+    for (let i = 0; i < body.length; ) {
+      const m = /^\$\{([A-Za-z0-9_]+)\}/.exec(body.slice(i));
+      if (m) {
+        out += `{${m[1].toLowerCase()}}`;
+        i += m[0].length;
+      } else {
+        const c = body[i];
+        out += c === '{' || c === '}' ? c + c : c;
+        i += 1;
+      }
+    }
+    return `${head}"${out}"`;
+  });
 }
 
 /**

@@ -33,6 +33,9 @@
 //!   (`material.aluminum_6061`, `material.aluminum_6061_t6`) and declares it with the label as
 //!   its `///` comment.
 //!
+//! Footprint texts read in the board exchange spelling (`${REFERENCE}`), which 0.7.2 files held
+//! and rule `placeholders` writes as `{reference}`.
+//!
 //! The corpus is this repository, plus the examples repository when `RUNMAT_EXAMPLES_DIR`
 //! names its checkout. `RUNMAT_074_RECORD=1` rewrites the manifest instead of checking it, and
 //! `RUNMAT_074_DUMP=<dir>` writes each model text under `<dir>`.
@@ -42,6 +45,24 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "tests/syntax_074/equivalence.tsv";
+
+/// A footprint text's placeholders as 0.7.2 wrote them: rule `placeholders` writes
+/// `"${REFERENCE}"` as `"{reference}"`, the one placeholder syntax, so the model text reads
+/// the new spelling in the old one.
+fn exchange_placeholders(line: &str) -> String {
+    let trimmed = line.trim_start();
+    match trimmed
+        .strip_prefix("text: \"")
+        .and_then(|rest| rest.strip_suffix("\","))
+    {
+        Some(text) if text.contains('{') => format!(
+            "{}text: \"{}\",",
+            &line[..line.len() - trimmed.len()],
+            runmat_language::template::to_exchange(text)
+        ),
+        _ => line.to_owned(),
+    }
+}
 
 const EXTENSIONS: &[&str] = &[
     ".part",
@@ -322,8 +343,13 @@ fn model_text(path: &str, source: &str, ws: &Workspace) -> String {
             .iter()
             .map(|u| (u.symbol.clone(), u.from.clone()))
             .collect();
+        let board = format!("{:#?}", parsed.board)
+            .lines()
+            .map(exchange_placeholders)
+            .collect::<Vec<_>>()
+            .join("\n");
         return errors(parsed.diagnostics.len())
-            + &scrub(format!("{:#?}", parsed.board))
+            + &scrub(board)
             + "\n"
             + &circuit_names(path, &uses, ws);
     }
@@ -356,6 +382,7 @@ fn model_text(path: &str, source: &str, ws: &Workspace) -> String {
                 }
                 line.trim() != "private: {},"
             })
+            .map(exchange_placeholders)
             .collect::<Vec<_>>()
             .join("\n");
         return errors(parsed.diagnostics.len())

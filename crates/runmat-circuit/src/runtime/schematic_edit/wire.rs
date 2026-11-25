@@ -355,7 +355,8 @@ fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), Edi
             renamed_from: Some(old.clone()),
             ..decl.clone()
         };
-        let text = net_statement(&renamed, &[]).map_err(|e| EditError::new(e.0))?;
+        let order = e.written_order("net", &at.sheet.name, &old);
+        let text = net_statement(&renamed, &order).map_err(|e| EditError::new(e.0))?;
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     }
     Ok(())
@@ -402,12 +403,12 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
         }
         d
     };
-    let own = e
-        .project
-        .own
-        .sheets
-        .values()
-        .find_map(|s| s.nets.iter().find(|n| n.name == rail && n.global));
+    let own = e.project.own.sheets.values().find_map(|s| {
+        s.nets
+            .iter()
+            .find(|n| n.name == rail && n.global)
+            .map(|n| (s.name.as_str(), n))
+    });
     let declared = e
         .project
         .design
@@ -415,17 +416,20 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
         .values()
         .any(|s| s.nets.iter().any(|n| n.name == rail && n.global));
     let flagged = |d: &NetDecl| d.params.contains_key("power_flag");
-    if let Some(decl) = own.filter(|d| flag && !flagged(d)) {
-        let text = net_statement(&with_flag(decl.clone()), &[]).map_err(|e| EditError::new(e.0))?;
+    if let Some((sheet, decl)) = own.filter(|(_, d)| flag && !flagged(d)) {
+        let order = e.written_order("net", sheet, &decl.name);
+        let text =
+            net_statement(&with_flag(decl.clone()), &order).map_err(|e| EditError::new(e.0))?;
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     } else if !declared {
         if let Some(local) = at.sheet.nets.iter().find(|n| n.name == rail) {
+            let order = e.written_order("net", &at.sheet.name, &local.name);
             let text = net_statement(
                 &with_flag(NetDecl {
                     global: true,
                     ..local.clone()
                 }),
-                &[],
+                &order,
             )
             .map_err(|e| EditError::new(e.0))?;
             e.replace(local.source.start as usize, local.source.end as usize, text);

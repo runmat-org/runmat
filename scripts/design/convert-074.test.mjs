@@ -4,7 +4,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
+import { materialTableProject, labelName, tableDensity, tableColor, tableLining, tableDeclaration, materialNames, addMaterialImport, configurationInputsRule, fieldWiringRule, noHoleRule, placeholdersRule, boardUnitsRule, routesRule, callVariantsRule, probePinsRule, circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, sheetUnitsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule, instanceInputsRule, isMaterialLibrary, materialsRule, materialImportsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -382,6 +382,13 @@ test('configuration_inputs: input values go in the inputs record', () => {
   assert.equal(configurationInputsRule(long, 'part'), longExpected);
   const assembly = 'assembly a {\n    configuration tall = { overrides = { gap = 30 mm }, suppress = [spare] }\n}\n';
   assert.equal(configurationInputsRule(assembly, 'assembly'), 'assembly a {\n    configuration tall = { inputs = { gap = 30 mm }, suppress = [spare] }\n}\n');
+});
+
+test('placeholders: a footprint text names its field as {name}', () => {
+  const text = 'fab = [rect([-1, -1] mm, [1, 1] mm), text([0, 0] mm, "${REFERENCE}"), text([0, 1] mm, "{x} ${VALUE}")]\nmodel = "${RUNMAT_3DMODELS}/a.step"\n';
+  const expected = 'fab = [rect([-1, -1] mm, [1, 1] mm), text([0, 0] mm, "{reference}"), text([0, 1] mm, "{{x}} {value}")]\nmodel = "${RUNMAT_3DMODELS}/a.step"\n';
+  assert.equal(placeholdersRule(text), expected);
+  assert.equal(placeholdersRule(expected), expected);
 });
 
 test('no_hole: drill = none becomes drill = no_hole', () => {

@@ -173,7 +173,7 @@ The panel starts with the view's current values, and the sheet previews the edit
 | `datum_symbol`, `datum_target` | `label` | a datum symbol or target from the part's PMI |
 | `surface_finish` | `on` | the finish symbol of the face's `finish` |
 | `weld` | `on`, `symbol`, `size`, `all_around`, `field` | a weld symbol |
-| `note` | `text`, `leader`, `width` | text; `{part_number}`, `{revision}` and other `{property}` fields fill in. The text wraps at spaces to `width` (a length on the sheet, such as `60 mm`), otherwise to the room it has; `\n` starts a new line |
+| `note` | `text`, `leader`, `width` | text; `{part_number}`, `{revision}` and other `{property}` fields fill in, and `{{` or `}}` writes a literal brace. The text wraps at spaces to `width` (a length on the sheet, such as `60 mm`), otherwise to the room it has; `\n` starts a new line |
 | `balloon` | `occurrence`, `table` | a balloon numbered by a BOM table |
 | `center_mark`, `centerline` | `on`, `between` | center marks and centerlines |
 | `level` | `label`, `on` or `datum`, `occurrence` | a level mark: a line from a face's or a datum plane's height to a target symbol, the label above the line and the elevation below it |

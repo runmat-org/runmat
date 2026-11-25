@@ -1053,7 +1053,7 @@ pub fn check_drawing_with(
             }
             if let Some(at) = notes_model(doc, &t.sheet) {
                 for (i, row) in rows.iter().enumerate() {
-                    for field in fields_in(row) {
+                    for field in runmat_language::template::fields(row) {
                         if note_field(model, at, &doc.tables, field).is_none() {
                             rep.diagnostics.push(
                                 DiagCode::DrawingReference,
@@ -1433,7 +1433,7 @@ pub fn check_drawing_with(
                         format!("note `{}`: {message}", a.id),
                     );
                 }
-                for field in fields_in(text) {
+                for field in runmat_language::template::fields(text) {
                     if note_field(model, &v.model, &doc.tables, field).is_none() {
                         rep.diagnostics.push(
                             DiagCode::DrawingReference,
@@ -1590,18 +1590,6 @@ pub fn check_drawing_with(
         rep.title_blocks.insert(sh.name.clone(), rows);
     }
     rep
-}
-
-/// The `{field}` names in a note's text.
-fn fields_in(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find('{') {
-        let Some(j) = rest[i..].find('}') else { break };
-        out.push(&rest[i + 1..i + j]);
-        rest = &rest[i + j + 1..];
-    }
-    out
 }
 
 /// The model a sheet's general notes fill their `{field}`s from: the first view's on the sheet,

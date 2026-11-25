@@ -65,7 +65,7 @@ fn section_reads_and_prints_back() {
         "analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 100 }",
         "tolerance capacitors = { match = \"C*\", value = 5 % }",
         "source VR = { p = net.VREF, dc = 4.096 V }",
-        "pulse = { from = 250 mV, to = 1.75 V, delay = 2 us, rise = 10 ns, fall = 10 ns }",
+        "pulse = { from = 250 mV, to = 1.75 V, delay = 2 us, rise = 10 ns }",
         "gbw = 3 MHz",
         "rout = 10 ohm",
     ] {

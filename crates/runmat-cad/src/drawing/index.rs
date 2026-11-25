@@ -165,9 +165,11 @@ pub fn build_drawing_index(
                 AnnotationKind::Coating { treatment } => values
                     .treatment(at, treatment)
                     .unwrap_or_else(|| treatment.clone()),
-                AnnotationKind::Note { text, .. } => fill_fields(text, |field| {
-                    super::note_field(model, at, &doc.tables, field)
-                }),
+                AnnotationKind::Note { text, .. } => {
+                    runmat_language::template::fill(text, |field| {
+                        super::note_field(model, at, &doc.tables, field)
+                    })
+                }
                 AnnotationKind::Balloon { .. } => match report.balloons.get(&a.id) {
                     Some(number) => format!("Balloon {number}"),
                     None => "Balloon".into(),
@@ -195,9 +197,9 @@ pub fn build_drawing_index(
                 let shown = rows
                     .iter()
                     .map(|r| match at {
-                        Some(at) => {
-                            fill_fields(r, |f| super::note_field(model, at, &doc.tables, f))
-                        }
+                        Some(at) => runmat_language::template::fill(r, |f| {
+                            super::note_field(model, at, &doc.tables, f)
+                        }),
                         None => r.clone(),
                     })
                     .collect();
@@ -223,24 +225,6 @@ pub fn build_drawing_index(
             .map(|a| (a.id.clone(), report.resolved.contains_key(&a.id)))
             .collect(),
     }
-}
-
-/// `{field}` replaced by the property's text; a field the model lacks stays as written.
-fn fill_fields(text: &str, property: impl Fn(&str) -> Option<String>) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(i) = rest.find('{') {
-        let Some(j) = rest[i..].find('}') else { break };
-        out.push_str(&rest[..i]);
-        let field = &rest[i + 1..i + j];
-        match property(field) {
-            Some(value) => out.push_str(&value),
-            None => out.push_str(&rest[i..=i + j]),
-        }
-        rest = &rest[i + j + 1..];
-    }
-    out.push_str(rest);
-    out
 }
 
 pub fn to_json(index: &DrawingIndex) -> String {

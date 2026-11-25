@@ -130,17 +130,21 @@ fn level_unit(s: &SimSource) -> &'static str {
 
 pub fn source_line(k: &str, s: &SimSource) -> String {
     let u = level_unit(s);
+    // A default prints when the source wrote it (`dc = 0 V`).
+    let wrote = |k: &str| s.written.defaults.contains(k);
     let mut e: Vec<(String, String)> = vec![("p".into(), net_ref(&s.p))];
-    if s.n != "GND" {
+    if s.n != "GND" || wrote("n") {
         e.push(("n".into(), net_ref(&s.n)));
     }
     if s.kind == SourceKind::Current {
         e.push(("current".into(), "true".into()));
+    } else if wrote("current") {
+        e.push(("current".into(), "false".into()));
     }
-    if s.dc != 0.0 {
+    if s.dc != 0.0 || wrote("dc") {
         e.push(("dc".into(), qty(s.dc, u)));
     }
-    if s.ac != 0.0 {
+    if s.ac != 0.0 || wrote("ac") {
         e.push(("ac".into(), qty(s.ac, u)));
     }
     match &s.wave {
@@ -166,6 +170,13 @@ pub fn source_line(k: &str, s: &SimSource) -> String {
             if period.is_finite() {
                 p.push(("period".into(), qty(*period, "s")));
             }
+            wave_as_written(&mut p, s.written.order("pulse"), |k| match k {
+                "from" => *from != 0.0,
+                "delay" => *delay != 0.0,
+                "rise" => *rise != 0.0,
+                "fall" => fall != rise,
+                _ => true,
+            });
             e.push(("pulse".into(), record(&p)));
         }
         Some(SimWave::Sin {
@@ -174,15 +185,18 @@ pub fn source_line(k: &str, s: &SimSource) -> String {
             freq,
             delay,
         }) => {
-            e.push((
-                "sin".into(),
-                record(&[
-                    ("offset".into(), qty(*offset, u)),
-                    ("amplitude".into(), qty(*amplitude, u)),
-                    ("freq".into(), qty(*freq, "Hz")),
-                    ("delay".into(), qty(*delay, "s")),
-                ]),
-            ));
+            let mut p = vec![
+                ("offset".into(), qty(*offset, u)),
+                ("amplitude".into(), qty(*amplitude, u)),
+                ("freq".into(), qty(*freq, "Hz")),
+                ("delay".into(), qty(*delay, "s")),
+            ];
+            wave_as_written(&mut p, s.written.order("sin"), |k| match k {
+                "offset" => *offset != 0.0,
+                "delay" => *delay != 0.0,
+                _ => true,
+            });
+            e.push(("sin".into(), record(&p)));
         }
         Some(SimWave::Pwl(pts)) => {
             let items: Vec<String> = pts
@@ -193,7 +207,23 @@ pub fn source_line(k: &str, s: &SimSource) -> String {
         }
         None => {}
     }
+    crate::ir::in_written_order(&mut e, s.written.order(SimSource::WRITTEN));
     format!("source {} = {}", name(k), record(&e))
+}
+
+/// A wave record as its source wrote it (`order`, the fields written): the written fields in
+/// their order, and any other only when `differs` from its default. A record built in code (no
+/// order) prints every field.
+fn wave_as_written(
+    fields: &mut Vec<(String, String)>,
+    order: &[String],
+    differs: impl Fn(&str) -> bool,
+) {
+    if order.is_empty() {
+        return;
+    }
+    fields.retain(|(k, _)| order.contains(k) || differs(k));
+    crate::ir::in_written_order(fields, order);
 }
 
 /// The unit of an op-amp macromodel parameter.

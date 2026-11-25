@@ -350,7 +350,7 @@ impl<T: Serialize + DeserializeOwned> DocumentModel for PrintedModel<T> {
         if !self.profiles.is_empty() {
             add_imported_profiles(&mut expanded, &self.profiles);
         }
-        feature_calls::lower(&mut expanded, &self.calls);
+        feature_calls::lower(&mut expanded, &self.calls.clone().into());
         let model: T = expanded.decode().ok()?;
         let mut out = Json::from_serialize(&model).ok()?;
         with_profile_names(&mut out);
@@ -480,7 +480,7 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     // Calls of feature definitions (`boss(h = 8 mm)`) are library instances in the model,
     // whatever else the file gets wrong.
     if grammar.dialect == Dialect::Part {
-        let callable = feature_calls::callable(&syntax.json, &syntax.uses);
+        let callable = feature_calls::callable(&syntax.json, &syntax.uses, scope, path);
         feature_calls::lower(&mut syntax.json, &callable);
     }
     let mut diagnostics = syntax.diagnostics.clone();
@@ -623,7 +623,7 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         None
     };
     let file = FilePath::new(path);
-    let spans = SpanMap {
+    let mut spans = SpanMap {
         spans: syntax
             .spans
             .iter()
@@ -639,6 +639,22 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
             })
             .collect(),
     };
+    // Each imported name at its import line (`import.<local name>`), for what regeneration
+    // says about an import.
+    for (index, item) in runmat_language::shared::resolve::named_imports(scope, path, &syntax.uses)
+    {
+        if let Some(local) = runmat_language::shared::local_name(&item) {
+            let span = syntax.uses[index].span;
+            spans.spans.insert(
+                format!("import.{local}"),
+                SourceSpan {
+                    file: file.clone(),
+                    start: span.start as u32,
+                    end: span.end as u32,
+                },
+            );
+        }
+    }
     Parsed {
         document,
         uses: syntax.uses.iter().map(use_decl).collect(),

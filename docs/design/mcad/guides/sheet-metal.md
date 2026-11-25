@@ -52,7 +52,7 @@ import { shop_gauges, shop_k } from "./shop.module"
 sheet_metal = { gauges = shop_gauges, gauge = "16", bend_table = shop_k }
 ```
 
-`gauges` names a `table : gauge`. `bend_table` names a `table : bend` or a bend `rule`: `k_factor` (`k`), `din6935`, `bend_deduction` or `bend_allowance` (`value`, a length per 90° bend). A name the part imports is read before the built-in tables and the project's files. An empty gauge goes back to each feature's own thickness and radius.
+`gauges` names a `table : gauge`. `bend_table` names a `table : bend` or a bend `rule`: `k_factor` (`k`), `din6935`, `bend_deduction` or `bend_allowance` (`value`, a length per 90° bend). A name the part imports is read before the built-in tables and the project's files, so an imported `steel` replaces the built-in `steel` table; the import line notes it. Through a namespace import the names are written `gauges = shop.shop_gauges` and `bend_table = shop.shop_k`. A table in the project is named by its file path (`gauges = tables/steel.csv`). An empty gauge goes back to each feature's own thickness and radius.
 
 **Bend table** sets the rule every bend develops by:
 

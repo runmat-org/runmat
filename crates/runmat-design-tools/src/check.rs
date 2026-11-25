@@ -135,10 +135,16 @@ pub fn check(input: &CheckInput, files: &Files) -> Result<CheckOutput, ToolError
         DesignKind::Module => {
             check_circuit(&input.path, text, files, &mut out);
             let locator = Locator::new(text);
-            for d in crate::module::diagnostics(&input.path, text, files) {
+            let errors = crate::module::diagnostics(&input.path, text, files)
+                .into_iter()
+                .map(|d| ("error", d));
+            let warnings = crate::module::warnings(text)
+                .into_iter()
+                .map(|d| ("warning", d));
+            for (severity, d) in errors.chain(warnings) {
                 out.diagnostics.push(DesignDiagnostic {
                     id: None,
-                    severity: "error".into(),
+                    severity: severity.into(),
                     code: Some(d.stable_code().to_string()),
                     message: d.message.clone(),
                     cause: "root".into(),

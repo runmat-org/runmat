@@ -11,7 +11,7 @@
 
 use super::board_edit::SourceChange;
 use super::{component_statement, connection_statement, parse_circuit, print_circuit};
-use crate::ir::Design;
+use crate::ir::{Design, Written};
 use runmat_language::edit::{apply_edits, TextEdit};
 use runmat_language::json::INDENT;
 use runmat_types::Span;
@@ -68,9 +68,14 @@ pub fn diff_circuit(
     for (name, sheet) in &new.sheets {
         let before = &old.sheets[name];
         for (a, b) in before.components.iter().zip(&sheet.components) {
+            // Each in its written field order, so an unchanged statement compares equal and a
+            // changed one keeps the author's order.
+            let order = old
+                .written
+                .order(&Written::key("component", Some(name), &a.name));
             let (ta, tb) = (
-                component_statement(a, &[]).map_err(|e| e.0)?,
-                component_statement(b, &[]).map_err(|e| e.0)?,
+                component_statement(a, order).map_err(|e| e.0)?,
+                component_statement(b, order).map_err(|e| e.0)?,
             );
             if ta != tb && !replace((a.source.start, a.source.end), tb) {
                 return Ok(reprint());

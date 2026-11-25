@@ -592,7 +592,7 @@ layout io {
             line([-8.61, -8.61] mm, [-8.61, 8.61] mm),
             circle([-8.8, 8.8] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-8.5, -8.5] mm, [8.5, 8.5] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-8.5, -8.5] mm, [8.5, 8.5] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 1.2 mm
             material = material.mold_compound_epoxy
@@ -620,7 +620,7 @@ layout io {
             line([-2.65, 6.46] mm, [2.65, 6.46] mm),
             line([-2.65, -6.46] mm, [-2.65, 6.46] mm),
         ]
-        fab = [rect([-2.54, -6.35] mm, [2.54, 6.35] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-2.54, -6.35] mm, [2.54, 6.35] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 8.5 mm
             material = material.pa66_gf30
@@ -636,7 +636,7 @@ layout io {
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
         fab = [
             rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+            text([0, 0] mm, "{reference}", size = 0.2 mm),
         ]
         body = {
             height = 0.35 mm
@@ -653,7 +653,7 @@ layout io {
         courtyard = rect([-0.79, -0.44] mm, [0.79, 0.44] mm)
         fab = [
             rect([-0.5, -0.25] mm, [0.5, 0.25] mm),
-            text([0, 0] mm, "${REFERENCE}", size = 0.2 mm),
+            text([0, 0] mm, "{reference}", size = 0.2 mm),
         ]
         body = {
             height = 0.35 mm
@@ -689,7 +689,7 @@ layout io {
             line([-2.31, 2.4] mm, [-2.31, 2.535] mm),
             circle([-3.955, 1.95] mm, 0.1 mm, fill = true),
         ]
-        fab = [rect([-2.2, -2.425] mm, [2.2, 2.425] mm), text([0, 0] mm, "${REFERENCE}")]
+        fab = [rect([-2.2, -2.425] mm, [2.2, 2.425] mm), text([0, 0] mm, "{reference}")]
         body = {
             height = 1.2 mm
             material = material.mold_compound_epoxy

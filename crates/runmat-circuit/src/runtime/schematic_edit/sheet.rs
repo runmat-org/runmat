@@ -446,7 +446,8 @@ fn update_net(
         source: Default::default(),
     });
     change(&mut next);
-    let text = net_statement(&next, &[]).map_err(|e| EditError::new(e.0))?;
+    let order = e.written_order("net", &sheet.name, name);
+    let text = net_statement(&next, &order).map_err(|e| EditError::new(e.0))?;
     match decl {
         Some(d) => e.replace(d.source.start as usize, d.source.end as usize, text),
         None => {
