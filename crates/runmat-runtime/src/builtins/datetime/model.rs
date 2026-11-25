@@ -266,17 +266,26 @@ fn serial_for_clock(clock: NaiveDateTime) -> f64 {
         .unwrap_or(serial)
 }
 
-/// The clock time of a serial date, to the nearest microsecond: a serial
-/// cannot resolve finer, and a clock time such as 02:30:00 must not read back
-/// as 02:29:59.99999 before it is placed in a time zone.
+/// The clock time of a serial date, snapped to the whole second when it lies
+/// within 50 microseconds of one. A present-day serial resolves only about
+/// 10 microseconds, so a clock time such as 02:30:00 must not read back as
+/// 02:29:59.99999 before it is placed in a time zone; genuine fractions of a
+/// second are kept.
 pub(crate) fn clock_from_serial(serial: f64) -> BuiltinResult<NaiveDateTime> {
+    const SNAP_NANOS: u32 = 50_000;
     let naive = naive_from_datenum(serial)?;
-    let micros = (f64::from(naive.nanosecond()) / 1_000.0).round() as i64;
+    let nanos = naive.nanosecond();
     let base = naive.with_nanosecond(0).unwrap_or(naive);
-    base.checked_add_signed(Duration::microseconds(micros))
-        .ok_or_else(|| {
-            datetime_error("datetime: serial date number is outside the supported range")
-        })
+    if nanos < SNAP_NANOS {
+        Ok(base)
+    } else if nanos > 1_000_000_000 - SNAP_NANOS {
+        base.checked_add_signed(Duration::seconds(1))
+            .ok_or_else(|| {
+                datetime_error("datetime: serial date number is outside the supported range")
+            })
+    } else {
+        Ok(naive)
+    }
 }
 
 pub(crate) fn is_zoned_datetime(value: &Value) -> BuiltinResult<bool> {

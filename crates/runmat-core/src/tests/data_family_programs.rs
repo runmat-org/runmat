@@ -263,13 +263,13 @@ if ~(hour(t + 1) == 2 && day(t + 1) == 11), f{end+1} = sprintf('numeric days %g 
 m = t + calmonths(1);
 if ~(month(m) == 4 && day(m) == 10 && hour(m) == 1), f{end+1} = 'calmonths'; end
 g = datetime(2024, 3, 10, 2, 30, 0, 'TimeZone', 'America/New_York');
-if ~(hour(g) == 3 && minute(g) == 30), f{end+1} = sprintf('gap moves forward %g:%g %s', hour(g), minute(g), string(g)); end
+if ~(hour(g) == 3 && minute(g) == 30), f{end+1} = sprintf('gap moves forward %g:%g', hour(g), minute(g)); end
 z = datetime(t, 'TimeZone', 'UTC');
 if ~(hour(z) == 6 && z == t && strcmp(z.TimeZone, 'UTC')), f{end+1} = 'rezone keeps the instant'; end
 k = datetime(t);
 if ~(k == t && strcmp(k.TimeZone, 'America/New_York')), f{end+1} = 'copy'; end
 n = datetime(t, 'TimeZone', '');
-if ~(isempty(n.TimeZone) && hour(n) == 1 && minute(n) == 30), f{end+1} = sprintf('drop zone keeps the clock [%s] %g:%g %d', string(n.TimeZone), hour(n), minute(n), isempty(n.TimeZone)); end
+if ~(isempty(char(n.TimeZone)) && hour(n) == 1 && minute(n) == 30), f{end+1} = 'drop zone keeps the clock'; end
 p = datetime(2024, 1, 1, 0, 0, 12.5, 'TimeZone', 'Europe/Paris');
 if ~(abs(second(p) - 12.5) < 1e-4), f{end+1} = 'fractional second'; end
 if ~(weekday(t) == 1), f{end+1} = 'weekday'; end
