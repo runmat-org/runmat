@@ -39,15 +39,24 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
 
     assert_eq!(
         command("buildtool release smoke smoke -buildFile ../buildfile.m"),
-        Ok(BuildToolCommand::new(Some("../buildfile.m".into()), BuildToolAction::Run(vec!["release".into(), "smoke".into(), "smoke".into()]))),
+        Ok(BuildToolCommand::new(
+            Some("../buildfile.m".into()),
+            BuildToolAction::Run(vec!["release".into(), "smoke".into(), "smoke".into()])
+        )),
     );
     assert_eq!(
         command("buildtool -tasks -buildFile 'local tools/with''quote.m'"),
-        Ok(BuildToolCommand::new(Some("local tools/with'quote.m".into()), BuildToolAction::List)),
+        Ok(BuildToolCommand::new(
+            Some("local tools/with'quote.m".into()),
+            BuildToolAction::List
+        )),
     );
     assert_eq!(
         parse_build_tool_arguments(&[]),
-        Ok(BuildToolCommand::new(None, BuildToolAction::Run(Vec::new()))),
+        Ok(BuildToolCommand::new(
+            None,
+            BuildToolAction::Run(Vec::new())
+        )),
     );
     assert_eq!(
         command("buildtool -skip compile release -skip smoke"),
@@ -107,7 +116,10 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
             command("buildtool -init").unwrap().action,
             BuildToolAction::Init
         );
-        assert!(command("buildtool test()").unwrap().task_arguments.is_empty());
+        assert!(command("buildtool test()")
+            .unwrap()
+            .task_arguments
+            .is_empty());
     }
 
     // `-tasks all` lists grouped tasks too; it is a listing, once.

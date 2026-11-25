@@ -1824,6 +1824,22 @@ pub async fn test_register_classes() {
     let _ = register_test_classes_builtin().await;
 }
 
+/// Emit a warning through the session warning policy (`warning off ID`
+/// applies) on behalf of a host-owned command such as `buildtool`.
+#[doc(hidden)]
+pub fn emit_command_warning(
+    command: &str,
+    identifier: &str,
+    message: &str,
+) -> Result<(), RuntimeError> {
+    warnings::emit(warnings::WarningRequest {
+        builtin: command,
+        identifier,
+        message,
+        show_identifier: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4385,20 +4401,4 @@ mod tests {
             "unexpected error: {err:?}"
         );
     }
-}
-
-/// Emit a warning through the session warning policy (`warning off ID`
-/// applies) on behalf of a host-owned command such as `buildtool`.
-#[doc(hidden)]
-pub fn emit_command_warning(
-    command: &str,
-    identifier: &str,
-    message: &str,
-) -> Result<(), RuntimeError> {
-    warnings::emit(warnings::WarningRequest {
-        builtin: command,
-        identifier,
-        message,
-        show_identifier: false,
-    })
 }

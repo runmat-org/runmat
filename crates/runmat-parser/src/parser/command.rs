@@ -692,7 +692,10 @@ impl Parser {
     /// must close on the same statement line.
     fn skip_task_argument_suffix(&self, verb: &str, index: usize) -> Option<usize> {
         if !verb.eq_ignore_ascii_case("buildtool")
-            || !matches!(self.tokens.get(index).map(|t| &t.token), Some(Token::LParen))
+            || !matches!(
+                self.tokens.get(index).map(|t| &t.token),
+                Some(Token::LParen)
+            )
             || !self.tokens_adjacent(index - 1, index)
             || !self.tokens.get(index - 1)?.token.can_be_identifier()
         {

@@ -528,9 +528,7 @@ pub(super) async fn forward_descriptor_fallback(
                     .map(|word| match word {
                         runmat_value::Value::String(_)
                         | runmat_value::Value::StringArray(_)
-                        | runmat_value::Value::CharArray(_) => {
-                            String::try_from(word).ok()
-                        }
+                        | runmat_value::Value::CharArray(_) => String::try_from(word).ok(),
                         _ => None,
                     })
                     .collect::<Option<Vec<_>>>()

@@ -369,7 +369,10 @@ fn name_value(item: &str) -> Option<(&str, &str)> {
 
 fn task_literal(text: &str, span: Span) -> Result<BuildToolTaskArgument, BuildToolArgumentError> {
     for (quote, make) in [
-        ('"', BuildToolTaskArgument::String as fn(String) -> BuildToolTaskArgument),
+        (
+            '"',
+            BuildToolTaskArgument::String as fn(String) -> BuildToolTaskArgument,
+        ),
         ('\'', BuildToolTaskArgument::Char),
     ] {
         if let Some(body) = text
@@ -377,7 +380,9 @@ fn task_literal(text: &str, span: Span) -> Result<BuildToolTaskArgument, BuildTo
             .and_then(|rest| rest.strip_suffix(quote))
             .filter(|_| text.len() >= 2)
         {
-            return Ok(make(body.replace(&format!("{quote}{quote}"), &quote.to_string())));
+            return Ok(make(
+                body.replace(&format!("{quote}{quote}"), &quote.to_string()),
+            ));
         }
     }
     match text {
@@ -391,9 +396,7 @@ fn task_literal(text: &str, span: Span) -> Result<BuildToolTaskArgument, BuildTo
         .ok_or_else(|| {
             argument_error(
                 span,
-                format!(
-                    "task argument {text:?} must be text in quotes, a number, true or false"
-                ),
+                format!("task argument {text:?} must be text in quotes, a number, true or false"),
             )
         })
 }

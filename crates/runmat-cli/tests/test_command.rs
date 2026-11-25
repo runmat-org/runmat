@@ -329,7 +329,10 @@ end
         String::from_utf8_lossy(&flagged.stdout),
         String::from_utf8_lossy(&flagged.stderr)
     );
-    assert!(all.contains("Test Browser") && all.contains("serially"), "{all}");
+    assert!(
+        all.contains("Test Browser") && all.contains("serially"),
+        "{all}"
+    );
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
     std::fs::remove_file(&marker).unwrap();
     // -init writes a starter buildfile.m once.
@@ -339,7 +342,10 @@ end
     let init = run_language(&format!("cd('{fresh_dir}');\nbuildtool -init\n"));
     assert!(init.status.success(), "{init:#?}");
     let starter = std::fs::read_to_string(fresh.join("buildfile.m")).unwrap();
-    assert!(starter.contains("plan(\"check\") = CodeIssuesTask;"), "{starter}");
+    assert!(
+        starter.contains("plan(\"check\") = CodeIssuesTask;"),
+        "{starter}"
+    );
     let again = run_language(&format!("cd('{fresh_dir}');\nbuildtool -init\n"));
     assert!(!again.status.success(), "{again:#?}");
     // `matlab.buildtool.Task` without parentheses constructs a default Task.

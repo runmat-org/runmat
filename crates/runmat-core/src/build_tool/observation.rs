@@ -1,6 +1,7 @@
 //! Observations from one completed serial run of an admitted BuildFile.
 
 use crate::RunError;
+use runmat_runtime::console::{record_console_line, ConsoleStream};
 use runmat_runtime::{
     context::{
         BuildTaskResultState, BuildTaskResultView, RuntimeBuildTaskArgumentGroup,
@@ -10,7 +11,6 @@ use runmat_runtime::{
     source_context::SelectedProgramSourceOwner,
     BuiltinResult,
 };
-use runmat_runtime::console::{record_console_line, ConsoleStream};
 use runmat_types::verbosity::Verbosity;
 use std::{ops::AsyncFnMut, time::Duration};
 
@@ -144,6 +144,7 @@ impl super::SelectedBuildPlan {
     /// Walk and observe the same graph for both foreground execution owners.
     /// The owner supplies exact task invocation and distinguishes admission
     /// failure from a task action that ran and failed.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn drive_serial<'args>(
         &self,
         requested: &[&str],

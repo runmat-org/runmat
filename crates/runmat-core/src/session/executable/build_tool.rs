@@ -255,7 +255,8 @@ impl RunMatSession {
                 self.run_selected_build_plan_command(file, &plan, &requested, &skip, true, control)
                     .await?;
                 Ok(BuildToolOutcome::Ran)
-            }            BuildToolAction::Init => Err(build_file_error(
+            }
+            BuildToolAction::Init => Err(build_file_error(
                 "-init creates a build file and does not run a selected one",
             )),
         }
