@@ -35,6 +35,7 @@ impl HalfAdditive {
         right: &Value,
         input_count: usize,
     ) -> BuiltinResult<bool> {
+        let (left_value, right_value) = (left, right);
         let (left, right) = (issued(left).is_some(), issued(right).is_some());
         if !left && !right {
             return Ok(false);
@@ -42,10 +43,10 @@ impl HalfAdditive {
         if input_count != 2 {
             return Err(self.error(Problem::Argument, "half arithmetic requires two operands"));
         }
-        if !left || !right {
+        if !left && !floating_host(left_value) || !right && !floating_host(right_value) {
             return Err(self.error(
                 Problem::Input,
-                "mixed-class half arithmetic is not supported",
+                "half arithmetic combines only with half, single or double operands",
             ));
         }
         Ok(true)
@@ -57,6 +58,12 @@ impl HalfAdditive {
         left: &Value,
         right: &Value,
     ) -> BuiltinResult<RootedValue> {
+        // A single or double operand is first converted to half (round to
+        // nearest even), then the operation runs in half precision.
+        let promoted_left = self.promote(runtime, left).await?;
+        let promoted_right = self.promote(runtime, right).await?;
+        let left = promoted_left.as_ref().map_or(left, RootedValue::value);
+        let right = promoted_right.as_ref().map_or(right, RootedValue::value);
         let (left, right) = issued(left).zip(issued(right)).ok_or_else(|| {
             self.error(
                 Problem::Input,
@@ -189,6 +196,37 @@ enum Problem {
     Argument,
     Input,
     Size,
+}
+
+impl HalfAdditive {
+    async fn promote(
+        self,
+        runtime: Option<&RuntimeContext>,
+        value: &Value,
+    ) -> BuiltinResult<Option<RootedValue>> {
+        if issued(value).is_some() {
+            return Ok(None);
+        }
+        let runtime = runtime.ok_or_else(|| {
+            self.error(
+                Problem::Input,
+                "mixed half arithmetic requires a selected runtime context",
+            )
+        })?;
+        super::ingress::construct_with_budget(runtime, value, runtime.cpu_cooperation())
+            .await
+            .map(Some)
+    }
+}
+
+/// Dense host single or double operands, real or complex.
+fn floating_host(value: &Value) -> bool {
+    match value {
+        Value::Num(_) | Value::Complex(..) => true,
+        Value::Tensor(tensor) => tensor.as_f64_slice().is_some() || tensor.as_f32_slice().is_some(),
+        Value::ComplexTensor(_) => true,
+        _ => false,
+    }
 }
 
 fn issued(value: &Value) -> Option<&HalfArray> {

@@ -1023,7 +1023,15 @@ fn intrinsic_half_additive_broadcast_rounds_once_and_owns_selected_output() {
     assert!(half.as_real_slice().unwrap().is_empty());
     drop(result);
 
+    // A double operand is converted to half first; the result stays half.
     let mixed = [args[0].clone(), Value::Num(1.0)];
+    let result = call("plus", &mixed).unwrap();
+    let Value::Object(half) = result.value() else {
+        panic!("mixed half/double arithmetic must produce half");
+    };
+    assert!(half.half_array().is_some());
+    drop(result);
+    let mixed = [args[0].clone(), Value::Bool(true)];
     assert_eq!(
         call("plus", &mixed).unwrap_err().identifier(),
         Some("RunMat:plus:InvalidInput")
