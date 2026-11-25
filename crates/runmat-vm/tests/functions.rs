@@ -7462,3 +7462,79 @@ fn compiled_half_elementwise_products_and_quotients_round_once_to_half() {
         "/tmp/runmat_vm_half_products.m",
     );
 }
+
+#[test]
+fn compiled_half_operations_compute_in_double_and_round_once() {
+    execute_source_with_catalog(
+        r#"
+        h = half([1.5 -2; 3 0.25]);
+        r = h * h;
+        assert(isa(r, 'half') && isequal(double(r), [-3.75 -3.5; 5.25 -5.9375]));
+        assert(isa(h * 2, 'half') && isequal(double(2 * h), [3 -4; 6 0.5]));
+        a = half([0.1 0.2 0.3]); b = half([0.4; 0.5; 0.6]);
+        assert(double(a * b) == double(half(double(a) * double(b))));
+        assert(isa(h / h, 'half') && isequal(double(h / h), eye(2)));
+        assert(isa(h \ h, 'half') && isequal(double(mldivide(h, h)), eye(2)));
+        assert(isequal(double(h / 2), [0.75 -1; 1.5 0.125]));
+        r = h .^ 2;
+        assert(isa(r, 'half') && isequal(double(r), [2.25 4; 9 0.0625]));
+        assert(isa(h ^ 2, 'half') && isequal(double(mpower(h, 2)), double(h * h)));
+        assert(double(half(2) .^ 0.5) == double(half(sqrt(2))));
+        assert(double(exp(half(1))) == double(half(exp(1))));
+        z = log(half(-1));
+        assert(isa(z, 'half') && ~isreal(z) && double(z) == double(half(pi * 1i)));
+        names = {'exp', 'log', 'log2', 'log10', 'log1p', 'expm1', 'sin', 'cos', 'tan', ...
+            'atan', 'sinh', 'cosh', 'tanh', 'asinh', 'abs', 'sign', 'round', 'floor', 'ceil', 'fix'};
+        x = half([0.75 1.25 2.5]);
+        for k = 1:numel(names)
+            f = str2func(names{k});
+            r = f(x);
+            assert(isa(r, 'half'), names{k});
+            assert(isequal(double(r), double(half(f(double(x))))), names{k});
+        end
+        assert(isequal(double(atan2(x, half(2))), double(half(atan2(double(x), 2)))));
+        assert(isequal(double(hypot(x, x)), double(half(hypot(double(x), double(x))))));
+        assert(isequal(double(mod(x, 1)), [0.75 0.25 0.5]) && isa(rem(x, 1), 'half'));
+        s = sum(h);
+        assert(isa(s, 'half') && isequal(double(s), [4.5 -1.75]));
+        assert(isa(sum(h, 'double'), 'double') && isequal(sum(h, 2, 'double'), [-0.5; 3.25]));
+        assert(isa(prod(h), 'half') && isequal(double(prod(h)), [4.5 -0.5]));
+        assert(isa(mean(h), 'half') && isequal(double(mean(h)), [2.25 -0.875]));
+        assert(isa(cumsum(h), 'half') && isequal(double(cumsum(h, 2)), [1.5 -0.5; 3 3.25]));
+        assert(double(sum(half([2048 1 -1]))) == 2048);
+        [m, i] = min(h);
+        assert(isa(m, 'half') && isequal(double(m), [1.5 -2]) && isa(i, 'double') && isequal(i, [1 1]));
+        m = max(h, [], 2);
+        assert(isa(m, 'half') && isequal(double(m), [1.5; 3]));
+        assert(isa(max(h, 1), 'half') && isequal(double(max(h, 1)), [1.5 1; 3 1]));
+        [v, k] = sort(half([1.5 3 -2 0.25]));
+        assert(isa(v, 'half') && isequal(double(v), [-2 0.25 1.5 3]) && isequal(k, [3 4 1 2]));
+        assert(isequal(double(sort(half([1 3 2]), 'descend')), [3 2 1]));
+        t = h < 1;
+        assert(islogical(t) && isequal(t, [false true; false true]));
+        assert(isequal(h == half(3), [false false; true false]) && isequal(h >= 1.5, [true false; true false]));
+        assert(isequal(h ~= 3, [true true; false true]) && isequal(lt(1, h), [true false; true false]));
+        assert(isequal(h > 0 & h < 2, [true false; false true]));
+        assert(isa(h', 'half') && isequal(double(h.'), [1.5 3; -2 0.25]));
+        assert(typecast(half(1), 'uint16') == uint16(15360));
+        assert(isequal(typecast(half([1 2]), 'uint32'), uint32(1073757184)));
+        r = typecast(uint16(15360), 'half');
+        assert(isa(r, 'half') && double(r) == 1);
+        assert(double(typecast(uint8([0 60]), 'half')) == 1);
+        assert(isnan(double(typecast(uint16(32256), 'half'))));
+        r = typecast(uint16([15360 16384]), 'like', half(0));
+        assert(isa(r, 'half') && isequal(double(r), [1 2]));
+        bad = {@() h * true, @() int8(2) * h, @() h .^ int8(2), @() h / 'a', @() mpower(h, true)};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = endsWith(err.identifier, ':InvalidInput');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+        "/tmp/runmat_vm_half_operations.m",
+    );
+}

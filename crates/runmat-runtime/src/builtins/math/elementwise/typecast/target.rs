@@ -25,6 +25,8 @@ impl Representation {
 pub(super) struct OutputTarget {
     pub(super) representation: Representation,
     pub(super) complex: bool,
+    /// The output is half: decoded as uint16 bit patterns, published as binary16.
+    pub(super) half: bool,
 }
 
 impl OutputTarget {
@@ -41,6 +43,9 @@ impl OutputTarget {
                 "newtype must name a valid class",
             )
         })?;
+        if identity.is(standard::HALF) {
+            return Ok(Self::half(false));
+        }
         let representation = if let Some(class) = NumericClass::from_class_identity(&identity) {
             Representation::Numeric(NumericDType::from(class))
         } else if identity.is(standard::LOGICAL) {
@@ -59,7 +64,16 @@ impl OutputTarget {
         Ok(Self {
             representation,
             complex: false,
+            half: false,
         })
+    }
+
+    pub(super) fn half(complex: bool) -> Self {
+        Self {
+            representation: Representation::Numeric(NumericDType::U16),
+            complex,
+            half: true,
+        }
     }
 
     pub(super) fn from_prototype(
@@ -91,6 +105,10 @@ fn from_value(value: &Value) -> BuiltinResult<OutputTarget> {
         Value::Bool(_) | Value::LogicalArray(_) => (Representation::Logical, false),
         Value::Tensor(tensor) => (Representation::Numeric(tensor.numeric_dtype()), false),
         Value::ComplexTensor(tensor) => (Representation::Numeric(tensor.numeric_dtype()), true),
+        Value::Object(object) if object.half_array().is_some() => {
+            let complex = object.half_array().is_some_and(|half| !half.is_real());
+            return Ok(OutputTarget::half(complex));
+        }
         _ => {
             return Err(error::build(
                 &TYPECAST_ERROR_INVALID_ARGUMENT,
@@ -101,5 +119,6 @@ fn from_value(value: &Value) -> BuiltinResult<OutputTarget> {
     Ok(OutputTarget {
         representation,
         complex,
+        half: false,
     })
 }

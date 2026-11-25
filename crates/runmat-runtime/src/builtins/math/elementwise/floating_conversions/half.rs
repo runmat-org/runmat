@@ -40,7 +40,7 @@ async fn half_builtin(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Target {
+pub(crate) enum Target {
     Single,
     Double,
 }
@@ -53,7 +53,7 @@ impl Target {
     }
 }
 
-pub(super) async fn widen(
+pub(crate) async fn widen(
     runtime: Option<&RuntimeContext>,
     source: &HalfArray,
     target: Target,

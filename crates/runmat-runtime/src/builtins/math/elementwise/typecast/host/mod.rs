@@ -3,7 +3,10 @@ mod input;
 mod shape;
 
 use runmat_builtins::{TYPECAST_ERROR_INTERNAL, TYPECAST_ERROR_INVALID_INPUT};
-use runmat_value::{ComplexTensor, LogicalArray, NumericStorage, Tensor, Value};
+use runmat_value::{
+    Binary16, ComplexElement, ComplexTensor, ExactArrayStorage, HalfArray, LogicalArray,
+    NumericDType, NumericStorage, SharedShape, Tensor, Value,
+};
 
 use crate::BuiltinResult;
 
@@ -31,7 +34,60 @@ pub(super) fn reinterpret(source: Value, target: OutputTarget) -> BuiltinResult<
     }
     let output_shape = shape::vector(&source_shape, encoded.len() / bytes_per_output);
     let storage = bytes::decode(&encoded, target.representation);
+    if target.half {
+        return half_from_bits(storage, output_shape, target.complex);
+    }
     materialize(storage, output_shape, target)
+}
+
+/// A half source reinterprets its binary16 bit patterns, as uint16 data does.
+pub(super) fn half_bits(half: &HalfArray) -> BuiltinResult<Value> {
+    let shape = half.shape().to_vec();
+    let (bits, complex): (Vec<u16>, bool) = match half.as_complex_slice() {
+        Some(values) => (
+            values
+                .iter()
+                .flat_map(|&ComplexElement(real, imag)| [real.to_bits(), imag.to_bits()])
+                .collect(),
+            true,
+        ),
+        None => (
+            half.as_real_slice()
+                .unwrap_or_default()
+                .iter()
+                .map(|value| value.to_bits())
+                .collect(),
+            false,
+        ),
+    };
+    let target = OutputTarget {
+        representation: super::target::Representation::Numeric(NumericDType::U16),
+        complex,
+        half: false,
+    };
+    materialize(NumericStorage::U16(bits), shape, target)
+}
+
+fn half_from_bits(storage: NumericStorage, shape: Vec<usize>, complex: bool) -> BuiltinResult<Value> {
+    let NumericStorage::U16(bits) = storage else {
+        unreachable!("half decoder emits u16 storage")
+    };
+    let internal = |cause: runmat_value::ExactHostNumericAllocationError| {
+        error::build(&TYPECAST_ERROR_INTERNAL, cause)
+    };
+    let shape = SharedShape::new_unmanaged(shape);
+    let array = if complex {
+        let values = bits
+            .chunks_exact(2)
+            .map(|pair| ComplexElement(Binary16::from_bits(pair[0]), Binary16::from_bits(pair[1])))
+            .collect();
+        HalfArray::from_shared_complex(shape, ExactArrayStorage::shared_unbounded(values))
+    } else {
+        let values = bits.into_iter().map(Binary16::from_bits).collect();
+        HalfArray::from_shared_real(shape, ExactArrayStorage::shared_unbounded(values))
+    }
+    .map_err(internal)?;
+    crate::execution::half::issue(None, array)
 }
 
 fn materialize(

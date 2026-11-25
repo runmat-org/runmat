@@ -13,10 +13,12 @@ use crate::{
 use runmat_value::{HalfArray, ObjectInstance, Value};
 
 mod binary;
+mod emulated;
 mod ingress;
 mod mask;
 mod output;
 pub(crate) use binary::HalfArithmetic;
+pub(crate) use emulated::HalfEmulation;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
 pub(crate) use mask::HalfMask;

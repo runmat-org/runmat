@@ -961,6 +961,20 @@ pub fn power(a: &Value, b: &Value) -> Result<Value, String> {
 }
 
 pub(crate) fn power_typed(a: &Value, b: &Value) -> Result<Value, MatrixPowerEvaluationError> {
+    // A 1-by-1 double array is a scalar operand of `^`, as in `A^[2]`.
+    let scalar = |value: &Value| match value {
+        Value::Tensor(tensor) if tensor.shape().iter().all(|&extent| extent == 1) => tensor
+            .as_f64_slice()
+            .and_then(|values| values.first().copied())
+            .map(Value::Num),
+        _ => None,
+    };
+    if let Some(b) = scalar(b) {
+        return power_typed(a, &b);
+    }
+    if let (Some(a), Value::Num(_) | Value::Complex(_, _)) = (scalar(a), b) {
+        return power_typed(&a, b);
+    }
     if scalar_power_integer_candidate(a) && scalar_power_integer_candidate(b) {
         if let Some(result) = try_integer_binary(a, b, IntegerBinaryOp::Power, "power")
             .map_err(MatrixPowerEvaluationError::IntegerArithmetic)?
