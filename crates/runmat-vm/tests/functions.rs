@@ -7589,3 +7589,103 @@ fn compiled_half_concatenation_and_double_owner_functions() {
         "half_concatenation",
     );
 }
+
+#[test]
+fn compiled_fma_and_stored_integer() {
+    execute_source_with_catalog(
+        r#"
+        x = fma(half(10), half(10), half(2));
+        assert(isa(x, 'half') && double(x) == 102);
+        e = 2^-30;
+        assert(fma(1 + e, 1 - e, -1) == -2^-60 && (1 + e)*(1 - e) - 1 == 0);
+        s = fma(single([1; 2; 3]), [10 20], 0.5);
+        assert(isa(s, 'single') && isequal(s, single([10.5 20.5; 20.5 40.5; 30.5 60.5])));
+        f = single(1 + 2^-13);
+        assert(isa(fma(f, 1 - 2^-13, -1), 'single') && fma(f, single(1 - 2^-13), single(-1)) == -single(2^-26));
+        h = fma(half([1 2]), 0.1, half(1));
+        assert(isa(h, 'half') && isequal(double(h), double(half(double([1 2]) * double(half(0.1)) + 1))));
+        assert(isequal(size(fma(ones(2, 1, 3), ones(1, 4), 0)), [2 4 3]));
+        assert(isempty(fma(zeros(0, 3), 1, 2)) && isequal(size(fma(zeros(0, 3), 1, 2)), [0 3]));
+        try
+            fma(int8(1), 2, 3);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:InvalidInput'));
+        end
+        try
+            fma(1 + 2i, 2, 3);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:InvalidInput'));
+        end
+        try
+            fma(half(1), int8(2), 3);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:InvalidInput'));
+        end
+        try
+            fma([1 2], [1 2 3], 0);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:fma:SizeMismatch'));
+        end
+
+        y = storedInteger(half([1 -2 0.5 Inf]));
+        assert(isa(y, 'uint16') && isequal(y, uint16([15360 49152 14336 31744])));
+        m = storedInteger(half(magic(3)));
+        assert(isa(m, 'uint16') && isequal(size(m), [3 3]) && isequal(m, reshape(typecast(reshape(half(magic(3)), 1, []), 'uint16'), 3, 3)));
+        assert(storedInteger(half(NaN)) == typecast(half(NaN), 'uint16'));
+        z = storedInteger(half(complex(1, -2)));
+        assert(isa(z, 'uint16') && ~isreal(z) && real(z) == 15360 && imag(z) == 49152);
+        assert(isa(storedInteger(int16([-300 7])), 'int16') && isequal(storedInteger(int16([-300 7])), int16([-300 7])));
+        assert(isa(storedInteger(uint64(5)), 'uint64'));
+        try
+            storedInteger(1.5);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:storedInteger:InvalidInput'));
+        end
+        try
+            storedInteger(true);
+            error('expected failure');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:storedInteger:InvalidInput'));
+        end
+        "#,
+        "fma_stored_integer",
+    );
+}
+
+#[cfg(feature = "native-accel")]
+#[test]
+fn compiled_fma_and_mle_gpu_data_return_to_the_device() {
+    let provider_guard = scoped_provider();
+    execute_source_with_catalog(
+        r#"
+        g = gpuArray([1 2 3]);
+        x = fma(g, 2, 0.5);
+        assert(isgpuarray(x) && isequal(gather(x), [2.5 4.5 6.5]));
+        y = fma(1, single(2), gpuArray(single([1 2])));
+        assert(isgpuarray(y) && isa(gather(y), 'single') && isequal(gather(y), single([3 4])));
+        assert(isequal(gather(storedInteger(gpuArray(int8([1 -2])))), int8([1 -2])));
+
+        d = [0.5 1.2 2.3 0.8 1.9 3.1 1.1 0.7 2.6 1.4];
+        [p, ci] = mle(gpuArray(d), 'Distribution', 'gamma');
+        [ph, cih] = mle(d, 'Distribution', 'gamma');
+        assert(isgpuarray(p) && isgpuarray(ci) && isequal(gather(p), ph) && isequal(gather(ci), cih));
+        c = [0 0 1 0 0 1 0 0 0 0];
+        q = mle(d, 'Distribution', 'logistic', 'Censoring', gpuArray(c));
+        assert(isgpuarray(q) && isequal(gather(q), mle(d, 'Distribution', 'logistic', 'Censoring', c)));
+        threw = false;
+        try
+            mle(gpuArray(d), 'Distribution', 'Stable');
+        catch err
+            threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+        end
+        assert(threw);
+        "#,
+        "/tmp/runmat_vm_fma_mle_gpu.m",
+    );
+    drop(provider_guard);
+}
