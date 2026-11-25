@@ -7538,3 +7538,54 @@ fn compiled_half_operations_compute_in_double_and_round_once() {
         "/tmp/runmat_vm_half_operations.m",
     );
 }
+
+#[test]
+fn compiled_half_concatenation_and_double_owner_functions() {
+    execute_source_with_catalog(
+        r#"
+        h1 = half(1.5); h2 = half(-2);
+        r = [h1 h2];
+        assert(isa(r, 'half') && isequal(size(r), [1 2]) && isequal(double(r), [1.5 -2]));
+        c = [h1; h2; 3];
+        assert(isa(c, 'half') && isequal(double(c), [1.5; -2; 3]));
+        m = [h1 0.1; 2 h2];
+        assert(isa(m, 'half') && isequal(double(m), [1.5 double(half(0.1)); 2 -2]));
+        assert(isa(horzcat(h1, h2), 'half') && isa(vertcat(h1, h2), 'half'));
+        t = cat(3, half([1 2]), [3 4]);
+        assert(isa(t, 'half') && isequal(size(t), [1 2 2]) && isequal(double(t(:))', [1 2 3 4]));
+        assert(isa([half(1) true], 'half') && isa([half(1) single(2)], 'half'));
+        assert(isa([half(1) int8(2)], 'int8'));
+        e = [half([]) h1];
+        assert(isa(e, 'half') && isequal(double(e), 1.5));
+
+        y = conv(half([1 2 3]), half([1 1]));
+        assert(isa(y, 'half') && isequal(double(y), [1 3 5 3]));
+        assert(isequal(double(conv(half([1 2]), [0.1 1])), double(half(conv([1 2], double(half([0.1 1])))))));
+        assert(isequal(double(conv(half([1 2 3]), half([1 1 1]), 'same')), [3 6 5]));
+        y2 = conv2(half(magic(3)), half([1 1]));
+        assert(isa(y2, 'half') && isequal(double(y2), conv2(magic(3), [1 1])));
+
+        f = fft(half([1 2 3 4]));
+        assert(isa(f, 'half') && ~isreal(f) && isequal(double(f), double(half(fft([1 2 3 4])))));
+        assert(isequal(size(fft(half([1 2]), 4)), [1 4]));
+        assert(isa(ifft(f), 'half') && isa(fft2(half(magic(3))), 'half') && isa(ifftn(half(magic(3))), 'half'));
+
+        R = chol(half([4 2; 2 3]));
+        assert(isa(R, 'half') && isequal(double(R), double(half(chol([4 2; 2 3])))));
+        [R, p] = chol(half([1 2; 2 1]));
+        assert(isa(R, 'half') && isa(p, 'double') && p == 2);
+        [L, U, P] = lu(half([1 2; 3 4]));
+        assert(isa(L, 'half') && isa(U, 'half') && max(max(abs(double(L) * double(U) - double(P) * [1 2; 3 4]))) < 1e-2);
+
+        s = half(1):half(3);
+        assert(isa(s, 'half') && isequal(double(s), [1 2 3]));
+        q = half(0):0.25:1;
+        assert(isa(q, 'half') && isequal(double(q), 0:0.25:1));
+        assert(isequal(double(colon(half(1), 2, 5)), [1 3 5]));
+
+        hp = plot(half([1 2 4]));
+        assert(isequal(get(hp, 'YData'), [1 2 4]));
+        "#,
+        "half_concatenation",
+    );
+}

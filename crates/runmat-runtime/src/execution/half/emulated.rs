@@ -21,16 +21,30 @@ pub(crate) enum HalfEmulation {
     /// half, as in `half + double`; logical, integer and text operands are
     /// rejected. Every floating output is rounded to half.
     Arithmetic,
-    /// One data operand; every floating output is rounded to half.
+    /// One data operand; every floating output is rounded to half. Size,
+    /// dimension and option operands pass through unchanged.
     Elementwise,
+    /// Concatenation (`horzcat`, `vertcat`, `cat`, matrix brackets): half
+    /// operands widen exactly, the other operands keep their class, and the
+    /// double owner's class rule decides the result. A floating result is
+    /// rounded to half (`[half(1) 0.1]` holds `half(0.1)`); a char, integer,
+    /// cell or string result keeps the owner's class.
+    Concatenation,
+    /// Data operands that combine with the half operand (`conv`, `conv2`,
+    /// `colon`): each single or double operand is rounded to half first, text
+    /// options pass through, logical and integer operands are rejected.
+    Combining,
     /// Reductions: as `Elementwise`, except that the `"double"` output-type
     /// option keeps the double result.
     Reduction,
-    /// `min`, `max` and `sort`: the first output is rounded to half and the
-    /// index outputs stay double.
+    /// `min`, `max`, `sort` and `chol`: the first output is rounded to half
+    /// and the index (or failure-index) outputs stay double.
     Indexed,
     /// Relations and logical operators: the double owner's logical result.
     Logical,
+    /// Plotting: the graphics owner receives the exactly widened double data
+    /// and its result (a handle or nothing) is returned unchanged.
+    Widening,
 }
 
 impl HalfEmulation {
@@ -43,11 +57,19 @@ impl HalfEmulation {
             | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh"
             | "atanh" | "sinpi" | "cospi" | "abs" | "sign" | "round" | "floor" | "ceil" | "fix"
             | "transpose" | "ctranspose" | "flip" | "fliplr" | "flipud" | "circshift"
-            | "permute" | "reshape" | "squeeze" | "repmat" | "repelem" => Self::Elementwise,
+            | "permute" | "reshape" | "squeeze" | "repmat" | "repelem" | "fft" | "ifft"
+            | "fft2" | "ifft2" | "fftn" | "ifftn" | "lu" => Self::Elementwise,
+            "horzcat" | "vertcat" | "cat" => Self::Concatenation,
+            "conv" | "conv2" | "colon" | "fma" => Self::Combining,
             "sum" | "prod" | "mean" | "cumsum" | "dot" => Self::Reduction,
-            "min" | "max" | "sort" => Self::Indexed,
+            "min" | "max" | "sort" | "chol" => Self::Indexed,
             "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "and" | "or" | "not" | "xor" | "any"
             | "all" | "issorted" | "allfinite" | "anynan" | "isequal" | "isequaln" => Self::Logical,
+            _ if runmat_builtins::builtin_catalog_entry_by_name(name)
+                .is_some_and(|entry| entry.category == "plotting") =>
+            {
+                Self::Widening
+            }
             _ => return None,
         })
     }
@@ -66,9 +88,10 @@ impl HalfEmulation {
         Fut: std::future::Future<Output = Result<RootedValueSequence, RuntimeError>>,
     {
         let runtime = context.as_ref();
-        if self == Self::Arithmetic {
+        if matches!(self, Self::Arithmetic | Self::Combining) {
             for value in args.iter() {
-                if super::prototype(value).is_none() && !floating(value) {
+                let passes_text = self == Self::Combining && text(value);
+                if super::prototype(value).is_none() && !floating(value) && !passes_text {
                     return Err(crate::build_runtime_error(format!(
                         "{name}: half precision combines only with half, single or double operands"
                     ))
@@ -92,7 +115,7 @@ impl HalfEmulation {
                 let value = &args[index];
                 if let Some(half) = super::prototype(value) {
                     widen(runtime, half, Target::Double).await
-                } else if self == Self::Arithmetic {
+                } else if self == Self::Arithmetic || (self == Self::Combining && !text(value)) {
                     // Round the other operand to half first (half + 0.1 adds
                     // half(0.1)), then widen the rounded value exactly.
                     let rounded = narrow(runtime, value).await?;
@@ -105,7 +128,7 @@ impl HalfEmulation {
             .await?;
         drop(args);
         let result = invoke(widened, context.clone()).await?;
-        if self == Self::Logical || keep_double {
+        if matches!(self, Self::Logical | Self::Widening) || keep_double {
             return Ok(result);
         }
         let outputs: Vec<Value> = result.value().iter().cloned().collect();
@@ -147,6 +170,14 @@ fn floating(value: &Value) -> bool {
         ),
         _ => false,
     }
+}
+
+/// A character vector or string scalar option (`'same'`, `"valid"`).
+fn text(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::String(_) | Value::CharArray(_) | Value::StringArray(_)
+    )
 }
 
 /// Round a single or double value once to half through the half constructor.

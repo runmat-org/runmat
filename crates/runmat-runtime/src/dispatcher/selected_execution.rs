@@ -107,23 +107,23 @@ pub(super) fn execute_retained<'a>(
     // A half operand of a builtin whose half form is its double owner plus
     // one rounding runs that owner on widened operands (no placement route).
     if let SelectedImplementation::Canonical(binding) = implementation {
-        if let Some(emulation) =
-            crate::execution::half::HalfEmulation::for_builtin(binding.identity.builtin.name)
-        {
-            if execution
-                .iter()
-                .any(|value| crate::execution::half::prototype(value).is_some())
-            {
-                return Either::Left(Box::pin(emulation.execute(
-                    binding.identity.builtin.name,
-                    execution,
-                    context,
-                    move |widened, context| {
-                        implementation.invoke_retained(widened, context, requested_outputs, None)
-                    },
-                ))
-                    as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>);
-            }
+        let emulation = execution
+            .iter()
+            .any(|value| crate::execution::half::prototype(value).is_some())
+            .then(|| {
+                crate::execution::half::HalfEmulation::for_builtin(binding.identity.builtin.name)
+            })
+            .flatten();
+        if let Some(emulation) = emulation {
+            return Either::Left(Box::pin(emulation.execute(
+                binding.identity.builtin.name,
+                execution,
+                context,
+                move |widened, context| {
+                    implementation.invoke_retained(widened, context, requested_outputs, None)
+                },
+            ))
+                as std::pin::Pin<Box<dyn std::future::Future<Output = _> + 'a>>);
         }
     }
     // Selection/admission remains lazy. Retire ordinary invocation before
