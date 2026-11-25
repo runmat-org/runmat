@@ -2,8 +2,8 @@
 
 use super::super::NestedMember;
 use super::{
-    allocation_error, check_allocation, check_dynamic_display_definition,
-    dynamic_is_visible, select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value,
+    allocation_error, check_allocation, check_dynamic_display_definition, dynamic_is_visible,
+    select_subject, unavailable, RuntimeContext, RuntimeError, Subject, Value,
 };
 use crate::builtins::introspection::dynamicprops::dynamic_property_slot;
 use crate::console::{
@@ -11,8 +11,7 @@ use crate::console::{
     ConsoleStream,
 };
 use crate::context::host_allocation::{
-    require_unbounded_workspace, CapturedHostAllocation,
-    HostAllocationError, HostControlVec,
+    require_unbounded_workspace, CapturedHostAllocation, HostAllocationError, HostControlVec,
 };
 use crate::execution::RootedValue;
 use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};

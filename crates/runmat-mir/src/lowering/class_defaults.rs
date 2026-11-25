@@ -434,19 +434,35 @@ mod tests {
         let num = |values: &[f64]| values.iter().copied().map(L::Num).collect::<Vec<_>>();
         assert_eq!(
             default_named(&defaults, "row"),
-            Some(&L::Matrix { rows: 1, cols: 3, elements: num(&[1.0, 2.0, 3.0]) })
+            Some(&L::Matrix {
+                rows: 1,
+                cols: 3,
+                elements: num(&[1.0, 2.0, 3.0])
+            })
         );
         assert_eq!(
             default_named(&defaults, "grid"),
-            Some(&L::Matrix { rows: 2, cols: 2, elements: num(&[1.0, 2.0, 3.0, 4.0]) })
+            Some(&L::Matrix {
+                rows: 2,
+                cols: 2,
+                elements: num(&[1.0, 2.0, 3.0, 4.0])
+            })
         );
         assert_eq!(
             default_named(&defaults, "flags"),
-            Some(&L::Matrix { rows: 1, cols: 2, elements: vec![L::Bool(true), L::Bool(false)] })
+            Some(&L::Matrix {
+                rows: 1,
+                cols: 2,
+                elements: vec![L::Bool(true), L::Bool(false)]
+            })
         );
         assert_eq!(
             default_named(&defaults, "mixed"),
-            Some(&L::Matrix { rows: 1, cols: 2, elements: num(&[1.0, 2.0]) })
+            Some(&L::Matrix {
+                rows: 1,
+                cols: 2,
+                elements: num(&[1.0, 2.0])
+            })
         );
         assert_eq!(
             default_named(&defaults, "names"),
@@ -456,10 +472,17 @@ mod tests {
                 elements: vec![L::String("a".into()), L::String("bc".into())],
             })
         );
-        assert_eq!(default_named(&defaults, "chars"), Some(&L::CharRow("abc".into())));
+        assert_eq!(
+            default_named(&defaults, "chars"),
+            Some(&L::CharRow("abc".into()))
+        );
         assert_eq!(
             default_named(&defaults, "none"),
-            Some(&L::Matrix { rows: 0, cols: 0, elements: Vec::new() })
+            Some(&L::Matrix {
+                rows: 0,
+                cols: 0,
+                elements: Vec::new()
+            })
         );
         assert_eq!(
             default_named(&defaults, "cells"),
@@ -471,16 +494,31 @@ mod tests {
         );
         assert_eq!(
             default_named(&defaults, "noCells"),
-            Some(&L::Cell { rows: 0, cols: 0, elements: Vec::new() })
+            Some(&L::Cell {
+                rows: 0,
+                cols: 0,
+                elements: Vec::new()
+            })
         );
         assert_eq!(
             default_named(&defaults, "span"),
-            Some(&L::Matrix { rows: 1, cols: 3, elements: num(&[1.0, 2.0, 3.0]) })
+            Some(&L::Matrix {
+                rows: 1,
+                cols: 3,
+                elements: num(&[1.0, 2.0, 3.0])
+            })
         );
         assert_eq!(
             default_named(&defaults, "spliced"),
-            Some(&L::Matrix { rows: 1, cols: 3, elements: num(&[0.0, 1.0, 2.0]) })
+            Some(&L::Matrix {
+                rows: 1,
+                cols: 3,
+                elements: num(&[0.0, 1.0, 2.0])
+            })
         );
-        assert_eq!(default_named(&defaults, "one"), Some(&L::String("s".into())));
+        assert_eq!(
+            default_named(&defaults, "one"),
+            Some(&L::String("s".into()))
+        );
     }
 }

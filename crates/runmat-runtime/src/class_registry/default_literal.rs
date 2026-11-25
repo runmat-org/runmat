@@ -36,7 +36,11 @@ pub fn default_matrix_value(
             vec![rows, cols],
         )?));
     }
-    if elements.iter().all(|value| matches!(value, Value::String(_))) && !elements.is_empty() {
+    if elements
+        .iter()
+        .all(|value| matches!(value, Value::String(_)))
+        && !elements.is_empty()
+    {
         let text: Vec<String> = elements
             .iter()
             .map(|value| match value {
@@ -77,7 +81,12 @@ mod tests {
         let value = default_matrix_value(
             2,
             2,
-            vec![Value::Num(1.0), Value::Num(2.0), Value::Num(3.0), Value::Num(4.0)],
+            vec![
+                Value::Num(1.0),
+                Value::Num(2.0),
+                Value::Num(3.0),
+                Value::Num(4.0),
+            ],
         )
         .expect("matrix");
         let Value::Tensor(tensor) = value else {

@@ -343,7 +343,9 @@ fn hir_class_registrations_for_source(
         .collect()
 }
 
-fn property_default_literal(literal: &runmat_mir::MirClassDefaultLiteral) -> PropertyDefaultLiteral {
+fn property_default_literal(
+    literal: &runmat_mir::MirClassDefaultLiteral,
+) -> PropertyDefaultLiteral {
     use runmat_mir::MirClassDefaultLiteral as Mir;
     let elements = |elements: &[Mir]| elements.iter().map(property_default_literal).collect();
     match literal {
