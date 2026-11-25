@@ -5238,10 +5238,12 @@ end
         "a",
         &runmat_value::Value::Num(9.0)
     ));
+    // B has the language default constructor, so b carries its class
+    // receipt and a protected method reports its own access level.
     assert!(outcome_has_named_upsert(
         &outcome,
         "id",
-        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodPrivate"))
+        &runmat_value::Value::CharArray(runmat_value::CharArray::new_row("RunMat:MethodProtected"))
     ));
 }
 
