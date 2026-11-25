@@ -26,6 +26,7 @@ pub(super) async fn dispatch(
             bare_identifier,
             arg_count,
             out_count,
+            statement_echo,
         } => {
             let command_span = calls::selected_build_tool_command_span(
                 &context.runtime,
@@ -45,6 +46,7 @@ pub(super) async fn dispatch(
                     fallback_policy: *fallback_policy,
                     bare_identifier: *bare_identifier,
                     out_count: *out_count,
+                    statement_echo: *statement_echo,
                     source_id,
                     source_ref,
                     command_span,
@@ -80,6 +82,7 @@ pub(super) async fn dispatch(
                     fallback_policy: *fallback_policy,
                     bare_identifier: *bare_identifier,
                     out_count,
+                    statement_echo: false,
                     source_id,
                     source_ref,
                     command_span: None,

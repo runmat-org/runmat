@@ -23,6 +23,7 @@ fn native_metadata_includes_hidden_region_constructs_and_requirements() {
                     requested_outputs: RequestedOutputCount::Exactly(1),
                     fallback_policy: CallableFallbackPolicy::None,
                     workspace_first_name: None,
+                    statement_echo: false,
                     bare_identifier: false,
                     local_script_secret: None,
                     authored_arguments: None,

@@ -754,6 +754,10 @@ pub enum Instr {
         bare_identifier: bool,
         arg_count: usize,
         out_count: usize,
+        /// The unsuppressed statement's echo bit (`MirCall::statement_echo`):
+        /// a bare name that resolves to a workspace variable displays it.
+        #[serde(default)]
+        statement_echo: bool,
     },
     CallWorkspaceFirstMultiUsingOutputSlot {
         name: String,

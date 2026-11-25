@@ -463,7 +463,7 @@ Engineering gaps in the language route, tracked for 0.7.3:
 - `-parallel` runs the build serially and warns (`RunMat:BuildTool:ParallelUnavailable`); running tasks on process pool workers is not built yet.
 - `-ui` warns (`RunMat:BuildTool:TestBrowserUnavailable`) and shows results in the Command Window, because RunMat has no Test Browser.
 - The built-in task classes in `matlab.buildtool.tasks` (`CleanTask`, `CodeIssuesTask`, `TestTask`, `PcodeTask`, `MexTask`), task `Inputs`, `Outputs` and `DisableIncremental`, incremental skipping, `plot(plan)` and `Plan.files` are not available yet, so the file that `-init` writes does not run until they land.
-- A `buildtool` variable created by `eval` after the script was compiled is reported as an error by bare `buildtool` instead of being displayed.
+- An unsuppressed `plan` or `task` statement prints the compact `matlab.buildtool.Plan(props=4)` form instead of the MATLAB property list.
 
 ## Color and Terminal Output
 

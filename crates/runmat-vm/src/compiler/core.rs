@@ -2244,6 +2244,7 @@ impl Compiler {
                         bare_identifier: call.bare_identifier,
                         arg_count: call.args.len(),
                         out_count: output_count,
+                        statement_echo: call.statement_echo,
                     },
                     call,
                 );
@@ -3763,6 +3764,7 @@ impl Compiler {
                                 bare_identifier: call.bare_identifier,
                                 arg_count: call.args.len(),
                                 out_count,
+                                statement_echo: call.statement_echo,
                             },
                             call,
                         );

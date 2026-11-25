@@ -186,6 +186,9 @@ pub struct WorkspaceFirstCallContext<'a> {
     pub fallback_policy: CallableFallbackPolicy,
     pub bare_identifier: bool,
     pub out_count: usize,
+    /// The statement's echo bit (`MirCall::statement_echo`): a bare name that
+    /// resolves to a workspace variable displays it under its name.
+    pub statement_echo: bool,
     pub source_id: Option<runmat_hir::SourceId>,
     pub source_ref: Option<runmat_runtime::source_context::RuntimeSourceRef>,
     /// A selected BuildTool command span (see
@@ -520,6 +523,7 @@ async fn handle_workspace_first_prepared_call_with_output_use(
         fallback_policy,
         bare_identifier,
         out_count,
+        statement_echo,
         source_id,
         source_ref,
         command_span,
@@ -531,6 +535,10 @@ async fn handle_workspace_first_prepared_call_with_output_use(
 
     if let Some(base) = crate::runtime::workspace::workspace_lookup(workspace_name) {
         if bare_identifier && args.is_empty() {
+            if statement_echo {
+                runmat_runtime::console::emit_statement_value(runtime, Some(workspace_name), &base)
+                    .await?;
+            }
             return root_sequence(
                 runmat_value::ValueSequence::single(base)
                     .map_err(runmat_runtime::sequence::sequence_error_to_runtime)?,
