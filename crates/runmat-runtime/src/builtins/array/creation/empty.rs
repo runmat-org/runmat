@@ -256,19 +256,6 @@ async fn parse_shape(args: &crate::call::BuiltinArguments) -> BuiltinResult<Vec<
     parse_shape_values(&values).await
 }
 
-/// `ClassName.empty`, `ClassName.empty(n)`, `ClassName.empty(sz1,...,szN)` and
-/// `ClassName.empty(sz)` for a class without its own `empty` method: an object
-/// array of the class with the requested empty size (0x0 when no size is given).
-pub(crate) async fn class_object_empty(
-    class: &runmat_types::ClassIdentity,
-    size_args: &[Value],
-) -> BuiltinResult<Value> {
-    let shape = parse_shape_values(size_args).await?;
-    runmat_value::ObjectArray::empty(class.clone(), shape)
-        .map(Value::ObjectArray)
-        .map_err(internal_error)
-}
-
 async fn parse_shape_values(args: &[Value]) -> BuiltinResult<Vec<usize>> {
     let mut shape = if args.is_empty() {
         vec![0, 0]
