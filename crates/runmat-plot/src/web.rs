@@ -18,7 +18,6 @@ use crate::geometry_scene::{
 use crate::plots::menu_bar::MenuKey;
 use crate::plots::Figure;
 #[cfg(feature = "egui-overlay")]
-use crate::styling::ModernDarkTheme;
 use crate::styling::PlotThemeConfig;
 use log::{debug, warn};
 use serde::{Deserialize, Serialize};
@@ -414,8 +413,7 @@ impl WebRenderer {
 
         #[cfg(feature = "egui-overlay")]
         let overlay = if options.enable_overlay {
-            let egui_ctx = egui::Context::default();
-            ModernDarkTheme::default().apply_to_egui(&egui_ctx);
+            let egui_ctx = crate::overlay::ui_font::overlay_context();
             let egui_renderer = access.with_shared(|emission| {
                 crate::wgpu_compat::egui_renderer_new(
                     emission.device(),
@@ -632,8 +630,7 @@ impl WebRenderer {
             if let Some(overlay) = self.overlay.as_mut() {
                 // egui uploads textures incrementally, so a new renderer
                 // needs a new context that sends every texture again.
-                let egui_ctx = egui::Context::default();
-                ModernDarkTheme::default().apply_to_egui(&egui_ctx);
+                let egui_ctx = crate::overlay::ui_font::overlay_context();
                 overlay.egui_ctx = egui_ctx;
                 overlay.plot_overlay = PlotOverlay::new();
                 overlay.egui_renderer = crate::wgpu_compat::egui_renderer_new(
@@ -1271,13 +1268,27 @@ impl WebRenderer {
             &runmat_value::GraphicsSceneLease,
         ) -> bool,
     ) -> bool {
-        if self.app_geometry_scene.is_some() {
-            return self.owns_selected_app_geometry(admitted);
-        }
-        matches!(
+        let hover = matches!(
             event,
             SelectedAppInput::Pointer(PlotEvent::MouseMove { buttons: 0, .. })
-        ) && self.selected_figure_frame.as_ref().is_some_and(|frame| {
+        );
+        if self.app_geometry_scene.is_some() {
+            // A ui Figure with no controls, tables, menus or context menus
+            // has no control geometry: it admits passive hover and the pointer
+            // leaving, never a press, drag or key.
+            let control_free = self
+                .selected_figure_frame
+                .as_ref()
+                .is_some_and(|frame| frame.passive_hover && frame.belongs_to(attachment));
+            if control_free
+                && !hover
+                && !matches!(event, SelectedAppInput::Pointer(PlotEvent::MouseLeave))
+            {
+                return false;
+            }
+            return self.owns_selected_app_geometry(admitted);
+        }
+        hover && self.selected_figure_frame.as_ref().is_some_and(|frame| {
             frame.passive_hover
                 && frame.belongs_to(attachment)
                 && admitted(&frame.receiver, &frame.scene)
@@ -1997,8 +2008,13 @@ impl WebRenderer {
                 let continue_editor = continues_figure
                     && has_app_controls
                     && self.app_geometry.preserves_editor_on(receiver, scene);
-                let passive =
-                    !has_app_controls && figure.kind() == crate::plots::figure::FigureKind::Ui;
+                // A ui Figure without controls, tables, menus or context
+                // input admits only passive hover.
+                let passive = !has_app_controls
+                    && figure.ui_tables().is_empty()
+                    && figure.app_menu_bar().is_none()
+                    && !context_input
+                    && figure.kind() == crate::plots::figure::FigureKind::Ui;
                 self.prepare_figure(
                     emission,
                     figure,

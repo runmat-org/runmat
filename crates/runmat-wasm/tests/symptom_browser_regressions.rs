@@ -5,7 +5,6 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
-use web_sys::HtmlCanvasElement;
 
 #[path = "support/symptom_regressions_shared.rs"]
 mod shared;
@@ -17,33 +16,12 @@ mod session_input_browser;
 mod debugger_browser;
 #[path = "support/pinned_input_browser.rs"]
 mod pinned_input_browser;
+#[path = "support/browser_canvas.rs"]
+mod browser_canvas;
+
+use browser_canvas::*;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GpuStatusPayload {
-    requested: bool,
-    active: bool,
-    error: Option<String>,
-}
-
-fn init_options(enable_gpu: bool) -> JsValue {
-    let options = js_sys::Object::new();
-    js_sys::Reflect::set(
-        &options,
-        &JsValue::from_str("enableGpu"),
-        &JsValue::from_bool(enable_gpu),
-    )
-    .expect("set enableGpu");
-    js_sys::Reflect::set(
-        &options,
-        &JsValue::from_str("fsProvider"),
-        &shared::test_fs_provider(),
-    )
-    .expect("set fsProvider");
-    options.into()
-}
 
 #[wasm_bindgen_test(async)]
 async fn test_worker_executes_class_fixture_group_in_one_browser_session() {
@@ -780,7 +758,9 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         let token_scope = selected.scoped_cancellation_token(replacement_token.token());
         assert_eq!(
             before_cancel.await.unwrap_err().identifier(),
-            Some("RunMat:parallel:Cancelled"),
+            // Cancellation inside a runtime context carries the session's
+            // error namespace (`error_namespace`, "RunMat" by default).
+            Some("RunMat:Cancelled"),
         );
         drop(token_scope);
         drop(
@@ -1258,89 +1238,6 @@ assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
     runmat_wasm::destroy_plot_surface(surface);
 }
 
-fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
-    let document = web_sys::window()
-        .expect("browser window")
-        .document()
-        .expect("browser document");
-    let canvas = document
-        .create_element("canvas")
-        .expect("create canvas element")
-        .dyn_into::<HtmlCanvasElement>()
-        .expect("created element is a canvas");
-    canvas.set_width(width);
-    canvas.set_height(height);
-    canvas
-}
-
-/// Count nonzero pixels and sampled colors of the presented canvas. The
-/// canvas is encoded with `toDataURL` in the calling task, before any await:
-/// under headless SwiftShader WebGPU, `drawImage` from a WebGPU canvas reads
-/// zeros, and the canvas keeps the frame only until the presenting task ends.
-async fn rendered_pixel_stats(canvas: &HtmlCanvasElement) -> (usize, usize) {
-    let url = canvas.to_data_url().expect("encode the presented canvas");
-    let decode = js_sys::Function::new_with_args(
-        "url",
-        r#"
-        const image = new Image();
-        image.src = url;
-        return image.decode().then(() => {
-            const copy = document.createElement('canvas');
-            copy.width = image.width;
-            copy.height = image.height;
-            const context = copy.getContext('2d');
-            context.drawImage(image, 0, 0);
-            const data = context.getImageData(0, 0, copy.width, copy.height).data;
-            let nonzero = 0;
-            const seen = new Set();
-            for (let i = 0, pixel = 0; i < data.length; i += 4, pixel += 1) {
-                if (data[i] || data[i + 1] || data[i + 2] || data[i + 3]) {
-                    nonzero += 1;
-                }
-                if (pixel % 64 === 0) {
-                    seen.add(`${data[i]},${data[i + 1]},${data[i + 2]},${data[i + 3]}`);
-                }
-            }
-            return [nonzero, seen.size];
-        });
-        "#,
-    );
-    let promise = decode
-        .call1(&JsValue::NULL, &url.into())
-        .expect("decode the canvas PNG")
-        .dyn_into::<js_sys::Promise>()
-        .expect("decode returns a promise");
-    let stats = js_sys::Array::from(&JsFuture::from(promise).await.expect("decoded PNG"));
-    (
-        stats.get(0).as_f64().unwrap_or(0.0) as usize,
-        stats.get(1).as_f64().unwrap_or(0.0) as usize,
-    )
-}
-
-fn js_error_text(value: &JsValue) -> String {
-    if let Some(message) = value.as_string() {
-        return message;
-    }
-    if let Some(error) = value.dyn_ref::<js_sys::Error>() {
-        return String::from(error.message());
-    }
-    js_sys::JSON::stringify(value)
-        .ok()
-        .and_then(|json| json.as_string())
-        .unwrap_or_else(|| format!("{value:?}"))
-}
-
-fn is_canvas_webgpu_unavailable(message: &str) -> bool {
-    message.contains("no compatible WebGPU adapter was found")
-}
-
-fn is_runtime_webgpu_adapter_unavailable(status: &GpuStatusPayload) -> bool {
-    status
-        .error
-        .as_deref()
-        .map(is_canvas_webgpu_unavailable)
-        .unwrap_or(false)
-}
 
 #[wasm_bindgen_test(async)]
 async fn impedance_loop_executes_without_runtime_error() {
@@ -1365,186 +1262,4 @@ async fn symbolic_limit_workflow_executes_without_runtime_error() {
 #[wasm_bindgen_test(async)]
 async fn signal_compatibility_harness_executes_without_runtime_error() {
     shared::assert_signal_compatibility_harness_executes_without_runtime_error().await;
-}
-
-#[wasm_bindgen_test(async)]
-async fn image_normalize_vecdim_workload_completes_with_webgpu() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let gpu_status: GpuStatusPayload =
-        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("gpu status"))
-            .expect("deserialize gpu status");
-    if !gpu_status.active {
-        if is_runtime_webgpu_adapter_unavailable(&gpu_status) {
-            web_sys::console::warn_1(
-                &format!(
-                    "Skipping image normalize vecdim WebGPU check: requested={}, active={}, error={:?}",
-                    gpu_status.requested, gpu_status.active, gpu_status.error
-                )
-                .into(),
-            );
-            return;
-        }
-        panic!(
-            "image normalize vecdim WebGPU check expected active GPU: requested={}, active={}, error={:?}",
-            gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-
-    let script = r#"
-rng(0); B=2; H=4; W=5;
-gain=single(1.0123); bias=single(-0.02); gamma=single(1.8); eps0=single(1e-6);
-
-imgs = rand(B, H, W, 'single');
-mu = mean(imgs, [2 3]);
-sigma = sqrt(mean((imgs - mu).^2, [2 3]) + eps0);
-out = ((imgs - mu) ./ sigma) * gain + bias;
-out = out .^ gamma;
-mse = mean(abs(out - imgs).^2, 'all');
-
-fprintf('RESULT_ok MSE=%.6e\n', double(mse));
-"#;
-
-    let payload = shared::execute_script_with_runtime(&runtime, script).await;
-    if let Some(err) = payload.error {
-        panic!(
-            "image normalize vecdim wasm execution failed: {} (gpu requested={}, active={}, gpu error={:?})",
-            err.message, gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-    let stdout_text = shared::stdout_text(&payload);
-    assert!(
-        stdout_text.contains("RESULT_ok MSE="),
-        "image normalize vecdim workload produced unexpected stdout: {stdout_text:?}"
-    );
-}
-
-#[wasm_bindgen_test(async)]
-async fn image_normalize_vecdim_clamped_benchmark_shape_completes_with_webgpu() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let gpu_status: GpuStatusPayload =
-        serde_wasm_bindgen::from_value(runtime.gpu_status().expect("gpu status"))
-            .expect("deserialize gpu status");
-    if !gpu_status.active {
-        if is_runtime_webgpu_adapter_unavailable(&gpu_status) {
-            web_sys::console::warn_1(
-                &format!(
-                    "Skipping clamped image normalize vecdim WebGPU check: requested={}, active={}, error={:?}",
-                    gpu_status.requested, gpu_status.active, gpu_status.error
-                )
-                .into(),
-            );
-            return;
-        }
-        panic!(
-            "clamped image normalize vecdim WebGPU check expected active GPU: requested={}, active={}, error={:?}",
-            gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-
-    let script = r#"
-rng(0); B=2; H=4; W=5;
-gain=single(1.0123); bias=single(-0.02); gamma=single(1.8); eps0=single(1e-6);
-
-imgs = rand(B, H, W, 'single');
-mu = single(mean(imgs, [2 3], 'native'));
-sigma = single(sqrt(mean((imgs - mu).^2, [2 3], 'native') + eps0));
-out = single(((imgs - mu) ./ sigma) * gain + bias);
-out = max(out, single(0));
-out = single(out .^ gamma);
-err = out - imgs;
-mse = mean(err .* err, 'all');
-
-fprintf('RESULT_ok MSE=%.6e\n', double(mse));
-"#;
-
-    let payload = shared::execute_script_with_runtime(&runtime, script).await;
-    if let Some(err) = payload.error {
-        panic!(
-            "clamped image normalize vecdim wasm execution failed: {} (gpu requested={}, active={}, gpu error={:?})",
-            err.message, gpu_status.requested, gpu_status.active, gpu_status.error
-        );
-    }
-    let stdout_text = shared::stdout_text(&payload);
-    assert!(
-        stdout_text.contains("RESULT_ok MSE="),
-        "clamped image normalize vecdim workload produced unexpected stdout: {stdout_text:?}"
-    );
-    assert!(
-        !stdout_text.contains("MSE=NaN"),
-        "clamped image normalize vecdim workload should produce finite stdout: {stdout_text:?}"
-    );
-}
-
-#[wasm_bindgen_test(async)]
-async fn surface_animation_loop_presents_without_runtime_error() {
-    let runtime = runmat_wasm::init_runmat(init_options(true))
-        .await
-        .expect("initialize wasm runtime");
-    let canvas = create_canvas(640, 480);
-    let (blank_nonzero, blank_colors) = rendered_pixel_stats(&canvas).await;
-    assert_eq!(blank_nonzero, 0, "new canvas should start transparent");
-    assert_eq!(
-        blank_colors, 1,
-        "new canvas should have one transparent color"
-    );
-    let surface_id = match runmat_wasm::create_plot_surface(canvas.clone().into()).await {
-        Ok(surface_id) => surface_id,
-        Err(err) => {
-            let message = js_error_text(&err);
-            if is_canvas_webgpu_unavailable(&message) {
-                web_sys::console::warn_1(
-                    &format!(
-                        "Skipping surface animation presentation check: browser has no canvas-compatible WebGPU adapter ({message})"
-                    )
-                    .into(),
-                );
-                return;
-            }
-            panic!("create plot surface: {message}");
-        }
-    };
-
-    let script = r#"
-XRange = -2:0.02:2;
-YRange = -2:0.02:2;
-T = 2/30;
-FPS = 30;
-dT = 1/FPS;
-noise = 1.0;
-
-[X, Y] = meshgrid(XRange, YRange);
-
-for t = 0:dT:T
-    R = sqrt(X.^2 + Y.^2);
-    Z = sin(t*R) ./ R + rand(size(R)) * noise;
-    surf(X, Y, Z);
-    pause(dT);
-end
-
-disp(1);
-"#;
-
-    let payload = shared::execute_script_with_runtime(&runtime, script).await;
-    if let Some(err) = payload.error {
-        panic!("surf animation loop wasm execution failed: {}", err.message);
-    }
-    let stdout_text = shared::stdout_text(&payload);
-    assert!(
-        stdout_text.split_whitespace().any(|token| token == "1"),
-        "surf animation loop produced unexpected stdout: {stdout_text:?}"
-    );
-    runmat_wasm::present_surface(surface_id).expect("present bound plot surface");
-    let (nonzero_pixels, sampled_colors) = rendered_pixel_stats(&canvas).await;
-    assert!(
-        nonzero_pixels > (canvas.width() as usize * canvas.height() as usize) / 2,
-        "surf animation rendered too few nonzero pixels: {nonzero_pixels}"
-    );
-    assert!(
-        sampled_colors >= 8,
-        "surf animation rendered insufficient color variation: {sampled_colors}"
-    );
 }
