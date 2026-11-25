@@ -885,11 +885,19 @@ async fn forward_named_fallback(
     source_ref: Option<crate::source_context::RuntimeSourceRef>,
     source_invocation: Option<crate::context::RuntimeInvocationArity>,
 ) -> Result<crate::execution::RootedValueSequence, RuntimeError> {
+    let args = args.into();
+    if let Some(empty) =
+        crate::builtins::array::creation::empty::registered_class_empty(&name, &args).await
+    {
+        let sequence = crate::sequence::single_value_sequence(empty?)?;
+        return crate::execution::RootedValueSequence::new(sequence)
+            .map_err(|error| error.into_runtime_error());
+    }
     let invoke = crate::callsite::with_callsite(
         callsite,
         crate::dispatcher::try_call_retained_builtin_sequence_with_outputs(
             &name,
-            args.into(),
+            args,
             requested_outputs,
             runtime,
         ),

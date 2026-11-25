@@ -475,7 +475,7 @@ fn record_value_text(
     let text = if let Some(name) = label {
         if is_unlabeled_nd_page_display(&value_text) {
             inject_label_into_nd_page_headers(name, &value_text)
-        } else if value_text.contains('\n') {
+        } else if value_text.contains('\n') || matches!(value, Value::Struct(_)) {
             format!("{name} =\n{value_text}")
         } else {
             format!("{name} = {value_text}")
