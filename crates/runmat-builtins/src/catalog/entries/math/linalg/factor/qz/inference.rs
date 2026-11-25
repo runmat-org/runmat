@@ -84,12 +84,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             if matches!(first.class, NumericClass::Single | NumericClass::Double)
                 && matches!(second.class, NumericClass::Single | NumericClass::Double) =>
         {
-            if first.class == NumericClass::Double || second.class == NumericClass::Double {
-                Some(NumericClass::Double)
-            } else if first.class == NumericClass::Single && second.class == NumericClass::Single {
+            // MATLAB combines single and double operands in single precision.
+            if first.class == NumericClass::Single || second.class == NumericClass::Single {
                 Some(NumericClass::Single)
             } else {
-                None
+                Some(NumericClass::Double)
             }
         }
         _ => None,
