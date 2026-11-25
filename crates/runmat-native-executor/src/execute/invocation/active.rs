@@ -250,11 +250,6 @@ impl ActiveInvocation {
                     });
                 }
                 NativeExitKind::DEOPTIMIZED => {
-                    if self.state.transient_ordered_product {
-                        return Err(NativeExecutorError::Executable(
-                            "ordered native execution cannot transfer to a different frame".into(),
-                        ));
-                    }
                     self.resume_pending = true;
                     self.deoptimization_target = Some(exit.deoptimization.target);
                     return Ok(NativeInvocationStep::Deoptimized {

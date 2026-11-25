@@ -256,6 +256,41 @@ end
     assert!(language_default.status.success(), "{language_default:#?}");
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
     std::fs::remove_file(&marker).unwrap();
+    // Bare `buildtool` runs the default tasks with no words; it requests no
+    // output, so `ans` keeps its value whether or not the statement is
+    // suppressed.
+    for bare in [
+        "cd('..');\nans = 17;\nbuildtool;\nassert(ans == 17);\n",
+        "cd('..');\nbuildtool\n",
+    ] {
+        let bare_default = run_language(bare);
+        assert!(bare_default.status.success(), "{bare_default:#?}");
+        assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+        std::fs::remove_file(&marker).unwrap();
+    }
+    // The function form with literal text arguments is the same command.
+    let function_form = run_language(
+        "buildtool(\"consume\",'-buildFile','..',\"-skip\",\"prepare\",'-skip','guard');\n",
+    );
+    assert!(function_form.status.success(), "{function_form:#?}");
+    assert!(!marker.exists());
+    assert_eq!(std::fs::read_to_string(&consumed).unwrap(), "consumer ran");
+    std::fs::remove_file(&consumed).unwrap();
+    // `matlab.buildtool.Task` without parentheses constructs a default Task.
+    let bare_class = run_language(
+        "t = matlab.buildtool.Task;\nassert(isa(t,'matlab.buildtool.Task'));\nassert(t.Name == \"\");\n",
+    );
+    assert!(bare_class.status.success(), "{bare_class:#?}");
+    // Task names: letters, digits, `_`, `-` and `.`; no leading dash.
+    let task_names = run_language(
+        "plan = buildplan;\nplan(\"b-1.x_y\") = matlab.buildtool.Task;\ncaught = '';\ntry\n    plan(\"-bad\") = matlab.buildtool.Task;\ncatch e\n    caught = e.identifier;\nend\nassert(strcmp(caught,'RunMat:buildplan:InvalidTaskName'));\nassert(numel(plan.Tasks) == 1);\n",
+    );
+    assert!(task_names.status.success(), "{task_names:#?}");
+    let listing_all = run_language("buildtool -tasks all -buildFile '..'\n");
+    assert!(listing_all.status.success(), "{listing_all:#?}");
+    assert!(
+        String::from_utf8_lossy(&listing_all.stdout).contains("make - Produce the fixture marker.")
+    );
     let language_failure = run_language("buildtool fail -buildFile '..'\n");
     assert!(!language_failure.status.success(), "{language_failure:#?}");
     assert!(String::from_utf8_lossy(&language_failure.stderr).contains("fixture task failure"));
