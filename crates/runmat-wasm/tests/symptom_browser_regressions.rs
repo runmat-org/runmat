@@ -413,6 +413,43 @@ p = BrowserShowPoint()
     runtime.dispose();
 }
 
+/// Array property defaults, the static `empty` method, the struct statement
+/// header and bracketed nested object members in the browser.
+#[wasm_bindgen_test(async)]
+async fn classdef_array_defaults_empty_and_struct_display_in_browser() {
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let payload = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+fid = fopen(fullfile(pwd, 'BrowserDefaults8.m'), 'w');
+fprintf(fid, 'classdef BrowserDefaults8\n  properties\n    B = [1 2 3]\n    D = {}\n    E = [true false]\n    G = 1:3\n  end\nend\n');
+fclose(fid);
+fid = fopen(fullfile(pwd, 'BrowserHolder8.m'), 'w');
+fprintf(fid, 'classdef BrowserHolder8\n  properties\n    Child\n  end\n  methods\n    function obj = BrowserHolder8()\n      obj.Child = BrowserDefaults8();\n    end\n  end\nend\n');
+fclose(fid);
+d = BrowserDefaults8;
+assert(isequal(d.B, [1 2 3]) && iscell(d.D) && islogical(d.E) && isequal(d.G, 1:3));
+e = BrowserDefaults8.empty(0, 2);
+assert(isa(e, 'BrowserDefaults8') && isequal(size(e), [0 2]));
+s.a = 1;
+s
+h = BrowserHolder8()
+"#,
+    )
+    .await;
+    assert!(payload.error.is_none(), "{:?}", payload.error);
+    let stdout = shared::stdout_text(&payload);
+    assert!(
+        stdout.contains("s =\n  struct with fields:\n\n    a: 1"),
+        "{stdout:?}"
+    );
+    assert!(
+        stdout.contains("h =\n  BrowserHolder8 with properties:\n\n    Child: [1×1 BrowserDefaults8]"),
+        "{stdout:?}"
+    );
+    runtime.dispose();
+}
+
 #[wasm_bindgen_test(async)]
 async fn thread_gpu_and_cluster_queries_follow_documented_forms_in_browser() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();

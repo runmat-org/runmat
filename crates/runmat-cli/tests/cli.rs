@@ -204,6 +204,65 @@ fn authored_classdef_displays_properties_and_bare_name_constructs() {
     }
 }
 
+/// Constant bracket, brace and range property defaults keep their array
+/// values; every class answers the static `empty` method; a struct statement
+/// prints its header; a nested object member shows `[1×1 Class]`. Checked on
+/// the interpreter and with native tiering.
+#[test]
+fn classdef_array_defaults_empty_and_struct_display() {
+    let directory = TempDir::new().unwrap();
+    fs::write(
+        directory.path().join("Defaults8.m"),
+        "classdef Defaults8\n  properties\n    B = [1 2 3]\n    M = [1 2; 3 4]\n    C = \"s\"\n    D = {}\n    E = [true false]\n    G = 1:3\n    N = [\"a\" 'bc']\n  end\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        directory.path().join("Holder8.m"),
+        "classdef Holder8\n  properties\n    Child\n  end\n  methods\n    function obj = Holder8()\n      obj.Child = Defaults8();\n    end\n  end\nend\n",
+    )
+    .unwrap();
+    let script = directory.path().join("defaults8.m");
+    fs::write(
+        &script,
+        "d = Defaults8;\n\
+         assert(isequal(d.B, [1 2 3]) && isa(d.B, 'double'));\n\
+         assert(isequal(d.M, [1 2; 3 4]));\n\
+         assert(isa(d.C, 'string') && d.C == \"s\");\n\
+         assert(iscell(d.D) && isempty(d.D));\n\
+         assert(islogical(d.E) && isequal(d.E, [true false]));\n\
+         assert(isequal(d.G, [1 2 3]));\n\
+         assert(isequal(d.N, [\"a\" \"bc\"]));\n\
+         e = Defaults8.empty;\n\
+         assert(isa(e, 'Defaults8') && isequal(size(e), [0 0]));\n\
+         f = Defaults8.empty(0, 3);\n\
+         assert(isa(f, 'Defaults8') && isequal(size(f), [0 3]));\n\
+         s.a = 1;\n\
+         s\n\
+         t = struct()\n\
+         h = Holder8\n",
+    )
+    .unwrap();
+    let expected = "s =\n  struct with fields:\n\n    a: 1\nt =\n  struct with no fields.\nh =\n  Holder8 with properties:\n\n    Child: [1×1 Defaults8]\n";
+    for jit in [false, true] {
+        let mut args = Vec::new();
+        if !jit {
+            args.push("--no-jit");
+        }
+        args.extend(["run", script.to_str().unwrap()]);
+        let output = run_runmat(&args);
+        assert!(
+            output.status.success(),
+            "jit={jit}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            expected,
+            "jit={jit}"
+        );
+    }
+}
+
 /// Build plans and tasks display their registered public properties in
 /// declaration order under the unqualified class header.
 #[test]
