@@ -22,7 +22,7 @@ part bracket {
         face = feature.tap.face.wall(m6),
         spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" },
     )
-    feature boss1 = library(def = "feature_def.boss", args = { h = 8 mm }, mode = add)
+    feature boss1 = boss(h = 8 mm, mode = add)
 
     output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 

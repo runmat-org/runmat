@@ -158,6 +158,8 @@ fn assembly_fixture_comparison_bounds_only_rotation_roundoff() {
 fn bracket() -> PartDocument {
     let mut d = block();
     d.path = "bracket.part".into();
+    // Aluminum as the fixtures' `materials.module` declares it, read with the part's import.
+    d.material_densities.insert("aluminum".into(), Ok(2700.0));
     d.features.push(sketch(
         "s_cut",
         rect_names(

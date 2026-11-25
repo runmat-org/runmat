@@ -3,16 +3,29 @@
 //!
 //! Written in the part as `sheet_metal = { gauges = steel, gauge = "16", bend_table = din6935 }`.
 //!
-//! - `gauges`: a built-in gauge table ([`BUILTIN_GAUGES`]) or a CSV file in the project with the
-//!   columns `gauge,thickness_mm,bend_radius_mm,k_factor`.
+//! - `gauges`: a built-in gauge table ([`BUILTIN_GAUGES`]), a `table <name> : gauge` the part
+//!   imports from a module, or a CSV file in the project with the columns
+//!   `gauge,thickness_mm,bend_radius_mm,k_factor`.
 //! - `gauge`: the gauge every sheet body takes its thickness, inner bend radius and K-factor
 //!   from (the K-factor when the body's rule is a K-factor).
-//! - `bend_table`: `din6935` (the K-factor from the radius-to-thickness ratio, DIN 6935), or a CSV
-//!   file in the project with the columns `thickness_mm,radius_mm,angle_deg,allowance_mm`.
+//! - `bend_table`: `din6935` (the K-factor from the radius-to-thickness ratio, DIN 6935), a
+//!   `table <name> : bend` or a bend `rule` the part imports from a module, or a CSV file in the
+//!   project with the columns `thickness_mm,radius_mm,angle_deg,allowance_mm`.
 //! - `k`: a K-factor every sheet body uses, when there is no bend table.
 //!
 //! [`resolve`] reads the named tables and writes them into each sheet body's rules before
-//! regeneration; a table file is a dependency of the part, so editing it rebuilds the part.
+//! regeneration; a table file is a dependency of the part, so editing it rebuilds the part. A
+//! name resolves the same way wherever it comes from ([`gauge_table`], [`bend_rule`]): the
+//! part's imports first, then the built-in tables, then the project's files.
+//!
+//! A module declares tables and rules as records ([`Imported`]):
+//!
+//! ```text
+//! table steel_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.519 mm, bend_radius = 1.5 mm, k = 0.44 }] }
+//! table shop_bends : bend = { rows = [{ thickness = 2 mm, radius = 2 mm, angle = 90 deg, allowance = 3.6 mm }] }
+//! rule shop_k : k_factor = { k = 0.42 }
+//! rule shop_deduction : bend_deduction = { value = 3.2 mm }
+//! ```
 //!
 //! Built-in gauge tables:
 //! - `steel`: Manufacturers' Standard Gauge for sheet steel, gauges 3 to 28.
@@ -25,6 +38,22 @@
 use super::{BendRule, BendTable, BendTableRow, GaugeRow, GaugeTable, SheetMetalFeature};
 use crate::model::{FeatureKind, PartDocument};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// A gauge table, bend table or bend rule a part imports from a module.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum Imported {
+    /// `table <name> : gauge = { rows = [ … ] }`.
+    Gauges { table: GaugeTable },
+    /// `table <name> : bend = { rows = [ … ] }`.
+    Bends { table: BendTable },
+    /// `rule <name> : k_factor | din6935 | bend_deduction | bend_allowance = { … }`.
+    Rule { rule: BendRule },
+}
+
+/// The tables and rules a part imports, by local name.
+pub type Imports = BTreeMap<String, Imported>;
 
 /// `sheet_metal = { … }` on a part.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -220,50 +249,77 @@ pub fn gauge_key(gauge: &str) -> String {
     stem.trim().to_owned()
 }
 
-/// The gauge table `gauges` names: built-in, or a project file `read` returns.
+/// The gauge table `gauges` names: one the part imports, a built-in one, or a project file
+/// `read` returns.
 pub fn gauge_table(
     gauges: &str,
+    imports: &Imports,
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<GaugeTable, String> {
+    match imports.get(gauges) {
+        Some(Imported::Gauges { table }) => return Ok(table.clone()),
+        Some(_) => {
+            return Err(format!(
+                "`{gauges}` is a bend table or rule; `gauges` names a `table {gauges} : gauge`"
+            ))
+        }
+        None => {}
+    }
     if let Some(t) = builtin_gauges(gauges) {
         return Ok(t);
     }
     let text = read(gauges).ok_or_else(|| {
         format!(
-            "the gauge table `{gauges}` isn't a built-in table ({}) or a file in the project",
+            "the gauge table `{gauges}` isn't imported, a built-in table ({}) or a file in the project",
             BUILTIN_GAUGES.map(|(n, _)| n).join(", ")
         )
     })?;
     parse_gauge_csv(gauges, &text)
 }
 
-/// The rule `bend_table` names: DIN 6935, or a project bend table `read` returns.
+/// The rule `bend_table` names: a table or rule the part imports, DIN 6935, or a project bend
+/// table `read` returns.
 pub fn bend_rule(
     bend_table: &str,
+    imports: &Imports,
     read: &dyn Fn(&str) -> Option<String>,
 ) -> Result<BendRule, String> {
+    match imports.get(bend_table) {
+        Some(Imported::Bends { table }) => {
+            return Ok(BendRule::Table {
+                table: table.clone(),
+            })
+        }
+        Some(Imported::Rule { rule }) => return Ok(rule.clone()),
+        Some(Imported::Gauges { .. }) => {
+            return Err(format!(
+                "`{bend_table}` is a gauge table; `bend_table` names a `table {bend_table} : bend` or a bend `rule`"
+            ))
+        }
+        None => {}
+    }
     if bend_table == DIN6935 {
         return Ok(BendRule::Din6935);
     }
     let text = read(bend_table).ok_or_else(|| {
-        format!("the bend table `{bend_table}` isn't `{DIN6935}` or a file in the project")
+        format!(
+            "the bend table `{bend_table}` isn't imported, `{DIN6935}` or a file in the project"
+        )
     })?;
     Ok(BendRule::Table {
         table: parse_bend_csv(bend_table, &text)?,
     })
 }
 
-/// The project files a part's sheet-metal defaults read.
+/// The project files a part's sheet-metal defaults read. A file is written as a path
+/// (`tables/steel-gauges.csv`); a bare name is built in or imported.
 pub fn files(defaults: &SheetMetalDefaults) -> Vec<String> {
+    let is_file = |name: &&str| name.contains('.') || name.contains('/');
     let mut out = Vec::new();
-    if let Some(g) = defaults
-        .gauges
-        .as_deref()
-        .filter(|g| builtin_gauges(g).is_none())
-    {
+    if let Some(g) = defaults.gauges.as_deref().filter(is_file) {
         out.push(g.to_owned());
     }
-    if let Some(b) = defaults.bend_table.as_deref().filter(|b| *b != DIN6935) {
+    if let Some(b) = defaults.bend_table.as_deref().filter(is_file) {
         out.push(b.to_owned());
     }
     out
@@ -282,7 +338,11 @@ pub fn resolve(
     let mut problems = Vec::new();
     let gauge = match &defaults.gauge {
         Some(g) => {
-            let table = gauge_table(defaults.gauges.as_deref().unwrap_or("steel"), read);
+            let table = gauge_table(
+                defaults.gauges.as_deref().unwrap_or("steel"),
+                &document.sheet_metal_imports,
+                read,
+            );
             match table {
                 Ok(table) => {
                     let key = gauge_key(g);
@@ -312,7 +372,7 @@ pub fn resolve(
         None => None,
     };
     let rule = match (&defaults.bend_table, defaults.k) {
-        (Some(b), _) => match bend_rule(b, read) {
+        (Some(b), _) => match bend_rule(b, &document.sheet_metal_imports, read) {
             Ok(rule) => Some(rule),
             Err(e) => {
                 problems.push(e);

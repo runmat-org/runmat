@@ -338,9 +338,24 @@ fn model_text(path: &str, source: &str, ws: &Workspace) -> String {
             .map(|u| (u.symbol, u.from))
             .collect();
         // A module's `private` entries are new in 0.7.4: a design without any reads as before.
+        // How the file was written (`written`: field order, written defaults) is not meaning.
+        let mut skipping: Option<usize> = None;
         let design = format!("{design:#?}")
             .lines()
-            .filter(|line| line.trim() != "private: {},")
+            .filter(|line| {
+                let indent = line.len() - line.trim_start().len();
+                if let Some(at) = skipping {
+                    if indent == at && line.trim() == "}," {
+                        skipping = None;
+                    }
+                    return false;
+                }
+                if line.trim() == "written: Written {" {
+                    skipping = Some(indent);
+                    return false;
+                }
+                line.trim() != "private: {},"
+            })
             .collect::<Vec<_>>()
             .join("\n");
         return errors(parsed.diagnostics.len())

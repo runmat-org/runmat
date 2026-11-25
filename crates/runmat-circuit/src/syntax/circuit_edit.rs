@@ -69,8 +69,8 @@ pub fn diff_circuit(
         let before = &old.sheets[name];
         for (a, b) in before.components.iter().zip(&sheet.components) {
             let (ta, tb) = (
-                component_statement(a).map_err(|e| e.0)?,
-                component_statement(b).map_err(|e| e.0)?,
+                component_statement(a, &[]).map_err(|e| e.0)?,
+                component_statement(b, &[]).map_err(|e| e.0)?,
             );
             if ta != tb && !replace((a.source.start, a.source.end), tb) {
                 return Ok(reprint());

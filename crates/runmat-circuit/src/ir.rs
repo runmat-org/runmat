@@ -434,6 +434,47 @@ impl CircuitUse {
     }
 }
 
+/// How the source wrote what the printer would otherwise choose: each record's fields in
+/// written order, and the defaults it wrote (`root = main`). The printer follows it, so a parsed
+/// file prints as written. It carries no meaning: two designs that differ only in it are equal.
+#[derive(Clone, Debug, Default)]
+pub struct Written {
+    /// Field names in written order, by declaration ([`Written::key`]).
+    pub fields: BTreeMap<String, Vec<String>>,
+    /// The defaults the source wrote, by name (`root`).
+    pub defaults: std::collections::BTreeSet<String>,
+}
+
+impl PartialEq for Written {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Written {
+    /// The key of a declaration: `net_class power`, or `component main/R1` for one in a sheet.
+    pub fn key(word: &str, sheet: Option<&str>, name: &str) -> String {
+        match sheet {
+            Some(sheet) => format!("{word} {sheet}/{name}"),
+            None => format!("{word} {name}"),
+        }
+    }
+
+    /// The written field order of `key`, empty when the source didn't write it.
+    pub fn order(&self, key: &str) -> &[String] {
+        self.fields.get(key).map(Vec::as_slice).unwrap_or_default()
+    }
+}
+
+/// `entries` in the written `order`: the fields it names first, as written, then the rest as
+/// the printer orders them (a field an edit added).
+pub fn in_written_order<T>(entries: &mut [(String, T)], order: &[String]) {
+    if order.is_empty() {
+        return;
+    }
+    entries.sort_by_key(|(k, _)| order.iter().position(|o| o == k).unwrap_or(order.len()));
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Design {
     pub name: String,
@@ -458,6 +499,8 @@ pub struct Design {
     pub library: bool,
     /// The library entries written `private`: the module's own, which no other file imports.
     pub private: std::collections::BTreeSet<String>,
+    /// The field order and defaults the source wrote, for printing.
+    pub written: Written,
 }
 
 impl Design {

@@ -2315,6 +2315,7 @@ fn threads_embosses_ribs_curves_connectors_and_library_features() {
                 }),
             ),
         ],
+        import: None,
     });
     d2.features.push(Feature::new(
         "boss1",

@@ -199,8 +199,34 @@ feature join = boolean.union(target = feature.body.body, tools = [feature.ear.bo
 feature halve = split(body = feature.body.body, tool = plane.cutp)
 feature drop = body_op.delete(bodies = [feature.halve.body.body(side = negative)])
 feature step = import(source = "supplier/housing.step", digest = d2)
-feature boss1 = library(def = "feature_def.boss", args = { h = 8 mm }, mode = add)
 ```
+
+### Feature definitions
+
+A part calls a `feature_def` by its name, with its inputs and the instance's `mode` and `plane` as arguments: `feature boss1 = boss(h = 8 mm, mode = add)`. The definition is written in the part or imported from a module:
+
+```module
+feature_def boss {
+    input h : length = 5 mm
+    sketch s on origin.xy {
+        q1 = line(start = [60 mm, 10 mm], end = [70 mm, 10 mm])
+        q2 = line(start = [70 mm, 10 mm], end = [70 mm, 20 mm])
+        q3 = line(start = [70 mm, 20 mm], end = [60 mm, 20 mm])
+        q4 = line(start = [60 mm, 20 mm], end = [60 mm, 10 mm])
+    }
+    feature e = extrude(profile = sketch.s, distance = input.h)
+}
+```
+
+```part fragment
+import { boss } from "./shop.module"
+
+feature boss1 = boss(h = 8 mm, mode = add)
+```
+
+- The block reads as a part's body: its `input`s are the definition's inputs, and its sketches and features are what each call adds. A definition can't compute `let` values.
+- An input the call leaves out keeps its default. The call's features are named `<instance>.<feature>` (`boss1.e`).
+- An imported definition and one written in the part are found the same way. A part that imports a definition and also writes one of the same name gets an error on the import line.
 
 ### Library features and parts
 

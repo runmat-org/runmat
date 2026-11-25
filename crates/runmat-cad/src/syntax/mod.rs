@@ -37,8 +37,14 @@
 pub mod arguments;
 pub mod configuration_edit;
 pub mod edit;
+pub mod feature_calls;
 pub mod forms;
 pub mod imports;
+mod imported;
+use imported::{
+    add_imported_feature_defs, add_imported_lets, add_imported_profiles, imported_profile_records,
+    let_names, with_profile_names, without_imported_feature_defs, without_imported_lets,
+};
 pub mod occurrence;
 pub mod projection;
 pub mod refs;
@@ -329,10 +335,12 @@ impl<T> Parsed<T> {
     }
 }
 
-/// The model as [`print_with`] writes it: imported profiles by name. It reads the names back
-/// through the profile records the document held.
+/// The model as [`print_with`] writes it: imported profiles by name and feature definitions as
+/// calls. It reads the names back through the profile records the document held.
 struct PrintedModel<T> {
     profiles: std::collections::BTreeMap<String, Json>,
+    /// The feature definitions the document calls ([`feature_calls`]).
+    calls: std::collections::BTreeSet<String>,
     model: std::marker::PhantomData<T>,
 }
 
@@ -342,9 +350,11 @@ impl<T: Serialize + DeserializeOwned> DocumentModel for PrintedModel<T> {
         if !self.profiles.is_empty() {
             add_imported_profiles(&mut expanded, &self.profiles);
         }
+        feature_calls::lower(&mut expanded, &self.calls);
         let model: T = expanded.decode().ok()?;
         let mut out = Json::from_serialize(&model).ok()?;
         with_profile_names(&mut out);
+        feature_calls::raise(&mut out, &self.calls);
         Some(out)
     }
 }
@@ -467,6 +477,12 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     } else {
         parse_document(grammar, path, source, &CadValues)
     };
+    // Calls of feature definitions (`boss(h = 8 mm)`) are library instances in the model,
+    // whatever else the file gets wrong.
+    if grammar.dialect == Dialect::Part {
+        let callable = feature_calls::callable(&syntax.json, &syntax.uses);
+        feature_calls::lower(&mut syntax.json, &callable);
+    }
     let mut diagnostics = syntax.diagnostics.clone();
     if diagnostics.is_empty() {
         for (index, message) in duplicate_imports(&syntax.uses) {
@@ -498,6 +514,7 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
             ));
         }
     }
+    let mut sheet_metal_imports = crate::model::sheet_metal::tables::Imports::new();
     if diagnostics.is_empty() && matches!(grammar.dialect, Dialect::Part | Dialect::Assembly) {
         let (constants, errors) =
             crate::modules::shared::imported_constants(path, &syntax.uses, scope);
@@ -527,6 +544,31 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
         if !profiles.is_empty() {
             add_imported_profiles(&mut syntax.json, &profiles.into_iter().collect());
         }
+        if grammar.dialect == Dialect::Part {
+            let (tables, errors) =
+                crate::modules::shared::imported_sheet_metal(path, &syntax.uses, scope);
+            sheet_metal_imports = tables;
+            for (index, message) in errors {
+                diagnostics.push(FeaSyntaxDiagnostic::coded(
+                    "cad.import.invalid",
+                    syntax.uses[index].span,
+                    message,
+                ));
+            }
+            let (defs, errors) =
+                crate::modules::shared::imported_feature_defs(path, &syntax.uses, scope);
+            for (index, message) in errors.into_iter().chain(add_imported_feature_defs(
+                &mut syntax.json,
+                defs,
+                &syntax.uses,
+            )) {
+                diagnostics.push(FeaSyntaxDiagnostic::coded(
+                    "cad.import.invalid",
+                    syntax.uses[index].span,
+                    message,
+                ));
+            }
+        }
         for (at, name) in crate::modules::shared::undeclared_materials(&syntax.json, &syntax.uses) {
             diagnostics.push(FeaSyntaxDiagnostic::coded(
                 "cad.material.undeclared",
@@ -550,6 +592,12 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
             }
             if let Ok(l) = Json::from_serialize(&crate::modules::shared::looks(&materials)) {
                 imported.push(("material_looks".to_owned(), l));
+            }
+        }
+        // A part reads the gauge tables, bend tables and bend rules it imports the same way.
+        if !sheet_metal_imports.is_empty() {
+            if let Ok(t) = Json::from_serialize(&sheet_metal_imports) {
+                imported.push(("sheet_metal_imports".to_owned(), t));
             }
         }
         // A bare word in a value position may name one of the file's lets (`distance = wall_t`).
@@ -601,175 +649,6 @@ pub fn grammar_parse_in<T: DeserializeOwned>(
     }
 }
 
-/// Adds the inputs a part or assembly imports from modules to its `lets` (each marked with
-/// the module it comes from), so the file reads them as `wall_t` or `let.wall_t` and its values
-/// are checked against their declared kinds. A local input or let of the same name is an
-/// error on the import, as `(index in uses, message)`.
-fn add_imported_lets(
-    json: &mut Json,
-    constants: Vec<(String, Json)>,
-    uses: &[runmat_language::document::UseItem],
-) -> Vec<(usize, String)> {
-    let mut errors = Vec::new();
-    let Json::Object(fields) = json else {
-        return errors;
-    };
-    let declared = |fields: &[(String, Json)], key: &str, name: &str| {
-        fields.iter().any(|(k, v)| {
-            k == key
-                && matches!(v, Json::Array(items) if items
-                    .iter()
-                    .any(|item| item.get("name").and_then(Json::as_str) == Some(name)))
-        })
-    };
-    let mut added = Vec::new();
-    for (local, record) in constants {
-        if declared(fields, "lets", &local) || declared(fields, "inputs", &local) {
-            let index = uses
-                .iter()
-                .position(|u| runmat_language::shared::local_name(u) == Some(local.as_str()))
-                .unwrap_or(0);
-            errors.push((
-                index,
-                format!("`{local}` is imported here and also declared in this file; rename one"),
-            ));
-            continue;
-        }
-        added.push(record);
-    }
-    if added.is_empty() {
-        return errors;
-    }
-    match fields.iter_mut().find(|(k, _)| k == "lets") {
-        Some((_, Json::Array(items))) => items.extend(added),
-        _ => fields.push(("lets".into(), Json::Array(added))),
-    }
-    errors
-}
-
-/// Expands each member group's `profile = <name>` that names an imported profile into the
-/// profile's record, and keeps the name in `profile_import` so the group prints it back.
-fn add_imported_profiles(json: &mut Json, profiles: &std::collections::BTreeMap<String, Json>) {
-    match json {
-        Json::Object(fields) => {
-            let named = fields
-                .iter()
-                .any(|(k, _)| k == "segments")
-                .then(|| {
-                    fields
-                        .iter()
-                        .find_map(|(k, v)| (k == "profile").then(|| profile_word(v)).flatten())
-                        .filter(|name| profiles.contains_key(name))
-                })
-                .flatten();
-            if let Some(name) = named {
-                for (key, value) in fields.iter_mut() {
-                    if key == "profile" {
-                        *value = profiles[&name].clone();
-                    }
-                }
-                fields.push(("profile_import".into(), Json::String(name)));
-            }
-            for (_, value) in fields.iter_mut() {
-                add_imported_profiles(value, profiles);
-            }
-        }
-        Json::Array(items) => {
-            for item in items {
-                add_imported_profiles(item, profiles);
-            }
-        }
-        _ => {}
-    }
-}
-
-/// The word a member group's `profile = <word>` holds: the tagged record `{ profile = word }`
-/// a bare word lowers to, or the word itself.
-fn profile_word(value: &Json) -> Option<String> {
-    match value {
-        Json::String(name) => Some(name.clone()),
-        Json::Object(fields) => match fields.as_slice() {
-            [(key, Json::String(name))] if key == "profile" => Some(name.clone()),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// Each imported profile's record, by name, from the member groups that hold one.
-fn imported_profile_records(json: &Json, out: &mut std::collections::BTreeMap<String, Json>) {
-    match json {
-        Json::Object(fields) => {
-            let name = fields.iter().find_map(|(k, v)| match v {
-                Json::String(name) if k == "profile_import" => Some(name.clone()),
-                _ => None,
-            });
-            if let (Some(name), Some(record)) = (name, json.get("profile")) {
-                out.insert(name, record.clone());
-            }
-            for (_, value) in fields {
-                imported_profile_records(value, out);
-            }
-        }
-        Json::Array(items) => items
-            .iter()
-            .for_each(|item| imported_profile_records(item, out)),
-        _ => {}
-    }
-}
-
-/// `json` with each imported profile written back as its name.
-fn with_profile_names(json: &mut Json) {
-    match json {
-        Json::Object(fields) => {
-            let name = fields.iter().find_map(|(k, v)| match v {
-                Json::String(name) if k == "profile_import" => Some(name.clone()),
-                _ => None,
-            });
-            if let Some(name) = name {
-                fields.retain(|(k, _)| k != "profile_import");
-                for (key, value) in fields.iter_mut() {
-                    if key == "profile" {
-                        // As the word lowers: the profile tag holding the name.
-                        *value = Json::Object(vec![("profile".into(), Json::String(name.clone()))]);
-                    }
-                }
-            }
-            for (_, value) in fields.iter_mut() {
-                with_profile_names(value);
-            }
-        }
-        Json::Array(items) => items.iter_mut().for_each(with_profile_names),
-        _ => {}
-    }
-}
-
-/// The names of the document's `lets` that `keep` accepts.
-fn let_names(json: &Json, keep: impl Fn(&Json) -> bool) -> std::collections::BTreeSet<String> {
-    match json.get("lets") {
-        Some(Json::Array(items)) => items
-            .iter()
-            .filter(|item| keep(item))
-            .filter_map(|item| item.get("name").and_then(Json::as_str).map(str::to_owned))
-            .collect(),
-        _ => Default::default(),
-    }
-}
-
-/// `json` without the `lets` [`add_imported_lets`] added: they print as their imports.
-fn without_imported_lets(json: &mut Json) {
-    if let Json::Object(fields) = json {
-        for (key, value) in fields.iter_mut() {
-            if let (true, Json::Array(items)) = (key == "lets", value) {
-                items.retain(|item| item.get("import").is_none());
-            }
-        }
-        fields.retain(|(key, value)| {
-            key != "lets" || !matches!(value, Json::Array(items) if items.is_empty())
-        });
-    }
-}
-
 /// Prints a model with any of the CAD grammars. A grammar without a name field names the
 /// declaration after the file stem.
 pub fn print_with<T: Serialize + DeserializeOwned>(
@@ -781,11 +660,16 @@ pub fn print_with<T: Serialize + DeserializeOwned>(
     // Imported constants print as bare words, as their import names them.
     let imported = let_names(&json, |item| item.get("import").is_some());
     without_imported_lets(&mut json);
+    // Instances of the part's own and imported definitions print as calls.
+    let defined = feature_calls::defined(&json);
+    without_imported_feature_defs(&mut json);
     let mut profiles = std::collections::BTreeMap::new();
     imported_profile_records(&json, &mut profiles);
     with_profile_names(&mut json);
+    let calls = feature_calls::raise(&mut json, &defined);
     let model = PrintedModel::<T> {
         profiles,
+        calls,
         model: std::marker::PhantomData,
     };
     let path = grammar

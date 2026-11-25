@@ -98,6 +98,11 @@ pub struct PartDocument {
     /// ([`crate::appearance::MaterialLook`]), read with the densities.
     #[serde(default, skip_serializing)]
     pub material_looks: crate::appearance::Looks,
+    /// The gauge tables, bend tables and bend rules the file imports from modules, by local
+    /// name, for its `sheet_metal = { … }` ([`sheet_metal::tables::gauge_table`]). Read with the
+    /// densities and never written.
+    #[serde(default, skip_serializing)]
+    pub sheet_metal_imports: sheet_metal::tables::Imports,
 }
 
 impl PartDocument {
@@ -123,6 +128,7 @@ impl PartDocument {
             sheet_metal: None,
             material_densities: Default::default(),
             material_looks: Default::default(),
+            sheet_metal_imports: Default::default(),
         }
     }
 

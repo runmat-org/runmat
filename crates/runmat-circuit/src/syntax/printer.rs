@@ -279,7 +279,7 @@ pub fn print_circuit(design: &Design) -> Print {
         return print_library(design);
     }
     let mut body: Vec<String> = Vec::new();
-    if design.root != "main" {
+    if design.root != "main" || design.written.defaults.contains("root") {
         body.push(format!("root = {}", name(&design.root)));
     }
     for (k, param) in &design.params {
@@ -291,11 +291,12 @@ pub fn print_circuit(design: &Design) -> Print {
                 "net class `{k}` is keyed by another name"
             )));
         }
-        body.push(format!(
-            "net_class {} = {}",
-            name(k),
-            record(&params_entries(&class.params, &[])?)
-        ));
+        let mut entries = params_entries(&class.params, &[])?;
+        in_written_order(
+            &mut entries,
+            design.written.order(&Written::key("net_class", None, k)),
+        );
+        body.push(format!("net_class {} = {}", name(k), record(&entries)));
     }
     for (k, interface) in &design.interfaces {
         let mut entries = vec![("members".to_string(), names(&interface.members))];
@@ -327,7 +328,7 @@ pub fn print_circuit(design: &Design) -> Print {
         if !body.is_empty() {
             body.push(String::new());
         }
-        body.push(print_sheet(sheet)?);
+        body.push(print_sheet(sheet, &design.written)?);
     }
     for sim in design.simulations.values() {
         if !body.is_empty() {
@@ -358,7 +359,7 @@ pub fn print_circuit(design: &Design) -> Print {
 }
 
 /// One `component` statement, as the sheet prints it.
-pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
+pub(crate) fn component_statement(component: &ComponentDecl, order: &[String]) -> Print {
     let (head, mut entries) = match &component.part {
         PartRef::Part(part) => (
             format!("component {} : {}", name(&component.name), name(part)),
@@ -390,6 +391,7 @@ pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
         entries.push(("properties".into(), record(&properties)));
     }
     entries.extend(params_entries(&component.params, COMPONENT_FIELDS)?);
+    in_written_order(&mut entries, order);
     Ok(if entries.is_empty() {
         head
     } else {
@@ -419,7 +421,7 @@ pub(crate) fn port_statement(port: &PortDecl) -> Print {
 }
 
 /// One `net` statement.
-pub(crate) fn net_statement(net: &NetDecl) -> Print {
+pub(crate) fn net_statement(net: &NetDecl, order: &[String]) -> Print {
     let mut entries = Vec::new();
     if let Some(class) = &net.class {
         entries.push(("class".to_string(), name(class)));
@@ -434,6 +436,7 @@ pub(crate) fn net_statement(net: &NetDecl) -> Print {
         &net.params,
         &["class", "global", "renamed_from"],
     )?);
+    in_written_order(&mut entries, order);
     Ok(if entries.is_empty() {
         format!("net {}", name(&net.name))
     } else {
@@ -540,7 +543,7 @@ pub(crate) fn blanket_statement(blanket: &BlanketDecl) -> Print {
     ))
 }
 
-pub(super) fn print_sheet(sheet: &SheetDef) -> Print {
+pub(super) fn print_sheet(sheet: &SheetDef, written: &Written) -> Print {
     let mut lines = Vec::new();
     for (k, param) in &sheet.params {
         lines.push(format!("param {} = {}", name(k), param_written(param)?));
@@ -549,10 +552,20 @@ pub(super) fn print_sheet(sheet: &SheetDef) -> Print {
         lines.push(port_statement(port)?);
     }
     for component in &sheet.components {
-        lines.push(component_statement(component)?);
+        lines.push(component_statement(
+            component,
+            written.order(&Written::key(
+                "component",
+                Some(&sheet.name),
+                &component.name,
+            )),
+        )?);
     }
     for net in &sheet.nets {
-        lines.push(net_statement(net)?);
+        lines.push(net_statement(
+            net,
+            written.order(&Written::key("net", Some(&sheet.name), &net.name)),
+        )?);
     }
     for bus in &sheet.buses {
         lines.push(bus_statement(bus)?);

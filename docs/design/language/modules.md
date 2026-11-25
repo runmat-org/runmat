@@ -109,10 +109,10 @@ A `.module` file holds declarations other files import, and nothing else: no geo
 |---|---|
 | Material | `material oak = { mass_density = 700 kg/m^3, elastic = { youngs_modulus = 11 GPa, poisson_ratio = 0.35 } }` |
 | Input or constant | `input wall_t : length = 3 mm` |
-| Feature definition | `feature_def boss { input h : length = 5 mm … }` |
+| Feature definition | `feature_def boss { input h : length = 5 mm … }`, called in a part as `boss(h = 8 mm)`; see [Feature definitions](/docs/mcad/part/features#feature-definitions) |
 | Weldment profile | `profile rect_20 : rect_tube = { width = 20 mm, height = 20 mm, wall = 1.5 mm }` |
-| Gauge or bend table | `table steel_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.519 mm }] }` |
-| Design or drafting rule | `rule min_wall : minimum_thickness = { value = 1.5 mm }` |
+| Gauge or bend table | `table steel_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.519 mm, bend_radius = 1.5 mm, k = 0.44 }] }`, named in a part's `sheet_metal`; see [Gauges and bend tables](/docs/mcad/guides/sheet-metal#gauges-and-bend-tables) |
+| Design or drafting rule | `rule min_wall : minimum_thickness = { value = 1.5 mm }`; a bend rule (`rule shop_k : k_factor = { k = 0.42 }`) is named in a part's `sheet_metal` |
 | Circuit library entry | `footprint`, `symbol` and `part`; see [Footprints](/docs/ecad/footprints#libraries) |
 
 A module exports every top-level declaration, and an importer names the ones it uses: `import { oak, "LDO-3V3" } from "../library/shop.module"`. A module may import other modules and pass names on with `export { s235 } from "./steel.module"`; an importer of the first module can then import `s235` from it.

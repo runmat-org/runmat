@@ -37,7 +37,22 @@ sheet_metal = { gauges = steel, gauge = "16", bend_table = din6935 }
 | `steel` | 3 to 28 | Manufacturers' Standard Gauge for sheet steel (16 gauge is 0.0598 in, 1.519 mm) |
 | `aluminum` | 8 to 24 | Brown & Sharpe gauge, $d = 0.005\,\text{in} \times 92^{(36-n)/39}$ (ASTM B258), to four decimal places of an inch |
 
-A built-in row bends at an inside radius equal to its thickness, with the DIN 6935 K-factor for that ratio, 0.325. A shop's own table is a CSV file in the project with the columns `gauge,thickness_mm,bend_radius_mm,k_factor`; choose **A table in the project** and name the file. An empty gauge goes back to each feature's own thickness and radius.
+A built-in row bends at an inside radius equal to its thickness, with the DIN 6935 K-factor for that ratio, 0.325. A shop's own table is a CSV file in the project with the columns `gauge,thickness_mm,bend_radius_mm,k_factor`; choose **A table in the project** and name the file.
+
+A shop's tables and bend rules can also live in a module, where every part imports them by name:
+
+```module
+table shop_gauges : gauge = { rows = [{ gauge = 16, thickness = 1.5 mm, bend_radius = 2 mm, k = 0.4 }] }
+table shop_bends : bend = { rows = [{ thickness = 1.5 mm, radius = 2 mm, angle = 90 deg, allowance = 3.6 mm }] }
+rule shop_k : k_factor = { k = 0.42 }
+```
+
+```part fragment
+import { shop_gauges, shop_k } from "./shop.module"
+sheet_metal = { gauges = shop_gauges, gauge = "16", bend_table = shop_k }
+```
+
+`gauges` names a `table : gauge`. `bend_table` names a `table : bend` or a bend `rule`: `k_factor` (`k`), `din6935`, `bend_deduction` or `bend_allowance` (`value`, a length per 90° bend). A name the part imports is read before the built-in tables and the project's files. An empty gauge goes back to each feature's own thickness and radius.
 
 **Bend table** sets the rule every bend develops by:
 

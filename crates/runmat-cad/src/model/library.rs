@@ -80,6 +80,7 @@ pub fn definition(def: &str, file_text: &str) -> Result<FeatureDef, String> {
                 params: document.inputs.clone(),
                 slots: Vec::new(),
                 features: document.features.clone(),
+                import: None,
             })
         }
     }

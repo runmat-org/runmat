@@ -346,7 +346,7 @@ pub fn regenerate_part_configured_in_files(
     )
 }
 
-fn parse_part_in_files(
+pub(crate) fn parse_part_in_files(
     path: &str,
     text: &str,
     files: &Files,

@@ -26,7 +26,7 @@ A part file declares one part: `part <name> { … }`. The name matches the file 
 | `link <kind> <item> to "<target>"` | a traceable link | [Links](/docs/mcad/part/regions-and-publish#links) |
 | `settings = { units, decimals, standard, tolerance }` | the units and decimals readouts use, the drafting standard and the ISO 2768-1 general tolerance | [Document settings](/docs/mcad/guides/model-a-part#document-settings) |
 | `sheet_metal = { gauges, gauge, bend_table, k }` | the gauge and bend rule every sheet body follows | [Gauges and bend tables](/docs/mcad/guides/sheet-metal#gauges-and-bend-tables) |
-| `feature_def <name> = { params, features }` | a reusable feature other parts insert with `library(def = …)` | [Library features and parts](/docs/mcad/part/features#library-features-and-parts) |
+| `feature_def <name> = { params, features }` | a reusable feature the part calls as `<name>(…)`; a module writes it as `feature_def <name> { … }` | [Feature definitions](/docs/mcad/part/features#feature-definitions) |
 
 ## `.assembly`
 

@@ -152,6 +152,14 @@ fn set_defaults(
     Ok(change)
 }
 
+/// The gauge tables, bend tables and bend rules the part imports from modules.
+fn imports(path: &str, text: &str, files: &Files) -> tables::Imports {
+    crate::runtime::parse_part_in_files(path, text, files)
+        .document
+        .map(|d| d.sheet_metal_imports)
+        .unwrap_or_default()
+}
+
 fn reader<'a>(path: &'a str, files: &'a Files) -> impl Fn(&str) -> Option<String> + 'a {
     move |reference: &str| files.get(&resolve_path(path, reference, files)).cloned()
 }
@@ -186,7 +194,8 @@ fn gauge(
             "Sheet bodies use their own thickness and radius".into(),
         ));
     }
-    let table = tables::gauge_table(&gauges, &reader(path, files)).map_err(model)?;
+    let table = tables::gauge_table(&gauges, &imports(path, text, files), &reader(path, files))
+        .map_err(model)?;
     let key = tables::gauge_key(&gauge);
     let row = table
         .rows
@@ -249,7 +258,8 @@ fn bend_table(
                     "name the bend table file, such as tables/aluminum-bends.csv",
                 ));
             }
-            let rule = tables::bend_rule(&file, &reader(path, files)).map_err(model)?;
+            let rule = tables::bend_rule(&file, &imports(path, text, files), &reader(path, files))
+                .map_err(model)?;
             let rows = match &rule {
                 runmat_cad::model::sheet_metal::BendRule::Table { table } => table.rows.len(),
                 _ => 0,

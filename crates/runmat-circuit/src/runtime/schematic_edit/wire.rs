@@ -355,7 +355,7 @@ fn name_net(e: &mut Editor, at: &Place, end: &End, name: &str) -> Result<(), Edi
             renamed_from: Some(old.clone()),
             ..decl.clone()
         };
-        let text = net_statement(&renamed).map_err(|e| EditError::new(e.0))?;
+        let text = net_statement(&renamed, &[]).map_err(|e| EditError::new(e.0))?;
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     }
     Ok(())
@@ -416,14 +416,17 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
         .any(|s| s.nets.iter().any(|n| n.name == rail && n.global));
     let flagged = |d: &NetDecl| d.params.contains_key("power_flag");
     if let Some(decl) = own.filter(|d| flag && !flagged(d)) {
-        let text = net_statement(&with_flag(decl.clone())).map_err(|e| EditError::new(e.0))?;
+        let text = net_statement(&with_flag(decl.clone()), &[]).map_err(|e| EditError::new(e.0))?;
         e.replace(decl.source.start as usize, decl.source.end as usize, text);
     } else if !declared {
         if let Some(local) = at.sheet.nets.iter().find(|n| n.name == rail) {
-            let text = net_statement(&with_flag(NetDecl {
-                global: true,
-                ..local.clone()
-            }))
+            let text = net_statement(
+                &with_flag(NetDecl {
+                    global: true,
+                    ..local.clone()
+                }),
+                &[],
+            )
             .map_err(|e| EditError::new(e.0))?;
             e.replace(local.source.start as usize, local.source.end as usize, text);
         } else {
@@ -435,7 +438,7 @@ pub(super) fn power_port(e: &mut Editor) -> Result<String, EditError> {
                 renamed_from: None,
                 source: Default::default(),
             });
-            let text = net_statement(&decl).map_err(|e| EditError::new(e.0))?;
+            let text = net_statement(&decl, &[]).map_err(|e| EditError::new(e.0))?;
             let block = e.block(&at.sheet.name)?;
             e.insert(&block, &["net", "component", "port"], &text);
         }

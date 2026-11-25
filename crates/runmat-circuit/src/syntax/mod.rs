@@ -56,6 +56,7 @@ pub use forms::*;
 pub use printer::*;
 pub(crate) mod values;
 
+pub(crate) use crate::ir::{in_written_order, Written};
 use crate::ir::{
     Binding, BlanketDecl, BusDecl, ComponentDecl, Connection, Design, DiffPairDecl, Endpoint,
     Fitting, HarnessDecl, InterfaceDef, NetClass, NetDecl, Param, ParamValue, PartRef, PortDecl,
@@ -163,6 +164,8 @@ type Read<T> = Result<T, FeaSyntaxDiagnostic>;
 struct Reader<'a> {
     path: &'a str,
     diagnostics: Vec<FeaSyntaxDiagnostic>,
+    /// The field order and defaults the source writes ([`crate::ir::Written`]).
+    written: crate::ir::Written,
 }
 
 impl Reader<'_> {
@@ -193,6 +196,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
     let mut reader = Reader {
         path,
         diagnostics: syntax.diagnostics.clone(),
+        written: Default::default(),
     };
     let mut design: Option<Design> = None;
     let mut loose_sheets = Vec::new();
@@ -305,6 +309,7 @@ pub fn parse_circuit(path: &str, source: &str) -> ParsedCircuit {
         }
     }
     design.uses = uses;
+    design.written = std::mem::take(&mut reader.written);
     ParsedCircuit {
         design: reader.diagnostics.is_empty().then_some(design),
         diagnostics: reader.diagnostics,
@@ -502,6 +507,7 @@ fn read_circuit(reader: &mut Reader<'_>, declaration: &ast::Declaration) -> Desi
             Statement::Assignment(assignment) if assignment.target() == [words::ROOT] => {
                 if let Some(root) = reader.note(word_of(assignment.value(), span)) {
                     design.root = root;
+                    reader.written.defaults.insert(words::ROOT.to_owned());
                 }
             }
             Statement::Value(value) => {
@@ -515,6 +521,10 @@ fn read_circuit(reader: &mut Reader<'_>, declaration: &ast::Declaration) -> Desi
                         }
                     }
                     words::NET_CLASS => {
+                        reader.written.fields.insert(
+                            crate::ir::Written::key(words::NET_CLASS, None, &name),
+                            field_names(value.value()),
+                        );
                         if let Some(params) = reader.note(read_params(value.value(), span, &key)) {
                             design.net_classes.insert(
                                 name.clone(),
@@ -580,6 +590,16 @@ fn read_sheet<H: Headed>(reader: &mut Reader<'_>, design: &mut Design, header: &
     design.sheets.insert(name, sheet);
 }
 
+/// The field names of a record value, in written order.
+fn field_names(value: Option<Expr>) -> Vec<String> {
+    match value {
+        Some(value @ Expr::Record(_)) => record_of(Some(value), Span::default())
+            .map(|fields| fields.into_iter().map(|(k, _)| k).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement: &Statement) {
     let span = statement.span();
     let key = reader.key(span);
@@ -587,6 +607,12 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
         Statement::Value(value) => {
             let word = value.keyword();
             let name = value.name().map(|n| n.text()).unwrap_or_default();
+            if word == words::COMPONENT || word == words::NET {
+                reader.written.fields.insert(
+                    crate::ir::Written::key(&word, Some(&sheet.name), &name),
+                    field_names(value.value()),
+                );
+            }
             let result: Read<()> = (|| {
                 match word.as_str() {
                     words::PARAM => {

@@ -404,3 +404,34 @@ fn use_lines_read_print_and_resolve() {
     )
     .is_err());
 }
+
+/// A parsed file prints as written: each record's fields in the author's order and the
+/// defaults the author wrote (`root = main`). The order is not part of the design.
+#[test]
+fn printing_keeps_written_field_order_and_written_defaults() {
+    let text = "circuit board {
+    root = main
+    net_class power = { track_width = \"0.40 mm\", clearance = \"0.20 mm\" }
+
+    sheet main {
+        component R1 : \"R0402-10K\" = { note = \"pull-up\", classes = [power] }
+        net VIN = { note = \"rail\", class = power }
+    }
+}
+";
+    let parsed = parse_circuit("board.circuit", text);
+    assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
+    let design = parsed.design.unwrap();
+    assert_eq!(print_circuit(&design).unwrap(), text);
+    // The printer's own order for a design built in code.
+    let mut built = design.clone();
+    built.written = Default::default();
+    assert_eq!(built, design);
+    let printed = print_circuit(&built).unwrap();
+    assert!(!printed.contains("root = main"), "{printed}");
+    assert!(
+        printed
+            .contains("net_class power = { clearance = \"0.20 mm\", track_width = \"0.40 mm\" }"),
+        "{printed}"
+    );
+}
