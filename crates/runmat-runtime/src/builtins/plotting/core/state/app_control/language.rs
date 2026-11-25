@@ -342,6 +342,7 @@ async fn construct(
             args = remaining;
         }
     }
+    let icon = super::button::prepare_icon(runtime, &work, args, name).await?;
     let edited = edit(
         &mut frame,
         args,
@@ -350,6 +351,9 @@ async fn construct(
         classic.then(classic::ControlRange::default),
         modern_editor,
     )?;
+    if let Some(icon) = icon {
+        frame.icon = icon;
+    }
     if matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup) && parent.is_none() {
         return Err(failure(name, "requires an explicit live parent"));
     }
@@ -602,6 +606,7 @@ pub(crate) async fn set(
             None => activation::clear_action(runtime, selection, role, name),
         };
     }
+    let icon = super::button::prepare_icon(runtime, &work, args, name).await?;
     let defer = runtime.graphics_callback_mutation().is_some();
     let ((), updated) = update_frame_with_properties(
         runtime,
@@ -610,6 +615,9 @@ pub(crate) async fn set(
         name,
         |frame| {
             let edited = edit(frame, args, None, name, classic_range, modern_editor)?;
+            if let Some(icon) = icon {
+                frame.icon = icon;
+            }
             require_editor_input(runtime, frame.editor_input, name)?;
             require_grid_scroll(runtime, frame, name)?;
             if edited.callback.is_some() || edited.editor_draft_callback.is_some() {
@@ -687,6 +695,7 @@ struct EditedControl<'a> {
     label_text: Option<&'a Value>,
     label_tooltip: Option<&'a Value>,
     label_user_data: Option<&'a Value>,
+    label_icon: Option<&'a Value>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
     #[cfg(any(test, feature = "app-ui"))]
@@ -774,6 +783,7 @@ impl EditedControl<'_> {
         if self.label_text.is_none()
             && self.label_tooltip.is_none()
             && self.label_user_data.is_none()
+            && self.label_icon.is_none()
         {
             retirement.disarm();
             return Ok(ControlProperties {
@@ -793,6 +803,7 @@ impl EditedControl<'_> {
             text: retain_label_value(runtime, self.label_text, name)?,
             tooltip: retain_label_value(runtime, self.label_tooltip, name)?,
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
+            icon: retain_label_value(runtime, self.label_icon, name)?,
             classic_range: self.classic_range,
             edit_field: self.edit_field,
             #[cfg(any(test, feature = "app-ui"))]
@@ -856,11 +867,43 @@ fn edit<'a>(
             }
         }
         match key.as_str() {
+            // The caller prepared the Icon through the uistyle ingress.
+            "icon" if !classic && super::button::has_icon_kind(frame.kind) => {
+                edited.label_icon = Some(value);
+            }
+            "iconalignment" if !classic && super::button::has_icon_kind(frame.kind) => {
+                frame.icon_alignment = super::button::parse_alignment(value, name)?;
+            }
             // Classic Style was selected and validated before editing the shared frame.
             "style" if classic && construction_parent.is_some() => {}
             "string" if classic => {
-                frame.text = classic::display_string(frame.kind, value, name)?;
+                if !super::choice::set_items(frame, value, name)? {
+                    frame.text = classic::display_string(frame.kind, value, name)?;
+                }
                 edited.label_text = Some(value);
+            }
+            "value" if classic && frame.kind.has_choice() => {
+                super::choice::set_value(frame, value, name)?;
+            }
+            "sliderstep" if classic => {
+                let step = super::choice::parse_slider_step(value, name)?;
+                if !super::choice::set_slider_step(frame, step) {
+                    classic_range
+                        .as_mut()
+                        .expect("classic control has a range")
+                        .slider_step = step;
+                    classic_range_changed = true;
+                }
+            }
+            "listboxtop" if classic => {
+                let first = super::choice::parse_listbox_top(value, name)?;
+                if !super::choice::set_listbox_top(frame, first) {
+                    classic_range
+                        .as_mut()
+                        .expect("classic control has a range")
+                        .listbox_top = first;
+                    classic_range_changed = true;
+                }
             }
             "callback" if classic && classic::supports_callback(frame.kind) => {
                 classic::validate_callback(frame.kind, value, name)?;

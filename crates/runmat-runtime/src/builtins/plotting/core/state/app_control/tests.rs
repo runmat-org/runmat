@@ -3201,6 +3201,94 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ))
         .unwrap();
         let push_identity = selected(push.value());
+        // uibutton Icon and IconAlignment through the uistyle icon ingress.
+        {
+            let selection = selected(push.value());
+            let icon_property =
+                |name| read(Some(&runtime), &selection, Some(name), "test").unwrap();
+            let assign = |name, value: Value| {
+                futures::executor::block_on(set(
+                    Some(&runtime),
+                    &selection,
+                    FunctionArgumentView::from_slice(&[Value::from(name), value]),
+                    "test",
+                ))
+            };
+            let painted_icon = || {
+                let guard = registry();
+                let state = selection.validate(&guard).unwrap();
+                let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+                let frame = state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap();
+                (frame.icon.clone(), frame.icon_alignment)
+            };
+            use runmat_plot::plots::{app_control::AppIconAlignment, figure::UiTableIcon};
+            assert_eq!(
+                icon_property("Icon"),
+                Value::CharArray(runmat_value::CharArray::new_row(""))
+            );
+            assert_eq!(
+                icon_property("IconAlignment"),
+                Value::CharArray(runmat_value::CharArray::new_row("left"))
+            );
+            assign("Icon", Value::from("success")).unwrap();
+            assert_eq!(icon_property("Icon"), Value::from("success"));
+            assert_eq!(painted_icon().0, Some(UiTableIcon::Success));
+            let pixels = Value::Tensor(
+                Tensor::new(
+                    (0..12).map(|i| f64::from(i) / 12.0).collect(),
+                    vec![2, 2, 3],
+                )
+                .unwrap(),
+            );
+            assign("Icon", pixels.clone()).unwrap();
+            assert_eq!(icon_property("Icon"), pixels);
+            assert!(
+                matches!(painted_icon().0, Some(UiTableIcon::Raster(image)) if image.size() == [2, 2])
+            );
+            // An image array of any size is accepted and scaled down to the
+            // renderer bound, keeping its aspect ratio; reading Icon returns
+            // the array as set.
+            let large = Value::Tensor(
+                Tensor::new(
+                    (0..300 * 400 * 3).map(|i| f64::from(i % 7) / 6.0).collect(),
+                    vec![300, 400, 3],
+                )
+                .unwrap(),
+            );
+            assign("Icon", large.clone()).unwrap();
+            assert_eq!(icon_property("Icon"), large);
+            assert!(
+                matches!(painted_icon().0, Some(UiTableIcon::Raster(image)) if image.size() == [128, 96])
+            );
+            for alignment in AppIconAlignment::ALL {
+                assign(
+                    "IconAlignment",
+                    Value::from(alignment.as_str().to_uppercase().as_str()),
+                )
+                .unwrap();
+                assert_eq!(painted_icon().1, alignment);
+                assert_eq!(
+                    icon_property("IconAlignment"),
+                    Value::CharArray(runmat_value::CharArray::new_row(alignment.as_str()))
+                );
+            }
+            assert!(assign("IconAlignment", Value::from("middle")).is_err());
+            assert!(assign("Icon", Value::from("none")).is_err());
+            assert!(assign("Icon", Value::from("https://example.invalid/a.png")).is_err());
+            assert!(assign("Icon", Value::from("icon.bmp")).is_err());
+            assert!(
+                painted_icon().0.is_some(),
+                "a refused Icon leaves the current one"
+            );
+            assign("Icon", Value::from("")).unwrap();
+            assert_eq!(painted_icon().0, None);
+            assign("IconAlignment", Value::from("left")).unwrap();
+        }
         let read_push = |property: &str| {
             read(
                 Some(&runtime),

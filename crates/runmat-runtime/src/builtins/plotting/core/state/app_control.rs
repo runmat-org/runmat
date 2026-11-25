@@ -253,6 +253,8 @@ struct ControlProperties {
     text: Option<callbacks::GraphicsValueToken>,
     tooltip: Option<callbacks::GraphicsValueToken>,
     user_data: Option<callbacks::GraphicsValueToken>,
+    /// The authored button Icon value; the frame holds the prepared icon.
+    icon: Option<callbacks::GraphicsValueToken>,
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
     #[cfg(any(test, feature = "app-ui"))]
@@ -270,6 +272,7 @@ impl ControlProperties {
             || self.text.is_some()
             || self.tooltip.is_some()
             || self.user_data.is_some()
+            || self.icon.is_some()
             || self.classic_range.is_some()
             || self.edit_field.is_some()
     }
@@ -287,6 +290,7 @@ impl ControlProperties {
             user_data: self
                 .user_data
                 .and_then(|user_data| current.user_data.replace(user_data)),
+            icon: self.icon.and_then(|icon| current.icon.replace(icon)),
             classic_range: self
                 .classic_range
                 .and_then(|range| current.classic_range.replace(range)),
@@ -1022,6 +1026,7 @@ pub(crate) fn read(
             Some(name) if name.eq_ignore_ascii_case("userdata") => {
                 entry.properties.user_data.clone()
             }
+            Some(name) if name.eq_ignore_ascii_case("icon") => entry.properties.icon.clone(),
             _ => None,
         };
         (
@@ -1121,6 +1126,15 @@ pub(crate) fn read(
                 })),
             }
         }
+        "icon" if button::has_icon(class, frame.kind) => match label_value {
+            Some(value) => value
+                .resolve_in_context(Some(runtime))
+                .ok_or_else(|| failure(builtin, "control value belongs to a retired runtime"))?,
+            None => Value::CharArray(runmat_value::CharArray::new_row("")),
+        },
+        "iconalignment" if button::has_icon(class, frame.kind) => Value::CharArray(
+            runmat_value::CharArray::new_row(frame.icon_alignment.as_str()),
+        ),
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
         "parent" => match parent {

@@ -1374,6 +1374,7 @@ impl PlotOverlay {
                     // on this one, even if it reused the same control slot.
                     let layer = ui.id().with(("app-controls", canvas_epoch));
                     // A replayed frame has no callback ingress binding.
+                    let icon_context = ui.ctx().clone();
                     app_geometry = crate::overlay::app_control::paint_tree_with_editors(
                         ui,
                         viewport,
@@ -1382,6 +1383,7 @@ impl PlotOverlay {
                         figure.ui_tables(),
                         &grid_axes,
                         &self.theme,
+                        &|image| self.table_icon_textures.texture(&icon_context, image),
                         app_input.map(|(attempt, _)| attempt),
                         canvas_epoch.is_some(),
                         |activation| {

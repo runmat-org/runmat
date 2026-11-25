@@ -19,9 +19,7 @@ pub(crate) const UI_FONT_MEDIUM: &str = "Inter Medium";
 /// Family name of the semibold UI face, used for bold control text.
 pub(crate) const UI_FONT_BOLD: &str = "Inter SemiBold";
 
-static INTER_REGULAR: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
-static INTER_MEDIUM: &[u8] = include_bytes!("../../assets/fonts/Inter-Medium.ttf");
-static INTER_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
+use crate::ui_font_data::{INTER_MEDIUM, INTER_REGULAR, INTER_SEMIBOLD};
 
 /// A new egui context for a plot overlay on any host: the UI font faces
 /// installed and the overlay's dark theme applied.

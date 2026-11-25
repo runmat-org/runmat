@@ -57,6 +57,62 @@ bg2.SelectedObject = r2;
 assert(r1.Value == 0 && r2.Value == 1 && c6.Value == 1);
 drawnow;
 disp('app-controls-native-classic');
+% Classic slider, list box and pop-up menu (R2026a uicontrol styles).
+f3 = figure('Name', 'Classic choices', 'Position', [700 300 380 260]);
+s1 = uicontrol(f3, 'Style', 'slider', 'Min', 0, 'Max', 10, 'Value', 4, 'Position', [20 220 200 20]);
+s2 = uicontrol(f3, 'Style', 'slider', 'Value', 0.7, 'Position', [340 20 20 200]);
+lb = uicontrol(f3, 'Style', 'listbox', 'String', {'Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'Black'}, ...
+    'Max', 2, 'Value', [2 4], 'Position', [20 20 140 120]);
+pm = uicontrol(f3, 'Style', 'popupmenu', 'String', 'sin|cos|tan', 'Value', 2, 'Position', [180 150 120 24]);
+uicontrol(f3, 'Style', 'popupmenu', 'String', {'Off'}, 'Enable', 'off', 'Position', [180 110 120 24]);
+assert(strcmp(s1.Style, 'slider') && s1.Value == 4 && isequal(s1.SliderStep, [0.01 0.1]));
+assert(isequal(lb.Value, [2 4]) && lb.ListboxTop == 1 && pm.Value == 2 && s2.Max == 1);
+lb.ListboxTop = 2;
+drawnow;
+disp('app-controls-native-choices');
+% uibutton Icon and IconAlignment (R2026a Button properties): predefined
+% icons, a truecolor array, an image file and an icon-only grayscale array.
+bf = uifigure('Name', 'Button icons', 'Position', [20 300 640 350]);
+[gx, gy] = meshgrid(linspace(0, 1, 24));
+img = cat(3, gx, gy, 0.6 * ones(24));
+imwrite(img, 'appui-icon.png');
+aligns = {'left', 'right', 'top', 'bottom', 'center', 'leftmargin', 'rightmargin'};
+icons = {'info', 'success', img, 'appui-icon.png', 'warning', 'question', 'error'};
+for k = 1:7
+    x = 20 + 155 * mod(k - 1, 4);
+    y = 230 - 90 * floor((k - 1) / 4);
+    b = uibutton(bf, 'Text', aligns{k}, 'Icon', icons{k}, 'IconAlignment', aligns{k}, 'Position', [x y 145 70]);
+    assert(strcmp(b.IconAlignment, aligns{k}));
+    if k == 4
+        assert(strcmp(b.Icon, 'appui-icon.png'));
+    end
+end
+gray = uibutton(bf, 'Text', '', 'Icon', repmat(linspace(0, 1, 16), 16, 1), 'Position', [485 140 145 70]);
+assert(isequal(size(gray.Icon), [16 16]) && strcmp(gray.IconAlignment, 'left'));
+% SVG Icon files, drawn by the same raster path, and an image array larger
+% than the renderer bound (scaled down to fit).
+fid = fopen('appui-check.svg', 'w');
+fprintf(fid, '%s', '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#16a34a"/><path d="M9 16.5l4.5 4.5 9.5-10" stroke="#ffffff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>');
+fclose(fid);
+fid = fopen('appui-text.svg', 'w');
+fprintf(fid, '%s', '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="28"><rect x="1" y="1" width="46" height="26" rx="6" fill="#2563eb"/><text x="24" y="19" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#ffffff">SVG</text></svg>');
+fclose(fid);
+svgCheck = uibutton(bf, 'Text', 'svg', 'Icon', 'appui-check.svg', 'Position', [20 50 145 70]);
+assert(strcmp(svgCheck.Icon, 'appui-check.svg'));
+uibutton(bf, 'Text', 'svg text', 'Icon', 'appui-text.svg', 'IconAlignment', 'top', 'Position', [175 50 145 70]);
+[lx, ly] = meshgrid(linspace(0, 1, 400), linspace(0, 1, 300));
+large = cat(3, lx, 1 - ly, 0.5 * ones(300, 400));
+big = uibutton(bf, 'Text', 'large', 'Icon', large, 'Position', [330 50 145 70]);
+assert(isequal(size(big.Icon), [300 400 3]));
+failed = false;
+try
+    uibutton(bf, 'Icon', 'none');
+catch
+    failed = true;
+end
+assert(failed);
+drawnow;
+disp('app-controls-native-icons');
 % The default look in both Figure themes: filled, outline, pressed and
 % disabled buttons; text, placeholder and disabled edit fields; check boxes
 % and a tab strip.

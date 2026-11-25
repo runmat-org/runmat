@@ -99,6 +99,8 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 target-lexicon = { workspace = true }
 image = { version = "0.24", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp", "ico"] }
+# SVG Icon files (uibutton, uistyle). Apache-2.0 OR MIT.
+resvg = { version = "0.45.1", default-features = false, features = ["text", "raster-images"] }
 calamine = { version = "0.37.0", features = ["chrono"] }
 zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
 zeroize.workspace = true

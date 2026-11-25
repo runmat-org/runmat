@@ -29,6 +29,7 @@ pub(crate) mod wgpu_compat;
 pub mod plots;
 pub mod presentation;
 pub mod scalar_legend;
+pub mod ui_font_data;
 pub use presentation::{PlotPresentationError, PresentationFailureKind};
 
 // Export capabilities

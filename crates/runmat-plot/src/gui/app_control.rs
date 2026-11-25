@@ -15,17 +15,28 @@ use egui::{
 };
 use runmat_value::GraphicsGridChild;
 
+#[path = "app_button_icon.rs"]
+mod app_button_icon;
+#[path = "app_choice.rs"]
+mod app_choice;
+
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AppControlActivation {
     pub slot: u32,
+    /// What a slider, list box or pop-up menu gesture chose.
+    pub choice: Option<runmat_value::GraphicsAppControlChoice>,
 }
 
 /// Compose child coordinates against their owning panel's content rectangle,
 /// and clip drawing and hit testing to all ancestor content rectangles.
 /// Read-only scene playback supplies no activation binding. Tooltip text is
 /// passive presentation and does not require a callable receiver.
+/// Looks up the texture the host prepared for a button's icon pixels.
+pub(crate) type IconTexture<'a> =
+    &'a dyn Fn(&std::sync::Arc<crate::plots::figure::UiTableRasterIcon>) -> Option<egui::TextureId>;
+
 pub fn paint_tree(
     ui: &mut egui::Ui,
     viewport: Rect,
@@ -122,6 +133,7 @@ pub(crate) fn paint_tree_with_editors(
     tables: &[UiTablePresentation],
     axes: &[(usize, AppGridPlacement)],
     figure_palette: &PlotThemeConfig,
+    icon_texture: IconTexture<'_>,
     scroll: Option<&AppGeometryAttempt>,
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
@@ -148,6 +160,7 @@ pub(crate) fn paint_tree_with_editors(
         tables: &'a [UiTablePresentation],
         axes: &'a [(usize, AppGridPlacement)],
         figure_palette: &'a PlotThemeConfig,
+        icon_texture: IconTexture<'a>,
         grid_theme_background: std::cell::OnceCell<[u8; 3]>,
         control_colors: std::cell::OnceCell<ControlColors>,
         scroll: Option<&'a AppGeometryAttempt>,
@@ -501,16 +514,35 @@ pub(crate) fn paint_tree_with_editors(
                     frame.parent_slot,
                 )
                 .is_none();
-            if let Some(input) = paint_clipped(
-                ui,
-                bounds,
-                clip,
-                self.layer,
-                frame,
-                interactive,
-                self.control_colors
-                    .get_or_init(|| ControlColors::from_palette(self.figure_palette)),
-            ) {
+            let colors = *self
+                .control_colors
+                .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+            let input = if frame.choice.is_some() {
+                let painted =
+                    app_choice::paint(ui, bounds, clip, self.layer, frame, interactive, &colors);
+                if let Some(list) = painted.popup_list {
+                    self.geometry.record_input_extension(
+                        frame.slot,
+                        [list.min.x, list.min.y, list.max.x, list.max.y],
+                    );
+                }
+                if let Some(choice) = painted.activation.and_then(|input| input.choice) {
+                    self.geometry.record_choice(frame.slot, choice);
+                }
+                painted.activation
+            } else {
+                paint_clipped(
+                    ui,
+                    bounds,
+                    clip,
+                    self.layer,
+                    frame,
+                    interactive,
+                    &colors,
+                    self.icon_texture,
+                )
+            };
+            if let Some(input) = input {
                 if eligible {
                     // Raw egui click responses don't give a custom widget
                     // focus. Use the admitted primary activation to select
@@ -702,6 +734,7 @@ pub(crate) fn paint_tree_with_editors(
         tables,
         axes,
         figure_palette,
+        icon_texture,
         grid_theme_background: Default::default(),
         control_colors: Default::default(),
         scroll,
@@ -986,6 +1019,7 @@ fn paint_clipped(
     frame: &AppControlFrame,
     interactive: bool,
     colors: &ControlColors,
+    icon_texture: IconTexture<'_>,
 ) -> Option<AppControlActivation> {
     // Keep the component anchored to the figure even when only part is on
     // screen. The exact clipped rectangle also bounds its hit target.
@@ -1133,16 +1167,41 @@ fn paint_clipped(
         let text_rect = Rect::from_min_max(pos2(text_left, rect.top()), rect.max);
         let text_painter = painter.with_clip_rect(clip);
         let galley = control_galley(&text_painter, frame, color, Some(rect.width()));
-        let origin = control_text_origin(text_rect, frame, styled_text_bounds(frame, &galley));
+        let bounds = styled_text_bounds(frame, &galley);
+        let mut origin = control_text_origin(text_rect, frame, bounds);
+        let button = matches!(
+            frame.kind,
+            AppControlKind::PushButton | AppControlKind::StateButton { .. }
+        );
+        let icon = frame.icon.as_ref().filter(|_| button).and_then(|icon| {
+            let padding = control_padding(frame);
+            let content = rect.shrink2(vec2(padding, 2.0));
+            let text = (!frame.text.is_empty())
+                .then(|| bounds.translate(origin.to_vec2()))
+                .filter(|text| text.width() > 0.0);
+            app_button_icon::place(frame, content, text).map(|placed| (icon, placed))
+        });
+        if let Some((icon, placed)) = &icon {
+            origin += placed.text_offset;
+            if placed.behind_text {
+                app_button_icon::paint(&text_painter, icon, placed.icon, icon_texture);
+            }
+        }
         for &offset in control_text_fills(frame, galley_font(&galley)) {
             text_painter.galley(origin + offset, galley.clone(), color);
+        }
+        if let Some((icon, placed)) = icon.filter(|(_, placed)| !placed.behind_text) {
+            app_button_icon::paint(&text_painter, icon, placed.icon, icon_texture);
         }
     }
     // State changes are performed by the Runtime owner. Painting a pressed
     // appearance never writes a value or fires a callback on its own.
     response
         .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
-        .then_some(AppControlActivation { slot: frame.slot })
+        .then_some(AppControlActivation {
+            slot: frame.slot,
+            choice: None,
+        })
 }
 
 fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -> Pos2 {
@@ -1332,7 +1391,13 @@ fn measure_control(
                 GridMeasure::HeightAtWidth(width) => Some(width as f32),
             };
             let galley = control_galley(painter, frame, Color32::WHITE, width);
-            let size = styled_text_bounds(frame, &galley).size();
+            let mut size = styled_text_bounds(frame, &galley).size();
+            if matches!(
+                frame.kind,
+                AppControlKind::PushButton | AppControlKind::StateButton { .. }
+            ) {
+                size = app_button_icon::natural_extent(frame, size);
+            }
             Some(match query {
                 GridMeasure::NaturalWidth => {
                     f64::from(size.x + 2.0 * control_padding(frame) + check_mark_gutter(frame))

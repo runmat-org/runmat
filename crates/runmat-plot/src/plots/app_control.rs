@@ -179,6 +179,46 @@ impl AppVerticalAlignment {
     }
 }
 
+/// Button IconAlignment (R2026a Button properties page). Left, right, top
+/// and bottom place the icon next to the text; the margins place it at the
+/// button edge; center places it behind the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppIconAlignment {
+    #[default]
+    Left,
+    Right,
+    Center,
+    LeftMargin,
+    RightMargin,
+    Top,
+    Bottom,
+}
+
+impl AppIconAlignment {
+    pub const ALL: [Self; 7] = [
+        Self::Left,
+        Self::Right,
+        Self::Center,
+        Self::LeftMargin,
+        Self::RightMargin,
+        Self::Top,
+        Self::Bottom,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Center => "center",
+            Self::LeftMargin => "leftmargin",
+            Self::RightMargin => "rightmargin",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppFontWeight {
@@ -257,6 +297,16 @@ pub struct AppControlFrame {
     #[serde(default, skip_serializing_if = "super::app_grid::is_false")]
     pub grid_background_from_theme: bool,
     pub alignment: AppTextAlignment,
+    /// Slider, list box and pop-up menu state. Present exactly for those
+    /// classic styles, which are selected-only.
+    #[serde(skip)]
+    pub choice: Option<AppChoiceState>,
+    /// Button Icon: a predefined status icon or prepared pixels. The
+    /// Runtime owner resolves files and arrays; hosts paint pixels only.
+    #[serde(skip)]
+    pub icon: Option<super::figure::UiTableIcon>,
+    #[serde(skip)]
+    pub icon_alignment: AppIconAlignment,
     #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
     pub label_text_style: AppLabelTextStyle,
     pub wrap: bool,
@@ -445,6 +495,9 @@ impl AppControlFrame {
             background_color: None,
             grid_background_from_theme: false,
             alignment,
+            choice: AppChoiceState::defaults(kind),
+            icon: None,
+            icon_alignment: AppIconAlignment::default(),
             label_text_style: AppLabelTextStyle::default(),
             wrap: false,
             visible: true,
