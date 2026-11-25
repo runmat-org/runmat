@@ -1,4 +1,5 @@
-//! Ordinary selected additive arithmetic on two issued binary16 arrays.
+//! Ordinary selected elementwise arithmetic (plus, minus, times, rdivide,
+//! ldivide) on two issued binary16 arrays.
 
 use super::{
     allocation, issue_with_receipt,
@@ -15,20 +16,26 @@ use crate::{
     BuiltinResult, RuntimeError,
 };
 use runmat_builtins::{
-    BuiltinErrorDescriptor, MINUS_ERROR_INVALID_ARGUMENT, MINUS_ERROR_INVALID_INPUT,
+    BuiltinErrorDescriptor, LDIVIDE_ERROR_INVALID_ARGUMENT, LDIVIDE_ERROR_INVALID_INPUT,
+    LDIVIDE_ERROR_SIZE_MISMATCH, MINUS_ERROR_INVALID_ARGUMENT, MINUS_ERROR_INVALID_INPUT,
     MINUS_ERROR_SIZE_MISMATCH, PLUS_ERROR_INVALID_ARGUMENT, PLUS_ERROR_INVALID_INPUT,
-    PLUS_ERROR_SIZE_MISMATCH,
+    PLUS_ERROR_SIZE_MISMATCH, RDIVIDE_ERROR_INVALID_ARGUMENT, RDIVIDE_ERROR_INVALID_INPUT,
+    RDIVIDE_ERROR_SIZE_MISMATCH, TIMES_ERROR_INVALID_ARGUMENT, TIMES_ERROR_INVALID_INPUT,
+    TIMES_ERROR_SIZE_MISMATCH,
 };
 use runmat_types::geometry::ConcreteBroadcastDimensions;
 use runmat_value::{Binary16, ComplexElement, ExactArrayStorage, HalfArray, SharedShape, Value};
 
 #[derive(Clone, Copy)]
-pub(crate) enum HalfAdditive {
+pub(crate) enum HalfArithmetic {
     Add,
     Subtract,
+    Multiply,
+    RightDivide,
+    LeftDivide,
 }
 
-impl HalfAdditive {
+impl HalfArithmetic {
     pub(crate) fn accepts(
         self,
         left: &Value,
@@ -166,10 +173,49 @@ impl HalfAdditive {
         Ok(rooted)
     }
 
+    /// One real result. Each operation is exact or correctly rounded in
+    /// binary64 (a product of two binary16 values is exact; binary64 has more
+    /// than 2*11+2 significand bits, so quotient double rounding is
+    /// innocuous), followed by one round to binary16.
     fn component(self, left: Binary16, right: Binary16) -> Binary16 {
         match self {
             Self::Add => left + right,
             Self::Subtract => left - right,
+            Self::Multiply => rounded(left, right, |a, b| a * b),
+            Self::RightDivide => rounded(left, right, |a, b| a / b),
+            Self::LeftDivide => rounded(right, left, |a, b| a / b),
+        }
+    }
+
+    /// One complex result. A real operand scales both components of the
+    /// other (no cross terms), as in single and double arithmetic.
+    fn complex_component(
+        self,
+        (left, left_real): (ComplexElement<Binary16>, bool),
+        (right, right_real): (ComplexElement<Binary16>, bool),
+    ) -> ComplexElement<Binary16> {
+        let (ComplexElement(ar, ai), ComplexElement(br, bi)) = (left, right);
+        match self {
+            Self::Add | Self::Subtract => {
+                ComplexElement(self.component(ar, br), self.component(ai, bi))
+            }
+            Self::Multiply if right_real => ComplexElement(
+                self.component(ar, br),
+                self.component(ai, br),
+            ),
+            Self::Multiply if left_real => ComplexElement(
+                self.component(ar, br),
+                self.component(ar, bi),
+            ),
+            Self::Multiply => {
+                let (a, b, c, d) = (ar.to_f64(), ai.to_f64(), br.to_f64(), bi.to_f64());
+                ComplexElement(
+                    narrow(a * c - b * d),
+                    narrow(a * d + b * c),
+                )
+            }
+            Self::RightDivide => complex_quotient((left, left_real), (right, right_real)),
+            Self::LeftDivide => complex_quotient((right, right_real), (left, left_real)),
         }
     }
 
@@ -181,6 +227,15 @@ impl HalfAdditive {
             (Self::Subtract, Problem::Argument) => ("minus", &MINUS_ERROR_INVALID_ARGUMENT),
             (Self::Subtract, Problem::Input) => ("minus", &MINUS_ERROR_INVALID_INPUT),
             (Self::Subtract, Problem::Size) => ("minus", &MINUS_ERROR_SIZE_MISMATCH),
+            (Self::Multiply, Problem::Argument) => ("times", &TIMES_ERROR_INVALID_ARGUMENT),
+            (Self::Multiply, Problem::Input) => ("times", &TIMES_ERROR_INVALID_INPUT),
+            (Self::Multiply, Problem::Size) => ("times", &TIMES_ERROR_SIZE_MISMATCH),
+            (Self::RightDivide, Problem::Argument) => ("rdivide", &RDIVIDE_ERROR_INVALID_ARGUMENT),
+            (Self::RightDivide, Problem::Input) => ("rdivide", &RDIVIDE_ERROR_INVALID_INPUT),
+            (Self::RightDivide, Problem::Size) => ("rdivide", &RDIVIDE_ERROR_SIZE_MISMATCH),
+            (Self::LeftDivide, Problem::Argument) => ("ldivide", &LDIVIDE_ERROR_INVALID_ARGUMENT),
+            (Self::LeftDivide, Problem::Input) => ("ldivide", &LDIVIDE_ERROR_INVALID_INPUT),
+            (Self::LeftDivide, Problem::Size) => ("ldivide", &LDIVIDE_ERROR_SIZE_MISMATCH),
         };
         let mut error = crate::build_runtime_error(format!("{}: {detail}", descriptor.message))
             .with_builtin(name)
@@ -192,13 +247,47 @@ impl HalfAdditive {
     }
 }
 
+/// Round one binary64 result to binary16. A NaN operand keeps its payload
+/// and sign (quieted); an invalid operation gives the default quiet NaN.
+fn rounded(left: Binary16, right: Binary16, apply: impl FnOnce(f64, f64) -> f64) -> Binary16 {
+    for operand in [left, right] {
+        if operand.is_nan() {
+            return Binary16::from_bits(operand.to_bits() | 0x0200);
+        }
+    }
+    narrow(apply(left.to_f64(), right.to_f64()))
+}
+
+fn narrow(value: f64) -> Binary16 {
+    if value.is_nan() {
+        Binary16::from_bits(0x7e00)
+    } else {
+        Binary16::from_f64(value)
+    }
+}
+
+/// numerator / denominator in binary64, rounded once per component.
+fn complex_quotient(
+    (numerator, _): (ComplexElement<Binary16>, bool),
+    (denominator, denominator_real): (ComplexElement<Binary16>, bool),
+) -> ComplexElement<Binary16> {
+    let (a, b) = (numerator.0.to_f64(), numerator.1.to_f64());
+    let (c, d) = (denominator.0.to_f64(), denominator.1.to_f64());
+    if denominator_real {
+        return ComplexElement(narrow(a / c), narrow(b / c));
+    }
+    // Every binary16 magnitude squared lies well inside binary64's range.
+    let scale = c * c + d * d;
+    ComplexElement(narrow((a * c + b * d) / scale), narrow((b * c - a * d) / scale))
+}
+
 enum Problem {
     Argument,
     Input,
     Size,
 }
 
-impl HalfAdditive {
+impl HalfArithmetic {
     async fn promote(
         self,
         runtime: Option<&RuntimeContext>,
@@ -263,7 +352,7 @@ impl<'a> Components<'a> {
 }
 
 struct Pair<'a> {
-    operation: HalfAdditive,
+    operation: HalfArithmetic,
     left: Components<'a>,
     right: Components<'a>,
 }
@@ -301,12 +390,14 @@ impl Pair<'_> {
             Some((self.left.element(left)?, self.right.element(right)?))
         };
         let array = if self.is_complex() {
+            let left_real = matches!(self.left, Components::Real(_));
+            let right_real = matches!(self.right, Components::Real(_));
             let values = write_components(runtime, receipt, budget, check, count, |index| {
-                let (ComplexElement(ar, ai), ComplexElement(br, bi)) = operands(index)?;
-                Some(ComplexElement(
-                    self.operation.component(ar, br),
-                    self.operation.component(ai, bi),
-                ))
+                let (left, right) = operands(index)?;
+                Some(
+                    self.operation
+                        .complex_component((left, left_real), (right, right_real)),
+                )
             })
             .await?;
             HalfArray::from_shared_complex(shape, values)

@@ -16,7 +16,7 @@ mod binary;
 mod ingress;
 mod mask;
 mod output;
-pub(crate) use binary::HalfAdditive;
+pub(crate) use binary::HalfArithmetic;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
 pub(crate) use mask::HalfMask;

@@ -110,8 +110,16 @@ pub(super) fn execute_retained<'a>(
     let first_execution = execution.fork();
     let first_context = context.clone();
     let first = futures::future::lazy(move |_| {
+        // Half values have no placement-selected or prepared host numeric
+        // route: a call with a half operand is never admitted to one, so its
+        // canonical body runs the ordinary half implementation.
+        let half_operand = first_execution
+            .iter()
+            .any(|value| crate::execution::half::prototype(value).is_some());
         let sink = match (observation, implementation, authority) {
-            (Some(observation), SelectedImplementation::Canonical(binding), Some(authority)) => {
+            (Some(observation), SelectedImplementation::Canonical(binding), Some(authority))
+                if !half_operand =>
+            {
                 observation.sink(binding, authority, requested_outputs)
             }
             _ => None,
