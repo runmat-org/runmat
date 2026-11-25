@@ -87,6 +87,7 @@ pub(super) fn paint_menu_bar(
     mnemonic: Option<SelectedMenuMnemonic>,
 ) -> Option<MenuPaint> {
     state.bind_epoch(epoch);
+    let _style = crate::overlay::app_control::MenuStyleScope::push(ctx, theme);
     let viewport = ctx.screen_rect();
     if !viewport.is_positive()
         || !bar
@@ -473,6 +474,7 @@ impl OpenContextPopup {
         theme: &crate::styling::PlotThemeConfig,
         interactive: bool,
     ) -> Option<MenuPaint> {
+        let _style = crate::overlay::app_control::MenuStyleScope::push(ctx, theme);
         let viewport = ctx.screen_rect();
         if !viewport.is_positive() || !self.is_current() {
             return None;

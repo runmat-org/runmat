@@ -2,10 +2,10 @@
 
 use serde::Deserialize;
 use wasm_bindgen::closure::Closure;
-use wasm_bindgen::{Clamped, JsCast, JsValue};
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use wasm_bindgen_test::wasm_bindgen_test;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+use web_sys::HtmlCanvasElement;
 
 #[path = "support/symptom_regressions_shared.rs"]
 mod shared;
@@ -600,8 +600,9 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         assert_eq!(receipt.presentation, GraphicsPresentation::Presented);
         assert_eq!(receipt.callbacks, GraphicsCallbackReceipt::Deferred);
         assert_eq!(operation.disposition(), GraphicsFlushDisposition::Published);
-        wait_for_animation_frame().await;
-        let (nonzero, colors) = rendered_pixel_stats(&canvas);
+        // Encode before yielding: the canvas holds the frame only until
+        // the presenting task ends.
+        let (nonzero, colors) = rendered_pixel_stats(&canvas).await;
         assert!(nonzero > 0, "real canvas received a frame");
         assert!(colors > 1, "real plotted scene, not only a blank canvas");
 
@@ -1243,57 +1244,48 @@ fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
     canvas
 }
 
-async fn wait_for_animation_frame() {
-    let window = web_sys::window().expect("browser window");
-    let promise = js_sys::Promise::new(&mut |resolve, reject| {
-        let callback = Closure::once_into_js(move |_timestamp: f64| {
-            let _ = resolve.call0(&JsValue::UNDEFINED);
+/// Count nonzero pixels and sampled colors of the presented canvas. The
+/// canvas is encoded with `toDataURL` in the calling task, before any await:
+/// under headless SwiftShader WebGPU, `drawImage` from a WebGPU canvas reads
+/// zeros, and the canvas keeps the frame only until the presenting task ends.
+async fn rendered_pixel_stats(canvas: &HtmlCanvasElement) -> (usize, usize) {
+    let url = canvas.to_data_url().expect("encode the presented canvas");
+    let decode = js_sys::Function::new_with_args(
+        "url",
+        r#"
+        const image = new Image();
+        image.src = url;
+        return image.decode().then(() => {
+            const copy = document.createElement('canvas');
+            copy.width = image.width;
+            copy.height = image.height;
+            const context = copy.getContext('2d');
+            context.drawImage(image, 0, 0);
+            const data = context.getImageData(0, 0, copy.width, copy.height).data;
+            let nonzero = 0;
+            const seen = new Set();
+            for (let i = 0, pixel = 0; i < data.length; i += 4, pixel += 1) {
+                if (data[i] || data[i + 1] || data[i + 2] || data[i + 3]) {
+                    nonzero += 1;
+                }
+                if (pixel % 64 === 0) {
+                    seen.add(`${data[i]},${data[i + 1]},${data[i + 2]},${data[i + 3]}`);
+                }
+            }
+            return [nonzero, seen.size];
         });
-        if let Err(err) = window.request_animation_frame(callback.unchecked_ref()) {
-            let _ = reject.call1(&JsValue::UNDEFINED, &err);
-        }
-    });
-    JsFuture::from(promise)
-        .await
-        .expect("wait for animation frame");
-}
-
-fn rendered_pixel_stats(canvas: &HtmlCanvasElement) -> (usize, usize) {
-    let document = web_sys::window()
-        .expect("browser window")
-        .document()
-        .expect("browser document");
-    let readback_canvas = document
-        .create_element("canvas")
-        .expect("create readback canvas")
-        .dyn_into::<HtmlCanvasElement>()
-        .expect("created element is a canvas");
-    readback_canvas.set_width(canvas.width());
-    readback_canvas.set_height(canvas.height());
-    let context = readback_canvas
-        .get_context("2d")
-        .expect("get 2d context result")
-        .expect("2d context is available")
-        .dyn_into::<CanvasRenderingContext2d>()
-        .expect("context is 2d");
-    context
-        .draw_image_with_html_canvas_element(canvas, 0.0, 0.0)
-        .expect("copy rendered canvas into readback canvas");
-    let image_data = context
-        .get_image_data(0.0, 0.0, canvas.width() as f64, canvas.height() as f64)
-        .expect("read rendered pixels");
-    let Clamped(data) = image_data.data();
-    let nonzero_pixels = data
-        .chunks_exact(4)
-        .filter(|pixel| pixel.iter().any(|component| *component != 0))
-        .count();
-    let mut sampled_colors = std::collections::BTreeSet::new();
-    for (idx, pixel) in data.chunks_exact(4).enumerate() {
-        if idx % 64 == 0 {
-            sampled_colors.insert([pixel[0], pixel[1], pixel[2], pixel[3]]);
-        }
-    }
-    (nonzero_pixels, sampled_colors.len())
+        "#,
+    );
+    let promise = decode
+        .call1(&JsValue::NULL, &url.into())
+        .expect("decode the canvas PNG")
+        .dyn_into::<js_sys::Promise>()
+        .expect("decode returns a promise");
+    let stats = js_sys::Array::from(&JsFuture::from(promise).await.expect("decoded PNG"));
+    (
+        stats.get(0).as_f64().unwrap_or(0.0) as usize,
+        stats.get(1).as_f64().unwrap_or(0.0) as usize,
+    )
 }
 
 fn js_error_text(value: &JsValue) -> String {
@@ -1464,7 +1456,7 @@ async fn surface_animation_loop_presents_without_runtime_error() {
         .await
         .expect("initialize wasm runtime");
     let canvas = create_canvas(640, 480);
-    let (blank_nonzero, blank_colors) = rendered_pixel_stats(&canvas);
+    let (blank_nonzero, blank_colors) = rendered_pixel_stats(&canvas).await;
     assert_eq!(blank_nonzero, 0, "new canvas should start transparent");
     assert_eq!(
         blank_colors, 1,
@@ -1517,8 +1509,7 @@ disp(1);
         "surf animation loop produced unexpected stdout: {stdout_text:?}"
     );
     runmat_wasm::present_surface(surface_id).expect("present bound plot surface");
-    wait_for_animation_frame().await;
-    let (nonzero_pixels, sampled_colors) = rendered_pixel_stats(&canvas);
+    let (nonzero_pixels, sampled_colors) = rendered_pixel_stats(&canvas).await;
     assert!(
         nonzero_pixels > (canvas.width() as usize * canvas.height() as usize) / 2,
         "surf animation rendered too few nonzero pixels: {nonzero_pixels}"

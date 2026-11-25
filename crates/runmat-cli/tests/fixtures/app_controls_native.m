@@ -75,6 +75,9 @@ end
 tg.SelectedTab = t2;
 delete(lbl);
 assert(~isvalid(lbl) && isempty(findobj(fig, 'Tag', 'gainLabel')));
+open(cm, 150, 360);
+figure(f2);
+plot(1:10, (1:10).^2);
 drawnow;
 disp('app-controls-native-updated');
 if holdSeconds > 0

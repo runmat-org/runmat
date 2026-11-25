@@ -10,6 +10,7 @@
 use crate::context::SharedWgpuContext;
 use crate::core::plot_renderer::{PlotRenderConfig, PlotRenderer, RenderTarget};
 use crate::core::{camera::MouseButton as CameraMouseButton, CameraController, PlotEvent};
+use crate::device_loss::{DeviceLoss, LossGate};
 use crate::geometry_scene::{
     GeometryScenePickIndex, GeometryScenePickRequest, GeometryScenePickResult,
     GeometryScenePresentation,
@@ -149,6 +150,8 @@ pub enum WebRendererError {
     SurfaceFrame(#[from] wgpu::SurfaceError),
     #[error("rendering failed: {0}")]
     Render(String),
+    #[error("the WebGPU device was lost: {0}")]
+    DeviceLost(String),
 }
 
 /// Owns the WGPU instance/surface backing a `<canvas>` so wasm callers can
@@ -157,6 +160,9 @@ pub struct WebRenderer {
     canvas: WebCanvas,
     surface: wgpu::Surface<'static>,
     access: runmat_accelerate_api::WgpuDeviceAccess,
+    instance: Arc<wgpu::Instance>,
+    device_loss: Rc<std::cell::RefCell<DeviceLoss<LossReplacement>>>,
+    loss_watch: Option<wasm_bindgen::closure::Closure<dyn FnMut(wasm_bindgen::JsValue)>>,
     #[cfg(feature = "egui-overlay")]
     adapter_flags: wgpu::DownlevelFlags,
     surface_config: wgpu::SurfaceConfiguration,
@@ -203,6 +209,9 @@ pub struct WebRenderer {
     #[cfg(feature = "egui-overlay")]
     overlay: Option<WebOverlayState>,
 }
+
+/// A device created after the renderer's device was lost.
+type LossReplacement = (runmat_accelerate_api::WgpuDeviceAccess, Arc<wgpu::Adapter>);
 
 struct SelectedFigureFrame {
     owner: Weak<()>,
@@ -432,6 +441,9 @@ impl WebRenderer {
             canvas,
             surface,
             access: access.clone(),
+            instance,
+            device_loss: Default::default(),
+            loss_watch: None,
             surface_config,
             plot_renderer,
             camera_controller: CameraController::new(),
@@ -481,7 +493,166 @@ impl WebRenderer {
             overlay,
         };
         access.with_shared(|emission| renderer.sync_renderer_config(emission))?;
+        renderer.watch_device_loss();
         Ok(renderer)
+    }
+
+    /// Follow the `lost` promise of the device configured on this canvas, so
+    /// a later present can report the loss and move to a new device instead
+    /// of issuing GPU calls on a lost device (which aborts the module).
+    fn watch_device_loss(&mut self) {
+        use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+        let context = match &self.canvas {
+            WebCanvas::Html(canvas) => canvas.get_context("webgpu"),
+            WebCanvas::Offscreen(canvas) => canvas.get_context("webgpu"),
+        };
+        let field = |object: &JsValue, name: &str| {
+            js_sys::Reflect::get(object, &JsValue::from_str(name)).ok()
+        };
+        let lost = context.ok().flatten().and_then(|context| {
+            let context = JsValue::from(context);
+            let get = field(&context, "getConfiguration")?
+                .dyn_into::<js_sys::Function>()
+                .ok()?;
+            let configuration = get.call0(&context).ok()?;
+            let device = field(&configuration, "device")?;
+            field(&device, "lost")?.dyn_into::<js_sys::Promise>().ok()
+        });
+        let Some(lost) = lost else {
+            debug!("runmat_plot/web: the canvas exposes no configured device; device loss is not watched");
+            self.loss_watch = None;
+            return;
+        };
+        let generation = self.device_loss.borrow().generation();
+        let state = Rc::downgrade(&self.device_loss);
+        let closure = Closure::<dyn FnMut(JsValue)>::new(move |info: JsValue| {
+            let text = |name| {
+                js_sys::Reflect::get(&info, &JsValue::from_str(name))
+                    .ok()
+                    .and_then(|value| value.as_string())
+                    .unwrap_or_default()
+            };
+            let message = format!("reason '{}': {}", text("reason"), text("message"));
+            warn!("runmat_plot/web: WebGPU device lost ({message})");
+            if let Some(state) = state.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    state.mark_lost(generation, message);
+                }
+            }
+        });
+        let _ = lost.then(&closure);
+        self.loss_watch = Some(closure);
+    }
+
+    /// The device access for GPU work, after the device-loss gate. A lost
+    /// device yields an error until a new device is ready; the first call
+    /// after that moves the renderer onto it.
+    fn live_access(&mut self) -> Result<runmat_accelerate_api::WgpuDeviceAccess, WebRendererError> {
+        let gate = self.device_loss.borrow_mut().gate();
+        match gate {
+            LossGate::Live => {}
+            LossGate::StartRecreation(message) => {
+                self.start_device_recreation();
+                return Err(WebRendererError::DeviceLost(format!(
+                    "{message}; a new device is being created for the next present"
+                )));
+            }
+            LossGate::Recreating(message) => {
+                return Err(WebRendererError::DeviceLost(format!(
+                    "{message}; the new device is not ready yet"
+                )));
+            }
+            LossGate::Failed(error) => {
+                return Err(WebRendererError::DeviceLost(format!(
+                    "creating a new device failed ({error}); the next present tries again"
+                )));
+            }
+            LossGate::Rebuild((access, adapter)) => self.rebuild_on_device(access, adapter)?,
+        }
+        Ok(self.access.clone())
+    }
+
+    fn start_device_recreation(&self) {
+        let instance = self.instance.clone();
+        let power_preference = self.options.power_preference;
+        let state = Rc::downgrade(&self.device_loss);
+        wasm_bindgen_futures::spawn_local(async move {
+            let outcome = async {
+                let adapter = instance
+                    .request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference,
+                        compatible_surface: None,
+                        force_fallback_adapter: false,
+                    })
+                    .await
+                    .ok_or_else(|| WebRendererError::AdapterUnavailable.to_string())?;
+                let limits = adapter.limits();
+                let (device, queue) = adapter
+                    .request_device(
+                        &crate::wgpu_compat::device_descriptor(
+                            Some("runmat-plot-web"),
+                            wgpu::Features::empty(),
+                            limits,
+                        ),
+                        None,
+                    )
+                    .await
+                    .map_err(|error| error.to_string())?;
+                Ok((
+                    runmat_accelerate_api::WgpuDeviceAccess::new(device, queue),
+                    Arc::new(adapter),
+                ))
+            }
+            .await;
+            if let Err(error) = &outcome {
+                warn!("runmat_plot/web: creating a WebGPU device after loss failed: {error}");
+            }
+            if let Some(state) = state.upgrade() {
+                if let Ok(mut state) = state.try_borrow_mut() {
+                    state.finish_recreation(outcome);
+                }
+            }
+        });
+    }
+
+    /// Move every GPU object onto a new device: the canvas configuration,
+    /// the plot renderer (which reloads its last figure) and the overlay.
+    fn rebuild_on_device(
+        &mut self,
+        access: runmat_accelerate_api::WgpuDeviceAccess,
+        adapter: Arc<wgpu::Adapter>,
+    ) -> Result<(), WebRendererError> {
+        let capabilities = self.surface.get_capabilities(&adapter);
+        self.surface_config.format = pick_surface_format(&capabilities);
+        let config = self.surface_config.clone();
+        access.with_shared(|emission| {
+            self.surface.configure(emission.device(), &config);
+            self.plot_renderer.rebind_device(emission, config.clone());
+            #[cfg(feature = "egui-overlay")]
+            if let Some(overlay) = self.overlay.as_mut() {
+                // egui uploads textures incrementally, so a new renderer
+                // needs a new context that sends every texture again.
+                let egui_ctx = egui::Context::default();
+                ModernDarkTheme::default().apply_to_egui(&egui_ctx);
+                overlay.egui_ctx = egui_ctx;
+                overlay.plot_overlay = PlotOverlay::new();
+                overlay.egui_renderer = crate::wgpu_compat::egui_renderer_new(
+                    emission.device(),
+                    config.format,
+                    None,
+                    1,
+                );
+            }
+        })?;
+        #[cfg(feature = "egui-overlay")]
+        {
+            self.adapter_flags = adapter.get_downlevel_capabilities().flags;
+        }
+        self.access = access.clone();
+        access.with_shared(|emission| self.sync_renderer_config(emission))?;
+        self.watch_device_loss();
+        debug!("runmat_plot/web: renderer moved onto a new WebGPU device");
+        Ok(())
     }
 
     fn pick_axes_index(&self, position: glam::Vec2) -> Option<usize> {
@@ -820,7 +991,7 @@ impl WebRenderer {
         self.canvas.set_height(height);
         self.msaa_texture = None;
         self.msaa_extent = (0, 0);
-        let access = self.access.clone();
+        let access = self.live_access()?;
         access.with_shared(|emission| self.reconfigure_surface(emission))??;
         self.render_current_scene()
     }
@@ -1201,7 +1372,7 @@ impl WebRenderer {
         self.app_gesture = None;
         // A raw/replay event may not prime the selected host gesture.
         self.pending_overlay_events.clear();
-        let access = self.access.clone();
+        let access = self.live_access()?;
         let mut context_presentation = None;
         let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
             if self.app_geometry_scene.is_some() && !self.app_interaction_presented {
@@ -1514,7 +1685,7 @@ impl WebRenderer {
         {
             return Ok(None);
         }
-        let access = self.access.clone();
+        let access = self.live_access()?;
         let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
             for _ in 0..2 {
                 if self.render_current_scene_with_emission(emission)? != WebRenderReceipt::Presented
@@ -1585,7 +1756,7 @@ impl WebRenderer {
                 {
                     return Ok(Receipt::Unavailable);
                 }
-                let access = self.access.clone();
+                let access = self.live_access()?;
                 let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
                     if self.render_current_scene_with_emission(emission)?
                         == WebRenderReceipt::Presented
@@ -1637,7 +1808,7 @@ impl WebRenderer {
         {
             return Ok(false);
         }
-        let access = self.access.clone();
+        let access = self.live_access()?;
         let redraw = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
             Ok(
                 self.render_current_scene_with_emission(emission)? == WebRenderReceipt::Presented
@@ -1693,7 +1864,7 @@ impl WebRenderer {
         &mut self,
         figure: Figure,
     ) -> Result<WebRenderReceipt, WebRendererError> {
-        let access = self.access.clone();
+        let access = self.live_access()?;
         access.with_shared(|emission| {
             self.prepare_figure(emission, figure, false, false, false);
             self.render_current_scene_with_emission(emission)
@@ -1790,7 +1961,7 @@ impl WebRenderer {
             ));
         }
         use crate::plots::figure::PlotElement;
-        let access = self.access.clone();
+        let access = self.live_access()?;
         let normally_selected = access.session_allows_device_access();
         if !normally_selected
             && figure.is_some_and(|figure| {
@@ -1952,7 +2123,7 @@ impl WebRenderer {
     }
 
     pub fn clear_surface_with_receipt(&mut self) -> Result<WebRenderReceipt, WebRendererError> {
-        let access = self.access.clone();
+        let access = self.live_access()?;
         access.with_shared(|emission| {
             self.prepare_clear(emission);
             self.render_current_scene_with_emission(emission)
@@ -2038,7 +2209,7 @@ impl WebRenderer {
     pub fn render_current_scene_with_receipt(
         &mut self,
     ) -> Result<WebRenderReceipt, WebRendererError> {
-        let access = self.access.clone();
+        let access = self.live_access()?;
         access.with_shared(|emission| self.render_current_scene_with_emission(emission))?
     }
 
@@ -2307,36 +2478,24 @@ impl WebRenderer {
                             .as_ref()
                             .map(|attempt| (attempt, self.app_input)),
                         menu_key,
-                        |ui, field, bounds, clip, id, geometry| {
+                        |_, field, _, clip, _, geometry| {
+                            // The selected DOM input occupies this region
+                            // only while focused. The shared painter draws
+                            // the field and its committed text; the canvas
+                            // never synthesizes keyboard/IME events.
                             if field.editor_input
                                 != crate::plots::app_control::AppEditorInputMode::SingleLine
                             {
-                                return;
+                                return false;
                             }
                             let Some(receiver) = self.app_editor_receivers.iter().find(|receiver| {
                                 matches!(receiver.kind(), runmat_value::GraphicsReceiverKind::AppControl { slot, .. } if slot == field.slot)
-                            }) else { return; };
+                            }) else { return false; };
                             let region = [clip.min.x, clip.min.y, clip.max.x, clip.max.y];
                             if field.enabled && geometry.record_editor(receiver.clone(), region) {
                                 geometry.record_input(field.slot, region);
                             }
-                            // The selected DOM input occupies this region
-                            // only while focused. The canvas paints committed
-                            // text and never synthesizes keyboard/IME events.
-                            ui.scope_builder(egui::UiBuilder::new().max_rect(bounds), |ui| {
-                                ui.set_clip_rect(clip);
-                                let mut text = field.text.as_str();
-                                let align = match field.alignment {
-                                    crate::plots::app_control::AppTextAlignment::Left => egui::Align::Min,
-                                    crate::plots::app_control::AppTextAlignment::Center => egui::Align::Center,
-                                    crate::plots::app_control::AppTextAlignment::Right => egui::Align::Max,
-                                };
-                                ui.put(bounds, egui::TextEdit::singleline(&mut text)
-                                    .id(id.with(("web-editor-preview", field.slot)))
-                                    .horizontal_align(align)
-                                    .desired_width(bounds.width())
-                                    .interactive(false));
-                            });
+                            false
                         },
                     );
                     plot_area_points = frame_info.plot_area;

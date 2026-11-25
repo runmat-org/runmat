@@ -1233,7 +1233,7 @@ impl PlotOverlay {
             metrics,
             app_input,
             menu_key,
-            |_, _, _, _, _, _| {},
+            |_, _, _, _, _, _| false,
         )
     }
 
@@ -1253,7 +1253,7 @@ impl PlotOverlay {
             Rect,
             egui::Id,
             &mut crate::plots::app_geometry::AppFrameGeometry,
-        ),
+        ) -> bool,
     ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
