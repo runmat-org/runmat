@@ -260,8 +260,10 @@ impl AppEditors {
                 }
                 .id(widget)
                 .hint_text(binding.placeholder.as_str())
-                .font(egui::FontId::proportional(
-                    crate::overlay::app_control::control_points(frame),
+                .font(crate::overlay::app_control::control_font(
+                    ui.ctx(),
+                    frame,
+                    false,
                 ))
                 // Center single-line text in the field box with the Desktop's inset.
                 .min_size(bounds.size())

@@ -403,12 +403,8 @@ impl<'window> PlotWindow<'window> {
         plot_renderer.set_theme(crate::styling::current_native_plot_theme_config());
         let plot_overlay = crate::gui::PlotOverlay::new();
 
-        // Setup egui with modern dark theme
-        let egui_ctx = egui::Context::default();
-
-        // Apply our beautiful modern dark theme to egui
-        let theme = crate::styling::ModernDarkTheme::default();
-        theme.apply_to_egui(&egui_ctx);
+        // The overlay context carries the UI font faces and the dark theme.
+        let egui_ctx = crate::overlay::ui_font::overlay_context();
 
         let egui_state = EguiState::new(
             egui_ctx.clone(),

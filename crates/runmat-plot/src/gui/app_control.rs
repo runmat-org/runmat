@@ -90,7 +90,7 @@ pub(crate) fn paint_passive_edit_field(
             bounds,
             edit.id(layer.with(("passive-edit-field", frame.slot)))
                 .hint_text(frame.placeholder.as_str())
-                .font(FontId::proportional(control_points(frame)))
+                .font(control_font(ui.ctx(), frame, false))
                 // Center single-line text in the field box with the Desktop's inset.
                 .min_size(bounds.size())
                 .vertical_align(
@@ -557,25 +557,21 @@ pub(crate) fn paint_tree_with_editors(
                 let strip_colors = *self
                     .control_colors
                     .get_or_init(|| ControlColors::from_palette(self.figure_palette));
+                // The strip hugs its tabs and sits at the start of the header,
+                // as the Desktop's tabs list does: each tab is as wide as its
+                // label plus the trigger padding.
+                let cells = tab_cells(ui, header, location.horizontal(), tabs());
+                let strip = cells
+                    .iter()
+                    .fold(Rect::NOTHING, |strip, cell| strip.union(*cell))
+                    .expand(CONTROL_STYLE.tab_inset)
+                    .intersect(header);
                 ui.painter().with_clip_rect(header_clip).rect_filled(
-                    header,
+                    strip,
                     CONTROL_STYLE.field_radius,
                     strip_colors.strip,
                 );
-                for (index, tab) in tabs().enumerate() {
-                    let f = index as f32 / count as f32;
-                    let next = (index + 1) as f32 / count as f32;
-                    let cell = if location.horizontal() {
-                        Rect::from_min_max(
-                            pos2(header.left() + header.width() * f, header.top()),
-                            pos2(header.left() + header.width() * next, header.bottom()),
-                        )
-                    } else {
-                        Rect::from_min_max(
-                            pos2(header.left(), header.top() + header.height() * f),
-                            pos2(header.right(), header.top() + header.height() * next),
-                        )
-                    };
+                for (tab, cell) in tabs().zip(cells.iter().copied()) {
                     let cell_clip = header_clip.intersect(cell);
                     if cell_clip.width() <= 0.0 || cell_clip.height() <= 0.0 {
                         continue;
@@ -610,7 +606,7 @@ pub(crate) fn paint_tree_with_editors(
                     // show muted text that darkens on hover.
                     let hovered = response.as_ref().is_some_and(egui::Response::hovered);
                     let painter = ui.painter().with_clip_rect(cell_clip);
-                    let segment = cell.shrink(CONTROL_STYLE.tab_inset);
+                    let segment = cell;
                     if selected {
                         painter.rect_filled(segment, CONTROL_STYLE.small_radius, colors.field);
                     }
@@ -627,12 +623,18 @@ pub(crate) fn paint_tree_with_editors(
                     } else {
                         colors.strip_text
                     };
-                    for &offset in crate::overlay::medium_text_fill_offsets() {
+                    let font = control_font(ui.ctx(), tab, true);
+                    let fills = if crate::overlay::ui_font::is_ui_face(&font) {
+                        crate::overlay::text_fill_offsets(false)
+                    } else {
+                        crate::overlay::medium_text_fill_offsets()
+                    };
+                    for &offset in fills {
                         painter.text(
                             cell.center() + offset,
                             Align2::CENTER_CENTER,
                             &tab.text,
-                            FontId::proportional(control_points(tab)),
+                            font.clone(),
                             tab.font_color.map_or(default_text, rgb),
                         );
                     }
@@ -711,6 +713,56 @@ pub(crate) fn paint_tree_with_editors(
     paint.geometry
 }
 
+/// Tab header cells, sized to their labels and packed from the start of
+/// the header. Horizontal strips give each tab its label width plus
+/// [`ControlStyle::tab_padding`] on each side; vertical strips give each tab
+/// one row of the label height plus the same padding.
+fn tab_cells<'f>(
+    ui: &egui::Ui,
+    header: Rect,
+    horizontal: bool,
+    tabs: impl Iterator<Item = &'f AppControlFrame>,
+) -> Vec<Rect> {
+    let inset = CONTROL_STYLE.tab_inset;
+    let pad = CONTROL_STYLE.tab_padding;
+    let mut cursor = if horizontal {
+        header.left() + inset
+    } else {
+        header.top() + inset
+    };
+    tabs.map(|tab| {
+        let size = ui.fonts(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    tab.text.clone(),
+                    control_font(ui.ctx(), tab, true),
+                    Color32::WHITE,
+                )
+                .size()
+        });
+        let cell = if horizontal {
+            let width = size.x + 2.0 * pad;
+            Rect::from_min_max(
+                pos2(cursor, header.top() + inset),
+                pos2(cursor + width, header.bottom() - inset),
+            )
+        } else {
+            let height = size.y + pad;
+            Rect::from_min_max(
+                pos2(header.left() + inset, cursor),
+                pos2(header.right() - inset, cursor + height),
+            )
+        };
+        cursor += if horizontal {
+            cell.width()
+        } else {
+            cell.height()
+        };
+        cell
+    })
+    .collect()
+}
+
 fn paint_tooltip(
     ui: &egui::Ui,
     viewport: Rect,
@@ -733,7 +785,7 @@ fn paint_tooltip(
     let color = colors.text;
     let galley = painter.layout(
         text.to_owned(),
-        FontId::proportional(12.0),
+        crate::overlay::ui_font::control_font(ui.ctx(), 12.0, false),
         color,
         ui.spacing().tooltip_width.min(clip.width() - PAD * 2.0),
     );
@@ -1049,7 +1101,7 @@ fn paint_clipped(
         let text_painter = painter.with_clip_rect(clip);
         let galley = control_galley(&text_painter, frame, color, Some(rect.width()));
         let origin = control_text_origin(text_rect, frame, styled_text_bounds(frame, &galley));
-        for &offset in control_text_fills(frame) {
+        for &offset in control_text_fills(frame, galley_font(&galley)) {
             text_painter.galley(origin + offset, galley.clone(), color);
         }
     }
@@ -1136,27 +1188,47 @@ pub(crate) fn control_points(frame: &AppControlFrame) -> f32 {
 }
 
 /// Buttons and tabs use the Desktop's medium weight unless the text is bold.
-fn control_text_fills(frame: &AppControlFrame) -> &'static [Vec2] {
-    if !is_bold(frame) && frame.kind.is_button() {
+/// The UI font has a medium face; other fonts get a second fill.
+fn control_text_fills(frame: &AppControlFrame, font: Option<&FontId>) -> &'static [Vec2] {
+    let ui_face = font.is_some_and(crate::overlay::ui_font::is_ui_face);
+    if !is_bold(frame) && frame.kind.is_button() && !ui_face {
         crate::overlay::medium_text_fill_offsets()
     } else {
         crate::overlay::text_fill_offsets(is_bold(frame))
     }
 }
 
-fn text_fill_expansion(frame: &AppControlFrame) -> Vec2 {
-    control_text_fills(frame)
+fn text_fill_expansion(frame: &AppControlFrame, font: Option<&FontId>) -> Vec2 {
+    control_text_fills(frame, font)
         .iter()
         .copied()
         .fold(Vec2::ZERO, |extent, offset| extent.max(offset))
 }
 
+/// The font a control galley was laid out with.
+fn galley_font(galley: &egui::Galley) -> Option<&FontId> {
+    galley.job.sections.first().map(|section| &section.format.font_id)
+}
+
 fn styled_text_bounds(frame: &AppControlFrame, galley: &egui::Galley) -> Rect {
     let mut bounds = galley.rect;
     if !galley.is_empty() {
-        bounds.max += text_fill_expansion(frame);
+        bounds.max += text_fill_expansion(frame, galley_font(galley));
     }
     bounds
+}
+
+/// The font a control's text paints with: its FontName when set (resolved
+/// in the context's font registry), otherwise the UI font, in the medium face
+/// for `medium` text. Size is [`control_points`].
+pub(crate) fn control_font(ctx: &egui::Context, frame: &AppControlFrame, medium: bool) -> FontId {
+    match frame.label_text_style.font_name.as_deref() {
+        Some(name) => FontId::new(
+            control_points(frame),
+            crate::overlay::resolve_font_family(ctx, name),
+        ),
+        None => crate::overlay::ui_font::control_font(ctx, control_points(frame), medium),
+    }
 }
 
 /// Painting and fit sizing use the same selected font, padding and wrapped
@@ -1167,14 +1239,10 @@ fn control_galley(
     color: Color32,
     allocated_width: Option<f32>,
 ) -> std::sync::Arc<egui::Galley> {
-    let font = frame.label_text_style.font_name.as_deref().map_or_else(
-        || FontId::proportional(control_points(frame)),
-        |name| {
-            FontId::new(
-                control_points(frame),
-                crate::overlay::resolve_font_family(painter.ctx(), name),
-            )
-        },
+    let font = control_font(
+        painter.ctx(),
+        frame,
+        !is_bold(frame) && frame.kind.is_button(),
     );
     if frame.kind.has_styled_text() {
         let wrap_width = allocated_width
@@ -1183,7 +1251,7 @@ fn control_galley(
                 (width
                     - 2.0 * control_padding(frame)
                     - check_mark_gutter(frame)
-                    - text_fill_expansion(frame).x)
+                    - text_fill_expansion(frame, Some(&font)).x)
                     .max(1.0)
             });
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
@@ -1271,6 +1339,9 @@ pub(crate) struct ControlStyle {
     pub(crate) panel_radius: f32,
     /// Inset of tab buttons inside the tab strip (points).
     pub(crate) tab_inset: f32,
+    /// Horizontal padding on each side of a tab label (points): the
+    /// Desktop's `px-3` tab triggers.
+    pub(crate) tab_padding: f32,
     /// Width of the keyboard focus ring (points).
     pub(crate) focus_width: f32,
     /// Control text size when the user has not set FontSize (points): the
@@ -1279,6 +1350,10 @@ pub(crate) struct ControlStyle {
     /// How far hover and press move a button face toward the background.
     hover_mix: f32,
     pressed_mix: f32,
+    /// Dark edit fields fill with the input token at this opacity over the
+    /// Figure surface, the Desktop's `dark:bg-input/30` inputs. Light edit
+    /// fields fill with the background token.
+    dark_input_fill: f32,
 }
 
 pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
@@ -1307,10 +1382,12 @@ pub(crate) const CONTROL_STYLE: ControlStyle = ControlStyle {
     small_radius: 4.0,
     panel_radius: 8.0,
     tab_inset: 4.0,
+    tab_padding: 12.0,
     focus_width: 2.0,
     text_size: 14.0,
     hover_mix: 0.10,
     pressed_mix: 0.20,
+    dark_input_fill: 0.30,
 };
 
 /// Opaque component colors for the effective Figure palette, from
@@ -1325,6 +1402,7 @@ pub(crate) struct ControlColors {
     stroke: Color32,
     input: Color32,
     field: Color32,
+    input_fill: Color32,
     panel: Color32,
     strip: Color32,
     strip_text: Color32,
@@ -1355,6 +1433,15 @@ impl ControlColors {
             stroke: color(tokens.border),
             input: color(tokens.input),
             field: color(tokens.background),
+            input_fill: if light {
+                color(tokens.background)
+            } else {
+                mix(
+                    palette.container_background_srgb(),
+                    tokens.input,
+                    CONTROL_STYLE.dark_input_fill,
+                )
+            },
             // Panels take the Figure color, as a MATLAB panel does by default.
             panel: color(palette.container_background_srgb()),
             strip: color(tokens.muted),
@@ -1396,12 +1483,11 @@ impl ControlColors {
 
     /// Menu chrome for egui's popups and menu rows: the popup radius,
     /// border and fill, and the row hover fill and radius.
-    fn apply_menu_style(&self, style: &mut egui::Style) {
-        // Menu rows use the Desktop's control text size.
+    fn apply_menu_style(&self, ctx: &egui::Context, style: &mut egui::Style) {
+        // Menu rows use the Desktop's control text size and UI font.
+        let font = crate::overlay::ui_font::control_font(ctx, CONTROL_STYLE.text_size, false);
         for text_style in [egui::TextStyle::Body, egui::TextStyle::Button] {
-            style
-                .text_styles
-                .insert(text_style, FontId::proportional(CONTROL_STYLE.text_size));
+            style.text_styles.insert(text_style, font.clone());
         }
         let visuals = &mut style.visuals;
         visuals.menu_corner_radius = egui::CornerRadius::same(CONTROL_STYLE.field_radius as u8);
@@ -1427,7 +1513,7 @@ impl ControlColors {
     /// FontColor when set, otherwise the style defaults.
     pub(crate) fn edit_field_colors(&self, frame: &AppControlFrame) -> (Color32, Color32) {
         (
-            frame.background_color.map_or(self.field, rgb),
+            frame.background_color.map_or(self.input_fill, rgb),
             frame.font_color.map_or(self.text, rgb),
         )
     }
@@ -2681,7 +2767,7 @@ impl MenuStyleScope {
     pub(crate) fn push(ctx: &egui::Context, palette: &PlotThemeConfig) -> Self {
         let previous = ctx.style();
         let mut style = (*previous).clone();
-        ControlColors::from_palette(palette).apply_menu_style(&mut style);
+        ControlColors::from_palette(palette).apply_menu_style(ctx, &mut style);
         ctx.set_style(style);
         Self {
             ctx: ctx.clone(),

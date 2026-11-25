@@ -7,7 +7,6 @@ use crate::geometry_scene::{GeometryScene, GeometryScenePresentation};
 use crate::gpu::util::readback_bytes;
 use crate::plots::Figure;
 #[cfg(feature = "egui-overlay")]
-use crate::styling::ModernDarkTheme;
 use crate::styling::PlotThemeConfig;
 #[cfg(feature = "egui-overlay")]
 use runmat_time::Instant;
@@ -118,8 +117,7 @@ impl NativeSurfaceRenderContext {
         };
         #[cfg(feature = "egui-overlay")]
         let overlay = {
-            let egui_ctx = egui::Context::default();
-            ModernDarkTheme::default().apply_to_egui(&egui_ctx);
+            let egui_ctx = crate::overlay::ui_font::overlay_context();
             let egui_renderer = access
                 .with_shared(|emission| {
                     crate::wgpu_compat::egui_renderer_new(emission.device(), format, None, 1)
