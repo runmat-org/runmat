@@ -396,8 +396,8 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
             "distribution" | "frequency" | "alpha" | "ntrials" | "mu" | "theta" => {
                 return Err(MLE.invalid(format_args!("option '{key}' may be specified only once")));
             }
-            "censoring" | "truncationbounds" | "pdf" | "cdf" | "logpdf" | "logsf"
-            | "nloglf" | "start" | "lowerbound" | "upperbound" | "options" | "optimfun" => {
+            "censoring" | "truncationbounds" | "pdf" | "cdf" | "logpdf" | "logsf" | "nloglf"
+            | "start" | "lowerbound" | "upperbound" | "options" | "optimfun" => {
                 return Err(unsupported(format_args!(
                     "option '{key}' is not supported yet"
                 )));
@@ -412,9 +412,7 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
     if mu.is_some() && family != MleFamily::Closed(ClosedFamily::HalfNormal) {
         return Err(MLE.invalid("mu applies only to the Half Normal distribution"));
     }
-    if theta.is_some()
-        && family != MleFamily::Optimized(OptimizedFamily::GeneralizedPareto)
-    {
+    if theta.is_some() && family != MleFamily::Optimized(OptimizedFamily::GeneralizedPareto) {
         return Err(MLE.invalid("Theta applies only to the Generalized Pareto distribution"));
     }
     Ok(Options {

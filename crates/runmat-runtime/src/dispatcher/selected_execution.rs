@@ -149,20 +149,23 @@ pub(super) fn execute_retained<'a>(
         implementation.invoke_retained(first_execution, first_context, requested_outputs, sink)
     })
     .flatten();
-    Either::Right(crate::execution::after_result(first.map(Ok), move |result| match result {
-        Err(error) if should_retry_with_gpu_gather_values(&error, execution.iter()) => {
-            if let Some(observation) = observation {
-                observation.invalidate_retry();
+    Either::Right(crate::execution::after_result(
+        first.map(Ok),
+        move |result| match result {
+            Err(error) if should_retry_with_gpu_gather_values(&error, execution.iter()) => {
+                if let Some(observation) = observation {
+                    observation.invalidate_retry();
+                }
+                if let Some(recorder) =
+                    runmat_accelerate_api::observation::current_provider_observation()
+                {
+                    recorder.execution_disposition(runmat_accelerate_api::observation::ProviderExecutionDisposition::SharedRuntimeFallback);
+                }
+                Either::Right(retry(implementation, execution, context, requested_outputs))
             }
-            if let Some(recorder) =
-                runmat_accelerate_api::observation::current_provider_observation()
-            {
-                recorder.execution_disposition(runmat_accelerate_api::observation::ProviderExecutionDisposition::SharedRuntimeFallback);
-            }
-            Either::Right(retry(implementation, execution, context, requested_outputs))
-        }
-        result => Either::Left(std::future::ready(result)),
-    }))
+            result => Either::Left(std::future::ready(result)),
+        },
+    ))
 }
 
 async fn retry(

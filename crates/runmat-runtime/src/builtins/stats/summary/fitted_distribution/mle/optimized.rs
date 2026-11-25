@@ -32,6 +32,9 @@ pub(super) enum OptimizedFamily {
 enum Domain {
     Real,
     Positive,
+    /// Searched like `Positive`; its interval is a Wald interval clipped at
+    /// zero, since the estimate may approach the boundary (Rician `s`).
+    NonNegative,
     /// Strictly above the bound (Nakagami shape >= 0.5).
     Above(f64),
     /// Open unit interval (NegativeBinomial probability).
@@ -39,18 +42,18 @@ enum Domain {
 }
 
 impl Domain {
-    fn to_search(self, value: f64) -> f64 {
+    fn search_coordinate(self, value: f64) -> f64 {
         match self {
             Self::Real => value,
-            Self::Positive => value.ln(),
+            Self::Positive | Self::NonNegative => value.ln(),
             Self::Above(bound) => (value - bound).ln(),
             Self::Probability => (value / (1.0 - value)).ln(),
         }
     }
-    fn from_search(self, coordinate: f64) -> f64 {
+    fn natural_value(self, coordinate: f64) -> f64 {
         match self {
             Self::Real => coordinate,
-            Self::Positive => coordinate.exp(),
+            Self::Positive | Self::NonNegative => coordinate.exp(),
             Self::Above(bound) => bound + coordinate.exp(),
             Self::Probability => 1.0 / (1.0 + (-coordinate).exp()),
         }
@@ -93,7 +96,7 @@ impl OptimizedFamily {
             Self::GeneralizedPareto => &[Real, Positive],
             Self::Nakagami => &[Above(0.5), Positive],
             Self::NegativeBinomial => &[Positive, Probability],
-            Self::Rician => &[Positive, Positive],
+            Self::Rician => &[NonNegative, Positive],
             Self::TLocationScale => &[Real, Positive, Positive],
         }
     }
@@ -108,7 +111,10 @@ impl OptimizedFamily {
             }
         };
         match self {
-            Self::Beta => all(|x| x > 0.0 && x < 1.0, "Beta data must lie strictly between 0 and 1"),
+            Self::Beta => all(
+                |x| x > 0.0 && x < 1.0,
+                "Beta data must lie strictly between 0 and 1",
+            ),
             Self::BirnbaumSaunders | Self::Burr | Self::LogLogistic => {
                 all(|x| x > 0.0, "data must be positive for this distribution")
             }
@@ -130,9 +136,7 @@ impl OptimizedFamily {
     /// Log density (or mass) at x; -Inf outside the support.
     fn log_density(self, x: f64, p: &[f64]) -> f64 {
         match (self, p) {
-            (Self::Beta, &[a, b]) => {
-                (a - 1.0) * x.ln() + (b - 1.0) * (-x).ln_1p() - log_beta(a, b)
-            }
+            (Self::Beta, &[a, b]) => (a - 1.0) * x.ln() + (b - 1.0) * (-x).ln_1p() - log_beta(a, b),
             (Self::BirnbaumSaunders, &[beta, gamma]) => {
                 let (r, s) = ((x / beta).sqrt(), (beta / x).sqrt());
                 let z = (r - s) / gamma;
@@ -235,8 +239,8 @@ impl OptimizedFamily {
             Self::Logistic => vec![mean, sd * 3f64.sqrt() / pi],
             Self::LogLogistic => {
                 let log_mean = rows.mean(f64::ln);
-                let log_var = (rows.mean(|x| x.ln() * x.ln()) - log_mean * log_mean)
-                    .max(f64::MIN_POSITIVE);
+                let log_var =
+                    (rows.mean(|x| x.ln() * x.ln()) - log_mean * log_mean).max(f64::MIN_POSITIVE);
                 vec![log_mean, log_var.sqrt() * 3f64.sqrt() / pi]
             }
             Self::Nakagami => {
@@ -402,7 +406,7 @@ fn natural(family: OptimizedFamily, coordinates: &[f64]) -> Vec<f64> {
         .domains()
         .iter()
         .zip(coordinates)
-        .map(|(domain, &c)| domain.from_search(c))
+        .map(|(domain, &c)| domain.natural_value(c))
         .collect()
 }
 
@@ -433,7 +437,7 @@ pub(super) async fn fit(
         .start(&rows)
         .into_iter()
         .zip(family.domains())
-        .map(|(value, domain)| domain.to_search(value))
+        .map(|(value, domain)| domain.search_coordinate(value))
         .collect();
     let mut objective = Objective {
         family,
@@ -511,10 +515,10 @@ fn wald_interval(
         hessian[i * n + i] = (at(&[(i, hi)]) - 2.0 * center + at(&[(i, -hi)])) / (hi * hi);
         for j in 0..i {
             let hj = steps[j];
-            let value = (at(&[(i, hi), (j, hj)]) - at(&[(i, hi), (j, -hj)])
-                - at(&[(i, -hi), (j, hj)])
-                + at(&[(i, -hi), (j, -hj)]))
-                / (4.0 * hi * hj);
+            let value =
+                (at(&[(i, hi), (j, hj)]) - at(&[(i, hi), (j, -hj)]) - at(&[(i, -hi), (j, hj)])
+                    + at(&[(i, -hi), (j, -hj)]))
+                    / (4.0 * hi * hj);
             hessian[i * n + j] = value;
             hessian[j * n + i] = value;
         }
@@ -532,6 +536,10 @@ fn wald_interval(
         match domain {
             Domain::Real | Domain::Above(_) | Domain::Probability => {
                 bounds.push(estimate - critical * error);
+                bounds.push(estimate + critical * error);
+            }
+            Domain::NonNegative => {
+                bounds.push((estimate - critical * error).max(0.0));
                 bounds.push(estimate + critical * error);
             }
             Domain::Positive => {
@@ -552,11 +560,8 @@ fn invert(matrix: &[f64], n: usize) -> Option<Vec<f64>> {
         inverse[i * n + i] = 1.0;
     }
     for column in 0..n {
-        let pivot = (column..n).max_by(|&x, &y| {
-            a[x * n + column]
-                .abs()
-                .total_cmp(&a[y * n + column].abs())
-        })?;
+        let pivot = (column..n)
+            .max_by(|&x, &y| a[x * n + column].abs().total_cmp(&a[y * n + column].abs()))?;
         if a[pivot * n + column].abs() < f64::MIN_POSITIVE {
             return None;
         }
@@ -658,13 +663,23 @@ mod tests {
             (OptimizedFamily::BirnbaumSaunders, &[1.5, 0.5], 0.0, 30.0),
             (OptimizedFamily::Burr, &[1.0, 2.0, 1.5], 0.0, 200.0),
             (OptimizedFamily::ExtremeValue, &[1.0, 2.0], -40.0, 15.0),
-            (OptimizedFamily::GeneralizedExtremeValue, &[0.2, 1.0, 0.0], -4.9, 400.0),
+            (
+                OptimizedFamily::GeneralizedExtremeValue,
+                &[0.2, 1.0, 0.0],
+                -4.9,
+                400.0,
+            ),
             (OptimizedFamily::GeneralizedPareto, &[-0.25, 1.0], 0.0, 4.0),
             (OptimizedFamily::Logistic, &[0.5, 1.5], -60.0, 60.0),
             (OptimizedFamily::LogLogistic, &[0.0, 0.3], 0.0, 200.0),
             (OptimizedFamily::Nakagami, &[1.5, 2.0], 0.0, 15.0),
             (OptimizedFamily::Rician, &[2.0, 1.0], 0.0, 15.0),
-            (OptimizedFamily::TLocationScale, &[1.0, 2.0, 4.0], -2000.0, 2000.0),
+            (
+                OptimizedFamily::TLocationScale,
+                &[1.0, 2.0, 4.0],
+                -2000.0,
+                2000.0,
+            ),
         ];
         for &(family, parameters, lo, hi) in cases {
             let steps = 400_000;

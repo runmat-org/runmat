@@ -260,13 +260,13 @@ fn mle_optimized_families_maximize_the_likelihood_and_publish_wald_intervals() {
             'LogLogistic', x, @(p) -sum(lg((log(x) - p(1)) / p(2), p(2)) - log(x)); ...
             'Nakagami', x, @(p) -sum(log(2) + p(1) * log(p(1) / p(2)) - gammaln(p(1)) + (2 * p(1) - 1) * log(x) - p(1) * x.^2 / p(2)); ...
             'NegativeBinomial', c, @(p) -sum(gammaln(c + p(1)) - gammaln(p(1)) - gammaln(c + 1) + p(1) * log(p(2)) + c * log(1 - p(2))); ...
-            'Rician', x, @(p) -sum(log(x / p(2)^2) - (x.^2 + p(1)^2) / (2 * p(2)^2) + log(i0(x * p(1) / p(2)^2))); ...
+            'Rician', x + 2, @(p) -sum(log((x + 2) / p(2)^2) - ((x + 2).^2 + p(1)^2) / (2 * p(2)^2) + log(i0((x + 2) * p(1) / p(2)^2))); ...
             'tLocationScale', y, @(p) -sum(gammaln((p(3) + 1) / 2) - gammaln(p(3) / 2) - 0.5 * log(p(3) * pi) - log(p(2)) - (p(3) + 1) / 2 * log(1 + ((y - p(1)) / p(2)).^2 / p(3)))};
         for k = 1:size(cases, 1)
             name = cases{k, 1}; data = cases{k, 2}; nll = cases{k, 3};
             [p, ci] = mle(data, 'Distribution', name);
             assert(isequal(size(ci), [2 numel(p)]), name);
-            assert(all(ci(1, :) < p & p < ci(2, :)), name);
+            assert(all(ci(1, :) <= p & p < ci(2, :)), name);
             f = nll(p);
             assert(isfinite(f), name);
             for j = 1:numel(p)
@@ -278,7 +278,7 @@ fn mle_optimized_families_maximize_the_likelihood_and_publish_wald_intervals() {
         q = mle(x + 1, Distribution="gp", Theta=0.5);
         r = mle(x + 0.5, Distribution="Generalized Pareto");
         assert(max(abs(q - r)) < 1e-6 * max(abs(r)) && numel(q) == 2);
-        nll = @(p) -sum(-log(p(2)) - (1 + 1 / p(1)) * log(1 + p(1) * x / p(2)));
+        nll = @(p) -sum(-log(p(2)) - (1 + 1 / p(1)) * log(1 + p(1) * (x + 0.5) / p(2)));
         f = nll(q);
         assert(f <= nll(q + [1e-3 0]) && f <= nll(q - [1e-3 0]) && f <= nll(q .* [1 1.001]) && f <= nll(q .* [1 0.999]));
         p = mle(y, Distribution="Logistic", Frequency=ones(size(y)) * 2);

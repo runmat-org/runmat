@@ -37,21 +37,17 @@ impl HalfEmulation {
     /// The builtins whose half form is the double owner plus one rounding.
     pub(crate) fn for_builtin(name: &str) -> Option<Self> {
         Some(match name {
-            "mtimes" | "mrdivide" | "mldivide" | "power" | "mpower" | "atan2" | "hypot"
-            | "mod" | "rem" => Self::Arithmetic,
+            "mtimes" | "mrdivide" | "mldivide" | "power" | "mpower" | "atan2" | "hypot" | "mod"
+            | "rem" => Self::Arithmetic,
             "exp" | "expm1" | "log" | "log1p" | "log2" | "log10" | "pow2" | "sin" | "cos"
             | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh"
-            | "atanh" | "sinpi" | "cospi" | "abs" | "sign" | "round" | "floor" | "ceil"
-            | "fix" | "transpose" | "ctranspose" | "flip" | "fliplr" | "flipud"
-            | "circshift" | "permute" | "reshape" | "squeeze" | "repmat" | "repelem" => {
-                Self::Elementwise
-            }
+            | "atanh" | "sinpi" | "cospi" | "abs" | "sign" | "round" | "floor" | "ceil" | "fix"
+            | "transpose" | "ctranspose" | "flip" | "fliplr" | "flipud" | "circshift"
+            | "permute" | "reshape" | "squeeze" | "repmat" | "repelem" => Self::Elementwise,
             "sum" | "prod" | "mean" | "cumsum" | "dot" => Self::Reduction,
             "min" | "max" | "sort" => Self::Indexed,
             "eq" | "ne" | "lt" | "le" | "gt" | "ge" | "and" | "or" | "not" | "xor" | "any"
-            | "all" | "issorted" | "allfinite" | "anynan" | "isequal" | "isequaln" => {
-                Self::Logical
-            }
+            | "all" | "issorted" | "allfinite" | "anynan" | "isequal" | "isequaln" => Self::Logical,
             _ => return None,
         })
     }

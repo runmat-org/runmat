@@ -68,7 +68,11 @@ pub(super) fn half_bits(half: &HalfArray) -> BuiltinResult<Value> {
     materialize(NumericStorage::U16(bits), shape, target)
 }
 
-fn half_from_bits(storage: NumericStorage, shape: Vec<usize>, complex: bool) -> BuiltinResult<Value> {
+fn half_from_bits(
+    storage: NumericStorage,
+    shape: Vec<usize>,
+    complex: bool,
+) -> BuiltinResult<Value> {
     let NumericStorage::U16(bits) = storage else {
         unreachable!("half decoder emits u16 storage")
     };

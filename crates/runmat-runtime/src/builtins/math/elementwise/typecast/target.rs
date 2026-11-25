@@ -31,13 +31,15 @@ pub(super) struct OutputTarget {
 
 impl OutputTarget {
     pub(super) fn from_selector(value: &Value) -> BuiltinResult<Self> {
-        let Value::String(runmat_value::StringElement::Text(name)) = value else {
+        // newtype is a character vector or string scalar ('uint16' or "uint16").
+        let Some(name) = crate::builtins::common::arg_tokens::scalar_keyword_of(value, "typecast")?
+        else {
             return Err(error::build(
                 &TYPECAST_ERROR_INVALID_ARGUMENT,
-                "newtype must be a string scalar",
+                "newtype must be a character vector or string scalar",
             ));
         };
-        let identity = ClassIdentity::new(name.to_ascii_lowercase()).map_err(|_| {
+        let identity = ClassIdentity::new(name).map_err(|_| {
             error::build(
                 &TYPECAST_ERROR_INVALID_ARGUMENT,
                 "newtype must name a valid class",
@@ -81,7 +83,8 @@ impl OutputTarget {
         selector: &Value,
         prototype: &Value,
     ) -> BuiltinResult<Self> {
-        if !matches!(selector, Value::String(runmat_value::StringElement::Text(keyword)) if keyword.eq_ignore_ascii_case("like"))
+        if crate::builtins::common::arg_tokens::scalar_keyword_of(selector, "typecast")?.as_deref()
+            != Some("like")
         {
             return Err(error::build(
                 &TYPECAST_ERROR_INVALID_ARGUMENT,
