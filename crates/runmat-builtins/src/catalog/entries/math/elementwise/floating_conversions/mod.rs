@@ -1,5 +1,6 @@
 #[macro_use]
 mod contract;
+mod cast;
 mod double;
 mod half;
 mod single;
@@ -11,6 +12,7 @@ pub use double::{
     ERROR_INVALID_INPUT as DOUBLE_ERROR_INVALID_INPUT, EXTENSIONS as DOUBLE_EXTENSIONS,
     INTEGER_CAPABILITIES as DOUBLE_INTEGER_CAPABILITIES, LIKE_EXTENSION as DOUBLE_LIKE_EXTENSION,
 };
+pub use cast::CAST_CATALOG_ENTRY;
 pub use half::HALF_CATALOG_ENTRY;
 pub use single::{
     CATALOG_ENTRY as SINGLE_CATALOG_ENTRY, DESCRIPTOR as SINGLE_DESCRIPTOR,
@@ -22,6 +24,7 @@ pub use single::{
 };
 
 pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &CAST_CATALOG_ENTRY,
     &DOUBLE_CATALOG_ENTRY,
     &HALF_CATALOG_ENTRY,
     &SINGLE_CATALOG_ENTRY,
