@@ -1615,7 +1615,7 @@ pub fn copy_file_on(provider: &dyn FsProvider, from: &Path, to: &Path) -> io::Re
 
 #[path = "copy_stream.rs"]
 mod copy_stream;
-pub use copy_stream::{copy_file_on_async, FsCopyCheckpoint, FsCopyError};
+pub use copy_stream::{copy_file_between_async, copy_file_on_async, FsCopyCheckpoint, FsCopyError};
 
 #[cfg(test)]
 #[path = "copy_tests.rs"]

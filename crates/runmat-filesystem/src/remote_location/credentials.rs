@@ -33,8 +33,8 @@ static SOURCE: Lazy<RwLock<Option<std::sync::Arc<SettingSource>>>> =
     Lazy::new(|| RwLock::new(None));
 
 /// Install the reader of the session environment. It is consulted after the
-/// host overrides and before the process environment; it returns `None` for
-/// a variable it does not hold.
+/// host overrides and replaces the process environment lookup; it returns
+/// `None` for a variable that is unset in the session.
 pub fn set_setting_source(source: Option<std::sync::Arc<SettingSource>>) {
     *SOURCE.write().expect("remote settings poisoned") = source;
 }
@@ -67,9 +67,9 @@ pub fn setting(name: &str) -> Option<String> {
     }
     let source = SOURCE.read().expect("remote settings poisoned").clone();
     if let Some(source) = source {
-        if let Some(value) = source(name) {
-            return (!value.is_empty()).then_some(value);
-        }
+        // The session environment is the whole environment of the run: a
+        // variable it lacks (for example after unsetenv) is unset.
+        return source(name).filter(|value| !value.is_empty());
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

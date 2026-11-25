@@ -172,6 +172,16 @@ impl FsProvider for ServerProjectProvider {
             .map_err(|err| self.context(path, err))
     }
 
+    fn begin_staged_replace(
+        &self,
+        resolved_absolute_destination: &Path,
+    ) -> io::Result<Option<Box<dyn crate::FsStagedOutput>>> {
+        let inner = self.inner_path(resolved_absolute_destination)?;
+        self.inner
+            .begin_staged_replace(&inner)
+            .map_err(|err| self.context(resolved_absolute_destination, err))
+    }
+
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         let inner = self.inner_path(path)?;
         self.inner
