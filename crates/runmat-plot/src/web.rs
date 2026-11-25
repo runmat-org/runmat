@@ -1273,13 +1273,21 @@ impl WebRenderer {
             SelectedAppInput::Pointer(PlotEvent::MouseMove { buttons: 0, .. })
         );
         if self.app_geometry_scene.is_some() {
+            // App geometry admits input only from the attachment that
+            // presented the current selected frame. A replacement
+            // attachment (a new epoch on the same canvas) gets no input,
+            // passive hover included, until it has presented its own frame.
+            let Some(frame) = self
+                .selected_figure_frame
+                .as_ref()
+                .filter(|frame| frame.belongs_to(attachment))
+            else {
+                return false;
+            };
             // A ui Figure with no controls, tables, menus or context menus
             // has no control geometry: it admits passive hover and the pointer
             // leaving, never a press, drag or key.
-            let control_free = self
-                .selected_figure_frame
-                .as_ref()
-                .is_some_and(|frame| frame.passive_hover && frame.belongs_to(attachment));
+            let control_free = frame.passive_hover;
             if control_free
                 && !hover
                 && !matches!(event, SelectedAppInput::Pointer(PlotEvent::MouseLeave))
