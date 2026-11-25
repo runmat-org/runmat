@@ -199,6 +199,23 @@ pub fn cov_from_tensors(
     }
 }
 
+/// Host finite-valued continuous observations, with columns preserved even
+/// for a single row. The caller bounds the work and owns allocation admission.
+pub(crate) fn continuous_observation_moments(
+    input: &Tensor,
+    normalization: CovNormalization,
+) -> BuiltinResult<(Vec<f64>, Tensor)> {
+    let matrix = domain::Matrix::from_observations(input)?;
+    let cells = matrix.cols.checked_mul(matrix.cols).ok_or_else(|| {
+        cov_error_with_detail(&COV_ERROR_INVALID_ARGUMENT, "covariance size overflow")
+    })?;
+    let mut covariance = vec![f64::NAN; cells];
+    let mean = domain::unweighted_moments(&matrix, normalization, &mut covariance);
+    let covariance =
+        Tensor::new(covariance, vec![matrix.cols, matrix.cols]).map_err(cov_internal_error)?;
+    Ok((mean, covariance))
+}
+
 mod admission;
 use admission::{ensure_cov_extensions, value_rows_cols, CovArgs};
 

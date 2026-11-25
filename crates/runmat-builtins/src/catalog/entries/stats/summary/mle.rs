@@ -19,7 +19,7 @@ const INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Variadic,
         default: None,
-        description: "Supported options: Distribution, Frequency, and Alpha.",
+        description: "Supported options: Distribution, NTrials, mu, Frequency, and Alpha.",
     },
 ];
 const POINT: BuiltinParamDescriptor = BuiltinParamDescriptor {
@@ -90,6 +90,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Normal returns `[mu sigma]`, with variance divided by the total frequency. Lognormal returns the mean and standard deviation of the logged observations and requires positive values. Exponential returns the mean and requires nonnegative observations and a positive mean. Poisson returns the rate and requires nonnegative integer observations.",
                 "Gamma returns `[shape scale]`. Weibull, also spelled `wbl`, returns `[scale shape]`. These fits require distinct positive observations and a converged shape estimate.",
+                "Bernoulli returns `p` and requires 0/1 data. Binomial returns `p` and requires `NTrials`, a positive integer scalar or one count per observation; each observation must be an integer between 0 and its trial count. Geometric returns `p = 1/(1+mean)` for nonnegative integer data. Discrete Uniform, also `unid`, returns the maximum of positive integer data. Uniform returns `[a b]`, the minimum and maximum. Rayleigh returns the scale `sqrt(sum(x.^2)/(2n))` for nonnegative data. Half Normal, also `hn`, returns `sigma` with location `mu` (default 0); data below `mu` is an error. InverseGaussian returns `[mu lambda]` for positive data.",
                 "Supply one nonnegative integer-valued double frequency per observation. A zero frequency, a NaN observation, or a NaN frequency omits that observation. Retained observations and frequencies must be finite.",
                 "Use either `Name=Value` or quoted name-value pairs.",
             ],
@@ -99,6 +100,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "`[phat,pci] = mle(...)` returns a confidence interval for each parameter. Each column of `pci` corresponds to a parameter in `phat`; the first row contains lower limits and the second contains upper limits.",
                 "RunMat uses exact equal-tailed intervals for uncensored Normal, Lognormal, Exponential, and Poisson fits. An all-zero Poisson sample has a lower limit of zero. Gamma and Weibull use asymptotic Wald intervals based on the joint information in log-parameter coordinates.",
+                "Bernoulli and Binomial use exact Clopper-Pearson intervals on the total successes and trials (lower limit 0 when no success, upper limit 1 when every trial succeeds). Rayleigh uses the exact chi-square pivot with `2n` degrees of freedom. Uniform and Discrete Uniform use the exact one-sided pivot of the sample range or maximum at level `Alpha`: the maximum is the lower limit of `n` and `floor(max/Alpha^(1/n))` its upper limit; Uniform gives `a` the interval `[max - r, min]` and `b` the interval `[max, min + r]` with `r = (max - min)/Alpha^(1/n)`. Geometric uses a Wald interval on `p` clipped to [0,1]. Half Normal and InverseGaussian use Wald intervals in log-parameter coordinates.",
                 "`Alpha` sets the significance level. It must be strictly between zero and one and defaults to `0.05` for 95% confidence. It does not affect the point estimates.",
             ],
         },
@@ -106,7 +108,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Current limits",
             paragraphs: &[
                 "Fitting requires an unbounded host-memory policy. Normal and Lognormal fits require a positive estimated scale. RunMat reports a numerical error if the confidence bounds exceed the supported precision or the pivot does not converge.",
-                "Single-precision and GPU inputs, censoring (including interval data), truncation, other families, custom likelihood functions, and optimizer controls are not supported.",
+                "Single-precision and GPU inputs, censoring (including interval data), truncation, the families Beta, BirnbaumSaunders, Burr, Extreme Value, Generalized Extreme Value, Generalized Pareto, Logistic, LogLogistic, Nakagami, Negative Binomial, Rician, Stable and tLocationScale, custom likelihood functions, and optimizer controls are not supported yet and raise `RunMat:mle:UnsupportedForm`.",
             ],
         },
     ],

@@ -100,6 +100,7 @@ pub const HALF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Create half arrays with `zeros`, `ones`, `eye`, `nan`, and `inf`. Pass `'half'` as the class or use `'like'` with a half prototype to preserve its complexity. For an empty half array, use `half.empty` or supply a shape, such as `half.empty(0, 3)`.",
                 "Use `eps(\"half\")`, `realmin(\"half\")`, `realmax(\"half\")`, and `flintmax(\"half\")` for scalar limits. These functions also accept a half prototype with `like`. Use `eps(H)` for the spacing at each value in a half array.",
                 "The constructor does not gather device values or materialize sparse arrays. MAT files and workspace transport do not yet persist this class. Math support is limited to operations with an explicit half implementation.",
+                "Addition and subtraction (`+`, `-`, `plus`, `minus`) accept two half operands, or a half operand with a single or double operand, real or complex, with implicit expansion. The single or double operand is first rounded to half, and the result is half. Combining half with logical values (as the MathWorks half reference states), integer classes or text raises `RunMat:plus:InvalidInput` or `RunMat:minus:InvalidInput`.",
             ],
         }],
         examples: &[BuiltinExample {

@@ -181,7 +181,7 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         assert(mle([0;0], Distribution="Poisson") == 0);
         bad = false;
         try
-            mle([1;2], Distribution="Rayleigh");
+            mle([0.2;0.5], Distribution="Beta");
         catch err
             bad = strcmp(err.identifier, 'RunMat:mle:UnsupportedForm');
         end
@@ -196,6 +196,48 @@ fn mle_point_estimates_use_the_compiled_fitting_path() {
         "#,
     )
     .expect("compiled mle fits shared distributions and rejects unsupported forms");
+}
+
+#[test]
+fn mle_closed_form_families_publish_estimates_and_intervals() {
+    execute_source(
+        r#"
+        [p, ci] = mle([1 0 1 1], Distribution="Bernoulli");
+        assert(p == 0.75 && isequal(size(ci), [2 1]) && ci(1) < p && p < ci(2) && ci(2) < 1);
+        [p, ci] = mle([3 5], 'Distribution', 'binomial', 'NTrials', 10);
+        assert(abs(p - 0.4) < 1e-15 && max(abs(ci - [0.1911901; 0.6394574])) < 1e-6);
+        assert(abs(mle([3; 5], Distribution="Binomial", NTrials=[10; 20]) - 8/30) < 1e-15);
+        assert(abs(mle([0 1 2 5], Distribution="Geometric") - 1/3) < 1e-15);
+        [n, ci] = mle([3 7 2], Distribution="Discrete Uniform", Alpha=0.1);
+        assert(n == 7 && isequal(ci, [7; floor(7 / 0.1^(1/3))]));
+        assert(mle([3 7 2], Distribution="unid") == 7);
+        [ab, ci] = mle([2 4 3], Distribution="Uniform");
+        s = 2 / 0.05^(1/3);
+        assert(isequal(ab, [2 4]) && max(abs(ci(:) - [4 - s; 2; 4; 2 + s])) < 1e-12);
+        [b, ci] = mle([1 2 2], Distribution="Rayleigh");
+        assert(abs(b - sqrt(1.5)) < 1e-15 && ci(1) < b && b < ci(2));
+        assert(abs(mle([1 3], Distribution="hn") - sqrt(5)) < 1e-14);
+        assert(abs(mle([2 4], Distribution="Half Normal", mu=1) - sqrt(5)) < 1e-14);
+        [ig, ci] = mle([1 2 4], Distribution="InverseGaussian");
+        assert(isequal(size(ig), [1 2]) && isequal(size(ci), [2 2]) && all(ci(1,:) < ig & ig < ci(2,:)));
+        p = mle([0 1 1], Distribution="Bernoulli", Frequency=[3 1 0]);
+        assert(p == 0.25);
+        bad = {@() mle([0 2], Distribution="Bernoulli"), @() mle([1 2], Distribution="Binomial"), ...
+               @() mle([3 11], Distribution="Binomial", NTrials=10), @() mle([1.5 2], Distribution="Geometric"), ...
+               @() mle([0 2], Distribution="unid"), @() mle([-1 2], Distribution="Rayleigh"), ...
+               @() mle([-1 2], Distribution="hn"), @() mle([1 2], NTrials=3), @() mle([0 2], Distribution="InverseGaussian")};
+        for k = 1:numel(bad)
+            threw = false;
+            try
+                bad{k}();
+            catch err
+                threw = strcmp(err.identifier, 'RunMat:mle:InvalidArgument');
+            end
+            assert(threw, sprintf('case %d', k));
+        end
+        "#,
+    )
+    .expect("compiled mle closed-form families");
 }
 
 #[test]

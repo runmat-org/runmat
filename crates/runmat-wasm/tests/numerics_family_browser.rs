@@ -43,6 +43,10 @@ fn init_options() -> JsValue {
         &JsValue::FALSE,
     )
     .expect("disable telemetry for browser qualification");
+    // The browser app always installs a filesystem provider; class-method
+    // resolution for object operands (such as half) consults it.
+    js_sys::Reflect::set(&options, &"fsProvider".into(), &shared::test_fs_provider())
+        .expect("install the browser test filesystem");
     options.into()
 }
 
@@ -68,7 +72,7 @@ async fn execute(runtime: &runmat_wasm::RunMatWasm, name: &str, program: &str) -
     .expect("decode browser execution payload")
 }
 
-const FAMILY: &[&str] = &["dist", "hess", "isapprox"];
+const FAMILY: &[&str] = &["dist", "hess", "isapprox", "nearest"];
 
 #[wasm_bindgen_test(async)]
 async fn portable_numerics_family_catalog_examples_execute_in_browser() {
@@ -169,6 +173,45 @@ async fn numerics_family_forms_classes_and_errors_execute_in_browser() {
              expectError(@() isapprox(1, 1, \"tight\", 'AbsoluteTolerance', 1), 'RunMat:isapprox:InvalidArgument');\n\
              expectError(@() isapprox(1, 1, 'RelativeTolerance', 1), 'RunMat:isapprox:InvalidArgument');\n\
              expectError(@() isapprox(int8(1), complex(1, 1)), 'RunMat:isapprox:InvalidArgument');\n",
+        ),
+        (
+            "nearest_forms.m",
+            "G = graph([1 1 2 3 1], [2 3 4 4 1], [2 5 1 1 7]);\n\
+             [ids, d] = nearest(G, 1, 3);\n\
+             assert(isequal(ids, [2;4]) && isequal(d, [2;3]));\n\
+             assert(isequal(nearest(G, 1, 1, 'Method', 'unweighted'), [2;3]));\n\
+             assert(isequal(size(nearest(G, 1, 0)), [0 1]));\n\
+             H = digraph([1 2 4], [2 3 3], [1 1 1], {'a', 'b', 'c', 'x'});\n\
+             [inn, din] = nearest(H, \"c\", Inf, 'Direction', 'incoming');\n\
+             assert(isequal(inn, {'b'; 'x'; 'a'}) && isequal(din, [1;1;2]));\n\
+             M = digraph([1 1 2], [2 3 3], [4 1 -2]);\n\
+             [mi, md] = nearest(M, 1, Inf);\n\
+             assert(isequal(mi, [3;2]) && isequal(md, [1;4]));\n\
+             expectError(@() nearest(G, 1, 2, 'Direction', 'incoming'), 'RunMat:graph:InvalidArgument');\n\
+             expectError(@() nearest(M, 1, 2, 'Method', 'positive'), 'RunMat:graph:InvalidArgument');\n",
+        ),
+        (
+            "qz_mixed_class.m",
+            "[AA, BB, Q, Z] = qz(single([1 2; 3 4]), [2 0; 1 3]);\n\
+             assert(isa(AA, 'single') && isa(BB, 'single') && isa(Q, 'single') && isa(Z, 'single'));\n\
+             [AA, BB] = qz([1 2; 3 4], [2 0; 1 3]);\n\
+             assert(isa(AA, 'double'));\n",
+        ),
+        (
+            "half_forms.m",
+            "e = half.empty(2, 0, 3);\n\
+             assert(isa(e, 'half') && isequal(size(e), [2 0 3]) && isequal(size(half.empty), [0 0]));\n\
+             assert(isa(half([1 2.5]), 'half') && isequal(double(half(2.5)), 2.5));\n",
+        ),
+        (
+            "mle_closed_form.m",
+            "[p, ci] = mle([3 5], 'Distribution', 'binomial', 'NTrials', 10);\n\
+             assert(abs(p - 0.4) < 1e-15 && ci(1) < p && p < ci(2));\n\
+             [ab, ci] = mle([2 4 3], Distribution=\"Uniform\");\n\
+             assert(isequal(ab, [2 4]) && isequal(size(ci), [2 2]));\n\
+             assert(abs(mle([1 2 2], Distribution=\"Rayleigh\") - sqrt(1.5)) < 1e-15);\n\
+             assert(mle([3 7 2], Distribution=\"unid\") == 7);\n\
+             expectError(@() mle([0 2], Distribution=\"Bernoulli\"), 'RunMat:mle:InvalidArgument');\n",
         ),
     ];
     for (name, program) in programs {

@@ -1,19 +1,24 @@
 use super::{internal_error, invalid_argument, EPS};
 use crate::builtins::common::tensor;
 use crate::BuiltinResult;
-use nalgebra::{DMatrix, DVector};
+use nalgebra::{linalg::SVD, DMatrix, DVector, Dyn};
 use runmat_value::Tensor;
 
 #[derive(Clone, Debug)]
 struct PreparedRidge {
-    singular_values: Vec<f64>,
-    right_singular_vectors: DMatrix<f64>,
-    u_transpose_y: Vec<f64>,
+    spectrum: RidgeSpectrum,
     x_means: Vec<f64>,
     x_stds: Vec<f64>,
     y_mean: f64,
     sv_tolerance: f64,
     predictors: usize,
+}
+
+#[derive(Clone, Debug)]
+struct RidgeSpectrum {
+    singular_values: Vec<f64>,
+    right_singular_vectors: DMatrix<f64>,
+    u_transpose_y: Vec<f64>,
 }
 
 fn ridge_matrix_dimensions(tensor: &Tensor) -> (usize, usize) {
@@ -177,23 +182,15 @@ fn prepare_data(x: &Tensor, y: &[f64]) -> BuiltinResult<PreparedRidge> {
         .collect::<Vec<_>>();
     let y_centered = DVector::from_column_slice(&y_centered);
     let z = DMatrix::from_column_slice(n, cols, &z_data);
-    let svd = z.svd(true, true);
-    let u = svd
-        .u
-        .ok_or_else(|| internal_error("ridge: SVD did not return left singular vectors"))?;
-    let v_t = svd
-        .v_t
-        .ok_or_else(|| internal_error("ridge: SVD did not return right singular vectors"))?;
-    let singular_values = svd.singular_values.iter().copied().collect::<Vec<_>>();
-    let largest_sv = singular_values.iter().copied().fold(0.0_f64, f64::max);
+    let spectrum = RidgeSpectrum::project(z.svd(true, true), &y_centered)?;
+    let largest_sv = spectrum
+        .singular_values
+        .iter()
+        .copied()
+        .fold(0.0_f64, f64::max);
     let sv_tolerance = (n.max(cols) as f64) * f64::EPSILON * largest_sv.max(1.0);
-    let u_transpose_y = (0..singular_values.len())
-        .map(|index| u.column(index).dot(&y_centered))
-        .collect::<Vec<_>>();
     Ok(PreparedRidge {
-        singular_values,
-        right_singular_vectors: v_t.transpose(),
-        u_transpose_y,
+        spectrum,
         x_means,
         x_stds,
         y_mean,
@@ -202,17 +199,89 @@ fn prepare_data(x: &Tensor, y: &[f64]) -> BuiltinResult<PreparedRidge> {
     })
 }
 
+impl RidgeSpectrum {
+    fn project(svd: SVD<f64, Dyn, Dyn>, y_centered: &DVector<f64>) -> BuiltinResult<Self> {
+        let u = svd
+            .u
+            .ok_or_else(|| internal_error("ridge: SVD did not return left singular vectors"))?;
+        let v_t = svd
+            .v_t
+            .ok_or_else(|| internal_error("ridge: SVD did not return right singular vectors"))?;
+        let singular_values = svd.singular_values.iter().copied().collect::<Vec<_>>();
+        let u_transpose_y = (0..singular_values.len())
+            .map(|index| u.column(index).dot(y_centered))
+            .collect::<Vec<_>>();
+        Ok(Self {
+            singular_values,
+            right_singular_vectors: v_t.transpose(),
+            u_transpose_y,
+        })
+    }
+
+    fn coefficients(&self, gain: impl Fn(f64) -> Option<f64>) -> DVector<f64> {
+        let mut beta = DVector::zeros(self.right_singular_vectors.nrows());
+        for (index, singular_value) in self.singular_values.iter().copied().enumerate() {
+            let Some(gain) = gain(singular_value) else {
+                continue;
+            };
+            let contribution = gain * self.u_transpose_y[index];
+            for row in 0..beta.len() {
+                beta[row] += self.right_singular_vectors[(row, index)] * contribution;
+            }
+        }
+        beta
+    }
+}
+
 fn solve_ridge(data: &PreparedRidge, lambda: f64) -> BuiltinResult<DVector<f64>> {
-    let mut beta = DVector::zeros(data.predictors);
-    for (index, singular_value) in data.singular_values.iter().copied().enumerate() {
+    Ok(data.spectrum.coefficients(|singular_value| {
         let denominator = singular_value.mul_add(singular_value, lambda);
         if denominator <= data.sv_tolerance {
-            continue;
+            None
+        } else {
+            Some(singular_value / denominator)
         }
-        let contribution = (singular_value / denominator) * data.u_transpose_y[index];
-        for row in 0..data.predictors {
-            beta[row] += data.right_singular_vectors[(row, index)] * contribution;
-        }
+    }))
+}
+
+/// Solve the raw, weighted and centered squared-loss objective in original
+/// predictor units. Its caller owns the bounded workspace and the intercept.
+pub(in crate::builtins::stats::ml) fn solve_weighted_centered_ridge(
+    design: DMatrix<f64>,
+    response: &DVector<f64>,
+    lambda: f64,
+) -> BuiltinResult<DVector<f64>> {
+    // The selected caller bounds dimensions, validates finite inputs and
+    // rechecks cancellation around this bounded synchronous factorization.
+    let svd = SVD::try_new(design, true, true, f64::EPSILON, 512)
+        .ok_or_else(|| internal_error("ridge: weighted SVD did not converge"))?;
+    let spectrum = RidgeSpectrum::project(svd, response)?;
+    if spectrum
+        .singular_values
+        .iter()
+        .chain(&spectrum.u_transpose_y)
+        .chain(spectrum.right_singular_vectors.iter())
+        .any(|value| !value.is_finite())
+    {
+        return Err(internal_error(
+            "ridge: weighted decomposition is not representable",
+        ));
+    }
+    let sqrt_lambda = lambda.sqrt();
+    let beta = spectrum.coefficients(|sigma| {
+        // Evaluate sigma/(sigma^2+lambda) without squaring a large sigma.
+        Some(if sigma <= sqrt_lambda {
+            let ratio = sigma / sqrt_lambda;
+            (ratio / (1.0 + ratio * ratio)) / sqrt_lambda
+        } else {
+            let ratio = sqrt_lambda / sigma;
+            (1.0 / (1.0 + ratio * ratio)) / sigma
+        })
+    });
+    if beta.iter().any(|value| !value.is_finite()) {
+        return Err(internal_error(
+            "ridge: weighted coefficients are not representable",
+        ));
     }
     Ok(beta)
 }
