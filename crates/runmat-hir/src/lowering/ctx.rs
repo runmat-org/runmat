@@ -2937,6 +2937,11 @@ impl LoweringCtx {
                         .iter()
                         .any(|call| call.name == name)
                     || name == BUILD_TOOL_NAME
+                    // A bare class or project function name calls it with no
+                    // arguments, the same target `name()` resolves to.
+                    || self.class_id_for_name(name).is_some()
+                    || self.known_project_symbols.contains(name)
+                    || self.resolve_imported_constructor_target(name, span)?.is_some()
                 {
                     let mut call = self.call_for_name(
                         name,
