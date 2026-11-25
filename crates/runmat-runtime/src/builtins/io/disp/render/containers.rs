@@ -374,7 +374,13 @@ impl<'a> NestedMember<'a> {
                 write_dimensions(out, &array.shape)?;
                 out.write_str(" cell")
             }
-            Value::ObjectArray(array) => write!(out, "{array}"),
+            // A nested object array member shows its size and full class
+            // name in brackets: `Tasks: [1×1 matlab.buildtool.Task]`.
+            Value::ObjectArray(array) => {
+                out.write_char('[')?;
+                write_dimensions_separated(out, array.shape(), '×')?;
+                write!(out, " {}]", array.class_name().display_name())
+            }
             Value::SymbolicArray(array) => write_shaped_summary(out, &array.shape, "sym"),
             Value::GpuTensor(_) => out.write_str("gpuArray"),
             _ => Err(fmt::Error),
