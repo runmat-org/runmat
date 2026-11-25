@@ -8,7 +8,19 @@ use crate::execution::ExecutionServiceError;
 use runmat_builtins::DistributionTail;
 use runmat_macros::runtime_builtin;
 
+mod closed_form;
+
+use closed_form::ClosedFamily;
+
 const MLE: FitPurpose = FitPurpose::Mle;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MleFamily {
+    /// Families shared with fitdist and the distribution objects.
+    Shared(DistributionKind),
+    /// Families whose estimates and intervals have closed forms.
+    Closed(ClosedFamily),
+}
 
 #[runtime_builtin(
     name = "mle",
@@ -35,6 +47,8 @@ fn mle_builtin(
     )?;
     let Options {
         family,
+        trials,
+        mu,
         frequency,
         alpha,
     } = parse_options(&options)?;
@@ -43,6 +57,25 @@ fn mle_builtin(
             Err(ExecutionServiceError::Cancelled.into_runtime_error_in_context(runtime.as_ref()))
         } else {
             Ok(())
+        }
+    };
+    let family = match family {
+        MleFamily::Shared(kind) => kind,
+        MleFamily::Closed(closed) => {
+            let fit = closed_form::fit(
+                closed,
+                closed_form::Observations {
+                    data,
+                    frequency,
+                    trials,
+                    mu,
+                },
+                alpha,
+                outputs == 2,
+                &check_cancelled,
+            )?;
+            check_cancelled()?;
+            return closed_form::publish(fit);
         }
     };
     let sample = parse_weighted_sample(data, frequency, MLE, check_cancelled)?;
@@ -106,26 +139,7 @@ fn confidence_interval(
     if tail == 0.0 {
         return Err(MLE.numerical("confidence tail is below the double-precision range"));
     }
-    let gamma = |shape, side| {
-        let upper = side == DistributionTail::Upper;
-        let quantile = invert_positive_tail(
-            tail,
-            shape,
-            side,
-            |x| {
-                distribution_math::checked_regularized_gamma_tail(shape, x, upper).ok_or_else(
-                    || MLE.numerical("confidence-interval gamma pivot did not converge"),
-                )
-            },
-            &poll,
-        )?;
-        if quantile.is_finite() && quantile >= f64::MIN_POSITIVE {
-            Ok(quantile)
-        } else {
-            Err(MLE
-                .numerical("confidence-interval gamma pivot is outside the double-precision range"))
-        }
-    };
+    let gamma = |shape, side| gamma_pivot(tail, shape, side, &poll);
     let (data, width) = match (family, estimates, information) {
         (
             DistributionKind::Normal | DistributionKind::Lognormal,
@@ -213,7 +227,32 @@ fn confidence_interval(
         .map_err(|message| internal_for("mle", format!("mle: {message}")))
 }
 
-fn log_wald_interval(estimate: f64, error: f64, critical: f64) -> BuiltinResult<[f64; 2]> {
+/// Quantile of Gamma(shape, 1) with `tail` probability on the given side.
+pub(super) fn gamma_pivot(
+    tail: f64,
+    shape: f64,
+    side: DistributionTail,
+    poll: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<f64> {
+    let upper = side == DistributionTail::Upper;
+    let quantile = invert_positive_tail(
+        tail,
+        shape,
+        side,
+        |x| {
+            distribution_math::checked_regularized_gamma_tail(shape, x, upper)
+                .ok_or_else(|| MLE.numerical("confidence-interval gamma pivot did not converge"))
+        },
+        poll,
+    )?;
+    if quantile.is_finite() && quantile >= f64::MIN_POSITIVE {
+        Ok(quantile)
+    } else {
+        Err(MLE.numerical("confidence-interval gamma pivot is outside the double-precision range"))
+    }
+}
+
+pub(super) fn log_wald_interval(estimate: f64, error: f64, critical: f64) -> BuiltinResult<[f64; 2]> {
     let width = critical * error;
     if !width.is_finite() || width < 0.0 || error <= 0.0 {
         return Err(MLE.numerical("confidence-interval information is outside the double range"));
@@ -253,7 +292,9 @@ fn host_double_vector<'a>(value: &'a Value, role: &str) -> BuiltinResult<&'a [f6
 }
 
 struct Options<'a> {
-    family: DistributionKind,
+    family: MleFamily,
+    trials: Option<&'a [f64]>,
+    mu: Option<f64>,
     frequency: Option<&'a [f64]>,
     alpha: f64,
 }
@@ -263,6 +304,8 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
         return Err(MLE.invalid("name-value options must be paired"));
     }
     let mut family = None;
+    let mut trials = None;
+    let mut mu = None;
     let mut frequency = None;
     let mut alpha = None;
     let mut values = options.iter();
@@ -272,18 +315,34 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
             "distribution" if family.is_none() => {
                 let name = option_text(value, "Distribution")?;
                 family = Some(match name.as_str() {
-                    "normal" => DistributionKind::Normal,
-                    "lognormal" => DistributionKind::Lognormal,
-                    "exponential" => DistributionKind::Exponential,
-                    "poisson" => DistributionKind::Poisson,
-                    "gamma" => DistributionKind::Gamma,
-                    "weibull" | "wbl" => DistributionKind::Weibull,
-                    _ => {
-                        return Err(unsupported(format_args!(
-                            "Distribution '{name}' is not supported; use Normal, Lognormal, Exponential, Poisson, Gamma, or Weibull"
-                        )))
-                    }
+                    "normal" => MleFamily::Shared(DistributionKind::Normal),
+                    "lognormal" => MleFamily::Shared(DistributionKind::Lognormal),
+                    "exponential" => MleFamily::Shared(DistributionKind::Exponential),
+                    "poisson" => MleFamily::Shared(DistributionKind::Poisson),
+                    "gamma" => MleFamily::Shared(DistributionKind::Gamma),
+                    "weibull" | "wbl" => MleFamily::Shared(DistributionKind::Weibull),
+                    other => match ClosedFamily::from_name(other) {
+                        Some(closed) => MleFamily::Closed(closed),
+                        None => {
+                            return Err(unsupported(format_args!(
+                                "Distribution '{name}' is not supported yet"
+                            )))
+                        }
+                    },
                 });
+            }
+            "ntrials" if trials.is_none() => {
+                trials = Some(host_double_vector(value, "NTrials")?);
+            }
+            "mu" if mu.is_none() => {
+                let values = host_double_vector(value, "mu")?;
+                let [value] = values else {
+                    return Err(MLE.invalid("mu must be a finite real scalar"));
+                };
+                if !value.is_finite() {
+                    return Err(MLE.invalid("mu must be a finite real scalar"));
+                }
+                mu = Some(*value);
             }
             "frequency" if frequency.is_none() => {
                 frequency = Some(host_double_vector(value, "Frequency")?);
@@ -298,10 +357,10 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
                 }
                 alpha = Some(*value);
             }
-            "distribution" | "frequency" | "alpha" => {
+            "distribution" | "frequency" | "alpha" | "ntrials" | "mu" => {
                 return Err(MLE.invalid(format_args!("option '{key}' may be specified only once")));
             }
-            "censoring" | "truncationbounds" | "ntrials" | "theta" | "mu" | "pdf" | "cdf"
+            "censoring" | "truncationbounds" | "theta" | "pdf" | "cdf"
             | "logpdf" | "logsf" | "nloglf" | "start" | "lowerbound" | "upperbound" | "options"
             | "optimfun" => {
                 return Err(unsupported(format_args!(
@@ -311,8 +370,17 @@ fn parse_options(options: &BuiltinArguments) -> BuiltinResult<Options<'_>> {
             _ => return Err(MLE.invalid(format_args!("unknown option '{key}'"))),
         }
     }
+    let family = family.unwrap_or(MleFamily::Shared(DistributionKind::Normal));
+    if trials.is_some() && family != MleFamily::Closed(ClosedFamily::Binomial) {
+        return Err(MLE.invalid("NTrials applies only to the Binomial distribution"));
+    }
+    if mu.is_some() && family != MleFamily::Closed(ClosedFamily::HalfNormal) {
+        return Err(MLE.invalid("mu applies only to the Half Normal distribution"));
+    }
     Ok(Options {
-        family: family.unwrap_or(DistributionKind::Normal),
+        family,
+        trials,
+        mu,
         frequency,
         alpha: alpha.unwrap_or(0.05),
     })
